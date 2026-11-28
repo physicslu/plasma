@@ -210,6 +210,8 @@ export async function mockManager(page: Page, options: {
   unitProgress?: boolean;
   /** Authoritative Manager wall-clock fixture; never a sum of Site durations. */
   batchTiming?: { startedAt: string; finishedAt: string };
+  /** Programming Profile v2: a save answers 409 (another client saved first). */
+  profileConflict?: boolean;
 } = {}) {
   const ppus = options.ppus ?? [Z2];
   const counters: Counters = { plans: [], starts: [], downloads: [], batches: [], stops: [], jobs: [], polls: 0, acks: 0, issued: [], reconciles: [], voids: [], requests: [], mutations: [] };
@@ -248,6 +250,79 @@ export async function mockManager(page: Page, options: {
     const alias = new URL(r.request().url()).pathname.split("/")[4];
     const ppu = ppus.find(item => item.alias === alias);
     return r.fulfill(ppu ? json(bootstrapStatus(ppu)) : json({ ok: false, error: { code: "ppu_not_found", message: "not found" } }, 404));
+  });
+  // Programming Profile v2 Phase 3: the Manager's Controller-local Profiles.
+  // The built-in Profile is derived from each Route; saves are revisioned.
+  const userProfiles = new Map<string, Record<string, unknown>>();
+  const profileRoutes = (options.routes ?? [operationsRoute()]) as Array<ReturnType<typeof operationsRoute>>;
+  const constraintsOf = (r: ReturnType<typeof operationsRoute>) => ({
+    base_route: { route_id: r.route_id, platform: r.target.platform, site_interface: r.site_interface,
+      provider: r.provider, profile: r.profile, driver_abi: r.driver_abi, target_config: r.target_config },
+    memory: { flash_window: { address: r.flash_base, size: r.flash_size, erase_unit: 1024, program_unit: 1024 },
+      operations: r.operations, max_regions: 1, editable: ["address", "size", "operations"],
+      backends: { eeprom: "UNSUPPORTED", otp: "UNSUPPORTED", option_bytes: "UNSUPPORTED" } },
+    provider_settings: { swd_clock_hz: { type: "integer", unit: "Hz", minimum: 1000, maximum: 12_500_000,
+      multiple_of: 1000, default: null, provider_range: { minimum: 1000, maximum: 12_500_000 },
+      manufacturer_limit: null, route_value: null, editable: true } },
+    read_only_settings: { target_config: r.target_config, timeout: "PROVIDER_DEFAULT" },
+    completion: { policies: ["NO_RESET", "RESET_HALT", "RESET_RUN"], default: "NO_RESET", route_permitted: ["NO_RESET"] },
+    power_sources: { external: "SUPPORTED", ppu: "UNSUPPORTED", fixture: "UNSUPPORTED" },
+  });
+  const electrical = {
+    manufacturer: { state: "RESOLVED", manufacturer_baseline_id: "stm32f103c8t6-manufacturer-only-v1",
+      sha256: sha("3"), icpn: "STM32F103C8T6", operating_vdd_v: { min: 2.0, max: 3.6 },
+      programming: { vdd_programming_v: { min: 2.0, max: 3.6 } } },
+    reference: null, requested: { power_source: "external" },
+    site_hardware: Object.fromEntries(["programmable_vdd", "programmable_vpp", "current_limit",
+      "voltage_current_measurement", "hardware_nrst", "boot_control", "pin_matrix"]
+      .map(name => [name, { state: "UNSUPPORTED", reason: "no Site hardware adapter in this release" }])),
+    electrical_compatibility: "NOT_EVALUATED", measurement: "NOT_MEASURED",
+  };
+  const builtinOf = (r: ReturnType<typeof operationsRoute>) => ({
+    kind: "builtin", profile_id: null, display_name: `Built-in · ${r.route_id}`, exact_icpn: r.icpn,
+    base_route_id: r.route_id, revision: null, snapshot_sha256: sha("c"), status: "VALID", errors: [],
+    profile: {
+      schema: "plasma.programming-profile.v2",
+      identity: { profile_id: r.profile, part_number: r.icpn, manufacturer_icpn: r.icpn },
+      provider: { id: r.provider, settings: {} },
+      memory: { regions: [{ id: "flash", address: r.flash_base, size: r.flash_size, erase_unit: 1024,
+        program_unit: 1024, operations: r.operations }] },
+      workflows: { programming: { steps: [{ id: "programming", type: "provider.execute", procedure: "programming" }] },
+        read: { steps: [{ id: "read", type: "provider.execute", procedure: "read" }] } },
+      completion: { permitted: ["NO_RESET"] }, hardware: { power_source: "external" },
+    },
+    constraints: constraintsOf(r), electrical,
+  });
+  const profileSha = (document: unknown) => createHash("sha256").update(JSON.stringify(document)).digest("hex");
+  await page.route(/\/api\/manager\/programming\/profiles(\/[0-9a-f]{32})?(\?|$)/, async (r: Route) => {
+    const url = new URL(r.request().url());
+    const id = url.pathname.split("/")[5] ?? null;
+    const method = r.request().method();
+    if (method === "GET" && id === null) {
+      const icpn = url.searchParams.get("icpn");
+      return r.fulfill(json({ ok: true, icpn,
+        builtin: profileRoutes.filter(item => item.icpn === icpn).map(builtinOf),
+        profiles: [...userProfiles.values()].filter(item => item.exact_icpn === icpn) }));
+    }
+    const body = method === "GET" || method === "DELETE" ? {} : r.request().postDataJSON() as Record<string, unknown>;
+    if (method === "POST" || method === "PUT") {
+      const current = id ? userProfiles.get(id) : null;
+      if (options.profileConflict || (id && (!current || current.revision !== body.revision))) {
+        return r.fulfill(json({ ok: false, error: { code: "profile_revision_conflict", message: "the Profile changed since it was read; reload it" } }, 409));
+      }
+      const base = profileRoutes.find(item => item.route_id === body.base_route_id)!;
+      const profileId = id ?? hex32(0xa0000 + userProfiles.size + 1);
+      const saved = { ...builtinOf(base), kind: "user", profile_id: profileId,
+        display_name: body.display_name, revision: current ? Number(current.revision) + 1 : 1,
+        profile: body.profile, snapshot_sha256: profileSha(body.profile) };
+      userProfiles.set(profileId, saved);
+      return r.fulfill(json({ ok: true, profile: saved }, id ? 200 : 201));
+    }
+    if (method === "DELETE" && id) {
+      userProfiles.delete(id);
+      return r.fulfill(json({ ok: true, profile_id: id, deleted: true }));
+    }
+    return r.fulfill(json({ ok: true, profile: id ? userProfiles.get(id) : null }));
   });
   await page.route(/\/bootstrap\/programming\/routes$/, r => r.fulfill(options.routesStatus
     ? json({ ok: false, error: { code: "programming_routes_unavailable", message: "Programming Routes are unavailable: ROUTE_ROOT_UNAVAILABLE" } }, options.routesStatus)

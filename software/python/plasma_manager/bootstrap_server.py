@@ -47,6 +47,10 @@ CANONICAL_STARTS = "/api/programming/starts"
 CANONICAL_START_RE = re.compile(r"^/api/programming/starts/([0-9a-f]{32})$")
 CANONICAL_START_VOID_RE = re.compile(r"^/api/programming/starts/([0-9a-f]{32})/void$")
 PROGRAMMING_ACK_RE = re.compile(r"^programming/runs/([0-9a-f]{32})/acknowledge$")
+#: Controller-local Programming Profiles (Profile v2 Phase 3). Manager-owned,
+#: like the Batch: not under a PPU. Validate / save / list never touch a PPU.
+CANONICAL_PROFILES = "/api/programming/profiles"
+CANONICAL_PROFILE_RE = re.compile(r"^/api/programming/profiles/([0-9a-f]{32})$")
 #: Retired in PR-C. A Console tab loaded before the Control Station was
 #: upgraded still holds the old JavaScript and will ask for these.
 RETIRED_PROGRAMMING_ACTIONS = (
@@ -748,8 +752,65 @@ class BootstrapPlasmaManagerHandler(base_server.PlasmaManagerHandler):
             },
         )
 
+    def _profile_revision(self, query: str) -> int | None:
+        values = parse_qs(query).get("revision")
+        if not values:
+            return None
+        if len(values) != 1 or not re.fullmatch(r"[1-9][0-9]{0,8}", values[0]):
+            raise ValueError("revision must be a positive integer")
+        return int(values[0])
+
+    def _profiles_request(self, parsed) -> bool:
+        """The canonical Programming Profile resources; False: not one."""
+        match = CANONICAL_PROFILE_RE.fullmatch(parsed.path)
+        if parsed.path != CANONICAL_PROFILES and match is None:
+            return False
+        service = lambda: self._programming().profiles  # noqa: E731
+        method = self.command
+        try:
+            if match is None and method == "GET":
+                query = parse_qs(parsed.query)
+                icpn = (query.get("icpn") or [None])[0]
+                alias = (query.get("ppu_alias") or [None])[0]
+                if alias is not None and self._valid_alias(alias) is None:
+                    raise ValueError("ppu_alias is invalid")
+                self._programming_call(lambda: (HTTPStatus.OK, service().list(icpn, alias)))
+            elif match is None and method == "POST":
+                body = self._read_json_object()
+                self._programming_call(lambda: (HTTPStatus.CREATED, service().create(body)))
+            elif match is not None and method == "GET":
+                revision = self._profile_revision(parsed.query)
+                self._programming_call(
+                    lambda: (HTTPStatus.OK, service().get(match.group(1), revision)))
+            elif match is not None and method == "PUT":
+                body = self._read_json_object()
+                self._programming_call(
+                    lambda: (HTTPStatus.OK, service().update(match.group(1), body)))
+            elif match is not None and method == "DELETE":
+                revision = self._profile_revision(parsed.query)
+                self._programming_call(
+                    lambda: (HTTPStatus.OK, service().delete(match.group(1), revision)))
+            else:
+                self._json(HTTPStatus.METHOD_NOT_ALLOWED, {"ok": False, "error": {
+                    "code": "method_not_allowed",
+                    "message": "this Programming Profile method is not supported"}})
+        except ValueError as exc:
+            self._json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": {
+                "code": "invalid_request", "message": str(exc)}})
+        return True
+
+    def do_PUT(self) -> None:  # noqa: N802
+        if not self._profiles_request(urlparse(self.path)):
+            super().do_PUT()
+
+    def do_DELETE(self) -> None:  # noqa: N802
+        if not self._profiles_request(urlparse(self.path)):
+            super().do_DELETE()
+
     def do_GET(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
+        if self._profiles_request(parsed):
+            return
         batch_match = CANONICAL_BATCH_RE.fullmatch(parsed.path)
         if batch_match is not None:
             batch_id = batch_match.group(1)
@@ -805,6 +866,8 @@ class BootstrapPlasmaManagerHandler(base_server.PlasmaManagerHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
+        if self._profiles_request(parsed):
+            return
         if self._canonical_programming_post(parsed.path):
             return
         bootstrap = self._parse_bootstrap_route(parsed.path)

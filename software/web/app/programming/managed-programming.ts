@@ -19,6 +19,8 @@ import {
   SEQUENCE_OPERATIONS,
   startProgrammingBatch,
   type BatchInput,
+  type CompletionPolicy,
+  type ProgrammingProfileReference,
   type ProgrammingBatch,
   type ProgrammingBatchUnit,
   type StopPolicy,
@@ -573,7 +575,10 @@ export type ManagedBatchRequest =
   & { siteIds: readonly number[]; targets?: readonly ProgrammingBatchTarget[];
     retryLimit: number; stopPolicy: StopPolicy;
     /** Manual Repeat: Cycles per Site (default 1) and replace-IC pause (default true). */
-    repeat?: number; replaceIc?: boolean };
+    repeat?: number; replaceIc?: boolean;
+    /** Programming Profile v2: the selected user Profile revision (absent: built-in)
+     *  and this Batch's explicit Completion Policy (absent: NO_RESET). */
+    profile?: ProgrammingProfileReference | null; targetFinalization?: CompletionPolicy };
 
 export type ManagedBatchEvents = {
   onLocked?: (input: LockedInput) => void;
@@ -610,6 +615,8 @@ export async function runManagedBatch(
     retryLimit: request.retryLimit, stopPolicy: request.stopPolicy,
     repeat: request.repeat ?? 1, replaceIc: request.replaceIc ?? true,
     ...(request.targets ? { targets: request.targets } : {}),
+    ...(request.profile ? { profile: request.profile } : {}),
+    ...(request.targetFinalization ? { targetFinalization: request.targetFinalization } : {}),
   };
   const input: BatchInput = request.file === null
     ? { ...common, operations: ["erase"], ...request.range }

@@ -104,6 +104,7 @@ export function ProgrammingJobPanel({
   targetPlaceholder,
   targetLabel,
   targetLevels,
+  profile,
   imageLabel,
   image,
   source,
@@ -134,6 +135,11 @@ export function ProgrammingJobPanel({
   targetLabel: string;
   /** Catalog Levels offered by the IC Picker (display filter, never a gate). */
   targetLevels?: Array<1 | 2 | 3>;
+  /**
+   * Programming Profile v2: the Profile Selector (and, in EMode, its Editor),
+   * between the selected IC and the rest of the Job. Part of field 2-1.
+   */
+  profile?: ReactNode;
   imageLabel: string;
   image: ProgrammingJobImage;
   source?: ProgrammingJobSource;
@@ -188,6 +194,7 @@ export function ProgrammingJobPanel({
               placeholder={targetPlaceholder}
               levels={targetLevels}
             />
+            {profile && <div className="programmingJobProfileSlot" data-programming-job-field="profile">{profile}</div>}
           </div>
 
           <div className="programmingJobField programmingJobImageField" data-programming-job-field="image">

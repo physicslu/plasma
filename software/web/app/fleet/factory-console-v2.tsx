@@ -7,6 +7,10 @@ import type { DeviceSearchResult } from "../device-catalog-api";
 import { useI18n } from "../i18n";
 import { BatchSummary } from "../operator-ui/batch-summary";
 import { ProgrammingJobPanel } from "../operator-ui/programming-job-panel";
+import {
+  ProgrammingProfileSelector, selectedProfileOf, type ProfileSelection,
+} from "../engineering/programming-profile-editor";
+import type { CompletionPolicy, ProgrammingProfileView } from "../engineering/bundle-programming-api";
 import { OperatorPanel } from "../operator-ui/operator-panel";
 import type {
   EngineeringFacilityTarget,
@@ -405,6 +409,11 @@ export default function FactoryConsoleV2() {
   const [programmingSource, setProgrammingSource] = useJobSetting<ProgrammingSource>("pmode.source", "image");
   const [managedFile, setManagedFile] = useJobSetting<File | null>("pmode.file", null);
   const [managedOperations, setManagedOperations] = useJobSetting<SequenceOperation[]>("pmode.operations", ["erase", "program", "verify"]);
+  // Programming Profile v2: PMode selects and views a saved Profile (EMode edits
+  // it); the Manager freezes the selected revision at Batch start.
+  const [profileSelection, setProfileSelection] = useJobSetting<ProfileSelection | null>("pmode.profile", null);
+  const [finalization, setFinalization] = useJobSetting<CompletionPolicy>("pmode.finalization", "NO_RESET");
+  const [profileViews, setProfileViews] = useState<ProgrammingProfileView[]>([]);
   const [managedStartHold, setManagedStartHold] = useState<string | null>(null);
   const [managedBatchRecoveryId, setManagedBatchRecoveryId] = useState<string | null>(null);
   // Factory Log is a read-only view of the Manager's per-Site Job/Receipt truth.
@@ -1203,20 +1212,23 @@ export default function FactoryConsoleV2() {
       ppu_alias: active.target.ppu_id, site_ids: [...active.siteIds],
     }));
     const primary = targets[0];
+    const profile = selectedProfileOf(profileViews, profileSelection);
+    const profileFields = { profile: profile?.reference ?? null, targetFinalization: finalization };
     // The Route constrains the operation and erase range, not a physical Site.
     const request = managedNeedsFile && managedFile
       ? {
         alias: primary.ppu_alias, siteIds: primary.site_ids, targets,
         icpn, operations: managedChosen, source: programmingSource, file: managedFile,
-        retryLimit: retryValue ?? 0, repeat: repeatValue ?? 1, replaceIc,
+        retryLimit: retryValue ?? 0, repeat: repeatValue ?? 1, replaceIc, ...profileFields,
         stopPolicy: thresholdValue == null ? { kind: "never" as const }
           : { kind: "failed_sites" as const, threshold: thresholdValue },
       }
       : {
         alias: primary.ppu_alias, siteIds: primary.site_ids, targets,
         icpn, operations: ["erase"] as const, source: programmingSource, file: null,
-        range: { address: managedRoute.flash_base, length: managedRoute.flash_size },
-        retryLimit: retryValue ?? 0, repeat: repeatValue ?? 1, replaceIc,
+        range: profile ? { address: profile.region.address, length: profile.region.size }
+          : { address: managedRoute.flash_base, length: managedRoute.flash_size },
+        retryLimit: retryValue ?? 0, repeat: repeatValue ?? 1, replaceIc, ...profileFields,
         stopPolicy: thresholdValue == null ? { kind: "never" as const }
           : { kind: "failed_sites" as const, threshold: thresholdValue },
       };
@@ -1522,6 +1534,19 @@ export default function FactoryConsoleV2() {
               targetDisabled={batchRunning}
               targetLabel={text.targetIc}
               targetLevels={[1, 2, 3]}
+              profile={(
+                <ProgrammingProfileSelector
+                  mode="production"
+                  alias={batchTargets[0]?.target.ppu_id ?? null}
+                  icpn={icpn}
+                  disabled={batchRunning}
+                  selection={profileSelection}
+                  onSelect={setProfileSelection}
+                  finalization={finalization}
+                  onFinalization={setFinalization}
+                  onProfiles={setProfileViews}
+                />
+              )}
               imageLabel="Programming Source"
               source={{ value: programmingSource, disabled: batchRunning, onChange: changeProgrammingSource }}
               image={{

@@ -443,6 +443,9 @@ class BundleProgrammingWorkflow:
         #: start is Manager-owned and carries no PPU (PR-C, ADR 5.8): the
         #: token is an idempotency guard, never an authority.
         self._pending_batch_starts: dict[str, float] = {}
+        # Controller-local Programming Profiles (SQLite Catalog DB, Phase 3).
+        from .programming_profiles import ProgrammingProfileService
+        self.profiles = ProgrammingProfileService(self)
         self._load_journal()
 
     # ------------------------------------------------------------------ journal
@@ -1069,7 +1072,7 @@ class BundleProgrammingWorkflow:
         """
         allowed = {"icpn", "site_id", "operation", "operations", "image_base64",
                    "image_filename", "bundle_base64", "address", "length",
-                   "target_finalization"}
+                   "target_finalization", "profile"}
         if not isinstance(body, Mapping) or not {"icpn", "site_id"} <= set(body) \
                 or len({"operation", "operations"} & set(body)) != 1 or set(body) - allowed:
             raise ProgrammingError(400, "invalid_request",
@@ -1111,6 +1114,13 @@ class BundleProgrammingWorkflow:
         if operations is None and finalization != profile_v2.DEFAULT_FINALIZATION:
             raise ProgrammingError(422, "read_finalization_denied",
                                    "an independent read always ends with NO_RESET")
+        # A user Programming Profile arrives here only as the exact revision a
+        # Batch froze at its start (programming_profiles.freeze), re-verified.
+        profile = None
+        if "profile" in body:
+            from .programming_profiles import frozen_snapshot
+            frozen_snapshot(body["profile"])
+            profile = body["profile"]
         self._require_site(site)
         # The Operation is the user's choice; the Manager never rewrites it.
         if operations is None and (type(operation) is not str
@@ -1154,7 +1164,8 @@ class BundleProgrammingWorkflow:
                 "operation": operation, "image_operation": image_operation,
                 "label": label, "image": image, "archive": archive,
                 "filename": body.get("image_filename"),
-                "address": address, "length": length, "target_finalization": finalization}
+                "address": address, "length": length, "target_finalization": finalization,
+                "profile": profile}
 
     @staticmethod
     def _require_site(site: object) -> int:
@@ -1201,6 +1212,19 @@ class BundleProgrammingWorkflow:
         icpn, operations = parsed["icpn"], parsed["operations"]
         routes = self.routes_for(mock=mock)
         required = operations or [parsed["operation"]]
+        if parsed["profile"] is not None:
+            # The selected Profile names its base Route; it never re-resolves.
+            from .programming_profiles import frozen_snapshot
+            frozen = parsed["profile"]
+            base = next((r for r in routes if r.route_id == frozen["base_route_id"]), None)
+            if base is None or base.icpn != icpn.strip():
+                raise ProgrammingError(422, "profile_route_unavailable",
+                                       "the Profile's base Route is not available for this "
+                                       "IC and PPU class")
+            try:
+                routes = (profile_v2.apply_profile(base, frozen_snapshot(frozen)),)
+            except profile_v2.ProfileV2Error as exc:
+                raise ProgrammingError(422, "profile_invalid", exc.code) from exc
         if not bundle_v3.resolve_routes(routes, icpn=icpn.strip()):
             raise ProgrammingError(422, "programming_route_not_found",
                                    "no Programming Route declares this IC")
@@ -1342,6 +1366,11 @@ class BundleProgrammingWorkflow:
                 "load_address": image_asset["load_address"], "format": image_asset["format"]},
             "job_binding": binding, "job_binding_sha256": binding_sha,
             "execution": execution,
+            # The Batch-frozen user Profile revision (None: built-in Route Profile).
+            "profile": None if parsed["profile"] is None else {
+                key: parsed["profile"][key] for key in (
+                    "profile_id", "revision", "display_name", "base_route_id",
+                    "snapshot_sha256")},
             "active_asset_set": {"state": active.get("state"),
                                  "asset_set_sha256": active.get("asset_set_sha256")},
             # Kept for readers of the plan schema: a plan never activates (U2).
@@ -2185,6 +2214,16 @@ class BundleProgrammingWorkflow:
             "observed_image_asset_sha256": echo.get("image_asset_sha256"),
             **execution_identity,
             "finalization": finalization,
+            # Traceability (Programming Profile v2 Phase 3): the Batch-frozen
+            # Profile revision, the Provider settings the planned Execution
+            # Plan carries and what the Provider reported it applied.
+            "programming_profile": plan.payload.get("profile"),
+            "provider_settings": {
+                "planned": planned.get("provider_settings"),
+                "reported": (source.get("provider_settings")
+                             if isinstance(source.get("provider_settings"), dict) else None),
+                "adapter_khz": source.get("adapter_khz"),
+            },
             "active_asset_set_sha256": echo.get("asset_set_sha256"),
             "active_generation": echo.get("generation"),
             "resource_reuse": True,

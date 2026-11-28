@@ -123,6 +123,15 @@ Compatibility remains independent:
 A compatible voltage range is not physical qualification. A mapped backend is not
 physical qualification.
 
+### Controller-local Programming Profile (Programming Profile v2 Phase 3)
+
+A user's execution settings for one exact ICPN on one Programming Route: Memory Region subset,
+Provider settings, permitted Completion Policies and an electrical **reference** to the
+manufacturer baseline above. Stored by the Manager in its SQLite Catalog database, apart from
+the Official Catalog; it never changes a Catalog row, a manufacturer fact or a Qualification
+Level, and is not shown as one. See
+[Programming Profile v2 — Phase 3](opf-programming-profile-v2-provider-neutral.md).
+
 ## API
 
 `GET /api/devices/search` remains the stable route. Results may include three independent

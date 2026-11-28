@@ -125,7 +125,11 @@ BATCH_TERMINAL = frozenset({"PASS", "FAIL", "PARTIAL", "OUTCOME_UNKNOWN", "BLOCK
 EXECUTED_OUTCOMES = frozenset({"PASS", "FAIL", "OUTCOME_UNKNOWN"})
 SETTLED_UNIT_OUTCOMES = EXECUTED_OUTCOMES | {"PARTIAL"}
 PLAN_KEYS = frozenset({"icpn", "operations", "operation", "image_base64", "image_filename",
-                       "bundle_base64", "address", "length"})
+                       "bundle_base64", "address", "length",
+                       # Programming Profile v2: the explicit Completion Policy
+                       # of every Job, and the user Profile revision (frozen
+                       # once at Batch start; absent: the built-in Profile).
+                       "target_finalization", "profile"})
 TARGET_KEY = "targets"
 POLICY_KEYS = frozenset({"retry_limit", "stop_policy", "repeat", "replace_ic_before_next_cycle"})
 START_KEYS = frozenset({"start_id"})
@@ -445,6 +449,8 @@ def _receipt_summary(run: Mapping[str, Any] | None) -> dict[str, Any] | None:
                                   == receipt.get("expected_job_binding_sha256")),
         "job_binding_sha256": receipt.get("observed_job_binding_sha256"),
         "resource_set_sha256": receipt.get("observed_resource_set_sha256"),
+        "profile_snapshot_sha256": receipt.get("observed_profile_snapshot_sha256"),
+        "execution_plan_sha256": receipt.get("observed_execution_plan_sha256"),
         "readback_sha256": receipt.get("readback_sha256"),
         "bytes_verified": receipt.get("bytes_verified"),
         "elapsed_ms": receipt.get("elapsed_ms"),
@@ -1157,6 +1163,13 @@ class ProgrammingBatchCoordinator:
         policy = parse_policy(body, site_count(targets))
         plan_body = {key: body[key] for key in body if key in PLAN_KEYS}
         start_id = body["start_id"]
+        if "profile" in plan_body:
+            # Resolve the selected revision ONCE: every Site, Cycle, Repeat and
+            # Retry of this Batch runs this snapshot, whatever is saved later.
+            plan_body["profile"] = self.workflow.profiles.freeze(
+                plan_body["profile"], icpn=plan_body.get("icpn"),
+                target_finalization=plan_body.get(
+                    "target_finalization", "NO_RESET"))
         aliases = [target["ppu_alias"] for target in targets]
         # Validity first (§5.3), and all of it before any PPU is read. A Batch
         # whose specification is illegal is refused even when every PPU in it
@@ -1210,6 +1223,10 @@ class ProgrammingBatchCoordinator:
                 "operations": plan_body.get("operations"),
                 "operation": plan_body.get("operation"),
                 "source": _source_of(plan_body), "icpn": plan_body.get("icpn"),
+                "target_finalization": plan_body.get("target_finalization", "NO_RESET"),
+                # The frozen Profile revision and its snapshot, kept with the
+                # Batch so History and Recovery never depend on the Store.
+                "profile": plan_body.get("profile"),
                 # mock | physical | unknown. A MOCK Batch's counts are never
                 # production quantities (D4); a record without it predates M2.
                 "ppu_class": ppu_class,

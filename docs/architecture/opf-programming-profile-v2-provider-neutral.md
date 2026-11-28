@@ -4,6 +4,10 @@
 (Managed Runtime Integration, this section below):** wired into Manager Batch → PPU Job →
 SiteManager admission → C-3 Site Worker → ABI-v5 adapter → Receipt, Host-only / Mock /
 hosted-CI evidence only. Not deployed; no Z2, FPGA, DUT, real OpenOCD session or HIL.
+**Phase 3 (Profile Editor + managed Profile selection, section below):** Controller-local
+Profiles in the Manager SQLite Catalog database, EMode Editor, PMode selection, Batch-frozen
+revision → effective Route → Resource Set → PPU admission → Provider. Host-only / Mock /
+hosted CI only; not deployed, HIL NOT_RUN.
 
 A Profile is a Controller-local configuration that its owner creates, edits,
 saves and selects. There is **no** Profile approval / review workflow and no
@@ -159,6 +163,111 @@ SiteManager + Mock interface, REST → C-3 Worker → ABI-v5 argv → fake OpenO
 Installed Runtime: not deployed. Physical HIL: NOT_RUN (real OpenOCD chain-abort behaviour,
 `verify_image` on STM32F1, post-`shutdown` target state are NOT_VERIFIED).
 
+## Phase 3 — Programming Profile Editor and managed Profile selection
+
+**Authorities (unchanged, separate).** Production Catalog = Exact ICPN and commercial identity
+(Official revisions); IC Support manufacturer baseline = geometry / electrical facts
+(`ResolvedManufacturerProfile`, referenced only); Programming Route = supported Provider,
+Flash window, operations and Completion Policies the Route permits; **Controller-local
+Programming Profile** = the user's execution settings (this phase); installed PPU capability =
+`EXECUTION_PROCEDURES` of the Site interface. A Profile never changes a Catalog row,
+manufacturer fact or Qualification Level and needs no approval, certification or publication.
+
+**One execution authority.** A user Profile is the same `plasma.programming-profile.v2`
+document. `apply_profile(base_route, snapshot)` validates it against its base Route and returns
+the *effective Route* the existing Bundle writer, Resource identity, PPU admission and Provider
+already consume; the PPU re-derives exactly that Profile from the Active Set
+(`profile_from_resource_set`, equal digest required). A Profile may only narrow its Route:
+
+| Profile field | Effective Route field (existing consumer) | Rule |
+| --- | --- | --- |
+| `memory.regions[0]` (`id` = `flash`) | `flash_profile.flash_base` / `flash_size`, `max_image_bytes` | inside the Route window, on the erase grid; erase / program unit read-only (manufacturer geometry); one Region (the Provider has one Flash window) |
+| region `operations` (+ `read` workflow) | `capabilities.operations` | subset of the Route operations; at least one of E/P/V |
+| `provider.settings.swd_clock_hz` | `flash_profile.transport_settings.clock_hz` → Site Worker FlashProfile → ABI-v5 `adapter speed` | Provider-owned schema `bundle_v3.PROVIDER_SETTINGS_SCHEMA`: 1 kHz–12.5 MHz, 1 kHz step; absent = Engine default; manufacturer limit = none declared |
+| `completion.permitted` | Route `completion_permitted` | subset of what the base Route permits; `NO_RESET` always included |
+| `hardware.power_source` | — | `external` only (no Site power adapter) |
+| `electrical_evidence` | the document itself, as `plasma-programming-profile.json` in the programming-profile package and `programming_profile` in the Resource Set | only when present; must match the IC Support baseline id + canonical SHA-256 + exact ICPN |
+
+A Profile equal to the built-in one returns the base Route itself, so unmodified built-in
+Routes keep their Resource and Profile digests (verified for both committed Routes). The
+Resource Set gains two optional fields, emitted only when used: `constraints.transport_clock_hz`
+(a Route with `transport_settings`) and `programming_profile`; an embedded document must be
+canonical (`PROFILE_NOT_CANONICAL`) and agree with every Route field
+(`PROFILE_RESOURCE_MISMATCH`). Tampered member bytes fail the manifest SHA-256
+(`BUNDLE_FILE_MISMATCH`).
+
+**Storage: Manager SQLite Catalog database, schema v4.** No separate Profile database. Two
+tables beside, never inside, the Official Catalog tables:
+
+| Table | Key | Content |
+| --- | --- | --- |
+| `programming_profiles` | `profile_id` (32 hex, stable) | `exact_icpn` + `icpn_key` (stable Exact ICPN, no Catalog row id), `current_revision` (FK → revisions, deferred), `created_at`, `updated_at`, `deleted_at` |
+| `programming_profile_revisions` | (`profile_id`, `revision`) | `display_name`, `base_route_id`, canonical `snapshot_json`, `snapshot_sha256`, `actor`, `created_at` — immutable |
+
+Migration: additive `CREATE TABLE IF NOT EXISTS` + `PRAGMA user_version = 4` inside the first
+Profile write only; reads of a v3 database return no Profiles and do not migrate. Official
+Publish / Rollback touch only `catalog_*` rows and the active revision pointer, so they never
+rewrite, roll back or delete a Profile. Every save is a new revision (`BEGIN IMMEDIATE`,
+expected-revision check → `409 profile_revision_conflict`); delete marks `deleted_at` and keeps
+every revision readable (`GET …/profiles/{id}?revision=N`). Display name and timestamps never
+enter the snapshot digest. Audit: `PROFILE_CREATE` / `PROFILE_UPDATE` / `PROFILE_DELETE` in
+`catalog_audit_events`. Backup / restore: `--backup PATH` (SQLite online backup, verified
+`integrity_check` / `foreign_key_check` / schema version) and `--restore PATH --actor …`
+carry every Profile revision with the Official revisions, overlays and Evidence metadata. Rollback
+note: a Manager older than this phase reads only schema ≤ 3, so once a Profile has been saved
+the database must be restored from a pre-Profile backup before such a rollback.
+
+**Manager API** (`plasma_manager.programming_profiles`, Manager-owned, not under a PPU):
+
+| Method / path | Result |
+| --- | --- |
+| `GET /api/programming/profiles?icpn=&ppu_alias=` | built-in (Route-derived) Profiles + user Profiles, each with status `VALID`/`INVALID` + reasons, Catalog presence, constraints and electrical / capability view; `ppu_alias` narrows to the Routes that PPU's class may run |
+| `POST /api/programming/profiles` | `{display_name, base_route_id, profile}` → revision 1 (`201`) |
+| `GET /api/programming/profiles/{id}[?revision=N]` | current or historical revision (+ revision list) |
+| `PUT /api/programming/profiles/{id}` | `{revision, display_name, base_route_id, profile}` → next revision |
+| `DELETE /api/programming/profiles/{id}?revision=N` | retire from selection; history kept |
+
+Validation is Manager-side (`422 profile_invalid` + code). A stored Profile whose Route,
+ICPN or evidence no longer applies is reported (`BASE_ROUTE_UNAVAILABLE`,
+`ICPN_NOT_IN_ACTIVE_CATALOG`, …) and refused at Batch start, never rewritten or deleted.
+None of these calls touches a PPU. Web BFF: same paths under `/api/manager/programming`;
+reads carry no capability; create / save / delete need the same-origin check and the
+maintenance capability of the PPU the Console declares (`?ppu_alias=`), the boundary already
+used for issuing a start.
+
+**Batch.** A Batch names `profile: {profile_id, revision[, snapshot_sha256]}` and an optional
+`target_finalization`. `ProgrammingBatchCoordinator._start` resolves it **once** (stale revision →
+`409 profile_revision_conflict`, other ICPN → `422 profile_icpn_mismatch`, Completion Policy the
+Profile does not permit → `422 finalization_not_permitted`, inapplicable → `422 profile_invalid`),
+before the start is consumed, and freezes the snapshot into the Batch specification and the
+Batch record (`batch.profile`, `batch.target_finalization`). Every Site, Cycle, Repeat and Retry
+reuses that snapshot; an edit or delete later changes nothing in a running or finished Batch.
+Each Job keeps its own Binding, Plan and Site identity. The Receipt adds
+`programming_profile {profile_id, revision, display_name, base_route_id, snapshot_sha256}` and
+`provider_settings {planned, reported, adapter_khz}`; Cycle History adds the observed Profile and
+Plan digests.
+
+**UI.** EMode: Profile Selector + Editor inside Programming Job field 2-1 (below the Target
+IC): built-in / user Profiles, New / Edit / Duplicate / Save / Delete, sections General / IC
+Identity, Programming Operations, Memory Regions, Provider Settings, Completion Policy,
+Electrical / Hardware, dirty state, revision conflict and capability limits; only a saved
+revision is ever sent. PMode: the same Selector without the Editor (select / view / execute).
+Both: per-Job Completion Policy select limited to what the Profile permits.
+
+**Not supported (shown read-only / UNSUPPORTED, never offered):** more than one Region,
+EEPROM / OTP / Option Bytes backends, user Tcl / target cfg / executable / MMIO, Provider
+timeout, programmable VDD / VPP, current limit, V/I measurement, hardware NRST, BOOT control,
+Pin Matrix, `ppu` / `fixture` power. Electrical compatibility `NOT_EVALUATED`; measurement
+`NOT_MEASURED`.
+
+**Evidence.** Host-only (`tests/test_programming_profile_editor.py`: Profile → Bundle → PPU
+re-derivation, SQLite v4 store incl. Publish / Rollback / migration / backup, Manager REST,
+Batch freeze + Receipt, REST → C-3 Worker → `adapter speed 2000` recorder), Web BFF / contract
+tests, Mock CD (real Manager + Mock PPUs: save → reread → Batch with `RESET_HALT` on a Mock
+fixture Route → Receipt → edit → stale revision 409 → READ reset 422 → Manager restart → Batch
+r2). Physical HIL: NOT_RUN; a Mock RESET_* permission is never a Physical Route permission
+(the shipped C8T6 Route still permits `NO_RESET` only).
+
 ## Hardware actions (reserved for a later real Hardware Adapter)
 
 | Action | Typed fields | Notes |
@@ -183,6 +292,6 @@ the real STM32F103C8T6 manufacturer baseline, and cover negative cases
 unauthorized/unsupported finalization, electrical mismatch, forged snapshots,
 duplicate JSON keys, callback) plus Bundle v3 / Job Binding v1 compatibility.
 
-Phase 1 excluded runtime integration; Phase 2 adds it (above). Still excluded: real
+Phase 1 excluded runtime integration; Phase 2 adds it and Phase 3 the Editor (above). Still excluded: real
 power control, hardware actions, segmented Providers, `PROGRAMMING_REQUIRED_RUN_ONCE` /
 `TEST_RUN`, SWPC/Z2/FPGA/DUT, deploy, merge. A mocked PASS is not electrical or SWD evidence.

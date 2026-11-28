@@ -39,6 +39,9 @@ Refused everywhere (UI, Manager plan `422 operations_invalid`, Job Binding, PPU,
 ### Step semantics (C-3 OpenOCD reference Provider)
 
 Preamble unchanged: `reset halt` → `poll off` → `flash probe 0`. The ending is the Job's
+A user Programming Profile (Phase 3) may narrow the Route's operations and Flash window; each Job
+still runs one ordered list over one legal Range of its Job Binding.
+
 Completion Policy ([Programming Profile v2](opf-programming-profile-v2-provider-neutral.md),
 Phase 2): `NO_RESET` (default) → `shutdown` only, no `reset run` / `reset halt` / `resume`;
 an explicit, Profile-permitted `RESET_HALT` / `RESET_RUN` → OpenOCD `verify_image` of the
