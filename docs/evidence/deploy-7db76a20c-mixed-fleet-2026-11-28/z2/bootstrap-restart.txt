@@ -1,0 +1,6 @@
+deploy_state runtime_active ddd84ed4-0125-487d-a682-ece1fe8aee43
+no-openocd
+MainPID=23361
+ExecMainStartTimestamp=Sat 2026-11-28 22:38:34 CST
+ActiveState=active
+state bootstrap_ready target {'board': 'pynq-z2', 'fpga_part': 'xc7z020clg400-1', 'platform': 'linux-armv7'} keys ['bootstrap', 'capabilities', 'deployment', 'fpga', 'identity', 'runtime', 'schema_version', 'security', 'target']

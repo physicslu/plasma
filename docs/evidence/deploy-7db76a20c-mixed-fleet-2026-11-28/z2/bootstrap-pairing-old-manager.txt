@@ -1,0 +1,1 @@
+{'paired': True, 'device_authenticated': True, 'device_match': True, 'ppu_class': None}

@@ -1,0 +1,44 @@
+{
+  "control_plane": {
+    "bootstrap_service_restart_required": true,
+    "changed_files": [
+      "ppu-bootstrap-service.py"
+    ],
+    "identity": {
+      "control_plane_manifest_sha256": "9b8591ec123f875d9992a711eccda1829e38546662b57e6c80dc77e89d6e447f",
+      "release_archive_sha256": "7e40951511e638ff528e3413c4f9c87c7e39e2155d924605e34642204f30ba73",
+      "release_git_sha": "7db76a20c648ac077590dec97af457f6ba91ea91",
+      "release_id": "0.2.1-7db76a20c648",
+      "schema": "plasma.ppu.control-plane-identity.v1",
+      "site_adapter": {
+        "driver_abi": {
+          "plasma_swd": [
+            5
+          ]
+        },
+        "module": "ppu_site_adapter_abi5.py"
+      },
+      "site_worker_protocol": "plasma.ppu.site-worker.v3",
+      "transaction_id": "ddd84ed4-0125-487d-a682-ece1fe8aee43"
+    },
+    "snapshot": "/var/lib/plasma-bootstrap/control-plane-snapshots/ddd84ed4-0125-487d-a682-ece1fe8aee43"
+  },
+  "installer_evidence": {
+    "archive_sha256": "7e40951511e638ff528e3413c4f9c87c7e39e2155d924605e34642204f30ba73",
+    "gateway_readiness": {
+      "execution": "ready",
+      "gateway": "alive"
+    },
+    "git_sha": "7db76a20c648ac077590dec97af457f6ba91ea91",
+    "hardware_boundary": {
+      "accesses_pl": false,
+      "changes_target_power": false,
+      "loads_fpga": false,
+      "programs_real_ic": false
+    },
+    "previous_release": "/opt/plasma/releases/0.2.1-7d77b39d7825",
+    "release_id": "0.2.1-7db76a20c648",
+    "result": "PASS"
+  },
+  "result": "PASS"
+}
