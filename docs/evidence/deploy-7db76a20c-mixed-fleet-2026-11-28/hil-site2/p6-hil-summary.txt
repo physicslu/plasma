@@ -1,0 +1,3 @@
+batch 9a654b8bbb7c47b01988ce8a99ea76aa class physical status COMPLETED outcome PASS counts {'pass': 1, 'fail': 0, 'partial': 0, 'blocked': 0, 'unknown': 0, 'sites': 1, 'attempts': 3}
+cycles {'planned': 3, 'settled': 3, 'pass': 3, 'fail': 0, 'retry_attempts': 0, 'remaining': 0, 'attempts': 3, 'awaiting_continue': 0, 'sites_completed': 1} policy {'repeat': 3, 'replace_ic_before_next_cycle': False, 'retry_limit': 0, 'stop_policy': {'kind': 'never'}}
+ cycle 3 job-20261128-155907-2fd6720c 16dfbfbb76700fb40e4363709d34f773 PASS binding c576632928f5d23f safe_off VERIFIED retry None

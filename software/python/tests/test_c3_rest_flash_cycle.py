@@ -292,6 +292,9 @@ class FlashSim:
             return int(text, 0) - self.base
 
         for command in commands:
+            if command.startswith("echo PLASMA_STAGE_"):
+                log += command[5:].encode() + b"\n"
+                continue
             path = re.search(r"\{([^{}]+)\}", command)
             tail = command[path.end():].split() if path else command.split()
             if command.startswith("flash erase_address "):
@@ -339,6 +342,13 @@ class _Proc:
 
     def read(self):
         return self._log
+
+    def readline(self):
+        if not self._log:
+            return b""
+        line, sep, rest = self._log.partition(b"\n")
+        self._log = rest
+        return line + sep
 
     def poll(self):
         if self._hang:
@@ -468,9 +478,11 @@ class Stack:
             Gateway.client_factory = staticmethod(InProcessClient)
 
             def worker_call(op, *, timeout_s=None, **fields):
+                stage_event = fields.pop("stage_event", None)
                 self.worker_requests.append({"op": op, **fields})
                 reply = self.core.handle({"protocol": worker.PROTOCOL, "op": op, **fields},
-                                         (os.getpid(), os.getuid(), os.getgid()), "control")
+                                         (os.getpid(), os.getuid(), os.getgid()), "control",
+                                         stage_event)
                 if not reply["ok"]:
                     raise SiteWorkerRefused(reply["error"])
                 return reply["result"]
@@ -481,7 +493,6 @@ class Stack:
             Gateway.client_factory = staticmethod(lambda: PlasmaClient(host, port))
         Gateway.output_root = root / "output"
         Gateway.engineering_provider = None
-        Gateway.batch_runtime = None
         Gateway.static_root = None
         self.gateway = Gateway
         if self.in_process:
@@ -501,7 +512,50 @@ class Stack:
         await self.server.close()
         self.opf_context.close()
 
+    async def reserved(self, body, owner="host-test-batch", *, required=True):
+        """U7: a Job body under this PPU's ACTIVE Resource Reservation, acquired
+        through the real Gateway REST route exactly as the Manager does.
+
+        ``required=False``: when the PPU refuses the Reservation itself (no
+        verifiable Active Set, quiesced), the body is returned unreserved so a
+        negative test proves the Job is refused all the same."""
+        self.unreserved = False
+        held = getattr(self, "_reservation", None)
+        if held is not None and held[0] == owner:
+            return {**body, "execution_owner_id": owner, "resource_reservation_token": held[2]}
+        try:
+            identity = self.manager._resolve_active_resources()
+        except Exception:
+            if required:
+                raise
+            self.unreserved = True
+            return body
+        expected = {"ppu_id": self.manager.config.ppu.id,
+                    "asset_set_sha256": identity["asset_set_sha256"],
+                    "generation": identity["generation"],
+                    "resource_set_sha256": identity["resource_set_sha256"]}
+        if held is not None:
+            await self.api("POST", "/api/resource-reservations",
+                           {"action": "release", "owner_id": held[0], "token": held[2]})
+            held = None
+        if held is None:
+            status, answer = await self.api("POST", "/api/resource-reservations",
+                                            {"action": "acquire", "owner_id": owner,
+                                             "expected": expected})
+            if status != 200 and not required:
+                self.unreserved = True
+                return body
+            assert status == 200, answer
+            held = (owner, expected, answer["reservation"]["token"])
+            self._reservation = held
+        return {**body, "execution_owner_id": owner, "resource_reservation_token": held[2]}
+
     async def api(self, method, endpoint, payload=None):
+        if (method, endpoint) == ("POST", "/api/jobs") and isinstance(payload, dict) \
+                and "execution_owner_id" not in payload:
+            # As the Manager does: every Job is sent under its Batch Reservation.
+            payload = await self.reserved(payload, required=False)
+
         def request():
             if self.in_process:
                 handler = object.__new__(self.gateway)
@@ -611,7 +665,7 @@ def test_rest_flash_cycle_through_c3_passes_with_full_readback(in_process):
                 assert "adapter speed 500" in commands
                 erase = "flash erase_address 0x08000000 0x00000c00"
                 index = commands.index("reset halt")
-                assert commands[index:index + 4] == [
+                assert [c for c in commands[index:] if not c.startswith("echo PLASMA_STAGE_")][:4] == [
                     "reset halt", "poll off", "flash probe 0", erase
                 ]
                 assert any(c.startswith("dump_image ") for c in commands)
@@ -634,7 +688,7 @@ def test_rest_opf_flash_does_not_require_unrelated_device_catalog(monkeypatch):
     # adapter is the only Catalog consumer and is optional.
     assert not hasattr(gateway_module, "get_default_device_catalog")
     from plasma_web import legacy_device_selector
-    monkeypatch.setattr(legacy_device_selector, "get_default_device_catalog", catalog_not_installed)
+    monkeypatch.setattr(legacy_device_selector, "read_selector_view", lambda *_: catalog_not_installed())
 
     async def scenario():
         with short_tmp() as directory:
@@ -745,7 +799,10 @@ def test_opf_rest_fail_closed_before_flash(case, options, code):
                     write_selection(stack.opf["engine_record"],
                                     {**stack.opf["engine_data"], "adapter_khz": 2000})
                 _job_id, job = await stack.flash(b"DENIED")
-                assert code in json.dumps(job), job
+                # U7: an unverifiable Active Set grants no Reservation, so the
+                # Job is refused before its Binding is read.
+                assert code in json.dumps(job) or (
+                    stack.unreserved and "Reservation required" in json.dumps(job)), job
                 assert not stack.sim.argvs
                 assert stack.core._sessions == {} and stack.core._site_owners == {}
                 assert not stack.images.exists() or list(stack.images.iterdir()) == []
@@ -853,7 +910,8 @@ def test_rest_multi_profile_invalid_selection_never_writes(selection, code):
                              bundle_options={"profile_count": 2}) as stack:
                 _job_id, job = await stack.flash(b"DENIED", **selection)
                 assert ("JOB_RESOURCE_IDENTITY_UNAVAILABLE" in json.dumps(job)
-                        or "job_binding does not match this Job request" in json.dumps(job)), job
+                        or "job_binding does not match this Job request" in json.dumps(job)
+                        or (stack.unreserved and "Reservation required" in json.dumps(job))), job
                 assert not stack.sim.argvs and not stack.core._sessions
     run(scenario())
 

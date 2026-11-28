@@ -88,10 +88,19 @@ OWNER_PACKAGE = "package_action"
 OWNER_REST_JOB = "rest_job"
 
 
+#: Structured safety evidence attached to a refused ``run`` (see
+#: docs/architecture/site-safety-evidence-v1.md). The Runtime and the Manager
+#: judge it against the Job, Site, session and stage; never the code text alone.
+SAFETY_SCHEMA = "plasma.ppu.site-safety.v1"
+PRE_HARDWARE_DENIED = "PRE_HARDWARE_DENIED"
+FAILED_SAFE_OFF_VERIFIED = "FAILED_SAFE_OFF_VERIFIED"
+
+
 class SiteWorkerDenied(Exception):
-    def __init__(self, code: str):
+    def __init__(self, code: str, safety: dict[str, Any] | None = None):
         super().__init__(code)
         self.code = code
+        self.safety = safety
 
 
 class TransportDenied(Exception):
@@ -305,6 +314,22 @@ class SiteTransportAdapter(Protocol):
             operations: tuple[str, ...] | None = None) -> Mapping[str, Any]: ...
 
 
+def _safety(session: Any, site: int, operation: str, kind: str, code: str) -> dict[str, Any]:
+    """The Worker's own statement of why a refused ``run`` left the Site safe.
+
+    Issued ONLY on the two Adapter contracts that prove it: ``TransportDenied``
+    (refused before any SWD/MMIO/OpenOCD hardware access) and
+    ``TransportFailed`` / an unproven verify-only receipt (hardware was
+    touched, the native owner released and SAFE_OFF was verified). Every
+    other refusal carries no safety statement and stays unproven.
+    """
+    touched = kind != PRE_HARDWARE_DENIED
+    return {"schema": SAFETY_SCHEMA, "class": kind, "job_id": session.job_id,
+            "session_id": session.session_id, "site": site, "operation": operation,
+            "stage": "run", "code": code, "hardware_touched": touched,
+            "safe_off": True if touched else None}
+
+
 def _require(ok: bool, code: str) -> None:
     if not ok:
         raise SiteWorkerDenied(code)
@@ -455,7 +480,8 @@ class SiteWorkerCore:
                 del self._sessions[session_id]
 
     def handle(self, request: object, peer: tuple[int, int, int],
-               role: str | None = None) -> dict[str, Any]:
+               role: str | None = None,
+               event_sink: Callable[[dict[str, Any]], None] | None = None) -> dict[str, Any]:
         try:
             _require(isinstance(request, dict) and request.get("protocol") == PROTOCOL
                      and type(request.get("op")) is str, "REQUEST_INVALID")
@@ -468,12 +494,15 @@ class SiteWorkerCore:
                 _require(op not in CONTROL_OPS, "CONTROL_PEER_DENIED")
             self._drop_if_runtime_restarted()
             if op in CONTROL_OPS:
-                return {"ok": True, "result": self._control(op, request, peer)}
+                return {"ok": True, "result": self._control(op, request, peer, event_sink)}
             return {"ok": True, "result": self._transport(op, request, peer)}
         except SiteWorkerDenied as exc:
+            if exc.safety is not None:
+                return {"ok": False, "error": exc.code, "safety": dict(exc.safety)}
             return {"ok": False, "error": exc.code}
 
-    def _control(self, op: str, request: dict, peer: tuple[int, int, int]) -> dict[str, Any]:
+    def _control(self, op: str, request: dict, peer: tuple[int, int, int],
+                 event_sink: Callable[[dict[str, Any]], None] | None = None) -> dict[str, Any]:
         pid, _uid, _gid = peer
         trusted = self.runtime_pid()
         _require(trusted is not None and pid == trusted, "CONTROL_PEER_DENIED")
@@ -492,6 +521,7 @@ class SiteWorkerCore:
                         "supported_sites": sorted(self.adapter.supported_sites),
                         "operations": sorted(self.adapter.operations),
                         "sealed_sites": sorted(self._sealed),
+                        "admission_record_sites": sorted(self.adapter.startup_sealed_sites()),
                         "not_ready": getattr(self.adapter, "not_ready", None),
                         "identity": dict(self.adapter.identity()),
                         "sessions": sessions,
@@ -583,9 +613,12 @@ class SiteWorkerCore:
                         "address": s.flash_range.address, "length": s.flash_range.length,
                         "bound": True}
         if op == "run":
-            _require(set(request) == {"protocol", "op", "session_id", "site", "operation"}
+            _require(set(request) in ({"protocol", "op", "session_id", "site", "operation"},
+                                      {"protocol", "op", "session_id", "site", "operation", "observe_stages"})
                      and type(request["session_id"]) is str and type(request["site"]) is int
-                     and type(request["operation"]) is str, "REQUEST_INVALID")
+                     and type(request["operation"]) is str
+                     and ("observe_stages" not in request or request["observe_stages"] is True),
+                     "REQUEST_INVALID")
             with self._lock:
                 s = self._sessions.get(request["session_id"])
                 _require(s is not None and not s.closed, "SESSION_UNKNOWN")
@@ -594,7 +627,8 @@ class SiteWorkerCore:
                     _require(request["site"] == s.provider_route["site_id"]
                              and request["operation"] == s.provider_route["operation"],
                              "PROVIDER_ROUTE_MISMATCH")
-            return self._execute(s, request["site"], request["operation"])
+            return self._execute(s, request["site"], request["operation"],
+                                 event_sink if request.get("observe_stages") else None)
         if op == "close_session":
             _require(set(request) == {"protocol", "op", "session_id"}
                      and type(request["session_id"]) is str, "REQUEST_INVALID")
@@ -709,6 +743,7 @@ class SiteWorkerCore:
                 self._site_owners[site] = s.session_id
         return {"session_id": s.session_id, "epoch": self.epoch, "sites": sorted(s.sites),
                 "owner_kind": owner_kind,
+                **({"stage_events": True} if not package else {}),
                 **({"worker_engine_selection_sha256": self.engine_selection_sha256}
                    if expected_engine is not None else {}),
                 **({"provider_route": dict(route), "deadline_monotonic": deadline,
@@ -735,7 +770,8 @@ class SiteWorkerCore:
             s = matches[0]
         return self._execute(s, site, op)
 
-    def _execute(self, s: _Session, site: int, op: str) -> dict[str, Any]:
+    def _execute(self, s: _Session, site: int, op: str,
+                 event_sink: Callable[[dict[str, Any]], None] | None = None) -> dict[str, Any]:
         _require(op in self.adapter.operations, "OPERATION_DENIED")
         with self._lock:
             _require(not s.closed, "SESSION_CLOSED")
@@ -772,10 +808,20 @@ class SiteWorkerCore:
             # fsynced before native admission, SWD, MMIO or OpenOCD can start.
             self._begin_operation_guard(site)
             try:
+                sequence = 0
+                def emit_stage(stage: str, state: str) -> None:
+                    nonlocal sequence
+                    sequence += 1
+                    if event_sink is not None:
+                        event_sink({"job_id": s.job_id, "site_id": site,
+                                    "session_id": s.session_id, "sequence": sequence,
+                                    "stage": stage, "state": state})
                 if op == PROGRAMMING:
                     result = dict(self.adapter.run(
                         site, op, deadline=s.expires, cancel=s.cancel, image=s.image,
-                        flash_range=s.flash_range, operations=steps
+                        flash_range=s.flash_range, operations=steps,
+                        **({"stage_event": emit_stage} if event_sink is not None
+                           and getattr(self.adapter, "supports_stage_events", False) else {})
                     ))
                 elif op == "read":
                     result = dict(self.adapter.run(
@@ -789,11 +835,13 @@ class SiteWorkerCore:
             except TransportDenied as exc:
                 # Contract: Adapter refused before hardware was touched.
                 safe_to_clear_guard = True
-                raise SiteWorkerDenied("TRANSPORT_DENIED:" + exc.code) from None
+                raise SiteWorkerDenied("TRANSPORT_DENIED:" + exc.code, _safety(
+                    s, site, op, PRE_HARDWARE_DENIED, exc.code)) from None
             except TransportFailed as exc:
                 # Contract: native owner release and SAFE_OFF verified.
                 safe_to_clear_guard = True
-                raise SiteWorkerDenied("OPERATION_FAILED_SAFE:" + exc.code) from None
+                raise SiteWorkerDenied("OPERATION_FAILED_SAFE:" + exc.code, _safety(
+                    s, site, op, FAILED_SAFE_OFF_VERIFIED, exc.code)) from None
             except TransportUnknown as exc:
                 self._seal(site, exc.code, s)
                 raise SiteWorkerDenied("OUTCOME_UNKNOWN_SITE_SEALED:" + exc.code) from None
@@ -839,7 +887,8 @@ class SiteWorkerCore:
             safe_to_clear_guard = True
             if unproven is not None:
                 # verify-only / read never write: SAFE_OFF is proven, the result is not.
-                raise SiteWorkerDenied("OPERATION_FAILED_SAFE:" + unproven)
+                raise SiteWorkerDenied("OPERATION_FAILED_SAFE:" + unproven, _safety(
+                    s, site, op, FAILED_SAFE_OFF_VERIFIED, unproven))
             # A cancelled or invalidated Session must not claim Job PASS even
             # when its adapter eventually completes with proven SAFE_OFF.
             # Serialize the final decision against close/restart invalidation.
@@ -919,7 +968,13 @@ class SiteWorkerServer:
                         request = json.loads(data.decode("utf-8"))
                     except (ValueError, UnicodeDecodeError):
                         request = None
-                    response = self.core.handle(request, peer, self.role)
+                    def send_stage(event: dict[str, Any]) -> None:
+                        try:
+                            conn.sendall((json.dumps({"stage_event": event}) + "\n").encode())
+                        except OSError:
+                            pass  # Observation cannot alter the hardware outcome.
+                    response = self.core.handle(request, peer, self.role,
+                                                send_stage if self.role == "control" else None)
                 conn.sendall((json.dumps(response, sort_keys=True) + "\n").encode())
             except OSError:
                 pass
@@ -941,9 +996,10 @@ class SiteWorkerClient:
         self.socket_path = Path(socket_path)
         self.timeout_s = timeout_s
 
-    def call(self, op: str, **fields: Any) -> dict[str, Any]:
+    def call(self, op: str, *, _socket_timeout_s: float | None = None,
+             **fields: Any) -> dict[str, Any]:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
-            sock.settimeout(self.timeout_s)
+            sock.settimeout(self.timeout_s if _socket_timeout_s is None else _socket_timeout_s)
             sock.connect(str(self.socket_path))
             sock.sendall((json.dumps({"protocol": PROTOCOL, "op": op, **fields}) + "\n").encode())
             data = b""

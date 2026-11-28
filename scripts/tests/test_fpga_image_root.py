@@ -73,6 +73,8 @@ class GenericImageRootTests(unittest.TestCase):
         self.port = FakePort(self.release)
         self.stack.enter_context(patch.object(stage, "STATE", self.folder / "state.json"))
         self.stack.enter_context(patch.object(stage, "CHILD", self.folder / "child.json"))
+        self.reservation = self.folder / "ppu-resource-reservation.json"
+        self.stack.enter_context(patch.object(stage, "RUNTIME_RESERVATION", self.reservation))
         self.stack.enter_context(patch.object(stage, "trusted_local"))
         self.stack.enter_context(patch.object(stage, "_state_file_trusted"))
         self.stack.enter_context(patch.object(stage.guard, "RootZ2TargetPort",
@@ -291,6 +293,35 @@ class GenericImageRootTests(unittest.TestCase):
             self.release.firmware_name, self.release.recovery_name])
         self.assertEqual(stage.read_state(self.release)["status"], "RECOVERY")
         self.assertEqual(stage.run("download")["result"], "LOADED_AND_HELD")
+
+    def test_no_operator_pl_change_while_a_batch_holds_the_ppu(self):
+        """U11: download / test / restore refuse an ACTIVE Runtime Reservation."""
+        self.assertEqual(stage.run("download")["result"], "LOADED_AND_HELD")
+        writes = list(self.port.writes)
+        self.reservation.write_text(json.dumps({"state": "ACTIVE", "owner_id": "batch-1"}))
+        for verb in ("download", "test", "restore"):
+            with self.assertRaisesRegex(stage.ImageDeploymentDenied,
+                                        "RUNTIME_RESOURCE_RESERVATION_ACTIVE"):
+                stage.run(verb)
+        self.assertEqual(self.port.writes, writes)
+        # A settled or isolated Reservation does not block operator recovery.
+        for state in ("RECOVERY_REQUIRED", "RELEASED"):
+            self.reservation.write_text(json.dumps({"state": state}))
+            self.assertEqual(stage.run("test")["result"], "IDENTITY_PASS")
+
+    def test_an_unreadable_runtime_reservation_fails_closed(self):
+        self.assertEqual(stage.run("download")["result"], "LOADED_AND_HELD")
+        for content in (b"not json", b"[]", b'{"state": 1}'):
+            self.reservation.write_bytes(content)
+            with self.assertRaisesRegex(stage.ImageDeploymentDenied,
+                                        "RUNTIME_RESERVATION_UNREADABLE"):
+                stage.run("test")
+        # A link (e.g. to a device) is never followed.
+        self.reservation.unlink()
+        self.reservation.symlink_to("/dev/zero")
+        with self.assertRaisesRegex(stage.ImageDeploymentDenied,
+                                    "RUNTIME_RESERVATION_UNREADABLE"):
+            stage.run("test")
 
     def test_identity_requires_manual_download_first(self):
         for verb in ("test", "restore"):
@@ -761,6 +792,135 @@ class SiteAdmissionVanishedPidPolicyTests(unittest.TestCase):
         self.assertEqual(result, (False, ["1000"]))
         self.assertEqual(detail["status"], "PID_REUSED_DURING_SCAN")
 
+    # ------------------------------------- ESRCH (2-Site HIL 2026-11-23)
+    def esrch_on(self, victim, phase, *, after=None, error=ProcessLookupError):
+        """Raise ``error`` when ``phase`` of PID ``victim`` is read.
+
+        ``after(directory)`` runs first: remove the entry (confirmed exit),
+        recreate it (PID reuse) or leave it (live / zombie task).
+        """
+        import contextlib
+        directory = self.proc / str(victim)
+        leaf = {"STAT": "stat", "MAPS": "maps", "FD": "fd"}[phase]
+        target = directory / leaf
+        original_read, original_iterdir = Path.read_text, Path.iterdir
+        fired = []
+
+        def fire():
+            fired.append(phase)
+            if after is not None:
+                after(directory)
+            raise error("synthetic procfs " + error.__name__)
+
+        def read(path, *args, **kwargs):
+            if path == target and not fired:
+                fire()
+            return original_read(path, *args, **kwargs)
+
+        def iterdir(path):
+            if path == target and not fired:
+                fire()
+            return original_iterdir(path)
+
+        stack = contextlib.ExitStack()
+        stack.enter_context(patch.object(Path, "read_text", new=read))
+        stack.enter_context(patch.object(Path, "iterdir", new=iterdir))
+        return stack
+
+    @staticmethod
+    def remove(directory):
+        import shutil
+        shutil.rmtree(directory)
+
+    def test_esrch_with_confirmed_exit_is_skipped_in_every_phase(self):
+        for phase in ("STAT", "FD", "MAPS"):
+            with self.subTest(phase=phase):
+                self.pid(1000)
+                self.pid(2000)
+                with self.esrch_on(1000, phase, after=self.remove):
+                    result, detail = self.scan("skip")
+                self.assertEqual(result, (True, []))
+                self.assertEqual((detail["status"], detail["attempt"], detail["rescans"],
+                                  detail["vanished_skipped"], detail["observed"]),
+                                 ("COMPLETE", 1, 0, 1, 1))
+                self.remove(self.proc / "2000")
+
+    def test_esrch_of_a_present_pid_fails_closed_in_every_phase(self):
+        """A live or zombie task (entry still listed) is not a confirmed exit."""
+        for phase in ("STAT", "FD", "MAPS"):
+            with self.subTest(phase=phase):
+                self.pid(1000)
+                with self.esrch_on(1000, phase):
+                    result, detail = self.scan("skip")
+                self.assertEqual(result, (False, ["1000"]))
+                self.assertEqual((detail["status"], detail["phase"], detail["error"]),
+                                 ("PROC_VISIBILITY_DENIED", phase, "ProcessLookupError"))
+                self.remove(self.proc / "1000")
+
+    def test_esrch_then_pid_reused_fails_closed(self):
+        def reuse(directory):
+            self.remove(directory)
+            self.pid(1000, start=4242)  # a new process already owns the PID
+        self.pid(1000, start=7)
+        with self.esrch_on(1000, "MAPS", after=reuse):
+            result, detail = self.scan("skip")
+        self.assertEqual(result, (False, ["1000"]))
+        self.assertEqual(detail["status"], "PROC_VISIBILITY_DENIED")
+
+    def test_esrch_with_unprovable_disappearance_fails_closed(self):
+        """EACCES (or any error) on the confirming stat proves nothing."""
+        self.pid(1000)
+        original_stat = Path.stat
+        def stat(path, *args, **kwargs):
+            if path == self.proc / "1000":
+                raise PermissionError("cannot establish PID disappearance")
+            return original_stat(path, *args, **kwargs)
+        with self.esrch_on(1000, "MAPS"), patch.object(Path, "stat", new=stat):
+            result, detail = self.scan("skip")
+        self.assertEqual(result, (False, ["1000"]))
+        self.assertEqual(detail["status"], "PROC_VISIBILITY_DENIED")
+
+    def test_eacces_is_never_an_exit_even_when_the_entry_is_gone(self):
+        self.pid(1000)
+        self.pid(2000)
+        with self.esrch_on(1000, "MAPS", after=self.remove, error=PermissionError):
+            result, detail = self.scan("skip")
+        self.assertEqual(result, (False, ["1000"]))
+        self.assertEqual((detail["status"], detail["error"]),
+                         ("PROC_VISIBILITY_DENIED", "PermissionError"))
+
+    def test_esrch_exit_under_maintenance_policy_rescans_and_stays_bounded(self):
+        self.pid(1000)
+        self.pid(2000)
+        with self.esrch_on(1000, "MAPS", after=self.remove):
+            result, detail = self.scan("rescan")
+        self.assertEqual(result, (True, []))
+        self.assertEqual((detail["status"], detail["rescans"], detail["attempt"]),
+                         ("COMPLETE", 1, 2))
+        # Every pass loses a PID to ESRCH: the bounded rescan is exhausted.
+        import shutil
+        original = Path.read_text
+        victims = {"1000", "1001", "1002", "1003"}
+        for number in (1000, 1001, 1002, 1003):
+            self.pid(number)
+        def read(path, *args, **kwargs):
+            if path.name == "maps" and path.parent.name in victims and path.parent.exists():
+                shutil.rmtree(path.parent)
+                raise ProcessLookupError("synthetic reaped task")
+            return original(path, *args, **kwargs)
+        with patch.object(Path, "read_text", new=read):
+            result, detail = self.scan("rescan")
+        self.assertFalse(result[0])
+        self.assertEqual(detail["status"], "VANISHED_PID_RESCAN_EXHAUSTED")
+
+    def test_conflict_is_still_refused_when_another_pid_exits_with_esrch(self):
+        self.pid(1000, fds=("/dev/uio1",))
+        self.pid(2000)
+        with self.esrch_on(2000, "MAPS", after=self.remove):
+            result, detail = self.scan("skip")
+        self.assertEqual(result, (True, ["1000"]))
+        self.assertEqual((detail["status"], detail["vanished_skipped"]), ("PROC_CONFLICT", 1))
+
     def test_stable_pid_identity_is_unchanged_behaviour(self):
         self.pid(1000, start=5)
         result, detail = self.scan("skip")
@@ -805,6 +965,208 @@ class SiteAdmissionPolicyWiringTests(unittest.TestCase):
             port.runtime_program_facts()
         self.assertTrue(facts.call_args.kwargs["runtime_program_session"])
         self.assertNotIn("vanished_pids", facts.call_args.kwargs)
+
+
+class SiteAdmissionImageHashCacheTests(unittest.TestCase):
+    """U12: Site admission reuses a proven digest; nothing else does."""
+
+    def setUp(self):
+        self.td = tempfile.TemporaryDirectory()
+        self.addCleanup(self.td.cleanup)
+        base = Path(self.td.name)
+        self.firmware = base / "firmware"
+        self.firmware.mkdir()
+        self.owner = base / "owner"
+        self.owner.mkdir(mode=0o700)
+        self.image = self.firmware / "candidate.bin"
+        self.image.write_bytes(b"candidate image bytes")
+        self.sha = hashlib.sha256(b"candidate image bytes").hexdigest()
+        self.settle(self.image)
+        for target, value in (("FIRMWARE", self.firmware),
+                              ("IMAGE_SHA_CACHE", self.owner / "image-sha-cache.json")):
+            patcher = patch.object(guard, target, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        patcher = patch.object(guard, "protected")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.hashes = 0
+        real = guard.hashlib.sha256
+
+        def counting(*args):
+            self.hashes += 1
+            return real(*args)
+        patcher = patch.object(guard.hashlib, "sha256", side_effect=counting)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    @staticmethod
+    def settle(path):
+        # Age mtime; ctime stays "now", so pretend the clock moved on.
+        os.utime(path, ns=(1, 1))
+
+    def later(self):
+        return patch.object(guard.time, "time_ns",
+                            return_value=self.image.stat().st_ctime_ns + 3_000_000_000)
+
+    def run_cached(self, expected=None, boot="boot-a"):
+        return guard.sha_file_cached(self.image, expected or self.sha, boot_id=boot)
+
+    def test_second_admission_reuses_proven_digest(self):
+        with self.later():
+            self.assertEqual(self.run_cached(), (self.sha, "FULL"))
+            self.assertEqual(self.run_cached(), (self.sha, "CACHE"))
+        self.assertEqual(self.hashes, 1)
+        cache = self.owner / "image-sha-cache.json"
+        self.assertEqual(cache.stat().st_mode & 0o777, 0o600)
+
+    def test_rewritten_image_is_hashed_again_and_refused(self):
+        with self.later():
+            self.run_cached()
+        self.image.write_bytes(b"candidate image BYTES")  # same size, new ctime
+        with self.later(), self.assertRaisesRegex(guard.TargetSafetyDenied,
+                                                  "FIRMWARE_BYTES_CHANGED"):
+            self.run_cached()
+
+    def test_replaced_image_with_restored_mtime_misses(self):
+        with self.later():
+            self.run_cached()
+        replacement = self.firmware / "new.bin"
+        replacement.write_bytes(b"candidate image BYTES")
+        os.utime(replacement, ns=(1, 1))
+        os.replace(replacement, self.image)
+        with self.later(), self.assertRaisesRegex(guard.TargetSafetyDenied,
+                                                  "FIRMWARE_BYTES_CHANGED"):
+            self.run_cached()
+
+    def test_other_boot_or_other_expected_digest_never_hits(self):
+        with self.later():
+            self.run_cached()
+            self.assertEqual(self.run_cached(boot="boot-b"), (self.sha, "FULL"))
+            with self.assertRaisesRegex(guard.TargetSafetyDenied,
+                                        "FIRMWARE_BYTES_CHANGED"):
+                self.run_cached(expected="b" * 64)
+
+    def test_recently_changed_image_is_not_cached(self):
+        with patch.object(guard.time, "time_ns",
+                          return_value=self.image.stat().st_ctime_ns + 1):
+            self.run_cached()
+            self.assertEqual(self.run_cached(), (self.sha, "FULL"))
+        self.assertFalse((self.owner / "image-sha-cache.json").exists())
+
+    def test_mismatch_is_never_cached(self):
+        with self.later(), self.assertRaises(guard.TargetSafetyDenied):
+            self.run_cached(expected="c" * 64)
+        self.assertFalse((self.owner / "image-sha-cache.json").exists())
+
+    def test_untrusted_or_corrupt_cache_is_ignored(self):
+        cache = self.owner / "image-sha-cache.json"
+        forged = {"entries": {"candidate.bin": {
+            "boot_id": "boot-a", "sha256": self.sha,
+            "stat": guard._stat_identity(self.image.stat())}}}
+        for mode, body in ((0o644, json.dumps(forged)), (0o600, "{not json")):
+            with self.subTest(mode=mode):
+                cache.unlink(missing_ok=True)
+                cache.write_text(body)
+                cache.chmod(mode)
+                with patch.object(guard.time, "time_ns", return_value=0):
+                    self.assertEqual(self.run_cached(), (self.sha, "FULL"))
+        link = self.owner / "elsewhere.json"
+        cache.unlink()
+        link.write_text(json.dumps(forged))
+        link.chmod(0o600)
+        cache.symlink_to(link)
+        with patch.object(guard.time, "time_ns", return_value=0):
+            self.assertEqual(self.run_cached(), (self.sha, "FULL"))
+
+    def test_only_site_admission_enables_cache(self):
+        import threading
+        for site, enabled in ((1, True), (2, True), (None, False)):
+            port = guard.RootZ2TargetPort(release=object())
+            port._locked, port._lock_owner_pid = True, os.getpid()
+            port._lock_owner_thread = threading.get_ident()
+            port._site = site
+            with self.subTest(site=site), patch.object(
+                    guard, "read_live_z2_facts", side_effect=lambda **kw: kw) as facts:
+                port.current_facts()
+                self.assertIs(facts.call_args.kwargs["image_hash_cache"], enabled)
+        with patch.object(guard, "read_live_z2_facts",
+                          side_effect=lambda **kw: kw) as facts:
+            port.runtime_program_facts()
+        self.assertNotIn("image_hash_cache", facts.call_args.kwargs)
+
+    def test_image_sha256_for_reload_stays_full(self):
+        with self.later():
+            self.run_cached()
+        with patch.object(guard, "sha_file_cached",
+                          side_effect=AssertionError("reload must not use cache")):
+            self.assertEqual(guard.sha_file(self.image, self.sha), self.sha)
+
+
+class RootLazyHwhParserImportTests(unittest.TestCase):
+    """WO-2 F1: Site admission imports the Root modules on every Job; only
+    HWH validation needs ElementTree. Each case runs in a FRESH interpreter
+    with the Z2 admission flags (-I -B) so another test cannot preload xml.
+    """
+
+    REPO = Path(__file__).resolve().parents[2]
+    RELEASE = "pl/hil/releases/swd-independent-d0add58c/plasma-image-manifest.json"
+    HWH = "pl/tests/fixtures/swd-independent-d0add58c/system.hwh"
+
+    def fresh(self, body):
+        import subprocess
+        code = ("import json, sys\n"
+                f"sys.path.insert(0, {str(self.REPO)!r})\n" + body)
+        done = subprocess.run([sys.executable, "-I", "-B", "-c", code],
+                              capture_output=True, text=True, timeout=120)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return json.loads(done.stdout.strip().splitlines()[-1])
+
+    def test_root_modules_import_without_elementtree(self):
+        out = self.fresh(
+            "from pl.hil import fpga_image_guard, fpga_image_admission, fpga_image_root\n"
+            "print(json.dumps({'xml': 'xml.etree.ElementTree' in sys.modules,\n"
+            "  'validate': callable(fpga_image_root.validate_hwh_bytes)}))\n")
+        self.assertEqual(out, {"xml": False, "validate": True})
+
+    def test_hwh_validation_unchanged_with_lazy_parser(self):
+        out = self.fresh(f"""
+from pathlib import Path
+from pl.hil import fpga_image_root as root
+release = root.parse_image_manifest_bytes(Path({str(self.REPO / self.RELEASE)!r}).read_bytes())
+good = Path({str(self.REPO / self.HWH)!r}).read_bytes()
+before = 'xml.etree.ElementTree' in sys.modules
+root.validate_hwh_bytes(good, release)
+after = 'xml.etree.ElementTree' in sys.modules
+cases = {{
+    'empty': b'', 'not_bytes': 'text', 'too_large': b'x' * 4_000_001,
+    'malformed': b'<ROOT><MEMRANGE', 'bad_number': good.replace(b'0x43C01000', b'0xZZ', 1),
+    'no_ranges': b'<hwh/>',
+    'target': good.replace(b'DEVICE="7z020"', b'DEVICE="7z030"'),
+    'identity': (b"<ROOT><SYSTEMINFO BOARD='pynq-z2' DEVICE='7z020' PACKAGE='clg400' "
+                 b"SPEEDGRADE='-1'/><MEMRANGE MASTERBUSINTERFACE='M_AXI_GP0' "
+                 b"BASEVALUE='0x43c01000' HIGHVALUE='0x43c01fff'/></ROOT>"),
+}}
+codes = {{}}
+for name, raw in cases.items():
+    try:
+        root.validate_hwh_bytes(raw, release)
+        codes[name] = 'ACCEPTED'
+    except root.ImageDeploymentDenied as exc:
+        codes[name] = str(exc)
+print(json.dumps({{'before': before, 'after': after, 'codes': codes}}))
+""")
+        self.assertEqual((out["before"], out["after"]), (False, True))
+        self.assertEqual(out["codes"], {
+            "empty": "IMAGE_HWH_SIZE_DENIED",
+            "not_bytes": "IMAGE_HWH_SIZE_DENIED",
+            "too_large": "IMAGE_HWH_SIZE_DENIED",
+            "malformed": "IMAGE_HWH_INVALID",
+            "bad_number": "IMAGE_HWH_INVALID",
+            "no_ranges": "IMAGE_HWH_RANGE_INVALID",
+            "target": "IMAGE_HWH_TARGET_MISMATCH",
+            "identity": "IMAGE_HWH_IDENTITY_RANGE_MISMATCH",
+        })
 
 
 class RootAdmissionFailureClassificationTests(unittest.TestCase):
@@ -875,6 +1237,15 @@ class RootAdmissionFailureClassificationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "MANAGER_LOAD_PROVENANCE_UNPROVEN"):
             admission.check_exact(**dict(common, passive=facts,
                                          original_manager_load="no load"))
+        # Same code, now attributable: numeric PID/start time and fixed tokens.
+        conflict = {"pid": "4242", "start_time": "913377", "device": "DEVMEM",
+                    "reason": "OWNER_UNPROVEN", "stage": "LOCK", "revalidation": "STILL_HELD"}
+        with self.assertRaisesRegex(
+                ValueError, "^PROC_RESOURCE_OWNER_CONFLICT:4242:913377:DEVMEM:"
+                            "OWNER_UNPROVEN:LOCK:STILL_HELD$"):
+            admission.check_exact(**dict(common, passive=facts | {
+                "proc_conflicts": ["4242"],
+                "proc_scan_diagnostic": {"status": "PROC_CONFLICT", "conflict": conflict}}))
 
     def test_mmio_still_denies_wrong_aperture_or_owner(self):
         release, facts = self.facts()
@@ -1061,6 +1432,8 @@ class ProgramSessionProcScanSplitTests(unittest.TestCase):
         self.assertEqual(facts["proc_conflicts"], ["untrusted-owner"])
         self.assertEqual(set(timings),
                          {"image_hash", "kernel_owners", "process_census"})
+        self.assertEqual(facts["image_hash_source"],
+                         {"candidate": "FULL", "recovery": "FULL"})
         self.assertTrue(all(type(ms) is float and ms >= 0
                             for ms in timings.values()))
 

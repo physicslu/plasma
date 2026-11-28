@@ -12,6 +12,9 @@ from .bootstrap import (
     BootstrapCredentialError,
     BootstrapCredentialStore,
     BootstrapManagerError,
+    PPU_CLASS_MOCK,
+    PPU_CLASS_PHYSICAL,
+    PPU_CLASS_UNKNOWN,
     ControllerReplacedError,
     ManagerBootstrapCoordinator,
 )
@@ -53,6 +56,10 @@ RETIRED_PROGRAMMING_ACTIONS = (
     re.compile(r"^programming/starts$"),
     re.compile(r"^programming/starts/[0-9a-f]{32}$"),
     re.compile(r"^programming/starts/[0-9a-f]{32}/void$"),
+    # Retired in U2: the single plan + run. Every programming Job, Read
+    # Memory included, is a Batch attempt at /api/programming/batches.
+    re.compile(r"^programming/plans$"),
+    re.compile(r"^programming/runs$"),
 )
 
 
@@ -186,8 +193,13 @@ class BootstrapPlasmaManagerHandler(base_server.PlasmaManagerHandler):
         self._json(status, {"ok": False, "error": {"code": code, "message": str(exc)}})
 
     def _trusted_idle_observation(self, alias: str) -> bool:
+        return self._trusted_observation(alias) and not self._alias_has_active_execution(alias)
+
+    def _trusted_observation(self, alias: str) -> bool:
+        """The fleet observation is current and of the right PPU. Says nothing
+        about Site activity, so it is the part a programming admission keeps."""
         item = self._fleet_item_for_alias(alias)
-        if item is None or self._alias_has_active_execution(alias):
+        if item is None:
             return False
         observation = item.get("observation")
         return (
@@ -278,6 +290,16 @@ class BootstrapPlasmaManagerHandler(base_server.PlasmaManagerHandler):
         fleet poller, the Bootstrap coordinator, the registry - which is what
         this judgement is made of.
 
+        This is the PROGRAMMING admission of the Platform layer, not the
+        Platform maintenance gate: it does not ask whether a Site of the PPU
+        is active. Whether THIS Site is released, and whether the PPU's
+        execution lease is held by this Batch or by another owner, is judged
+        per Site from the PPU's own live state (``target_block``) and finally
+        by the PPU's atomic lease at Job admission. A 2 s fleet snapshot of a
+        peer Site's activity is never a reason to hold a released Site.
+        Platform maintenance (``_bootstrap_mutation_allowed``) still requires
+        the whole PPU idle.
+
         Those three ARE the shared control. If any of them is missing, this
         gate cannot be executed at all, and that is not one PPU's problem: it
         is reported as a shared failure rather than quietly degrading into
@@ -293,18 +315,21 @@ class BootstrapPlasmaManagerHandler(base_server.PlasmaManagerHandler):
         # other existing Bootstrap HTTP surfaces on their own policy path.
         probe._fleet_item_for_alias = probe._programming_fleet_item_for_alias
         try:
-            block = cls._platform_mutation_block(probe, alias)
+            block = cls._platform_mutation_block(probe, alias, programming=True)
         except (BootstrapManagerError, PPUHTTPError) as exc:
             return TARGET_STATE_UNAVAILABLE, f"PPU_PLATFORM_STATE_UNREADABLE_{type(exc).__name__}"
         except Exception as exc:
             return SHARED_CONTROL_FAILURE, f"PLATFORM_AUTHORITY_UNJUDGEABLE_{type(exc).__name__}"
         return None if block is None else (TARGET_NOT_READY, block[0].upper())
 
-    def _platform_mutation_block(self, alias: str) -> tuple[str, str] | None:
+    def _platform_mutation_block(self, alias: str, *,
+                                 programming: bool = False) -> tuple[str, str] | None:
         # Platform maintenance authorization is independent from programming
         # Registration. Registration controls managed Site/programming admission;
         # this gate instead proves the PPU is safe to mutate at the Platform layer.
-        if self._alias_has_active_execution(alias):
+        # ``programming``: the same Platform states and observation trust, minus
+        # the PPU-wide "no Site active" condition, which only maintenance needs.
+        if not programming and self._alias_has_active_execution(alias):
             return ("ppu_busy",
                     "active PPU Jobs must finish or be cancelled before Platform maintenance")
         platform = self._bootstrap().status(alias)
@@ -325,6 +350,11 @@ class BootstrapPlasmaManagerHandler(base_server.PlasmaManagerHandler):
             return None
 
         if runtime_state == "runtime_active":
+            if programming:
+                if not self._trusted_observation(alias):
+                    return ("ppu_observation_untrusted",
+                            "a current trusted PPU observation is required for programming admission")
+                return None
             if not self._trusted_idle_observation(alias):
                 return ("ppu_idle_state_unproven",
                         "a current trusted idle PPU observation is required for normal Runtime "
@@ -336,7 +366,8 @@ class BootstrapPlasmaManagerHandler(base_server.PlasmaManagerHandler):
                 f"Runtime state {runtime_state!r} is not eligible for normal Platform maintenance")
 
     def _retired_programming_route(self, action: str) -> bool:
-        """The alias-scoped Batch and start routes retired in PR-C (ADR 5.8).
+        """The alias-scoped Batch and start routes retired in PR-C (ADR 5.8),
+        and the single plan + run retired in U2.
 
         410 rather than 404: the route existed and is gone, so a Console
         still running the pre-upgrade JavaScript can say so instead of
@@ -348,8 +379,9 @@ class BootstrapPlasmaManagerHandler(base_server.PlasmaManagerHandler):
             return False
         self._json(HTTPStatus.GONE, {"ok": False, "error": {
             "code": "programming_route_retired",
-            "message": ("this alias-scoped programming route retired: a Batch and its "
-                        "start are owned by the Manager, not by a PPU, and live at "
+            "message": ("this alias-scoped programming route retired: every programming "
+                        "Job (Read Memory included) is an attempt of a Manager-owned Batch; "
+                        "a Batch and its start live at "
                         "/api/programming/batches and /api/programming/starts. Nothing "
                         "was started. Reload the Console to load the current version."),
         }})
@@ -405,7 +437,7 @@ class BootstrapPlasmaManagerHandler(base_server.PlasmaManagerHandler):
 
     def _bootstrap_get(self, alias: str, action: str) -> None:
         if action == "programming/routes":
-            self._programming_call(lambda: (HTTPStatus.OK, self._programming().list_routes()))
+            self._programming_call(lambda: (HTTPStatus.OK, self._programming().list_routes(alias)))
             return
         run_match = PROGRAMMING_RUN_RE.fullmatch(action)
         if run_match is not None:
@@ -644,17 +676,6 @@ class BootstrapPlasmaManagerHandler(base_server.PlasmaManagerHandler):
                     return
                 finally:
                     gate.end_platform_launch(alias)
-            if action == "programming/plans":
-                self._programming_call(
-                    lambda: (HTTPStatus.OK, self._programming().plan(alias, body)))
-                return
-            if action == "programming/runs":
-                # Same Platform safety gate as manual B2/B3 (idle, no recovery).
-                if not self._bootstrap_mutation_allowed(alias):
-                    return
-                self._programming_call(
-                    lambda: (HTTPStatus.ACCEPTED, self._programming().start(alias, body)))
-                return
             if self._retired_programming_route(action):
                 return
             ack_match = PROGRAMMING_ACK_RE.fullmatch(action)
@@ -759,7 +780,28 @@ class BootstrapPlasmaManagerHandler(base_server.PlasmaManagerHandler):
             alias, action = bootstrap
             self._bootstrap_get(alias, action)
             return
+        if parsed.path == "/api/fleet":
+            self._json(HTTPStatus.OK, self._classified_fleet(self._poller().snapshot()))
+            return
         super().do_GET()
+
+    def _classified_fleet(self, snapshot: dict) -> dict:
+        """Fleet with each PPU's enrollment-proven class (built-in Mock PPU,
+        M2): Mock PPUs are labelled and counted apart, never by their alias."""
+        try:
+            credentials = self._bootstrap().credentials
+        except BootstrapManagerError:
+            credentials = None
+        ppus = [dict(item) for item in snapshot.get("ppus") or [] if isinstance(item, dict)]
+        for item in ppus:
+            alias = item.get("alias")
+            item["ppu_class"] = (credentials.ppu_class(alias)
+                                 if credentials is not None and isinstance(alias, str)
+                                 else PPU_CLASS_UNKNOWN)
+        summary = dict(snapshot.get("summary") or {})
+        summary["mock_ppus"] = sum(item["ppu_class"] == PPU_CLASS_MOCK for item in ppus)
+        summary["physical_ppus"] = sum(item["ppu_class"] == PPU_CLASS_PHYSICAL for item in ppus)
+        return {**snapshot, "summary": summary, "ppus": ppus}
 
     def do_POST(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)

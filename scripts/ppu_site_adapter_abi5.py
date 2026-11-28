@@ -65,6 +65,7 @@ _DUMP_CMD = re.compile(r"dump_image \{[^{}]+\} (0x[0-9a-f]{8}) (0x[0-9a-f]{8})\Z
 DPREG0 = re.compile(r"PLASMA_DPREG0=(0x[0-9a-fA-F]+)")
 SAFE_OFF = "SAFE_OFF_MODE_OFF_VERIFIED"
 ADMIT_TIMEOUT_S = 120
+XL_TARGET_CONFIG = "target/stm32f103xl.cfg"
 
 #: A Root denial code: one upper-case token, optionally followed by up to six
 #: ``:``-separated fields of letters, digits or ``_`` (e.g. the /proc census
@@ -152,6 +153,7 @@ class SafeOff:
 
 class Abi5OpenocdAdapter:
     name = "z2-abi5-swd-openocd5088"
+    supports_stage_events = True
     supported_sites = frozenset({1, 2})
     # ``programming`` runs any
     # legal ordered erase / program / verify list; ``read`` is independent.
@@ -295,14 +297,26 @@ class Abi5OpenocdAdapter:
                         actions: list[str]) -> list[str]:
         """The qualified programming preamble and ending around exactly the
         given actions; no caller-supplied Tcl."""
+        target_config = self._target_config(bound)
+        xl_route = target_config == XL_TARGET_CONFIG
+        if xl_route and (bound.profile.flash_base != 0x08000000
+                         or bound.profile.flash_size not in (768 * 1024, 1024 * 1024)
+                         or bound.profile.erase_granularity != 2048):
+            raise TransportDenied("FLASH_PROFILE_TARGET_MISMATCH")
+        config = (["-f", "target/stm32f1x.cfg", "-f", target_config]
+                  if xl_route else ["-f", target_config])
+        guard = (["-c", f"plasma_flash_capacity_guard {bound.profile.flash_size // 1024}"]
+                 if xl_route else [])
         return [
             *self._base_argv(site),
-            "-f", self._target_config(bound),
+            *config,
             "-c", f"adapter speed {self._clock_khz(bound.profile)}",
             "-c", "init",
             "-c", "reset halt",
             "-c", "poll off",
+            *guard,
             "-c", "flash probe 0",
+            *(["-c", "flash probe 1"] if xl_route else []),
             *[part for action in actions for part in ("-c", action)],
             "-c", "reset run",
             "-c", "shutdown",
@@ -313,9 +327,32 @@ class Abi5OpenocdAdapter:
         commands = [argv[i + 1] for i, part in enumerate(argv[:-1]) if part == "-c"]
         return [m.groups() for m in map(pattern.match, commands) if m]
 
+    @staticmethod
+    def _erase_segments(profile: FlashProfile, address: int, length: int) -> list[tuple[int, int]]:
+        """Keep a two-bank XL erase page based, including whole-bank ranges."""
+        if profile.target_config != XL_TARGET_CONFIG:
+            return [(address, length)]
+        if ((address - profile.flash_base) % profile.erase_granularity
+                or length % profile.erase_granularity):
+            raise TransportDenied("FLASH_RANGE_INVALID")
+        start, end = address, address + length
+        bank_2 = profile.flash_base + 512 * 1024
+        points = [start] + ([bank_2] if start < bank_2 < end else []) + [end]
+        result: list[tuple[int, int]] = []
+        for first, last in zip(points, points[1:]):
+            bank_start = profile.flash_base if first < bank_2 else bank_2
+            bank_end = bank_2 if first < bank_2 else profile.flash_base + profile.flash_size
+            if first == bank_start and last == bank_end:
+                split = last - profile.erase_granularity
+                result.extend(((first, split - first), (split, last - split)))
+            else:
+                result.append((first, last - first))
+        return result
+
     def _run_operations(self, site: int, operations: tuple[str, ...], *, deadline: float,
                         cancel: threading.Event, image: FlashImage | None,
-                        flash_range: FlashRange | None) -> Mapping[str, Any]:
+                        flash_range: FlashRange | None,
+                        stage_event: Callable[[str, str], None] | None = None) -> Mapping[str, Any]:
         """``programming`` (ordered erase / program / verify list) or ``read``.
 
         One admitted OpenOCD session runs exactly the listed steps in order;
@@ -348,6 +385,12 @@ class Abi5OpenocdAdapter:
             erase_address, erase_length = address, length
         base = {"icpn": bound.icpn, "target_config": bound.profile.target_config,
                 **self._clock_evidence(bound.profile)}
+        def emit(stage: str, event: str) -> None:
+            if stage_event is not None:
+                try:
+                    stage_event(stage, event)
+                except Exception:
+                    pass  # Observation cannot alter a completed Flash operation.
 
         with tempfile.TemporaryDirectory(prefix="plasma-c3-op-") as directory:
             staged = Path(directory) / "normalized-image.bin"
@@ -356,42 +399,63 @@ class Abi5OpenocdAdapter:
             # erase-only proves the range blank, Read returns it.
             reads_back = operations[-1] in ("verify", "erase", "read")
             actions: list[str] = []
+            def action(stage: str, command: str, *, final: bool = False) -> None:
+                actions.extend((f"echo PLASMA_STAGE_STARTED_{stage}", command))
+                if not final:
+                    actions.append(f"echo PLASMA_STAGE_COMPLETED_{stage}")
             if "erase" in operations:
-                actions.append(f"flash erase_address 0x{erase_address:08x} 0x{erase_length:08x}")
+                erase_segments = self._erase_segments(bound.profile, erase_address, erase_length)
+                actions.append("echo PLASMA_STAGE_STARTED_erase")
+                actions.extend(f"flash erase_address 0x{start:08x} 0x{size:08x}"
+                               for start, size in erase_segments)
+                if operations[-1] != "erase":
+                    actions.append("echo PLASMA_STAGE_COMPLETED_erase")
             if "program" in operations:
                 staged.write_bytes(image.payload)
                 staged.chmod(0o600)
                 # No ``erase`` keyword: Program never erases by itself.
-                actions.append(f"flash write_image {self._tcl_path(staged)} 0x{address:08x} bin")
+                action("program", f"flash write_image {self._tcl_path(staged)} 0x{address:08x} bin",
+                       final=operations[-1] == "program")
             if reads_back:
+                if "verify" in operations:
+                    actions.append("echo PLASMA_STAGE_STARTED_verify")
                 actions.append(f"dump_image {self._tcl_path(readback)} 0x{address:08x} 0x{length:08x}")
             argv = self._operation_argv(site, bound, actions)
             log, rc, safe_off = self._session(site, deadline=deadline, cancel=cancel,
-                                              argv=argv, max_duration_s=300)
+                                              argv=argv, max_duration_s=300,
+                                              stage_event=emit)
             timing = self._session_timing.pop(site, None)
             if timing is not None:
                 base["timing_ms"] = timing
 
             def failed(code: str, rc: Any, **extra: Any) -> dict[str, Any]:
+                if extra.get("failed_step") in operations:
+                    emit(extra["failed_step"], "failed")
                 return {"result": "FAIL", "code": code, "openocd_rc": rc,
                         **({"timing_ms": timing} if timing is not None else {}),
                         **safe_off.receipt(), **extra}
 
             erased, wrote = ERASED.findall(log), WROTE.findall(log)
             if rc != 0:
+                if bound.profile.target_config == XL_TARGET_CONFIG and any(
+                    marker in log for marker in (
+                        "PLASMA_FLASH_CAPACITY_UNSUPPORTED",
+                        "PLASMA_FLASH_DEVICE_ID_MISMATCH",
+                        "PLASMA_FLASH_CAPACITY_MISMATCH",
+                    )
+                ):
+                    return failed("FLASH_CAPACITY_ADMISSION_FAILED", rc)
                 # OpenOCD stops at the first failing command.
-                step = ("erase" if "erase" in operations and not erased
+                step = ("erase" if "erase" in operations and len(erased) < len(erase_segments)
                         else "program" if "program" in operations and not wrote
                         else operations[-1])
                 return failed(f"OPENOCD_{step.upper()}_FAILED", rc, failed_step=step)
             steps: dict[str, dict[str, Any]] = {}
             if "erase" in operations:
                 commanded = self._commands(argv, _ERASE_CMD)
-                if (len(commanded) != 1 or len(erased) != 1
-                        or (int(commanded[0][0], 16), int(commanded[0][1], 16))
-                        != (erase_address, erase_length)
-                        or (int(erased[0][0], 16), int(erased[0][1]))
-                        != (erase_address, erase_length)):
+                expected_segments = erase_segments
+                if ([(int(a, 16), int(n, 16)) for a, n in commanded] != expected_segments
+                        or [(int(a, 16), int(n)) for a, n in erased] != expected_segments):
                     return failed("ERASE_RANGE_NOT_OBSERVED", rc, failed_step="erase")
                 steps["erase"] = {"erase_address": erase_address, "erase_length": erase_length}
             if "program" in operations:
@@ -428,6 +492,8 @@ class Abi5OpenocdAdapter:
                                       readback_sha256=observed_sha)
                     steps["erase"].update(blank_verified=True, bytes_verified=length,
                                           readback_sha256=observed_sha)
+            if operations[-1] in ("erase", "program", "verify"):
+                emit(operations[-1], "completed")
             return {"result": "PASS", **base, "operations": list(operations), "steps": steps,
                     "load_address": address, "openocd_rc": 0, **safe_off.receipt()}
 
@@ -487,7 +553,8 @@ class Abi5OpenocdAdapter:
     def run(self, site: int, operation: str, *, deadline: float,
             cancel: threading.Event, image: FlashImage | None = None,
             flash_range: FlashRange | None = None,
-            operations: tuple[str, ...] | None = None) -> Mapping[str, Any]:
+            operations: tuple[str, ...] | None = None,
+            stage_event: Callable[[str, str], None] | None = None) -> Mapping[str, Any]:
         if site not in self.supported_sites or operation not in self.operations:
             raise TransportDenied("OPERATION_OR_SITE_NOT_SUPPORTED")
         if operation == PROGRAMMING:
@@ -496,7 +563,8 @@ class Abi5OpenocdAdapter:
             except SiteWorkerDenied:
                 raise TransportDenied("OPERATIONS_INVALID") from None
             return self._run_operations(site, steps, deadline=deadline, cancel=cancel,
-                                        image=image, flash_range=flash_range)
+                                        image=image, flash_range=flash_range,
+                                        stage_event=stage_event)
         if operation == "read":
             return self._run_operations(site, ("read",), deadline=deadline, cancel=cancel,
                                         image=None, flash_range=flash_range)
@@ -524,7 +592,8 @@ class Abi5OpenocdAdapter:
     def _session(self, site: int, *, deadline: float, cancel: threading.Event,
                  argv: list[str] | None = None,
                  max_duration_s: float = OPENOCD_MAX_S,
-                 cleanup_probe: bool = True) -> tuple[str, Any, SafeOff]:
+                 cleanup_probe: bool = True,
+                 stage_event: Callable[[str, str], None] | None = None) -> tuple[str, Any, SafeOff]:
         """Run one admitted OpenOCD session and observe its safe release.
 
         Returns only on a session that proved SAFE_OFF; the returned
@@ -570,11 +639,30 @@ class Abi5OpenocdAdapter:
         child = None
         operation_error = None
         cleanup_error = False
+        output: list[bytes] = []
+        reader: threading.Thread | None = None
+        def drain() -> None:
+            if child is None or child.stdout is None:
+                return
+            for line in iter(child.stdout.readline, b""):
+                raw_line = line if isinstance(line, bytes) else line.encode("utf-8", "replace")
+                output.append(raw_line)
+                if stage_event is not None:
+                    marker = re.fullmatch(
+                        rb"(?:User : |Info : )?PLASMA_STAGE_(STARTED|COMPLETED)_(erase|program|verify)\r?\n?",
+                        raw_line)
+                    if marker:
+                        try:
+                            stage_event(marker[2].decode(), marker[1].decode().lower())
+                        except Exception:
+                            pass  # Status delivery cannot interrupt the OpenOCD pipe.
         try:
             child = self._popen(self._argv(site) if argv is None else argv,
                                 stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 start_new_session=True, close_fds=True)
+            reader = threading.Thread(target=drain, daemon=True)
+            reader.start()
             limit = min(deadline, time.monotonic() + max_duration_s)
             while child.poll() is None:
                 if cancel.is_set():
@@ -589,8 +677,8 @@ class Abi5OpenocdAdapter:
                     child.wait()
                     break
                 time.sleep(self.poll_s)
-            out = child.stdout.read() if child.stdout else b""
-            raw = out if isinstance(out, bytes) else str(out).encode("utf-8", "replace")
+            reader.join()
+            raw = b"".join(output)
             log = raw.decode("utf-8", "replace")
             rc = child.returncode
         except Exception as exc:

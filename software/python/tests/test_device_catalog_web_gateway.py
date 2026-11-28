@@ -1,14 +1,19 @@
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 import threading
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 from http.client import HTTPConnection
 from urllib.parse import quote
 
-from plasma_web.device_catalog import get_default_device_catalog
+from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository
+from plasma_web.device_catalog import get_default_device_catalog, default_catalog_manifest_path
 from plasma_manager.server import PlasmaManagerHandler, PlasmaManagerHTTPServer
-from plasma_web.gateway import PlasmaWebHandler, _parse_target_device
+from plasma_web.gateway import _validated_target_claim
 from plasma_web.programming_qualification import get_default_programming_qualification_registry
 
 
@@ -19,6 +24,15 @@ EXPECTED_CUSTOMER_SELECTOR_SIZE = sum(_LEVEL_COUNTS[str(level)] for level in (1,
 class DeviceCatalogWebGatewayTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
+        # HTTP Selector reads the pre-published SQLite Catalog, never a Manifest.
+        cls._sqlite_temp = tempfile.TemporaryDirectory(prefix="plasma-manager-catalog-")
+        cls._database = Path(cls._sqlite_temp.name) / "catalog.sqlite3"
+        CatalogSqliteShadowRepository(cls._database).import_verified_manifest(
+            default_catalog_manifest_path(),
+            qualification_registry=get_default_programming_qualification_registry(),
+        )
+        cls._sqlite_env = patch.dict(os.environ, {"PLASMA_CATALOG_SQLITE_DB": str(cls._database)})
+        cls._sqlite_env.start()
         cls.server = PlasmaManagerHTTPServer(("127.0.0.1", 0), PlasmaManagerHandler)
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
         cls.thread.start()
@@ -28,6 +42,8 @@ class DeviceCatalogWebGatewayTests(unittest.TestCase):
         cls.server.shutdown()
         cls.server.server_close()
         cls.thread.join()
+        cls._sqlite_env.stop()
+        cls._sqlite_temp.cleanup()
 
     def request(self, path: str):
         connection = HTTPConnection("127.0.0.1", self.server.server_port)
@@ -277,18 +293,25 @@ class DeviceCatalogWebGatewayTests(unittest.TestCase):
         self.assertFalse(qualification["hardware_runtime_ready"])
         self.assertFalse(qualification["physical_programming_qualified"])
 
-    def test_stm32f103_xl_density_remains_l1_unknown(self) -> None:
+    def test_stm32f103_xl_density_is_l2_source_qualified(self) -> None:
         status, payload = self.request("/api/devices/search?q=STM32F103RFT6&limit=1")
         self.assertEqual(status, 200)
         self.assertEqual(payload["count"], 1)
         result = payload["results"][0]
-        self.assertEqual(result["catalog_level"], 1)
-        self.assertFalse(result["job_selectable"])
+        self.assertEqual(result["catalog_level"], 2)
+        self.assertTrue(result["job_selectable"])
         qualification = result["programming_qualification"]
-        self.assertEqual(qualification["state"], "UNKNOWN")
-        self.assertFalse(qualification["reviewed"])
-        self.assertIsNone(qualification["provider"])
-        self.assertIsNone(qualification["programming"])
+        self.assertEqual(qualification["state"], "SUPPORTED")
+        self.assertTrue(qualification["reviewed"])
+        self.assertIsNotNone(qualification["provider"])
+        self.assertEqual(
+            qualification["programming"]["programming_profile_id"],
+            "stm32f1-xl-density-flash-v0",
+        )
+        self.assertEqual(
+            qualification["programming"]["flash_geometry"]["main_flash_size_bytes"],
+            768 * 1024,
+        )
         self.assertFalse(qualification["execution_authorized"])
 
     def test_stm32f103_tr_ordering_variants_are_phase2_supported(self) -> None:
@@ -503,15 +526,12 @@ class DeviceCatalogWebGatewayTests(unittest.TestCase):
         self.assertEqual(len(rows), 1015)
         for row in rows:
             with self.subTest(icpn=row.identifier):
-                selected = _parse_target_device(
-                    {"vendor": "Microchip", "identifier": row.identifier},
-                    label="Engineering target_device")
-                self.assertEqual(selected.icpn, row.identifier)
-                self.assertEqual(selected.identifier_kind, "unverified_exact_target_claim")
-        unknown = _parse_target_device(
-            {"vendor": "Microchip", "identifier": "ATSAML10E16A-MZTVAO"},
-            label="Batch target_device")
-        self.assertEqual(unknown.icpn, "ATSAML10E16A-MZTVAO")
+                # The Job `target` is an exact-target CLAIM, accepted
+                # without any Catalog lookup.
+                self.assertEqual(
+                    _validated_target_claim(row.identifier, label="target"), row.identifier)
+        self.assertEqual(
+            _validated_target_claim("ATSAML10E16A-MZTVAO", label="target"), "ATSAML10E16A-MZTVAO")
 
     def test_microchip_official_saml1x_route_is_l1_visible_but_never_executable(self) -> None:
         catalog = get_default_device_catalog()
@@ -933,43 +953,6 @@ class DeviceCatalogWebGatewayTests(unittest.TestCase):
         status, payload = self.request("/api/devices/search?q=STM32&limit=30&offset=-1")
         self.assertEqual(status, 400)
         self.assertEqual(payload["error"]["error_type"], "INVALID_DEVICE_SEARCH")
-
-    def test_engineering_job_target_device_preserves_unverified_icpn_claim(self) -> None:
-        record = get_default_device_catalog().search("STM32F407VGT6", limit=1)[0]
-        handler = PlasmaWebHandler.__new__(PlasmaWebHandler)
-        request = handler._job_request(
-            {
-                "site_id": 1,
-                "operation": "erase",
-                "target_device": {"vendor": record.vendor, "identifier": record.identifier},
-            },
-            client_id="plasma-web-engineering",
-            allow_inline_asset=False,
-        )
-        self.assertEqual(request.target, "STM32F407VGT6")
-        self.assertEqual(request.metadata["target_device"]["vendor"], record.vendor)
-        self.assertEqual(request.metadata["target_device"]["identifier"], record.identifier)
-        self.assertEqual(request.metadata["target_device"]["identifier_kind"], "unverified_exact_target_claim")
-        self.assertEqual(request.metadata["target_device"]["icpn"], "STM32F407VGT6")
-
-    def test_engineering_job_target_device_does_not_depend_on_catalog_admission(self) -> None:
-        # A syntactically valid selected Target is a Job request claim; Runtime
-        # Provider remains the only programming capability authority.
-        handler = PlasmaWebHandler.__new__(PlasmaWebHandler)
-        request = handler._job_request(
-            {
-                "site_id": 1,
-                "operation": "erase",
-                "target_device": {"vendor": "Analog Devices", "identifier": "ADUC7019BCPZ62I"},
-            },
-            client_id="plasma-web-engineering",
-            allow_inline_asset=False,
-        )
-        self.assertEqual(request.target, "ADUC7019BCPZ62I")
-        self.assertEqual(
-            request.metadata["target_device"]["identifier_kind"],
-            "unverified_exact_target_claim",
-        )
 
 
 if __name__ == "__main__":

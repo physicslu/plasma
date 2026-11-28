@@ -128,17 +128,18 @@ def test_non_canonical_or_mixed_set_fails_closed(tmp_path):
 def test_generation_change_during_derivation_fails_closed(tmp_path, monkeypatch):
     built = bundle_v3.build_user_image_bundle(route(), FW_A)
     stage_bundle(tmp_path, built)
-    original = assets.read_active
+    original = assets._verified_active
     calls = []
 
     def drifting(product_root):
-        result = original(product_root)
+        result, manifest_sha256 = original(product_root)
         calls.append(1)
         if len(calls) > 1:
             result = {**result, "generation": result["generation"] + 1}
-        return result
+        return result, manifest_sha256
 
-    monkeypatch.setattr(assets, "read_active", drifting)
+    monkeypatch.setattr(assets, "_resource_snapshots", {})
+    monkeypatch.setattr(assets, "_verified_active", drifting)
     with pytest.raises(assets.AssetSetError, match="ACTIVE_SET_CHANGED"):
         assets.read_active_resource_identity(tmp_path)
 
@@ -294,6 +295,8 @@ def test_firmware_a_then_b_reuse_same_active_resources_on_c3():
                 resource = stack_resource()
                 calls = []
                 active = install_resolver(stack, resource, calls=calls)
+                await stack.reserved({})  # the Batch Reservation verifies once
+                calls.clear()
                 # Same Active Set + same Resources, two different Images.
                 for firmware in (FW_A, FW_B):
                     body = job_body(resource, firmware)
@@ -325,9 +328,14 @@ def test_firmware_a_then_b_reuse_same_active_resources_on_c3():
 
 def _denied(stack, body, expect):
     async def go():
-        status, received = await stack.api("POST", "/api/jobs", body)
+        reserved = await stack.reserved(body, required=False)
+        status, received = await stack.api("POST", "/api/jobs", reserved)
         assert status != 202, received
-        assert expect in json.dumps(received), received
+        # U7: where the PPU cannot even grant a Reservation (no verifiable
+        # Active Set, quiesced), the Job is refused before its Binding is read.
+        unreserved = "resource_reservation_token" not in reserved
+        assert expect in json.dumps(received) or (
+            unreserved and "Reservation required" in json.dumps(received)), received
         assert stack.sim.argvs == []
     return go()
 

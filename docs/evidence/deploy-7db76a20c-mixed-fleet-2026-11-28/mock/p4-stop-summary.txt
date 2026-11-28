@@ -1,0 +1,4 @@
+batch f3765289 class mock state STOPPED outcome PARTIAL reason STOP_REQUESTED_NOTHING_SUBMITTED stop_requested True counts {'pass': 0, 'fail': 0, 'partial': 8, 'blocked': 0, 'unknown': 0, 'sites': 8, 'attempts': 34}
+cycles {'planned': 160, 'settled': 34, 'pass': 34, 'fail': 0, 'retry_attempts': 0, 'remaining': 126, 'attempts': 34, 'awaiting_continue': 0, 'sites_completed': 0}
+unknown attempts 0
+mock after stop {'busy': False, 'owner_kind': None, 'owner_id': None, 'active_job_count': 0} NONE

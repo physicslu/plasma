@@ -14,21 +14,60 @@ Control Station Console/BFF  127.0.0.1:18190
   |
   v
 Plasma Manager               127.0.0.1:18280
-  |
-  v
-Configured PPU Plasma Gateway endpoint
+  |                    \
+  v                     v
+Configured PPU          Built-in Mock PPU mock-ppu-01 (default on)
+Plasma Gateway          127.0.80.1: Gateway 18080, Bootstrap 18081, Runtime 18082
 ```
 
-The profile deliberately does **not** start:
+The Physical PPU is a separate deployment role. The profile never starts a
+physical PPU runtime, FPGA/PL runtime or Engineering Mock Provider.
+
+## Built-in Mock PPU
+
+Owner Product Decision 2026-11-28, Gate 1 D1-D7. The profile installs
+`plasma-mock-ppu.service` (user systemd, enabled and started by default):
 
 ```text
-Plasma Server
-Plasma Gateway
-Mock Provider
-FPGA/PL runtime
+plasma-mock-ppu.service
+  -> <current>/venv/bin/python -m plasma_server.mock_ppu serve
+       --root ~/.local/state/plasma/local-control-station/mock-ppu
+       --socket-dir %t/plasma-mock-ppu   (RuntimeDirectory, 0700: AF_UNIX sockets)
+       --control-plane <current>/ppu-control-plane
+       --alias mock-ppu-01 --sites 8 --manager-url http://127.0.0.1:18280
+     ├── plasma_server.runtime_server   (8 Mock Sites, Virtual Flash)
+     ├── ppu-bootstrap-service.py serve (enrollment, B1/B2/B3, G13 admission socket)
+     └── plasma_web.gateway_phase3      (Plasma Gateway)
 ```
 
-The PPU is a separate deployment role.
+- **Same PPU boundary (D1).** Three real PPU processes; the Manager uses its
+  normal registry, ticket enrollment, G13-signed writes, Resource Reservation
+  and Batch Engine. Nothing is added to the Manager or the Scheduler.
+- **Stable identity.** The device root keeps its machine identity, Bootstrap
+  controller state and Active Set across restarts; a restart reuses the
+  existing enrollment. The launcher's Engineering ticket is armed only while
+  UNENROLLED and only on a device whose 0600 package target says
+  `platform: mock` (`ppu-bootstrap-service.py --mock-enrollment-ticket-file`).
+  To re-enroll a Mock, stop the service and remove its root.
+- **Registration.** The launcher adds `mock-ppu-01` to the Manager registry
+  (loopback API), commissions it once the Manager observes it, and enrolls it
+  with its one-time ticket, which is then deleted. It refuses an alias that
+  already belongs to another endpoint. The Console's fixed Physical alias
+  (`--ppu-alias`) is unchanged and `mock-ppu-01` is reserved (D6).
+- **Isolation (D3/D4).** The Manager classifies each enrolled PPU from its MACed
+  Bootstrap status, refuses Mock/non-Mock mixed Batches before any PPU is read
+  or reserved, resolves `data/opf/programming-routes/mock-site-simulated.json`
+  only for Mock Batches, and records `ppu_class` on every Batch. The Console
+  shows `MOCK` on the PPU, the KPIs (`MOCK YIELD`, ...) and `[STATISTICS]` lines.
+- **Opt-out (D7).** `plasmactl install|deploy local-control-station --no-mock-ppu`
+  removes and disables the unit; `--mock-ppu` re-enables it. The choice is
+  persisted in `profile.env` (`PLASMA_LOCAL_CONTROL_STATION_MOCK_PPU`).
+- **No repository at runtime.** The Mock runs from the release venv and the
+  release's `ppu-control-plane/` (built with the same `_build_control_plane`
+  as the PPU Runtime release); it needs no Git, Playwright or CI fixture.
+- **Platform.** Linux only. Its Runtime control socket and G13 admission rely on
+  Linux Unix-socket peer credentials (`SO_PEERCRED`) and 0600 socket files;
+  macOS/Windows are deferred (TODO register).
 
 ## Why this profile exists
 
@@ -87,6 +126,97 @@ The Manager owns the Catalog-only Device Selector (`GET /api/devices/search`, re
 `manager.yaml` sets `manager.registry_state_path` to `~/.local/state/plasma/local-control-station/registry.json`. This is an explicit profile decision (owner-approved PR-L1) that makes the Manager runtime registry durable and mutable, which Validate & Enable, Bootstrap pairing and Static IPv4 commissioning require. The `ppus` list written to `manager.yaml` only **seeds the first start**; once `registry.json` exists it is the Manager-owned inventory, and later `--ppu-alias`/`--ppu-endpoint` changes do not rewrite it. Activation rollback never deletes `registry.json` or `bootstrap-credentials.json`.
 
 Releases built before this contract have no `catalog/` directory. Re-activating such a SHA with the current script is refused; roll back with the script from that older clean checkout.
+
+## Manager IC Selector SQLite-only cutover (Catalog Database v1)
+
+The Manager-owned `GET /api/devices/search` (and Console BFF
+`GET /api/manager/devices/search`) reads **only the active, complete
+SQLite Catalog/Qualification revision** selected by `PLASMA_CATALOG_SQLITE_DB`.
+The legacy Manifest and Programming Qualification registry are **not**
+alternative runtime Selector authorities. Missing configuration, missing
+SQLite file, invalid revision, incomplete qualification or integrity failure
+returns `503 DEVICE_SELECTOR_UNAVAILABLE`, never empty success or implicit
+re-import. Invalid query arguments still return 400; L0 remains internal,
+L1–L3 are customer-visible, and standard Job selection remains L2/L3.
+
+For the Linux `local-control-station` profile, the persistent Manager database
+defaults to `~/.local/state/plasma/local-control-station/catalog.sqlite3`.
+Set `PLASMA_LOCAL_CONTROL_STATION_CATALOG_DB` to an **existing** qualified
+database path when the Controller Catalog is already provisioned elsewhere.
+The canonical deployment self-test checks this exact database **before
+activation**; it must not reset, replace, or seed an existing published
+revision. The Manager user-systemd unit binds
+`PLASMA_CATALOG_SQLITE_DB` to that database. Platform launchers use
+their corresponding persistent user-state / ProgramData Catalog path, with
+`PLASMA_CATALOG_SQLITE_DB` as an explicit override. Provision data separately.
+
+Initial provisioning is an **offline, owner-authorized data operation**, not
+a Selector read fallback. In a clean, trusted offline environment, with the
+manifest, IC Support and source/evidence roots configured for the SAME
+verified Catalog revision, use the existing publisher CLI to create a
+qualified database in a **new** destination:
+
+```bash
+python3 -m plasma_web.catalog_sqlite_repository \
+  --db /trusted/manager-state/catalog.sqlite3 \
+  --manifest /trusted/data/device-catalog/production/icpn-v1-manifest.json \
+  --with-qualification
+```
+
+Verify the complete qualification count, active revision, L0 exclusion and
+customer search through the Manager endpoint before changing a running
+deployment. **Do not invoke this initial importer against an existing
+published SQLite database** simply because the software version changed.
+Later Catalog revisions are published through the versioned, transactional
+SQLite Publisher; keep source Manifest, manufacturer evidence and qualification
+import tools as offline acquisition/provenance inputs. Do not mistake the
+legacy source-dependent *optional display metadata* for Canonical Catalog
+identity or an admission authority. Selector availability does not decide
+already-admitted PPU Jobs.
+
+**Customer-owned IC preservation is a hard upgrade invariant.**
+Local Exact ICPNs and custom Profiles reside in
+`controller_overlays(namespace='user_catalog')`, outside immutable Official
+Catalog revisions. Official data upgrades must use the existing transactional
+Publisher against the same persistent SQLite file; they must **not** replace,
+copy over, delete, or reinitialize that file with a prebuilt Official-only DB.
+Before and after a data update, validate exact local record/profile content,
+record counts, revisions, and visibility independently from Official row counts.
+Official Catalog and customer Local records may legitimately have the **same**
+`(manufacturer, exact_icpn)` in distinct SQLite namespaces. An Official
+Publisher update must not block, overwrite, promote or hide customer data.
+The IC Selector and IC Management explicitly distinguish **OFFICIAL IC**
+(authoritative published identity and Qualification) from **CUSTOMER IC**
+(customer-owned, UNVERIFIED). An identical Exact ICPN does not by itself
+establish that the customer Profile has been reviewed or granted hardware
+execution authority.
+
+If the customer confirms that the two records describe the **same physical
+IC**, the authorized `POST /api/catalog/management/link-local-official`
+operation requires an exact published Official identity, the current customer
+Local revision and `confirmed_same_ic=true`. In a single `BEGIN IMMEDIATE`
+transaction it moves the entire Local record and Profile to
+`controller_overlays(namespace='official_profile_link')` and writes a
+`LOCAL_LINK_OFFICIAL` Audit event containing the original content digest.
+The stored Profile remains customer-owned and `UNVERIFIED`, with no
+Qualification / Job admission promotion; the Official identity and Level
+always come from the active Official revision. After a later Official rollback
+removes the identity, the link is `PENDING_OFFICIAL`, the customer Profile
+persists and is visibly not an Official IC until re-publication.
+
+IC Management provides a checkbox for explicit physical-identity confirmation,
+a Link button and a separate **OFFICIAL IC · CUSTOMER PROFILE** list. It
+must not silently equate same-name records, auto-link customer Profiles, or
+invent another manufacturer Exact ICPN. If the Local identity was truly wrong,
+a separately authorized correction remains necessary; normal Official updates
+must remain non-destructive for both namespaces.
+Use SQLite online backup or equivalent consistent snapshot for recovery;
+copying just the live `.sqlite3` file without its WAL is not safe.
+
+This Gate 1 changes runtime read semantics and deployment contracts, **not**
+an existing SWPC installation or persistent Catalog. Production cutover must
+first establish the real Manager database path and backup/rollback eligibility;
+a GitHub-hosted Mock is not evidence of a successful SWPC migration.
 
 ## PPU target contract
 

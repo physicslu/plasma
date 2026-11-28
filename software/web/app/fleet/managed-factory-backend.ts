@@ -2,14 +2,15 @@
 // The Manager alone schedules PPU/Site Jobs, persists Journal/Receipt and
 // applies retry/stop. This module only projects truth into the Factory UI.
 
-import type { EngineeringTargetCatalog, PPUStatus } from "../plasma-api";
+import { PlasmaApiError, type EngineeringTargetCatalog, type PPUStatus } from "../plasma-api";
 import {
   awaitingUnits, batchSiteVerdict, runOfUnit, siteCapability, unitCycleLabel, unitFailDetail,
   unitProgressPercent, type ManagedTopology, type ProgrammingRoute,
 } from "../programming/managed-programming";
 import type { ProgrammingBatch, ProgrammingBatchUnit } from "../engineering/bundle-programming-api";
+import { unitCycleTally } from "../programming/batch-statistics";
 import type { ProgrammingCapabilityCatalog } from "../programming-capabilities";
-import type { BatchSiteSnapshot, ServerBatchSiteState, ServerBatchSnapshot, ServerBatchState } from "../server-batch-api";
+import type { BatchSiteSnapshot, ServerBatchSiteState, ServerBatchSnapshot, ServerBatchState } from "../batch-snapshot";
 
 /** Factory catalog keyed by Manager Alias; the device PPU ID is shown, never routed on. */
 export function managedFactoryCatalog(topology: ManagedTopology): ProgrammingCapabilityCatalog {
@@ -24,7 +25,8 @@ export function managedFactoryCatalog(topology: ManagedTopology): ProgrammingCap
       display_name: facility.displayName,
       ppus: facility.ppus.map(ppu => ({
         ppu_id: ppu.alias,
-        display_name: `${ppu.alias} · PPU ID ${ppu.ppuId ?? "unknown"}`,
+        // A Mock PPU is always named MOCK where an operator selects it.
+        display_name: `${ppu.ppuClass === "mock" ? "MOCK · " : ""}${ppu.alias} · PPU ID ${ppu.ppuId ?? "unknown"}`,
         model: ppu.model ?? "—",
         site_count: ppu.siteCount,
         provider: "manager",
@@ -38,11 +40,18 @@ export function managedFactoryCatalog(topology: ManagedTopology): ProgrammingCap
   };
 }
 
-/** Site status of one PPU from the Manager Fleet. Throws the exact reason when not observable. */
+/**
+ * Site status of one PPU from the Manager Fleet. Throws the exact reason when
+ * not observable. A commissioned PPU the Fleet cannot observe right now is a
+ * transient fault (the PMode status recovery re-reads the Fleet); a PPU that
+ * is not a Registry entry is not.
+ */
 export function managedPpuStatus(topology: ManagedTopology, alias: string): PPUStatus {
   const ppu = topology.ppus.find(item => item.alias === alias);
   if (!ppu) throw new Error("PPU is not a commissioned Manager Registry entry");
-  if (!ppu.online) throw new Error(`${ppu.availability.label} · ${ppu.availability.reason}`);
+  if (!ppu.online) {
+    throw new PlasmaApiError(`${ppu.availability.label} · ${ppu.availability.reason}`, undefined, ppu.availability.code, true);
+  }
   return {
     sites: ppu.sites.map(site => ({
       site_id: site.site_id,
@@ -104,13 +113,19 @@ export function managedProductionSnapshot(
   topology: ManagedTopology | null,
 ): ServerBatchSnapshot {
   const siteState = (unit: ProgrammingBatchUnit): ServerBatchSiteState => {
-    // Manager aggregate and raw unit outcome alone NEVER prove PASS. Require
-    // per-Site attempt identity, Binding, SAFE_OFF and receipt when available.
+    // The Manager's Site outcome is the verdict (U9: it alone judges the
+    // receipt); the projection only refuses a record of another Site.
     const judged = batchSiteVerdict(batch, unit, runOfUnit(batch, unit));
     if (judged.verdict === "PASS") return "success";
     if (judged.verdict === "FAIL") return "faulted";
-    if (unit.outcome === "STOPPED"
-        || (unit.outcome === "BLOCKED" && /STOP_|STOP_POLICY|PPU_LATCHED/.test(unit.reason ?? ""))) return "stopped";
+    // An operator Stop / Stop Policy ends a Site as STOPPED, or PARTIAL when
+    // it had settled Cycles: a stop, never an equipment error. A PARTIAL for
+    // any other reason (SAFE_OFF not proven, Manager restart, shared control
+    // failure) stays "error" on purpose; its PASS Cycles still count.
+    const outcome: string | null = unit.outcome;
+    if (outcome === "STOPPED"
+        || ((outcome === "BLOCKED" || outcome === "PARTIAL")
+          && /STOP_|STOP_POLICY|PPU_LATCHED/.test(unit.reason ?? ""))) return "stopped";
     if (unit.outcome != null) return "error";
     if (unit.attempts.some(item => item.outcome == null)) return "running";
     return batch.stop_requested ? "stopped" : "ready";
@@ -122,6 +137,8 @@ export function managedProductionSnapshot(
     const current = runOfUnit(batch, unit);
     const judged = batchSiteVerdict(batch, unit, current);
     const passed = state === "success";
+    // Batch Statistics v1: the same per-Site Cycle tally EMode uses.
+    const tally = unitCycleTally(unit.cycle, judged.verdict);
     return {
       facility_id: ppu?.facilityId ?? "unassigned",
       ppu_id: unit.ppu_alias, site_id: unit.site_id,
@@ -131,16 +148,16 @@ export function managedProductionSnapshot(
       current_round: unit.cycle && unit.cycle.planned > 1
         ? Math.min(unit.cycle.index, unit.cycle.planned) : unit.attempts.length ? 1 : 0,
       // Settled Cycles (PASS + FAIL); PASS, FAIL and Retry stay separate below.
-      completed_rounds: unit.cycle && unit.cycle.planned > 1 ? unit.cycle.settled : passed ? 1 : 0,
-      pass_rounds: unit.cycle && unit.cycle.planned > 1 ? unit.cycle.pass : passed ? 1 : 0,
+      completed_rounds: tally.settled,
+      pass_rounds: tally.pass,
       current_operation: null, current_job_id: last?.job_id ?? null,
       // Each Site's own progress: lanes run concurrently, current_run is one Site.
       progress_percent: passed ? 100 : unitProgressPercent(batch, unit) ?? 0,
-      total_attempts: unit.attempts.length,
-      retry_count: unit.cycle && unit.cycle.planned > 1
-        ? unit.cycle.retry_attempts : Math.max(0, unit.attempts.length - 1),
-      final_failures: unit.cycle && unit.cycle.planned > 1
-        ? unit.cycle.fail : state === "faulted" ? 1 : 0,
+      // Cumulative over every Cycle (Manager counter), never the current
+      // Cycle's attempt list.
+      total_attempts: unit.cycle?.attempts ?? unit.attempts.length,
+      retry_count: unit.cycle?.retry_attempts ?? Math.max(0, unit.attempts.length - 1),
+      final_failures: tally.fail,
       faulted_round: state === "faulted" ? 1 : null,
       faulted_operation: null,
       last_failure_source: state === "faulted" || state === "error" ? unit.failure_domain ?? "manager_programming_run" : null,
@@ -159,15 +176,17 @@ export function managedProductionSnapshot(
     ? batch.stop_requested ? "stopping" : "running"
     : batch.outcome === "PASS" && allSitesVerified ? "success"
     : batch.outcome === "STOPPED" ? "cancelled"
-    : site_counts.success > 0 && (site_counts.faulted > 0 || site_counts.error > 0 || batch.outcome === "PARTIAL")
+    // PARTIAL is its own terminal state, whatever the Site count that passed.
+    : batch.outcome === "PARTIAL" ? "partial"
+    : site_counts.success > 0 && (site_counts.faulted > 0 || site_counts.error > 0)
       ? "partial"
     : "error";
   return {
-    batch_id: batch.batch_id, state,
+    batch_id: batch.batch_id, state, mock: batch.ppu_class === "mock",
     // Forward Manager truth unchanged, including unknown historical timing.
     created_at: batch.created_at ?? "",
     started_at: batch.started_at ?? null, finished_at: batch.finished_at ?? null,
-    operations: [...batch.operations],
+    operations: [...(batch.operations ?? [])],
     awaiting_continue: awaitingUnits(batch).map(unit => ({
       ppu_id: unit.ppu_alias, site_id: unit.site_id, continue_seq: unit.cycle!.continue_seq,
       detail: unitFailDetail(unit) ?? unitCycleLabel(unit) ?? "waiting for Continue",

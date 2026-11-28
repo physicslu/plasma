@@ -28,10 +28,14 @@ function json(status: number, payload: object): Response {
   });
 }
 
-export function managerRoutingRequired(): boolean {
+/**
+ * The Control Station is Manager-managed only (U10): there is no standalone
+ * direct-Gateway mode. `PLASMA_CONTROL_STATION_MODE` may be unset or
+ * "managed"; any other value is a misconfiguration.
+ */
+export function managerRoutingRequired(): true {
   const mode = (process.env.PLASMA_CONTROL_STATION_MODE ?? "").trim();
-  if (!mode) return false;
-  if (mode !== "managed") {
+  if (mode && mode !== "managed") {
     throw new Error("PLASMA_CONTROL_STATION_MODE must be managed when configured");
   }
   return true;
@@ -199,12 +203,7 @@ async function relayManagerRequest(
 ): Promise<Response> {
   let managerBase: string;
   try {
-    if (requireManagedMode && !managerRoutingRequired()) {
-      return json(503, {
-        ok: false,
-        error: { code: "manager_not_enabled", message: "Manager mode is not enabled for this Control Station" },
-      });
-    }
+    if (requireManagedMode) managerRoutingRequired();
     managerBase = managerApiBase();
   } catch {
     return json(503, {
@@ -335,14 +334,14 @@ export async function relayManagerDeviceSearchRequest(request: Request): Promise
 }
 
 export async function relayManagerCatalogManagementRequest(request: Request, action: string): Promise<Response> {
-  if (!/^(official|search|export|diff|validate|validate-official|local|delete-local|stage|publish|rollback|evidence)?$/.test(action)) {
+  if (!/^(official|search|export|diff|validate|validate-official|local|delete-local|link-local-official|stage|publish|rollback|evidence)?$/.test(action)) {
     return json(404, { ok: false, error: { message: "unknown Catalog action" } });
   }
   if (request.method !== "GET" && request.method !== "POST") {
     return json(405, { ok: false, error: { message: "Catalog method is not allowed" } });
   }
   const write = request.method === "POST";
-  if (write && !["validate", "validate-official", "local", "delete-local", "stage", "publish", "rollback", "evidence"].includes(action)) {
+  if (write && !["validate", "validate-official", "local", "delete-local", "link-local-official", "stage", "publish", "rollback", "evidence"].includes(action)) {
     return json(405, { ok: false, error: { message: "Catalog write action is not allowed" } });
   }
   const incoming = new URL(request.url);

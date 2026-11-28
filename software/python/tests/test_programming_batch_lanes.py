@@ -11,12 +11,12 @@ import pytest
 from plasma_manager.programming import ProgrammingError
 from plasma_manager.programming_batch import ProgrammingBatchCoordinator
 from .test_bundle_programming_workflow import FakeGateway, image
-from .test_programming_batch_targets import rig, one, with_start
+from .test_programming_batch_targets import MultiplexGateway, rig, one, with_start
 
 WAIT = 10
 
 
-class EventGateway(FakeGateway):
+class EventGateway(MultiplexGateway):
     """Multiplex Job IDs and model the existing PPU REST execution owner."""
     def __init__(self, base, sites):
         super().__init__(image=image(), coordinator=base.coordinator, resource_for=base.resource_for)
@@ -165,35 +165,46 @@ def test_independent_sites_overlap_and_persist_terminal_updates(tmp_path, count)
     assert len(gateway.posts) == count
 
 
-def test_every_running_site_reports_its_own_progress(tmp_path):
-    """A Batch has one current_run; each unit still carries its own Site's progress."""
-    h = Harness(tmp_path, (1, 2))
+@pytest.mark.parametrize("count", [2, 8])
+def test_every_running_site_reports_its_own_progress(tmp_path, count):
+    """A Batch has one current_run; all Site stages remain independent."""
+    h = Harness(tmp_path, tuple(range(1, count + 1)))
     gateway = h.gateways["z2"]
     h.start()
     try:
-        assert gateway.submitted[1].wait(WAIT) and gateway.submitted[2].wait(WAIT)
+        assert all(gateway.submitted[site].wait(WAIT) for site in range(1, count + 1))
         deadline = time.monotonic() + WAIT
         while not all((r.job or {}).get("job_id") for r in list(h.workflow._runs.values())):
             assert time.monotonic() < deadline, "runs never recorded their Job"
             time.sleep(0.001)
         for run in list(h.workflow._runs.values()):
+            events = [{"job_id": run.job["job_id"], "site_id": run.site,
+                       "session_id": f"session-site-{run.site}", "attempt": 1,
+                       "sequence": sequence, "stage": stage, "state": state}
+                      for sequence, (stage, state) in enumerate(
+                          (("erase", "started"), ("erase", "completed"),
+                           ("program", "started")), 1)]
             h.workflow._update(run, job={**run.job, "state": "running", "stage": "program",
-                                         "progress_percent": 30 + run.site})
+                                         "progress_percent": 30 + run.site,
+                                         "stage_states": {"erase": "completed", "program": "started"},
+                                         "stage_events": events, "attempt": 1})
         live = h.batches.status_batch(h.started["batch"]["batch_id"])["batch"]
-        assert live["current_run"]["site_id"] in (1, 2)
+        assert live["current_run"]["site_id"] in range(1, count + 1)
         for unit in live["units"]:
             attempt = unit["attempts"][-1]
             run = h.workflow._runs[attempt["run_id"]]
             assert run.site == unit["site_id"]
             assert unit["progress"] == {
                 "attempt": 1, "run_id": attempt["run_id"], "job_id": run.job["job_id"],
-                "job_state": "running", "stage": "program", "progress_percent": 30 + unit["site_id"]}
-        assert len({u["progress"]["job_id"] for u in live["units"]}) == 2
+                "job_state": "running", "stage": "program", "progress_percent": 30 + unit["site_id"],
+                "stage_states": {"erase": "completed", "program": "started"},
+                "job_attempt": 1, "stage_events": run.job["stage_events"]}
+        assert len({u["progress"]["job_id"] for u in live["units"]}) == count
         stored = json.loads((tmp_path / "batches.json").read_text())["batches"][0]
         assert all("progress" not in u for u in stored["units"]), "display projection is never journaled"
     finally:
         batch = h.finish()
-    assert [u["outcome"] for u in batch["units"]] == ["PASS", "PASS"]
+        assert [u["outcome"] for u in batch["units"]] == ["PASS"] * count
 
 
 @pytest.mark.parametrize("peer_final", ["success", "failed"])
@@ -243,10 +254,10 @@ def test_unknown_latches_only_its_ppu_without_resend(tmp_path):
         return result
     h.workflow.start = start
     original_admission = h.batches._site_block
-    def admission(alias, site):
+    def admission(alias, site, **kw):
         if alias == 'z2' and site == 2:
             assert unknown.wait(WAIT)
-        return original_admission(alias, site)
+        return original_admission(alias, site, **kw)
     h.batches._site_block = admission
     good.release[1].set()
     good.release[2].set()
@@ -300,8 +311,8 @@ def test_retry_serializes_same_site_without_waiting_for_peer(tmp_path):
     assert batch["outcome"] == "PASS" and len(gateway.posts) == 3
 
 
-@pytest.mark.parametrize("mismatch", ["owner", "resource", "image", "activation"])
-def test_overlapping_run_requires_same_owner_resources_image_and_no_activation(tmp_path, mismatch):
+@pytest.mark.parametrize("mismatch", ["owner", "resource", "image"])
+def test_overlapping_run_requires_same_owner_resources_and_image(tmp_path, mismatch):
     h = Harness(tmp_path, (1, 2))
     h.start([one("z2", 1)])
     gateway = h.gateways["z2"]
@@ -314,10 +325,8 @@ def test_overlapping_run_requires_same_owner_resources_image_and_no_activation(t
             owner = "foreign-batch"
         elif mismatch == "resource":
             payload["resource"] = {**payload["resource"], "resource_set_sha256": "f" * 64}
-        elif mismatch == "image":
-            payload["image_asset"] = {**payload["image_asset"], "sha256": "f" * 64}
         else:
-            payload["activation_required"] = True
+            payload["image_asset"] = {**payload["image_asset"], "sha256": "f" * 64}
         with pytest.raises(ProgrammingError) as caught:
             h.workflow.start("z2", {"plan_id": payload["plan_id"], "confirm": "PROGRAM"}, execution_owner_id=owner)
         assert caught.value.code == "programming_run_in_progress" and len(gateway.posts) == 1
@@ -333,10 +342,10 @@ def test_shared_failure_stops_global_admission_and_observes_accepted_job(tmp_pat
             return "SHARED_CONTROL_FAILURE", "AUTHORITY_UNAVAILABLE"
     h = Harness(tmp_path, (1,), aliases=("z2", "peer", "third"), platform_gate=gate)
     original_plan = h.workflow.plan
-    def plan(alias, body):
+    def plan(alias, body, **kw):
         if alias == 'third':
             assert failed.wait(WAIT)
-        return original_plan(alias, body)
+        return original_plan(alias, body, **kw)
     h.workflow.plan = plan
     original_spawn = h.batches.spawn
     def spawn(target):
@@ -389,10 +398,10 @@ def test_journal_failure_never_submits_peer_or_retry(tmp_path, journal):
         h.workflow._write_journal_locked = persist
     failed = threading.Event()
     original_plan = h.workflow.plan
-    def plan(alias, body):
+    def plan(alias, body, **kw):
         if body['site_id'] == 2:
             assert failed.wait(WAIT)
-        return original_plan(alias, body)
+        return original_plan(alias, body, **kw)
     h.workflow.plan = plan
     original_status = h.workflow.run_status
     def status(*args, **kwargs):
@@ -561,6 +570,10 @@ def test_pre_submit_blocked_lane_cannot_delay_healthy_post(tmp_path, stage, shar
         if (alias, site) != ('z2', 1):
             assert entered.wait(WAIT), 'establish slow HTTP before healthy dispatch'
         phase.current = stage
+        if stage == 'plan':
+            # Hold the plan's own Site status read: without admission
+            # evidence the plan reads it (WO-2 F2 M2 fallback path).
+            kwargs = {**kwargs, 'evidence': None}
         try:
             return original(alias, body, **kwargs)
         finally:
@@ -667,11 +680,11 @@ def test_first_pass_reads_each_site_verdict_once_and_rereads_after_a_yield(tmp_p
     assert len(platform_calls) == 3                 # leader verdict + one re-read per lane
 
 
-def test_job_status_is_polled_faster_than_b3_deployment(tmp_path):
+def test_job_status_and_b3_deployment_use_one_second_defaults(tmp_path):
     from plasma_manager.programming import BundleProgrammingWorkflow
     import inspect
     defaults = inspect.signature(BundleProgrammingWorkflow.__init__).parameters
     assert defaults["poll_interval_s"].default == 1.0
-    assert defaults["job_poll_interval_s"].default == 0.25
+    assert defaults["job_poll_interval_s"].default == 1.0
     assert inspect.signature(ProgrammingBatchCoordinator.__init__).parameters[
         "poll_interval_s"].default == 0.1

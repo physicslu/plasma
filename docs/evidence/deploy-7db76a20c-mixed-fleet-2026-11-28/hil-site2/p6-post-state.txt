@@ -1,0 +1,2 @@
+http://192.168.2.99:18080 {'busy': False, 'owner_kind': None, 'owner_id': None, 'active_job_count': 0} NONE
+http://127.0.80.1:18080 {'busy': False, 'owner_kind': None, 'owner_id': None, 'active_job_count': 0} NONE

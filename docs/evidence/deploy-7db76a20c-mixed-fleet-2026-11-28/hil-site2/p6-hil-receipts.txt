@@ -1,0 +1,4 @@
+cycles ppu_class physical total 3
+cycle 1 job job-20261128-155853-e74677a2 PASS retry=None safe_off=VERIFIED owner=9a654b8b route=z2-site2-stm32f103c8t6-operations target={'platform': 'linux-armv7', 'board': 'pynq-z2', 'fpga_part': 'xc7z020clg400-1'} image=8d3ffb02b80f readback=8d3ffb02b80f binding_ok=True
+cycle 2 job job-20261128-155901-871edf56 PASS retry=None safe_off=VERIFIED owner=9a654b8b route=z2-site2-stm32f103c8t6-operations target={'platform': 'linux-armv7', 'board': 'pynq-z2', 'fpga_part': 'xc7z020clg400-1'} image=8d3ffb02b80f readback=8d3ffb02b80f binding_ok=True
+cycle 3 job job-20261128-155907-2fd6720c PASS retry=None safe_off=VERIFIED owner=9a654b8b route=z2-site2-stm32f103c8t6-operations target={'platform': 'linux-armv7', 'board': 'pynq-z2', 'fpga_part': 'xc7z020clg400-1'} image=8d3ffb02b80f readback=8d3ffb02b80f binding_ok=True

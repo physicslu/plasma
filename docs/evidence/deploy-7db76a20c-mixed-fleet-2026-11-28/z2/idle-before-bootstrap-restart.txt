@@ -1,0 +1,1 @@
+pre-restart {'active_job_count': 0, 'busy': False, 'owner_id': None, 'owner_kind': None} NONE

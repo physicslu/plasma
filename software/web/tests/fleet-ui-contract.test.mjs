@@ -64,7 +64,7 @@ test("Factory Console v2 separates Production Set from next Batch membership", a
   const sharedPanel = await fs.readFile(new URL("../app/operator-ui/operator-panel.tsx", import.meta.url), "utf8");
   const sharedPanelCss = await fs.readFile(new URL("../app/operator-ui/operator-panel.css", import.meta.url), "utf8");
   const sharedJob = await fs.readFile(new URL("../app/operator-ui/programming-job-panel.tsx", import.meta.url), "utf8");
-  const batchApi = await fs.readFile(new URL("../app/server-batch-api.ts", import.meta.url), "utf8");
+  const batchSnapshotTypes = await fs.readFile(new URL("../app/batch-snapshot.ts", import.meta.url), "utf8");
 
   assert.match(route, /factory-console-v2/);
   assert.match(source, /PRODUCTION SITE SELECTION/);
@@ -89,7 +89,7 @@ test("Factory Console v2 separates Production Set from next Batch membership", a
   assert.match(workspace, /draft = transient tree edit state/);
   assert.match(workspace, /Production Set = committed equipment scope/);
   assert.match(workspace, /Batch Selection = operator intent/);
-  assert.match(workspace, /Server Batch Runtime remains server-owned/);
+  assert.match(workspace, /Every Batch is Manager-owned/);
 
   assert.match(source, /applyProductionSet/);
   assert.match(source, /setProductionSet\(snapshot\)/);
@@ -98,7 +98,8 @@ test("Factory Console v2 separates Production Set from next Batch membership", a
   assert.match(source, /productionSet\[facilityId\]\?\.\[ppuId\]/);
   assert.match(source, /const serverBatchState = batchSnapshot\?\.state \?\? null/);
   assert.match(source, /displayedBatchSelection = serverBatchRunning \? serverBatchMembership : batchSelection/);
-  assert.match(source, /label: "PROCESSED IC", value: manufacturing\.total/);
+  // Batch Statistics v1: PMode KPIs come from the shared statistics module.
+  assert.match(source, /const kpis = statisticsKpis\(statistics, formatBatchTime\(batchSnapshot, clockNow\), "production-sites"\);/);
   assert.doesNotMatch(source, /setBatchState/);
   assert.match(source, /Batch select \$\{active\.target\.display_name\}/);
   assert.match(source, /Batch select \$\{active\.target\.display_name\} \$\{siteLabel\(site\.id\)\}/);
@@ -115,39 +116,32 @@ test("Factory Console v2 separates Production Set from next Batch membership", a
   assert.match(sharedJob, /ICPickerField/);
   assert.match(source, /<ProgrammingJobPanel[\s\S]*mode="production"/);
   assert.match(source, /targetDevice=\{targetDevice\}/);
-  assert.match(source, /resolveProgrammingCapabilities\(catalog\)/);
-  assert.match(source, /if \(!targetDevice && programmingCapabilities\.target_device_required\)/);
-  assert.match(source, /targetValid:\s*!programmingCapabilities\.target_device_required \|\| Boolean\(targetDevice\)/);
-  assert.match(source, /targetDevice:\s*targetDevice \? \{ vendor: targetDevice\.vendor, identifier: targetDevice\.identifier \} : null/);
-  assert.match(source, /allowSyntheticMockImage:\s*syntheticProgrammingImageAvailable/);
+  // U10: the Manager Route admits a Target IC; there is no standalone capability resolver.
+  assert.match(source, /const icpn = targetDevice\?\.icpn \?\? targetDevice\?\.identifier \?\? null;/);
+  assert.match(source, /if \(!icpn\) return blocked\("no-target", "NO TARGET", "Select a Target IC\."\);/);
+  assert.doesNotMatch(source, /resolveProgrammingCapabilities|allowSyntheticMockImage/);
   assert.doesNotMatch(source, /catalog\?\.provider === "mock"/);
   assert.match(sharedJob, /<OperatorPanelToggle/);
   assert.match(sharedPanel, /aria-expanded=\{expanded\}/);
 
-  assert.match(source, /createServerBatch/);
-  assert.match(source, /getServerBatch/);
-  assert.match(source, /cancelServerBatch/);
-  assert.doesNotMatch(source, /cancelServerBatchPPU/);
+  assert.doesNotMatch(source, /createServerBatch|getServerBatch|cancelServerBatch/);
   assert.doesNotMatch(source, /Cancel PPU/);
   assert.match(source, /only whole-Batch ABORT is allowed/);
   assert.match(source, /batchSelectionLocked/);
 
   const abortFunction = source.slice(source.indexOf("async function abortBatch"), source.indexOf("function stateText"));
-  assert.match(abortFunction, /cancelServerBatch\(/);
-  assert.doesNotMatch(abortFunction, /ppu_id|site_id|cancelServerBatchPPU/);
+  assert.match(abortFunction, /await stopProgrammingBatch\(activeBatchId\)/);
+  assert.doesNotMatch(abortFunction, /ppu_id|site_id/);
 
-  assert.match(source, /site\.completed_rounds/);
-  assert.match(source, /site\.final_failures/);
-  assert.match(source, /const total = pass \+ fail/);
-  assert.doesNotMatch(source.slice(source.indexOf("const manufacturing = useMemo"), source.indexOf("const repeatValue")), /cancelled/);
-  assert.match(source, /label: "SITES"/);
-  assert.match(source, /label: "TOTAL IC"/);
-  assert.match(source, /label: "PROCESSED IC"/);
-  assert.match(source, /value: manufacturing\.total/);
-  assert.match(source, /label: "PASS"/);
-  assert.match(source, /label: "FAIL"/);
-  assert.match(source, /label: "YIELD"/);
-  assert.match(source, /label: "BATCH TIME"/);
+  const statistics = await fs.readFile(new URL("../app/programming/batch-statistics.ts", import.meta.url), "utf8");
+  assert.match(source, /snapshotStatistics\(\{\s*mock: batchSnapshot\.mock,\s*sites: batchSnapshot\.sites,/);
+  assert.match(statistics, /site\.pass_rounds \?\? site\.completed_rounds/);
+  assert.match(statistics, /site\.final_failures/);
+  assert.doesNotMatch(statistics.slice(statistics.indexOf("export function snapshotStatistics"), statistics.indexOf("export function passRate")), /cancelled/);
+  for (const label of ["SITES", "TOTAL IC", "PROCESSED IC", "PASS IC", "FAIL IC", "YIELD", "BATCH TIME",
+    "PHYSICAL IC", "TOTAL CYCLES", "SETTLED CYCLES", "PASS CYCLES", "FAIL CYCLES", "CYCLE PASS RATE"]) {
+    assert.match(statistics, new RegExp(`label: "${label}"`));
+  }
   assert.match(source, /programmingJobCollapsed/);
   assert.match(source, /collapsed=\{programmingJobCollapsed\}/);
 
@@ -164,8 +158,9 @@ test("Factory Console v2 separates Production Set from next Batch membership", a
   assert.match(css, /background:\s*#22c55e/); // PASS green.
   assert.match(css, /background:\s*#ef4444/); // FAIL red.
 
-  assert.match(batchApi, /"\/api\/batches"/);
-  assert.match(batchApi, /terminalServerBatchStates/);
+  // U10: Batch snapshots are Manager-owned; the PPU-local /api/batches client is retired.
+  assert.match(batchSnapshotTypes, /export const terminalServerBatchStates/);
+  assert.doesNotMatch(source + batchSnapshotTypes, /\/api\/batches/);
 
   const api = await worker.fetch(new Request("http://localhost/api/fleet", { headers: { accept: "application/json" } }), env, ctx);
   assert.equal(api.status, 404);
@@ -189,12 +184,27 @@ test("fleet BFF source keeps Manager loopback-only and latest-job summaries brow
   assert.match(contract, /progress_percent/);
   assert.doesNotMatch(contract, /output_files/);
   assert.doesNotMatch(contract, /firmware/);
-  assert.match(vite, /\^\/api\/\(\?!fleet/);
-  assert.match(vite, /PLASMA_GATEWAY_PROXY_URL\s*\?\?\s*"http:\/\/127\.0\.0\.1:18080"/);
-  assert.match(vite, /target: localGatewayProxyTarget/);
+  // U10: the Gateway dev proxy is gone; Fleet and Manager stay Vinext BFF routes.
+  assert.doesNotMatch(vite, /proxy:|PLASMA_GATEWAY_PROXY_URL|localGatewayProxyTarget/);
   assert.match(vite, /PLASMA_FLEET_UI_ENABLED:\s*process\.env\.PLASMA_FLEET_UI_ENABLED\s*\?\?\s*"0"/);
   assert.match(vite, /PLASMA_CONTROL_STATION_MODE:\s*process\.env\.PLASMA_CONTROL_STATION_MODE\s*\?\?\s*""/);
   assert.match(vite, /PLASMA_MANAGER_API_URL:\s*process\.env\.PLASMA_MANAGER_API_URL/);
   assert.match(vite, /vars:\s*fleetWorkerVars/);
   assert.match(vite, /nodejs_compat_populate_process_env/);
+});
+
+test("Fleet contract forwards the Manager's enrollment-proven PPU class (built-in Mock PPU)", async () => {
+  const ts = (await import("typescript")).default;
+  const source = await fs.readFile(new URL("../app/fleet/fleet-contract.ts", import.meta.url), "utf8");
+  const contract = await import(`data:text/javascript;base64,${Buffer.from(ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 },
+  }).outputText).toString("base64")}`);
+  const ppu = (alias, ppuClass) => ({ alias, ppu_class: ppuClass, transport_state: "reachable",
+    execution_state: "ready", observation: { state: "current" }, errors: [], execution_ready: true });
+  const payload = contract.sanitizeManagerFleet({ ok: true, summary: {}, ppus: [
+    ppu("mock-ppu-01", "mock"), ppu("z2", "physical"), ppu("legacy", undefined), ppu("forged", "MOCK"),
+  ] });
+  assert.deepEqual(payload.ppus.map(item => item.ppu_class), ["mock", "physical", "unknown", "unknown"]);
+  assert.equal(payload.summary.mock_ppus, 1);
+  assert.equal(payload.summary.physical_ppus, 1);
 });

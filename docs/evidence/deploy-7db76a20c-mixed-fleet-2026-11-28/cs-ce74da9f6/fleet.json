@@ -1,0 +1,28 @@
+{
+ "summary": {
+  "configured_ppus": 2,
+  "reachable_ppus": 2,
+  "ready_ppus": 2,
+  "identified_ppus": 2,
+  "reported_sites": 16,
+  "enabled_sites": 10,
+  "identity_conflicts": 0,
+  "known_ppus": 2,
+  "stale_ppus": 0,
+  "unknown_ppus": 0,
+  "mock_ppus": 1,
+  "physical_ppus": 1
+ },
+ "ppus": [
+  {
+   "alias": "z2",
+   "endpoint": "http://192.168.2.99:18080",
+   "ppu_class": "physical"
+  },
+  {
+   "alias": "mock-ppu-01",
+   "endpoint": "http://127.0.80.1:18080",
+   "ppu_class": "mock"
+  }
+ ]
+}

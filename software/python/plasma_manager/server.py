@@ -96,7 +96,6 @@ _MANAGED_GET_PATTERNS = tuple(
         rf"^/api/jobs/{_SEGMENT}/files/{_SEGMENT}$",
         rf"^/api/engineering/targets/{_SEGMENT}/{_SEGMENT}/api/status$",
         rf"^/api/engineering/targets/{_SEGMENT}/{_SEGMENT}/api/jobs/{_SEGMENT}/files/{_SEGMENT}$",
-        rf"^/api/batches/{_SEGMENT}$",
     )
 )
 _MANAGED_POST_PATTERNS = tuple(
@@ -109,16 +108,10 @@ _MANAGED_POST_PATTERNS = tuple(
         r"^/api/mock/runtime$",
         r"^/api/engineering/diagnostics/loopback$",
         r"^/api/engineering/diagnostics/openocd-control-plane$",
-        r"^/api/engineering/session$",
-        r"^/api/jobs$",
-        rf"^/api/jobs/{_SEGMENT}/cancel$",
-        r"^/api/batches$",
-        rf"^/api/batches/{_SEGMENT}/cancel$",
-        rf"^/api/batches/{_SEGMENT}/targets/{_SEGMENT}/{_SEGMENT}/cancel$",
-        rf"^/api/engineering/targets/{_SEGMENT}/{_SEGMENT}/api/programming-assets/check$",
-        rf"^/api/engineering/targets/{_SEGMENT}/{_SEGMENT}/api/programming-assets$",
-        rf"^/api/engineering/targets/{_SEGMENT}/{_SEGMENT}/api/jobs$",
-        rf"^/api/engineering/targets/{_SEGMENT}/{_SEGMENT}/api/jobs/{_SEGMENT}/cancel$",
+        # The PPU no longer runs Batches (U10) and admits a Programming Job
+        # only under a Manager Batch Resource Reservation (U7): no /api/batches
+        # and no direct Job, Job cancel, Engineering session or Programming
+        # Asset route is relayed. Programming starts only at /api/programming/batches.
     )
 )
 
@@ -188,6 +181,12 @@ class PlasmaManagerHandler(BaseHTTPRequestHandler):
 
     def log_message(self, format: str, *args: Any) -> None:
         return
+
+    def end_headers(self) -> None:
+        # HTTP/1.0: every connection carries exactly one exchange. Say so
+        # explicitly, so a pooling client never reuses a closed connection.
+        self.send_header("Connection", "close")
+        super().end_headers()
 
     def _json(self, status: int, payload: dict[str, Any]) -> None:
         data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -773,7 +772,7 @@ class PlasmaManagerHandler(BaseHTTPRequestHandler):
             body = self._read_json_object() if write else {}
             actor = "control-station-publisher"
             if self.command == "GET" and action == "":
-                result = {"local": repo.local_records(), "history": repo.history(), "evidence": repo.evidence_history()}
+                result = {"local": repo.local_records(), "linked_profiles": repo.linked_customer_profiles(), "history": repo.history(), "evidence": repo.evidence_history()}
             elif self.command == "GET" and action == "official":
                 params = parse_qs(raw_query)
                 vendor, icpn = params.get("vendor", [""])[0], params.get("icpn", [""])[0]
@@ -790,7 +789,8 @@ class PlasmaManagerHandler(BaseHTTPRequestHandler):
                 matches = [record for record in snapshot.catalog.records if query in (record.vendor + " " + record.identifier + " " + record.family).casefold()]
                 result = {"revision": snapshot.revision_sha256, "total_count": len(matches), "official": [{"vendor": record.vendor, "identifier": record.identifier, "family": record.family, "source": record.source_authority, "level": snapshot.qualifications.get((record.vendor.casefold(), record.identifier.casefold()), {}).get("catalog_level")} for record in matches[:100]]}
             elif self.command == "GET" and action == "export":
-                result = {"local": repo.local_records(), "official": [{"record": asdict(record), "qualification": repo.read_active().qualifications.get((record.vendor.casefold(), record.identifier.casefold()))} for record in repo.read_active().catalog.records]}
+                snapshot = repo.read_active()
+                result = {"local": repo.local_records(), "official": [{"record": asdict(record), "qualification": snapshot.qualifications.get((record.vendor.casefold(), record.identifier.casefold()))} for record in snapshot.catalog.records]}
             elif self.command == "GET" and action == "diff":
                 revision = parse_qs(raw_query).get("revision", [""])[0]
                 result = {"changes": repo.diff_revision(revision)}
@@ -808,6 +808,13 @@ class PlasmaManagerHandler(BaseHTTPRequestHandler):
                 data["cpu_architectures"] = tuple(data["cpu_architectures"])
                 record = DeviceCatalogRecord(**data)
                 result = {"evidence_id": repo.acquire_exact_evidence(record, kind=body.get("kind", ""), source_revision=body.get("source_revision", ""), actor=actor)}
+            elif self.command == "POST" and action == "link-local-official":
+                result = {"link": repo.link_local_to_official(
+                    body.get("vendor", ""), body.get("icpn", ""),
+                    expected_local_revision=body.get("expected_local_revision"),
+                    confirmed_same_ic=body.get("confirmed_same_ic"),
+                    actor=actor,
+                )}
             elif self.command == "POST" and action == "delete-local":
                 repo.delete_local_record(body.get("vendor", ""), body.get("icpn", ""), actor=actor)
                 result = {"deleted": True}

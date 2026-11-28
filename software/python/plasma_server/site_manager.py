@@ -1,21 +1,27 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import os
 import re
+import sys
 import threading
 import time
+import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
+from functools import partial
 from typing import Any
 
 from plasma_core.config import PlasmaConfig, SiteConfig
 from plasma_core.enums import JobState, Operation, SiteState
 from plasma_core.errors import ErrorCode, PlasmaError
-from plasma_core.job_logging import OutputManager, ServerEventLogger
+from plasma_core.job_logging import OutputManager, ServerEventLogger, atomic_write_json
 from plasma_core.models import JobRequest, JobResult, iso_now
 from plasma_core.protocol import PROTOCOL_VERSION
+from plasma_opf.site_safety import site_safety_class
 from plasma_interfaces.base import BaseInterface
 from plasma_interfaces.fpga import FPGAInterface
 from plasma_interfaces.mock import MockActivityTracker, MockInterface
@@ -27,10 +33,26 @@ from .execution_router import RoutedProgrammingHandler, SiteExecutionRouter
 from .job_manager import JobRegistry, JobRuntime
 from .runtime_control import RuntimeQuiesceGate
 from .site_worker import SiteWorker
+from .time_sync import ChronyTimeSync
 
 InterfaceFactory = Callable[[SiteConfig], BaseInterface]
 # OFE-1B Job Image source (Gateway-validated, PPU re-verified at admission).
 JOB_BINDING_KEYS = frozenset({"job_binding", "job_image_asset"})
+
+
+def _m0_timing(event: str, **fields: Any) -> None:
+    """Optional PPU-side diagnostic, never a safety or Job decision."""
+    if os.environ.get("PLASMA_M0_TIMING") != "1":
+        return
+    try:
+        sys.stderr.write("PLASMA_M0 " + json.dumps(
+            {"event": event, "pid": os.getpid(),
+             "thread_id": threading.get_ident(), "monotonic_ns": time.monotonic_ns(),
+             **fields},
+            sort_keys=True, separators=(",", ":"),
+        ) + "\n")
+    except (OSError, TypeError, ValueError):
+        pass
 
 
 @dataclass(slots=True)
@@ -57,6 +79,13 @@ class PPUExecutionLease:
         }
 
 
+RESERVATION_FILE = "ppu-resource-reservation.json"
+RESERVATION_TTL_S = 90
+#: U8: a Batch Reservation pins the loaded-image identity the root Site Worker
+#: reports from the Root journal (status, image, session, boot and image digest
+#: fields); the Runtime user cannot read the journal. Only the journal file's
+#: own digest is left out: it is not part of the loaded image's identity.
+FPGA_IDENTITY_VOLATILE = frozenset({"journal_sha256"})
 class SiteManager:
     """Own the Programming Sites local to exactly one physical PPU."""
 
@@ -84,8 +113,16 @@ class SiteManager:
         self.workers: dict[int, SiteWorker] = {}
         self._execution_lock = threading.RLock()
         self._execution_lease: PPUExecutionLease | None = None
+        self._runtime_epoch = uuid.uuid4().hex
+        # Batch Resource Reservation: one record, guarded by _execution_lock,
+        # persisted so a Runtime restart cannot forget an unproven Batch.
+        self._reservation_path = config.server.output_root / RESERVATION_FILE
+        self._reservation: dict[str, Any] | None = self._load_reservation()
         self._delegated_package_jobs: set[str] = set()
         self._runtime_quiesce = RuntimeQuiesceGate()
+        self._time_sync = ChronyTimeSync()
+        # Production Stage C wiring supplies the root Site Worker status.
+        self._site_worker_status_reader: Callable[[], dict[str, Any]] | None = None
         self._started = False
 
         for site in config.sites:
@@ -201,11 +238,38 @@ class SiteManager:
 
         return "client", cls._validate_execution_owner(request.client_id, "client_id")
 
-    def _reserve_execution_job(self, request: JobRequest) -> tuple[str, str]:
+    def _reserve_execution_job(self, request: JobRequest, *,
+                               root_package_action: bool = False) -> tuple[str, str]:
+        """Admit one Programming Job under the PPU's ACTIVE Resource Reservation (U7).
+
+        Every Programming Job, Read Memory included and Mock or physical alike,
+        must name the current Reservation's token and owner. The only Job
+        without one is the root-only Stage C Package Action, whose authority is
+        the TrustedProviderAction object of the local root control socket,
+        never request metadata; it still cannot enter another owner's
+        Reservation.
+        """
         owner_kind, owner_id = self._execution_owner(request)
         acquired = False
         conflict: PPUExecutionLease | None = None
         with self._execution_lock:
+            reservation = self._reservation_now()
+            token = request.metadata.get("resource_reservation_token")
+            if reservation is None and (token is not None or not root_package_action):
+                raise PlasmaError(
+                    ErrorCode.PPU_BUSY,
+                    "PPU Resource Reservation expired" if token is not None
+                    else "PPU Resource Reservation required",
+                    context={"resource_reservation": self._reservation_view(None)})
+            if reservation is not None:
+                if reservation["state"] != "ACTIVE":
+                    raise self._reservation_busy("PPU Resource Reservation is "
+                                                 + reservation["state"], reservation)
+                if ((owner_kind, owner_id) != ("rest_client", reservation["owner_id"])
+                        or token != reservation["token"]):
+                    raise PlasmaError(ErrorCode.PPU_BUSY,
+                                      "PPU Resource Reservation belongs to another execution")
+                reservation["job_ids"].add(request.job_id)
             if self._runtime_quiesce.active():
                 raise PlasmaError(
                     ErrorCode.PPU_BUSY,
@@ -266,12 +330,14 @@ class SiteManager:
 
     def acquire_runtime_quiesce(self, ttl_s: int) -> dict[str, Any]:
         with self._execution_lock:
-            if self._execution_lease is not None:
+            if self._execution_lease is not None or self._reservation_now() is not None:
                 raise PlasmaError(
                     ErrorCode.PPU_BUSY,
                     "PPU execution is active; runtime activation cannot quiesce",
                     recoverable=True,
-                    context={"execution": self._execution_lease.snapshot()},
+                    context={"execution": (self._execution_lease.snapshot()
+                                             if self._execution_lease else None),
+                             "resource_reservation": self.resource_reservation_snapshot()},
                 )
             lease = self._runtime_quiesce.acquire(ttl_s)
             self.server_log.event(
@@ -294,12 +360,14 @@ class SiteManager:
         quiesce transition, including queued and cancelling jobs.
         """
         with self._execution_lock:
-            if self._execution_lease is not None:
+            if self._execution_lease is not None or self._reservation_now() is not None:
                 raise PlasmaError(
                     ErrorCode.PPU_BUSY,
                     "PPU execution active; cannot hold Asset Set activation",
                     recoverable=True,
-                    context={"execution": self._execution_lease.snapshot()},
+                    context={"execution": (self._execution_lease.snapshot()
+                                             if self._execution_lease else None),
+                             "resource_reservation": self.resource_reservation_snapshot()},
                 )
             lease = self._runtime_quiesce.acquire_held()
             self.server_log.event(
@@ -331,6 +399,355 @@ class SiteManager:
                 "ppu_id": self.config.ppu.id,
                 "facility_id": self.config.ppu.facility_id,
             }
+
+    # -- Batch Resource Reservation ------------------------------------
+    # ACTIVE: the Batch owner holds the PPU between its Jobs (Job, B3 quiesce,
+    #   Package Action and other owners are refused).
+    # EXPIRED: TTL passed while a reserved Job is still active; the owner's
+    #   claim has ended (no new Job, no Check), every exclusion stays.
+    # RECOVERY_REQUIRED: SAFE_OFF of a reserved Job is not proven by this
+    #   PPU's own Job results, the reserved identity changed, or the Runtime
+    #   restarted with a record on disk. Persisted; cleared only by
+    #   ``recover_resource_reservation`` on the local Runtime control socket.
+    # Safe release (owner Release, or TTL with nothing active) requires that
+    # proof for every reserved Job: TTL and an empty lease are never SAFE_OFF.
+
+    def _load_reservation(self) -> dict[str, Any] | None:
+        try:
+            raw = json.loads(self._reservation_path.read_text(encoding="utf-8"))
+            reason = raw.get("reason") if raw.get("state") == "RECOVERY_REQUIRED" else None
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError, AttributeError):
+            raw, reason = {}, "RESERVATION_STATE_UNREADABLE"
+        record = self._recovery_record(raw if isinstance(raw, dict) else {},
+                                       reason if type(reason) is str else "RUNTIME_RESTARTED")
+        self._persist_reservation(record)
+        return record
+
+    def _recovery_record(self, base: dict[str, Any], reason: str,
+                         unproven: list[str] | None = None) -> dict[str, Any]:
+        keep = {key: base.get(key) for key in (
+            "ppu_id", "owner_id", "asset_set_sha256", "generation", "resource_set_sha256")
+            if base.get(key) is not None}
+        reserved_epoch = base.get("reserved_epoch") or base.get("epoch")
+        if type(reserved_epoch) is str:
+            keep["reserved_epoch"] = reserved_epoch
+        if unproven is None:
+            prior = base.get("unproven_job_ids")
+            unproven = [job for job in prior if type(job) is str] if isinstance(prior, list) else []
+        return {**keep, "state": "RECOVERY_REQUIRED", "reason": reason[:80],
+                "unproven_job_ids": sorted(unproven)[:64],
+                "recovery_id": uuid.uuid4().hex, "job_ids": set()}
+
+    def _persist_reservation(self, record: dict[str, Any] | None) -> None:
+        """Durable PPU state; a failed write is logged, the memory state still blocks."""
+        try:
+            if record is None:
+                self._reservation_path.unlink(missing_ok=True)
+            else:
+                atomic_write_json(self._reservation_path, {
+                    key: (sorted(value) if isinstance(value, set) else value)
+                    for key, value in record.items() if key not in ("deadline", "token")})
+        except OSError as exc:
+            self.server_log.event("ERROR", "ppu_resource_reservation_persist_failed",
+                                  ppu_id=self.config.ppu.id, error=type(exc).__name__)
+            if record is not None and record["state"] == "ACTIVE":
+                raise PlasmaError(ErrorCode.PPU_BUSY,
+                                  "PPU Resource Reservation could not be made durable") from None
+
+    def _guard_reserved_fpga_identity(self, job_id: str, identity: Any) -> None:
+        """U8: one loaded FPGA image for the whole Batch Reservation.
+
+        The Reservation's first Job pins the identity the root Site Worker
+        reports; every later Job of that Reservation must report the same one
+        before any Site session. A change (e.g. a Root image load between two
+        Jobs) isolates the PPU exactly like a changed Resource identity.
+        A Job outside a Reservation is not affected.
+        """
+        observed = ({key: value for key, value in identity.items()
+                     if key not in FPGA_IDENTITY_VOLATILE}
+                    if isinstance(identity, dict) else None)
+        with self._execution_lock:
+            record = self._reservation_now()
+            if record is None or record["state"] != "ACTIVE" or job_id not in record["job_ids"]:
+                return
+            pinned = record.get("fpga_identity")
+            if pinned is None:
+                if (not observed or type(observed.get("image_id")) is not str
+                        or not all(type(v) is str and v for v in observed.values())):
+                    raise PlasmaError(ErrorCode.OPERATION_UNSUPPORTED,
+                                      "RESERVED_FPGA_IDENTITY_UNVERIFIABLE")
+                record["fpga_identity"] = observed
+                self._persist_reservation(record)
+                return
+            if observed == pinned:
+                return
+            self._reservation = self._recovery_record(
+                record, "RESERVED_FPGA_IDENTITY_CHANGED",
+                sorted(job for job in record["job_ids"] if not self._job_safe_off_proven(job)))
+            self._persist_reservation(self._reservation)
+            reservation = self._reservation
+        self.server_log.event("ERROR", "ppu_reserved_fpga_identity_changed",
+                              ppu_id=self.config.ppu.id, job_id=job_id,
+                              pinned_image_id=pinned.get("image_id"),
+                              observed_image_id=(observed or {}).get("image_id"))
+        raise self._reservation_busy("reserved FPGA identity changed", reservation)
+
+    def _job_safe_off_proven(self, job_id: str) -> bool:
+        """This PPU's own terminal Job result proves the Site is safe."""
+        try:
+            runtime = self.registry.get(job_id)
+        except PlasmaError:
+            return False
+        if not runtime.state.terminal or runtime.result is None:
+            return False
+        if runtime.attempt == 0:
+            return True  # no interface attempt: hardware never touched
+        result = runtime.result
+        evidence = [item for item in result.details.values() if isinstance(item, dict)]
+        if any(item.get("safe_off") is True for item in evidence):
+            return True
+        context = result.error.context if result.error is not None else {}
+        if not isinstance(context, dict) or context.get("outcome_unknown"):
+            return False
+        worker = context.get("site_worker_result")
+        # Identity from this Job's own terminal result, never from the code text.
+        operation = getattr(result.operation, "value", result.operation)
+        return ((isinstance(worker, dict) and worker.get("safe_off") is True)
+                or context.get("safe_off") is True
+                or (result.job_id == job_id
+                    and site_safety_class(context, job_id=job_id, site_id=result.site_id,
+                                          operation=operation) is not None))
+
+    def _reserved_jobs_active(self, record: dict[str, Any]) -> bool:
+        lease = self._execution_lease
+        return lease is not None and bool(record["job_ids"] & lease.job_ids)
+
+    def _settle_reservation(self, record: dict[str, Any], cause: str) -> dict[str, Any] | None:
+        """No reserved Job active: safe release only with SAFE_OFF proof for each.
+
+        ``cause`` is RELEASE or RESERVATION_EXPIRED; the logged and recorded
+        reason states whether the proof held.
+        """
+        unproven = sorted(job for job in record["job_ids"] if not self._job_safe_off_proven(job))
+        reason = cause + ("_SAFE_OFF_NOT_PROVEN" if unproven else "_SAFE_OFF_PROVEN")
+        if unproven:
+            self._reservation = self._recovery_record(record, reason, unproven)
+        else:
+            self._reservation = None
+        self._persist_reservation(self._reservation)
+        self.server_log.event(
+            "WARNING" if unproven else "INFO",
+            "ppu_resource_reservation_recovery_required" if unproven
+            else "ppu_resource_reservation_released",
+            ppu_id=self.config.ppu.id, owner_id=record.get("owner_id"), reason=reason,
+            unproven_job_count=len(unproven))
+        return self._reservation
+
+    def _reservation_now(self) -> dict[str, Any] | None:
+        """Only called under _execution_lock; applies TTL without dropping safety."""
+        record = self._reservation
+        if record is None or record["state"] == "RECOVERY_REQUIRED":
+            return record
+        if record["state"] == "ACTIVE" and time.monotonic() >= record["deadline"]:
+            record["state"] = "EXPIRED"
+            self._persist_reservation(record)
+        if record["state"] == "EXPIRED" and not self._reserved_jobs_active(record):
+            return self._settle_reservation(record, "RESERVATION_EXPIRED")
+        return record
+
+    def _reservation_busy(self, message: str, record: dict[str, Any]) -> PlasmaError:
+        return PlasmaError(ErrorCode.PPU_BUSY, message, recoverable=True,
+                           context={"resource_reservation": self._reservation_view(record)})
+
+    def _reservation_view(self, record: dict[str, Any] | None) -> dict[str, Any]:
+        if record is None:
+            return {"state": "NONE", "ppu_id": self.config.ppu.id, "epoch": self._runtime_epoch}
+        view = {key: record[key] for key in (
+            "state", "ppu_id", "owner_id", "epoch", "asset_set_sha256", "generation",
+            "resource_set_sha256", "reason", "recovery_id", "reserved_epoch") if key in record}
+        view["epoch"] = self._runtime_epoch
+        if isinstance(record.get("fpga_identity"), dict):
+            view["fpga_image_id"] = record["fpga_identity"].get("image_id")
+        if record["state"] == "RECOVERY_REQUIRED":
+            view["unproven_job_ids"] = list(record["unproven_job_ids"])
+        elif record["state"] == "ACTIVE":
+            view["ttl_remaining_s"] = max(0.0, record["deadline"] - time.monotonic())
+        return view
+
+    def resource_reservation(self, action: str, *, owner_id: str, token: str | None = None,
+                             expected: dict[str, Any] | None = None) -> dict[str, Any]:
+        """PPU authority shared with Job admission and B3 Runtime quiesce."""
+        self._validate_execution_owner(owner_id, "owner_id")
+        if type(action) is not str or action not in {"acquire", "check", "release"}:
+            raise PlasmaError(ErrorCode.INVALID_ARGUMENT, "invalid reservation action")
+        with self._execution_lock:
+            current = self._reservation_now()
+            if action == "acquire":
+                if current is not None:
+                    raise self._reservation_busy("PPU Resource Reservation is "
+                                                 + current["state"], current)
+                if self._runtime_quiesce.active():
+                    raise PlasmaError(ErrorCode.PPU_BUSY, "PPU Resource Reservation unavailable")
+                lease = self._execution_lease
+                if lease is not None and (lease.owner_kind, lease.owner_id) != ("rest_client", owner_id):
+                    raise PlasmaError(ErrorCode.PPU_BUSY, "PPU has another execution owner")
+                if type(expected) is not dict or set(expected) != {
+                    "ppu_id", "asset_set_sha256", "generation", "resource_set_sha256"}:
+                    raise PlasmaError(ErrorCode.INVALID_ARGUMENT, "reservation identity is invalid")
+                if (type(expected["ppu_id"]) is not str or not expected["ppu_id"]
+                        or type(expected["generation"]) is not int
+                        or expected["generation"] < 0
+                        or any(type(expected[key]) is not str or
+                               re.fullmatch(r"[0-9a-f]{64}", expected[key]) is None
+                               for key in ("asset_set_sha256", "resource_set_sha256"))):
+                    raise PlasmaError(ErrorCode.INVALID_ARGUMENT, "reservation identity is invalid")
+                identity = self._resolve_active_resources()  # full content verification stays PPU-owned
+                observed = {"ppu_id": self.config.ppu.id,
+                            "asset_set_sha256": identity["asset_set_sha256"],
+                            "generation": identity["generation"],
+                            "resource_set_sha256": identity["resource_set_sha256"]}
+                if observed != expected:
+                    raise PlasmaError(ErrorCode.PPU_BUSY, "reservation Resource identity changed")
+                current = {**observed, "state": "ACTIVE", "owner_id": owner_id,
+                           "token": uuid.uuid4().hex, "epoch": self._runtime_epoch,
+                           "deadline": time.monotonic() + RESERVATION_TTL_S, "job_ids": set()}
+                self._persist_reservation(current)  # refuses unless durable
+                self._reservation = current
+            else:
+                if (current is None or current["state"] != "ACTIVE"
+                        or current["owner_id"] != owner_id
+                        or type(token) is not str or token != current["token"]):
+                    raise (self._reservation_busy("PPU Resource Reservation is "
+                                                  + current["state"], current)
+                           if current is not None and current["state"] != "ACTIVE" else
+                           PlasmaError(ErrorCode.PPU_BUSY,
+                                       "reservation expired or owner/token changed"))
+                if action == "release":
+                    lease = self._execution_lease
+                    if lease is not None and lease.job_ids:
+                        raise PlasmaError(ErrorCode.PPU_BUSY, "active Jobs prevent reservation release")
+                    settled = self._settle_reservation(current, "RELEASE")
+                    if settled is not None:
+                        raise self._reservation_busy("SAFE_OFF not proven; recovery required",
+                                                     settled)
+                    return {"state": "RELEASED", "ppu_id": self.config.ppu.id,
+                            "epoch": self._runtime_epoch}
+                try:  # full PPU content verification on every Check
+                    identity = self._resolve_active_resources()
+                except PlasmaError:
+                    identity = None
+                if (identity is None
+                        or identity["asset_set_sha256"] != current["asset_set_sha256"]
+                        or identity["generation"] != current["generation"]
+                        or identity["resource_set_sha256"] != current["resource_set_sha256"]):
+                    # An unverifiable or changed identity under a Reservation
+                    # is an anomaly: isolate, never silently re-open B3.
+                    self._reservation = self._recovery_record(
+                        current, "RESERVED_RESOURCE_IDENTITY_CHANGED" if identity
+                        else "RESERVED_RESOURCE_IDENTITY_UNVERIFIABLE",
+                        sorted(job for job in current["job_ids"]
+                               if not self._job_safe_off_proven(job)))
+                    self._persist_reservation(self._reservation)
+                    raise self._reservation_busy("reserved Resource identity changed",
+                                                 self._reservation)
+                current["deadline"] = time.monotonic() + RESERVATION_TTL_S
+            return {"state": "ACTIVE", "ppu_id": current["ppu_id"],
+                    "owner_id": current["owner_id"], "token": current["token"],
+                    "epoch": current["epoch"], "asset_set_sha256": current["asset_set_sha256"],
+                    "generation": current["generation"],
+                    "resource_set_sha256": current["resource_set_sha256"],
+                    "ttl_s": RESERVATION_TTL_S}
+
+    def recover_resource_reservation(self, recovery_id: str) -> dict[str, Any]:
+        """Explicit local recovery (Runtime control socket only, never HTTP).
+
+        The operator confirms the reserved Sites are physically safe; the PPU
+        only checks that nothing is executing and that the recovery_id is the
+        current one, so a stale or blind request cannot clear a newer record.
+        """
+        with self._execution_lock:
+            record = self._reservation_now()
+            if (record is None or record["state"] != "RECOVERY_REQUIRED"
+                    or type(recovery_id) is not str or recovery_id != record["recovery_id"]):
+                raise PlasmaError(ErrorCode.INVALID_ARGUMENT,
+                                  "no matching Resource Reservation recovery")
+            if self._execution_lease is not None:
+                raise PlasmaError(ErrorCode.PPU_BUSY, "PPU execution is active; recovery refused")
+            self._reservation = None
+            self._persist_reservation(None)
+        self.server_log.event("WARNING", "ppu_resource_reservation_recovered",
+                              ppu_id=self.config.ppu.id, recovery_id=recovery_id,
+                              reason=record["reason"], owner_id=record.get("owner_id"))
+        return self.resource_reservation_snapshot()
+
+    def resource_reservation_snapshot(self) -> dict[str, Any]:
+        with self._execution_lock:
+            return self._reservation_view(self._reservation_now())
+
+    def pre_start_time_sync(self, *, owner_id: str, token: str | None,
+                            threshold_ms: int, budget_ms: int) -> dict[str, Any]:
+        """Serialize a bounded clock correction against all PPU admissions.
+
+        A Batch may use only its own Resource Reservation before its first
+        Job. The same lock protects reservation, Job lease and B3 quiesce;
+        holding it through chronyc closes the check-to-adjust race.
+        """
+        started = time.monotonic()
+        self._validate_execution_owner(owner_id, "owner_id")
+        if type(threshold_ms) is not int or not 1 <= threshold_ms <= 1000:
+            raise PlasmaError(ErrorCode.INVALID_ARGUMENT, "invalid time sync threshold")
+        if type(budget_ms) is not int or not 100 <= budget_ms <= 5000:
+            raise PlasmaError(ErrorCode.INVALID_ARGUMENT, "invalid time sync budget")
+        with self._execution_lock:
+            reservation = self._reservation_now()
+            busy = (self._runtime_quiesce.active() or self._execution_lease is not None
+                    or any(not job.state.terminal for job in self.registry.all()))
+            if reservation is not None:
+                busy = busy or (reservation["state"] != "ACTIVE"
+                                or reservation["owner_id"] != owner_id
+                                or token != reservation["token"]
+                                or bool(reservation["job_ids"]))
+            elif token is not None:
+                busy = True
+            if not busy and (self._site_worker_status_reader is not None
+                             or any(site.interface != "mock" for site in self._site_configs.values()
+                                    if site.enabled)):
+                # Root admission records and Site sessions are owned by the
+                # separate privileged Worker, not inferred from an idle REST
+                # queue. An unreadable Worker is an unverified owner.
+                try:
+                    worker = (self._site_worker_status_reader()
+                              if self._site_worker_status_reader is not None else None)
+                    busy = (not isinstance(worker, dict)
+                            or not isinstance(worker.get("sessions"), list)
+                            or bool(worker["sessions"])
+                            or not isinstance(worker.get("sealed_sites"), list)
+                            or bool(worker["sealed_sites"])
+                            or not isinstance(worker.get("admission_record_sites"), list)
+                            or bool(worker["admission_record_sites"])
+                            or worker.get("not_ready") is not None)
+                except Exception:  # noqa: BLE001 - unknown Root ownership is busy
+                    busy = True
+            if busy:
+                return {"ppu_id": self.config.ppu.id, "status": "SKIPPED_BUSY",
+                        "source": "chronyd", "service": "chrony",
+                        "before_offset_ms": None, "after_offset_ms": None,
+                        "uncertainty_ms": None, "adjustment_performed": False,
+                        "warning_code": "PPU_BUSY_OR_ROOT_OWNERSHIP_UNVERIFIED",
+                        "elapsed_ms": round((time.monotonic() - started) * 1000, 3),
+                        "observed_at_utc": iso_now()}
+            result = self._time_sync.execute(ppu_id=self.config.ppu.id,
+                                             threshold_ms=threshold_ms,
+                                             budget_ms=budget_ms)
+            self.server_log.event(
+                "INFO" if result["status"] in {"SYNCED", "CORRECTED"} else "WARNING",
+                "pre_start_time_sync", ppu_id=self.config.ppu.id,
+                owner_id=owner_id, status=result["status"],
+                warning_code=result["warning_code"],
+                adjustment_performed=result["adjustment_performed"])
+            return result
 
     def _release_execution_job(self, job_id: str) -> None:
         released: tuple[str, str] | None = None
@@ -375,6 +792,10 @@ class SiteManager:
                     ErrorCode.PPU_BUSY, "PPU is quiesced for controlled runtime activation",
                     recoverable=True, context={"runtime_activation": self._runtime_quiesce.snapshot()},
                 )
+            reservation = self._reservation_now()
+            if reservation is not None:
+                raise self._reservation_busy("PPU Resource Reservation is "
+                                             + reservation["state"], reservation)
             if self._execution_lease is not None:
                 raise PlasmaError(
                     ErrorCode.PPU_BUSY, "PPU execution is active; Package Action cannot start",
@@ -599,6 +1020,8 @@ class SiteManager:
                 recoverable=True,
             )
 
+        enqueue_started = (time.monotonic()
+                           if os.environ.get("PLASMA_M0_TIMING") == "1" else None)
         # Reserve before reading Active identity or resolving a hardware route.
         # The same lease excludes activation/FPGA reload through every queued
         # Job, retry and cancellation cleanup, across the whole PPU.
@@ -614,7 +1037,8 @@ class SiteManager:
             clock = now
 
         try:
-            owner_kind, owner_id = self._reserve_execution_job(request)
+            owner_kind, owner_id = self._reserve_execution_job(
+                request, root_package_action=trusted_provider is not None)
             lap("reserve")
             # Pin the trusted Active Set when the Runtime composition provides it.
             pinned = deepcopy(self._active_asset_set_reader()) if self._active_asset_set_reader else {
@@ -632,6 +1056,8 @@ class SiteManager:
                                   "JOB_IMAGE_SOURCE_NOT_EXCLUSIVE")
             if binding_selected:
                 runtime.job_binding = self._admit_job_binding(request, pinned)
+                runtime.fpga_identity_guard = partial(
+                    self._guard_reserved_fpga_identity, request.job_id)
                 lap("job_binding")
             request = self.execution_routers[request.site_id].admit(
                 request, trusted_provider=trusted_provider)
@@ -649,11 +1075,19 @@ class SiteManager:
             worker.enqueue(runtime)
         except Exception:
             self.registry.discard(request.job_id)
+            with self._execution_lock:  # refused before enqueue: never ran
+                if self._reservation is not None:
+                    self._reservation["job_ids"].discard(request.job_id)
             self._release_execution_job(request.job_id)
             raise
         runtime.future.add_done_callback(
             lambda _future, job_id=request.job_id: self._release_execution_job(job_id)
         )
+        if enqueue_started is not None:
+            _m0_timing("ppu_enqueue", job_id=request.job_id,
+                       site_id=request.site_id,
+                       duration_ms=round((time.monotonic() - enqueue_started) * 1000, 3),
+                       admission_timing_ms=timing)
         self.server_log.event(
             "INFO",
             "job_queued",
@@ -703,6 +1137,7 @@ class SiteManager:
             "site_count": self.config.site_count,
             "enabled_site_count": self.config.enabled_site_count,
             "execution": self.execution_lease_snapshot(),
+            "resource_reservation": self.resource_reservation_snapshot(),
             "runtime_activation": self.runtime_quiesce_snapshot(),
             "capabilities": {
                 "max_supported_sites": self.config.server.max_supported_sites,
@@ -726,6 +1161,7 @@ class SiteManager:
                 "state": runtime.state.value,
                 "stage": runtime.stage,
                 "stage_state": runtime.stage_state,
+                "stage_states": dict(runtime.stage_states),
                 "progress_percent": runtime.progress_percent,
                 "created_at": runtime.created_at,
                 "started_at": runtime.started_at,
@@ -746,6 +1182,10 @@ class SiteManager:
                 ErrorCode.PROTOCOL_VERSION_UNSUPPORTED,
                 f"unsupported protocol version: {protocol_version!r}",
             )
+        # Observe the entire site-scoped status, not only its Resource read.
+        status_started = (time.monotonic()
+                          if site_id is not None and os.environ.get("PLASMA_M0_TIMING") == "1"
+                          else None)
         if job_id:
             return {"job": self.registry.get(job_id).snapshot(protocol_version)}
         site_ids = [site_id] if site_id is not None else sorted(self._site_configs)
@@ -773,7 +1213,16 @@ class SiteManager:
         if site_id is not None:
             # Site-scoped status (Manager readiness) carries the PPU-derived
             # Resource identity; unscoped UI polling does not pay for it.
-            ppu["active_resources"] = self.active_resources_snapshot()
+            resources_started = time.monotonic() if status_started is not None else None
+            try:
+                ppu["active_resources"] = self.active_resources_snapshot()
+            finally:
+                if resources_started is not None:
+                    _m0_timing("ppu_site_resources", site_id=site_id,
+                               duration_ms=round((time.monotonic() - resources_started) * 1000, 3))
+        if site_id is not None and status_started is not None:
+            _m0_timing("ppu_site_status", site_id=site_id,
+                       duration_ms=round((time.monotonic() - status_started) * 1000, 3))
         return {
             "ppu": ppu,
             "sites": sites,

@@ -29,9 +29,27 @@ export type MockPpu = {
   siteInterface?: string;
   /** One PPU can report different interface families on separate Sites. */
   siteInterfaces?: Record<number, string>;
+  /** Physical Site count the PPU reports (default 8, a PYNQ-Z2 carrier). */
+  siteCount?: number;
 };
 
 export const Z2: MockPpu = { alias: "z2", ppuId: "z2-hil", facilityId: "lab", enabledSites: [2] };
+
+/**
+ * A multi-Facility Mock Manager fleet for layout specs: `facilities` Facilities
+ * (`mock-facility-01` …), each with one PPU per entry of `siteCounts`, aliased
+ * `<facility>-ppu-NN`, every physical Site enabled.
+ */
+export function mockFleet(facilities = 3, siteCounts: number[] = [2, 4, 6, 8]): MockPpu[] {
+  return Array.from({ length: facilities }, (_, facilityIndex) => {
+    const facilityId = `mock-facility-${String(facilityIndex + 1).padStart(2, "0")}`;
+    return siteCounts.map((siteCount, ppuIndex) => {
+      const alias = `${facilityId}-ppu-${String(ppuIndex + 1).padStart(2, "0")}`;
+      return { alias, ppuId: alias, facilityId, siteCount,
+        enabledSites: Array.from({ length: siteCount }, (_, index) => index + 1) };
+    });
+  }).flat();
+}
 
 export function route(operations = ["erase", "program", "verify", "read"]) {
   return {
@@ -68,7 +86,8 @@ const device = {
 function fleetView(ppu: MockPpu) {
   const enabled = ppu.enabledSites ?? [2];
   const reachable = (ppu.transport ?? "reachable") === "reachable";
-  const sites = Array.from({ length: 8 }, (_, index) => {
+  const siteCount = ppu.siteCount ?? 8;
+  const sites = Array.from({ length: siteCount }, (_, index) => {
     const siteId = index + 1;
     const on = enabled.includes(siteId);
     const busy = (ppu.busySites ?? []).includes(siteId);
@@ -85,8 +104,8 @@ function fleetView(ppu: MockPpu) {
     transport_state: ppu.transport ?? "reachable",
     execution_state: reachable ? ppu.execution ?? "ready" : "unknown",
     observation: { state: ppu.observation ?? "current", last_success_at: "2026-11-11T00:00:00+00:00", stale_age_s: 0 },
-    topology: { source: "current", site_count: 8, enabled_site_count: enabled.length, sites: reachable ? sites : [] },
-    current_capacity: { site_count: 8, enabled_site_count: enabled.length },
+    topology: { source: "current", site_count: siteCount, enabled_site_count: enabled.length, sites: reachable ? sites : [] },
+    current_capacity: { site_count: siteCount, enabled_site_count: enabled.length },
     identity_conflict: false,
     degraded: !reachable || (ppu.execution ?? "ready") !== "ready",
   };
@@ -127,6 +146,8 @@ export type RunScript = {
   readbackOk?: boolean;
   /** Number of status reads that still report a running Job. */
   runningPolls?: number;
+  /** All selected stages finished between two Manager polls, before the Receipt. */
+  fastStages?: boolean;
   /** The list the PPU claims it ran (default: exactly the planned list). */
   observedOperations?: string[];
   /** true: the Read Memory download differs from the receipt SHA256. */
@@ -173,6 +194,8 @@ export async function mockManager(page: Page, options: {
   batchError?: { code: string; message: string };
   /** true: the Manager admits the Batch but the answer never arrives (HTTP 504). */
   batchLost?: boolean;
+  /** true: the Manager applies STOP QUEUING but its answer is lost (BFF 503). */
+  stopLost?: boolean;
   /** Fault injection on the reconciliation answer: an HTTP status, or an edited view. */
   reconcile?: (view: Record<string, unknown>) => Record<string, unknown> | number;
   /** HTTP status of the Batch start ID issue (default 200). */
@@ -274,13 +297,9 @@ export async function mockManager(page: Page, options: {
     return { payload };
   }
 
-  await page.route(/\/bootstrap\/programming\/plans$/, async (r: Route) => {
-    const alias = new URL(r.request().url()).pathname.split("/")[4];
-    const body = r.request().postDataJSON() as Record<string, unknown>;
-    counters.plans.push({ alias, body });
-    const made = makePlan(alias, body, 1);
-    if (!made.payload) return r.fulfill(json({ ok: false, error: made.error }, made.status));
-    await r.fulfill(json({ ok: true, plan: made.payload }));
+  // U2: the single plan + run retired; `legacyRequests` reports any call to them.
+  await page.route(/\/bootstrap\/programming\/(plans|runs)$/, async (r: Route) => {
+    await r.fulfill(json({ ok: false, error: { code: "programming_route_retired", message: "retired" } }, 410));
   });
 
   function runRecord(runId: string) {
@@ -309,6 +328,20 @@ export async function mockManager(page: Page, options: {
     const verifies = Boolean(operations?.includes("verify"));
     const readSha = createHash("sha256").update(flashBytes(range.address, range.length)).digest("hex");
     const jobId = `job-${planned.alias}-site${planned.siteId}-${state.planId.slice(-4)}`;
+    const selectedStages = (operations ?? []).filter(stage => stage !== "read");
+    const terminalStage = outcome === "FAIL" ? "failed" : "completed";
+    const stageTransitions = selectedStages.flatMap((stage, index) => [
+      { stage, state: "started", order: index * 2 + 1 },
+      ...(finished || script.fastStages || index < selectedStages.length - 1
+        ? [{ stage, state: finished && index === selectedStages.length - 1 ? terminalStage : "completed", order: index * 2 + 2 }]
+        : []),
+    ]);
+    const visibleTransitions = finished || script.fastStages
+      ? stageTransitions : stageTransitions.filter(item => item.order <= Math.max(1, selectedStages.length * 2 - 1));
+    const stageEvents = visibleTransitions.map((item, index) => ({
+      job_id: jobId, site_id: planned.siteId, session_id: `session-${jobId}`,
+      attempt: 1, sequence: index + 1, stage: item.stage, state: item.state, at: "t",
+    }));
     const steps = [
       { step: "PREFLIGHT", result: "PASS", at: "t" },
       ...(activation
@@ -324,7 +357,7 @@ export async function mockManager(page: Page, options: {
       reason: outcome === "PASS" ? null : outcome ? script.reason ?? `${outcome}_REASON` : null,
       created_at: "t", updated_at: "t", steps, activation: activation ? { b3_transaction_id: "c".repeat(32) } : {},
       job: { job_id: jobId, state: outcome ? (outcome === "PASS" ? "success" : "failed") : "running", stage: kind,
-        progress_percent: outcome ? 100 : 40 },
+        progress_percent: outcome ? 100 : 40, attempt: 1, stage_events: stageEvents },
       receipt: outcome === "PASS" || outcome === "FAIL" ? {
         schema: "plasma.manager.programming-receipt.v3", job_id: jobId, job_state: "success", operation: kind,
         operations, observed_operations: operations ? script.observedOperations ?? operations : null,
@@ -344,27 +377,6 @@ export async function mockManager(page: Page, options: {
     };
   }
 
-  await page.route(/\/bootstrap\/programming\/runs$/, async (r: Route) => {
-    const alias = new URL(r.request().url()).pathname.split("/")[4];
-    const body = r.request().postDataJSON() as Record<string, unknown>;
-    counters.starts.push({ alias, body });
-    const planned = plans.get(String(body.plan_id));
-    if (!planned || runs.has(`run:${body.plan_id}`) || startRecords.get(String(body.plan_id))?.state === "VOIDED") {
-      return r.fulfill(json({ ok: false, error: { code: "programming_plan_not_found", message: "plan is missing or already consumed" } }, 404));
-    }
-    if (planned.script.startError) {
-      return r.fulfill(json({ ok: false, error: planned.script.startError }, planned.script.startStatus ?? 409));
-    }
-    const runId = hex32(0xf000 + counters.starts.length);
-    runs.set(runId, { alias, planId: String(body.plan_id), polls: 0, acknowledged: false });
-    runs.set(`run:${body.plan_id}`, runs.get(runId)!);
-    Object.assign(startRecords.get(String(body.plan_id))!, { state: "CONSUMED", runId });
-    if (planned.script.startLost) {
-      // Admitted and journalled; only the answer is lost.
-      return r.fulfill(json({ ok: false, error: { code: "manager_unavailable", message: "Manager Bootstrap path is unavailable" } }, 504));
-    }
-    await r.fulfill(json({ ok: true, run: runRecord(runId) }, 202));
-  });
   await page.route(/\/bootstrap\/programming\/runs\/[0-9a-f]{32}$/, async (r: Route) => {
     counters.polls += 1;
     const runId = new URL(r.request().url()).pathname.split("/").pop()!;
@@ -396,9 +408,9 @@ export async function mockManager(page: Page, options: {
   }
 
   function planBodyFor(batch: MockBatch, siteId: number) {
-    const { operations, image_base64, image_filename, bundle_base64, address, length, icpn } = batch.body;
+    const { operations, operation, image_base64, image_filename, bundle_base64, address, length, icpn } = batch.body;
     return Object.fromEntries(Object.entries({
-      icpn, site_id: siteId, operations, image_base64, image_filename, bundle_base64, address, length,
+      icpn, site_id: siteId, operations, operation, image_base64, image_filename, bundle_base64, address, length,
     }).filter(([, value]) => value !== undefined));
   }
 
@@ -557,7 +569,8 @@ export async function mockManager(page: Page, options: {
       if (!latest) return null;
       const job = runRecord(latest.runId).job;
       return { attempt: latest.attempt, run_id: latest.runId, job_id: job.job_id, job_state: job.state,
-        stage: job.stage, progress_percent: job.progress_percent };
+        stage: job.stage, progress_percent: job.progress_percent,
+        job_attempt: job.attempt, stage_events: job.stage_events };
     };
     const units = batch.units.map(unit => ({
       ppu_alias: unit.alias, site_id: unit.siteId, status: unit.status, outcome: unit.outcome,
@@ -574,7 +587,8 @@ export async function mockManager(page: Page, options: {
     const record: Record<string, unknown> = {
       schema: "plasma.manager.programming-batch.v1", batch_id: batchId, start_id: batch.startId,
       targets: batch.body.targets, units,
-      icpn: "STM32F103C8T6", operations: batch.body.operations,
+      // A Read Memory Batch (U2) carries `operation: "read"` and no operations list.
+      icpn: "STM32F103C8T6", operations: batch.body.operations ?? null, operation: batch.body.operation ?? null,
       source: "bundle_base64" in batch.body ? "bundle" : "image_base64" in batch.body ? "image" : "range",
       policy: { repeat: 1, retry_limit: Number(batch.body.retry_limit ?? 0), stop_policy: batch.body.stop_policy ?? { kind: "never" } },
       started_at: options.batchTiming?.startedAt ?? "2026-11-16T12:00:00+00:00",
@@ -639,6 +653,8 @@ export async function mockManager(page: Page, options: {
     Object.assign(startRecords.get(startId)!, {
       state: "CONSUMED", batchId, alias, targets: body.targets,
       siteId: sites.length === 1 ? sites[0].siteId : null,
+      // A Read Memory Batch is admitted as "read" (U2).
+      operation: body.operation ?? "programming",
     });
     batches.set(batchId, batch);
     submitAttempt(batch, batch.units[0], String(first.payload.plan_id));
@@ -655,7 +671,7 @@ export async function mockManager(page: Page, options: {
         }
       }
     }
-    if (options.batchLost) {
+    if (options.batchLost || planned.script.startLost) {
       return r.fulfill(json({ ok: false, error: { code: "manager_unavailable", message: "Manager unavailable" } }, 504));
     }
     await r.fulfill(json({ ok: true, batch: batchRecord(batchId) }, 202));
@@ -671,6 +687,10 @@ export async function mockManager(page: Page, options: {
     counters.stops.push(JSON.stringify(r.request().postDataJSON()));
     const batch = batches.get(batchId)!;
     if (!batch.outcome) batch.stopRequested = true;
+    if (options.stopLost) {
+      await r.fulfill(json({ ok: false, error: { code: "manager_unavailable", message: "Network connection lost" } }, 503));
+      return;
+    }
     await r.fulfill(json({ ok: true, batch: batchRecord(batchId) }));
   });
 
@@ -787,5 +807,5 @@ export async function mockManager(page: Page, options: {
 /** No request may ever reach a PPU Gateway relay, the Mock provider or the Batch runtime. */
 export function legacyRequests(counters: Counters): string[] {
   return counters.requests.filter(entry =>
-    /\/api\/manager\/ppu\/|\/api\/engineering\/|\/api\/jobs|\/api\/batches|\/api\/status|\/api\/programming-assets/.test(entry));
+    /\/api\/manager\/ppu\/|\/api\/engineering\/|\/api\/jobs|\/api\/batches|\/api\/status|\/api\/programming-assets|\/bootstrap\/programming\/(plans|runs)$/.test(entry));
 }

@@ -21,12 +21,85 @@ from .test_ppu_bundle_v3_packages_contract import ROOT
 sys.path.insert(0, str(ROOT / "scripts"))
 import ppu_site_worker as worker  # noqa: E402
 import ppu_site_adapter_abi5 as abi5  # noqa: E402
+from plasma_interfaces.site_worker_c3 import SiteWorkerControlClient
 
 pytestmark = pytest.mark.skipif(not sys.platform.startswith("linux") or os.geteuid() == 0,
                                 reason="Linux SO_PEERCRED, non-root")
 JOB = "1" * 32
 F103 = {"icpn": "STM32F103C8T6", "target_config": "target/stm32f1x.cfg",
         "flash_base": 0x08000000, "flash_size": 0x10000, "erase_granularity": 1024}
+
+
+def test_status_socket_timeout_is_local_and_not_sent_to_strict_worker(monkeypatch, tmp_path):
+    class FakeSocket:
+        timeout = None
+        request = None
+        def __enter__(self): return self
+        def __exit__(self, *_args): return None
+        def settimeout(self, value): self.timeout = value
+        def connect(self, _path): pass
+        def sendall(self, data): self.request = json.loads(data)
+        def recv(self, _size): return b'{"ok":true,"result":{"sessions":[]}}\n'
+    fake = FakeSocket()
+    monkeypatch.setattr(worker.socket, "socket", lambda *_args, **_kwargs: fake)
+    result = worker.SiteWorkerClient(tmp_path / "control.sock", timeout_s=60).call(
+        "status", _socket_timeout_s=0.15)
+    assert result == {"sessions": []}
+    assert fake.timeout == 0.15
+    assert fake.request == {"protocol": worker.PROTOCOL, "op": "status"}
+
+
+def test_control_socket_streams_stage_events_before_final_reply(tmp_path, monkeypatch):
+    class FakeCore:
+        def handle(self, request, peer, role, event_sink):
+            assert role == "control" and request["op"] == "run"
+            assert request["observe_stages"] is True
+            sequence = 0
+            for stage in ("erase", "program", "verify"):
+                for state in ("started", "completed"):
+                    sequence += 1
+                    event_sink({"job_id": JOB, "site_id": 1, "session_id": "session",
+                                "sequence": sequence, "stage": stage, "state": state})
+            return {"ok": True, "result": {"result": "PASS"}}
+
+    server = worker.SiteWorkerServer(FakeCore(), tmp_path / "stages.sock", role="control")
+    monkeypatch.setattr(worker, "peer_credentials", lambda _conn: (os.getpid(), os.getuid(), os.getgid()))
+
+    class FakeConnection:
+        def __init__(self, request):
+            self.request, self.output = request, b""
+        def __enter__(self): return self
+        def __exit__(self, *_): return None
+        def settimeout(self, _value): pass
+        def recv(self, _size):
+            request, self.request = self.request, b""
+            return request
+        def sendall(self, data): self.output += data
+
+    class FakeClientSocket:
+        def __enter__(self): return self
+        def __exit__(self, *_): return None
+        def settimeout(self, _value): pass
+        def connect(self, _path): pass
+        def sendall(self, request):
+            connection = FakeConnection(request)
+            server._one(connection)
+            self.output = connection.output
+        def recv(self, _size):
+            output, self.output = self.output, b""
+            return output
+
+    monkeypatch.setattr("plasma_interfaces.site_worker_c3.socket.socket",
+                        lambda *_args, **_kwargs: FakeClientSocket())
+    events = []
+    result = SiteWorkerControlClient(tmp_path / "stages.sock").call(
+        "run", session_id="session", site=1, operation="programming",
+        observe_stages=True, stage_event=events.append)
+    assert result == {"result": "PASS"}
+    assert [(event["stage"], event["state"], event["sequence"]) for event in events] == [
+        (stage, state, sequence) for sequence, (stage, state) in enumerate(
+            ((stage, state) for stage in ("erase", "program", "verify")
+             for state in ("started", "completed")), 1)]
 
 
 def flash_image(payload: bytes, profile=None, digest=None, load_address=None):
@@ -69,6 +142,8 @@ class MockAdapter:
                 time.sleep(0.01)
         if b == "deny":
             raise worker.TransportDenied("ADMISSION_DENIED")
+        if b == "fail_safe":
+            raise worker.TransportFailed("OPERATION_TIMEOUT")
         if b == "unknown":
             raise worker.TransportUnknown("SAFE_OFF_NOT_VERIFIED")
         if b == "crash":
@@ -307,10 +382,42 @@ def test_denied_before_hardware_keeps_site_usable(rig):
     rig.adapter.behaviour = "deny"
     child = rig.package(PROBE2)
     s = rig.open(child)
-    assert rig.go(child) == [{"ok": False, "error": "TRANSPORT_DENIED:ADMISSION_DENIED"}]
+    # The refusal carries the Worker's structured statement for THIS Job,
+    # Site, session and stage; consumers judge it, never the code text.
+    assert rig.go(child) == [{"ok": False, "error": "TRANSPORT_DENIED:ADMISSION_DENIED",
+                              "safety": {
+        "schema": "plasma.ppu.site-safety.v1", "class": "PRE_HARDWARE_DENIED",
+        "job_id": JOB, "session_id": s["session_id"], "site": 2, "operation": "probe",
+        "stage": "run", "code": "ADMISSION_DENIED", "hardware_touched": False,
+        "safe_off": None}}]
     assert rig.client.close_session(s["session_id"])["sealed_sites"] == []
     assert rig.client.call("status")["sealed_sites"] == []
     assert not (rig.seals / "site2.sealed").exists()
+
+
+def test_failed_with_safe_off_verified_states_it_and_keeps_site_usable(rig):
+    rig.adapter.behaviour = "fail_safe"
+    child = rig.package(PROBE2)
+    s = rig.open(child)
+    [reply] = rig.go(child)
+    assert reply["error"] == "OPERATION_FAILED_SAFE:OPERATION_TIMEOUT"
+    assert reply["safety"] == {
+        "schema": "plasma.ppu.site-safety.v1", "class": "FAILED_SAFE_OFF_VERIFIED",
+        "job_id": JOB, "session_id": s["session_id"], "site": 2, "operation": "probe",
+        "stage": "run", "code": "OPERATION_TIMEOUT", "hardware_touched": True,
+        "safe_off": True}
+    assert rig.client.close_session(s["session_id"])["sealed_sites"] == []
+    assert not (rig.seals / "site2.sealed").exists()
+
+
+def test_refusals_before_the_adapter_carry_no_safety_statement(rig):
+    """SITE_BUSY / lease / session refusals prove nothing about the Site."""
+    child = rig.package(PROBE2)
+    rig.open(child)
+    rig.lease.clear()  # the Job lease ends before run: JOB_LEASE_NOT_HELD
+    [reply] = rig.go(child)
+    assert reply["ok"] is False and "safety" not in reply
+    assert rig.adapter.calls == []
 
 
 def test_guard_not_durable_prevents_all_hardware_operations(rig, monkeypatch):
@@ -807,6 +914,175 @@ def make_abi5(tmp_path, *, admit_ok=True, log=b"", rc=0, hang=False, hang_once=F
                                 evidence_dir=tmp_path / "openocd-evidence")
     (tmp_path / "rec").mkdir()
     return a, calls, journal
+
+
+@pytest.mark.parametrize("flash_kib", [768, 1024])
+def test_xl_flash_preamble_guards_raw_capacity_before_probing_both_banks(tmp_path, flash_kib):
+    a, _, _ = make_abi5(tmp_path)
+    config = a.scripts_root / "target" / "stm32f103xl.cfg"
+    config.write_text("# fake two-bank config\n")
+    profile = worker.FlashProfile("STM32F103RFT6", "target/stm32f103xl.cfg",
+                                  0x08000000, flash_kib * 1024, 2048)
+    bound = worker.FlashRange(profile, "read", 0x08080000, 2048)
+    argv = a._operation_argv(1, bound, [])
+    assert [argv[i + 1] for i, part in enumerate(argv[:-1]) if part == "-f"] == [
+        "target/stm32f1x.cfg", "target/stm32f103xl.cfg"]
+    commands = [argv[i + 1] for i, part in enumerate(argv[:-1]) if part == "-c"]
+    assert commands[commands.index("poll off") + 1:commands.index("flash probe 1") + 1] == [
+        f"plasma_flash_capacity_guard {flash_kib}", "flash probe 0", "flash probe 1"]
+
+
+def test_xl_missing_bank_extension_denied_before_openocd_session(tmp_path):
+    a, calls, _ = make_abi5(tmp_path)
+    profile = worker.FlashProfile("STM32F103RFT6", "target/stm32f103xl.cfg",
+                                  0x08000000, 768 * 1024, 2048)
+    bound = worker.FlashRange(profile, "read", 0x08080000, 2048)
+    with pytest.raises(worker.TransportDenied, match="TARGET_CONFIG_NOT_FOUND"):
+        a._operation_argv(1, bound, [])
+    assert calls["popen"] == []
+
+
+def test_large_non_xl_profile_keeps_its_own_target_route(tmp_path):
+    a, _, _ = make_abi5(tmp_path)
+    profile = worker.FlashProfile("ROUTING_ISOLATION", "target/stm32f1x.cfg",
+                                  0x08000000, 1024 * 1024, 2048)
+    bound = worker.FlashRange(profile, "read", 0x08080000, 2048)
+    argv = a._operation_argv(1, bound, [])
+    assert [argv[i + 1] for i, part in enumerate(argv[:-1]) if part == "-f"] == [
+        "target/stm32f1x.cfg"]
+    assert not any("plasma_flash_capacity_guard" in part or part == "flash probe 1"
+                   for part in argv)
+    assert a._erase_segments(profile, 0x0807F800, 0x1000) == [(0x0807F800, 0x1000)]
+
+
+def test_large_non_xl_failure_is_not_classified_as_xl_admission(tmp_path):
+    a, _, _ = make_abi5(tmp_path,
+                        log=GOOD + b"Error: PLASMA_FLASH_CAPACITY_MISMATCH\n", rc=1)
+    profile = worker.FlashProfile("ROUTING_ISOLATION", "target/stm32f1x.cfg",
+                                  0x08000000, 1024 * 1024, 2048)
+    bound = worker.FlashRange(profile, "read", 0x08080000, 2048)
+    result = a._run_operations(1, ("read",), deadline=time.monotonic() + 5,
+                               cancel=threading.Event(), image=None, flash_range=bound)
+    assert result["result"] == "FAIL"
+    assert result["code"] == "OPENOCD_READ_FAILED"
+
+
+@pytest.mark.parametrize("size,base,page", [
+    (512 * 1024, 0x08000000, 2048),
+    (896 * 1024, 0x08000000, 2048),
+    (768 * 1024, 0x08010000, 2048),
+    (768 * 1024, 0x08000000, 1024),
+])
+def test_xl_cfg_rejects_inconsistent_profile_before_session(tmp_path, size, base, page):
+    a, calls, _ = make_abi5(tmp_path)
+    (a.scripts_root / "target/stm32f103xl.cfg").write_text("# fake extension\n")
+    profile = worker.FlashProfile("ROUTING_ISOLATION", "target/stm32f103xl.cfg",
+                                  base, size, page)
+    bound = worker.FlashRange(profile, "read", base, page)
+    with pytest.raises(worker.TransportDenied, match="FLASH_PROFILE_TARGET_MISMATCH"):
+        a._operation_argv(1, bound, [])
+    assert calls["popen"] == []
+
+
+def test_unqualified_target_config_denied_before_session(tmp_path):
+    a, calls, _ = make_abi5(tmp_path)
+    profile = worker.FlashProfile("ROUTING_ISOLATION", "target/not-installed.cfg",
+                                  0x08000000, 1024 * 1024, 2048)
+    bound = worker.FlashRange(profile, "read", 0x08000000, 2048)
+    with pytest.raises(worker.TransportDenied, match="TARGET_CONFIG_NOT_FOUND"):
+        a._operation_argv(1, bound, [])
+    assert calls["popen"] == []
+
+
+@pytest.mark.parametrize("size, start, length, expected", [
+    (768, 0x0807F800, 0x1000, [(0x0807F800, 0x800), (0x08080000, 0x800)]),
+    (768, 0x08000000, 0xC0000, [(0x08000000, 0x7F800), (0x0807F800, 0x800),
+                                 (0x08080000, 0x3F800), (0x080BF800, 0x800)]),
+    (1024, 0x08080000, 0x80000, [(0x08080000, 0x7F800), (0x080FF800, 0x800)]),
+])
+def test_xl_erase_segments_never_issue_whole_bank_erase(size, start, length, expected):
+    profile = worker.FlashProfile("STM32F103RFT6", "target/stm32f103xl.cfg",
+                                  0x08000000, size * 1024, 2048)
+    assert abi5.Abi5OpenocdAdapter._erase_segments(profile, start, length) == expected
+    assert sum(n for _, n in expected) == length
+
+
+def test_xl_erase_rejects_unaligned_range_before_hardware():
+    profile = worker.FlashProfile("STM32F103RFT6", "target/stm32f103xl.cfg",
+                                  0x08000000, 768 * 1024, 2048)
+    with pytest.raises(worker.TransportDenied, match="FLASH_RANGE_INVALID"):
+        abi5.Abi5OpenocdAdapter._erase_segments(profile, 0x08080001, 0x800)
+
+
+def test_xl_cross_bank_erase_program_verify_keeps_one_session_and_receipt(tmp_path):
+    payload = b"XL" * 2048
+    log = (GOOD + b"erased address 0x0807f800 (length 2048)\n"
+           + b"erased address 0x08080000 (length 2048)\n"
+           + b"wrote 4096 bytes from file normalized-image.bin\n")
+    a, calls, _ = make_abi5(tmp_path, log=log, flash_readback=payload)
+    (a.scripts_root / "target/stm32f103xl.cfg").write_text("# fake extension\n")
+    profile = worker.FlashProfile("STM32F103RFT6", "target/stm32f103xl.cfg",
+                                  0x08000000, 768 * 1024, 2048)
+    image = worker.FlashImage(profile, payload, hashlib.sha256(payload).hexdigest(),
+                              0x0807F800)
+    result = a._run_operations(1, ("erase", "program", "verify"),
+                               deadline=time.monotonic() + 5, cancel=threading.Event(),
+                               image=image, flash_range=None)
+    assert result["result"] == "PASS"
+    assert result["steps"]["erase"] == {"erase_address": 0x0807F800,
+                                         "erase_length": 4096}
+    assert result["steps"]["verify"]["bytes_verified"] == 4096
+    assert len(calls["popen"]) == 1
+
+
+def test_xl_capacity_mismatch_is_reported_as_admission_failure(tmp_path):
+    a, calls, _ = make_abi5(tmp_path,
+                             log=GOOD + b"Error: PLASMA_FLASH_CAPACITY_MISMATCH\n", rc=1)
+    (a.scripts_root / "target/stm32f103xl.cfg").write_text("# fake extension\n")
+    profile = worker.FlashProfile("STM32F103RFT6", "target/stm32f103xl.cfg",
+                                  0x08000000, 768 * 1024, 2048)
+    bound = worker.FlashRange(profile, "read", 0x08080000, 2048)
+    result = a._run_operations(1, ("read",), deadline=time.monotonic() + 5,
+                               cancel=threading.Event(), image=None, flash_range=bound)
+    assert result["result"] == "FAIL"
+    assert result["code"] == "FLASH_CAPACITY_ADMISSION_FAILED"
+    assert result["safe_off"] is True
+    assert len(calls["popen"]) == 1
+
+
+@pytest.mark.parametrize("expected,actual,device,read_error,ok", [
+    (768, 768, 0x430, False, True),
+    (1024, 1024, 0x430, False, True),
+    (768, 1024, 0x430, False, False),
+    (1024, 0xFFFF, 0x430, False, False),
+    (768, 768, 0x414, False, False),
+    (768, 768, 0x430, True, False),
+    (896, 896, 0x430, False, False),
+])
+def test_xl_tcl_capacity_guard_fails_closed(tmp_path, expected, actual, device, read_error, ok):
+    cfg = ROOT / "data/ic-support/target/stm32f103xl.cfg"
+    tcl = f"""
+rename source builtin_source
+proc source {{_}} {{}}
+proc find {{name}} {{return $name}}
+proc flash {{args}} {{}}
+set _CHIPNAME stm32f1x
+set _TARGETNAME stm32f1x.cpu
+builtin_source {{{cfg}}}
+proc read_memory {{address width count}} {{
+    if {{$address == 0xE0042000}} {{return {{{device}}}}}
+    if {{{int(read_error)}}} {{error READ_FAILED}}
+    return {{{actual}}}
+}}
+plasma_flash_capacity_guard {expected}
+"""
+    # tclsh accepts an interactive script on stdin; catch makes the result explicit.
+    wrapped = tcl.replace(f"plasma_flash_capacity_guard {expected}\n",
+                          f"if {{[catch {{plasma_flash_capacity_guard {expected}}} err]}} "
+                          "{puts stderr $err; exit 1}\n")
+    result = subprocess.run(["tclsh"], input=wrapped, text=True, capture_output=True,
+                            check=False)
+    assert (result.returncode == 0) is ok, result.stderr
 
 
 GOOD = b"Info : SWD DPIDR 0x1ba01477\nPLASMA_DPREG0=0x1ba01477\nSAFE_OFF_MODE_OFF_VERIFIED\n"

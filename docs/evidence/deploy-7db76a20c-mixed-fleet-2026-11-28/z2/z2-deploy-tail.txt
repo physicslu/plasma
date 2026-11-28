@@ -1,0 +1,6 @@
+[plasmactl z2-ps] activating verified Z2 PS-only PPU release through durable deployment coordinator
+[plasmactl z2-ps] PASS: real Z2 ARMv7 PS runtime + G13-bound Gateway (read-only readiness) + P3 runtime-activation wiring
+[plasmactl z2-ps] signed PS loopback: delegated to the controller-authorized Manager acceptance (Platform/Managed PS Loop Test)
+[plasmactl z2-ps] qualification boundary: bounded helper/socket wiring is proven; controlled activation behavior requires explicit Real Z2 acceptance
+[plasmactl z2-ps] PL/FPGA/Site/power/real-IC readiness is separate
+DEPLOY_RC=0

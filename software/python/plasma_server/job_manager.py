@@ -25,6 +25,10 @@ class JobRuntime:
     result: JobResult | None = None
     stage: str | None = None
     stage_state: str | None = None
+    stage_states: dict[str, str] = field(default_factory=dict)
+    stage_events: list[dict[str, Any]] = field(default_factory=list)
+    stage_session_id: str | None = field(default=None, repr=False)
+    stage_sequence: int = field(default=0, repr=False)
     stage_progress_percent: float = 0.0
     progress_percent: float = 0.0
     bytes_done: int | None = None
@@ -36,6 +40,8 @@ class JobRuntime:
     # OFE-1B: PPU-verified Job Binding identity, echoed for the Manager receipt.
     job_binding: dict[str, Any] | None = None
     trusted_provider: Any | None = field(default=None, repr=False)
+    # U8: checks the loaded FPGA identity against the Batch Reservation's pin.
+    fpga_identity_guard: Any | None = field(default=None, repr=False)
     updated_at: str = ""
     # Observation only: monotonic creation time and enqueue admission timing.
     created_monotonic: float = field(default_factory=time.monotonic, repr=False)
@@ -63,6 +69,8 @@ class JobRuntime:
             "cancel_requested": self.cancel_requested,
             "stage": self.stage,
             "stage_state": self.stage_state,
+            "stage_states": dict(self.stage_states),
+            "stage_events": [dict(item) for item in self.stage_events],
             "stage_progress_percent": self.stage_progress_percent,
             "progress_percent": self.progress_percent,
             "bytes_done": self.bytes_done,

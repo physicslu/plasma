@@ -98,7 +98,7 @@ class FakeManagedPPUGatewayHandler(BaseHTTPRequestHandler):
             status = HTTPStatus.OK
         else:
             payload = {"ok": True, "path": self.path, "size": len(body)}
-            status = HTTPStatus.CREATED if "programming-assets" in self.path else HTTPStatus.OK
+            status = HTTPStatus.OK
         data = json.dumps(payload).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
@@ -178,14 +178,6 @@ class ManagerManagedPPURelayTests(unittest.TestCase):
             self.assertFalse(any("/api/devices/search" in r["path"]
                                  for r in FakeManagedPPUGatewayHandler.requests[before:]))
 
-            body = json.dumps({"site_id": 1, "operations": ["erase", "program", "verify"]}).encode("utf-8")
-            status, _, data = self.relay(
-                "POST", "/api/jobs", body=body,
-                headers={"Content-Type": "application/json", "Idempotency-Key": "catalog-down-1"},
-            )
-            self.assertEqual(status, 200, data)
-            self.assertEqual(FakeManagedPPUGatewayHandler.requests[-1]["path"], "/api/jobs")
-            self.assertEqual(FakeManagedPPUGatewayHandler.requests[-1]["body"], body)
             status, _, _ = self.relay("GET", "/api/status")
             self.assertEqual(status, 200)
 
@@ -193,7 +185,7 @@ class ManagerManagedPPURelayTests(unittest.TestCase):
         body = b"{}"
         status, _, data = self.relay(
             "POST",
-            "/api/engineering/session",
+            "/api/mock/runtime",
             body=body,
             headers={
                 "Content-Type": "application/json",
@@ -210,59 +202,54 @@ class ManagerManagedPPURelayTests(unittest.TestCase):
         self.assertEqual(observed["content_type"], "application/json")
         self.assertEqual(observed["body"], body)
 
-    def test_binary_programming_asset_is_relayed_byte_for_byte(self):
-        asset = bytes(range(256)) * 8
-        path = (
-            "/api/engineering/targets/fac-a/ppu-01/api/programming-assets"
-            "?session_id=s1&name=image.bin&type=image&format=binary&sha256=abc"
-        )
-        status, _, data = self.relay(
-            "POST",
-            path,
-            body=asset,
-            headers={"Content-Type": "application/octet-stream", "Idempotency-Key": "asset-1"},
-        )
-        self.assertEqual(status, 201)
-        self.assertEqual(json.loads(data)["size"], len(asset))
-        observed = FakeManagedPPUGatewayHandler.requests[-1]
-        self.assertEqual(observed["body"], asset)
-        self.assertIn("session_id=s1", observed["path"])
+    def test_retired_ppu_batch_routes_are_denied_before_ppu_contact(self):
+        # A Manager-owned Batch is started through /api/programming/batches;
+        # the PPU runs no Batch, so no /api/batches route is relayed (U10).
+        before = len(FakeManagedPPUGatewayHandler.requests)
+        for method, path in (
+            ("POST", "/api/batches"),
+            ("POST", "/api/batches/batch-1/cancel"),
+            ("POST", "/api/batches/batch-1/targets/ppu-01/1/cancel"),
+            ("GET", "/api/batches/batch-1"),
+        ):
+            with self.subTest(method=method, path=path):
+                status, _, data = self.relay(
+                    method, path, body=b"{}" if method == "POST" else None,
+                    headers={"Content-Type": "application/json"} if method == "POST" else None,
+                )
+                self.assertEqual(status, 404, data)
+                self.assertEqual(json.loads(data)["error"]["code"], "managed_route_not_allowed")
+                self.assertEqual(len(FakeManagedPPUGatewayHandler.requests), before)
 
-    def test_batch_asset_envelope_is_relayed_byte_for_byte(self):
-        body = json.dumps(
-            {
-                "session_id": "session-1",
-                "targets": [{"facility_id": "fac-a", "ppu_id": "ppu-01", "site_ids": [1]}],
-                "operations": ["program", "verify"],
-                "execution_policy": {
-                    "repeat_count": 1,
-                    "site_retry_limit": 0,
-                    "failed_site_stop_threshold": None,
-                },
-                "asset": {
-                    "asset_name": "image.bin",
-                    "asset_type": "image",
-                    "asset_format": "binary",
-                    "asset_size": 3,
-                    "asset_sha256": "0" * 64,
-                    "asset_base64": "AAEC",
-                },
-                "read": {"offset": 0, "length": 256},
-            },
-            separators=(",", ":"),
-        ).encode("utf-8")
-        status, _, data = self.relay(
-            "POST",
-            "/api/batches",
-            body=body,
-            headers={"Content-Type": "application/json", "Idempotency-Key": "batch-1"},
-        )
+    def test_direct_programming_routes_are_denied_before_ppu_contact(self):
+        # U7: a Programming Job is admitted only under a Manager Batch Resource
+        # Reservation, so no direct Job, Job cancel or Engineering Programming
+        # Asset write is relayed to a PPU.
+        before = len(FakeManagedPPUGatewayHandler.requests)
+        for path in (
+            "/api/jobs",
+            "/api/jobs/job-7/cancel",
+            "/api/engineering/targets/fac-a/ppu-01/api/jobs",
+            "/api/engineering/targets/fac-a/ppu-01/api/jobs/job-7/cancel",
+            "/api/engineering/targets/fac-a/ppu-01/api/programming-assets",
+            "/api/engineering/targets/fac-a/ppu-01/api/programming-assets/check",
+            "/api/engineering/session",
+        ):
+            with self.subTest(path=path):
+                status, _, data = self.relay(
+                    "POST", path, body=b"{}", headers={"Content-Type": "application/json"})
+                self.assertEqual(status, 404, data)
+                self.assertEqual(json.loads(data)["error"]["code"], "managed_route_not_allowed")
+                self.assertEqual(len(FakeManagedPPUGatewayHandler.requests), before)
+
+    def test_manager_declares_one_exchange_per_connection(self):
+        # HTTP/1.0 Manager: every response says Connection: close, so a pooling
+        # client (the Console BFF runtime) never reuses a closed connection for
+        # its next request (U10: intermittent "Network connection lost" on the
+        # BFF Batch stop relay, which reads the Batch and then POSTs stop).
+        status, headers, _ = self.relay("GET", "/api/status")
         self.assertEqual(status, 200)
-        self.assertTrue(json.loads(data)["ok"])
-        observed = FakeManagedPPUGatewayHandler.requests[-1]
-        self.assertEqual(observed["path"], "/api/batches")
-        self.assertEqual(observed["body"], body)
-        self.assertEqual(observed["idempotency_key"], "batch-1")
+        self.assertEqual({k.lower(): v for k, v in headers.items()}.get("connection"), "close")
 
     def test_managed_workspace_settings_routes_preserve_security_headers(self):
         for path in ("/api/settings/gateway", "/api/settings/ppu-network", "/api/mock/runtime"):

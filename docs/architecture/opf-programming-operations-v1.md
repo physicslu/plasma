@@ -67,9 +67,12 @@ Target Finalization is unchanged by retirement: the existing preamble and ending
 
 ## Layers
 
-1. **Manager plan** (`POST …/programming/plans`): exactly one of `operations` or `operation`
-   (`read` only). Unchanged: Registry, pairing, Recovery, Resource Reuse / B1–B3,
-   plan TTL, one plan → one run, OUTCOME_UNKNOWN latch, `auto_retry = DISABLED`.
+1. **Manager Batch** (`POST /api/programming/batches`): exactly one of `operations` or
+   `operation` (`read` only). Every Job, Read Memory included, is an attempt of a
+   Manager-owned Batch; the Batch plans each attempt internally (the alias-scoped
+   `programming/plans` + `runs` retired in U2). Unchanged: Registry, pairing, Recovery,
+   Resource Reuse / B1–B3 (before the Reservation, U1), one plan → one run,
+   OUTCOME_UNKNOWN latch, `auto_retry = DISABLED`.
 2. **PPU Gateway** `/api/jobs`: `operations` (+ `job_binding`) → `Operation.PROGRAMMING`.
 3. **SiteManager**: re-derives the Resource Set, re-validates the list and verifies the exact
    Binding under the Job lease; `max_retries` must be 0.
@@ -82,6 +85,16 @@ Target Finalization is unchanged by retirement: the existing preamble and ending
    the route's `operations`; `bind_image` when the list programs or verifies, `bind_range` for
    erase-only and `read`. One operation guard, one Site lock, SAFE_OFF, FPGA identity checks.
 7. **ABI-v5 adapter**: one admitted OpenOCD session; evidence per step from what actually ran.
+
+The OpenOCD session emits read-only Erase / Program / Verify transitions through the
+existing Site Worker control connection when the Runtime opts into stage events.
+Each event has Job, Site, Session, attempt and sequence identity. The PPU Job retains
+the ordered event history across attempts; Manager copies it into the Run and each
+Batch Site's latest progress projection. E Mode renders the selected stages from
+this history. These events are for display only. The final Receipt, verified
+SAFE_OFF and existing PASS/FAIL checks remain authoritative. Manager polls PPU Job
+status once per second. E Mode UI retains its one-second Batch cadence; P Mode UI
+and polling remain unchanged.
 
 ## Receipts and failure classes
 

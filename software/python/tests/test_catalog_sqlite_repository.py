@@ -269,7 +269,7 @@ def test_l1_to_l2_requires_evidence_and_known_provider_profile(tmp_path: Path, m
     bad["programming"]["programming_profile_id"] = "wrong-profile"
     with pytest.raises(DeviceCatalogIntegrityError, match="evidence"):
         repo.stage_revision([{"record": asdict(record), "qualification": bad}], actor="owner")
-    with pytest.raises(DeviceCatalogIntegrityError, match="Exact ICPN is outside reviewed ordering applicability"):
+    with pytest.raises(DeviceCatalogIntegrityError, match="exact applicability authority missing"):
         repo.stage_revision([{"record": asdict(record), "qualification": l2}], actor="owner")
     assert repo.read_active().qualifications[(record.vendor.casefold(), record.identifier.casefold())]["catalog_level"] == 1
     assert {key for key, q in repo.read_active().qualifications.items() if q["catalog_level"] == 3} == baseline_l3
@@ -424,6 +424,9 @@ def test_new_exact_data_only_l1_to_l2_uses_official_source_and_provider_group(
                                        "sha256": hashlib.sha256(official_bytes).hexdigest(),
                                        "evidence_id": exact_evidence_id}
     group = provider._programming_groups_by_profile["stm32f1-medium-density-flash-v0"]
+    route_path = "release/openocd-qualification/catalog-stm32f103-medium-vfqfpn36-route-v1.json"
+    route_bytes = (provider._root / route_path).read_bytes()
+    route = json.loads(route_bytes)
     packet["applicability"] = {
         "base_device": record.base_device,
         "density_class": "medium",
@@ -433,14 +436,9 @@ def test_new_exact_data_only_l1_to_l2_uses_official_source_and_provider_group(
         "programming_group_id": provider._programming_groups_by_profile[
             "stm32f1-medium-density-flash-v0"]["group_id"],
         "geometry_id": geometry_id,
-        "package_route": {
-            "package": "VFQFPN36", "transport": "SWD",
-            "swdio": {"signal": "PA13", "pin": 25},
-            "swclk": {"signal": "PA14", "pin": 28},
-            "source_document": "DS5319 Rev 20",
-            "source_locator": "Table 5, VFQFPN36 pin definitions",
-            "source_sha256": group["manufacturer_evidence"]["source_lock"]["st_ds5319_rev20"],
-        },
+        "package_route_source": {"path": route_path,
+                                 "sha256": hashlib.sha256(route_bytes).hexdigest()},
+        "package_route": route["package_route"],
     }
     packet["fact_references"] = {
         "identity": f"{source_url}#{record.identifier}",
@@ -464,6 +462,15 @@ def test_new_exact_data_only_l1_to_l2_uses_official_source_and_provider_group(
     ):
         with pytest.raises(DeviceCatalogIntegrityError, match=error):
             stage_packet({**packet, field: replacement})
+    bad_route = json.loads(json.dumps(packet))
+    bad_route["applicability"]["package_route_source"]["sha256"] = "0" * 64
+    with pytest.raises(DeviceCatalogIntegrityError, match="package route source lock drift"):
+        stage_packet(bad_route)
+    bad_identity = json.loads(json.dumps(packet))
+    bad_identity["official_exact_source"]["url"] = (
+        "https://example.test/stm32f103t8.html")
+    with pytest.raises(DeviceCatalogIntegrityError, match="official Exact source missing"):
+        stage_packet(bad_identity)
     source_response[0] = b"<html>STM32F103C8T6 only</html>"
     with pytest.raises(DeviceCatalogIntegrityError, match="official Exact source"):
         repo.acquire_exact_evidence(record, kind="manufacturer_https", source_revision="bad-page-v1")
@@ -501,7 +508,9 @@ def test_new_exact_data_only_l1_to_l2_uses_official_source_and_provider_group(
             repo.stage_revision([{"record": asdict(record), "qualification": bad}], actor="owner")
     assert repo.read_active().revision_sha256 == l1_revision
 
-    stage = stage_packet(packet)
+    with patch("plasma_web.programming_qualification.get_default_programming_qualification_registry",
+               side_effect=AssertionError("static Exact registry used by data-only Publisher")):
+        stage = stage_packet(packet)
     with sqlite3.connect(repo.path) as conn:
         audit_before = conn.execute("SELECT count(*) FROM catalog_audit_events").fetchone()[0]
     source_response[0] = b"<html>changed official page</html>"
@@ -516,7 +525,9 @@ def test_new_exact_data_only_l1_to_l2_uses_official_source_and_provider_group(
     packet_path.unlink()
     repo = CatalogSqliteShadowRepository(repo.path)
     assert repo.acquire_exact_evidence(record, kind="manufacturer_https", source_revision="st-page-v1") == exact_evidence_id
-    l2_revision = repo.publish_staged(stage, actor="owner")
+    with patch("plasma_web.programming_qualification.get_default_programming_qualification_registry",
+               side_effect=AssertionError("static Exact registry used by data-only Publisher")):
+        l2_revision = repo.publish_staged(stage, actor="owner")
     snapshot = repo.read_active()
     assert l2_revision != l1_revision
     assert snapshot.qualifications[(record.vendor.casefold(), record.identifier.casefold())]["catalog_level"] == 2
@@ -596,6 +607,407 @@ def test_new_exact_data_only_l1_to_l2_uses_official_source_and_provider_group(
     locked_revision = repo.publish_staged(locked_stage, actor="owner")
     assert locked_revision != l2_revision
     assert repo.read_active().qualifications[(record.vendor.casefold(), record.identifier.casefold())]["catalog_level"] == 2
+
+
+def test_xl_exact_twenty_isolated_publish_and_rollback(tmp_path: Path) -> None:
+    from collections import Counter
+    from plasma_web.openocd_software_qualification import (
+        APPLICABILITY_REL, XL_QUALIFICATION_REL,
+        get_default_openocd_software_qualification_registry,
+    )
+
+    registry = get_default_programming_qualification_registry()
+    provider = get_default_openocd_software_qualification_registry()
+    assert provider is not None
+    catalog = get_default_device_catalog()
+    xl = json.loads((provider._root / XL_QUALIFICATION_REL).read_text())
+    exacts = {item["icpn"] for item in xl["records"]}
+    assert len(exacts) == 20
+
+    class BeforeXL:
+        _catalog = catalog
+
+        def describe(self, vendor, icpn):
+            value = json.loads(json.dumps(registry.describe(vendor, icpn)))
+            if icpn in exacts:
+                value.update(state="CANDIDATE", reviewed=False, catalog_level=1,
+                             catalog_level_state="PROGRAMMING_CANDIDATE", job_selectable=False,
+                             provider=None, programming=None, operations={})
+            return value
+
+    repo = CatalogSqliteShadowRepository(tmp_path / "xl-only.sqlite3")
+    before = repo.import_verified_manifest(default_catalog_manifest_path(),
+                                           qualification_registry=BeforeXL())
+    snapshot = repo.read_active()
+    assert Counter(q["catalog_level"] for q in snapshot.qualifications.values()) == {
+        0: 204, 1: 5592, 2: 12, 3: 77,
+    }
+    old_l3 = {key: (snapshot.catalog.resolve(*key), value)
+              for key, value in snapshot.qualifications.items()
+              if value["catalog_level"] == 3}
+    group = xl["manufacturer_programming_group"]
+    applicability = json.loads((provider._root / APPLICABILITY_REL).read_text())
+    ordering_lock = applicability["manufacturer_authority"]["ordering"]
+    ordering = json.loads((provider._root / ordering_lock["path"]).read_text())
+    identity_lock = applicability["manufacturer_authority"]["production_exact_identity"]
+    changes = []
+    for item in xl["records"]:
+        record = catalog.resolve("STMicroelectronics", item["icpn"])
+        assert record is not None
+        q = json.loads(json.dumps(registry.describe(record.vendor, record.identifier)))
+        assert q["catalog_level"] == 2 and q["execution_authorized"] is False
+        size = item["main_flash_size_bytes"] // 1024
+        geometry_id = f"{record.base_device.lower()}-{size}k-catalog-v1"
+        q["programming"]["memory_geometry_profile_id"] = geometry_id
+        packet_path = tmp_path / f"{record.identifier}-reviewed.json"
+        _reviewed_l2_packet(record, q, packet_path)
+        packet = json.loads(packet_path.read_text())
+        evidence_id = repo.acquire_exact_evidence(
+            record, kind="locked_production_identity",
+            source_revision=identity_lock["git_blob_sha1"])
+        packet["official_exact_source"] = {
+            "kind": "locked_production_identity", "path": identity_lock["path"],
+            "git_blob_sha1": identity_lock["git_blob_sha1"],
+            "exact_icpn": record.identifier, "evidence_id": evidence_id,
+        }
+        route_lock = item["package_route"]
+        route_bytes = (provider._root / route_lock["path"]).read_bytes()
+        assert hashlib.sha1(b"blob " + str(len(route_bytes)).encode() + b"\0" +
+                            route_bytes).hexdigest() == route_lock["git_blob_sha1"]
+        route = json.loads(route_bytes)
+        packet["applicability"] = {
+            "base_device": record.base_device, "density_class": "xl",
+            "ordering_authority_id": ordering["authority_id"],
+            "ordering_source_blob": ordering_lock["git_blob_sha1"],
+            "provider_source_lock_id": provider.source_lock_id,
+            "programming_group_id": group["group_id"],
+            "geometry_id": geometry_id,
+            "package_route_source": {"path": route_lock["path"],
+                                     "sha256": hashlib.sha256(route_bytes).hexdigest()},
+            "package_route": route["package_route"],
+        }
+        packet["fact_references"] = {
+            "identity": f"{identity_lock['path']}#{record.identifier}",
+            "route": f"{provider.source_lock_id}#{provider.provider['target_config']}",
+            "geometry": (f"{record.source_reference}#{ordering['records']['STM32F103']['bands'][-1]['document']};"
+                         f"st_pm0068_documentary_review:"
+                         f"{group['manufacturer_evidence']['source_lock']['st_pm0068_documentary_review']}"),
+            "operations": f"{provider.qualification_id}#{group['group_id']}",
+        }
+        packet_path.write_text(json.dumps(packet))
+        q["publication_evidence"]["source_sha256"] = hashlib.sha256(packet_path.read_bytes()).hexdigest()
+        changes.append({"record": asdict(record), "qualification": q})
+
+    assert len(repo.validate_changes(changes)) == 20
+    bad_capacity = json.loads(json.dumps(changes[0]))
+    bad_capacity["qualification"]["programming"]["flash_geometry"]["main_flash_size_bytes"] += 2048
+    with pytest.raises(DeviceCatalogIntegrityError, match="reviewed facts|geometry"):
+        repo.validate_changes([bad_capacity])
+    bad_provider = json.loads(json.dumps(changes[0]))
+    bad_provider["qualification"]["provider"]["source_commit"] = "0" * 40
+    with pytest.raises(DeviceCatalogIntegrityError, match="reviewed facts|Provider"):
+        repo.validate_changes([bad_provider])
+    bad_package = json.loads(json.dumps(changes[0]))
+    bad_package["record"]["package"] = "LFBGA" if bad_package["record"]["package"] == "LQFP" else "LQFP"
+    with pytest.raises(DeviceCatalogIntegrityError, match="reviewed facts|identity|applicability"):
+        repo.validate_changes([bad_package])
+    packet_file = tmp_path / f"{changes[0]['record']['identifier']}-reviewed.json"
+    original_packet = packet_file.read_bytes()
+    wrong_route = json.loads(original_packet)
+    wrong_route["applicability"]["package_route"]["swclk"]["pin"] = 0
+    packet_file.write_text(json.dumps(wrong_route))
+    bad_route = json.loads(json.dumps(changes[0]))
+    bad_route["qualification"]["publication_evidence"]["source_sha256"] = hashlib.sha256(
+        packet_file.read_bytes()).hexdigest()
+    with pytest.raises(DeviceCatalogIntegrityError, match="applicability"):
+        repo.validate_changes([bad_route])
+    packet_file.write_bytes(original_packet)
+    stage = repo.stage_revision(changes, actor="xl-test")
+    published = repo.publish_staged(stage, actor="xl-test")
+    assert repo.publish_staged(stage, actor="xl-test") == published
+    after = repo.read_active()
+    assert Counter(q["catalog_level"] for q in after.qualifications.values()) == {
+        0: 204, 1: 5572, 2: 32, 3: 77,
+    }
+    assert {key: (after.catalog.resolve(*key), value)
+            for key, value in after.qualifications.items()
+            if value["catalog_level"] == 3} == old_l3
+    assert all(after.qualifications[("stmicroelectronics", name.casefold())]["catalog_level"] == 2
+               for name in exacts)
+    repo.rollback(before, actor="xl-test")
+    assert repo.read_active().revision_sha256 == before
+
+
+def test_low_density_twelve_publish_from_l1_without_active_profile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from collections import Counter
+    from plasma_web.openocd_software_qualification import _git_blob_sha1
+    from plasma_web.runtime_evidence_root import default_runtime_evidence_root
+
+    registry = get_default_programming_qualification_registry()
+    catalog = get_default_device_catalog()
+    root = default_runtime_evidence_root()
+    qualification = json.loads((root / "release/openocd-qualification/"
+                                "openocd-0.12.0-stm32f103-low-density-12-v1.json").read_text())
+    qualification_sha = hashlib.sha256((root / "release/openocd-qualification/"
+        "openocd-0.12.0-stm32f103-low-density-12-v1.json").read_bytes()).hexdigest()
+    app_lock = qualification["applicability"]
+    app = json.loads((root / app_lock["path"]).read_text())
+    exacts = {item["icpn"] for item in app["records"]}
+    excluded = set(app["excluded_exact_icpns"])
+    assert len(exacts) == 12 and len(excluded) == 3 and not (exacts & excluded)
+    records = [catalog.resolve("STMicroelectronics", name) for name in sorted(exacts)]
+    assert all(records)
+
+    def l1(record):
+        value = json.loads(json.dumps(registry.describe(record.vendor, record.identifier)))
+        value.update(state="CANDIDATE", reviewed=False, catalog_level=1,
+                     catalog_level_state="PROGRAMMING_CANDIDATE", job_selectable=False,
+                     provider=None, programming=None, operations={})
+        return value
+
+    class BeforePublication:
+        _catalog = catalog
+
+        def describe(self, vendor, icpn):
+            record = catalog.resolve(vendor, icpn)
+            return l1(record) if icpn in exacts else registry.describe(vendor, icpn)
+
+    repo = CatalogSqliteShadowRepository(tmp_path / "low-density.sqlite3")
+    before = repo.import_verified_manifest(default_catalog_manifest_path(),
+                                           qualification_registry=BeforePublication())
+    old = repo.read_active()
+    assert Counter(q["catalog_level"] for q in old.qualifications.values()) == {
+        0: 204, 1: 5584, 2: 20, 3: 77,
+    }
+    assert not any(q.get("programming", {}) and q["programming"].get("programming_profile_id") ==
+                   "stm32f1-low-density-flash-v0" for q in old.qualifications.values())
+    old_l3 = {key: (old.catalog.resolve(*key), q) for key, q in old.qualifications.items()
+              if q["catalog_level"] == 3}
+    identity_lock = app["production_catalog"]
+    group = qualification["manufacturer_programming_group"]
+    changes = []
+    for record in records:
+        candidate = json.loads(json.dumps(registry.describe(record.vendor, record.identifier)))
+        candidate["catalog_level"] = 2
+        candidate["catalog_level_state"] = "PROGRAMMABLE"
+        packet_path = tmp_path / (record.identifier + ".json")
+        _reviewed_l2_packet(record, candidate, packet_path)
+        packet = json.loads(packet_path.read_text())
+        evidence_id = repo.acquire_exact_evidence(
+            record, kind="locked_production_identity",
+            source_revision=identity_lock["git_blob_sha1"])
+        packet["official_exact_source"] = {
+            "kind": "locked_production_identity", "path": identity_lock["path"],
+            "git_blob_sha1": identity_lock["git_blob_sha1"],
+            "exact_icpn": record.identifier, "evidence_id": evidence_id,
+        }
+        app_row = next(row for row in app["records"] if row["icpn"] == record.identifier)
+        packet["applicability"] = {
+            "base_device": record.base_device, "density_class": "low",
+            "provider_source_lock_id": qualification["provider_source_lock_id"],
+            "programming_group_id": group["group_id"],
+            "qualification_sha256": qualification_sha,
+            "profile_git_blob_sha1": qualification["programming_profile"]["git_blob_sha1"],
+            "geometry_git_blob_sha1": app_row["geometry_git_blob_sha1"],
+            "exact_applicability_git_blob_sha1": app_lock["git_blob_sha1"],
+        }
+        packet["fact_references"] = {
+            "identity": f"{identity_lock['path']}#{record.identifier}",
+            "route": f"{qualification['provider_source_lock_id']}#{record.target_config}",
+            "geometry": f"{app_row['geometry_profile_path']}#{app_row['geometry_git_blob_sha1']}",
+            "operations": f"{qualification['qualification_id']}#{group['group_id']}",
+        }
+        packet_path.write_text(json.dumps(packet))
+        candidate["publication_evidence"]["source_sha256"] = hashlib.sha256(packet_path.read_bytes()).hexdigest()
+        changes.append({"record": asdict(record), "qualification": candidate})
+    with patch("plasma_web.programming_qualification.get_default_programming_qualification_registry",
+               side_effect=AssertionError("static exact registry used by Publisher")):
+        assert len(repo.validate_changes(changes)) == 12
+    bad = json.loads(json.dumps(changes[0]))
+    bad["qualification"]["programming"]["flash_geometry"]["page_count"] += 1
+    with pytest.raises(DeviceCatalogIntegrityError, match="geometry|reviewed facts"):
+        repo.stage_revision([bad], actor="owner")
+    bad = json.loads(json.dumps(changes[0]))
+    bad["qualification"]["operations"]["erase"]["scope"] = "full-bank erase"
+    with pytest.raises(DeviceCatalogIntegrityError, match="reviewed facts"):
+        repo.stage_revision([bad], actor="owner")
+    bad = json.loads(json.dumps(changes[0]))
+    bad["qualification"]["provider"]["version"] = "unreviewed"
+    with pytest.raises(DeviceCatalogIntegrityError, match="evidence"):
+        repo.stage_revision([bad], actor="owner")
+    # A reviewed packet alone cannot promote a different, unqualified Provider.
+    independent = json.loads(json.dumps(changes[0]))
+    independent_path = tmp_path / (independent["record"]["identifier"] + ".json")
+    original_packet = independent_path.read_bytes()
+    independent_packet = json.loads(original_packet)
+    independent["qualification"]["provider"]["provider_id"] = "unqualified-independent-provider"
+    independent["qualification"]["publication_evidence"]["provider_id"] = "unqualified-independent-provider"
+    independent_packet["provider"]["provider_id"] = "unqualified-independent-provider"
+    independent_path.write_text(json.dumps(independent_packet))
+    independent["qualification"]["publication_evidence"]["source_sha256"] = hashlib.sha256(
+        independent_path.read_bytes()).hexdigest()
+    with pytest.raises(DeviceCatalogIntegrityError, match="Provider/Profile/geometry/operations"):
+        repo.stage_revision([independent], actor="owner")
+    independent_path.write_bytes(original_packet)
+    for vendor in ("NXP Semiconductors", "Microchip Technology"):
+        copied_claim = json.loads(json.dumps(changes[0]))
+        copied_claim["record"]["vendor"] = vendor
+        copied_claim["qualification"]["publication_evidence"]["manufacturer"] = vendor
+        with pytest.raises(DeviceCatalogIntegrityError, match="reviewed facts"):
+            repo.stage_revision([copied_claim], actor="owner")
+    forged_authority = json.loads(original_packet)
+    forged_authority["applicability"]["qualification_sha256"] = "0" * 64
+    independent_path.write_text(json.dumps(forged_authority))
+    forged = json.loads(json.dumps(changes[0]))
+    forged["qualification"]["publication_evidence"]["source_sha256"] = hashlib.sha256(
+        independent_path.read_bytes()).hexdigest()
+    with pytest.raises(DeviceCatalogIntegrityError, match="qualification authority"):
+        repo.stage_revision([forged], actor="owner")
+    independent_path.write_bytes(original_packet)
+    with pytest.raises(DeviceCatalogIntegrityError, match="duplicate exact ICPN"):
+        repo.stage_revision([changes[0], changes[0]], actor="owner")
+    with patch("plasma_web.programming_qualification.get_default_programming_qualification_registry",
+               side_effect=AssertionError("static exact registry used by Publisher")):
+        stage = repo.stage_revision(changes, actor="owner")
+        assert repo.read_active().revision_sha256 == before
+        published = repo.publish_staged(stage, actor="owner")
+    assert published != before
+    after = repo.read_active()
+    assert Counter(q["catalog_level"] for q in after.qualifications.values()) == {
+        0: 204, 1: 5572, 2: 32, 3: 77,
+    }
+    assert len(after.qualifications) == 5885
+    assert {key: (after.catalog.resolve(*key), q) for key, q in after.qualifications.items()
+            if q["catalog_level"] == 3} == old_l3
+    assert all(after.qualifications[("stmicroelectronics", name.casefold())]["catalog_level"] == 1
+               for name in excluded)
+    assert len({key for key in after.qualifications}) == 5885
+    for name in exacts:
+        evidence = after.qualifications[("stmicroelectronics", name.casefold())]["publication_evidence"]
+        assert evidence["reviewed_evidence_id"] and "source_path" not in evidence
+        assert evidence["official_exact_source"]["evidence_id"]
+    monkeypatch.setenv(selector.SQLITE_SELECTOR_DB_ENV, str(repo.path))
+    status, body = selector.search_response("q=STM32F103C4T6A&levels=2,3")
+    assert status == 200 and body["results"][0]["catalog_level"] == 2
+    repo.rollback(before, actor="owner")
+    assert repo.read_active().revision_sha256 == before
+    repo.rollback(published, actor="owner")
+    assert repo.read_active().revision_sha256 == published
+
+
+def test_locked_source_admits_new_profile_without_python_exact_registry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A second source-locked Profile uses the same Publisher with no ID dispatch."""
+    from plasma_web.openocd_software_qualification import _git_blob_sha1
+    from plasma_web.runtime_evidence_root import default_runtime_evidence_root
+
+    source_root = default_runtime_evidence_root()
+    fixture_root = tmp_path / "authority"
+    source_qual = json.loads((source_root / "release/openocd-qualification/"
+        "openocd-0.12.0-stm32f103-low-density-12-v1.json").read_text())
+    source_app = json.loads((source_root / source_qual["applicability"]["path"]).read_text())
+    source_profile = json.loads((source_root / source_qual["programming_profile"]["path"]).read_text())
+    record = get_default_device_catalog().resolve("STMicroelectronics", "STM32F103C4T6A")
+    assert record is not None
+    new_profile_id = "independent-locked-profile-v1"
+    registry = get_default_programming_qualification_registry()
+    repo = CatalogSqliteShadowRepository(tmp_path / "new-profile.sqlite3")
+    repo.import_verified_manifest(default_catalog_manifest_path(), qualification_registry=registry)
+    before = repo.read_active()
+    assert all((q.get("programming") or {}).get("programming_profile_id") != new_profile_id
+               for q in before.qualifications.values())
+
+    def write_source(relative: str, content: bytes) -> None:
+        target = fixture_root / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
+
+    app = json.loads(json.dumps(source_app))
+    app["records"] = [row for row in app["records"] if row["icpn"] == record.identifier]
+    app["records"][0]["programming_profile_id"] = new_profile_id
+    app_path = "release/openocd-qualification/independent-profile-app-v1.json"
+    app_bytes = json.dumps(app, sort_keys=True).encode()
+    write_source(app_path, app_bytes)
+    profile = json.loads(json.dumps(source_profile))
+    profile["profile_id"] = new_profile_id
+    profile_path = "data/ic-support/profiles/programming/independent-locked-profile-v1.json"
+    profile_bytes = json.dumps(profile, sort_keys=True).encode()
+    write_source(profile_path, profile_bytes)
+    qualification = json.loads(json.dumps(source_qual))
+    qualification["qualification_id"] = "independent-locked-profile-qualification-v1"
+    qualification["applicability"] = {"path": app_path, "git_blob_sha1": _git_blob_sha1(app_bytes)}
+    qualification["programming_profile"] = {"path": profile_path,
+        "git_blob_sha1": _git_blob_sha1(profile_bytes), "profile_id": new_profile_id}
+    qualification["manufacturer_programming_group"]["manufacturer_evidence"][
+        "programming_profile_id"] = new_profile_id
+    qualification["records"] = [row for row in qualification["records"]
+        if row["icpn"] == record.identifier]
+    qualification["records"][0]["programming_profile_id"] = new_profile_id
+    qualification_bytes = json.dumps(qualification, sort_keys=True).encode()
+    write_source("release/openocd-qualification/independent-profile-qualification-v1.json",
+                 qualification_bytes)
+    for relative in (qualification["source_lock"]["path"],
+                     app["production_catalog"]["path"],
+                     app["records"][0]["geometry_profile_path"]):
+        write_source(relative, (source_root / relative).read_bytes())
+
+    candidate = json.loads(json.dumps(registry.describe(record.vendor, record.identifier)))
+    candidate["programming"]["programming_profile_id"] = new_profile_id
+    packet_path = tmp_path / "independent-profile-reviewed.json"
+    _reviewed_l2_packet(record, candidate, packet_path)
+    packet = json.loads(packet_path.read_text())
+    monkeypatch.setattr("plasma_web.runtime_evidence_root.default_runtime_evidence_root",
+                        lambda: fixture_root)
+    identity_lock = app["production_catalog"]
+    identity_id = repo.acquire_exact_evidence(record, kind="locked_production_identity",
+        source_revision=identity_lock["git_blob_sha1"])
+    packet["official_exact_source"] = {"kind": "locked_production_identity",
+        "path": identity_lock["path"], "git_blob_sha1": identity_lock["git_blob_sha1"],
+        "exact_icpn": record.identifier, "evidence_id": identity_id}
+    exact = app["records"][0]
+    group = qualification["manufacturer_programming_group"]
+    packet["applicability"] = {"base_device": record.base_device,
+        "density_class": group["density_class"],
+        "provider_source_lock_id": qualification["provider_source_lock_id"],
+        "programming_group_id": group["group_id"],
+        "qualification_sha256": hashlib.sha256(qualification_bytes).hexdigest(),
+        "profile_git_blob_sha1": _git_blob_sha1(profile_bytes),
+        "geometry_git_blob_sha1": exact["geometry_git_blob_sha1"],
+        "exact_applicability_git_blob_sha1": _git_blob_sha1(app_bytes)}
+    packet["fact_references"] = {"identity": f"{identity_lock['path']}#{record.identifier}",
+        "route": f"{qualification['provider_source_lock_id']}#{record.target_config}",
+        "geometry": f"{exact['geometry_profile_path']}#{exact['geometry_git_blob_sha1']}",
+        "operations": f"{qualification['qualification_id']}#{group['group_id']}"}
+    packet_path.write_text(json.dumps(packet))
+    candidate["publication_evidence"]["source_sha256"] = hashlib.sha256(
+        packet_path.read_bytes()).hexdigest()
+    # A self-consistent reviewed packet cannot introduce an unqualified release.
+    forged = json.loads(json.dumps(qualification))
+    forged["provider"]["source_commit"] = "0" * 40
+    forged_bytes = json.dumps(forged, sort_keys=True).encode()
+    authority_path = fixture_root / "release/openocd-qualification/independent-profile-qualification-v1.json"
+    authority_path.write_bytes(forged_bytes)
+    packet["applicability"]["qualification_sha256"] = hashlib.sha256(forged_bytes).hexdigest()
+    packet_path.write_text(json.dumps(packet))
+    candidate["publication_evidence"]["source_sha256"] = hashlib.sha256(packet_path.read_bytes()).hexdigest()
+    with pytest.raises(DeviceCatalogIntegrityError, match="Provider release is not qualified"):
+        repo.stage_revision([{"record": asdict(record), "qualification": candidate}], actor="owner")
+    authority_path.write_bytes(qualification_bytes)
+    packet["applicability"]["qualification_sha256"] = hashlib.sha256(qualification_bytes).hexdigest()
+    packet_path.write_text(json.dumps(packet))
+    candidate["publication_evidence"]["source_sha256"] = hashlib.sha256(packet_path.read_bytes()).hexdigest()
+    with patch("plasma_web.programming_qualification.get_default_programming_qualification_registry",
+               side_effect=AssertionError("static Exact registry used by Publisher")):
+        stage = repo.stage_revision([{"record": asdict(record), "qualification": candidate}],
+                                    actor="owner")
+        revision = repo.publish_staged(stage, actor="owner")
+    assert revision != before.revision_sha256
+    published = repo.read_active().qualifications[(record.vendor.casefold(), record.identifier.casefold())]
+    assert published["programming"]["programming_profile_id"] == new_profile_id
+    assert published["execution_authorized"] is False
 
 
 def test_v2_schema_upgrade_keeps_revisions_and_audit(tmp_path: Path) -> None:
@@ -698,6 +1110,188 @@ def test_readers_observe_complete_revision_during_publish(tmp_path: Path) -> Non
     assert set(observed) <= {(initial, repo.read_active().size - 1), (published, repo.read_active().size)}
 
 
+def test_customer_and_official_same_exact_icpn_coexist_across_publish_rollback(
+    tmp_path: Path, monkeypatch,
+) -> None:
+    """Official and LOCAL are independent namespaces, not identity conflicts."""
+    repo, initial, future_official_record, l1, _ = _publisher_fixture(tmp_path)
+    monkeypatch.setenv(selector.SQLITE_SELECTOR_DB_ENV, str(repo.path))
+    entries = [
+        {"record": {"vendor": "LocalVendor", "identifier": "CUSTOM-A"},
+         "profile": {"profile_id": "customer-profile-a", "operations": ["program"]}},
+        {"record": {"vendor": "LocalVendor", "identifier": "CUSTOM-B"},
+         "profile": {"profile_id": "customer-profile-b", "operations": ["erase", "verify"]}},
+    ]
+    repo.save_local_records(entries, actor="customer")
+    before = repo.local_records()
+    assert len(before) == 2
+    assert all(row["origin"] == "LOCAL" and row["verification"] == "UNVERIFIED" for row in before)
+    assert repo.import_verified_manifest(
+        default_catalog_manifest_path(),
+        qualification_registry=get_default_programming_qualification_registry(),
+    ) == initial
+    assert repo.local_records() == before
+
+    change = [{"record": asdict(future_official_record), "qualification": l1}]
+    # Create the LOCAL identity after validation/staging to also prove that
+    # an Official release can proceed if customers create matching ICPNs later.
+    assert repo.validate_changes(change)[0]["status"] == "ADDED"
+    stage = repo.stage_revision(change, actor="publisher")
+    local_same_key = {
+        "record": {"vendor": future_official_record.vendor,
+                   "identifier": future_official_record.identifier},
+        "profile": {"profile_id": "customer-custom-profile", "operations": ["program"]},
+    }
+    local_save = repo.save_local_records([local_same_key], actor="customer")
+    assert local_save[0]["revision"] == 1
+    preserved = repo.local_records()
+    published = repo.publish_staged(stage, actor="publisher")
+    assert published != initial
+    assert repo.local_records() == preserved
+    assert CatalogSqliteShadowRepository(repo.path).local_records() == preserved
+
+    same_key = future_official_record.identifier
+    status, payload = selector.search_response(f"q={same_key}")
+    assert status == 200, payload
+    official = next(row for row in payload["results"] if row["icpn"] == same_key)
+    customer = next(row for row in payload["local_results"] if row["record"]["identifier"] == same_key)
+    assert official["catalog_level"] == 1
+    assert official["job_selectable"] is False
+    assert customer["origin"] == "LOCAL"
+    assert customer["verification"] == "UNVERIFIED"
+    assert customer["profile"]["profile_id"] == "customer-custom-profile"
+    assert all(row["origin"] == "LOCAL" for row in preserved)
+
+    # Repeat LOCAL save on an already-Official identity: both must remain intact.
+    assert repo.save_local_records([local_same_key], actor="customer")[0]["change"] == "UNCHANGED"
+    assert repo.read_active().revision_sha256 == published
+    assert repo.local_records() == preserved
+
+    repo.rollback(initial, actor="publisher")
+    assert repo.local_records() == preserved
+    assert repo.read_active().revision_sha256 == initial
+    # Re-publishing a previously staged Official snapshot must still be legal.
+    second = repo.publish_staged(repo.stage_revision(change, actor="publisher"), actor="publisher")
+    assert second == published
+    assert repo.local_records() == preserved
+    assert selector.search_response(f"q={same_key}")[0] == 200
+
+
+def test_customer_profile_links_to_existing_official_ic_without_identity_or_qualification_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo, initial, _, _, _ = _publisher_fixture(tmp_path)
+    monkeypatch.setenv(selector.SQLITE_SELECTOR_DB_ENV, str(repo.path))
+    official = repo.read_active().catalog.resolve("STMicroelectronics", "STM32F103C8T6")
+    assert official is not None
+    customer = {
+        "record": {"vendor": official.vendor, "identifier": official.identifier,
+                   "family": "Customer F1", "package": "LQFP48", "flash_size": "64 KiB"},
+        "profile": {"profile_id": "customer-f1-profile", "provider_id": "customer-vendor",
+                    "operations": ["erase", "program"], "source_evidence": ["customer-provenance-1"]},
+    }
+    repo.save_local_records([customer], actor="owner")
+    original = repo.local_records()[0]
+    before = repo.read_active()
+    assert repo.linked_customer_profiles() == []
+    with pytest.raises(DeviceCatalogIntegrityError, match="same-IC confirmation"):
+        repo.link_local_to_official(
+            official.vendor, official.identifier, expected_local_revision=1,
+            confirmed_same_ic=False, actor="owner",
+        )
+    with pytest.raises(DeviceCatalogIntegrityError, match="revision changed"):
+        repo.link_local_to_official(
+            official.vendor, official.identifier, expected_local_revision=2,
+            confirmed_same_ic=True, actor="owner",
+        )
+    assert repo.local_records() == [original]
+
+    linked = repo.link_local_to_official(
+        official.vendor, official.identifier, expected_local_revision=1,
+        confirmed_same_ic=True, actor="owner",
+    )
+    assert linked == {
+        "manufacturer": official.vendor, "exact_icpn": official.identifier,
+        "ic_origin": "OFFICIAL", "profile_origin": "CUSTOMER",
+        "link_status": "ACTIVE", "local_revision": 1, "profile_id": "customer-f1-profile",
+    }
+    assert repo.local_records() == []
+    with pytest.raises(DeviceCatalogIntegrityError, match="already linked to Official IC"):
+        repo.save_local_records([customer], actor="owner")
+    retained = CatalogSqliteShadowRepository(repo.path).linked_customer_profiles()[0]
+    assert retained["record"] == original["record"]
+    assert retained["profile"] == original["profile"]
+    assert retained["revision"] == original["revision"]
+    assert retained["ic_origin"] == "OFFICIAL"
+    assert retained["profile_origin"] == "CUSTOMER"
+    assert retained["verification"] == "UNVERIFIED"
+    assert retained["official_link"]["official_revision_at_link"] == initial
+    assert repo.read_active().revision_sha256 == before.revision_sha256
+    assert repo.read_active().qualifications == before.qualifications
+    assert [e["action"] for e in repo.history()["audit"]].count("LOCAL_LINK_OFFICIAL") == 1
+    with pytest.raises(DeviceCatalogIntegrityError, match="not found"):
+        repo.link_local_to_official(
+            official.vendor, official.identifier, expected_local_revision=1,
+            confirmed_same_ic=True, actor="owner",
+        )
+    status, response = selector.search_response("q=STM32F103C8T6&limit=1")
+    assert status == 200
+    result = response["results"][0]
+    assert result["ic_origin"] == "OFFICIAL"
+    assert result["linked_customer_profile"] == {
+        "origin": "CUSTOMER", "profile_id": "customer-f1-profile",
+        "local_revision": 1, "verification": "UNVERIFIED",
+    }
+    assert result["programming_qualification"] == before.qualifications[
+        (official.vendor.casefold(), official.identifier.casefold())
+    ]
+    assert result["job_selectable"] is before.qualifications[
+        (official.vendor.casefold(), official.identifier.casefold())
+    ]["job_selectable"]
+
+
+def test_link_does_not_allow_nonofficial_ic_and_survives_official_rollback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo, initial, future, l1, _ = _publisher_fixture(tmp_path)
+    monkeypatch.setenv(selector.SQLITE_SELECTOR_DB_ENV, str(repo.path))
+    customer = {
+        "record": {"vendor": future.vendor, "identifier": future.identifier,
+                   "family": "Customer exact F1", "package": "LQFP48", "flash_size": "64 KiB"},
+        "profile": {"profile_id": "customer-custom-f1", "operations": ["program"]},
+    }
+    repo.save_local_records([customer], actor="owner")
+    with pytest.raises(DeviceCatalogIntegrityError, match="must be published"):
+        repo.link_local_to_official(
+            future.vendor, future.identifier, expected_local_revision=1,
+            confirmed_same_ic=True, actor="owner",
+        )
+    assert repo.local_records()[0]["profile"]["profile_id"] == "customer-custom-f1"
+
+    changes = [{"record": asdict(future), "qualification": l1}]
+    published = repo.publish_staged(repo.stage_revision(changes, actor="publisher"), actor="publisher")
+    assert repo.read_active().revision_sha256 == published
+    repo.link_local_to_official(
+        future.vendor, future.identifier, expected_local_revision=1,
+        confirmed_same_ic=True, actor="owner",
+    )
+    assert repo.linked_customer_profiles()[0]["link_status"] == "ACTIVE"
+    repo.rollback(initial, actor="publisher")
+    preserved = repo.linked_customer_profiles()[0]
+    assert preserved["link_status"] == "PENDING_OFFICIAL"
+    assert preserved["ic_origin"] == "CUSTOMER"
+    assert preserved["profile"]["profile_id"] == "customer-custom-f1"
+    assert repo.local_records() == []
+    pending_status, pending = selector.search_response("q=STM32F103C8T6-TEST-EXACT")
+    assert pending_status == 200
+    assert any(item["record"]["identifier"] == future.identifier for item in pending["local_results"])
+    assert not any(item["identifier"] == future.identifier for item in pending["results"])
+    revived = repo.publish_staged(repo.stage_revision(changes, actor="publisher"), actor="publisher")
+    assert revived == published
+    assert repo.linked_customer_profiles()[0]["link_status"] == "ACTIVE"
+    assert repo.linked_customer_profiles()[0]["profile"] == preserved["profile"]
+
+
 def test_management_local_batch_atomic_preview_and_selector_refresh(tmp_path: Path, monkeypatch) -> None:
     repo, initial, official_record, l1, _ = _publisher_fixture(tmp_path)
     monkeypatch.setenv(selector.SQLITE_SELECTOR_DB_ENV, str(repo.path))
@@ -721,8 +1315,12 @@ def test_management_local_batch_atomic_preview_and_selector_refresh(tmp_path: Pa
         repo.save_local_records([entry, forged], actor="test")
     assert len(repo.local_records()) == 1
     official = json.loads(json.dumps(entry)); official["record"].update(vendor="STMicroelectronics", identifier="STM32F103C8T6")
-    with pytest.raises(DeviceCatalogIntegrityError):
-        repo.save_local_records([official], actor="test")
+    coexistence = repo.save_local_records([official], actor="test", dry_run=True)
+    assert coexistence[0]["change"] == "ADDED"
+    assert coexistence[0]["origin"] == "LOCAL"
+    assert coexistence[0]["verification"] == "UNVERIFIED"
+    assert len(repo.local_records()) == 1
+    assert repo.read_active().revision_sha256 == initial
     official_changes = [{"record": asdict(official_record), "qualification": l1}]
     assert repo.validate_changes(official_changes)[0]["status"] == "ADDED"
     assert repo.read_active().revision_sha256 == initial
