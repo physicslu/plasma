@@ -1,0 +1,271 @@
+{
+  "schema_version": 1,
+  "qualification_id": "adr0002-phase2-openocd-012-stm32f102-13-v1",
+  "status": "reviewed_source_only",
+  "series": "STM32F102",
+  "provider_source_lock_id": "openocd-0.12.0-stm32f1-source-lock-v1",
+  "predecessor": {
+    "path": "release/openocd-qualification/openocd-0.12.0-stm32f103-v11.json",
+    "git_blob_sha1": "7c5b5c6b55c8600e3ee5ff1a0a29e0089d7b9798",
+    "supported_exact_icpn_count": 109
+  },
+  "authorities": {
+    "production_catalog": {
+      "path": "data/device-catalog/research/stm32f1-commercial-icpn.csv",
+      "git_blob_sha1": "c3219788d61591a63aae8cd8df3d25ef15d5c8f3"
+    },
+    "ordering": {
+      "path": "data/device-catalog/research/stm32f1-ordering-authority-v2.4.json",
+      "git_blob_sha1": "0c4b4b1d2e727726d0431ef89d687a6b6d2e98cf"
+    },
+    "low_profile": {
+      "path": "data/ic-support/profiles/programming/stm32f1-low-density-flash-v0.json",
+      "git_blob_sha1": "3710f3bdece84d420835eeda6862a81a9b2271c2"
+    },
+    "medium_profile": {
+      "path": "data/ic-support/profiles/programming/stm32f1-medium-density-flash-v0.json",
+      "git_blob_sha1": "e869dd9e4494677080e3474ad9b55f4c00b3bea6"
+    }
+  },
+  "official_documents": {
+    "low": {
+      "document": "DS5934 Rev 6",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f102c6.pdf",
+      "reviewed_sections": [
+        "Table 1 device summary",
+        "Table 4 pin definitions",
+        "Section 7 ordering information"
+      ],
+      "original_bytes_attested": false
+    },
+    "medium": {
+      "document": "DS5933 Rev 7",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f102r8.pdf",
+      "reviewed_sections": [
+        "Table 1 device summary",
+        "Table 4 pin definitions",
+        "Section 7 ordering information"
+      ],
+      "original_bytes_attested": false
+    },
+    "programming": {
+      "document": "PM0075 Rev 2",
+      "url": "https://www.st.com/content/ccc/resource/technical/document/programming_manual/10/98/e8/d4/2b/51/4b/f5/CD00283419.pdf/files/CD00283419.pdf/jcr:content/translations/en.CD00283419.pdf",
+      "reviewed_sections": [
+        "Applicable products",
+        "1.2 Flash organization",
+        "2.3 Main Flash programming and erase"
+      ],
+      "original_bytes_attested": false
+    }
+  },
+  "reviewed_operation_scope": [
+    "probe",
+    "erase",
+    "program",
+    "read",
+    "verify"
+  ],
+  "silicon": {
+    "low": {
+      "device_id": "0x412",
+      "page_size_bytes": 1024,
+      "max_flash_kib": 32
+    },
+    "medium": {
+      "device_id": "0x410",
+      "page_size_bytes": 1024,
+      "max_flash_kib": 128
+    }
+  },
+  "package_routes": {
+    "LQFP48": {
+      "pin_count": 48,
+      "swdio": {
+        "signal": "PA13",
+        "pin": 34
+      },
+      "swclk": {
+        "signal": "PA14",
+        "pin": 37
+      }
+    },
+    "LQFP64": {
+      "pin_count": 64,
+      "swdio": {
+        "signal": "PA13",
+        "pin": 46
+      },
+      "swclk": {
+        "signal": "PA14",
+        "pin": 49
+      }
+    }
+  },
+  "records": [
+    {
+      "icpn": "STM32F102C4T6A",
+      "base_device": "STM32F102C4",
+      "density_class": "low",
+      "package": "LQFP",
+      "pin_count": 48,
+      "flash_size_bytes": 16384,
+      "page_count": 16,
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f102c6.pdf",
+      "option_suffix": "A",
+      "geometry_id": "stm32f102c4-16k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F102C4T6ATR",
+      "base_device": "STM32F102C4",
+      "density_class": "low",
+      "package": "LQFP",
+      "pin_count": 48,
+      "flash_size_bytes": 16384,
+      "page_count": 16,
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f102c6.pdf",
+      "option_suffix": "ATR",
+      "geometry_id": "stm32f102c4-16k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F102C6T6A",
+      "base_device": "STM32F102C6",
+      "density_class": "low",
+      "package": "LQFP",
+      "pin_count": 48,
+      "flash_size_bytes": 32768,
+      "page_count": 32,
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f102c6.pdf",
+      "option_suffix": "A",
+      "geometry_id": "stm32f102c6-32k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F102C6T6ATR",
+      "base_device": "STM32F102C6",
+      "density_class": "low",
+      "package": "LQFP",
+      "pin_count": 48,
+      "flash_size_bytes": 32768,
+      "page_count": 32,
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f102c6.pdf",
+      "option_suffix": "ATR",
+      "geometry_id": "stm32f102c6-32k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F102C8T6",
+      "base_device": "STM32F102C8",
+      "density_class": "medium",
+      "package": "LQFP",
+      "pin_count": 48,
+      "flash_size_bytes": 65536,
+      "page_count": 64,
+      "source_reference": "https://www.st.com/en/microcontrollers-microprocessors/stm32f102c8.html#plasma-evidence=stm32f1-phase2.6.3-browser-20260829T130248Z-075cb97",
+      "option_suffix": "",
+      "geometry_id": "stm32f102c8-64k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F102C8T6TR",
+      "base_device": "STM32F102C8",
+      "density_class": "medium",
+      "package": "LQFP",
+      "pin_count": 48,
+      "flash_size_bytes": 65536,
+      "page_count": 64,
+      "source_reference": "https://www.st.com/en/microcontrollers-microprocessors/stm32f102c8.html#plasma-evidence=stm32f1-phase2.6.3-browser-20260829T130248Z-075cb97",
+      "option_suffix": "TR",
+      "geometry_id": "stm32f102c8-64k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F102CBT6",
+      "base_device": "STM32F102CB",
+      "density_class": "medium",
+      "package": "LQFP",
+      "pin_count": 48,
+      "flash_size_bytes": 131072,
+      "page_count": 128,
+      "source_reference": "https://www.st.com/en/microcontrollers-microprocessors/stm32f102cb.html#plasma-evidence=stm32f1-phase2.9-scaleout-batch1-2026-08-29-retained-20260829T161336Z-396213d",
+      "option_suffix": "",
+      "geometry_id": "stm32f102cb-128k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F102CBT6TR",
+      "base_device": "STM32F102CB",
+      "density_class": "medium",
+      "package": "LQFP",
+      "pin_count": 48,
+      "flash_size_bytes": 131072,
+      "page_count": 128,
+      "source_reference": "https://www.st.com/en/microcontrollers-microprocessors/stm32f102cb.html#plasma-evidence=stm32f1-phase2.9-scaleout-batch1-2026-08-29-retained-20260829T161336Z-396213d",
+      "option_suffix": "TR",
+      "geometry_id": "stm32f102cb-128k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F102R4T6A",
+      "base_device": "STM32F102R4",
+      "density_class": "low",
+      "package": "LQFP",
+      "pin_count": 64,
+      "flash_size_bytes": 16384,
+      "page_count": 16,
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f102c6.pdf",
+      "option_suffix": "A",
+      "geometry_id": "stm32f102r4-16k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F102R6T6A",
+      "base_device": "STM32F102R6",
+      "density_class": "low",
+      "package": "LQFP",
+      "pin_count": 64,
+      "flash_size_bytes": 32768,
+      "page_count": 32,
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f102c6.pdf",
+      "option_suffix": "A",
+      "geometry_id": "stm32f102r6-32k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F102R8T6",
+      "base_device": "STM32F102R8",
+      "density_class": "medium",
+      "package": "LQFP",
+      "pin_count": 64,
+      "flash_size_bytes": 65536,
+      "page_count": 64,
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f102r8.pdf",
+      "option_suffix": "",
+      "geometry_id": "stm32f102r8-64k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F102RBT6",
+      "base_device": "STM32F102RB",
+      "density_class": "medium",
+      "package": "LQFP",
+      "pin_count": 64,
+      "flash_size_bytes": 131072,
+      "page_count": 128,
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f102r8.pdf",
+      "option_suffix": "",
+      "geometry_id": "stm32f102rb-128k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F102RBT6TR",
+      "base_device": "STM32F102RB",
+      "density_class": "medium",
+      "package": "LQFP",
+      "pin_count": 64,
+      "flash_size_bytes": 131072,
+      "page_count": 128,
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f102r8.pdf",
+      "option_suffix": "TR",
+      "geometry_id": "stm32f102rb-128k-catalog-v1"
+    }
+  ],
+  "reviewed_exact_icpn_count": 13,
+  "new_supported_exact_icpn_count": 13,
+  "combined_supported_exact_icpn_count": 122,
+  "non_claims": {
+    "installed_runtime_attested": false,
+    "physical_programming_qualified": false,
+    "execution_authorized": false
+  }
+}
