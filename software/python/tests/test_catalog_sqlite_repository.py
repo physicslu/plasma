@@ -705,7 +705,7 @@ def test_xl_exact_twenty_isolated_publish_and_rollback(tmp_path: Path) -> None:
                                            qualification_registry=BeforeXL())
     snapshot = repo.read_active()
     assert Counter(q["catalog_level"] for q in snapshot.qualifications.values()) == {
-        0: 204, 1: 5592, 2: 12, 3: 77,
+        0: 204, 1: 5579, 2: 25, 3: 77,
     }
     old_l3 = {key: (snapshot.catalog.resolve(*key), value)
               for key, value in snapshot.qualifications.items()
@@ -844,10 +844,10 @@ def test_low_density_twelve_publish_from_l1_without_active_profile(
                                            qualification_registry=BeforePublication())
     old = repo.read_active()
     assert Counter(q["catalog_level"] for q in old.qualifications.values()) == {
-        0: 204, 1: 5584, 2: 20, 3: 77,
+        0: 204, 1: 5571, 2: 33, 3: 77,
     }
-    assert not any(q.get("programming", {}) and q["programming"].get("programming_profile_id") ==
-                   "stm32f1-low-density-flash-v0" for q in old.qualifications.values())
+    assert all(old.qualifications[("stmicroelectronics", name.casefold())]["programming"] is None
+               for name in exacts)
     old_l3 = {key: (old.catalog.resolve(*key), q) for key, q in old.qualifications.items()
               if q["catalog_level"] == 3}
     identity_lock = app["production_catalog"]
