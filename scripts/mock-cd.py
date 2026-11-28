@@ -387,13 +387,12 @@ def wait_enrolled(specs: dict[str, Any], processes: list[tuple[str, subprocess.P
             assert_processes_alive(processes)
             pairing = mock_ppu.enrollment_state(spec, manager)
             if (pairing.get("paired") and pairing.get("device_authenticated")
-                    and pairing.get("ppu_class") == "mock"):
+                    and pairing.get("ppu_class") == "mock"
+                    and not spec.paths()["ticket"].exists()):
                 break
             if time.monotonic() > deadline:
                 raise MockCDError(f"{name} was not enrolled as a Mock PPU by its launcher: {pairing}")
             time.sleep(0.25)
-        if spec.paths()["ticket"].exists():
-            raise MockCDError(f"{name} enrollment ticket was not consumed")
         statuses[name] = http_json(f"{manager}/api/registry/{name}/bootstrap", timeout=10.0)
         log(f"PASS {name} registered + enrolled by the product launcher (class mock)")
     return statuses
