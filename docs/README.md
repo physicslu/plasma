@@ -56,7 +56,7 @@
 
 ## PPU architecture and runtime
 
-- **Plan** · `Gate 1` · `Draft PR #1508` · `Host-only` — [Programming Profile v2 / Provider-neutral Execution Plan](architecture/opf-programming-profile-v2-provider-neutral-gate1.md)：新增可編輯的 Profile v2 資料契約、Provider-neutral 執行計畫與 Mock Hardware Workflow；不改動 Bundle v3、Job Binding v1 或 Z2 實機燒錄路徑。真正 Runtime／Power Hardware／DUT 驗證均未實作。
+- **Plan** · `Host-only` · `Draft PR #1508` — [Programming Profile v2 / Provider-neutral Execution Plan](architecture/opf-programming-profile-v2-provider-neutral.md)：Profile v2（Memory Regions、Completion Policy／Target Finalization 預設 NO_RESET、Electrical Evidence 參照）以既有 Job Binding v1 產生 Provider-neutral 執行計畫；Mock Vendor／Mock Hardware 測試。未接 Runtime、未改 OpenOCD Adapter；Z2／Power Hardware／DUT 驗證均未執行。
 - **Plan** · `Gate 1` · `Host-only` · `Draft PR #1525` — [Pre-Start Time Synchronization v1](architecture/pre-start-time-sync-v1.md)：Managed Run 與每 Batch／PPU 首個 Job 前進行 best-effort chronyd 對時，失敗僅警告；Z2 實機服務、權限與延遲 NOT_VERIFIED。
 
 - **Current** · `PR #1343/#1348 Merged` · `S0–S5 partial` — [PLASMA Core Convergence and Deletion-First Roadmap](architecture/plasma-core-convergence-and-deletion-first-roadmap.md)：後續 OPF／Bundle／Runtime 收斂及舊程式刪除的共同基準；S0–S5 尚待個別 Gate 1，非 Runtime 或實機驗收。

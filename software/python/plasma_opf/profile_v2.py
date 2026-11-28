@@ -3,6 +3,14 @@
 This module does not admit a Bundle, execute a Provider, grant a Site lease,
 control hardware or authorize any production use. The existing Runtime remains
 the execution authority. In particular, a digest is identity, not approval.
+
+Reused contracts (not duplicated here):
+* the Job is the existing ``plasma.opf.job-image-binding.v1`` document; its
+  ``operation`` (``programming`` + ordered E/P/V ``operations`` or an
+  independent ``read``), ``range`` and ``site_id`` drive the Plan;
+* the legal E/P/V list rule is ``bundle_v3.normalize_operations``;
+* electrical facts stay in the frozen IC Support manufacturer baseline; a
+  Profile only references it by ``baseline_id`` + canonical file SHA-256.
 """
 from __future__ import annotations
 
@@ -12,6 +20,8 @@ import json
 import re
 from typing import Any, Mapping
 
+from . import bundle_v3
+
 PROFILE_SCHEMA = "plasma.programming-profile.v2"
 EXECUTION_CAPABILITIES_SCHEMA = "plasma.opf.provider-execution-capabilities.v1"
 HARDWARE_CAPABILITIES_SCHEMA = "plasma.opf.hardware-action-capabilities.v1"
@@ -19,9 +29,19 @@ PLAN_SCHEMA = "plasma.opf.execution-plan.v1"
 MAX_PROFILE_BYTES = 16384
 MAX_PLAN_BYTES = 32768
 MAX_STEPS = 32
+MAX_REGIONS = 16
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,127}\Z")
 _SHA = re.compile(r"[0-9a-f]{64}\Z")
-_OPERATIONS = ("erase", "program", "verify")
+_EPV = bundle_v3.SEQUENCE_OPERATIONS
+_EPVR = bundle_v3.OPERATIONS
+JOB_KINDS = (bundle_v3.PROGRAMMING, "read")
+# Requested end state after the last Provider segment. NO_RESET is the default
+# (docs/architecture/opf-target-finalization-controlled-run-todo.md).
+FINALIZATIONS = ("NO_RESET", "RESET_HALT", "RESET_RUN")
+DEFAULT_FINALIZATION = "NO_RESET"
+# Observed target state reported by a Provider/Hardware after finalization.
+OBSERVED_STATES = ("NOT_OBSERVED", "HALTED", "RUNNING", "UNKNOWN")
+_FINAL_EXPECTS = {"RESET_HALT": "HALTED", "RESET_RUN": "RUNNING"}
 _HARDWARE_ACTIONS = {
     "power.set": {"domain_id", "state"},
     "power.wait_good": {"domain_id", "timeout_ms"},
@@ -53,9 +73,29 @@ def _sha(value: object, code: str) -> str:
     return value
 
 
+def _uint(value: object, code: str, *, positive: bool = False) -> int:
+    _need(type(value) is int and (value > 0 if positive else value >= 0)
+          and value < 1 << 64, code)
+    return value
+
+
 def _exact(obj: object, keys: set[str], code: str, optional: set[str] = frozenset()) -> dict:
     _need(type(obj) is dict and keys <= set(obj) and set(obj) <= keys | optional, code)
     return obj
+
+
+def _ordered(raw: object, vocabulary: tuple[str, ...], code: str) -> list[str]:
+    """Non-empty, unique, in vocabulary order."""
+    _need(type(raw) is list and bool(raw) and all(type(x) is str for x in raw)
+          and raw == [x for x in vocabulary if x in raw], code)
+    return raw
+
+
+def _epv(raw: object, code: str = "OPERATIONS_INVALID") -> list[str]:
+    try:
+        return bundle_v3.normalize_operations(raw)
+    except bundle_v3.BundleBuildError as exc:
+        raise ProfileV2Error(code) from exc
 
 
 def _pairs(items: list[tuple[str, Any]]) -> dict:
@@ -123,14 +163,6 @@ def _snapshot(data: dict, *, maximum: int) -> Snapshot:
     return Snapshot(raw, hashlib.sha256(raw).hexdigest())
 
 
-def _operations(raw: object) -> list[str]:
-    _need(type(raw) is list and bool(raw)
-          and all(type(x) is str for x in raw)
-          and raw == [x for x in _OPERATIONS if x in raw]
-          and raw != ["erase", "verify"], "OPERATIONS_INVALID")
-    return raw
-
-
 def _hardware_step(step: dict) -> None:
     action = step.get("action")
     _need(type(action) is str and action in _HARDWARE_ACTIONS, "HARDWARE_ACTION_UNKNOWN")
@@ -156,35 +188,37 @@ def _hardware_step(step: dict) -> None:
               "HARDWARE_TIMEOUT_INVALID")
 
 
-def parse_profile_v2(raw: Mapping[str, Any] | bytes | str) -> Snapshot:
-    """Validate a saved local configuration. No approval or qualification gate."""
-    data = _input(raw)
-    _exact(data, {"schema", "identity", "provider", "workflow", "completion"},
-           "PROFILE_FIELDS_INVALID", {"hardware"})
-    _need(data["schema"] == PROFILE_SCHEMA, "PROFILE_SCHEMA_UNSUPPORTED")
-    identity = _exact(data["identity"],
-                      {"profile_id", "part_number", "manufacturer_icpn"},
-                      "PROFILE_IDENTITY_INVALID")
-    for value in identity.values():
-        _id(value, "PROFILE_IDENTITY_INVALID")
-    provider = _exact(data["provider"], {"id", "settings"}, "PROFILE_PROVIDER_INVALID")
-    _id(provider["id"], "PROFILE_PROVIDER_INVALID")
-    _need(type(provider["settings"]) is dict, "PROVIDER_SETTINGS_INVALID")
-    completion = _exact(data["completion"], {"post_program_reset", "auto_run"},
-                        "PROFILE_COMPLETION_INVALID")
-    # v2's present contractual default: no post-job reset/run. This does not
-    # prohibit a Provider's documented reset during programming.
-    _need(completion["post_program_reset"] == "none"
-          and completion["auto_run"] is False, "PROFILE_COMPLETION_UNSUPPORTED")
-    hardware = data.get("hardware", {"power_source": "external"})
-    _exact(hardware, {"power_source"}, "PROFILE_HARDWARE_INVALID")
-    _need(type(hardware["power_source"]) is str and hardware["power_source"]
-          in ("external", "ppu", "fixture"), "POWER_SOURCE_INVALID")
-    flow = _exact(data["workflow"], {"steps"}, "WORKFLOW_INVALID")
+def _regions(raw: object) -> None:
+    memory = _exact(raw, {"regions"}, "MEMORY_INVALID")
+    regions = memory["regions"]
+    _need(type(regions) is list and 0 < len(regions) <= MAX_REGIONS, "MEMORY_REGIONS_INVALID")
+    seen: set[str] = set()
+    spans: list[tuple[int, int]] = []
+    for region in regions:
+        _exact(region, {"id", "address", "size", "erase_unit", "program_unit", "operations"},
+               "MEMORY_REGION_FIELDS_INVALID")
+        rid = _id(region["id"], "MEMORY_REGION_ID_INVALID")
+        _need(rid not in seen, "MEMORY_REGION_ID_DUPLICATE")
+        seen.add(rid)
+        address = _uint(region["address"], "MEMORY_REGION_GEOMETRY_INVALID")
+        size = _uint(region["size"], "MEMORY_REGION_GEOMETRY_INVALID", positive=True)
+        erase = _uint(region["erase_unit"], "MEMORY_REGION_GEOMETRY_INVALID", positive=True)
+        prog = _uint(region["program_unit"], "MEMORY_REGION_GEOMETRY_INVALID", positive=True)
+        _need(address + size <= 1 << 64 and size % erase == 0 and address % erase == 0
+              and erase % prog == 0, "MEMORY_REGION_GEOMETRY_INVALID")
+        _ordered(region["operations"], _EPVR, "MEMORY_REGION_OPERATIONS_INVALID")
+        spans.append((address, address + size))
+    spans.sort()
+    _need(all(a[1] <= b[0] for a, b in zip(spans, spans[1:])), "MEMORY_REGION_OVERLAP")
+
+
+def _workflow(raw: object, kind: str, power_source: str) -> None:
+    flow = _exact(raw, {"steps"}, "WORKFLOW_INVALID")
     steps = flow["steps"]
     _need(type(steps) is list and 0 < len(steps) <= MAX_STEPS, "WORKFLOW_LENGTH_INVALID")
     seen: set[str] = set()
-    provider_count = 0
+    declared: list[str] = []
+    providers = 0
     for step in steps:
         _need(type(step) is dict and "id" in step and "type" in step,
               "WORKFLOW_STEP_INVALID")
@@ -195,18 +229,69 @@ def parse_profile_v2(raw: Mapping[str, Any] | bytes | str) -> Snapshot:
             _exact(step, {"id", "type", "procedure"}, "PROVIDER_STEP_INVALID",
                    {"operations"})
             _id(step["procedure"], "PROCEDURE_INVALID")
-            if "operations" in step:
-                _operations(step["operations"])
-            provider_count += 1
+            if kind == "read":
+                _need(step.get("operations", ["read"]) == ["read"], "OPERATIONS_INVALID")
+            elif "operations" in step:
+                declared += _ordered(step["operations"], _EPV, "OPERATIONS_INVALID")
+            providers += 1
         elif step["type"] == "hardware.action":
             _hardware_step(step)
-            _need(not (hardware["power_source"] == "external"
-                       and step["action"] == "power.set"),
+            _need(not (power_source == "external" and step["action"] == "power.set"),
                   "EXTERNAL_POWER_CONTROL_DENIED")
         else:
             raise ProfileV2Error("STEP_TYPE_UNSUPPORTED")
-    _need(provider_count > 0, "PROVIDER_STEP_REQUIRED")
-    return _snapshot(data, maximum=MAX_PROFILE_BYTES)
+    _need(providers > 0, "PROVIDER_STEP_REQUIRED")
+    _need(kind == bundle_v3.PROGRAMMING or providers == 1, "READ_SEGMENTATION_UNSUPPORTED")
+    if kind == bundle_v3.PROGRAMMING and providers > 1:
+        # Segments partition E -> P -> V in order; each declares its share.
+        _need(all("operations" in s for s in steps if s["type"] == "provider.execute")
+              and declared == [x for x in _EPV if x in declared],
+              "SEGMENT_OPERATIONS_INVALID")
+
+
+def parse_profile_v2(raw: Mapping[str, Any] | bytes | str) -> Snapshot:
+    """Validate a saved local configuration. No approval or qualification gate.
+
+    The snapshot is the normalized document: omitted ``hardware`` and
+    ``completion`` are written with their defaults, so the digest names the
+    effective policy.
+    """
+    data = _input(raw)
+    _exact(data, {"schema", "identity", "provider", "memory", "workflows"},
+           "PROFILE_FIELDS_INVALID", {"hardware", "completion", "electrical_evidence"})
+    _need(data["schema"] == PROFILE_SCHEMA, "PROFILE_SCHEMA_UNSUPPORTED")
+    identity = _exact(data["identity"],
+                      {"profile_id", "part_number", "manufacturer_icpn"},
+                      "PROFILE_IDENTITY_INVALID")
+    for value in identity.values():
+        _id(value, "PROFILE_IDENTITY_INVALID")
+    provider = _exact(data["provider"], {"id", "settings"}, "PROFILE_PROVIDER_INVALID")
+    _id(provider["id"], "PROFILE_PROVIDER_INVALID")
+    _need(type(provider["settings"]) is dict, "PROVIDER_SETTINGS_INVALID")
+    if "electrical_evidence" in data:
+        ref = _exact(data["electrical_evidence"], {"manufacturer_baseline_id", "sha256"},
+                     "ELECTRICAL_EVIDENCE_INVALID")
+        _id(ref["manufacturer_baseline_id"], "ELECTRICAL_EVIDENCE_INVALID")
+        _sha(ref["sha256"], "ELECTRICAL_EVIDENCE_INVALID")
+    _regions(data["memory"])
+    completion = _exact(data.get("completion", {}), set(), "PROFILE_COMPLETION_INVALID",
+                        {"target_finalization", "permitted"})
+    default = completion.get("target_finalization", DEFAULT_FINALIZATION)
+    _need(type(default) is str and default in FINALIZATIONS, "PROFILE_COMPLETION_INVALID")
+    permitted = completion.get("permitted", [default])
+    _ordered(permitted, FINALIZATIONS, "PROFILE_COMPLETION_INVALID")
+    _need(default in permitted, "PROFILE_COMPLETION_INVALID")
+    hardware = data.get("hardware", {"power_source": "external"})
+    _exact(hardware, {"power_source"}, "PROFILE_HARDWARE_INVALID")
+    _need(type(hardware["power_source"]) is str and hardware["power_source"]
+          in ("external", "ppu", "fixture"), "POWER_SOURCE_INVALID")
+    workflows = _exact(data["workflows"], {bundle_v3.PROGRAMMING}, "WORKFLOWS_INVALID",
+                       {"read"})
+    for kind, flow in workflows.items():
+        _workflow(flow, kind, hardware["power_source"])
+    normalized = dict(data, hardware=hardware,
+                      completion={"target_finalization": default, "permitted": permitted})
+    return _snapshot(normalized, maximum=MAX_PROFILE_BYTES)
 
 
 def parse_provider_execution_capabilities(raw: Mapping[str, Any] | bytes | str) -> Snapshot:
@@ -221,22 +306,16 @@ def parse_provider_execution_capabilities(raw: Mapping[str, Any] | bytes | str) 
     _need(type(items) is list and 0 < len(items) <= 32, "PROCEDURES_INVALID")
     ids: set[str] = set()
     for proc in items:
-        _exact(proc, {"id", "operations", "segmented", "completion"},
+        _exact(proc, {"id", "operations", "segmented", "finalizations"},
                "PROCEDURE_FIELDS_INVALID")
         pid = _id(proc["id"], "PROCEDURE_ID_INVALID")
         _need(pid not in ids, "PROCEDURE_ID_DUPLICATE")
         ids.add(pid)
-        _need(type(proc["operations"]) is list
-              and all(type(o) is str and o in (*_OPERATIONS, "read")
-                      for o in proc["operations"])
-              and len(set(proc["operations"])) == len(proc["operations"]),
-              "PROCEDURE_OPERATIONS_INVALID")
+        _ordered(proc["operations"], _EPVR, "PROCEDURE_OPERATIONS_INVALID")
         _need(type(proc["segmented"]) is bool, "PROCEDURE_SEGMENTED_INVALID")
-        final = _exact(proc["completion"], {"post_program_reset", "auto_run"},
-                       "PROCEDURE_COMPLETION_INVALID")
-        _need(type(final["post_program_reset"]) is str
-              and final["post_program_reset"] in ("none", "reset")
-              and type(final["auto_run"]) is bool, "PROCEDURE_COMPLETION_INVALID")
+        # Finalizations the Procedure can honour when asked. A Procedure whose
+        # ending always resets/runs the target cannot list NO_RESET.
+        _ordered(proc["finalizations"], FINALIZATIONS, "PROCEDURE_FINALIZATIONS_INVALID")
     return _snapshot(data, maximum=MAX_PROFILE_BYTES)
 
 
@@ -258,16 +337,65 @@ def parse_hardware_action_capabilities(raw: Mapping[str, Any] | bytes | str) -> 
     return _snapshot(data, maximum=MAX_PROFILE_BYTES)
 
 
+def _job(binding: object) -> tuple[dict, str]:
+    """Read the existing Job Binding v1; its verification stays with the PPU."""
+    _need(type(binding) is dict and binding.get("schema") == bundle_v3.JOB_BINDING_SCHEMA,
+          "JOB_BINDING_INVALID")
+    kind = binding.get("operation")
+    _need(kind in JOB_KINDS, "JOB_OPERATION_UNSUPPORTED")
+    if kind == bundle_v3.PROGRAMMING:
+        operations = _epv(binding.get("operations"))
+    else:
+        _need("operations" not in binding, "OPERATIONS_INVALID")
+        operations = ["read"]
+    rng = _exact(binding.get("range"), {"address", "length"}, "JOB_RANGE_INVALID")
+    _uint(rng["address"], "JOB_RANGE_INVALID")
+    _uint(rng["length"], "JOB_RANGE_INVALID", positive=True)
+    site = binding.get("site_id")
+    _need(type(site) is int and 1 <= site <= 8, "SITE_ID_INVALID")
+    digest = bundle_v3.sha256_hex(bundle_v3.canonical_json(binding))
+    return {"operation": kind, "operations": operations, "range": dict(rng),
+            "site_id": site, "job_binding_sha256": digest}, kind
+
+
+def _region_for(profile: dict, job: dict) -> dict:
+    """The one Memory Region holding the Job range, and its eligibility."""
+    start = job["range"]["address"]
+    end = start + job["range"]["length"]
+    hits = [r for r in profile["memory"]["regions"]
+            if r["address"] <= start and end <= r["address"] + r["size"]]
+    _need(len(hits) == 1, "MEMORY_RANGE_OUTSIDE_REGION")
+    region = hits[0]
+    ops = job["operations"]
+    _need(set(ops) <= set(region["operations"]), "REGION_OPERATION_NOT_ELIGIBLE")
+    offset = start - region["address"]
+    if "erase" in ops:
+        _need(offset % region["erase_unit"] == 0, "MEMORY_RANGE_ALIGNMENT_INVALID")
+        if ops == ["erase"]:
+            _need(job["range"]["length"] % region["erase_unit"] == 0,
+                  "MEMORY_RANGE_ALIGNMENT_INVALID")
+    if "program" in ops:
+        _need(offset % region["program_unit"] == 0, "MEMORY_RANGE_ALIGNMENT_INVALID")
+    return region
+
+
 def build_execution_plan(
     profile: Snapshot, provider_capabilities: Snapshot, *,
-    job_id: str, site_id: int, job_binding_sha256: str,
-    asset_set_sha256: str, hardware_capabilities: Snapshot | None = None,
+    job_id: str, job_binding: Mapping[str, Any], asset_set_sha256: str,
+    hardware_capabilities: Snapshot | None = None,
+    target_finalization: str | None = None,
+    electrical_evidence_sha256: str | None = None,
 ) -> Snapshot:
-    """Pure plan: does not resolve/trust Bundle bytes, claim hardware or execute."""
+    """Pure plan: does not resolve/trust Bundle bytes, claim hardware or execute.
+
+    ``job_binding`` is the existing Job Binding v1 document (E/P/V list or
+    READ, range, Site). ``target_finalization`` is the Job's explicit request;
+    None selects the Profile default. ``electrical_evidence_sha256`` is the
+    digest the caller resolved from the existing IC Support baseline.
+    """
     _id(job_id, "JOB_ID_INVALID")
-    _need(type(site_id) is int and 1 <= site_id <= 8, "SITE_ID_INVALID")
-    _sha(job_binding_sha256, "JOB_BINDING_SHA_INVALID")
     _sha(asset_set_sha256, "ASSET_SET_SHA_INVALID")
+    job, kind = _job(job_binding)
     verified_profile = parse_profile_v2(profile.canonical_json)
     verified_caps = parse_provider_execution_capabilities(provider_capabilities.canonical_json)
     _need(verified_profile.sha256 == profile.sha256, "PROFILE_SNAPSHOT_CHANGED")
@@ -277,26 +405,36 @@ def build_execution_plan(
     caps = verified_caps.data
     _need(caps["provider_id"] == profile_obj["provider"]["id"], "PROVIDER_ID_MISMATCH")
     procs = {p["id"]: p for p in caps["procedures"]}
-    verified_hw = (parse_hardware_action_capabilities(hardware_capabilities.canonical_json)
-                   if hardware_capabilities is not None else None)
-    if verified_hw is not None:
+    hardware = None
+    if hardware_capabilities is not None:
+        verified_hw = parse_hardware_action_capabilities(hardware_capabilities.canonical_json)
         _need(verified_hw.sha256 == hardware_capabilities.sha256,
               "HARDWARE_SNAPSHOT_CHANGED")
-    hardware = verified_hw.data if verified_hw is not None else None
-    steps = profile_obj["workflow"]["steps"]
-    provider_steps = [s for s in steps if s["type"] == "provider.execute"]
+        hardware = verified_hw.data
+    region = _region_for(profile_obj, job)
+    completion = profile_obj["completion"]
+    requested = (completion["target_finalization"] if target_finalization is None
+                 else target_finalization)
+    _need(type(requested) is str and requested in FINALIZATIONS, "FINALIZATION_INVALID")
+    _need(requested in completion["permitted"], "FINALIZATION_NOT_AUTHORIZED")
+    flow = profile_obj["workflows"].get(kind)
+    _need(flow is not None, "WORKFLOW_UNDEFINED")
+    provider_steps = [s for s in flow["steps"] if s["type"] == "provider.execute"]
     if len(provider_steps) > 1:
         _need(all(procs.get(s["procedure"], {}).get("segmented") is True
                   for s in provider_steps), "PROVIDER_SEGMENTATION_UNSUPPORTED")
-    for step in steps:
+    remaining = list(job["operations"])
+    steps: list[dict] = []
+    for step in flow["steps"]:
         if step["type"] == "provider.execute":
             proc = procs.get(step["procedure"])
             _need(proc is not None, "PROCEDURE_UNSUPPORTED")
-            _need("operations" not in step or set(step["operations"]) <= set(proc["operations"]),
-                  "PROCEDURE_OPERATIONS_UNSUPPORTED")
-            _need(proc["completion"]["post_program_reset"] == "none"
-                  and proc["completion"]["auto_run"] is False,
-                  "PROVIDER_COMPLETION_POLICY_CONFLICT")
+            share = [op for op in remaining if op in step.get("operations", remaining)]
+            remaining = [op for op in remaining if op not in share]
+            if share:
+                _need(set(share) <= set(proc["operations"]),
+                      "PROCEDURE_OPERATIONS_UNSUPPORTED")
+                steps.append(dict(step, operations=share))
         else:
             _need(hardware is not None and step["action"] in hardware["actions"],
                   "HARDWARE_ACTION_UNSUPPORTED")
@@ -308,18 +446,55 @@ def build_execution_plan(
                 _need(step["reset_id"] in hardware["reset_ids"], "RESET_UNSUPPORTED")
             elif action.startswith("signal."):
                 _need(step["signal_id"] in hardware["signal_ids"], "SIGNAL_UNSUPPORTED")
+            steps.append(step)
+    _need(not remaining, "PROCEDURE_OPERATIONS_UNSUPPORTED")
+    segments = [s for s in steps if s["type"] == "provider.execute"]
+    # Intermediate segments must leave the target alone; the last one finalizes.
+    for seg in segments[:-1]:
+        _need("NO_RESET" in procs[seg["procedure"]]["finalizations"],
+              "FINALIZATION_UNSUPPORTED")
+    _need(requested in procs[segments[-1]["procedure"]]["finalizations"],
+          "FINALIZATION_UNSUPPORTED")
+    reference = profile_obj.get("electrical_evidence")
+    if electrical_evidence_sha256 is not None:
+        _sha(electrical_evidence_sha256, "ELECTRICAL_EVIDENCE_INVALID")
+        _need(reference is not None and reference["sha256"] == electrical_evidence_sha256,
+              "ELECTRICAL_EVIDENCE_MISMATCH")
+    resolved = electrical_evidence_sha256 is not None
+    # Enabling DUT power needs resolved electrical facts (docs/development/todo.md).
+    _need(resolved or not any(s.get("action") == "power.set" and s["state"] == "on"
+                              for s in steps), "ELECTRICAL_EVIDENCE_REQUIRED")
     document = {
         "schema": PLAN_SCHEMA,
-        "job": {"job_id": job_id, "site_id": site_id,
-                "job_binding_sha256": job_binding_sha256,
-                "asset_set_sha256": asset_set_sha256},
+        "job": dict(job, job_id=job_id, asset_set_sha256=asset_set_sha256),
         "profile_snapshot_sha256": profile.sha256,
         "provider_capabilities_sha256": provider_capabilities.sha256,
         "hardware_capabilities_sha256":
             hardware_capabilities.sha256 if hardware_capabilities is not None else None,
         "provider_id": profile_obj["provider"]["id"],
         "provider_settings": profile_obj["provider"]["settings"],
+        "memory_region": region,
+        "electrical_evidence": {
+            "reference": reference,
+            "status": "RESOLVED" if resolved else
+                      ("UNRESOLVED" if reference is not None else "NOT_REFERENCED"),
+            "site_electrical_compatibility": "not_evaluated",
+        },
         "steps": steps,
-        "completion": profile_obj["completion"],
+        "target_finalization": {"requested": requested,
+                                "applied_by_step": segments[-1]["id"]},
     }
     return _snapshot(document, maximum=MAX_PLAN_BYTES)
+
+
+def finalization_record(plan: Snapshot, observed: str = "NOT_OBSERVED") -> dict:
+    """Requested vs observed target state; never upgrades an unobserved state.
+
+    NO_RESET is "reset/run not requested", not proof the MCU is halted or
+    stopped, so it is never ``verified``.
+    """
+    requested = plan.data["target_finalization"]["requested"]
+    _need(type(observed) is str and observed in OBSERVED_STATES, "OBSERVED_STATE_INVALID")
+    expected = _FINAL_EXPECTS.get(requested)
+    return {"requested": requested, "observed": observed,
+            "verified": expected is not None and observed == expected}

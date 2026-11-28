@@ -51,15 +51,32 @@ The currently deployed Site 2 flow has real E/P/V + SHA256 + SAFE_OFF evidence, 
 
 Related specifications: `docs/architecture/opf-programming-operations-v1.md`, `docs/development/plasma-embedded.md`, `AGENTS.md`.
 
+## Host-only contract progress (Draft PR #1508, not Runtime)
+
+[Programming Profile v2](opf-programming-profile-v2-provider-neutral.md) defines the
+policy vocabulary as data, without changing any execution path:
+
+- `NO_RESET` (default; "reset/run not requested", the `NO_AUTO_RUN` intent above),
+  `RESET_HALT`, `RESET_RUN`. A Profile's `completion.permitted` authorizes values; the
+  Job selects one; the finalizing Provider procedure must declare it. Unpermitted →
+  `FINALIZATION_NOT_AUTHORIZED`, undeclared → `FINALIZATION_UNSUPPORTED`. A procedure
+  that always ends in `reset run` (today's ABI-v5 adapter) cannot satisfy the default.
+- Requested and observed are separate fields (`finalization_record`): observed is
+  `NOT_OBSERVED` unless a Provider/Hardware reports `HALTED` / `RUNNING` / `UNKNOWN`;
+  `NO_RESET` is never reported as a verified target state.
+- `PROGRAMMING_REQUIRED_RUN_ONCE`, `TEST_RUN`, `RESET_ASSERTED` and `POWER_OFF_VERIFIED`
+  are **not** modelled yet. Nothing here removes `reset run` from
+  `scripts/ppu_site_adapter_abi5.py`; the gap above is still open.
+
 ## Implementation TODO (separate Gate 1)
 
 - [ ] Audit current OpenOCD command generation, success/failure/finally behavior, Debug/Halt after shutdown, per-Site power/reset ownership, and effects of READ. Document which target states can actually be proven.
-- [ ] Specify a default-deny **Target Finalization Policy**, its source of authority (qualified Route/Recipe, not arbitrary Bundle or frontend), allowed state transitions, and the differences between not-requested RUN, halted, held-reset, and off.
+- [ ] Specify a default-deny **Target Finalization Policy** (Host-only data contract: Profile v2 `completion`; Runtime propagation still open), its source of authority (qualified Route/Recipe, not arbitrary Bundle or frontend), allowed state transitions, and the differences between not-requested RUN, halted, held-reset, and off.
 - [ ] Propagate explicit intent through Manager plan, Job Binding, PPU admission, Site Worker, Provider/OpenOCD and Receipt; reject conflicting/unsupported intent and maintain existing resource identity, safe-off and one-Job execution guarantees.
 - [ ] Make `NO_AUTO_RUN` the actual default across EMode, PMode, E/P/V subsets and READ, **without changing the required `reset halt` programming preamble**.
 - [ ] Define and qualify per-IC `PROGRAMMING_REQUIRED_RUN_ONCE`: vendor evidence, target state, step ordering, maximum duration, observed completion, failure policy and terminal state. Permit only explicit, qualified cases. Do not assume that all flash operations need this.
 - [ ] Provide a separately authorized `TEST_RUN` for long-duration A/B firmware/version tests. Bound execution, observe heartbeat/ID as test evidence, provide explicit stop/recovery; never treat heartbeat as a substitute for Verify.
-- [ ] Keep post-Verify Run/Boot evidence distinct from Program PASS, and preserve the Manager/PPU raw Receipt and diagnostic data. In particular record **requested vs observed** finalization; do not label unverified electrical target state as verified.
+- [ ] Keep post-Verify Run/Boot evidence distinct from Program PASS, and preserve the Manager/PPU raw Receipt and diagnostic data. In particular record **requested vs observed** finalization (Host-only shape: Profile v2 `finalization_record`; Receipt fields still open); do not label unverified electrical target state as verified.
 - [ ] Add host-only negative tests: default command sequences have no `reset run`/implicit `resume`; unsupported per-IC run is denied; Bundle declarations cannot override policy; FAIL/Cancel/Timeout/Unknown never trigger a hidden RUN; no automatic retry; READ default is non-starting.
 - [ ] Plan explicit Site 2 HIL to verify both no-request behavior and authorized test-run behavior using CDC version/heartbeat, SWD observations and (where necessary) NRST/power measurement. Mark absence of physical guarantees `NOT_VERIFIED`, never PASS by inference.
 - [ ] Update UI/Manager/Embedded docs and versioned programming qualification when implementation is approved.
