@@ -65,6 +65,7 @@ _DUMP_CMD = re.compile(r"dump_image \{[^{}]+\} (0x[0-9a-f]{8}) (0x[0-9a-f]{8})\Z
 DPREG0 = re.compile(r"PLASMA_DPREG0=(0x[0-9a-fA-F]+)")
 SAFE_OFF = "SAFE_OFF_MODE_OFF_VERIFIED"
 ADMIT_TIMEOUT_S = 120
+XL_TARGET_CONFIG = "target/stm32f103xl.cfg"
 
 #: A Root denial code: one upper-case token, optionally followed by up to six
 #: ``:``-separated fields of letters, digits or ``_`` (e.g. the /proc census
@@ -296,28 +297,26 @@ class Abi5OpenocdAdapter:
                         actions: list[str]) -> list[str]:
         """The qualified programming preamble and ending around exactly the
         given actions; no caller-supplied Tcl."""
-        capacity_kib = bound.profile.flash_size // 1024
-        xl_capacity_guard = (
-            ["-c", f"plasma_flash_capacity_guard {capacity_kib}", "-c", "flash probe 1"]
-            if bound.profile.flash_size > 512 * 1024 else []
-        )
-        xl_config = []
-        if xl_capacity_guard:
-            extension = (self.scripts_root / "target/stm32f103xl.cfg").resolve()
-            if self.scripts_root.resolve() not in extension.parents or not extension.is_file():
-                raise TransportDenied("TARGET_CONFIG_NOT_FOUND")
-            xl_config = ["-f", "target/stm32f103xl.cfg"]
+        target_config = self._target_config(bound)
+        xl_route = target_config == XL_TARGET_CONFIG
+        if xl_route and (bound.profile.flash_base != 0x08000000
+                         or bound.profile.flash_size not in (768 * 1024, 1024 * 1024)
+                         or bound.profile.erase_granularity != 2048):
+            raise TransportDenied("FLASH_PROFILE_TARGET_MISMATCH")
+        config = (["-f", "target/stm32f1x.cfg", "-f", target_config]
+                  if xl_route else ["-f", target_config])
+        guard = (["-c", f"plasma_flash_capacity_guard {bound.profile.flash_size // 1024}"]
+                 if xl_route else [])
         return [
             *self._base_argv(site),
-            "-f", self._target_config(bound),
-            *xl_config,
+            *config,
             "-c", f"adapter speed {self._clock_khz(bound.profile)}",
             "-c", "init",
             "-c", "reset halt",
             "-c", "poll off",
-            *xl_capacity_guard[:2],
+            *guard,
             "-c", "flash probe 0",
-            *xl_capacity_guard[2:],
+            *(["-c", "flash probe 1"] if xl_route else []),
             *[part for action in actions for part in ("-c", action)],
             "-c", "reset run",
             "-c", "shutdown",
@@ -331,7 +330,7 @@ class Abi5OpenocdAdapter:
     @staticmethod
     def _erase_segments(profile: FlashProfile, address: int, length: int) -> list[tuple[int, int]]:
         """Keep a two-bank XL erase page based, including whole-bank ranges."""
-        if profile.flash_size <= 512 * 1024:
+        if profile.target_config != XL_TARGET_CONFIG:
             return [(address, length)]
         if ((address - profile.flash_base) % profile.erase_granularity
                 or length % profile.erase_granularity):
@@ -438,7 +437,7 @@ class Abi5OpenocdAdapter:
 
             erased, wrote = ERASED.findall(log), WROTE.findall(log)
             if rc != 0:
-                if bound.profile.flash_size > 512 * 1024 and any(
+                if bound.profile.target_config == XL_TARGET_CONFIG and any(
                     marker in log for marker in (
                         "PLASMA_FLASH_CAPACITY_UNSUPPORTED",
                         "PLASMA_FLASH_DEVICE_ID_MISMATCH",

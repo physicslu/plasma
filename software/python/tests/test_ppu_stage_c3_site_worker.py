@@ -921,7 +921,7 @@ def test_xl_flash_preamble_guards_raw_capacity_before_probing_both_banks(tmp_pat
     a, _, _ = make_abi5(tmp_path)
     config = a.scripts_root / "target" / "stm32f103xl.cfg"
     config.write_text("# fake two-bank config\n")
-    profile = worker.FlashProfile("STM32F103RFT6", "target/stm32f1x.cfg",
+    profile = worker.FlashProfile("STM32F103RFT6", "target/stm32f103xl.cfg",
                                   0x08000000, flash_kib * 1024, 2048)
     bound = worker.FlashRange(profile, "read", 0x08080000, 2048)
     argv = a._operation_argv(1, bound, [])
@@ -934,9 +934,61 @@ def test_xl_flash_preamble_guards_raw_capacity_before_probing_both_banks(tmp_pat
 
 def test_xl_missing_bank_extension_denied_before_openocd_session(tmp_path):
     a, calls, _ = make_abi5(tmp_path)
-    profile = worker.FlashProfile("STM32F103RFT6", "target/stm32f1x.cfg",
+    profile = worker.FlashProfile("STM32F103RFT6", "target/stm32f103xl.cfg",
                                   0x08000000, 768 * 1024, 2048)
     bound = worker.FlashRange(profile, "read", 0x08080000, 2048)
+    with pytest.raises(worker.TransportDenied, match="TARGET_CONFIG_NOT_FOUND"):
+        a._operation_argv(1, bound, [])
+    assert calls["popen"] == []
+
+
+def test_large_non_xl_profile_keeps_its_own_target_route(tmp_path):
+    a, _, _ = make_abi5(tmp_path)
+    profile = worker.FlashProfile("ROUTING_ISOLATION", "target/stm32f1x.cfg",
+                                  0x08000000, 1024 * 1024, 2048)
+    bound = worker.FlashRange(profile, "read", 0x08080000, 2048)
+    argv = a._operation_argv(1, bound, [])
+    assert [argv[i + 1] for i, part in enumerate(argv[:-1]) if part == "-f"] == [
+        "target/stm32f1x.cfg"]
+    assert not any("plasma_flash_capacity_guard" in part or part == "flash probe 1"
+                   for part in argv)
+    assert a._erase_segments(profile, 0x0807F800, 0x1000) == [(0x0807F800, 0x1000)]
+
+
+def test_large_non_xl_failure_is_not_classified_as_xl_admission(tmp_path):
+    a, _, _ = make_abi5(tmp_path,
+                        log=GOOD + b"Error: PLASMA_FLASH_CAPACITY_MISMATCH\n", rc=1)
+    profile = worker.FlashProfile("ROUTING_ISOLATION", "target/stm32f1x.cfg",
+                                  0x08000000, 1024 * 1024, 2048)
+    bound = worker.FlashRange(profile, "read", 0x08080000, 2048)
+    result = a._run_operations(1, ("read",), deadline=time.monotonic() + 5,
+                               cancel=threading.Event(), image=None, flash_range=bound)
+    assert result["result"] == "FAIL"
+    assert result["code"] == "OPENOCD_READ_FAILED"
+
+
+@pytest.mark.parametrize("size,base,page", [
+    (512 * 1024, 0x08000000, 2048),
+    (896 * 1024, 0x08000000, 2048),
+    (768 * 1024, 0x08010000, 2048),
+    (768 * 1024, 0x08000000, 1024),
+])
+def test_xl_cfg_rejects_inconsistent_profile_before_session(tmp_path, size, base, page):
+    a, calls, _ = make_abi5(tmp_path)
+    (a.scripts_root / "target/stm32f103xl.cfg").write_text("# fake extension\n")
+    profile = worker.FlashProfile("ROUTING_ISOLATION", "target/stm32f103xl.cfg",
+                                  base, size, page)
+    bound = worker.FlashRange(profile, "read", base, page)
+    with pytest.raises(worker.TransportDenied, match="FLASH_PROFILE_TARGET_MISMATCH"):
+        a._operation_argv(1, bound, [])
+    assert calls["popen"] == []
+
+
+def test_unqualified_target_config_denied_before_session(tmp_path):
+    a, calls, _ = make_abi5(tmp_path)
+    profile = worker.FlashProfile("ROUTING_ISOLATION", "target/not-installed.cfg",
+                                  0x08000000, 1024 * 1024, 2048)
+    bound = worker.FlashRange(profile, "read", 0x08000000, 2048)
     with pytest.raises(worker.TransportDenied, match="TARGET_CONFIG_NOT_FOUND"):
         a._operation_argv(1, bound, [])
     assert calls["popen"] == []
@@ -949,14 +1001,14 @@ def test_xl_missing_bank_extension_denied_before_openocd_session(tmp_path):
     (1024, 0x08080000, 0x80000, [(0x08080000, 0x7F800), (0x080FF800, 0x800)]),
 ])
 def test_xl_erase_segments_never_issue_whole_bank_erase(size, start, length, expected):
-    profile = worker.FlashProfile("STM32F103RFT6", "target/stm32f1x.cfg",
+    profile = worker.FlashProfile("STM32F103RFT6", "target/stm32f103xl.cfg",
                                   0x08000000, size * 1024, 2048)
     assert abi5.Abi5OpenocdAdapter._erase_segments(profile, start, length) == expected
     assert sum(n for _, n in expected) == length
 
 
 def test_xl_erase_rejects_unaligned_range_before_hardware():
-    profile = worker.FlashProfile("STM32F103RFT6", "target/stm32f1x.cfg",
+    profile = worker.FlashProfile("STM32F103RFT6", "target/stm32f103xl.cfg",
                                   0x08000000, 768 * 1024, 2048)
     with pytest.raises(worker.TransportDenied, match="FLASH_RANGE_INVALID"):
         abi5.Abi5OpenocdAdapter._erase_segments(profile, 0x08080001, 0x800)
@@ -969,7 +1021,7 @@ def test_xl_cross_bank_erase_program_verify_keeps_one_session_and_receipt(tmp_pa
            + b"wrote 4096 bytes from file normalized-image.bin\n")
     a, calls, _ = make_abi5(tmp_path, log=log, flash_readback=payload)
     (a.scripts_root / "target/stm32f103xl.cfg").write_text("# fake extension\n")
-    profile = worker.FlashProfile("STM32F103RFT6", "target/stm32f1x.cfg",
+    profile = worker.FlashProfile("STM32F103RFT6", "target/stm32f103xl.cfg",
                                   0x08000000, 768 * 1024, 2048)
     image = worker.FlashImage(profile, payload, hashlib.sha256(payload).hexdigest(),
                               0x0807F800)
@@ -987,7 +1039,7 @@ def test_xl_capacity_mismatch_is_reported_as_admission_failure(tmp_path):
     a, calls, _ = make_abi5(tmp_path,
                              log=GOOD + b"Error: PLASMA_FLASH_CAPACITY_MISMATCH\n", rc=1)
     (a.scripts_root / "target/stm32f103xl.cfg").write_text("# fake extension\n")
-    profile = worker.FlashProfile("STM32F103RFT6", "target/stm32f1x.cfg",
+    profile = worker.FlashProfile("STM32F103RFT6", "target/stm32f103xl.cfg",
                                   0x08000000, 768 * 1024, 2048)
     bound = worker.FlashRange(profile, "read", 0x08080000, 2048)
     result = a._run_operations(1, ("read",), deadline=time.monotonic() + 5,
