@@ -663,3 +663,73 @@ def test_existing_bundle_v3_and_binding_v1_unchanged():
     before = bundle_v3.canonical_json(job)
     plan(job=job)
     assert bundle_v3.canonical_json(job) == before
+
+
+# ------------------------------------------ Phase 2: Resource-derived Profile
+
+from plasma_opf import profile_v2 as _pv2  # noqa: E402
+
+
+def _route_doc(completion=None):
+    data = json.loads(ROUTE.read_text())
+    if completion is not None:
+        data["profile"]["completion"] = completion
+    return data
+
+
+def test_route_without_completion_keeps_its_resource_digest_and_permits_no_reset_only():
+    route = bundle_v3.parse_route(_route_doc())
+    resource = bundle_v3.resource_set_descriptor(route)
+    assert "completion_permitted" not in resource["constraints"]
+    assert all(not f["path"].endswith(bundle_v3.COMPLETION_FILE)
+               for p in resource["packages"] for f in p["files"])
+    profile = _pv2.profile_from_resource_set(resource)
+    assert profile.data["completion"] == {"permitted": ["NO_RESET"]}
+    assert profile.data["identity"]["manufacturer_icpn"] == "STM32F103C8T6"
+
+
+def test_route_completion_travels_in_the_profile_package_and_resource_set():
+    route = bundle_v3.parse_route(_route_doc({"permitted": ["NO_RESET", "RESET_RUN"]}))
+    resource = bundle_v3.resource_set_descriptor(route)
+    assert resource["constraints"]["completion_permitted"] == ["NO_RESET", "RESET_RUN"]
+    built = bundle_v3.build_user_image_bundle(route, IMAGE)
+    # The PPU re-derives the same Resource Set (and so the same Profile) from bytes.
+    derived, _image = bundle_v3.identity_from_archive(built.archive)
+    assert derived == resource
+    assert _pv2.profile_from_resource_set(derived).sha256 == \
+        _pv2.profile_from_resource_set(resource).sha256
+    plain = bundle_v3.resource_set_descriptor(bundle_v3.parse_route(_route_doc()))
+    assert bundle_v3.resource_set_sha256(plain) != bundle_v3.resource_set_sha256(resource)
+
+
+@pytest.mark.parametrize("completion", [
+    {"permitted": ["RESET_RUN"]},                 # NO_RESET is always permitted
+    {"permitted": ["RESET_RUN", "NO_RESET"]},     # order
+    {"permitted": ["NO_RESET", "TEST_RUN"]},      # not modelled
+    {"permitted": []}, {"default": "RESET_RUN"}, ["NO_RESET"],
+])
+def test_invalid_route_completion_is_refused(completion):
+    with pytest.raises(bundle_v3.BundleBuildError, match="ROUTE_COMPLETION_INVALID"):
+        bundle_v3.parse_route(_route_doc(completion))
+
+
+def test_managed_identity_is_bound_to_job_id_binding_and_finalization():
+    route = bundle_v3.parse_route(_route_doc({"permitted": list(_pv2.FINALIZATIONS)}))
+    resource = bundle_v3.resource_set_descriptor(route)
+    asset = bundle_v3.image_asset_descriptor(resource, IMAGE)
+    binding = bundle_v3.job_image_binding(resource, asset, ppu_id="ppu-1", site_id=2,
+                                          operation="programming",
+                                          operations=["erase", "program", "verify"])
+    caps = _pv2.installed_capabilities("openocd-platform-reference",
+                                       _pv2.SINGLE_SESSION_PROCEDURES)
+    base = dict(job_id="job-1", job_binding=binding, asset_set_sha256=B,
+                target_finalization="RESET_RUN")
+    one = _pv2.managed_execution_identity(resource, caps, **base)
+    assert one["target_finalization"] == "RESET_RUN"
+    for change in ({"job_id": "job-2"}, {"target_finalization": "RESET_HALT"},
+                   {"asset_set_sha256": "c" * 64},
+                   {"job_binding": {**binding, "site_id": 1}}):
+        other = _pv2.managed_execution_identity(resource, caps, **{**base, **change})
+        assert other["execution_plan_sha256"] != one["execution_plan_sha256"]
+    # The Binding never carries the Plan digest (no circular hash).
+    assert "execution_plan_sha256" not in binding

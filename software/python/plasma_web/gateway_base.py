@@ -463,8 +463,10 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
         else:
             image_operation = operation.value in bundle_v3.IMAGE_OPERATIONS
         selector = "operations" if programming else "operation"
-        common = {"site_id", selector, "timeout_s", "target", "provider", "profile", "job_binding"}
-        required = {"site_id", selector, "target", "provider", "profile", "job_binding"}
+        common = {"site_id", selector, "timeout_s", "target", "provider", "profile", "job_binding",
+                  "execution_intent"}
+        required = {"site_id", selector, "target", "provider", "profile", "job_binding",
+                    "execution_intent"}
         if image_operation:
             common |= {"image_asset", "asset_base64"}
             required |= {"image_asset", "asset_base64"}
@@ -486,9 +488,22 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
                 or type(job_range.get("address")) is not int
                 or type(job_range.get("length")) is not int):
             raise ValueError("job_binding does not match this Job request")
+        # Programming Profile v2: the Manager's requested Completion Policy and
+        # the Profile / installed-capability digests it planned with. The PPU
+        # re-derives all of them and refuses a mismatch before any Site work.
+        intent = body["execution_intent"]
+        if (not isinstance(intent, dict) or set(intent) != {
+                "target_finalization", "profile_snapshot_sha256",
+                "provider_capabilities_sha256"}
+                or intent["target_finalization"] not in bundle_v3.COMPLETION_POLICIES
+                or not all(isinstance(intent[k], str) and bundle_v3.HEX64.fullmatch(intent[k])
+                           for k in ("profile_snapshot_sha256",
+                                     "provider_capabilities_sha256"))):
+            raise ValueError("execution_intent is invalid")
         image = b""
         metadata: dict[str, Any] = {
             "provider": body["provider"], "profile": body["profile"], "job_binding": binding,
+            "execution_intent": dict(intent),
         }
         map_data: dict[str, Any] = {}
         if image_operation:
@@ -561,6 +576,7 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
                 "asset_sha256",
                 "asset_base64",
                 "job_binding",
+                "execution_intent",
                 "image_asset",
                 "operations",
                 "target",

@@ -27,7 +27,7 @@ from plasma_interfaces.fpga import FPGAInterface
 from plasma_interfaces.mock import MockActivityTracker, MockInterface
 from plasma_interfaces.openocd import OpenOCDInterface
 from plasma_interfaces.package_provider import PackageProviderInterface, TrustedProviderAction
-from plasma_opf import bundle_v3
+from plasma_opf import bundle_v3, profile_v2
 
 from .execution_router import RoutedProgrammingHandler, SiteExecutionRouter
 from .job_manager import JobRegistry, JobRuntime
@@ -933,6 +933,28 @@ class SiteManager:
         except bundle_v3.BundleBuildError as exc:
             raise PlasmaError(ErrorCode.OPERATION_UNSUPPORTED,
                               f"JOB_BINDING_DENIED:{exc}") from exc
+        # Programming Profile v2 (Phase 2): the Profile is re-derived from this
+        # PPU's own Active Resource Set, the capabilities from the installed
+        # Site interface, and the Plan from this verified Binding and Job ID.
+        # The Manager's intent is only compared; a mismatch never reaches a Site.
+        intent = meta.get("execution_intent")
+        if type(intent) is not dict:
+            raise PlasmaError(ErrorCode.OPERATION_UNSUPPORTED, "EXECUTION_INTENT_REQUIRED")
+        try:
+            capabilities = profile_v2.installed_capabilities(
+                kinds["platform-provider"],
+                getattr(self.interfaces.get(request.site_id), "EXECUTION_PROCEDURES", None))
+            execution = profile_v2.managed_execution_identity(
+                resource, capabilities, job_id=request.job_id, job_binding=binding,
+                asset_set_sha256=identity["asset_set_sha256"],
+                target_finalization=intent.get("target_finalization"))
+        except profile_v2.ProfileV2Error as exc:
+            raise PlasmaError(ErrorCode.OPERATION_UNSUPPORTED,
+                              f"EXECUTION_PLAN_DENIED:{exc.code}") from exc
+        for key in ("profile_snapshot_sha256", "provider_capabilities_sha256"):
+            if intent.get(key) != execution[key]:
+                raise PlasmaError(ErrorCode.OPERATION_UNSUPPORTED,
+                                  "EXECUTION_INTENT_MISMATCH:" + key.upper())
         if request.operation is Operation.READ:
             sections = request.map_data.get("sections") if isinstance(request.map_data, dict) else None
             if (not isinstance(sections, list) or len(sections) != 1
@@ -951,9 +973,10 @@ class SiteManager:
             "icpn": binding["icpn"], "profile": binding["profile"],
             "asset_set_sha256": identity["asset_set_sha256"],
             "generation": identity["generation"],
+            **execution,
         }
 
-    def active_resources_snapshot(self) -> dict[str, Any]:
+    def active_resources_snapshot(self, site_id: int | None = None) -> dict[str, Any]:
         """Read-only PPU-derived Resource identity for the Manager reuse decision."""
         if self._active_resource_resolver is None:
             return {"state": "UNSUPPORTED"}
@@ -971,7 +994,18 @@ class SiteManager:
             "provider": kinds["platform-provider"], "profile": kinds["programming-profile"],
             "icpn": resource["constraints"]["icpn"],
             "operations": list(resource["constraints"]["operations"]),
+            # What the installed interface of this Site can execute, for the
+            # Manager's plan; the PPU re-derives it at Job admission.
+            **({} if site_id is None else {"execution_capabilities": self._capabilities(
+                site_id, kinds["platform-provider"])}),
         }
+
+    def _capabilities(self, site_id: int, provider_id: str) -> dict[str, Any] | None:
+        procedures = getattr(self.interfaces.get(site_id), "EXECUTION_PROCEDURES", None)
+        try:
+            return profile_v2.installed_capabilities(provider_id, procedures).data
+        except profile_v2.ProfileV2Error:
+            return None
 
     def enqueue(self, request: JobRequest, *,
                 trusted_provider: TrustedProviderAction | None = None) -> asyncio.Future[JobResult]:
@@ -1215,7 +1249,7 @@ class SiteManager:
             # Resource identity; unscoped UI polling does not pay for it.
             resources_started = time.monotonic() if status_started is not None else None
             try:
-                ppu["active_resources"] = self.active_resources_snapshot()
+                ppu["active_resources"] = self.active_resources_snapshot(site_id)
             finally:
                 if resources_started is not None:
                     _m0_timing("ppu_site_resources", site_id=site_id,

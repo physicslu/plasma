@@ -26,7 +26,7 @@ from plasma_opf import bundle_v3
 
 from .test_c3_rest_flash_cycle import Stack, TERMINAL, abi5_stub, run, short_tmp
 from .test_ofe1b_resource_reuse_job_image import (
-    C3_PROFILE, C3_PROVIDER, FW_A, FW_B, PPU_ID, ROUTE_PATH, job_body, submit,
+    C3_PROFILE, C3_PROVIDER, FW_A, FW_B, PPU_ID, ROUTE_PATH, execution_intent, job_body, submit,
 )
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -41,8 +41,10 @@ LEGAL = [["erase"], ["program"], ["verify"], ["erase", "program"], ["program", "
          ["erase", "program", "verify"]]
 
 
-def ops_route(operations=ALL) -> bundle_v3.ProgrammingRoute:
+def ops_route(operations=ALL, completion=None) -> bundle_v3.ProgrammingRoute:
     data = json.loads(ROUTE_PATH.read_text())
+    if completion is not None:
+        data["profile"]["completion"] = {"permitted": list(completion)}
     data["provider"]["id"] = C3_PROVIDER
     data["profile"]["id"] = C3_PROFILE
     data["profile"]["capabilities"]["provider_package"] = C3_PROVIDER
@@ -50,9 +52,9 @@ def ops_route(operations=ALL) -> bundle_v3.ProgrammingRoute:
     return bundle_v3.parse_route(data)
 
 
-def ops_stack(folder, operations=ALL, **kw):
+def ops_stack(folder, operations=ALL, completion=None, **kw):
     """Active Set = canonical Bundle of a Route declaring ``operations``."""
-    route = ops_route(operations)
+    route = ops_route(operations, completion)
     built = bundle_v3.build_user_image_bundle(route, FW_A)
     return (Stack(Path(folder), bundle_options={"programming_bundle": built},
                   in_process=kw.pop("in_process", True), **kw),
@@ -60,7 +62,7 @@ def ops_stack(folder, operations=ALL, **kw):
 
 
 def ops_body(resource, operations, image=None, *, address=None, length=None,
-             load_address=None):
+             load_address=None, finalization="NO_RESET"):
     asset = None if image is None else bundle_v3.image_asset_descriptor(
         resource, image, load_address=load_address)
     binding = bundle_v3.job_image_binding(
@@ -70,7 +72,7 @@ def ops_body(resource, operations, image=None, *, address=None, length=None,
     body = {"site_id": 2, "operations": list(operations),
             "target": resource["constraints"]["icpn"],
             "provider": kinds["platform-provider"], "profile": kinds["programming-profile"],
-            "job_binding": binding}
+            "job_binding": binding, "execution_intent": execution_intent(resource, finalization)}
     if image is not None:
         body.update(image_asset=asset, asset_base64=base64.b64encode(image).decode())
     return body
@@ -215,7 +217,16 @@ def test_every_legal_list_is_one_job_one_session_one_receipt(operations):
                 assert actions(stack.sim.argvs[0]) == EXPECTED_ACTIONS[tuple(operations)]
                 details = job["result"]["details"]
                 assert details["operations"] == operations and "flash_cycle" not in details
-                assert commands(stack.sim.argvs[-1])[-2:] == ["reset run", "shutdown"]
+                # Default Completion Policy NO_RESET: after the qualified
+                # preamble no reset, halt or resume is issued.
+                executed = stack.sim.executed[-1]
+                assert executed[-1] == "shutdown"
+                after = executed[executed.index("flash probe 0") + 1:]
+                assert not [c for c in after if c.startswith(("reset", "resume"))]
+                assert details["programming"]["finalization"] == {
+                    "requested": "NO_RESET", "execution": "NOT_REQUESTED",
+                    "observed_target_state": "NOT_OBSERVED"}
+                assert job["job_binding"]["target_finalization"] == "NO_RESET"
                 evidence = details["programming"]
                 assert evidence["result"] == "PASS" and evidence["safe_off"] is True
                 assert evidence["operations"] == operations
@@ -723,3 +734,203 @@ def test_two_programming_sites_overlap_and_one_failure_does_not_cancel_the_other
     for session in sessions.values():
         assert call("close_session", session_id=session)["result"]["closed"]
     assert not core._sealed and not core._sessions and not core._site_owners
+
+
+# ------------------------------------------- Completion Policy (Profile v2 Phase 2)
+#
+# REST -> SiteManager (Profile / Capability / Plan re-derivation) -> C-3 Worker
+# -> ABI-v5 adapter argv -> fake OpenOCD command recorder. The recorder keeps
+# the commands OpenOCD reached and, like OpenOCD, stops at the first failing
+# ``-c`` command. None of this is hardware evidence.
+
+ALL_FINALIZATIONS = ["NO_RESET", "RESET_HALT", "RESET_RUN"]
+
+
+def _after_preamble(executed):
+    return executed[executed.index("flash probe 0") + 1:]
+
+
+@pytest.mark.parametrize("finalization,command", [("RESET_HALT", "reset halt"),
+                                                  ("RESET_RUN", "reset run")])
+@pytest.mark.parametrize("operations", [["erase", "program", "verify"], ["program"],
+                                        ["erase"]], ids=lambda ops: "+".join(ops))
+def test_explicit_completion_policy_runs_once_after_every_step(finalization, command,
+                                                               operations):
+    async def scenario():
+        with short_tmp() as folder:
+            stack, resource = ops_stack(folder, completion=ALL_FINALIZATIONS)
+            async with stack:
+                takes_image = bundle_v3.operations_take_image(operations)
+                body = (ops_body(resource, operations, FW_A, finalization=finalization)
+                        if takes_image else ops_body(resource, operations, None, address=BASE,
+                                                     length=2048, finalization=finalization))
+                status, job = await submit(stack, body)
+                assert status == 202 and job["state"] == "success", json.dumps(job)
+                executed = stack.sim.executed[-1]
+                tail = _after_preamble(executed)
+                # Exactly one finalization command, after the last listed step
+                # (and its OpenOCD-side readback gate), then shutdown.
+                assert [c for c in tail if c.startswith(("reset", "resume"))] == [command]
+                assert tail[-4:] == ["echo PLASMA_FINALIZATION_STARTED", command,
+                                     "echo PLASMA_FINALIZATION_COMPLETED", "shutdown"]
+                if operations != ["program"]:
+                    assert tail[-5].startswith("verify_image ")
+                evidence = job["result"]["details"]["programming"]
+                # Executed, never observed: the adapter cannot see the target
+                # after shutdown, so nothing claims HALTED or RUNNING.
+                assert evidence["finalization"] == {
+                    "requested": finalization, "execution": "SUCCEEDED",
+                    "observed_target_state": "NOT_OBSERVED"}
+                assert job["job_binding"]["target_finalization"] == finalization
+                ran = [r for r in stack.worker_requests if r["op"] == "run"]
+                assert ran[0]["finalization"] == finalization
+    run(scenario())
+
+
+@pytest.mark.parametrize("fault", ["write", "verify_mismatch", "erase"])
+def test_failed_step_never_reaches_reset_run(fault):
+    async def scenario():
+        with short_tmp() as folder:
+            stack, resource = ops_stack(folder, completion=ALL_FINALIZATIONS)
+            async with stack:
+                if fault == "verify_mismatch":
+                    stack.sim.write_skew = 1  # the write lands one byte off
+                else:
+                    stack.sim.fail_at = fault
+                status, job = await submit(stack, ops_body(
+                    resource, ["erase", "program", "verify"], FW_A, finalization="RESET_RUN"))
+                assert status == 202 and job["state"] != "success", json.dumps(job)
+                executed = stack.sim.executed[-1]
+                assert "reset run" not in executed
+                assert "echo PLASMA_FINALIZATION_STARTED" not in executed
+                worker_result = job["result"]["error"]["context"]["site_worker_result"]
+                assert worker_result["finalization"]["execution"] == "NOT_EXECUTED"
+                assert worker_result["safe_off"] is True
+                # The cleanup never adds a reset either.
+                assert all("reset run" not in commands(argv) for argv in stack.sim.argvs[1:])
+    run(scenario())
+
+
+def test_failed_finalization_keeps_flash_evidence_and_is_a_safe_fail():
+    async def scenario():
+        with short_tmp() as folder:
+            stack, resource = ops_stack(folder, completion=ALL_FINALIZATIONS)
+            async with stack:
+                stack.sim.fail_finalization = True
+                status, job = await submit(stack, ops_body(
+                    resource, ["erase", "program", "verify"], FW_A, finalization="RESET_RUN"))
+                assert status == 202 and job["state"] != "success", json.dumps(job)
+                assert job["result"]["attempts"] == 1  # never retried by the PPU
+                assert len(stack.sim.argvs) == 1
+                worker_result = job["result"]["error"]["context"]["site_worker_result"]
+                assert worker_result["code"] == "FINALIZATION_FAILED"
+                assert worker_result["finalization"] == {
+                    "requested": "RESET_RUN", "execution": "FAILED",
+                    "observed_target_state": "NOT_OBSERVED"}
+                # Flash success is kept apart from the failed finalization.
+                assert worker_result["flash_steps_passed"] is True
+                assert worker_result["steps"]["verify"]["readback_sha256"] == \
+                    hashlib.sha256(FW_A).hexdigest()
+                assert worker_result["safe_off"] is True
+                assert bytes(stack.sim.memory[:len(FW_A)]) == FW_A
+                status_now = stack.core.handle(
+                    {"protocol": worker.PROTOCOL, "op": "status"},
+                    (os.getpid(), 0, 0), "control")["result"]
+                assert status_now["sealed_sites"] == []
+    run(scenario())
+
+
+def test_timeout_with_reset_run_requested_cleans_up_without_reset():
+    async def scenario():
+        with short_tmp() as folder:
+            stack, resource = ops_stack(folder, completion=ALL_FINALIZATIONS)
+            async with stack:
+                stack.sim.hang.set()
+                body = ops_body(resource, ["erase", "program", "verify"], FW_A,
+                                finalization="RESET_RUN")
+                body["timeout_s"] = 1.0
+                status, job = await submit(stack, body)
+                assert status == 202 and job["state"] != "success", json.dumps(job)
+                assert "SUCCEEDED" not in json.dumps(job.get("result", {}).get("details", {}))
+                # The SAFE_OFF cleanup probe is the fixed dpreg session only.
+                for argv in stack.sim.argvs[1:]:
+                    assert not [c for c in commands(argv) if c.startswith(("reset", "resume"))]
+    run(scenario())
+
+
+@pytest.mark.parametrize("case", ["not_permitted", "read_reset", "profile_tampered",
+                                  "capabilities_tampered", "interface_lacks_reset"])
+def test_completion_policy_refusals_never_reach_a_site(case, monkeypatch):
+    async def scenario():
+        with short_tmp() as folder:
+            stack, resource = ops_stack(
+                folder, completion=None if case == "not_permitted" else ALL_FINALIZATIONS)
+            async with stack:
+                if case == "read_reset":
+                    body = job_body(resource, None, operation="read", address=BASE,
+                                    length=64, finalization="RESET_RUN")
+                else:
+                    body = ops_body(resource, ["erase", "program", "verify"], FW_A,
+                                    finalization="RESET_RUN")
+                if case == "profile_tampered":
+                    body["execution_intent"]["profile_snapshot_sha256"] = "0" * 64
+                if case == "capabilities_tampered":
+                    body["execution_intent"]["provider_capabilities_sha256"] = "0" * 64
+                if case == "interface_lacks_reset":
+                    from plasma_interfaces.openocd import OpenOCDInterface
+                    monkeypatch.setattr(OpenOCDInterface, "EXECUTION_PROCEDURES", (
+                        {"id": "programming", "operations": ["erase", "program", "verify"],
+                         "segmented": False, "finalizations": ["NO_RESET"]},
+                        {"id": "read", "operations": ["read"], "segmented": False,
+                         "finalizations": ["NO_RESET"]}))
+                status, received = await stack.api("POST", "/api/jobs", body)
+                assert status != 202, received
+                expected = {"not_permitted": "FINALIZATION_NOT_AUTHORIZED",
+                            "read_reset": "READ_FINALIZATION_DENIED",
+                            "profile_tampered": "PROFILE_SNAPSHOT_SHA256",
+                            "capabilities_tampered": "PROVIDER_CAPABILITIES_SHA256",
+                            "interface_lacks_reset": "FINALIZATION_UNSUPPORTED"}[case]
+                assert expected in json.dumps(received)
+                assert stack.sim.argvs == [] and not stack.core._sessions
+    run(scenario())
+
+
+def test_worker_refuses_a_finalization_its_adapter_does_not_declare():
+    async def scenario():
+        with short_tmp() as folder:
+            stack, resource = ops_stack(folder, completion=ALL_FINALIZATIONS)
+            async with stack:
+                stack.core.adapter.finalizations = ("NO_RESET",)
+                status, job = await submit(stack, ops_body(
+                    resource, ["program"], FW_A, finalization="RESET_HALT"))
+                assert status == 202 and job["state"] != "success"
+                assert "FINALIZATION_UNSUPPORTED" in json.dumps(job)
+                assert stack.sim.argvs == []
+                status_now = stack.core.handle(
+                    {"protocol": worker.PROTOCOL, "op": "status"},
+                    (os.getpid(), 0, 0), "control")["result"]
+                assert status_now["sealed_sites"] == []
+    run(scenario())
+
+
+def test_xl_dual_bank_profile_is_one_region_over_both_banks():
+    from plasma_opf import profile_v2
+    data = json.loads(ROUTE_PATH.read_text())
+    data["profile"]["flash_profile"].update(
+        target_config="target/stm32f103xl.cfg", flash_size=1024 * 1024, erase_granularity=2048)
+    resource = bundle_v3.resource_set_descriptor(bundle_v3.parse_route(data))
+    profile = profile_v2.profile_from_resource_set(resource)
+    # Banks are not Regions: a legal cross-Bank Job stays inside one Region.
+    assert profile.data["memory"]["regions"] == [{
+        "id": "flash", "address": BASE, "size": 1024 * 1024, "erase_unit": 2048,
+        "program_unit": 2048, "operations": ["erase", "program", "verify", "read"]}]
+    binding = bundle_v3.job_image_binding(
+        resource, bundle_v3.image_asset_descriptor(resource, FW_A, load_address=BASE + 510 * 1024),
+        ppu_id=PPU_ID, site_id=2, operation=bundle_v3.PROGRAMMING,
+        operations=["erase", "program", "verify"])
+    caps = profile_v2.installed_capabilities(
+        "openocd-platform-reference", profile_v2.SINGLE_SESSION_PROCEDURES)
+    identity = profile_v2.managed_execution_identity(
+        resource, caps, job_id="job-xl-1", job_binding=binding, asset_set_sha256="a" * 64,
+        target_finalization=None)
+    assert identity["target_finalization"] == "NO_RESET"

@@ -14,12 +14,17 @@ operation it composes ONLY existing, reviewed owners:
 Operations (allowlist): ``probe`` = OpenOCD ``dap init`` + ``dpreg 0`` with a
 fixed argv (no target, flash, erase, program or reset); ``programming`` runs
 exactly the session's ordered list in ONE OpenOCD session, with the existing
-preamble (``reset halt`` -> ``poll off`` -> ``flash probe 0``) and ending
-(``reset run`` -> ``shutdown``) for the session-bound Profile. In that
+preamble (``reset halt`` -> ``poll off`` -> ``flash probe 0``) and the Job's
+Completion Policy before ``shutdown`` (Programming Profile v2): ``NO_RESET``
+(default) adds nothing -- no ``reset run``, ``reset halt`` or ``resume``;
+an explicit ``RESET_HALT`` / ``RESET_RUN`` adds ``reset halt`` / ``reset run``
+after every listed step succeeded, gated by an OpenOCD-side ``verify_image``
+of the expected bytes so a mismatch stops the command chain before it. In that
 session: ``erase`` = erase the Image's erase window (erase-only: the bound
 range + full blank readback); ``program`` = write the bound Image, never an
 erase; ``verify`` = read back the Image range and compare, never a write.
-``read`` = read back the bound range. Sites: 1 and 2 only (the ABI-v5 two-Site
+``read`` = read back the bound range, always ``NO_RESET``. No receipt claims
+the target state after the session: it is ``NOT_OBSERVED``. Sites: 1 and 2 only (the ABI-v5 two-Site
 geometry with a real hardware baseline; deriving Sites from the loaded PL is a
 separate Root/FPGA change).
 
@@ -63,6 +68,11 @@ _WRITE_CMD = re.compile(r"flash write_image \{[^{}]+\} (0x[0-9a-f]{8}) bin\Z")
 _VERIFY_CMD = re.compile(r"flash verify_image \{[^{}]+\} (0x[0-9a-f]{8}) bin\Z")
 _DUMP_CMD = re.compile(r"dump_image \{[^{}]+\} (0x[0-9a-f]{8}) (0x[0-9a-f]{8})\Z")
 DPREG0 = re.compile(r"PLASMA_DPREG0=(0x[0-9a-fA-F]+)")
+NO_RESET = "NO_RESET"
+#: Completion Policy -> the one OpenOCD command it adds (None: nothing).
+FINALIZATION_COMMANDS = {NO_RESET: None, "RESET_HALT": "reset halt", "RESET_RUN": "reset run"}
+_FINAL_MARK = re.compile(
+    r"^(?:User : |Info : )?PLASMA_FINALIZATION_(STARTED|COMPLETED)\r?$", re.MULTILINE)
 SAFE_OFF = "SAFE_OFF_MODE_OFF_VERIFIED"
 ADMIT_TIMEOUT_S = 120
 XL_TARGET_CONFIG = "target/stm32f103xl.cfg"
@@ -158,6 +168,8 @@ class Abi5OpenocdAdapter:
     # ``programming`` runs any
     # legal ordered erase / program / verify list; ``read`` is independent.
     operations = frozenset({"probe", PROGRAMMING, "read"})
+    # Completion Policies a programming Job may request (read: NO_RESET only).
+    finalizations = tuple(FINALIZATION_COMMANDS)
 
     def __init__(self, *, openocd_root: Path, python: Path, adapter_khz: int,
                  adapter_driver: str = "plasma_swd",
@@ -294,9 +306,12 @@ class Abi5OpenocdAdapter:
         return evidence
 
     def _operation_argv(self, site: int, bound: FlashImage | FlashRange,
-                        actions: list[str]) -> list[str]:
-        """The qualified programming preamble and ending around exactly the
-        given actions; no caller-supplied Tcl."""
+                        actions: list[str], finalization: str = NO_RESET) -> list[str]:
+        """The qualified programming preamble, exactly the given actions, the
+        Completion Policy command (none for NO_RESET) and ``shutdown``; no
+        caller-supplied Tcl. OpenOCD stops at the first failing ``-c``
+        command, so the finalization runs only after every action succeeded."""
+        command = FINALIZATION_COMMANDS[finalization]
         target_config = self._target_config(bound)
         xl_route = target_config == XL_TARGET_CONFIG
         if xl_route and (bound.profile.flash_base != 0x08000000
@@ -318,7 +333,9 @@ class Abi5OpenocdAdapter:
             "-c", "flash probe 0",
             *(["-c", "flash probe 1"] if xl_route else []),
             *[part for action in actions for part in ("-c", action)],
-            "-c", "reset run",
+            *([] if command is None else [
+                "-c", "echo PLASMA_FINALIZATION_STARTED", "-c", command,
+                "-c", "echo PLASMA_FINALIZATION_COMPLETED"]),
             "-c", "shutdown",
         ]
 
@@ -352,7 +369,8 @@ class Abi5OpenocdAdapter:
     def _run_operations(self, site: int, operations: tuple[str, ...], *, deadline: float,
                         cancel: threading.Event, image: FlashImage | None,
                         flash_range: FlashRange | None,
-                        stage_event: Callable[[str, str], None] | None = None) -> Mapping[str, Any]:
+                        stage_event: Callable[[str, str], None] | None = None,
+                        finalization: str = NO_RESET) -> Mapping[str, Any]:
         """``programming`` (ordered erase / program / verify list) or ``read``.
 
         One admitted OpenOCD session runs exactly the listed steps in order;
@@ -420,23 +438,44 @@ class Abi5OpenocdAdapter:
                 if "verify" in operations:
                     actions.append("echo PLASMA_STAGE_STARTED_verify")
                 actions.append(f"dump_image {self._tcl_path(readback)} 0x{address:08x} 0x{length:08x}")
-            argv = self._operation_argv(site, bound, actions)
+            if finalization != NO_RESET and reads_back:
+                # The Python readback check below runs after the session; an
+                # explicit reset must not precede it, so OpenOCD itself
+                # compares the expected bytes first and a mismatch stops the
+                # chain before the finalization command.
+                expected = Path(directory) / "expected.bin"
+                expected.write_bytes(image.payload if "verify" in operations
+                                     else b"\xff" * length)
+                expected.chmod(0o600)
+                actions.append(f"verify_image {self._tcl_path(expected)} 0x{address:08x} bin")
+            argv = self._operation_argv(site, bound, actions, finalization)
             log, rc, safe_off = self._session(site, deadline=deadline, cancel=cancel,
                                               argv=argv, max_duration_s=300,
                                               stage_event=emit)
             timing = self._session_timing.pop(site, None)
             if timing is not None:
                 base["timing_ms"] = timing
+            marks = set(_FINAL_MARK.findall(log))
+            # Requested vs executed; the end state after ``shutdown`` is never
+            # observed by this adapter, whatever the command reported.
+            final = {"requested": finalization, "observed_target_state": "NOT_OBSERVED",
+                     "execution": ("NOT_REQUESTED" if finalization == NO_RESET
+                                   else "SUCCEEDED" if marks == {"STARTED", "COMPLETED"}
+                                   else "FAILED" if marks == {"STARTED"}
+                                   else "NOT_EXECUTED")}
+            # Every listed step ran before the failing finalization command:
+            # keep their evidence, never report the Job as a PASS.
+            finalization_failed = final["execution"] == "FAILED"
 
             def failed(code: str, rc: Any, **extra: Any) -> dict[str, Any]:
                 if extra.get("failed_step") in operations:
                     emit(extra["failed_step"], "failed")
                 return {"result": "FAIL", "code": code, "openocd_rc": rc,
                         **({"timing_ms": timing} if timing is not None else {}),
-                        **safe_off.receipt(), **extra}
+                        "finalization": final, **safe_off.receipt(), **extra}
 
             erased, wrote = ERASED.findall(log), WROTE.findall(log)
-            if rc != 0:
+            if rc != 0 and not finalization_failed:
                 if bound.profile.target_config == XL_TARGET_CONFIG and any(
                     marker in log for marker in (
                         "PLASMA_FLASH_CAPACITY_UNSUPPORTED",
@@ -478,7 +517,7 @@ class Abi5OpenocdAdapter:
                     return {"result": "PASS", **base, "read_address": address,
                             "read_length": length, "bytes_read": length, "sha256": observed_sha,
                             "data_base64": base64.b64encode(observed).decode("ascii"),
-                            "openocd_rc": 0, **safe_off.receipt()}
+                            "openocd_rc": 0, "finalization": final, **safe_off.receipt()}
                 if operations[-1] == "verify":
                     if observed != image.payload:
                         return failed("VERIFY_MISMATCH", rc, failed_step="verify",
@@ -494,8 +533,13 @@ class Abi5OpenocdAdapter:
                                           readback_sha256=observed_sha)
             if operations[-1] in ("erase", "program", "verify"):
                 emit(operations[-1], "completed")
+            if finalization_failed:
+                # Flash evidence stays; the requested Completion Policy failed.
+                return failed("FINALIZATION_FAILED", rc, operations=list(operations),
+                              steps=steps, load_address=address, flash_steps_passed=True)
             return {"result": "PASS", **base, "operations": list(operations), "steps": steps,
-                    "load_address": address, "openocd_rc": 0, **safe_off.receipt()}
+                    "load_address": address, "openocd_rc": 0, "finalization": final,
+                    **safe_off.receipt()}
 
 
 
@@ -554,9 +598,14 @@ class Abi5OpenocdAdapter:
             cancel: threading.Event, image: FlashImage | None = None,
             flash_range: FlashRange | None = None,
             operations: tuple[str, ...] | None = None,
-            stage_event: Callable[[str, str], None] | None = None) -> Mapping[str, Any]:
+            stage_event: Callable[[str, str], None] | None = None,
+            finalization: str = NO_RESET) -> Mapping[str, Any]:
         if site not in self.supported_sites or operation not in self.operations:
             raise TransportDenied("OPERATION_OR_SITE_NOT_SUPPORTED")
+        if finalization not in FINALIZATION_COMMANDS or (
+                operation != PROGRAMMING and finalization != NO_RESET):
+            # Read and probe never reset or start the target.
+            raise TransportDenied("FINALIZATION_UNSUPPORTED")
         if operation == PROGRAMMING:
             try:
                 steps = parse_operations(operations)
@@ -564,7 +613,7 @@ class Abi5OpenocdAdapter:
                 raise TransportDenied("OPERATIONS_INVALID") from None
             return self._run_operations(site, steps, deadline=deadline, cancel=cancel,
                                         image=image, flash_range=flash_range,
-                                        stage_event=stage_event)
+                                        stage_event=stage_event, finalization=finalization)
         if operation == "read":
             return self._run_operations(site, ("read",), deadline=deadline, cancel=cancel,
                                         image=None, flash_range=flash_range)

@@ -9,6 +9,8 @@ from plasma_core.enums import Operation
 from plasma_core.errors import ErrorCode, PlasmaError
 from plasma_core.models import JobRequest
 
+from plasma_opf.profile_v2 import SINGLE_SESSION_PROCEDURES
+
 from .base import BaseInterface, ProgressCallback
 from .runtime_context import RuntimeJobContext, thaw
 from .site_worker_c3 import (
@@ -34,6 +36,10 @@ class OpenOCDInterface(BaseInterface):
 
     OPERATIONS = frozenset({Operation.PROGRAMMING, Operation.READ})
     CONSUMES_JOB_BINDING = True
+    # What the installed ABI-v5 C-3 Worker adapter executes: one OpenOCD
+    # session per Job, E/P/V with NO_RESET (default) / RESET_HALT / RESET_RUN,
+    # READ with NO_RESET only. No segmentation and no hardware actions.
+    EXECUTION_PROCEDURES = SINGLE_SESSION_PROCEDURES
 
     def __init__(self, options: dict[str, Any]) -> None:
         socket_path = options.get("site_worker_socket")

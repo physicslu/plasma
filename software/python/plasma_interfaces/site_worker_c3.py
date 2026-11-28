@@ -30,6 +30,7 @@ from typing import Any, Awaitable, Callable, Mapping
 
 from plasma_core import job_timing
 from plasma_core.errors import ErrorCode, PlasmaError
+from plasma_opf.bundle_v3 import COMPLETION_POLICIES
 
 PROTOCOL = "plasma.ppu.site-worker.v3"
 DEFAULT_IMAGE_ROOT = Path("/run/plasma-server/normalized-images")
@@ -149,6 +150,7 @@ def _close_quietly(client: SiteWorkerControlClient, session_id: str) -> Mapping[
 
 PROGRAMMING = "programming"
 SEQUENCE_OPERATIONS = ("erase", "program", "verify")
+FINALIZATIONS = COMPLETION_POLICIES
 
 
 def _steps_error(operations: tuple[str, ...], result: Mapping[str, Any], *, address: int,
@@ -195,9 +197,14 @@ async def run_job_operations(
     erase_range: tuple[int, int] | None = None,
     attempt: int = 1,
     stage_event: Callable[[str, str, dict[str, Any]], Awaitable[None]] | None = None,
+    finalization: str = "NO_RESET",
 ) -> dict[str, Any]:
     """One ``programming`` Job (ordered erase / program / verify list) or one
     independent ``read`` Job, in ONE C-3 session.
+
+    ``finalization`` is the PPU-admitted Completion Policy of a programming
+    Job (Programming Profile v2); the Worker runs it only after every listed
+    operation succeeded. A ``read`` is always NO_RESET.
 
     The session, cancellation, close and SAFE_OFF contract is shared by all
     supported Jobs. A list containing program or verify binds the exact
@@ -216,6 +223,9 @@ async def run_job_operations(
     else:
         raise PlasmaError(ErrorCode.OPERATION_UNSUPPORTED,
                           f"C-3 has no {operation} Job operation")
+    if finalization not in FINALIZATIONS or (operation == "read" and finalization != "NO_RESET"):
+        raise PlasmaError(ErrorCode.OPERATION_UNSUPPORTED,
+                          f"C-3 {operation} cannot finalize with {finalization}")
     image_operation = "program" in steps or "verify" in steps
     if image_operation != bool(image) or (image_operation and len(image) != length):
         raise PlasmaError(ErrorCode.INVALID_ARGUMENT,
@@ -282,7 +292,8 @@ async def run_job_operations(
                 "worker_run", client.call, "run", timeout_s=max_runtime_s + 30.0,
                 **({"stage_event": relay, "observe_stages": True}
                    if stage_event is not None and opened.get("stage_events") is True else {}),
-                session_id=session_id, site=site_id, operation=operation)
+                session_id=session_id, site=site_id, operation=operation,
+                **({"finalization": finalization} if operation == PROGRAMMING else {}))
             if isinstance(result.get("timing_ms"), dict):
                 # Site Worker admission / OpenOCD / revoke timing for this run.
                 job_timing.mark("site_worker", **result["timing_ms"])
@@ -313,6 +324,13 @@ async def run_job_operations(
                 steps, result, address=address, length=length,
                 erase_range=erase_range if image_operation else (address, length),
                 digest=digest)
+        final = result.get("finalization") if isinstance(result.get("finalization"), dict) else {}
+        if mismatch is None and (
+                final.get("requested") != finalization
+                or final.get("execution") != ("NOT_REQUESTED" if finalization == "NO_RESET"
+                                              else "SUCCEEDED")):
+            # A PASS must carry the Completion Policy it was asked to apply.
+            mismatch = "finalization"
         if mismatch is not None:
             raise PlasmaError(
                 ErrorCode.INTERFACE_FAILURE,

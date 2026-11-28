@@ -62,7 +62,7 @@ from urllib.parse import quote
 from plasma_opf.site_safety import (  # noqa: F401 - re-exported for Receipt readers
     FAILED_SAFE_OFF_VERIFIED, PRE_HARDWARE_DENIED, SITE_SAFETY_SCHEMA, site_safety_class,
 )
-from plasma_opf import bundle_v3
+from plasma_opf import bundle_v3, profile_v2
 from .shared_control import SharedControlError, shared_boundary, shared_control_reason
 from .bootstrap import PPU_CLASS_MOCK, PPU_CLASS_UNKNOWN, BootstrapManagerError
 from .client import PPUHTTPError, PPUTransportError
@@ -218,6 +218,9 @@ class _Plan:
     image_asset: dict[str, Any] | None
     binding: dict[str, Any]
     binding_sha256: str
+    # Profile v2 inputs the Receipt's expected Execution Plan is rebuilt from.
+    resource: dict[str, Any] | None = None
+    capabilities: profile_v2.Snapshot | None = None
 
 
 @dataclass(frozen=True)
@@ -1065,7 +1068,8 @@ class BundleProgrammingWorkflow:
         when every PPU in the Target Set happens to be unready.
         """
         allowed = {"icpn", "site_id", "operation", "operations", "image_base64",
-                   "image_filename", "bundle_base64", "address", "length"}
+                   "image_filename", "bundle_base64", "address", "length",
+                   "target_finalization"}
         if not isinstance(body, Mapping) or not {"icpn", "site_id"} <= set(body) \
                 or len({"operation", "operations"} & set(body)) != 1 or set(body) - allowed:
             raise ProgrammingError(400, "invalid_request",
@@ -1097,6 +1101,16 @@ class BundleProgrammingWorkflow:
                     f"[\"{operation}\"] instead of a separate operation")
         if type(icpn) is not str or not icpn.strip() or len(icpn) > 96:
             raise ProgrammingError(400, "invalid_request", "icpn is invalid")
+        # Programming Profile v2 Completion Policy: NO_RESET unless this
+        # request asks for another one explicitly; a read never resets.
+        finalization = body.get("target_finalization", profile_v2.DEFAULT_FINALIZATION)
+        if finalization not in profile_v2.FINALIZATIONS:
+            raise ProgrammingError(400, "invalid_request",
+                                   "target_finalization must be one of "
+                                   + ", ".join(profile_v2.FINALIZATIONS))
+        if operations is None and finalization != profile_v2.DEFAULT_FINALIZATION:
+            raise ProgrammingError(422, "read_finalization_denied",
+                                   "an independent read always ends with NO_RESET")
         self._require_site(site)
         # The Operation is the user's choice; the Manager never rewrites it.
         if operations is None and (type(operation) is not str
@@ -1140,7 +1154,7 @@ class BundleProgrammingWorkflow:
                 "operation": operation, "image_operation": image_operation,
                 "label": label, "image": image, "archive": archive,
                 "filename": body.get("image_filename"),
-                "address": address, "length": length}
+                "address": address, "length": length, "target_finalization": finalization}
 
     @staticmethod
     def _require_site(site: object) -> int:
@@ -1292,6 +1306,21 @@ class BundleProgrammingWorkflow:
             raise ProgrammingError(422, "job_binding_invalid", str(exc)) from exc
         binding_sha = bundle_v3.sha256_hex(bundle_v3.canonical_json(binding))
         plan_id = secrets.token_hex(16)
+        # Programming Profile v2: the Profile derived from this Resource Set,
+        # the capabilities the PPU's installed Site interface reports and the
+        # requested Completion Policy must form a valid Execution Plan before
+        # anything is sent. The PPU re-derives all of it at Job admission.
+        try:
+            capabilities = profile_v2.parse_provider_execution_capabilities(
+                report.get("execution_capabilities"))
+            execution = profile_v2.managed_execution_identity(
+                resource, capabilities, job_id=plan_id, job_binding=binding,
+                asset_set_sha256=active.get("asset_set_sha256"),
+                target_finalization=parsed["target_finalization"])
+        except profile_v2.ProfileV2Error as exc:
+            raise ProgrammingError(422, "execution_plan_denied",
+                                   f"the Programming Profile cannot run this Job: {exc.code}") from exc
+        execution.pop("execution_plan_sha256")  # the PPU's Plan binds its own Job ID
         payload = {
             "schema": PLAN_SCHEMA, "plan_id": plan_id, "ppu_alias": alias,
             "site_id": site, "operation": operation,
@@ -1312,6 +1341,7 @@ class BundleProgrammingWorkflow:
                 "sha256": image_asset["sha256"], "size": image_asset["size"],
                 "load_address": image_asset["load_address"], "format": image_asset["format"]},
             "job_binding": binding, "job_binding_sha256": binding_sha,
+            "execution": execution,
             "active_asset_set": {"state": active.get("state"),
                                  "asset_set_sha256": active.get("asset_set_sha256")},
             # Kept for readers of the plan schema: a plan never activates (U2).
@@ -1331,7 +1361,8 @@ class BundleProgrammingWorkflow:
             self._plans[plan_id] = _Plan(
                 plan_id, alias, site, now, built, route, payload, operation=operation,
                 operations=operations, resource_set_sha256=resource_sha, image=image, image_asset=image_asset,
-                binding=binding, binding_sha256=binding_sha)
+                binding=binding, binding_sha256=binding_sha, resource=resource,
+                capabilities=capabilities)
             # The plan_id is the run's start_id: its issue is journalled so a
             # start that never arrives can later be proven "not accepted".
             self._starts[plan_id] = {
@@ -1833,6 +1864,9 @@ class BundleProgrammingWorkflow:
             "site_id": run.site, "timeout_s": 180.0,
             "target": plan.route.icpn, "provider": plan.route.provider_id,
             "profile": plan.route.profile_id, "job_binding": plan.binding,
+            "execution_intent": {key: plan.payload["execution"][key] for key in (
+                "target_finalization", "profile_snapshot_sha256",
+                "provider_capabilities_sha256")},
             # A programming Job is addressed by its list, never by one operation.
             **({"operation": plan.operation} if plan.operations is None
                else {"operations": plan.operations}),
@@ -1999,7 +2033,10 @@ class BundleProgrammingWorkflow:
         # observation travels in the PPU Job error instead.
         failure = {} if evidence else _site_worker_failure(run, plan, job, result)
         safe_off = failure.get("safe_off") if failure else evidence.get("safe_off")
-        steps = evidence.get("steps") if isinstance(evidence.get("steps"), dict) else {}
+        # A definite FAIL after every listed step (a failed finalization) keeps
+        # its Flash evidence in the Site Worker result.
+        source = evidence or failure
+        steps = source.get("steps") if isinstance(source.get("steps"), dict) else {}
         echo = job.get("job_binding") if isinstance(job.get("job_binding"), dict) else {}
         binding = plan.binding
         job_range = binding["range"]
@@ -2012,6 +2049,54 @@ class BundleProgrammingWorkflow:
             and echo.get("range") == job_range
             and echo.get("site_id") == run.site
             and echo.get("ppu_id") == binding["ppu_id"])
+        # Programming Profile v2 identity: the Plan the PPU admitted must be the
+        # one this Manager rebuilds from its own frozen inputs and the Job ID.
+        planned = plan.payload.get("execution") or {}
+        requested = planned.get("target_finalization")
+        expected_plan_sha = None
+        if plan.resource is not None and plan.capabilities is not None \
+                and type(job.get("job_id")) is str:
+            try:
+                expected_plan_sha = profile_v2.managed_execution_identity(
+                    plan.resource, plan.capabilities, job_id=job["job_id"],
+                    job_binding=binding,
+                    asset_set_sha256=plan.payload["active_asset_set"]["asset_set_sha256"],
+                    target_finalization=requested)["execution_plan_sha256"]
+            except profile_v2.ProfileV2Error:
+                expected_plan_sha = None
+        execution_identity = {
+            "expected_profile_snapshot_sha256": planned.get("profile_snapshot_sha256"),
+            "observed_profile_snapshot_sha256": echo.get("profile_snapshot_sha256"),
+            "expected_provider_capabilities_sha256": planned.get("provider_capabilities_sha256"),
+            "observed_provider_capabilities_sha256": echo.get("provider_capabilities_sha256"),
+            "expected_execution_plan_sha256": expected_plan_sha,
+            "observed_execution_plan_sha256": echo.get("execution_plan_sha256"),
+            "observed_target_finalization": echo.get("target_finalization"),
+        }
+        plan_confirmed = (
+            expected_plan_sha is not None
+            and echo.get("execution_plan_sha256") == expected_plan_sha
+            and echo.get("profile_snapshot_sha256") == planned.get("profile_snapshot_sha256")
+            and echo.get("provider_capabilities_sha256")
+            == planned.get("provider_capabilities_sha256")
+            and echo.get("target_finalization") == requested)
+        # Requested vs executed vs observed Completion Policy. Only what the
+        # Provider reported counts; the Manager judges ``verified`` itself.
+        reported = source.get("finalization") if isinstance(source.get("finalization"), dict) else {}
+        executed = (reported.get("execution")
+                    if reported.get("execution") in profile_v2.FINALIZATION_EXECUTIONS
+                    else "UNKNOWN")
+        observed_state = (reported.get("observed_target_state")
+                          if reported.get("observed_target_state") in profile_v2.OBSERVED_STATES
+                          else "UNKNOWN")
+        finalization = {
+            "requested": requested, "reported_requested": reported.get("requested"),
+            "execution": executed, "observed_target_state": observed_state,
+            "verified": (requested in profile_v2.FINALIZATIONS and profile_v2.finalization_record(
+                requested, observed_state)["verified"]),
+        }
+        finalization_ok = (reported.get("requested") == requested and executed == (
+            "NOT_REQUESTED" if requested == profile_v2.DEFAULT_FINALIZATION else "SUCCEEDED"))
         # A refused run carries no details and no Worker result: its
         # structured safety statement is the only evidence (never the code).
         safety = (None if evidence or failure
@@ -2098,6 +2183,8 @@ class BundleProgrammingWorkflow:
             "observed_job_binding_sha256": echo.get("job_binding_sha256"),
             "expected_image_asset_sha256": binding["image_asset_sha256"],
             "observed_image_asset_sha256": echo.get("image_asset_sha256"),
+            **execution_identity,
+            "finalization": finalization,
             "active_asset_set_sha256": echo.get("asset_set_sha256"),
             "active_generation": echo.get("generation"),
             "resource_reuse": True,
@@ -2113,6 +2200,10 @@ class BundleProgrammingWorkflow:
             "site_safety": ({"class": safety, "code": result["error"]["context"]
                              ["site_worker_safety"]["code"]} if safety else None),
             "flash_result": failure.get("result") if failure else evidence.get("result"),
+            # Flash evidence on its own, apart from the Completion Policy: every
+            # planned step observed exactly as expected (null: a read Job).
+            "flash_steps_verified": (None if operations is None else all(
+                observed_steps[name] == expected_steps[name] for name in operations)),
             "attempts": result.get("attempts"), "error": result.get("error"),
             "elapsed_ms": result.get("elapsed_ms"),
         }
@@ -2123,11 +2214,16 @@ class BundleProgrammingWorkflow:
         # SAFE_OFF first so an unsafe end state is always the reported reason.
         checks = [
             (safe_off is True, "SAFE_OFF_NOT_VERIFIED"),
+            # A requested finalization that failed after the Flash steps is its
+            # own reason: never a PASS and never a blind retry (Batch).
+            (executed != "FAILED", "FINALIZATION_FAILED"),
             (plan.operation in RECEIPT_OPERATIONS, "OPERATION_RECEIPT_UNSUPPORTED"),
             (job.get("state") == "success" and result.get("state") == "success", "JOB_NOT_SUCCESS"),
             (job.get("site_id") == run.site and job.get("operation") == plan.operation,
              "JOB_IDENTITY_MISMATCH"),
             (binding_confirmed, "JOB_BINDING_NOT_CONFIRMED"),
+            (plan_confirmed, "EXECUTION_PLAN_NOT_CONFIRMED"),
+            (finalization_ok, "FINALIZATION_NOT_CONFIRMED"),
             (image_ok, "IMAGE_IDENTITY_MISMATCH"),
             (result.get("attempts") == 1, "JOB_ATTEMPTS_NOT_ONE"),
         ]

@@ -38,8 +38,13 @@ Refused everywhere (UI, Manager plan `422 operations_invalid`, Job Binding, PPU,
 
 ### Step semantics (C-3 OpenOCD reference Provider)
 
-Target Finalization is unchanged by retirement: the existing preamble and ending remain
-(`reset halt` → `poll off` → `flash probe 0` … `reset run` → `shutdown`).
+Preamble unchanged: `reset halt` → `poll off` → `flash probe 0`. The ending is the Job's
+Completion Policy ([Programming Profile v2](opf-programming-profile-v2-provider-neutral.md),
+Phase 2): `NO_RESET` (default) → `shutdown` only, no `reset run` / `reset halt` / `resume`;
+an explicit, Profile-permitted `RESET_HALT` / `RESET_RUN` → OpenOCD `verify_image` of the
+expected bytes (when the list ends in a readback), then `reset halt` / `reset run`, then
+`shutdown`. OpenOCD stops at the first failing command, so a failed step never reaches the
+finalization. `read` is always `NO_RESET`. Host-only / Mock evidence; not deployed, no HIL.
 
 | Step | Action | Never does |
 | --- | --- | --- |

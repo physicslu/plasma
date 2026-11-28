@@ -15,6 +15,7 @@ from plasma_core.mock_image_store import SharedImageStore, default_mock_image_st
 from plasma_core.mock_profile import MockProfile, calculate_duration_ms, rng_for_job, should_fail
 from plasma_core.mock_profile_io import mock_profile_from_dict
 from plasma_core.models import ExecutionImageRef, JobRequest
+from plasma_opf.profile_v2 import DEFAULT_FINALIZATION, SINGLE_SESSION_PROCEDURES
 
 from .base import BaseInterface, ProgressCallback
 from .runtime_context import RuntimeJobContext
@@ -56,6 +57,9 @@ class MockAttemptContext:
 @dataclass(slots=True)
 class MockInterface(BaseInterface):
     CONSUMES_JOB_BINDING = True
+    # Simulated Provider procedures (Programming Profile v2). Declared by this
+    # Mock interface only; a physical Site's interface declares its own.
+    EXECUTION_PROCEDURES = SINGLE_SESSION_PROCEDURES
 
     flash_size: int = 256 * 1024
     # The simulated device's own Flash window. A Job Binding carries absolute
@@ -587,12 +591,19 @@ class MockInterface(BaseInterface):
             )
         if progress:
             await progress(length, length)
+        # The Mock target has no CPU: an explicit RESET_HALT / RESET_RUN is
+        # recorded as executed, and its end state is never observed.
+        requested = binding.get("target_finalization", DEFAULT_FINALIZATION)
         return {
             "result": "PASS",
             "operations": list(bound),
             "steps": steps,
             "load_address": address,
             "icpn": binding.get("icpn"),
+            "finalization": {"requested": requested,
+                             "execution": ("NOT_REQUESTED" if requested == DEFAULT_FINALIZATION
+                                           else "SUCCEEDED"),
+                             "observed_target_state": "NOT_OBSERVED"},
             "safe_off": True,
         }
 
@@ -675,6 +686,8 @@ class MockInterface(BaseInterface):
             "read_length": length,
             "bytes_read": len(data),
             "sha256": hashlib.sha256(data).hexdigest(),
+            "finalization": {"requested": DEFAULT_FINALIZATION, "execution": "NOT_REQUESTED",
+                             "observed_target_state": "NOT_OBSERVED"},
             "safe_off": True,
         }
         return data
