@@ -364,6 +364,57 @@ def test_no_mock_ppu_removes_the_owned_unit_and_disables_it(tmp_path: Path) -> N
     assert "enable plasma-mock-ppu.service" not in events.replace("disable", "")
 
 
+RELEASE_HARNESS = r"""
+set -Eeuo pipefail
+source "$1" help >/dev/null
+base_python=python3
+release="$2"
+if validate_release "$release" "$3"; then echo VALID; else echo INVALID; fi
+( require_release_control_plane "$release" ) 2>&1 && echo HAS_CONTROL_PLANE || true
+"""
+
+
+def _release(tmp_path: Path, sha: str, *, control_plane: bool) -> str:
+    (tmp_path / "venv/bin").mkdir(parents=True)
+    python = tmp_path / "venv/bin/python"
+    python.write_text("#!/bin/sh\n")
+    python.chmod(0o755)
+    (tmp_path / "web").mkdir()
+    (tmp_path / "web/server.js").write_text("")
+    (tmp_path / "release.json").write_text(json.dumps({"schema_version": 1, "git_sha": sha}))
+    if control_plane:
+        (tmp_path / "ppu-control-plane").mkdir()
+        (tmp_path / "ppu-control-plane/ppu-bootstrap-service.py").write_text("")
+    result = subprocess.run(
+        ["bash", "-c", RELEASE_HARNESS, "release", str(BACKEND), str(tmp_path), sha],
+        capture_output=True, text=True, timeout=30, check=False,
+        env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path)})
+    assert result.returncode == 0, result.stdout + result.stderr
+    return result.stdout
+
+
+def test_a_release_from_before_the_mock_ppu_stays_a_valid_active_release(tmp_path: Path) -> None:
+    # First upgrade: the ACTIVE release predates ppu-control-plane/. Its
+    # integrity check must pass (deploy/status/verify), while activating it as
+    # the NEW release is refused because it cannot run the Mock PPU.
+    out = _release(tmp_path, "a" * 40, control_plane=False)
+    assert "VALID" in out.splitlines()
+    assert "release lacks the built-in Mock PPU control plane" in out
+    assert "HAS_CONTROL_PLANE" not in out
+
+
+def test_a_release_with_the_control_plane_is_valid_and_activatable(tmp_path: Path) -> None:
+    out = _release(tmp_path, "b" * 40, control_plane=True)
+    assert out.splitlines() == ["VALID", "HAS_CONTROL_PLANE"]
+
+
+def test_the_control_plane_is_required_where_a_release_is_activated_or_the_mock_verified() -> None:
+    script = BACKEND.read_text()
+    body = script.split("validate_release() {", 1)[1].split("\n}\n", 1)[0]
+    assert "ppu-control-plane" not in body and "release_control_plane_dir" not in body
+    assert script.count('require_release_control_plane "') == 3   # reuse, new build, verify_mock_ppu
+
+
 def test_backend_options_and_reserved_alias() -> None:
     script = BACKEND.read_text()
     assert "--no-mock-ppu)\n        mock_ppu=0; shift ;;" in script

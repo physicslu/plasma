@@ -199,7 +199,6 @@ validate_release() {
   [[ -f "$release/release.json" ]] || return 1
   [[ -x "$release/venv/bin/python" ]] || return 1
   [[ -f "$release/web/server.js" ]] || return 1
-  [[ -f "$release/$release_control_plane_dir/ppu-bootstrap-service.py" ]] || return 1
   "$base_python" - "$release/release.json" "$sha" <<'PY'
 import json
 import sys
@@ -277,6 +276,11 @@ PY
   fi
 }
 
+require_release_control_plane() {
+  [[ -f "$1/$release_control_plane_dir/ppu-bootstrap-service.py" ]] || \
+    die "release lacks the built-in Mock PPU control plane: $1"
+}
+
 # The built-in Mock PPU's Bootstrap control plane: exactly the set the PPU
 # Runtime release ships (ppu-runtime.py / ppu-bootstrap-installer.py), so the
 # installed Mock runs without the repository.
@@ -324,6 +328,10 @@ prepare_release() {
   release="$(release_dir_for_sha "$sha")"
   if [[ -e "$release" ]]; then
     validate_release "$release" "$sha" || die "existing release is incomplete or belongs to another revision: $release"
+    # Required of the release being activated only: a release built before the
+    # built-in Mock PPU has none, and it must stay a valid active release to
+    # upgrade (and roll back) from.
+    require_release_control_plane "$release"
     validate_release_selector "$release" || \
       die "existing release lacks a working Manager Device Selector Catalog: $release"
     prepared_release="$release"
@@ -360,6 +368,7 @@ prepare_release() {
   [[ -f "$staging/web/server.js" ]] || die "Control Station standalone build did not produce server.js"
   export_release_catalog "$staging/$release_catalog_dir"
   build_release_control_plane "$staging/$release_control_plane_dir"
+  require_release_control_plane "$staging"
   validate_release_selector "$staging" || die "Manager Device Selector self-test failed for release ${sha:0:12}"
   "$base_python" - "$staging/release.json" "$sha" <<'PY'
 import json
@@ -524,6 +533,7 @@ verify_mock_ppu() {
     say "built-in Mock PPU: disabled (--no-mock-ppu)"
     return 0
   fi
+  require_release_control_plane "$current_link"
   systemctl --user is-active --quiet plasma-mock-ppu.service || die "plasma-mock-ppu.service is not active"
   grep -Fq "plasma_server.mock_ppu serve --root $mock_ppu_root --socket-dir %t/plasma-mock-ppu --control-plane $current_link/$release_control_plane_dir" "$mock_ppu_unit" || \
     die "Mock PPU unit does not run the release launcher"
