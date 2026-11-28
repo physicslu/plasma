@@ -194,7 +194,7 @@ export function ProgrammingJobPanel({
               placeholder={targetPlaceholder}
               levels={targetLevels}
             />
-            {profile && <div className="programmingJobProfileSlot" data-programming-job-field="profile">{profile}</div>}
+            {profile && <div className="programmingJobProfileSlot" data-programming-job-profile>{profile}</div>}
           </div>
 
           <div className="programmingJobField programmingJobImageField" data-programming-job-field="image">

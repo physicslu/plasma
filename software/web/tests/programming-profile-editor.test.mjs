@@ -123,7 +123,7 @@ test("EMode edits Profiles; PMode only selects and views them", async () => {
     assert.match(editor, new RegExp(`"${section}"`));
   }
   // Between the selected IC and the rest of the Job, inside field 2-1.
-  assert.match(panel, /levels=\{targetLevels\}\s*\/>\s*\{profile && <div className="programmingJobProfileSlot" data-programming-job-field="profile">\{profile\}<\/div>\}/);
+  assert.match(panel, /levels=\{targetLevels\}\s*\/>\s*\{profile && <div className="programmingJobProfileSlot" data-programming-job-profile>\{profile\}<\/div>\}/);
 });
 
 test("a Batch names only a SAVED Profile revision and an explicit Completion Policy", async () => {

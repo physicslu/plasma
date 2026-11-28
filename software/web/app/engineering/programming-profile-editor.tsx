@@ -227,6 +227,8 @@ export function ProgrammingProfileSelector({
   }
 
   const summary = selected ? profileSummary(selected.view, L) : null;
+  // A Profile belongs to one exact IC: nothing is shown before one is chosen.
+  if (!icpn) return null;
   return (
     <div className="programmingProfileSelector" data-programming-profile={mode}>
       <div className="programmingProfileRow">
@@ -234,7 +236,7 @@ export function ProgrammingProfileSelector({
           <span>{L("Programming Profile", "Programming Profile")}</span>
           <select aria-label={`${mode === "engineering" ? "Engineering" : "Production"} Programming Profile`}
             value={value} disabled={disabled || !shown.length} onChange={event => choose(event.target.value)}>
-            {!shown.length && <option value="">{icpn ? L("無可用 Profile", "No Profile") : L("先選擇 Target IC", "Select a Target IC first")}</option>}
+            {!shown.length && <option value="">{L("無可用 Profile", "No Profile")}</option>}
             {shown.filter(item => item.kind === "builtin").map(item => (
               <option key={`b-${item.base_route_id}`} value={`builtin:${item.base_route_id}`}>{L("內建", "Built-in")} · {item.base_route_id}</option>
             ))}
@@ -262,8 +264,8 @@ export function ProgrammingProfileSelector({
             <button type="button" disabled={disabled || selected?.view.kind !== "user"} onClick={() => void remove()}>{L("刪除", "Delete")}</button>
           </div>
         )}
+        {summary && <small className="programmingProfileSummary" data-programming-profile-summary title={summary}>{summary}</small>}
       </div>
-      {summary && <small className="programmingProfileSummary" data-programming-profile-summary>{summary}</small>}
       {error && <small className="programmingProfileError" role="alert">{error}</small>}
       {notice && <small className="programmingProfileNotice" role="status" data-programming-profile-notice>{notice}</small>}
       {editable && draft && (
