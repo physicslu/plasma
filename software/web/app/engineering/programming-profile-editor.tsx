@@ -43,6 +43,7 @@ const SECTION_LABELS: Record<Section, [string, string]> = {
   electrical: ["電氣 / 硬體能力", "Electrical / Hardware"],
 };
 const OPERATION_ORDER = ["erase", "program", "verify", "read"];
+const NO_VIEWS: ProgrammingProfileView[] = [];
 
 type Draft = { profileId: string | null; revision: number | null; displayName: string;
   baseRouteId: string; document: ProfileDocument };
@@ -112,31 +113,29 @@ export function ProgrammingProfileSelector({
   const [saving, setSaving] = useState(false);
   const editable = mode === "engineering";
 
-  const reload = useCallback(async () => {
-    if (!icpn) {
-      setViews([]);
-      onProfiles([]);
-      return [] as ProgrammingProfileView[];
-    }
+  // The Manager's Profile list of this IC (a pure read; no state is set here).
+  const loadViews = useCallback(async (): Promise<{ views: ProgrammingProfileView[]; error: string | null }> => {
+    if (!icpn) return { views: NO_VIEWS, error: null };
     try {
       const listed = await listProgrammingProfiles(alias, icpn);
-      const next = [...listed.builtin, ...listed.profiles];
-      setViews(next);
-      onProfiles(next);
-      setError(null);
-      return next;
+      return { views: [...listed.builtin, ...listed.profiles], error: null };
     } catch (reason) {
-      setViews([]);
-      onProfiles([]);
-      setError(errorText(reason));
-      return [] as ProgrammingProfileView[];
+      return { views: NO_VIEWS, error: errorText(reason) };
     }
-  }, [alias, icpn, onProfiles]);
+  }, [alias, icpn]);
+  const apply = useCallback((result: { views: ProgrammingProfileView[]; error: string | null }) => {
+    setViews(result.views);
+    onProfiles(result.views);
+    setError(result.error);
+    return result.views;
+  }, [onProfiles]);
+  const reload = useCallback(async () => apply(await loadViews()), [apply, loadViews]);
 
   useEffect(() => {
     let cancelled = false;
-    void reload().then(next => {
+    void loadViews().then(result => {
       if (cancelled) return;
+      const next = apply(result);
       // Default to the one built-in Profile of this IC when nothing is chosen.
       const stillThere = selection && selectedProfileOf(next, selection);
       if (!stillThere) {
@@ -148,11 +147,14 @@ export function ProgrammingProfileSelector({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [alias, icpn]);
 
-  const selected = selectedProfileOf(views, selection);
-  const permitted = selected?.view.profile.completion.permitted ?? ["NO_RESET"];
+  // A Profile list belongs to its IC: nothing is shown before one is chosen.
+  const shown = icpn ? views : NO_VIEWS;
+  const selected = selectedProfileOf(shown, selection);
+  const permittedKey = (selected?.view.profile.completion.permitted ?? ["NO_RESET"]).join(",");
+  const permitted = permittedKey.split(",") as CompletionPolicy[];
   useEffect(() => {
-    if (!permitted.includes(finalization)) onFinalization("NO_RESET");
-  }, [permitted, finalization, onFinalization]);
+    if (!permittedKey.split(",").includes(finalization)) onFinalization("NO_RESET");
+  }, [permittedKey, finalization, onFinalization]);
 
   const value = selection ? (selection.kind === "builtin" ? `builtin:${selection.routeId}` : `user:${selection.profileId}`) : "";
 
@@ -164,7 +166,7 @@ export function ProgrammingProfileSelector({
   }
 
   function openEditor(kind: "new" | "edit" | "duplicate") {
-    const source = selected?.view ?? views.find(item => item.kind === "builtin");
+    const source = selected?.view ?? shown.find(item => item.kind === "builtin");
     if (!source) return;
     setDraft({
       profileId: kind === "edit" ? source.profile_id : null,
@@ -231,12 +233,12 @@ export function ProgrammingProfileSelector({
         <label>
           <span>{L("Programming Profile", "Programming Profile")}</span>
           <select aria-label={`${mode === "engineering" ? "Engineering" : "Production"} Programming Profile`}
-            value={value} disabled={disabled || !views.length} onChange={event => choose(event.target.value)}>
-            {!views.length && <option value="">{icpn ? L("無可用 Profile", "No Profile") : L("先選擇 Target IC", "Select a Target IC first")}</option>}
-            {views.filter(item => item.kind === "builtin").map(item => (
+            value={value} disabled={disabled || !shown.length} onChange={event => choose(event.target.value)}>
+            {!shown.length && <option value="">{icpn ? L("無可用 Profile", "No Profile") : L("先選擇 Target IC", "Select a Target IC first")}</option>}
+            {shown.filter(item => item.kind === "builtin").map(item => (
               <option key={`b-${item.base_route_id}`} value={`builtin:${item.base_route_id}`}>{L("內建", "Built-in")} · {item.base_route_id}</option>
             ))}
-            {views.filter(item => item.kind === "user").map(item => (
+            {shown.filter(item => item.kind === "user").map(item => (
               <option key={item.profile_id} value={`user:${item.profile_id}`} disabled={item.status !== "VALID"}>
                 {item.display_name} · r{item.revision}{item.status !== "VALID" ? ` · INVALID (${item.errors.join(", ")})` : ""}
               </option>
@@ -254,7 +256,7 @@ export function ProgrammingProfileSelector({
         </label>
         {editable && (
           <div className="programmingProfileActions">
-            <button type="button" disabled={disabled || !views.length} onClick={() => openEditor("new")}>{L("新增", "New")}</button>
+            <button type="button" disabled={disabled || !shown.length} onClick={() => openEditor("new")}>{L("新增", "New")}</button>
             <button type="button" disabled={disabled || selected?.view.kind !== "user"} onClick={() => openEditor("edit")}>{L("編輯", "Edit")}</button>
             <button type="button" disabled={disabled || !selected} onClick={() => openEditor("duplicate")}>{L("複製", "Duplicate")}</button>
             <button type="button" disabled={disabled || selected?.view.kind !== "user"} onClick={() => void remove()}>{L("刪除", "Delete")}</button>
@@ -267,7 +269,7 @@ export function ProgrammingProfileSelector({
       {editable && draft && (
         <ProfileEditor
           draft={draft}
-          view={views.find(item => item.kind === "builtin" && item.base_route_id === draft.baseRouteId)
+          view={shown.find(item => item.kind === "builtin" && item.base_route_id === draft.baseRouteId)
             ?? selected?.view ?? null}
           dirty={dirty}
           saving={saving}

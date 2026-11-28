@@ -410,13 +410,15 @@ export default function ManagedProgrammingWorkspace() {
   // declare is not offered, because the Manager would refuse that Site alone.
   const selectedProfile = selectedProfileOf(profileViews, profileSelection);
   // The selected Profile may permit fewer operations than its Route declares.
-  const profileOperations = selectedProfile?.view.profile.memory.regions[0]?.operations ?? null;
-  const declaredOperations = useMemo(() => {
-    const shared = !siteIds.length ? routeSequenceOperations(routes, icpn, null) : siteIds
+  const profileOperationsKey = selectedProfile?.view.profile.memory.regions[0]?.operations.join(",") ?? null;
+  const routeOperations = useMemo(() => {
+    if (!siteIds.length) return routeSequenceOperations(routes, icpn, null);
+    return siteIds
       .map(id => routeSequenceOperations(routes, icpn, id))
       .reduce((shared, declared) => shared.filter(item => declared.includes(item)));
-    return profileOperations ? shared.filter(item => profileOperations.includes(item)) : shared;
-  }, [routes, icpn, siteIds, profileOperations]);
+  }, [routes, icpn, siteIds]);
+  const declaredOperations = profileOperationsKey == null ? routeOperations
+    : routeOperations.filter(item => profileOperationsKey.split(",").includes(item));
   const selectedOperations = SEQUENCE_OPERATIONS.filter(
     item => checkedOperations[item] && declaredOperations.includes(item));
   const operations = normalizeOperations(selectedOperations);
