@@ -1,0 +1,80 @@
+{
+ "batch_id": "56d3907531288bbbf803c564ade8c635",
+ "ppu_class": "mock",
+ "targets": [
+  {
+   "ppu_alias": "mock-ppu-01",
+   "site_ids": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ]
+  }
+ ],
+ "operations": [
+  "erase",
+  "program",
+  "verify"
+ ],
+ "execution_status": "COMPLETED",
+ "outcome": "PASS",
+ "counts": {
+  "pass": 8,
+  "fail": 0,
+  "partial": 0,
+  "blocked": 0,
+  "unknown": 0,
+  "sites": 8,
+  "attempts": 8
+ },
+ "cycles": {
+  "planned": 8,
+  "settled": 8,
+  "pass": 8,
+  "fail": 0,
+  "retry_attempts": 0,
+  "remaining": 0,
+  "attempts": 8,
+  "awaiting_continue": 0,
+  "sites_completed": 8
+ },
+ "resource_activation": {
+  "mock-ppu-01": {
+   "steps": [
+    {
+     "step": "B1_UPLOAD",
+     "result": "PASS",
+     "at": "2026-11-28T15:56:40.625139+00:00",
+     "upload_id": "2fa5b1948cad435d84fe50777019f7b0",
+     "size": 21657
+    },
+    {
+     "step": "B2_ADMIT",
+     "result": "PASS",
+     "at": "2026-11-28T15:56:40.650236+00:00",
+     "transaction_id": "2cdefea5f0624423bf628e0c2f9bc73c"
+    },
+    {
+     "step": "B3_SUBMIT",
+     "result": "QUEUED",
+     "at": "2026-11-28T15:56:40.671936+00:00",
+     "transaction_id": "d41e75a83f6a4c87873e2d74967b3f75"
+    },
+    {
+     "step": "B3_ACTIVATE",
+     "result": "PASS",
+     "at": "2026-11-28T15:56:41.680015+00:00",
+     "transaction_id": "d41e75a83f6a4c87873e2d74967b3f75"
+    }
+   ],
+   "fpga_load": false,
+   "result": "PASS",
+   "reason": null
+  }
+ }
+}

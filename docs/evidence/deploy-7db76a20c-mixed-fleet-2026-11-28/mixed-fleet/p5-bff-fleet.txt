@@ -1,0 +1,2 @@
+BFF /api/fleet summary mock 1 physical 1 [('z2', 'physical'), ('mock-ppu-01', 'mock')]
+cycles ppu_class mock total 8
