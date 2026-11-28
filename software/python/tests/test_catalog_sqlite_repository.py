@@ -189,6 +189,71 @@ def _reviewed_l2_packet(record, l2, evidence_path: Path) -> None:
     }
 
 
+def test_f102_thirteen_isolated_l1_to_l2_publish_and_rollback(tmp_path: Path) -> None:
+    from collections import Counter
+
+    catalog = get_default_device_catalog()
+    registry = get_default_programming_qualification_registry()
+    exacts = [row for row in catalog.records if row.identifier.startswith("STM32F102")]
+    assert len(exacts) == 13
+    keys = {(row.vendor.casefold(), row.identifier.casefold()) for row in exacts}
+
+    class BeforeF102:
+        _catalog = catalog
+
+        def describe(self, manufacturer, exact_icpn):
+            q = registry.describe(manufacturer, exact_icpn)
+            if (manufacturer.casefold(), exact_icpn.casefold()) not in keys:
+                return q
+            q = json.loads(json.dumps(q))
+            q.update(state="CANDIDATE", reviewed=False, catalog_level=1,
+                     catalog_level_state="PROGRAMMING_CANDIDATE", job_selectable=False,
+                     provider=None, programming=None, operations={})
+            q.pop("qualification_gaps", None)
+            return q
+
+    repo = CatalogSqliteShadowRepository(tmp_path / "f102-isolated.sqlite3")
+    initial = repo.import_verified_manifest(default_catalog_manifest_path(),
+                                            qualification_registry=BeforeF102())
+    before = repo.read_active()
+    old_l3 = {key: q for key, q in before.qualifications.items()
+              if q["catalog_level"] == 3}
+    assert Counter(q["catalog_level"] for q in before.qualifications.values()) == {
+        0: 204, 1: 5572, 2: 32, 3: 77,
+    }
+    changes = []
+    for row in exacts:
+        q = json.loads(json.dumps(registry.describe(row.vendor, row.identifier)))
+        _reviewed_l2_packet(row, q, tmp_path / f"{row.identifier}-reviewed.json")
+        changes.append({"record": asdict(row), "qualification": q})
+    assert len(repo.validate_changes(changes)) == 13
+    for field, value in (("provider", {**changes[0]["qualification"]["provider"],
+                                          "source_commit": "0" * 40}),
+                         ("programming", {**changes[0]["qualification"]["programming"],
+                                           "memory_geometry_profile_id": "wrong"})):
+        bad = json.loads(json.dumps(changes[0]))
+        bad["qualification"][field] = value
+        with pytest.raises(DeviceCatalogIntegrityError):
+            repo.validate_changes([bad])
+    bad = json.loads(json.dumps(changes[0]))
+    bad["record"]["package"] = "LFBGA"
+    with pytest.raises(DeviceCatalogIntegrityError):
+        repo.validate_changes([bad])
+    assert repo.read_active().revision_sha256 == initial
+    stage = repo.stage_revision(changes, actor="f102-test")
+    published = repo.publish_staged(stage, actor="f102-test")
+    assert repo.publish_staged(stage, actor="f102-test") == published
+    after = repo.read_active()
+    assert Counter(q["catalog_level"] for q in after.qualifications.values()) == {
+        0: 204, 1: 5559, 2: 45, 3: 77,
+    }
+    assert {key: q for key, q in after.qualifications.items()
+            if q["catalog_level"] == 3} == old_l3
+    assert all(after.qualifications[key]["job_selectable"] for key in keys)
+    repo.rollback(initial, actor="f102-test")
+    assert repo.read_active().revision_sha256 == initial
+
+
 def test_data_only_publish_l1_search_rollback_and_audit(tmp_path: Path, monkeypatch) -> None:
     repo, initial, record, l1, _ = _publisher_fixture(tmp_path)
     monkeypatch.setenv(selector.SQLITE_SELECTOR_DB_ENV, str(repo.path))
@@ -640,7 +705,7 @@ def test_xl_exact_twenty_isolated_publish_and_rollback(tmp_path: Path) -> None:
                                            qualification_registry=BeforeXL())
     snapshot = repo.read_active()
     assert Counter(q["catalog_level"] for q in snapshot.qualifications.values()) == {
-        0: 204, 1: 5592, 2: 12, 3: 77,
+        0: 204, 1: 5579, 2: 25, 3: 77,
     }
     old_l3 = {key: (snapshot.catalog.resolve(*key), value)
               for key, value in snapshot.qualifications.items()
@@ -727,7 +792,7 @@ def test_xl_exact_twenty_isolated_publish_and_rollback(tmp_path: Path) -> None:
     assert repo.publish_staged(stage, actor="xl-test") == published
     after = repo.read_active()
     assert Counter(q["catalog_level"] for q in after.qualifications.values()) == {
-        0: 204, 1: 5572, 2: 32, 3: 77,
+        0: 204, 1: 5559, 2: 45, 3: 77,
     }
     assert {key: (after.catalog.resolve(*key), value)
             for key, value in after.qualifications.items()
@@ -779,10 +844,10 @@ def test_low_density_twelve_publish_from_l1_without_active_profile(
                                            qualification_registry=BeforePublication())
     old = repo.read_active()
     assert Counter(q["catalog_level"] for q in old.qualifications.values()) == {
-        0: 204, 1: 5584, 2: 20, 3: 77,
+        0: 204, 1: 5571, 2: 33, 3: 77,
     }
-    assert not any(q.get("programming", {}) and q["programming"].get("programming_profile_id") ==
-                   "stm32f1-low-density-flash-v0" for q in old.qualifications.values())
+    assert all(old.qualifications[("stmicroelectronics", name.casefold())]["programming"] is None
+               for name in exacts)
     old_l3 = {key: (old.catalog.resolve(*key), q) for key, q in old.qualifications.items()
               if q["catalog_level"] == 3}
     identity_lock = app["production_catalog"]
@@ -876,7 +941,7 @@ def test_low_density_twelve_publish_from_l1_without_active_profile(
     assert published != before
     after = repo.read_active()
     assert Counter(q["catalog_level"] for q in after.qualifications.values()) == {
-        0: 204, 1: 5572, 2: 32, 3: 77,
+        0: 204, 1: 5559, 2: 45, 3: 77,
     }
     assert len(after.qualifications) == 5885
     assert {key: (after.catalog.resolve(*key), q) for key, q in after.qualifications.items()
