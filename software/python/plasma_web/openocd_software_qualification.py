@@ -1765,14 +1765,27 @@ class OpenOCDSoftwareQualificationRegistry:
             group = deepcopy(self._programming_groups_by_profile[profile["profile_id"]])
             group["group_id"] = f"st-stm32f102-{density}-programming-v1"
             group["series"] = "STM32F102"
-            group["manufacturer_evidence"]["direct_applicability_id"] = evidence["qualification_id"]
-            group["manufacturer_evidence"]["source_lock"] = {
-                "ordering_authority_git_blob_sha1": authorities["ordering"]["git_blob_sha1"],
-                "programming_profile_git_blob_sha1": authorities[f"{density}_profile"]["git_blob_sha1"],
+            group["manufacturer_evidence"] = {
+                "direct_applicability_id": evidence["qualification_id"],
+                "programming_profile_id": profile["profile_id"],
+                "programming_profile_path": authorities[f"{density}_profile"]["path"],
+                "source_lock": {
+                    "ordering_authority_git_blob_sha1": authorities["ordering"]["git_blob_sha1"],
+                    "programming_profile_git_blob_sha1": authorities[f"{density}_profile"]["git_blob_sha1"],
+                },
+                "official_datasheet": deepcopy(documents[density]),
+                "official_programming_manual": deepcopy(documents["programming"]),
             }
-            group["manufacturer_evidence"]["official_datasheet"] = deepcopy(documents[density])
-            group["manufacturer_evidence"]["official_programming_manual"] = deepcopy(
-                documents["programming"])
+            for operation in REQUIRED_OPERATIONS:
+                operation_review = group["operation_qualification"][operation]
+                operation_review["manufacturer_basis"] = [
+                    f"{documents[density]['document']} device, Flash and SWD applicability",
+                    "PM0075 Rev 2 STM32F102 Flash programming and erase applicability",
+                ]
+                operation_review["differential_basis"] = [
+                    f"pinned stm32f1x {silicon[density]['device_id']} "
+                    f"{silicon[density]['page_size_bytes']}-byte page geometry",
+                ]
             if density == "medium":
                 group["blocked_operations"] = [*group["blocked_operations"],
                                                "MASS_ERASE", "FULL_BANK_ERASE"]

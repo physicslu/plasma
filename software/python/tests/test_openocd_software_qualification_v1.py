@@ -476,6 +476,11 @@ class OpenOCDSoftwareQualificationV1Tests(unittest.TestCase):
                 self.assertIn("FULL_BANK_ERASE", q["programming"]["blocked_operations"])
                 self.assertFalse(q["installed_runtime_attested"])
                 self.assertFalse(q["physical_programming_qualified"])
+        for group in self.registry._f102_groups.values():
+            self.assertEqual(group["series"], "STM32F102")
+            self.assertNotIn("stm32f103", json.dumps(group["manufacturer_evidence"]).lower())
+            self.assertTrue(all("F102" in " ".join(item["manufacturer_basis"])
+                                for item in group["operation_qualification"].values()))
         self.assertEqual(self.registry.state_for("STMicroelectronics", "STM32F101C4T6A"),
                          "UNKNOWN")
         with tempfile.TemporaryDirectory() as work:
