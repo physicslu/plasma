@@ -1,6 +1,6 @@
 # PLASMA Target Finalization / Controlled Run Policy — TODO
 
-> **Status: OWNER DECISION RECORDED — TODO / NOT IMPLEMENTED**
+> **Status: OWNER DECISION RECORDED — configurable Completion Policy approved (default NO_RESET); Host-only data contract in Draft PR #1508; Runtime NOT IMPLEMENTED**
 >
 > Date: 2026-11-12 (Asia/Taipei)
 >
@@ -51,15 +51,42 @@ The currently deployed Site 2 flow has real E/P/V + SHA256 + SAFE_OFF evidence, 
 
 Related specifications: `docs/architecture/opf-programming-operations-v1.md`, `docs/development/plasma-embedded.md`, `AGENTS.md`.
 
+## Owner-approved configurable Completion Policy (Host-only contract, Draft PR #1508)
+
+The owner approved a configurable Completion Policy with `NO_RESET` as the fixed
+default. [Programming Profile v2](opf-programming-profile-v2-provider-neutral.md)
+defines it as data, without changing any execution path:
+
+- Values: `NO_RESET` (default; "reset/run not requested", the `NO_AUTO_RUN` intent
+  above), `RESET_HALT`, `RESET_RUN`.
+- Authority: the Profile's `completion.permitted` lists what may be requested
+  (`NO_RESET` always included; no Profile-level default). The Job must request a
+  non-default value **explicitly**; an omitted request is `NO_RESET`. The finalizing
+  Provider procedure must declare the value. Unpermitted → `FINALIZATION_NOT_AUTHORIZED`;
+  undeclared → `FINALIZATION_UNSUPPORTED`. A procedure that always ends in `reset run`
+  (today's ABI-v5 adapter) cannot satisfy the default.
+- An independent READ is always `NO_RESET` (`READ_FINALIZATION_DENIED`).
+- No `reset.set` / `power.set` after the finalizing segment, except `power.set off`
+  after `NO_RESET` (`FINALIZATION_HARDWARE_CONFLICT`), so the declared end state cannot
+  be contradicted and firmware cannot be started implicitly.
+- Requested and observed are separate fields (`finalization_record`): observed is
+  `NOT_OBSERVED` unless a Provider/Hardware reports `HALTED` / `RUNNING` / `UNKNOWN`;
+  `NO_RESET` is never reported as a verified target state.
+- `RESET_RUN` here is the explicit, Job-requested end state only. The purpose-specific
+  `PROGRAMMING_REQUIRED_RUN_ONCE` / `TEST_RUN` semantics (bounded duration, evidence,
+  stop/recovery) and `RESET_ASSERTED` / `POWER_OFF_VERIFIED` are **not** modelled yet.
+- Nothing here removes `reset run` from `scripts/ppu_site_adapter_abi5.py`; the
+  implementation gap above is still open.
+
 ## Implementation TODO (separate Gate 1)
 
 - [ ] Audit current OpenOCD command generation, success/failure/finally behavior, Debug/Halt after shutdown, per-Site power/reset ownership, and effects of READ. Document which target states can actually be proven.
-- [ ] Specify a default-deny **Target Finalization Policy**, its source of authority (qualified Route/Recipe, not arbitrary Bundle or frontend), allowed state transitions, and the differences between not-requested RUN, halted, held-reset, and off.
+- [ ] Specify a default-deny **Target Finalization Policy** (Host-only data contract: Profile v2 `completion`; Runtime propagation still open), its source of authority (qualified Route/Recipe, not arbitrary Bundle or frontend), allowed state transitions, and the differences between not-requested RUN, halted, held-reset, and off.
 - [ ] Propagate explicit intent through Manager plan, Job Binding, PPU admission, Site Worker, Provider/OpenOCD and Receipt; reject conflicting/unsupported intent and maintain existing resource identity, safe-off and one-Job execution guarantees.
 - [ ] Make `NO_AUTO_RUN` the actual default across EMode, PMode, E/P/V subsets and READ, **without changing the required `reset halt` programming preamble**.
 - [ ] Define and qualify per-IC `PROGRAMMING_REQUIRED_RUN_ONCE`: vendor evidence, target state, step ordering, maximum duration, observed completion, failure policy and terminal state. Permit only explicit, qualified cases. Do not assume that all flash operations need this.
 - [ ] Provide a separately authorized `TEST_RUN` for long-duration A/B firmware/version tests. Bound execution, observe heartbeat/ID as test evidence, provide explicit stop/recovery; never treat heartbeat as a substitute for Verify.
-- [ ] Keep post-Verify Run/Boot evidence distinct from Program PASS, and preserve the Manager/PPU raw Receipt and diagnostic data. In particular record **requested vs observed** finalization; do not label unverified electrical target state as verified.
+- [ ] Keep post-Verify Run/Boot evidence distinct from Program PASS, and preserve the Manager/PPU raw Receipt and diagnostic data. In particular record **requested vs observed** finalization (Host-only shape: Profile v2 `finalization_record`; Receipt fields still open); do not label unverified electrical target state as verified.
 - [ ] Add host-only negative tests: default command sequences have no `reset run`/implicit `resume`; unsupported per-IC run is denied; Bundle declarations cannot override policy; FAIL/Cancel/Timeout/Unknown never trigger a hidden RUN; no automatic retry; READ default is non-starting.
 - [ ] Plan explicit Site 2 HIL to verify both no-request behavior and authorized test-run behavior using CDC version/heartbeat, SWD observations and (where necessary) NRST/power measurement. Mark absence of physical guarantees `NOT_VERIFIED`, never PASS by inference.
 - [ ] Update UI/Manager/Embedded docs and versioned programming qualification when implementation is approved.
