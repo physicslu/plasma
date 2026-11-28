@@ -166,8 +166,7 @@ def test_defaults_are_normalized_into_the_snapshot():
     p = profile()
     del p["hardware"]
     snap = parse_profile_v2(p)
-    assert snap.data["completion"] == {"target_finalization": "NO_RESET",
-                                       "permitted": ["NO_RESET"]}
+    assert snap.data["completion"] == {"permitted": ["NO_RESET"]}
     assert snap.data["hardware"] == {"power_source": "external"}
     assert plan(p).data["target_finalization"] == {"requested": "NO_RESET",
                                                    "applied_by_step": "main"}
@@ -179,8 +178,7 @@ def test_plan_digest_binds_profile_job_binding_and_finalization():
     p["provider"]["settings"]["api_mode"] = "different"
     assert plan(p).sha256 != original.sha256
     assert plan(job=binding(site=3)).sha256 != original.sha256
-    allow = profile(completion={"target_finalization": "NO_RESET",
-                                "permitted": ["NO_RESET", "RESET_HALT"]})
+    allow = profile(completion={"permitted": ["NO_RESET", "RESET_HALT"]})
     caps = provider(final=("NO_RESET", "RESET_HALT"))
     assert plan(allow, caps).sha256 != plan(allow, caps,
                                             target_finalization="RESET_HALT").sha256
@@ -365,10 +363,65 @@ def test_default_no_reset_and_unauthorized_finalization_denied():
     denied("FINALIZATION_NOT_AUTHORIZED", plan, target_finalization="RESET_HALT")
     denied("FINALIZATION_INVALID", plan, target_finalization="reset run")
     denied("PROFILE_COMPLETION_INVALID", parse_profile_v2,
-           profile(completion={"target_finalization": "RESET_RUN",
-                               "permitted": ["NO_RESET"]}))
-    denied("PROFILE_COMPLETION_INVALID", parse_profile_v2,
            profile(completion={"post_program_reset": "none"}))
+    # NO_RESET is always permitted; a Profile cannot remove the safe default.
+    denied("PROFILE_COMPLETION_INVALID", parse_profile_v2,
+           profile(completion={"permitted": ["RESET_RUN"]}))
+
+
+def test_profile_cannot_make_reset_run_the_implicit_default():
+    # A Profile-level default would trigger RESET_RUN without Job intent.
+    denied("PROFILE_COMPLETION_INVALID", parse_profile_v2,
+           profile(completion={"target_finalization": "RESET_RUN",
+                               "permitted": ["NO_RESET", "RESET_RUN"]}))
+    allow = profile(completion={"permitted": ["NO_RESET", "RESET_RUN"]})
+    caps = provider(final=("NO_RESET", "RESET_RUN"))
+    assert plan(allow, caps).data["target_finalization"]["requested"] == "NO_RESET"
+    assert plan(allow, caps, target_finalization="RESET_RUN").data[
+        "target_finalization"]["requested"] == "RESET_RUN"
+
+
+def test_read_job_always_no_reset():
+    allow = profile(completion={"permitted": ["NO_RESET", "RESET_HALT", "RESET_RUN"]})
+    caps = provider()
+    caps["procedures"][1]["finalizations"] = ["NO_RESET", "RESET_HALT", "RESET_RUN"]
+    read_job = binding(read=(FLASH, 1024))
+    assert plan(allow, caps, job=read_job).data["target_finalization"]["requested"] == \
+        "NO_RESET"
+    for final in ("RESET_RUN", "RESET_HALT"):
+        denied("READ_FINALIZATION_DENIED", plan, allow, caps, job=read_job,
+               target_finalization=final)
+
+
+def test_hardware_after_finalization_cannot_contradict_end_state():
+    def flow(*tail):
+        return [{"id": "run", "type": "provider.execute", "procedure": "programming"},
+                *tail]
+    off = {"id": "off", "type": "hardware.action", "action": "power.set",
+           "domain_id": "vdd", "state": "off"}
+    on = dict(off, id="on", state="on")
+    hold = {"id": "hold", "type": "hardware.action", "action": "reset.set",
+            "reset_id": "nrst", "state": "assert"}
+    release = dict(hold, id="release", state="release")
+    delay = {"id": "wait", "type": "hardware.action", "action": "delay", "duration_ms": 5}
+    allow = {"permitted": ["NO_RESET", "RESET_HALT", "RESET_RUN"]}
+    caps = provider(final=("NO_RESET", "RESET_HALT", "RESET_RUN"))
+    hw, ev = hardware(), {"electrical_evidence": resolved_evidence()}
+    p = profile(power="ppu", steps=flow(delay, off), completion=allow)
+    p["electrical_evidence"] = electrical_ref()
+    assert plan(p, caps, hw)  # NO_RESET then power off: consistent
+    for final in ("RESET_HALT", "RESET_RUN"):
+        denied("FINALIZATION_HARDWARE_CONFLICT", plan, p, caps, hw,
+               target_finalization=final)
+    for tail in ((release,), (hold,), (off, on)):
+        q = profile(power="ppu", steps=flow(*tail), completion=allow)
+        q["electrical_evidence"] = electrical_ref()
+        for final in ("NO_RESET", "RESET_HALT", "RESET_RUN"):
+            denied("FINALIZATION_HARDWARE_CONFLICT", plan, q, caps, hw,
+                   target_finalization=final, **ev)
+    # Resets before the finalizing segment are untouched by this rule.
+    q = profile(steps=[hold, release, *flow()], completion=allow)
+    assert plan(q, caps, hw, target_finalization="RESET_RUN")
 
 
 def test_provider_must_support_requested_finalization():
@@ -405,22 +458,33 @@ def electrical_ref():
             "sha256": lock["canonical_file_sha256"]}
 
 
-def test_electrical_evidence_reuses_existing_ic_support_baseline():
+def resolved_evidence():
+    """What a caller resolves from the existing IC Support baseline."""
     from plasma_core.ic_support import ResolvedManufacturerProfile
     lock = json.loads(BASELINE_LOCK.read_text())
     baseline = ResolvedManufacturerProfile.from_files(REPO / lock["baseline_path"],
                                                       BASELINE_LOCK)
+    return {"manufacturer_baseline_id": baseline.baseline_id,
+            "sha256": baseline.canonical_file_sha256, "icpn": baseline.icpn}
+
+
+def test_electrical_evidence_reuses_existing_ic_support_baseline():
     p = profile()
     p["electrical_evidence"] = electrical_ref()
     assert plan(p).data["electrical_evidence"]["status"] == "UNRESOLVED"
-    built = plan(p, electrical_evidence_sha256=baseline.canonical_file_sha256)
+    built = plan(p, electrical_evidence=resolved_evidence())
     assert built.data["electrical_evidence"] == {
         "reference": electrical_ref(), "status": "RESOLVED",
         "site_electrical_compatibility": "not_evaluated"}
     # Only a reference: no voltage values are copied into the Profile or Plan.
     assert "vdd" not in json.dumps(p["electrical_evidence"]).lower()
-    denied("ELECTRICAL_EVIDENCE_MISMATCH", plan, p, electrical_evidence_sha256="c" * 64)
-    denied("ELECTRICAL_EVIDENCE_MISMATCH", plan, electrical_evidence_sha256="c" * 64)
+    wrong = dict(resolved_evidence(), sha256="c" * 64)
+    denied("ELECTRICAL_EVIDENCE_MISMATCH", plan, p, electrical_evidence=wrong)
+    denied("ELECTRICAL_EVIDENCE_MISMATCH", plan, electrical_evidence=resolved_evidence())
+    wrong = dict(resolved_evidence(), manufacturer_baseline_id="other-baseline-v1")
+    denied("ELECTRICAL_EVIDENCE_MISMATCH", plan, p, electrical_evidence=wrong)
+    denied("ELECTRICAL_EVIDENCE_INVALID", plan, p,
+           electrical_evidence={"sha256": electrical_ref()["sha256"]})
     assert plan().data["electrical_evidence"]["status"] == "NOT_REFERENCED"
     p["electrical_evidence"]["sha256"] = "XYZ"
     denied("ELECTRICAL_EVIDENCE_INVALID", parse_profile_v2, p)
@@ -434,8 +498,25 @@ def test_power_enable_requires_resolved_electrical_evidence():
     denied("ELECTRICAL_EVIDENCE_REQUIRED", plan, p, hw=hardware())
     p["electrical_evidence"] = electrical_ref()
     denied("ELECTRICAL_EVIDENCE_REQUIRED", plan, p, hw=hardware())
-    assert plan(p, hw=hardware(),
-                electrical_evidence_sha256=electrical_ref()["sha256"]).data["steps"]
+    assert plan(p, hw=hardware(), electrical_evidence=resolved_evidence()).data["steps"]
+
+
+def test_exact_icpn_must_match_binding_and_electrical_baseline():
+    # Job Binding v1 carries the Resource Set ICPN (STM32F103C8T6).
+    p = profile()
+    p["identity"]["manufacturer_icpn"] = "STM32F103CBT6"
+    denied("ICPN_MISMATCH", plan, p)
+    job = binding()
+    job["icpn"] = "STM32F103C8T7"
+    denied("ICPN_MISMATCH", plan, job=job)
+    del job["icpn"]
+    denied("ICPN_MISMATCH", plan, job=job)
+    # The baseline must describe the exact part, not a family sibling.
+    p = profile()
+    p["electrical_evidence"] = electrical_ref()
+    sibling = dict(resolved_evidence(), icpn="STM32F103C8T7")
+    denied("ELECTRICAL_EVIDENCE_ICPN_MISMATCH", plan, p, electrical_evidence=sibling)
+    assert resolved_evidence()["icpn"] == "STM32F103C8T6"
 
 
 # --- Hardware + Mock Vendor / Mock Hardware execution --------------------
@@ -463,7 +544,7 @@ def test_hw_before_after_mock_vendor_single_execute():
         {"id": "off", "type": "hardware.action", "action": "power.set",
          "domain_id": "vdd", "state": "off"}])
     p["electrical_evidence"] = electrical_ref()
-    built = plan(p, hw=hardware(), electrical_evidence_sha256=electrical_ref()["sha256"])
+    built = plan(p, hw=hardware(), electrical_evidence=resolved_evidence())
     calls: list = []
     record = run_mock(built, MockVendor(calls), MockHardware(calls))
     assert calls == [

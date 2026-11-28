@@ -35,10 +35,16 @@ _SHA = re.compile(r"[0-9a-f]{64}\Z")
 _EPV = bundle_v3.SEQUENCE_OPERATIONS
 _EPVR = bundle_v3.OPERATIONS
 JOB_KINDS = (bundle_v3.PROGRAMMING, "read")
-# Requested end state after the last Provider segment. NO_RESET is the default
+# Requested end state after the last Provider segment. NO_RESET is always the
+# default and always permitted; any other value needs the Profile to permit it
+# AND an explicit Job request
 # (docs/architecture/opf-target-finalization-controlled-run-todo.md).
 FINALIZATIONS = ("NO_RESET", "RESET_HALT", "RESET_RUN")
 DEFAULT_FINALIZATION = "NO_RESET"
+# Hardware actions allowed after the finalizing segment, per requested state.
+# A reset or power change there would contradict the requested end state
+# (or, after NO_RESET, start the user application); powering off keeps NO_RESET true.
+_AFTER_FINAL = {"NO_RESET": {"power.set:off"}, "RESET_HALT": set(), "RESET_RUN": set()}
 # Observed target state reported by a Provider/Hardware after finalization.
 OBSERVED_STATES = ("NOT_OBSERVED", "HALTED", "RUNNING", "UNKNOWN")
 _FINAL_EXPECTS = {"RESET_HALT": "HALTED", "RESET_RUN": "RUNNING"}
@@ -254,7 +260,8 @@ def parse_profile_v2(raw: Mapping[str, Any] | bytes | str) -> Snapshot:
 
     The snapshot is the normalized document: omitted ``hardware`` and
     ``completion`` are written with their defaults, so the digest names the
-    effective policy.
+    effective policy. ``completion.permitted`` only lists what a Job may
+    explicitly request; it never changes the NO_RESET default.
     """
     data = _input(raw)
     _exact(data, {"schema", "identity", "provider", "memory", "workflows"},
@@ -275,12 +282,10 @@ def parse_profile_v2(raw: Mapping[str, Any] | bytes | str) -> Snapshot:
         _sha(ref["sha256"], "ELECTRICAL_EVIDENCE_INVALID")
     _regions(data["memory"])
     completion = _exact(data.get("completion", {}), set(), "PROFILE_COMPLETION_INVALID",
-                        {"target_finalization", "permitted"})
-    default = completion.get("target_finalization", DEFAULT_FINALIZATION)
-    _need(type(default) is str and default in FINALIZATIONS, "PROFILE_COMPLETION_INVALID")
-    permitted = completion.get("permitted", [default])
+                        {"permitted"})
+    permitted = completion.get("permitted", [DEFAULT_FINALIZATION])
     _ordered(permitted, FINALIZATIONS, "PROFILE_COMPLETION_INVALID")
-    _need(default in permitted, "PROFILE_COMPLETION_INVALID")
+    _need(DEFAULT_FINALIZATION in permitted, "PROFILE_COMPLETION_INVALID")
     hardware = data.get("hardware", {"power_source": "external"})
     _exact(hardware, {"power_source"}, "PROFILE_HARDWARE_INVALID")
     _need(type(hardware["power_source"]) is str and hardware["power_source"]
@@ -290,7 +295,7 @@ def parse_profile_v2(raw: Mapping[str, Any] | bytes | str) -> Snapshot:
     for kind, flow in workflows.items():
         _workflow(flow, kind, hardware["power_source"])
     normalized = dict(data, hardware=hardware,
-                      completion={"target_finalization": default, "permitted": permitted})
+                      completion={"permitted": permitted})
     return _snapshot(normalized, maximum=MAX_PROFILE_BYTES)
 
 
@@ -384,14 +389,15 @@ def build_execution_plan(
     job_id: str, job_binding: Mapping[str, Any], asset_set_sha256: str,
     hardware_capabilities: Snapshot | None = None,
     target_finalization: str | None = None,
-    electrical_evidence_sha256: str | None = None,
+    electrical_evidence: Mapping[str, Any] | None = None,
 ) -> Snapshot:
     """Pure plan: does not resolve/trust Bundle bytes, claim hardware or execute.
 
     ``job_binding`` is the existing Job Binding v1 document (E/P/V list or
-    READ, range, Site). ``target_finalization`` is the Job's explicit request;
-    None selects the Profile default. ``electrical_evidence_sha256`` is the
-    digest the caller resolved from the existing IC Support baseline.
+    READ, range, Site, ICPN). ``target_finalization`` is the Job's explicit
+    request; None means NO_RESET. ``electrical_evidence`` is what the caller
+    resolved from the existing IC Support manufacturer baseline:
+    ``{manufacturer_baseline_id, sha256, icpn}``.
     """
     _id(job_id, "JOB_ID_INVALID")
     _sha(asset_set_sha256, "ASSET_SET_SHA_INVALID")
@@ -403,6 +409,8 @@ def build_execution_plan(
           "CAPABILITIES_SNAPSHOT_CHANGED")
     profile_obj = verified_profile.data
     caps = verified_caps.data
+    icpn = profile_obj["identity"]["manufacturer_icpn"]
+    _need(job_binding.get("icpn") == icpn, "ICPN_MISMATCH")
     _need(caps["provider_id"] == profile_obj["provider"]["id"], "PROVIDER_ID_MISMATCH")
     procs = {p["id"]: p for p in caps["procedures"]}
     hardware = None
@@ -412,11 +420,11 @@ def build_execution_plan(
               "HARDWARE_SNAPSHOT_CHANGED")
         hardware = verified_hw.data
     region = _region_for(profile_obj, job)
-    completion = profile_obj["completion"]
-    requested = (completion["target_finalization"] if target_finalization is None
-                 else target_finalization)
+    requested = DEFAULT_FINALIZATION if target_finalization is None else target_finalization
     _need(type(requested) is str and requested in FINALIZATIONS, "FINALIZATION_INVALID")
-    _need(requested in completion["permitted"], "FINALIZATION_NOT_AUTHORIZED")
+    _need(requested in profile_obj["completion"]["permitted"], "FINALIZATION_NOT_AUTHORIZED")
+    # An independent READ never starts or resets the target.
+    _need(kind != "read" or requested == DEFAULT_FINALIZATION, "READ_FINALIZATION_DENIED")
     flow = profile_obj["workflows"].get(kind)
     _need(flow is not None, "WORKFLOW_UNDEFINED")
     provider_steps = [s for s in flow["steps"] if s["type"] == "provider.execute"]
@@ -455,12 +463,21 @@ def build_execution_plan(
               "FINALIZATION_UNSUPPORTED")
     _need(requested in procs[segments[-1]["procedure"]]["finalizations"],
           "FINALIZATION_UNSUPPORTED")
+    tail = steps[steps.index(segments[-1]) + 1:]
+    _need(all(f"{s['action']}:{s.get('state')}" in _AFTER_FINAL[requested]
+              for s in tail if s["action"] in ("power.set", "reset.set")),
+          "FINALIZATION_HARDWARE_CONFLICT")
     reference = profile_obj.get("electrical_evidence")
-    if electrical_evidence_sha256 is not None:
-        _sha(electrical_evidence_sha256, "ELECTRICAL_EVIDENCE_INVALID")
-        _need(reference is not None and reference["sha256"] == electrical_evidence_sha256,
+    if electrical_evidence is not None:
+        resolved_ref = _exact(electrical_evidence, {"manufacturer_baseline_id", "sha256", "icpn"},
+                              "ELECTRICAL_EVIDENCE_INVALID")
+        _need(reference is not None
+              and resolved_ref["manufacturer_baseline_id"] == reference["manufacturer_baseline_id"]
+              and resolved_ref["sha256"] == reference["sha256"],
               "ELECTRICAL_EVIDENCE_MISMATCH")
-    resolved = electrical_evidence_sha256 is not None
+        # Exact ICPN only: the baseline must describe the Profile's part.
+        _need(resolved_ref["icpn"] == icpn, "ELECTRICAL_EVIDENCE_ICPN_MISMATCH")
+    resolved = electrical_evidence is not None
     # Enabling DUT power needs resolved electrical facts (docs/development/todo.md).
     _need(resolved or not any(s.get("action") == "power.set" and s["state"] == "on"
                               for s in steps), "ELECTRICAL_EVIDENCE_REQUIRED")

@@ -1,6 +1,6 @@
 # PLASMA Target Finalization / Controlled Run Policy — TODO
 
-> **Status: OWNER DECISION RECORDED — TODO / NOT IMPLEMENTED**
+> **Status: OWNER DECISION RECORDED — configurable Completion Policy approved (default NO_RESET); Host-only data contract in Draft PR #1508; Runtime NOT IMPLEMENTED**
 >
 > Date: 2026-11-12 (Asia/Taipei)
 >
@@ -51,22 +51,32 @@ The currently deployed Site 2 flow has real E/P/V + SHA256 + SAFE_OFF evidence, 
 
 Related specifications: `docs/architecture/opf-programming-operations-v1.md`, `docs/development/plasma-embedded.md`, `AGENTS.md`.
 
-## Host-only contract progress (Draft PR #1508, not Runtime)
+## Owner-approved configurable Completion Policy (Host-only contract, Draft PR #1508)
 
-[Programming Profile v2](opf-programming-profile-v2-provider-neutral.md) defines the
-policy vocabulary as data, without changing any execution path:
+The owner approved a configurable Completion Policy with `NO_RESET` as the fixed
+default. [Programming Profile v2](opf-programming-profile-v2-provider-neutral.md)
+defines it as data, without changing any execution path:
 
-- `NO_RESET` (default; "reset/run not requested", the `NO_AUTO_RUN` intent above),
-  `RESET_HALT`, `RESET_RUN`. A Profile's `completion.permitted` authorizes values; the
-  Job selects one; the finalizing Provider procedure must declare it. Unpermitted →
-  `FINALIZATION_NOT_AUTHORIZED`, undeclared → `FINALIZATION_UNSUPPORTED`. A procedure
-  that always ends in `reset run` (today's ABI-v5 adapter) cannot satisfy the default.
+- Values: `NO_RESET` (default; "reset/run not requested", the `NO_AUTO_RUN` intent
+  above), `RESET_HALT`, `RESET_RUN`.
+- Authority: the Profile's `completion.permitted` lists what may be requested
+  (`NO_RESET` always included; no Profile-level default). The Job must request a
+  non-default value **explicitly**; an omitted request is `NO_RESET`. The finalizing
+  Provider procedure must declare the value. Unpermitted → `FINALIZATION_NOT_AUTHORIZED`;
+  undeclared → `FINALIZATION_UNSUPPORTED`. A procedure that always ends in `reset run`
+  (today's ABI-v5 adapter) cannot satisfy the default.
+- An independent READ is always `NO_RESET` (`READ_FINALIZATION_DENIED`).
+- No `reset.set` / `power.set` after the finalizing segment, except `power.set off`
+  after `NO_RESET` (`FINALIZATION_HARDWARE_CONFLICT`), so the declared end state cannot
+  be contradicted and firmware cannot be started implicitly.
 - Requested and observed are separate fields (`finalization_record`): observed is
   `NOT_OBSERVED` unless a Provider/Hardware reports `HALTED` / `RUNNING` / `UNKNOWN`;
   `NO_RESET` is never reported as a verified target state.
-- `PROGRAMMING_REQUIRED_RUN_ONCE`, `TEST_RUN`, `RESET_ASSERTED` and `POWER_OFF_VERIFIED`
-  are **not** modelled yet. Nothing here removes `reset run` from
-  `scripts/ppu_site_adapter_abi5.py`; the gap above is still open.
+- `RESET_RUN` here is the explicit, Job-requested end state only. The purpose-specific
+  `PROGRAMMING_REQUIRED_RUN_ONCE` / `TEST_RUN` semantics (bounded duration, evidence,
+  stop/recovery) and `RESET_ASSERTED` / `POWER_OFF_VERIFIED` are **not** modelled yet.
+- Nothing here removes `reset run` from `scripts/ppu_site_adapter_abi5.py`; the
+  implementation gap above is still open.
 
 ## Implementation TODO (separate Gate 1)
 

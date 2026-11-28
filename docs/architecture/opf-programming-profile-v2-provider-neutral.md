@@ -32,7 +32,7 @@ Tests: `software/python/tests/test_opf_profile_v2.py`.
 | `memory.regions[]` | yes | 1–16 non-overlapping Regions: `id`, `address`, `size`, `erase_unit`, `program_unit`, `operations` (ordered subset of erase/program/verify/read). `size` and `address` are whole erase units; `erase_unit` is a multiple of `program_unit`. |
 | `workflows.programming` | yes | ordered `provider.execute` / `hardware.action` steps for the `programming` Job |
 | `workflows.read` | no | exactly one `provider.execute` (operations `["read"]`); without it a READ Job is refused (`WORKFLOW_UNDEFINED`) |
-| `completion` | no | `target_finalization` (default `NO_RESET`) and `permitted` (default: only that value) |
+| `completion` | no | `permitted`: the finalizations a Job may explicitly request. `NO_RESET` is always included and is always the default; a Profile cannot set another default. |
 | `hardware.power_source` | no | `external` (default) / `ppu` / `fixture`; external power cannot be driven |
 | `electrical_evidence` | no | reference to the existing manufacturer baseline |
 
@@ -46,7 +46,7 @@ verify in order.
 
 `build_execution_plan(profile, provider_capabilities, job_id=, job_binding=,
 asset_set_sha256=, hardware_capabilities=None, target_finalization=None,
-electrical_evidence_sha256=None)`:
+electrical_evidence=None)`:
 
 1. **Job** from the Binding: `programming` + E/P/V list, or independent
    `read`. Single-operation Jobs (`operation: "erase"`) and `flash_cycle` are
@@ -58,16 +58,26 @@ electrical_evidence_sha256=None)`:
    each Job operation is assigned to the first segment declaring it and must be
    supported by that procedure; segments with no work are dropped (hardware steps
    stay); several segments require `segmented: true`.
-4. **Completion Policy / Target Finalization:** requested = explicit Job value or
-   the Profile default; it must be in `permitted` (`FINALIZATION_NOT_AUTHORIZED`)
-   and in the finalizing (last) procedure's `finalizations`
-   (`FINALIZATION_UNSUPPORTED`). Intermediate segments must support `NO_RESET`.
-   A procedure that always ends in `reset run` cannot list `NO_RESET`, so it
-   cannot satisfy the default.
+4. **Completion Policy / Target Finalization** (owner-approved, configurable):
+   requested = the Job's explicit `target_finalization`, otherwise `NO_RESET`;
+   `RESET_HALT` / `RESET_RUN` therefore always need explicit Job intent. It must
+   be in the Profile's `permitted` (`FINALIZATION_NOT_AUTHORIZED`) and in the
+   finalizing (last) procedure's `finalizations` (`FINALIZATION_UNSUPPORTED`).
+   An independent READ is always `NO_RESET` (`READ_FINALIZATION_DENIED`).
+   Intermediate segments must support `NO_RESET`. A procedure that always ends
+   in `reset run` cannot list `NO_RESET`, so it cannot satisfy the default.
+   After the finalizing segment no `reset.set` and no `power.set` may follow,
+   except `power.set off` after `NO_RESET` (`FINALIZATION_HARDWARE_CONFLICT`):
+   otherwise the declared end state would be contradicted or firmware started.
 5. **Hardware actions:** each action and named power/reset/signal resource must
    be declared by the (mock) hardware capabilities.
-6. **Electrical evidence:** a caller-resolved baseline digest must equal the
-   Profile reference (`ELECTRICAL_EVIDENCE_MISMATCH`). A `power.set on` step needs
+6. **Exact ICPN:** the Profile `manufacturer_icpn` must equal the Job Binding
+   `icpn` (`ICPN_MISMATCH`).
+7. **Electrical evidence:** the caller-resolved baseline
+   `{manufacturer_baseline_id, sha256, icpn}` (from
+   `ResolvedManufacturerProfile`) must equal the Profile reference
+   (`ELECTRICAL_EVIDENCE_MISMATCH`) and describe the exact Profile ICPN
+   (`ELECTRICAL_EVIDENCE_ICPN_MISMATCH`). A `power.set on` step needs
    it resolved (`ELECTRICAL_EVIDENCE_REQUIRED`, from the Electrical Programming
    Profile TODO in `docs/development/todo.md`). Site electrical compatibility stays
    `not_evaluated`.
