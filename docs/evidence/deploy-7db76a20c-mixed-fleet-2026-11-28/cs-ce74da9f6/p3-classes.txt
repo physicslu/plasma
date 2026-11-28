@@ -1,0 +1,2 @@
+z2 {'paired': True, 'device_authenticated': True, 'device_match': True, 'ppu_class': 'physical'} target None
+mock-ppu-01 {'paired': True, 'device_authenticated': True, 'device_match': True, 'ppu_class': 'mock'} target None

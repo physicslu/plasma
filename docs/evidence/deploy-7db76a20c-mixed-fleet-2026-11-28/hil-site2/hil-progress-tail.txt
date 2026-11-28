@@ -1,0 +1,2 @@
+[plasmactl] batch 9a654b8bbb7c47b01988ce8a99ea76aa RUNNING: z2:2 c3/3 P2 F0 R0 verify 0%
+[plasmactl] batch 9a654b8bbb7c47b01988ce8a99ea76aa COMPLETED: z2:2 c3/3 P3 F0 R0 PASS 100%

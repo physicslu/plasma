@@ -1,0 +1,9 @@
+site 1 job job-20261128-155642-86e7709a run 0998067fcbb4168a7aae0e970debaea4 binding 449c45606337 readback 8d3ffb02b80f owner 56d39075 safe_off VERIFIED OK
+site 2 job job-20261128-155642-bc719430 run c8fb36f0906b28432bab2b05ebf90b47 binding e950cac534e4 readback 8d3ffb02b80f owner 56d39075 safe_off VERIFIED OK
+site 3 job job-20261128-155642-7e251990 run 1d0e579614ccebc6c6cfb06fb759823a binding 975ec30a7a03 readback 8d3ffb02b80f owner 56d39075 safe_off VERIFIED OK
+site 4 job job-20261128-155643-5cb58431 run 5da2c9b5caa5c4bbfccdb62f1b5b1f5b binding e3af35f25825 readback 8d3ffb02b80f owner 56d39075 safe_off VERIFIED OK
+site 5 job job-20261128-155642-40701581 run d45a1f126d454ccdd1035cacd4b03234 binding f4570b5df7ab readback 8d3ffb02b80f owner 56d39075 safe_off VERIFIED OK
+site 6 job job-20261128-155643-20d4306c run f5245eb5a579884e36460c4329a1bf50 binding 2367dfa3280f readback 8d3ffb02b80f owner 56d39075 safe_off VERIFIED OK
+site 7 job job-20261128-155642-7ed6d3f7 run a1bfbad7dbdae9786a3cc3c2b11fea67 binding 19adf58e06da readback 8d3ffb02b80f owner 56d39075 safe_off VERIFIED OK
+site 8 job job-20261128-155643-144c0fbe run ed849eebacf4ba6a01a33e65fb158cdd binding 24619489f144 readback 8d3ffb02b80f owner 56d39075 safe_off VERIFIED OK
+receipts consistent: 8/8
