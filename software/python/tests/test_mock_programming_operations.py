@@ -33,6 +33,8 @@ from plasma_opf import bundle_v3
 from plasma_server import mock_resources
 from plasma_server.site_manager import SiteManager
 
+from .test_ofe1b_resource_reuse_job_image import execution_intent
+
 ICPN = "MOCK-STM32F103C8T6"
 FLASH_BASE = 0x08000000
 FLASH_SIZE = 64 * 1024
@@ -119,7 +121,8 @@ async def started_manager(config: PlasmaConfig, *, reserved: bool = True,
 def programming_request(identity: dict, operations: tuple[str, ...], image: bytes, *,
                         site_id: int = SITE, load_address: int = LOAD_ADDRESS,
                         address: int | None = None, length: int | None = None,
-                        ppu_id: str = PPU_ID, target: str = ICPN) -> JobRequest:
+                        ppu_id: str = PPU_ID, target: str = ICPN,
+                        finalization: str = "NO_RESET") -> JobRequest:
     resource = identity["resource_set"]
     takes_image = bundle_v3.operations_take_image(list(operations))
     asset = (bundle_v3.image_asset_descriptor(resource, image, load_address=load_address)
@@ -130,7 +133,8 @@ def programming_request(identity: dict, operations: tuple[str, ...], image: byte
     kinds = {package["kind"]: package["id"] for package in resource["packages"]}
     metadata = {"provider": kinds["platform-provider"],
                 "profile": kinds["programming-profile"],
-                "job_binding": binding}
+                "job_binding": binding,
+                "execution_intent": execution_intent(resource, finalization)}
     if asset is not None:
         metadata["job_image_asset"] = asset
     metadata.update(identity.get("reservation", {}))
@@ -406,7 +410,8 @@ def read_request(identity: dict, address: int, length: int, *,
                                               "length": sec_length}]},
                       metadata={"provider": kinds["platform-provider"],
                                 "profile": kinds["programming-profile"],
-                                "job_binding": binding, **identity.get("reservation", {})})
+                                "job_binding": binding, "execution_intent": execution_intent(resource),
+                                **identity.get("reservation", {})})
 
 
 def test_a_bound_read_publishes_the_c3_shaped_receipt_from_flash(tmp_path: Path):
@@ -420,6 +425,9 @@ def test_a_bound_read_publishes_the_c3_shaped_receipt_from_flash(tmp_path: Path)
             assert evidence == {
                 "result": "PASS", "read_address": LOAD_ADDRESS, "read_length": LENGTH,
                 "bytes_read": LENGTH, "sha256": sha(IMAGE_A), "safe_off": True,
+                # A read never resets: requested NO_RESET, nothing observed.
+                "finalization": {"requested": "NO_RESET", "execution": "NOT_REQUESTED",
+                                 "observed_target_state": "NOT_OBSERVED"},
             }
             interface = manager.interfaces[SITE]
             assert isinstance(interface, MockInterface)
@@ -475,4 +483,70 @@ def test_an_unbound_read_keeps_the_legacy_behaviour(tmp_path: Path):
         data = await interface.read(0, 16)
         assert data == b"\xff" * 16
         assert interface.operation_evidence is None
+    asyncio.run(scenario())
+
+
+# ------------------------------------- Programming Profile v2 Phase 2 (Mock Site)
+
+async def completion_manager(tmp_path: Path, permitted=("NO_RESET", "RESET_HALT", "RESET_RUN")):
+    """A Mock PPU whose Active Resource Set comes from a Route permitting an
+    explicit Completion Policy; admission is the real SiteManager path."""
+    config = mock_config(tmp_path)
+    site = next(s for s in config.sites if s.id == SITE)
+    document = mock_resources.mock_route_document(
+        icpn=str(site.target), **mock_resources.site_geometry(site))
+    document["profile"]["completion"] = {"permitted": list(permitted)}
+    identity = mock_resources.mock_resource_identity(bundle_v3.parse_route(document))
+    manager = SiteManager(config)
+    manager._active_resource_resolver = lambda: dict(identity)
+    manager._active_asset_set_reader = lambda: dict(mock_resources.mock_active_asset_set(identity))
+    await manager.start()
+    return manager, reserve(manager, identity)
+
+
+@pytest.mark.parametrize("finalization", ["NO_RESET", "RESET_HALT", "RESET_RUN"])
+def test_mock_site_runs_the_admitted_plan_and_reports_its_finalization(tmp_path, finalization):
+    async def scenario():
+        manager, identity = await completion_manager(tmp_path)
+        try:
+            result = await manager.submit(programming_request(
+                identity, ("erase", "program", "verify"), IMAGE_A, finalization=finalization))
+            assert result.state is JobState.SUCCESS, result.error
+            assert result.details["programming"]["finalization"] == {
+                "requested": finalization,
+                "execution": "NOT_REQUESTED" if finalization == "NO_RESET" else "SUCCEEDED",
+                "observed_target_state": "NOT_OBSERVED"}
+            echo = manager.registry.get(result.job_id).job_binding
+            assert echo["target_finalization"] == finalization
+            assert len(echo["execution_plan_sha256"]) == 64
+        finally:
+            await manager.shutdown()
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("case, code", [
+    ("not_permitted", "EXECUTION_PLAN_DENIED:FINALIZATION_NOT_AUTHORIZED"),
+    ("profile_tampered", "EXECUTION_INTENT_MISMATCH:PROFILE_SNAPSHOT_SHA256"),
+    ("no_intent", "EXECUTION_INTENT_REQUIRED"),
+])
+def test_mock_admission_refuses_an_unauthorized_or_forged_intent(tmp_path, case, code):
+    async def scenario():
+        manager, identity = await started_manager(mock_config(tmp_path))
+        try:
+            request = programming_request(identity, ("program",), IMAGE_A,
+                                          finalization="RESET_RUN" if case == "not_permitted"
+                                          else "NO_RESET")
+            metadata = dict(request.metadata)
+            if case == "profile_tampered":
+                metadata["execution_intent"] = {**metadata["execution_intent"],
+                                                "profile_snapshot_sha256": "0" * 64}
+            if case == "no_intent":
+                del metadata["execution_intent"]
+            with pytest.raises(PlasmaError) as caught:
+                await manager.submit(replace(request, metadata=metadata))
+            assert caught.value.message == code
+            assert manager.interfaces[SITE].flash_state.read(
+                manager.interfaces[SITE].image_store, LOAD_ADDRESS - FLASH_BASE, 16) == b"\xff" * 16
+        finally:
+            await manager.shutdown()
     asyncio.run(scenario())

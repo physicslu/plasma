@@ -7,6 +7,10 @@ An item leaves this register only when its backend invariant, recovery semantics
 ## High Priority
 
 
+### Programming Profile v2 Phase 2 — Managed Runtime Integration (Gate 1 approved 2026-11-29)
+
+**Status:** implemented Host-only in a Draft PR (Manager → PPU admission → C-3 Worker → ABI-v5 adapter → Receipt; default `NO_RESET`, explicit `RESET_HALT` / `RESET_RUN`). Contract: [Programming Profile v2 — Phase 2](../architecture/opf-programming-profile-v2-provider-neutral.md). **Open:** Gate 2 merge; deployment (the live Z2 Runtime still ends with `reset run`); Site HIL for NO_RESET / RESET_HALT / RESET_RUN (real OpenOCD chain abort, `verify_image` on STM32F1, post-`shutdown` target state NOT_VERIFIED); Route `profile.completion` for the shipped STM32F103C8T6 Route is an owner choice (today NO_RESET only); `PROGRAMMING_REQUIRED_RUN_ONCE`, `TEST_RUN`, Power Control and hardware actions remain out of scope.
+
 ### Legacy `flash_cycle` Retirement — Path 3 implementation Gate 1
 
 **Status:** PR #1469 merged at `b3cd58d3dc86667a1b9c708ecd943ec84b8d94d7`; post-merge Python/Web regression follow-up is pending in Draft PR #1470 under the same approved Path 3 Gate 1. Legacy admission/executors are removed; clients use ordered operations and independent read. Corrective PR acceptance and separate Gate 2 remain pending. HIL/deployment NOT_RUN.

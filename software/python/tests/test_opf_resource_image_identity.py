@@ -668,7 +668,7 @@ def test_same_resources_new_firmware_reuses_ppu_verified_resources(tmp_path):
     # U7: every Job is sent under its Batch Reservation (owner + token).
     assert set(gateway.posts[0]) == {
         "site_id", "operations", "timeout_s", "target", "provider", "profile",
-        "job_binding", "image_asset", "asset_base64",
+        "job_binding", "execution_intent", "image_asset", "asset_base64",
         "execution_owner_id", "resource_reservation_token"}
 
 

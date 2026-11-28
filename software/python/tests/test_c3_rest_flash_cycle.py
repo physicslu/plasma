@@ -275,6 +275,10 @@ class FlashSim:
         self.erase_report: tuple[int, int] | None = None  # forged OpenOCD erase report
         self.write_skew = 0  # simulated write landing away from the command
         self.nor = False  # True: a write can only clear bits (real NOR Flash)
+        # Command recorder: the -c commands OpenOCD actually reached, per run
+        # (a failing command is recorded, nothing after it is).
+        self.executed: list[list[str]] = []
+        self.fail_finalization = False  # the post-operation reset command fails
 
     def run(self, argv, **_kw):
         out = "SITE_ADMISSION_RECORD_ISSUED" if argv[-2] == "admit" else "revoked"
@@ -287,13 +291,22 @@ class FlashSim:
         commands = [argv[i + 1] for i, a in enumerate(argv[:-1]) if a == "-c"]
         rc = 0
         log = bytearray(SAFE)
+        executed: list[str] = []
+        self.executed.append(executed)
 
         def address(text: str) -> int:
             return int(text, 0) - self.base
 
         for command in commands:
-            if command.startswith("echo PLASMA_STAGE_"):
+            executed.append(command)
+            if command.startswith("echo "):
                 log += command[5:].encode() + b"\n"
+                continue
+            if command in ("reset run", "reset halt"):
+                if (self.fail_finalization
+                        and "echo PLASMA_FINALIZATION_STARTED" in executed):
+                    rc = 4  # OpenOCD stops at the first failing command
+                    break
                 continue
             path = re.search(r"\{([^{}]+)\}", command)
             tail = command[path.end():].split() if path else command.split()
@@ -323,6 +336,14 @@ class FlashSim:
                     rc = 5
                 data, start = Path(path.group(1)).read_bytes(), address(tail[0])
                 rc = rc or (0 if self.memory[start:start + len(data)] == data else 5)
+                log += b"verified %d bytes in 0.1s\n" % len(data)
+            elif command.startswith("verify_image "):
+                # OpenOCD core verify: a mismatch fails the command and stops
+                # the chain before anything after it.
+                data, start = Path(path.group(1)).read_bytes(), address(tail[0])
+                if self.memory[start:start + len(data)] != data:
+                    rc = 5
+                    break
                 log += b"verified %d bytes in 0.1s\n" % len(data)
             elif command.startswith("dump_image "):
                 if self.fail_at == "verify":

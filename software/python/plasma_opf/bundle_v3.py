@@ -34,6 +34,10 @@ ROUTE_SCHEMA = "plasma.opf.programming-route.v1"
 CAPABILITIES_SCHEMA = "plasma.ppu.provider-capabilities.v2"
 OPTIONS_SCHEMA = "plasma.ppu.provider-options.v1"
 FLASH_PROFILE_SCHEMA = "plasma.ppu.openocd-flash-profile.v1"
+# Target Completion Policy values a Route Profile may permit a Job to request
+# explicitly (Programming Profile v2). NO_RESET is the fixed default and is
+# always permitted; an omitted ``profile.completion`` permits only NO_RESET.
+COMPLETION_POLICIES = ("NO_RESET", "RESET_HALT", "RESET_RUN")
 # Controlled compatibility map: (Flash Profile schema, Driver ABI) -> the Site
 # interface a Route requires (U10). The physical SWD Driver ABI keeps
 # "openocd"; the Mock Driver ABI requires a "mock" Site, so a Mock Route can
@@ -101,6 +105,8 @@ class ProgrammingRoute:
     profile_version: str
     capabilities: dict[str, Any]
     flash_profile: dict[str, Any]
+    # Explicitly permitted Completion Policies; None: the Route declares none.
+    completion_permitted: tuple[str, ...] | None = None
 
     @property
     def icpn(self) -> str:
@@ -138,6 +144,7 @@ class ProgrammingRoute:
             "target_config": self.flash_profile["target_config"],
             "flash_base": self.flash_profile["flash_base"],
             "flash_size": self.flash_profile["flash_size"],
+            "completion_permitted": list(self.completion_permitted or COMPLETION_POLICIES[:1]),
         }
 
 
@@ -169,8 +176,17 @@ def parse_route(payload: object) -> ProgrammingRoute:
     provider, profile = payload["provider"], payload["profile"]
     _need(type(provider) is dict and set(provider) == {"id", "version", "options"},
           "ROUTE_PROVIDER_INVALID")
-    _need(type(profile) is dict and set(profile) == {
+    _need(type(profile) is dict and set(profile) - {"completion"} == {
         "id", "version", "capabilities", "flash_profile"}, "ROUTE_PROFILE_INVALID")
+    completion = None
+    if "completion" in profile:
+        raw = profile["completion"]
+        permitted = raw.get("permitted") if type(raw) is dict else None
+        _need(type(raw) is dict and set(raw) == {"permitted"} and type(permitted) is list
+              and all(type(x) is str for x in permitted)
+              and permitted == [x for x in COMPLETION_POLICIES if x in permitted]
+              and COMPLETION_POLICIES[0] in permitted, "ROUTE_COMPLETION_INVALID")
+        completion = tuple(permitted)
     for package in (provider, profile):
         _need(type(package["id"]) is str and SAFE_NAME.fullmatch(package["id"]) is not None
               and type(package["version"]) is str
@@ -224,7 +240,7 @@ def parse_route(payload: object) -> ProgrammingRoute:
         provider_id=provider["id"], provider_version=provider["version"],
         provider_options=options,
         profile_id=profile["id"], profile_version=profile["version"],
-        capabilities=caps, flash_profile=flash,
+        capabilities=caps, flash_profile=flash, completion_permitted=completion,
     )
 
 
@@ -335,6 +351,7 @@ SAFE_PPU_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
 PROVIDER_OPTIONS_FILE = "plasma-provider-options.json"
 CAPABILITIES_FILE = "plasma-provider.json"
 FLASH_PROFILE_FILE = "plasma-flash-profile.json"
+COMPLETION_FILE = "plasma-completion.json"
 
 
 def _resource_members(route: ProgrammingRoute) -> dict[str, bytes]:
@@ -345,6 +362,9 @@ def _resource_members(route: ProgrammingRoute) -> dict[str, bytes]:
         f"{provider_dir}/{PROVIDER_OPTIONS_FILE}": canonical_json(route.provider_options),
         f"{profile_dir}/{CAPABILITIES_FILE}": canonical_json(route.capabilities),
         f"{profile_dir}/{FLASH_PROFILE_FILE}": canonical_json(route.flash_profile),
+        **({} if route.completion_permitted is None else {
+            f"{profile_dir}/{COMPLETION_FILE}":
+                canonical_json({"permitted": list(route.completion_permitted)})}),
     }
 
 
@@ -382,6 +402,8 @@ def resource_set_descriptor(route: ProgrammingRoute) -> dict[str, Any]:
             "target_config": flash["target_config"], "flash_base": flash["flash_base"],
             "flash_size": flash["flash_size"],
             "erase_granularity": flash["erase_granularity"],
+            **({} if route.completion_permitted is None
+               else {"completion_permitted": list(route.completion_permitted)}),
         },
         "fpga_package": caps["fpga_package"],
         "image_package_kind": route.image_package_kind,
@@ -414,7 +436,7 @@ def parse_resource_set(payload: object) -> dict[str, Any]:
           and type(abi["driver_abi"]) is str and 0 < len(abi["driver_abi"]) <= 64
           and abi["transport"] == "fpga", "RESOURCE_ABI_INVALID")
     c = payload["constraints"]
-    _need(type(c) is dict and set(c) == {
+    _need(type(c) is dict and set(c) - {"completion_permitted"} == {
         "icpn", "operations", "max_image_bytes", "target_config",
         "flash_base", "flash_size", "erase_granularity"}
         and type(c["icpn"]) is str and 0 < len(c["icpn"]) <= 96
@@ -428,6 +450,10 @@ def parse_resource_set(payload: object) -> dict[str, Any]:
         and c["flash_base"] >= 0 and c["flash_size"] > 0 and c["erase_granularity"] > 0
         and c["flash_size"] % c["erase_granularity"] == 0
         and c["max_image_bytes"] <= c["flash_size"], "RESOURCE_CONSTRAINTS_INVALID")
+    permitted = c.get("completion_permitted", list(COMPLETION_POLICIES[:1]))
+    _need(type(permitted) is list and all(type(x) is str for x in permitted)
+          and permitted == [x for x in COMPLETION_POLICIES if x in permitted]
+          and COMPLETION_POLICIES[0] in permitted, "RESOURCE_CONSTRAINTS_INVALID")
     fw_kind = payload["image_package_kind"]
     _need(type(fw_kind) is str and SAFE_NAME.fullmatch(fw_kind) is not None
           and fw_kind not in RESOURCE_KINDS, "RESOURCE_IMAGE_KIND_INVALID")
@@ -658,10 +684,12 @@ def identity_from_manifest(manifest: object, read_file) -> tuple[dict[str, Any],
               and sha256_hex(raw) == entry["sha256"], "BUNDLE_FILE_MISMATCH")
         return raw
 
-    def member(package: Mapping[str, Any], name: str) -> object:
+    def member(package: Mapping[str, Any], name: str, *, optional: bool = False) -> object:
         path = f"payload/packages/{package.get('id')}/data/{name}"
         entries = [e for e in package.get("files") or [] if type(e) is dict
                    and e.get("path") == path]
+        if optional and not entries:
+            return None
         _need(len(entries) == 1, "BUNDLE_RESOURCE_FILE_MISSING")
         try:
             return json.loads(read(entries[0]), object_pairs_hook=_unique_pairs)
@@ -678,7 +706,9 @@ def identity_from_manifest(manifest: object, read_file) -> tuple[dict[str, Any],
                      "options": member(provider, PROVIDER_OPTIONS_FILE)},
         "profile": {"id": profile.get("id"), "version": profile.get("version"),
                     "capabilities": member(profile, CAPABILITIES_FILE),
-                    "flash_profile": member(profile, FLASH_PROFILE_FILE)},
+                    "flash_profile": member(profile, FLASH_PROFILE_FILE),
+                    **({} if (completion := member(profile, COMPLETION_FILE, optional=True))
+                       is None else {"completion": completion})},
     })
     resource = resource_set_descriptor(route)
     _need(canonical_json(resource["packages"]) == canonical_json([provider, profile]),

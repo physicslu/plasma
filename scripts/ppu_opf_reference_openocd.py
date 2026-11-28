@@ -557,7 +557,10 @@ async def execute_reference_flash(
             length=len(image) if image_operation else job_range["length"],
             erase_range=((window["load_address"], window["erase_length"])
                          if image_operation else None), attempt=attempt,
-            stage_event=stage_event)
+            stage_event=stage_event,
+            # The PPU-admitted Completion Policy (SiteManager Execution Plan);
+            # an admitted Binding without one requests no reset.
+            finalization=(job_binding or {}).get("target_finalization", "NO_RESET"))
     _need(worker_receipt is not None, "WORKER_ENGINE_RECEIPT_MISSING")
     return {**result, "opf_provider_package": binding.route.provider_package,
             "opf_profile_package": binding.route.profile_package,

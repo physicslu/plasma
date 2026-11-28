@@ -277,6 +277,10 @@ def retry_eligibility(run: Mapping[str, Any]) -> tuple[bool, str]:
     """Is this finished run a definite FAIL that a new attempt may follow?"""
     if run.get("outcome") != "FAIL":
         return False, f"OUTCOME_{run.get('outcome')}_IS_NOT_A_DEFINITE_FAIL"
+    if run.get("reason") == "FINALIZATION_FAILED":
+        # Every Flash step already ran; a new attempt would erase, program and
+        # reset the target again. The operator decides, never the Batch.
+        return False, "FINALIZATION_FAILED_NOT_RETRYABLE"
     trusted, why = terminal_evidence(run)
     return (True, "DEFINITE_FAIL_SAFE_OFF_VERIFIED") if trusted else (False, why)
 
@@ -310,7 +314,9 @@ def terminal_evidence(run: Mapping[str, Any] | None) -> tuple[bool, str]:
         return False, "SAFE_OFF_NOT_VERIFIED"
     if (receipt.get("observed_job_binding_sha256") != receipt.get("expected_job_binding_sha256")
             or receipt.get("observed_resource_set_sha256")
-            != receipt.get("expected_resource_set_sha256")):
+            != receipt.get("expected_resource_set_sha256")
+            or receipt.get("observed_execution_plan_sha256")
+            != receipt.get("expected_execution_plan_sha256")):
         # The PPU did not prove it ran the Job that was planned.
         return False, "JOB_IDENTITY_NOT_CONFIRMED"
     if receipt.get("safe_off") is not True:

@@ -100,7 +100,7 @@ def test_site_status_records_resource_duration_without_changing_payload(monkeypa
     manager._site_configs = {1: SimpleNamespace(enabled=True, interface="mock")}
     manager.workers = {}
     manager.ppu_snapshot = lambda: {"ppu_id": "ppu"}
-    manager.active_resources_snapshot = lambda: {"state": "VERIFIED"}
+    manager.active_resources_snapshot = lambda site_id=None: {"state": "VERIFIED"}
     manager._latest_job_summary = lambda site: None
     result = manager.status(site_id=1)
     assert result["ppu"]["active_resources"] == {"state": "VERIFIED"}

@@ -39,7 +39,7 @@ JOB_KINDS = (bundle_v3.PROGRAMMING, "read")
 # default and always permitted; any other value needs the Profile to permit it
 # AND an explicit Job request
 # (docs/architecture/opf-target-finalization-controlled-run-todo.md).
-FINALIZATIONS = ("NO_RESET", "RESET_HALT", "RESET_RUN")
+FINALIZATIONS = bundle_v3.COMPLETION_POLICIES
 DEFAULT_FINALIZATION = "NO_RESET"
 # Hardware actions allowed after the finalizing segment, per requested state.
 # A reset or power change there would contradict the requested end state
@@ -504,14 +504,109 @@ def build_execution_plan(
     return _snapshot(document, maximum=MAX_PLAN_BYTES)
 
 
-def finalization_record(plan: Snapshot, observed: str = "NOT_OBSERVED") -> dict:
+def finalization_record(plan: Snapshot | str, observed: str = "NOT_OBSERVED") -> dict:
     """Requested vs observed target state; never upgrades an unobserved state.
 
     NO_RESET is "reset/run not requested", not proof the MCU is halted or
-    stopped, so it is never ``verified``.
+    stopped, so it is never ``verified``. ``plan`` is a Plan snapshot or the
+    requested finalization itself (a Receipt reader has only that).
     """
-    requested = plan.data["target_finalization"]["requested"]
+    requested = (plan if type(plan) is str
+                 else plan.data["target_finalization"]["requested"])
+    _need(requested in FINALIZATIONS, "FINALIZATION_INVALID")
     _need(type(observed) is str and observed in OBSERVED_STATES, "OBSERVED_STATE_INVALID")
     expected = _FINAL_EXPECTS.get(requested)
     return {"requested": requested, "observed": observed,
             "verified": expected is not None and observed == expected}
+
+
+# --------------------------------------------------------------------------
+# Managed Runtime integration (Phase 2). The Profile is not a second store:
+# it is derived from the Programming Resource Set the Manager builds from its
+# Controller-local Route and the PPU re-derives from its verified Active Set,
+# so both sides hash the same document. The procedures are what an installed
+# Site interface declares, never a Route, Bundle or frontend claim.
+# --------------------------------------------------------------------------
+
+#: What the Provider reports it did about the requested finalization.
+FINALIZATION_EXECUTIONS = ("NOT_REQUESTED", "SUCCEEDED", "FAILED", "NOT_EXECUTED", "UNKNOWN")
+PROGRAMMING_PROCEDURE = "programming"
+READ_PROCEDURE = "read"
+#: One Site session per Job: the ordered E/P/V list, or an independent READ.
+#: READ never resets or starts the target.
+SINGLE_SESSION_PROCEDURES = (
+    {"id": PROGRAMMING_PROCEDURE, "operations": list(_EPV), "segmented": False,
+     "finalizations": list(FINALIZATIONS)},
+    {"id": READ_PROCEDURE, "operations": ["read"], "segmented": False,
+     "finalizations": [DEFAULT_FINALIZATION]},
+)
+
+
+def profile_from_resource_set(resource: Mapping[str, Any]) -> Snapshot:
+    """The Profile v2 of one Programming Resource Set (OFE-1A descriptor).
+
+    One Memory Region is exactly the Route's Flash window (``flash_base`` /
+    ``flash_size`` / ``erase_granularity``); Banks are not Regions, so a
+    legal cross-Bank window stays one Region. ``program_unit`` is the erase
+    unit because the existing Flash window already admits an Image only on
+    an erase boundary: nothing is relaxed. ``completion_permitted`` comes
+    from the Route Profile (``NO_RESET`` only when the Route declares none).
+    """
+    try:
+        c = resource["constraints"]
+        kinds = {p["kind"]: p["id"] for p in resource["packages"]}
+        operations = [op for op in _EPVR if op in c["operations"]]
+        workflows: dict[str, Any] = {bundle_v3.PROGRAMMING: {"steps": [
+            {"id": PROGRAMMING_PROCEDURE, "type": "provider.execute",
+             "procedure": PROGRAMMING_PROCEDURE}]}}
+        if "read" in operations:
+            workflows["read"] = {"steps": [{"id": READ_PROCEDURE, "type": "provider.execute",
+                                            "procedure": READ_PROCEDURE}]}
+        document = {
+            "schema": PROFILE_SCHEMA,
+            "identity": {"profile_id": kinds["programming-profile"],
+                         "part_number": c["icpn"], "manufacturer_icpn": c["icpn"]},
+            "provider": {"id": kinds["platform-provider"], "settings": {}},
+            "memory": {"regions": [{
+                "id": "flash", "address": c["flash_base"], "size": c["flash_size"],
+                "erase_unit": c["erase_granularity"],
+                "program_unit": c["erase_granularity"], "operations": operations}]},
+            "workflows": workflows,
+            "completion": {"permitted": list(c.get("completion_permitted",
+                                                   [DEFAULT_FINALIZATION]))},
+        }
+    except (KeyError, TypeError, AttributeError) as exc:
+        raise ProfileV2Error("RESOURCE_SET_INVALID") from exc
+    return parse_profile_v2(document)
+
+
+def installed_capabilities(provider_id: str, procedures: object) -> Snapshot:
+    """Execution capabilities of the Provider an installed interface runs."""
+    return parse_provider_execution_capabilities({
+        "schema": EXECUTION_CAPABILITIES_SCHEMA, "provider_id": provider_id,
+        "procedures": ([dict(p) for p in procedures]
+                       if type(procedures) in (list, tuple) else procedures),
+        "hardware_callback": False})
+
+
+def managed_execution_identity(
+    resource: Mapping[str, Any], capabilities: Snapshot, *, job_id: str,
+    job_binding: Mapping[str, Any], asset_set_sha256: str,
+    target_finalization: str | None,
+) -> dict[str, Any]:
+    """Profile / Capability / Plan identity of one managed Job.
+
+    The Manager and the PPU call this with their own copies of the same
+    inputs (Resource Set, installed capabilities, Job Binding, Job ID, Active
+    Asset Set, requested finalization); equal digests are the agreement.
+    The Plan references the Job Binding digest, so its own digest travels
+    beside the Binding (admission identity / Receipt), never inside it.
+    """
+    profile = profile_from_resource_set(resource)
+    plan = build_execution_plan(
+        profile, capabilities, job_id=job_id, job_binding=job_binding,
+        asset_set_sha256=asset_set_sha256, target_finalization=target_finalization)
+    return {"profile_snapshot_sha256": profile.sha256,
+            "provider_capabilities_sha256": capabilities.sha256,
+            "execution_plan_sha256": plan.sha256,
+            "target_finalization": plan.data["target_finalization"]["requested"]}
