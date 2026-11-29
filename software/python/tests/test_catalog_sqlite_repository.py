@@ -775,6 +775,19 @@ def test_l1_to_l2_uses_existing_exact_provider_applicability(tmp_path: Path, mon
     matching = next(item for item in body["results"] if item["icpn"] == record.identifier)
     assert matching["programming_qualification"]["provider"]["provider_id"] == "openocd-upstream"
     assert revision != initial
+    target = tmp_path / "product.sqlite3"
+    product_revision = repo.export_product_snapshot(target, expected_source_revision=revision, actor="owner")
+    # Evidence must remain in engineering, while the artifact is readable
+    # independently even if the engineering receipt becomes unavailable.
+    assert stored_path.read_bytes() == source_bytes
+    stored_path.unlink()
+    product = CatalogSqliteShadowRepository(target).read_product_snapshot(expected_revision=product_revision)
+    projected = product.qualifications[(record.vendor.casefold(), record.identifier.casefold())]
+    assert projected["catalog_level"] == 2
+    assert "publication_evidence" not in projected
+    with pytest.raises(DeviceCatalogIntegrityError):
+        repo.export_product_snapshot(tmp_path / "invalid.sqlite3", expected_source_revision=revision, actor="owner")
+    assert not (tmp_path / "invalid.sqlite3").exists()
 
 
 def test_rollback_rejects_cross_revision_l3_loss_without_audit(tmp_path: Path) -> None:
@@ -1673,3 +1686,63 @@ def test_stage_identity_is_bound_to_actor_and_parent(tmp_path: Path) -> None:
     with pytest.raises(DeviceCatalogIntegrityError, match="stale"):
         repo.publish_staged(owner_stage, actor="owner")
     assert repo.publish_staged(restaged, actor="owner") != published
+
+def test_product_export_is_fresh_complete_and_revision_bound(tmp_path: Path, monkeypatch) -> None:
+    from plasma_web.catalog_product_projection import project_product_qualification
+
+    repo = CatalogSqliteShadowRepository(tmp_path / "engineering.sqlite3")
+    registry = get_default_programming_qualification_registry()
+    source_revision = repo.import_verified_manifest(default_catalog_manifest_path(), qualification_registry=registry)
+    target = tmp_path / "product.sqlite3"
+    with pytest.raises(DeviceCatalogIntegrityError, match="source revision mismatch"):
+        repo.export_product_snapshot(target, expected_source_revision="0" * 64, actor="owner")
+    assert not target.exists()
+    revision = repo.export_product_snapshot(target, expected_source_revision=source_revision, actor="owner")
+    assert repo.read_active().revision_sha256 == source_revision
+    original = target.read_bytes()
+    with pytest.raises(DeviceCatalogIntegrityError, match="already exists"):
+        repo.export_product_snapshot(target, expected_source_revision=source_revision, actor="owner")
+    assert target.read_bytes() == original
+    with sqlite3.connect(target) as conn:
+        tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        assert not tables.intersection({"catalog_evidence", "catalog_staging"})
+        assert {"controller_overlays", "programming_profiles", "programming_profile_revisions"} <= tables
+    artifact = CatalogSqliteShadowRepository(target)
+    with pytest.raises(DeviceCatalogIntegrityError, match="expected revision mismatch"):
+        artifact.read_product_snapshot(expected_revision="0" * 64)
+    with pytest.raises(DeviceCatalogIntegrityError, match="unsupported SQLite Catalog schema"):
+        artifact.read_active()
+    # An artifact read must not use the source registry, manifest or CAS.
+    def unexpected(*args, **kwargs):
+        raise AssertionError("engineering source accessed")
+    monkeypatch.setattr("plasma_web.programming_qualification.get_default_programming_qualification_registry", unexpected)
+    monkeypatch.setattr(DeviceCatalog, "from_manifest", unexpected)
+    monkeypatch.setattr(CatalogSqliteShadowRepository, "_read_evidence", unexpected)
+    snapshot = artifact.read_product_snapshot(expected_revision=revision)
+    assert snapshot.catalog.records == registry._catalog.records
+    assert len(snapshot.qualifications) == snapshot.size
+    for record in snapshot.catalog.records:
+        key = (record.vendor.casefold(), record.identifier.casefold())
+        assert snapshot.qualifications[key] == project_product_qualification(
+            record, registry.describe(record.vendor, record.identifier))
+    with sqlite3.connect(target) as conn:
+        conn.execute("UPDATE catalog_records SET qualification_json='{}' WHERE ordinal=0")
+    with pytest.raises(DeviceCatalogIntegrityError, match="digest/row count mismatch"):
+        artifact.read_product_snapshot(expected_revision=revision)
+
+
+def test_product_export_rejects_noncanonical_unpublished_qualification(tmp_path: Path) -> None:
+    registry = get_default_programming_qualification_registry()
+    class Altered:
+        _catalog = registry._catalog
+        def describe(self, vendor, icpn):
+            q = registry.describe(vendor, icpn)
+            if icpn == "STM32F103C8T6":
+                q["reviewed"] = False
+            return q
+    repo = CatalogSqliteShadowRepository(tmp_path / "untrusted.sqlite3")
+    revision = repo.import_verified_manifest(default_catalog_manifest_path(), qualification_registry=Altered())
+    target = tmp_path / "product.sqlite3"
+    with pytest.raises(DeviceCatalogIntegrityError, match="unapproved engineering qualification drift"):
+        repo.export_product_snapshot(target, expected_source_revision=revision, actor="owner")
+    assert not target.exists()
