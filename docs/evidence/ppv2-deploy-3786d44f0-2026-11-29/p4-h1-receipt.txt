@@ -1,0 +1,16 @@
+run 16e31b296bea851c2459189af865dc7f outcome PASS None
+job_id job-20261129-130110-9099c959
+job_state success
+flash_result PASS
+safe_off True
+safe_off_source job_details
+bytes_verified 62800
+readback_sha256 e691ab23b835bfe0b4ec5e2ae6f8ddb913d84be502c4065e985c5ad2ba72682c
+observed_resource_set_sha256 b4495a1c5d97fad15108d27e4886bce3d56108f1d3f7dbddee1aa2d5c6250f95
+observed_profile_snapshot_sha256 4951ffef6b872d6937cf5afaf8797d6822af592569a43c373a666586e0abe162
+expected_execution_plan_sha256 93c89d44e216ea67261f96660d3b97b6258d7e1e8f57fd145d1d33e3f5efac7b
+observed_execution_plan_sha256 93c89d44e216ea67261f96660d3b97b6258d7e1e8f57fd145d1d33e3f5efac7b
+observed_target_finalization NO_RESET
+finalization {'requested': 'NO_RESET', 'reported_requested': 'NO_RESET', 'execution': 'NOT_REQUESTED', 'observed_target_state': 'NOT_OBSERVED', 'verified': False}
+provider_settings {'planned': {}, 'reported': None, 'adapter_khz': 2000}
+elapsed_ms 9140

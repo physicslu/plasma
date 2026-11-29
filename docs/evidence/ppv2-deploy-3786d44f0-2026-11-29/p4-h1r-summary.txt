@@ -1,0 +1,5 @@
+batch 15b7ad98eabcf69822d9c21046ca2ed7 outcome PASS run dff4252b35381aba85a0900bcb1c1545 job job-20261129-130141-43159ad7
+read bytes 65536 sha256 ef36264961afc531d4c18b0e068f7018cac3ce872513056f5de26cc56be07deb
+first 62800 B == image: True
+finalization {'requested': 'NO_RESET', 'reported_requested': 'NO_RESET', 'execution': 'NOT_REQUESTED', 'observed_target_state': 'NOT_OBSERVED', 'verified': False} observed NO_RESET
+plan_ok True safe_off True

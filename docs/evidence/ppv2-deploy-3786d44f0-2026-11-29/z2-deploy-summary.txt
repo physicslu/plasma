@@ -1,0 +1,15 @@
+    "changed_files": [
+      "ppu_opf_reference_openocd.py",
+      "ppu_site_adapter_abi5.py",
+      "ppu_site_worker.py"
+      "release_id": "0.2.1-3786d44f0199",
+        "module": "ppu_site_adapter_abi5.py"
+      "transaction_id": "a06ddffd-3ef4-4f4e-b327-26fcf9a2bf3a"
+    "release_id": "0.2.1-3786d44f0199",
+    "result": "PASS",
+  "result": "PASS",
+    "api_transaction_id": null,
+    "release_id": "0.2.1-3786d44f0199",
+    "transaction_id": "a06ddffd-3ef4-4f4e-b327-26fcf9a2bf3a",
+{"controller_credential_access": "NONE", "g13": {"admission": "controller-admission-socket", "bound_to_bootstrap_identity": true, "controller_generation": 2, "device_id": "ppu-device-7ed4b30913a9bf6101da5a7a"}, "gateway": {"execution": "ready", "gateway": "alive"}, "http_methods_used": ["GET"], "result": "PASS", "schema": "plasma.ppu.runtime-local-readiness.v1", "signed_ps_loopback": "DELEGATED_TO_MANAGER_ACCEPTANCE"}
+DEPLOY_RC=0
