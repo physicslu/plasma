@@ -362,6 +362,11 @@ def test_f101_high_xl_24_isolated_publish_preserves_customer_profiles(tmp_path: 
     }
     repo.save_local_records([customer], actor="test-owner")
     saved_profile = repo.local_records()
+    controller_profile = {"profile_id": "controller-f101-profile", "official": False,
+                          "execution_authorized": False, "catalog_level": 1,
+                          "job_selectable": False}
+    repo.put_local_profile("controller-a", "STMicroelectronics", "STM32F101RFT6",
+                           controller_profile, actor="test-owner")
     changes = []
     for row in exacts:
         q = json.loads(json.dumps(registry.describe(row.vendor, row.identifier)))
@@ -392,9 +397,11 @@ def test_f101_high_xl_24_isolated_publish_preserves_customer_profiles(tmp_path: 
     assert all(after.qualifications[key]["job_selectable"] for key in keys)
     assert after.qualifications[("stmicroelectronics", "stm32f101rbh6")]["catalog_level"] == 1
     assert repo.local_records() == saved_profile
+    assert repo.get_local_profile("controller-a", "STMicroelectronics", "STM32F101RFT6") == controller_profile
     repo.rollback(initial, actor="f101-high-xl-test")
     assert repo.read_active().revision_sha256 == initial
     assert repo.local_records() == saved_profile
+    assert repo.get_local_profile("controller-a", "STMicroelectronics", "STM32F101RFT6") == controller_profile
 
 
 def test_data_only_publish_l1_search_rollback_and_audit(tmp_path: Path, monkeypatch) -> None:
