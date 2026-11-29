@@ -1,0 +1,4 @@
+{"backup":"~/.local/state/plasma/local-control-station/backups/catalog-pre-profile-20261129.sqlite3","result":"BACKUP_VERIFIED"}
+catalog.sqlite3 user_version 3 integrity ok
+catalog-pre-profile-20261129.sqlite3 user_version 3 integrity ok
+sha256 73713c6489630d1cc4c0de88c9d402b4589e17a0e6776e65181aa58c6b06a9c6
