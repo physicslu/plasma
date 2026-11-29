@@ -11,6 +11,9 @@ from plasma_web.openocd_software_qualification import (
     OpenOCDSoftwareQualificationRegistry,
     F102_QUALIFICATION_REL,
     F101_QUALIFICATION_REL,
+    F101_HIGH_XL_QUALIFICATION_REL,
+    F100_QUALIFICATION_REL,
+    CONNECTIVITY_QUALIFICATION_REL,
     REQUIRED_OPERATIONS,
     ROOT,
     get_default_openocd_software_qualification_registry,
@@ -33,6 +36,12 @@ EVIDENCE_FILES = (
     "release/openocd-qualification/openocd-0.12.0-stm32f103-v11.json",
     "release/openocd-qualification/openocd-0.12.0-stm32f102-13-v1.json",
     "release/openocd-qualification/openocd-0.12.0-stm32f101-low-medium-30-v1.json",
+    "release/openocd-qualification/openocd-0.12.0-stm32f101-high-xl-24-v1.json",
+    "release/openocd-qualification/openocd-0.12.0-stm32f100-value-line-61-v1.json",
+    "release/openocd-qualification/openocd-0.12.0-stm32f105-f107-connectivity-30-v1.json",
+    "data/ic-support/profiles/programming/stm32f1-connectivity-line-flash-v1.json",
+    "data/ic-support/profiles/programming/stm32f100-low-medium-flash-v1.json",
+    "data/ic-support/profiles/programming/stm32f100-high-flash-v1.json",
     "release/openocd-qualification/openocd-0.12.0-stm32f103-xl-20-v1.json",
     "release/openocd-qualification/stm32f103-xl-manufacturer-documentary-lock-v1.json",
     "release/openocd-qualification/catalog-stm32f103-xl-lqfp64-route-v1.json",
@@ -197,8 +206,14 @@ class OpenOCDSoftwareQualificationV1Tests(unittest.TestCase):
                      if row.identifier.startswith("STM32F102"))
         f101 = tuple(row.identifier for row in self.catalog.records
                      if row.identifier.startswith("STM32F101") and row.identifier != "STM32F101RBH6"
-                     and row.base_device[10] in "468B")
-        expected = tuple(sorted((*expected, *extra, *LOW_DENSITY_EXACT, *XL_EXACT, *f102, *f101)))
+                     and row.base_device[10] in "468BCDEFG")
+        f100 = tuple(row.identifier for row in self.catalog.records
+                     if row.identifier.startswith("STM32F100") and row.identifier != "STM32F100VET6")
+        connectivity = tuple(row.identifier for row in self.catalog.records
+                             if row.identifier.startswith(("STM32F105", "STM32F107"))
+                             and row.identifier not in {"STM32F105RCT6V", "STM32F105RCT6W"})
+        expected = tuple(sorted((*expected, *extra, *LOW_DENSITY_EXACT, *XL_EXACT,
+                                 *f102, *f101, *f100, *connectivity)))
         self.assertEqual(
             self.registry.supported_exact_icpns("STMicroelectronics"),
             expected,
@@ -447,21 +462,21 @@ class OpenOCDSoftwareQualificationV1Tests(unittest.TestCase):
     def test_default_registry_is_available_in_full_source_tree(self):
         registry = get_default_openocd_software_qualification_registry()
         self.assertIsNotNone(registry)
-        self.assertEqual(registry.summary["supported_exact_icpns"], 152)
-        self.assertEqual(registry.summary["reviewed_exact_icpns"], 152)
+        self.assertEqual(registry.summary["supported_exact_icpns"], 264)
+        self.assertEqual(registry.summary["reviewed_exact_icpns"], 264)
         self.assertEqual(
             registry.summary["unreviewed_default_unknown_exact_icpns"],
-            registry.summary["catalog_exact_icpns"] - 152,
+            registry.summary["catalog_exact_icpns"] - 264,
         )
         self.assertEqual(
             registry.summary["qualification_id"],
-            "adr0002-phase2-openocd-012-stm32f101-low-medium-30-v1",
+            "adr0002-phase2-openocd-012-stm32f105-f107-connectivity-30-v1",
         )
         self.assertEqual(
             registry.summary["selector_visibility_rule"],
             "CATALOG_LEVEL_2_PROGRAMMABLE",
         )
-        self.assertEqual(len(registry.reviewed_exact_keys), 152)
+        self.assertEqual(len(registry.reviewed_exact_keys), 264)
 
     def test_f102_exact_e_p_v_r_and_source_lock_fail_closed(self):
         evidence = json.loads((ROOT / F102_QUALIFICATION_REL).read_text())
@@ -540,6 +555,128 @@ class OpenOCDSoftwareQualificationV1Tests(unittest.TestCase):
                 lambda x: x["records"].pop(),
             ):
                 candidate = json.loads((ROOT / F101_QUALIFICATION_REL).read_text())
+                mutate(candidate)
+                path.write_text(json.dumps(candidate))
+                with self.assertRaises(DeviceCatalogIntegrityError):
+                    OpenOCDSoftwareQualificationRegistry(self.catalog, root)
+
+    def test_f101_high_xl_exact_geometry_and_source_lock(self):
+        evidence = json.loads((ROOT / F101_HIGH_XL_QUALIFICATION_REL).read_text())
+        self.assertEqual(len(evidence["records"]), 24)
+        self.assertEqual(sum(r["density_class"] == "high" for r in evidence["records"]), 15)
+        for row in evidence["records"]:
+            with self.subTest(icpn=row["icpn"]):
+                q = self.registry.describe("STMicroelectronics", row["icpn"])
+                self.assertEqual(q["software_state"], "SUPPORTED")
+                geom = q["programming"]["flash_geometry"]
+                self.assertEqual(geom["main_flash_size_bytes"], row["flash_size_bytes"])
+                self.assertEqual(geom["erase_unit_bytes"], 2048)
+                self.assertEqual(geom["program_unit_bytes"], 2)
+                self.assertEqual(geom["page_count"], row["page_count"])
+                self.assertTrue(all(q["operations"][op]["state"] == "SUPPORTED"
+                                    for op in REQUIRED_OPERATIONS))
+                self.assertIn("MASS_ERASE", q["programming"]["blocked_operations"])
+                self.assertIn("FULL_BANK_ERASE", q["programming"]["blocked_operations"])
+                self.assertFalse(q["physical_programming_qualified"])
+        self.assertEqual(self.registry.state_for("STMicroelectronics", "STM32F101RBH6"),
+                         "UNKNOWN")
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            copy_evidence_tree(root)
+            path = root / F101_HIGH_XL_QUALIFICATION_REL
+            for mutate in (
+                lambda x: x["authorities"]["xl_profile"].update(git_blob_sha1="0" * 40),
+                lambda x: x["records"][0].update(flash_size_bytes=0),
+                lambda x: x["package_routes"]["LQFP144"]["swclk"].update(pin=0),
+                lambda x: x["records"].pop(),
+            ):
+                candidate = json.loads((ROOT / F101_HIGH_XL_QUALIFICATION_REL).read_text())
+                mutate(candidate)
+                path.write_text(json.dumps(candidate))
+                with self.assertRaises(DeviceCatalogIntegrityError):
+                    OpenOCDSoftwareQualificationRegistry(self.catalog, root)
+
+    def test_f100_value_line_exact_geometry_routes_and_source_lock(self):
+        evidence = json.loads((ROOT / F100_QUALIFICATION_REL).read_text())
+        exact = {row["icpn"] for row in evidence["records"]}
+        self.assertEqual(len(exact), 60)
+        self.assertEqual(exact, {row.identifier for row in self.catalog.records
+                                 if row.identifier.startswith("STM32F100") and row.identifier != "STM32F100VET6"})
+        self.assertEqual(self.registry.state_for("STMicroelectronics", "STM32F100VET6"), "UNKNOWN")
+        self.assertEqual(set(evidence["package_routes"]),
+                         {"LQFP48", "LQFP64", "LQFP100", "LQFP144", "TFBGA64"})
+        self.assertEqual(evidence["package_routes"]["TFBGA64"]["swdio"]["pin"], "A8")
+        self.assertEqual(evidence["package_routes"]["TFBGA64"]["swclk"]["pin"], "A7")
+        for row in evidence["records"]:
+            with self.subTest(icpn=row["icpn"]):
+                q = self.registry.describe("STMicroelectronics", row["icpn"])
+                self.assertEqual(q["software_state"], "SUPPORTED")
+                geom = q["programming"]["flash_geometry"]
+                self.assertEqual(geom["main_flash_size_bytes"], row["flash_size_bytes"])
+                self.assertEqual(geom["page_count"], row["page_count"])
+                self.assertEqual(geom["erase_unit_bytes"],
+                                 1024 if row["density_class"] == "low_medium" else 2048)
+                self.assertEqual(geom["program_unit_bytes"], 2)
+                self.assertTrue(all(q["operations"][op]["state"] == "SUPPORTED"
+                                    for op in REQUIRED_OPERATIONS))
+                self.assertIn("MASS_ERASE", q["programming"]["blocked_operations"])
+                self.assertIn("FULL_BANK_ERASE", q["programming"]["blocked_operations"])
+                self.assertFalse(q["physical_programming_qualified"])
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            copy_evidence_tree(root)
+            path = root / F100_QUALIFICATION_REL
+            for mutate in (
+                lambda x: x["authorities"]["ordering"].update(git_blob_sha1="0" * 40),
+                lambda x: x["records"][0].update(flash_size_bytes=0),
+                lambda x: x["silicon"]["high"].update(device_id="0x414"),
+                lambda x: x["package_routes"]["TFBGA64"]["swdio"].update(pin="A7"),
+                lambda x: x["records"].pop(),
+            ):
+                candidate = json.loads((ROOT / F100_QUALIFICATION_REL).read_text())
+                mutate(candidate)
+                path.write_text(json.dumps(candidate))
+                with self.assertRaises(DeviceCatalogIntegrityError):
+                    OpenOCDSoftwareQualificationRegistry(self.catalog, root)
+
+    def test_connectivity_exact_geometry_routes_and_source_lock(self):
+        evidence = json.loads((ROOT / CONNECTIVITY_QUALIFICATION_REL).read_text())
+        exact = {row["icpn"] for row in evidence["records"]}
+        excluded = {"STM32F105RCT6V", "STM32F105RCT6W"}
+        self.assertEqual(len(exact), 28)
+        self.assertEqual(exact | excluded,
+                         {row.identifier for row in self.catalog.records
+                          if row.identifier.startswith(("STM32F105", "STM32F107"))})
+        self.assertEqual(set(evidence["package_routes"]),
+                         {"LQFP64", "LQFP100", "LFBGA100"})
+        for icpn in excluded:
+            self.assertEqual(self.registry.state_for("STMicroelectronics", icpn), "UNKNOWN")
+        for row in evidence["records"]:
+            with self.subTest(icpn=row["icpn"]):
+                q = self.registry.describe("STMicroelectronics", row["icpn"])
+                self.assertEqual(q["software_state"], "SUPPORTED")
+                self.assertEqual(q["programming"]["flash_geometry"]["main_flash_size_bytes"],
+                                 row["flash_size_bytes"])
+                self.assertEqual(q["programming"]["flash_geometry"]["page_count"],
+                                 row["page_count"])
+                self.assertEqual(q["programming"]["flash_geometry"]["erase_unit_bytes"], 2048)
+                self.assertEqual(q["programming"]["flash_geometry"]["program_unit_bytes"], 2)
+                self.assertIn("MASS_ERASE", q["programming"]["blocked_operations"])
+                self.assertIn("FULL_BANK_ERASE", q["programming"]["blocked_operations"])
+                self.assertTrue(all(q["operations"][op]["state"] == "SUPPORTED"
+                                    for op in REQUIRED_OPERATIONS))
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            copy_evidence_tree(root)
+            path = root / CONNECTIVITY_QUALIFICATION_REL
+            for mutate in (
+                lambda x: x["authorities"]["programming_profile"].update(git_blob_sha1="0" * 40),
+                lambda x: x["records"][0].update(flash_size_bytes=0),
+                lambda x: x["silicon"].update(device_id="0x414"),
+                lambda x: x["package_routes"]["LFBGA100"]["swdio"].update(pin="A9"),
+                lambda x: x["records"].pop(),
+            ):
+                candidate = json.loads((ROOT / CONNECTIVITY_QUALIFICATION_REL).read_text())
                 mutate(candidate)
                 path.write_text(json.dumps(candidate))
                 with self.assertRaises(DeviceCatalogIntegrityError):
