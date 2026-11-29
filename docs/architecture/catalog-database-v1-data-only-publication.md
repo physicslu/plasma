@@ -215,6 +215,13 @@ python3 -m plasma_web.catalog_sqlite_repository --db /manager-data/catalog.sqlit
 python3 -m plasma_web.catalog_sqlite_repository --db /manager-data/catalog.sqlite3 --rollback PREVIOUS_REVISION --actor catalog-owner
 ```
 
+Programming Profile v2 Phase 3 adds schema v4 (`programming_profiles`,
+`programming_profile_revisions`) for Controller-local execution Profiles: created
+additively on the first Profile write, never touched by Stage / Publish / Rollback,
+included in `--backup PATH` / `--restore PATH --actor …` (SQLite online backup with
+integrity, foreign-key and schema checks). See
+[Programming Profile v2](opf-programming-profile-v2-provider-neutral.md).
+
 Controller-local Profiles use `--local-file` with `namespace`, `manufacturer`,
 `exact_icpn` and `profile`; they remain in `controller_overlays`, outside the
 official Selector. Their payload must have `official=false`,

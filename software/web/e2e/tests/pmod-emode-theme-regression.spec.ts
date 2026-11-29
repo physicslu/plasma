@@ -223,7 +223,9 @@ test("Emode v2 keeps workspace density while Programming Job follows the shared 
   expect(header!.height).toBeLessThanOrEqual(90);
   expect(kpis!.height).toBeLessThanOrEqual(180);
   expect(jobBox!.height).toBeGreaterThan(250);
-  expect(jobBox!.height).toBeLessThan(400);
+  // +1 compact row: the Programming Profile Selector below the selected Target
+  // IC (Programming Profile v2 Phase 3, owner Gate 1); the budget was 400.
+  expect(jobBox!.height).toBeLessThan(430);
   expect(setup!.y + setup!.height).toBeLessThanOrEqual(jobBox!.y);
   expect(jobBox!.y + jobBox!.height).toBeLessThanOrEqual(liveStatus!.y);
   await expect(page.locator(".recentEvents")).toHaveCount(0);

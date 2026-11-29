@@ -429,6 +429,11 @@ export type ProgrammingBatch = {
    * records that predate the classification (read as "unknown").
    */
   ppu_class?: "mock" | "physical" | "unknown";
+  /** The Completion Policy every Job of this Batch requested. */
+  target_finalization?: CompletionPolicy;
+  /** The user Profile revision frozen at Batch start; null: built-in Profile. */
+  profile?: (ProgrammingProfileReference & { display_name: string; base_route_id: string;
+    snapshot: ProfileDocument }) | null;
   policy: BatchPolicy;
   state: string;
   execution_status: string;
@@ -477,6 +482,10 @@ export type BatchInput = (
   repeat?: number;
   /** Wait for the operator after each Cycle; true when absent. */
   replaceIc?: boolean;
+  /** The selected user Programming Profile revision; absent: built-in. */
+  profile?: ProgrammingProfileReference | null;
+  /** This Job's explicit Completion Policy; NO_RESET when absent. */
+  targetFinalization?: CompletionPolicy;
 };
 
 /**
@@ -497,6 +506,10 @@ export async function startProgrammingBatch(
     repeat: input.repeat ?? 1, replace_ic_before_next_cycle: input.replaceIc ?? true,
     // Manager-issued: admits at most one Batch and can be reconciled later.
     start_id: startId,
+    // The Manager freezes this exact revision once for the whole Batch.
+    ...(input.profile ? { profile: { ...input.profile } } : {}),
+    ...(input.targetFinalization && input.targetFinalization !== "NO_RESET"
+      ? { target_finalization: input.targetFinalization } : {}),
   };
   const body = "image" in input
     ? { ...common, image_base64: bytesToBase64(input.image), image_filename: input.filename }
@@ -649,4 +662,119 @@ export async function voidStart(startId: string, alias: string): Promise<StartRe
       body: JSON.stringify({ void: PROGRAMMING_VOID_TOKEN }),
     });
   return payload.reconciliation;
+}
+
+// ---------------------------------------------------------------------------
+// Controller-local Programming Profiles (Programming Profile v2 Phase 3).
+// Browser -> same-origin BFF -> Manager. The Manager validates and persists
+// (SQLite Catalog database); the Browser never decides what is executable.
+
+export const COMPLETION_POLICIES = ["NO_RESET", "RESET_HALT", "RESET_RUN"] as const;
+export type CompletionPolicy = typeof COMPLETION_POLICIES[number];
+
+export type ProfileRegion = {
+  id: string; address: number; size: number; erase_unit: number; program_unit: number;
+  operations: string[];
+};
+
+/** plasma.programming-profile.v2 (the canonical document the Manager stores). */
+export type ProfileDocument = {
+  schema: "plasma.programming-profile.v2";
+  identity: { profile_id: string; part_number: string; manufacturer_icpn: string };
+  provider: { id: string; settings: { swd_clock_hz?: number } };
+  memory: { regions: ProfileRegion[] };
+  workflows: Record<string, { steps: Array<Record<string, unknown>> }>;
+  completion: { permitted: CompletionPolicy[] };
+  hardware: { power_source: "external" | "ppu" | "fixture" };
+  electrical_evidence?: { manufacturer_baseline_id: string; sha256: string };
+};
+
+export type CapabilityState = "SUPPORTED" | "UNSUPPORTED" | "UNKNOWN";
+
+export type ProfileConstraints = {
+  base_route: { route_id: string; platform: string; site_interface: string; provider: string;
+    profile: string; driver_abi: string; target_config: string };
+  memory: {
+    flash_window: { address: number; size: number; erase_unit: number; program_unit: number };
+    operations: string[]; max_regions: number; editable: string[];
+    backends: Record<string, CapabilityState>;
+  };
+  provider_settings: Record<string, {
+    type: "integer"; unit: string; minimum: number; maximum: number; multiple_of: number;
+    default: number | null; provider_range: { minimum: number; maximum: number };
+    manufacturer_limit: number | null; route_value: number | null; editable: boolean;
+  }>;
+  read_only_settings: Record<string, string>;
+  completion: { policies: CompletionPolicy[]; default: CompletionPolicy; route_permitted: CompletionPolicy[] };
+  power_sources: Record<string, CapabilityState>;
+};
+
+export type ProfileElectrical = {
+  manufacturer: {
+    state: "RESOLVED" | "NO_BASELINE" | "UNAVAILABLE";
+    manufacturer_baseline_id?: string; sha256?: string; icpn?: string;
+    operating_vdd_v?: { min?: number; max?: number } | null;
+    programming?: { vdd_programming_v?: { min?: number; max?: number } } | null;
+  };
+  reference: { manufacturer_baseline_id: string; sha256: string } | null;
+  requested: { power_source: string };
+  site_hardware: Record<string, { state: CapabilityState; reason: string }>;
+  electrical_compatibility: string;
+  measurement: string;
+};
+
+export type ProgrammingProfileView = {
+  kind: "builtin" | "user";
+  profile_id: string | null;
+  display_name: string;
+  exact_icpn: string;
+  base_route_id: string;
+  revision: number | null;
+  snapshot_sha256: string;
+  profile: ProfileDocument;
+  status: "VALID" | "INVALID";
+  errors: string[];
+  catalog?: "PRESENT" | "ABSENT" | "UNAVAILABLE";
+  constraints: ProfileConstraints | null;
+  electrical: ProfileElectrical;
+  created_at?: string;
+  updated_at?: string;
+};
+
+export type ProgrammingProfileList = { builtin: ProgrammingProfileView[]; profiles: ProgrammingProfileView[] };
+
+/** What a Batch names: one exact revision (the Manager re-checks the digest). */
+export type ProgrammingProfileReference = { profile_id: string; revision: number; snapshot_sha256: string };
+
+function profileUrl(alias: string | null, id?: string, query?: Record<string, string>): string {
+  // A read needs no PPU; a mutation declares the PPU whose capability it holds.
+  const params = new URLSearchParams({ ...(alias ? { ppu_alias: alias } : {}), ...(query ?? {}) });
+  return `${PROGRAMMING}/profiles${id ? `/${encodeURIComponent(id)}` : ""}?${params.toString()}`;
+}
+
+export async function listProgrammingProfiles(alias: string | null, icpn: string): Promise<ProgrammingProfileList> {
+  return request<ProgrammingProfileList & { ok: true }>(profileUrl(alias, undefined, { icpn }));
+}
+
+export async function createProgrammingProfile(
+  alias: string, input: { display_name: string; base_route_id: string; profile: ProfileDocument },
+): Promise<ProgrammingProfileView> {
+  const payload = await request<{ ok: true; profile: ProgrammingProfileView }>(profileUrl(alias), {
+    method: "POST", body: JSON.stringify(input),
+  });
+  return payload.profile;
+}
+
+export async function saveProgrammingProfile(
+  alias: string, id: string,
+  input: { revision: number; display_name: string; base_route_id: string; profile: ProfileDocument },
+): Promise<ProgrammingProfileView> {
+  const payload = await request<{ ok: true; profile: ProgrammingProfileView }>(profileUrl(alias, id), {
+    method: "PUT", body: JSON.stringify(input),
+  });
+  return payload.profile;
+}
+
+export async function deleteProgrammingProfile(alias: string, id: string, revision: number): Promise<void> {
+  await request<{ ok: true }>(profileUrl(alias, id, { revision: String(revision) }), { method: "DELETE" });
 }

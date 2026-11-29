@@ -11,7 +11,10 @@ import re
 import sqlite3
 import os
 import tempfile
+import secrets
+from contextlib import closing
 from dataclasses import asdict, dataclass, replace
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, TYPE_CHECKING
 from urllib.parse import urlsplit
@@ -29,6 +32,24 @@ if TYPE_CHECKING:
 
 
 SCHEMA_VERSION = 3
+# Schema v4 adds the Controller-local Programming Profile tables (Programming
+# Profile v2 Phase 3). They are created additively on the first Profile write
+# only, so a Manager that never saves a Profile keeps a v3 database.
+PROFILE_SCHEMA_VERSION = 4
+READABLE_SCHEMA_VERSIONS = (1, 2, SCHEMA_VERSION, PROFILE_SCHEMA_VERSION)
+MAX_PROGRAMMING_PROFILES = 1024
+MAX_PROFILE_SNAPSHOT_BYTES = 16384
+_PROFILE_ID = re.compile(r"[0-9a-f]{32}\Z")
+_ROUTE_ID = re.compile(r"[a-z][a-z0-9_.-]{0,63}\Z")
+_SHA256 = re.compile(r"[0-9a-f]{64}\Z")
+
+
+class ProgrammingProfileNotFound(DeviceCatalogIntegrityError):
+    """No such (live) Controller-local Programming Profile or revision."""
+
+
+class ProgrammingProfileConflict(DeviceCatalogIntegrityError):
+    """The caller's expected revision is not the current one (no silent overwrite)."""
 
 
 def _encoded(value: object) -> str:
@@ -68,7 +89,7 @@ class CatalogSqliteShadowRepository:
     @staticmethod
     def _init_schema(conn: sqlite3.Connection) -> None:
         version = conn.execute("PRAGMA user_version").fetchone()[0]
-        if version not in (0, 1, 2, SCHEMA_VERSION):
+        if version not in (0, *READABLE_SCHEMA_VERSIONS):
             raise DeviceCatalogIntegrityError("unsupported SQLite Catalog schema")
         if version == 0 and conn.execute(
             "SELECT COUNT(*) FROM sqlite_master WHERE type='table'"
@@ -285,7 +306,7 @@ class CatalogSqliteShadowRepository:
             with sqlite3.connect(f"file:{self.path.resolve().as_posix()}?mode=ro", uri=True) as conn:
                 conn.execute("PRAGMA query_only = ON")
                 version = conn.execute("PRAGMA user_version").fetchone()[0]
-                if version not in (1, 2, SCHEMA_VERSION):
+                if version not in READABLE_SCHEMA_VERSIONS:
                     raise DeviceCatalogIntegrityError("unsupported SQLite Catalog schema")
                 row = conn.execute(
                     "SELECT revision_sha256 FROM active_catalog_revision WHERE singleton = 1"
@@ -1454,6 +1475,263 @@ class CatalogSqliteShadowRepository:
                     conn.execute("INSERT INTO catalog_audit_events(action,actor,predecessor,revision_sha256,detail) VALUES (?,?,?,?,?)", ("LOCAL_SAVE", actor, None, active[0], f"{key[0]}:{key[1]}:r{revision}"))
         return output
 
+    # ------------------------------------------------ Programming Profiles (v4)
+    #
+    # Controller-local Programming Profile v2 configurations: a separate
+    # authority from the Official Catalog in the same database. Official
+    # Publication and Rollback only touch catalog_* rows and the active
+    # revision pointer, so they never rewrite, roll back or delete a Profile.
+    # A Profile names its IC by the stable Exact ICPN, never a revision row.
+    # Every save is a new immutable revision; delete only marks the Profile,
+    # so a Batch, Receipt or Recovery can always read the snapshot it ran.
+
+    @staticmethod
+    def _init_profile_schema(conn: sqlite3.Connection) -> None:
+        CatalogSqliteShadowRepository._init_schema(conn)
+        conn.executescript("""
+            PRAGMA foreign_keys = ON;
+            CREATE TABLE IF NOT EXISTS programming_profiles (
+                profile_id TEXT PRIMARY KEY CHECK (length(profile_id) = 32),
+                exact_icpn TEXT NOT NULL CHECK (length(exact_icpn) BETWEEN 1 AND 96),
+                icpn_key TEXT NOT NULL,
+                current_revision INTEGER NOT NULL CHECK (current_revision >= 1),
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                deleted_at TEXT,
+                FOREIGN KEY (profile_id, current_revision)
+                    REFERENCES programming_profile_revisions(profile_id, revision)
+                    DEFERRABLE INITIALLY DEFERRED
+            );
+            CREATE TABLE IF NOT EXISTS programming_profile_revisions (
+                profile_id TEXT NOT NULL
+                    REFERENCES programming_profiles(profile_id) DEFERRABLE INITIALLY DEFERRED,
+                revision INTEGER NOT NULL CHECK (revision >= 1),
+                display_name TEXT NOT NULL CHECK (length(display_name) BETWEEN 1 AND 96),
+                base_route_id TEXT NOT NULL,
+                snapshot_json TEXT NOT NULL,
+                snapshot_sha256 TEXT NOT NULL CHECK (length(snapshot_sha256) = 64),
+                actor TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (profile_id, revision)
+            );
+            CREATE INDEX IF NOT EXISTS programming_profiles_icpn
+                ON programming_profiles(icpn_key);
+        """)
+        if conn.execute("PRAGMA user_version").fetchone()[0] < PROFILE_SCHEMA_VERSION:
+            conn.execute(f"PRAGMA user_version = {PROFILE_SCHEMA_VERSION}")
+
+    @staticmethod
+    def _has_profile_tables(conn: sqlite3.Connection) -> bool:
+        return conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='programming_profiles'"
+        ).fetchone() is not None
+
+    @staticmethod
+    def _profile_input(display_name: object, base_route_id: object, snapshot_json: object,
+                       snapshot_sha256: object, actor: object) -> None:
+        if (not isinstance(display_name, str) or not 0 < len(display_name.strip()) <= 96
+                or display_name != display_name.strip()
+                or any(ord(ch) < 32 for ch in display_name)
+                or not isinstance(base_route_id, str) or not _ROUTE_ID.fullmatch(base_route_id)
+                or not isinstance(snapshot_json, str)
+                or not 0 < len(snapshot_json.encode("utf-8")) <= MAX_PROFILE_SNAPSHOT_BYTES
+                or not isinstance(snapshot_sha256, str) or not _SHA256.fullmatch(snapshot_sha256)
+                or hashlib.sha256(snapshot_json.encode("utf-8")).hexdigest() != snapshot_sha256
+                or not isinstance(actor, str) or not actor.strip()):
+            raise DeviceCatalogIntegrityError("invalid Programming Profile record")
+
+    @staticmethod
+    def _profile_view(head: tuple, row: tuple) -> dict[str, Any]:
+        profile_id, exact_icpn, current, created_at, updated_at, deleted_at = head
+        revision, display_name, base_route_id, snapshot_json, snapshot_sha256, revised_at = row
+        return {"profile_id": profile_id, "exact_icpn": exact_icpn, "revision": revision,
+                "current_revision": current, "display_name": display_name,
+                "base_route_id": base_route_id, "snapshot_json": snapshot_json,
+                "snapshot_sha256": snapshot_sha256, "created_at": created_at,
+                "updated_at": updated_at, "revised_at": revised_at, "deleted_at": deleted_at}
+
+    _HEAD = ("SELECT profile_id,exact_icpn,current_revision,created_at,updated_at,deleted_at "
+             "FROM programming_profiles")
+    _REVISION = ("SELECT revision,display_name,base_route_id,snapshot_json,snapshot_sha256,"
+                 "created_at FROM programming_profile_revisions WHERE profile_id=? AND revision=?")
+
+    def _ro(self) -> sqlite3.Connection:
+        return sqlite3.connect(f"file:{self.path.resolve().as_posix()}?mode=ro", uri=True)
+
+    def programming_profiles(self, exact_icpn: str | None = None) -> list[dict[str, Any]]:
+        """Current revision of every live Profile (optionally one Exact ICPN)."""
+        if not self.path.is_file():
+            raise DeviceCatalogIntegrityError("SQLite Catalog database missing")
+        with closing(self._ro()) as conn:
+            if not self._has_profile_tables(conn):
+                return []  # a v3 database: no Profile was ever saved
+            query, args = self._HEAD + " WHERE deleted_at IS NULL", ()
+            if exact_icpn is not None:
+                query, args = query + " AND icpn_key=?", (exact_icpn.strip().casefold(),)
+            heads = conn.execute(query + " ORDER BY created_at, profile_id", args).fetchall()
+            return [self._profile_view(head, conn.execute(
+                self._REVISION, (head[0], head[2])).fetchone()) for head in heads]
+
+    def programming_profile(self, profile_id: str, revision: int | None = None) -> dict[str, Any]:
+        """One Profile: its current revision, or any historical revision
+        (also of a deleted Profile, so history stays traceable)."""
+        if not isinstance(profile_id, str) or not _PROFILE_ID.fullmatch(profile_id) or (
+                revision is not None and (type(revision) is not int or revision < 1)):
+            raise ProgrammingProfileNotFound("Programming Profile not found")
+        if not self.path.is_file():
+            raise DeviceCatalogIntegrityError("SQLite Catalog database missing")
+        with closing(self._ro()) as conn:
+            head = (conn.execute(self._HEAD + " WHERE profile_id=?", (profile_id,)).fetchone()
+                    if self._has_profile_tables(conn) else None)
+            if head is None or (revision is None and head[5] is not None):
+                raise ProgrammingProfileNotFound("Programming Profile not found")
+            row = conn.execute(self._REVISION, (profile_id, revision or head[2])).fetchone()
+            if row is None:
+                raise ProgrammingProfileNotFound("Programming Profile revision not found")
+            return self._profile_view(head, row)
+
+    def programming_profile_revisions(self, profile_id: str) -> list[dict[str, Any]]:
+        current = self.programming_profile(profile_id)
+        with closing(self._ro()) as conn:
+            rows = conn.execute(
+                "SELECT revision,display_name,base_route_id,snapshot_sha256,created_at "
+                "FROM programming_profile_revisions WHERE profile_id=? ORDER BY revision",
+                (current["profile_id"],)).fetchall()
+        return [dict(zip(("revision", "display_name", "base_route_id", "snapshot_sha256",
+                          "created_at"), row)) for row in rows]
+
+    def _write_profile(self, profile_id: str | None, *, expected_revision: int | None,
+                       exact_icpn: str | None, display_name: str, base_route_id: str,
+                       snapshot_json: str, snapshot_sha256: str, actor: str) -> dict[str, Any]:
+        self._profile_input(display_name, base_route_id, snapshot_json, snapshot_sha256, actor)
+        now = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+        with closing(sqlite3.connect(self.path, timeout=10)) as conn:
+            self._init_profile_schema(conn)
+            conn.execute("PRAGMA foreign_keys = ON")
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                if profile_id is None:
+                    if (not isinstance(exact_icpn, str) or not 0 < len(exact_icpn.strip()) <= 96
+                            or exact_icpn != exact_icpn.strip()):
+                        raise DeviceCatalogIntegrityError("invalid Programming Profile record")
+                    live = conn.execute("SELECT COUNT(*) FROM programming_profiles "
+                                        "WHERE deleted_at IS NULL").fetchone()[0]
+                    if live >= MAX_PROGRAMMING_PROFILES:
+                        raise DeviceCatalogIntegrityError("Programming Profile limit reached")
+                    profile_id, revision, action = secrets.token_hex(16), 1, "PROFILE_CREATE"
+                    conn.execute(
+                        "INSERT INTO programming_profiles(profile_id,exact_icpn,icpn_key,"
+                        "current_revision,created_at,updated_at) VALUES (?,?,?,?,?,?)",
+                        (profile_id, exact_icpn, exact_icpn.casefold(), revision, now, now))
+                else:
+                    head = conn.execute(self._HEAD + " WHERE profile_id=? AND deleted_at IS NULL",
+                                        (profile_id,)).fetchone()
+                    if head is None:
+                        raise ProgrammingProfileNotFound("Programming Profile not found")
+                    if expected_revision != head[2]:
+                        raise ProgrammingProfileConflict("Programming Profile revision conflict")
+                    revision, action = head[2] + 1, "PROFILE_UPDATE"
+                    conn.execute("UPDATE programming_profiles SET current_revision=?, updated_at=? "
+                                 "WHERE profile_id=?", (revision, now, profile_id))
+                conn.execute(
+                    "INSERT INTO programming_profile_revisions VALUES (?,?,?,?,?,?,?,?)",
+                    (profile_id, revision, display_name, base_route_id, snapshot_json,
+                     snapshot_sha256, actor, now))
+                conn.execute("INSERT INTO catalog_audit_events(action,actor,predecessor,"
+                             "revision_sha256,detail) VALUES (?,?,?,?,?)",
+                             (action, actor, None, None, f"{profile_id}:r{revision}:{snapshot_sha256}"))
+                conn.commit()
+            except BaseException:
+                conn.rollback()
+                raise
+        return self.programming_profile(profile_id)
+
+    def create_programming_profile(self, *, exact_icpn: str, display_name: str,
+                                   base_route_id: str, snapshot_json: str,
+                                   snapshot_sha256: str, actor: str) -> dict[str, Any]:
+        return self._write_profile(None, expected_revision=None, exact_icpn=exact_icpn,
+                                   display_name=display_name, base_route_id=base_route_id,
+                                   snapshot_json=snapshot_json,
+                                   snapshot_sha256=snapshot_sha256, actor=actor)
+
+    def update_programming_profile(self, profile_id: str, *, expected_revision: int,
+                                   display_name: str, base_route_id: str, snapshot_json: str,
+                                   snapshot_sha256: str, actor: str) -> dict[str, Any]:
+        """A new revision, only on top of the revision the caller edited."""
+        if not isinstance(profile_id, str) or not _PROFILE_ID.fullmatch(profile_id):
+            raise ProgrammingProfileNotFound("Programming Profile not found")
+        if type(expected_revision) is not int:
+            raise ProgrammingProfileConflict("Programming Profile revision conflict")
+        return self._write_profile(profile_id, expected_revision=expected_revision,
+                                   exact_icpn=None, display_name=display_name,
+                                   base_route_id=base_route_id, snapshot_json=snapshot_json,
+                                   snapshot_sha256=snapshot_sha256, actor=actor)
+
+    def delete_programming_profile(self, profile_id: str, *, expected_revision: int,
+                                   actor: str) -> None:
+        """Retire a Profile from selection; every revision stays readable."""
+        if not isinstance(profile_id, str) or not _PROFILE_ID.fullmatch(profile_id):
+            raise ProgrammingProfileNotFound("Programming Profile not found")
+        if not isinstance(actor, str) or not actor.strip():
+            raise DeviceCatalogIntegrityError("actor required")
+        now = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+        with closing(sqlite3.connect(self.path, timeout=10)) as conn:
+            self._init_profile_schema(conn)
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                head = conn.execute(self._HEAD + " WHERE profile_id=? AND deleted_at IS NULL",
+                                    (profile_id,)).fetchone()
+                if head is None:
+                    raise ProgrammingProfileNotFound("Programming Profile not found")
+                if type(expected_revision) is not int or expected_revision != head[2]:
+                    raise ProgrammingProfileConflict("Programming Profile revision conflict")
+                conn.execute("UPDATE programming_profiles SET deleted_at=?, updated_at=? "
+                             "WHERE profile_id=?", (now, now, profile_id))
+                conn.execute("INSERT INTO catalog_audit_events(action,actor,predecessor,"
+                             "revision_sha256,detail) VALUES (?,?,?,?,?)",
+                             ("PROFILE_DELETE", actor, None, None, f"{profile_id}:r{head[2]}"))
+                conn.commit()
+            except BaseException:
+                conn.rollback()
+                raise
+
+    # -------------------------------------------------------- backup / restore
+    @staticmethod
+    def _verify_database(conn: sqlite3.Connection) -> None:
+        if conn.execute("PRAGMA integrity_check").fetchone()[0] != "ok" \
+                or conn.execute("PRAGMA foreign_key_check").fetchall() \
+                or conn.execute("PRAGMA user_version").fetchone()[0] not in READABLE_SCHEMA_VERSIONS:
+            raise DeviceCatalogIntegrityError("SQLite Catalog backup integrity failure")
+
+    def backup_to(self, target: Path) -> None:
+        """Consistent online snapshot (WAL-safe) of the whole database:
+        Official revisions, Local overlays, Evidence metadata and every
+        Programming Profile revision. Refuses to overwrite an existing file."""
+        target = Path(target)
+        if target.exists():
+            raise DeviceCatalogIntegrityError("backup target already exists")
+        with closing(self._ro()) as source, closing(sqlite3.connect(target)) as copy:
+            source.backup(copy)
+            self._verify_database(copy)
+
+    def restore_from(self, source: Path, *, actor: str) -> None:
+        """Replace this database's contents with a verified backup, atomically."""
+        if not isinstance(actor, str) or not actor.strip():
+            raise DeviceCatalogIntegrityError("restore actor required")
+        with closing(sqlite3.connect(f"file:{Path(source).resolve().as_posix()}?mode=ro",
+                                     uri=True)) as backup:
+            self._verify_database(backup)
+            if backup.execute("SELECT revision_sha256 FROM active_catalog_revision "
+                              "WHERE singleton=1").fetchone() is None:
+                raise DeviceCatalogIntegrityError("backup has no active Catalog revision")
+            with closing(sqlite3.connect(self.path, timeout=10)) as target:
+                backup.backup(target)
+                self._verify_database(target)
+                target.execute("INSERT INTO catalog_audit_events(action,actor,predecessor,"
+                               "revision_sha256,detail) VALUES (?,?,?,?,?)",
+                               ("RESTORE", actor, None, None, "verified backup"))
+                target.commit()
+
     def history(self) -> dict[str, Any]:
         with sqlite3.connect(self.path) as conn:
             self._init_schema(conn)
@@ -1514,9 +1792,22 @@ def main() -> int:
     action.add_argument("--acquire-evidence", type=Path,
                         help="JSON official source request: manufacturer, exact_icpn, kind, source_revision")
     action.add_argument("--local-file", type=Path, help="JSON local Profile with namespace/manufacturer/icpn/profile")
+    action.add_argument("--backup", type=Path,
+                        help="consistent snapshot of the whole database (incl. Programming Profiles)")
+    action.add_argument("--restore", type=Path, help="verified backup to restore over --db")
     parser.add_argument("--actor", help="authorized publisher identity (required for writes)")
     args = parser.parse_args()
     repository = CatalogSqliteShadowRepository(args.db)
+    if args.backup:
+        repository.backup_to(args.backup)
+        print(_encoded({"result": "BACKUP_VERIFIED", "backup": str(args.backup)}))
+        return 0
+    if args.restore:
+        if not args.actor:
+            parser.error("--actor is required for restore")
+        repository.restore_from(args.restore, actor=args.actor)
+        print(_encoded({"result": "RESTORED", "db": str(args.db)}))
+        return 0
     if args.stage_file or args.publish_stage or args.rollback or args.local_file or args.acquire_evidence:
         if not args.actor:
             parser.error("--actor is required for publication and local writes")

@@ -1,0 +1,43 @@
+/* Programming Profile v2 Phase 3: Profile selector (EMode + PMode) and the
+   EMode-only Profile Editor. Uses the Console colour tokens (globals.css).
+   The block spans the whole Programming Job grid row below the Target IC. */
+.programmingJobProfileSlot { grid-column: 1 / -1; min-width: 0; }
+.programmingProfileSelector { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
+/* One compact line (density budget of the Programming Job panel). */
+.programmingProfileSelector { gap: 2px; font-size: 12px; }
+.programmingProfileRow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.programmingProfileRow > label { display: flex; gap: 6px; align-items: center; min-width: 0; max-width: 100%; flex: 0 1 300px; }
+.programmingProfileRow > label > select { flex: 1 1 0; }
+.programmingProfileRow > label > span { font-size: 11px; font-weight: 700; color: var(--muted); flex: none; }
+.programmingProfileRow select { width: 100%; min-width: 0; font-size: 12px; padding: 2px 4px; height: 26px; }
+.programmingProfileActions { display: flex; flex-wrap: wrap; gap: 4px; }
+.programmingProfileSelector button {
+  min-height: 0; height: auto; width: auto; margin: 0;
+  border: 1px solid var(--line-strong); background: var(--panel-2); color: var(--text);
+  border-radius: 4px; padding: 2px 8px; font-size: 12px; line-height: 1.4; cursor: pointer;
+}
+.programmingProfileSelector button:disabled { color: var(--disabled); cursor: not-allowed; }
+.programmingProfileSummary { flex: 1 1 200px; max-width: 100%; min-width: 0; color: var(--text-soft); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.programmingProfileError, .programmingProfileHints { color: var(--red); margin: 0; }
+.programmingProfileNotice { color: var(--cyan); }
+.programmingProfileEditor { border: 1px solid var(--line); border-radius: 6px; background: var(--panel-3); padding: 8px; display: grid; gap: 8px; min-width: 0; }
+.programmingProfileEditor header { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.programmingProfileDirty { color: var(--amber); font-size: 12px; }
+.programmingProfileTabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.programmingProfileTabs button[aria-selected="true"] { border-color: var(--cyan); color: var(--cyan); font-weight: 700; }
+.programmingProfileSection { min-width: 0; font-size: 13px; }
+.programmingProfileSection p { margin: 0; }
+.programmingProfileSection dl { display: grid; grid-template-columns: minmax(110px, max-content) 1fr; gap: 4px 10px; margin: 0; }
+.programmingProfileSection dd { margin: 0; overflow-wrap: anywhere; }
+.programmingProfileSection input:not([type="checkbox"]), .programmingProfileSection select { max-width: 100%; }
+.programmingProfileChecks { display: grid; gap: 4px; }
+.programmingProfileChecks label, .programmingProfileElectrical > label:has(input[type="checkbox"]) {
+  display: flex; gap: 6px; align-items: center;
+}
+.programmingProfileMemory, .programmingProfileProvider, .programmingProfileElectrical { display: grid; gap: 6px; }
+.programmingProfileMemory > label, .programmingProfileProvider > label, .programmingProfileElectrical > label { display: grid; gap: 2px; }
+.programmingProfileSection ul { margin: 0; padding-left: 18px; }
+.programmingProfileSection table { border-collapse: collapse; width: 100%; font-size: 12px; }
+.programmingProfileSection th, .programmingProfileSection td { border-top: 1px solid var(--line); padding: 3px 6px; text-align: left; overflow-wrap: anywhere; }
+.programmingProfileSection td[data-capability-state="UNSUPPORTED"] { color: var(--amber); }
+.programmingProfileEditor footer { display: flex; gap: 8px; }

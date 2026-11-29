@@ -604,6 +604,9 @@ class MockInterface(BaseInterface):
                              "execution": ("NOT_REQUESTED" if requested == DEFAULT_FINALIZATION
                                            else "SUCCEEDED"),
                              "observed_target_state": "NOT_OBSERVED"},
+            # The admitted Plan's Provider settings this simulated Provider
+            # received (Programming Profile v2); recorded, never emulated.
+            "provider_settings": dict(binding.get("provider_settings") or {}),
             "safe_off": True,
         }
 

@@ -75,6 +75,10 @@ import EngineeringLogPanel, {
   type EngineeringLogCategory,
   type EngineeringLogEntry,
 } from "./engineering-log-panel";
+import {
+  ProgrammingProfileSelector, selectedProfileOf, type ProfileSelection,
+} from "./programming-profile-editor";
+import type { CompletionPolicy, ProgrammingProfileView } from "./bundle-programming-api";
 import "./programming-workspace-base.css";
 import "./programming-workspace-v2.css";
 
@@ -244,6 +248,11 @@ export default function ManagedProgrammingWorkspace() {
   const [replacedMarks, setReplacedMarks] = useState<ReadonlySet<string>>(new Set());
   const [retryLimit, setRetryLimit] = useJobSetting("emode.retryLimit", 0);
   const [stopPolicy, setStopPolicy] = useJobSetting<StopPolicy>("emode.stopPolicy", { kind: "never" });
+  // Programming Profile v2: the selected saved Profile (or built-in) and this
+  // Batch's explicit Completion Policy (NO_RESET unless chosen).
+  const [profileSelection, setProfileSelection] = useJobSetting<ProfileSelection | null>("emode.profile", null);
+  const [finalization, setFinalization] = useJobSetting<CompletionPolicy>("emode.finalization", "NO_RESET");
+  const [profileViews, setProfileViews] = useState<ProgrammingProfileView[]>([]);
   const [batch, setBatch] = useState<ProgrammingBatch | null>(null);
   const [stopping, setStopping] = useState(false);
   const [runContext, setRunContext] = useState<RunContext | null>(null);
@@ -399,12 +408,17 @@ export default function ManagedProgrammingWorkspace() {
   // Only Operations a committed Route Profile declares can be selected, and a
   // Batch is one list for every Site in it: an Operation only SOME Sites
   // declare is not offered, because the Manager would refuse that Site alone.
-  const declaredOperations = useMemo(() => {
+  const selectedProfile = selectedProfileOf(profileViews, profileSelection);
+  // The selected Profile may permit fewer operations than its Route declares.
+  const profileOperationsKey = selectedProfile?.view.profile.memory.regions[0]?.operations.join(",") ?? null;
+  const routeOperations = useMemo(() => {
     if (!siteIds.length) return routeSequenceOperations(routes, icpn, null);
     return siteIds
       .map(id => routeSequenceOperations(routes, icpn, id))
       .reduce((shared, declared) => shared.filter(item => declared.includes(item)));
   }, [routes, icpn, siteIds]);
+  const declaredOperations = profileOperationsKey == null ? routeOperations
+    : routeOperations.filter(item => profileOperationsKey.split(",").includes(item));
   const selectedOperations = SEQUENCE_OPERATIONS.filter(
     item => checkedOperations[item] && declaredOperations.includes(item));
   const operations = normalizeOperations(selectedOperations);
@@ -695,15 +709,21 @@ export default function ManagedProgrammingWorkspace() {
     // Double-click protection: the lock is taken synchronously, before any await.
     if (startLock.current || !readiness.ready || !ppu || !siteIds.length || !icpn || !operations || !jobRoute
       || (needsImage && !file) || repeatValue == null) return;
+    // Only a SAVED Profile revision is ever sent; the Manager freezes it.
+    const profileFields = { profile: selectedProfile?.reference ?? null, targetFinalization: finalization };
+    // Erase only addresses the selected Profile's Region (built-in: the Route window).
+    const eraseRange = selectedProfile
+      ? { address: selectedProfile.region.address, length: selectedProfile.region.size }
+      : { address: jobRoute.flash_base, length: jobRoute.flash_size };
     startLock.current = true;
     const policy = { retryLimit, stopPolicy, repeat: repeatValue, replaceIc };
     const started = [...siteIds];
     const request: ManagedBatchRequest = needsImage && file
-      ? { alias: ppu.alias, siteIds: started, icpn, operations, source, file, ...policy }
+      ? { alias: ppu.alias, siteIds: started, icpn, operations, source, file, ...policy, ...profileFields }
       // Erase only: no Programming Image; the whole Flash range of the Profile.
       : {
         alias: ppu.alias, siteIds: started, icpn, operations: ["erase"], source, file: null,
-        range: { address: jobRoute.flash_base, length: jobRoute.flash_size }, ...policy,
+        range: eraseRange, ...policy, ...profileFields,
       };
     const operationLabel = operations.map(item => item.toUpperCase()).join(" → ");
     // Site interface the PPU reports: a Mock result is never hardware evidence.
@@ -749,6 +769,9 @@ export default function ManagedProgrammingWorkspace() {
     appendLog(`[START] ${operationLabel} · PPU ${ppu.alias} (${ppu.ppuId ?? "—"}) · ${started.map(siteLabel).join(", ")} (${started.length} Site${started.length === 1 ? "" : "s"}) · ${icpn} · ${
       request.file ? `${source.toUpperCase()} ${request.file.name}` : `no Programming Image · ${hex(request.range.address)} + ${request.range.length} B`
     } · Retry ${retryLimit} · Stop Policy ${stopPolicy.kind === "never" ? "never" : `${stopPolicy.threshold} failed Site${stopPolicy.threshold === 1 ? "" : "s"}`} · Repeat ${repeatValue} Cycle(s)/Site · ${replaceIc ? "replace IC each Cycle" : "same-IC Debug"} · parallel Site lanes`, false, "USR");
+    appendLog(`[PROFILE] ${selectedProfile?.reference
+      ? `${selectedProfile.view.display_name} · revision ${selectedProfile.reference.revision} · Snapshot SHA256 ${selectedProfile.reference.snapshot_sha256}`
+      : "Built-in (Route-derived)"} · Completion ${finalization}`, false, "USR");
     try {
       const final = await runManagedBatch(request, {
         onLocked: input => {
@@ -1144,6 +1167,19 @@ export default function ManagedProgrammingWorkspace() {
               targetPlaceholder="Search ICPN / IC identifier..."
               targetLabel="Target IC"
               targetLevels={PICKER_LEVELS}
+              profile={(
+                <ProgrammingProfileSelector
+                  mode="engineering"
+                  alias={ppu?.alias ?? null}
+                  icpn={icpn}
+                  disabled={active}
+                  selection={profileSelection}
+                  onSelect={next => { setProfileSelection(next); clearRunState(); }}
+                  finalization={finalization}
+                  onFinalization={setFinalization}
+                  onProfiles={setProfileViews}
+                />
+              )}
               imageLabel="Programming Source"
               source={{ value: source, disabled: active, onChange: changeSource }}
               image={{

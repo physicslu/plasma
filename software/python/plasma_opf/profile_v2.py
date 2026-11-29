@@ -14,6 +14,7 @@ Reused contracts (not duplicated here):
 """
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass
 import hashlib
 import json
@@ -542,6 +543,34 @@ SINGLE_SESSION_PROCEDURES = (
 )
 
 
+def _derived_document(resource: Mapping[str, Any]) -> dict[str, Any]:
+    """The Profile v2 document a Resource Set's own Route fields describe."""
+    c = resource["constraints"]
+    kinds = {p["kind"]: p["id"] for p in resource["packages"]}
+    operations = [op for op in _EPVR if op in c["operations"]]
+    workflows: dict[str, Any] = {bundle_v3.PROGRAMMING: {"steps": [
+        {"id": PROGRAMMING_PROCEDURE, "type": "provider.execute",
+         "procedure": PROGRAMMING_PROCEDURE}]}}
+    if "read" in operations:
+        workflows["read"] = {"steps": [{"id": READ_PROCEDURE, "type": "provider.execute",
+                                        "procedure": READ_PROCEDURE}]}
+    return {
+        "schema": PROFILE_SCHEMA,
+        "identity": {"profile_id": kinds["programming-profile"],
+                     "part_number": c["icpn"], "manufacturer_icpn": c["icpn"]},
+        "provider": {"id": kinds["platform-provider"], "settings": (
+            {} if "transport_clock_hz" not in c
+            else {"swd_clock_hz": c["transport_clock_hz"]})},
+        "memory": {"regions": [{
+            "id": FLASH_REGION_ID, "address": c["flash_base"], "size": c["flash_size"],
+            "erase_unit": c["erase_granularity"],
+            "program_unit": c["erase_granularity"], "operations": operations}]},
+        "workflows": workflows,
+        "completion": {"permitted": list(c.get("completion_permitted",
+                                               [DEFAULT_FINALIZATION]))},
+    }
+
+
 def profile_from_resource_set(resource: Mapping[str, Any]) -> Snapshot:
     """The Profile v2 of one Programming Resource Set (OFE-1A descriptor).
 
@@ -550,34 +579,154 @@ def profile_from_resource_set(resource: Mapping[str, Any]) -> Snapshot:
     legal cross-Bank window stays one Region. ``program_unit`` is the erase
     unit because the existing Flash window already admits an Image only on
     an erase boundary: nothing is relaxed. ``completion_permitted`` comes
-    from the Route Profile (``NO_RESET`` only when the Route declares none).
+    from the Route Profile (``NO_RESET`` only when the Route declares none);
+    ``swd_clock_hz`` is the Route's SWD clock (absent: Engine default).
+
+    A user Profile (Phase 3) reaches execution through these same Route
+    fields; the Resource Set carries the document itself only when it holds
+    something the Route cannot express (the electrical evidence reference).
+    That embedded document must be canonical and agree with every Route
+    field, so there is one execution authority, never two.
     """
     try:
-        c = resource["constraints"]
-        kinds = {p["kind"]: p["id"] for p in resource["packages"]}
-        operations = [op for op in _EPVR if op in c["operations"]]
-        workflows: dict[str, Any] = {bundle_v3.PROGRAMMING: {"steps": [
-            {"id": PROGRAMMING_PROCEDURE, "type": "provider.execute",
-             "procedure": PROGRAMMING_PROCEDURE}]}}
-        if "read" in operations:
-            workflows["read"] = {"steps": [{"id": READ_PROCEDURE, "type": "provider.execute",
-                                            "procedure": READ_PROCEDURE}]}
-        document = {
-            "schema": PROFILE_SCHEMA,
-            "identity": {"profile_id": kinds["programming-profile"],
-                         "part_number": c["icpn"], "manufacturer_icpn": c["icpn"]},
-            "provider": {"id": kinds["platform-provider"], "settings": {}},
-            "memory": {"regions": [{
-                "id": "flash", "address": c["flash_base"], "size": c["flash_size"],
-                "erase_unit": c["erase_granularity"],
-                "program_unit": c["erase_granularity"], "operations": operations}]},
-            "workflows": workflows,
-            "completion": {"permitted": list(c.get("completion_permitted",
-                                                   [DEFAULT_FINALIZATION]))},
-        }
+        derived = parse_profile_v2(_derived_document(resource))
+        embedded = resource.get("programming_profile")
     except (KeyError, TypeError, AttributeError) as exc:
         raise ProfileV2Error("RESOURCE_SET_INVALID") from exc
-    return parse_profile_v2(document)
+    if embedded is None:
+        return derived
+    snapshot = parse_profile_v2(embedded)
+    _need(snapshot.data == embedded, "PROFILE_NOT_CANONICAL")
+    rest = {k: v for k, v in snapshot.data.items() if k != "electrical_evidence"}
+    _need("electrical_evidence" in snapshot.data and rest == derived.data,
+          "PROFILE_RESOURCE_MISMATCH")
+    return snapshot
+
+
+# --------------------------------------------------------------------------
+# Phase 3: a user's Profile applied to its base Route. The Manager validates
+# the document against the Route (the Profile may narrow, never widen it) and
+# turns it into the effective Route the existing Bundle writer, Resource
+# identity, PPU admission and Provider already consume.
+# --------------------------------------------------------------------------
+
+FLASH_REGION_ID = "flash"
+POWER_SOURCES_SUPPORTED = ("external",)
+
+
+def builtin_profile(route: bundle_v3.ProgrammingRoute) -> Snapshot:
+    """The Route-derived (built-in) Profile: the template every user Profile starts from."""
+    return profile_from_resource_set(bundle_v3.resource_set_descriptor(route))
+
+
+def _provider_settings(settings: Mapping[str, Any]) -> dict[str, Any]:
+    _need(set(settings) <= set(bundle_v3.PROVIDER_SETTINGS_SCHEMA),
+          "PROVIDER_SETTING_UNSUPPORTED")
+    for name, value in settings.items():
+        rule = bundle_v3.PROVIDER_SETTINGS_SCHEMA[name]
+        _need(type(value) is int and rule["minimum"] <= value <= rule["maximum"]
+              and value % rule["multiple_of"] == 0, "PROVIDER_SETTING_INVALID")
+    return dict(settings)
+
+
+def apply_profile(route: bundle_v3.ProgrammingRoute,
+                  profile: Snapshot) -> bundle_v3.ProgrammingRoute:
+    """The effective Route of one user Profile on its base Route.
+
+    Narrowing only: a Region inside the Route's Flash window on its erase
+    grid, a subset of the Route's operations and Completion Policies, and a
+    Provider setting inside the Provider's own range. The manufacturer
+    geometry (erase / program unit) is read-only. A Profile equal to the
+    built-in one returns the base Route itself (same Resource identity).
+    """
+    verified = parse_profile_v2(profile.canonical_json)
+    _need(verified.sha256 == profile.sha256, "PROFILE_SNAPSHOT_CHANGED")
+    doc = verified.data
+    identity = doc["identity"]
+    _need(identity["manufacturer_icpn"] == route.icpn and identity["part_number"] == route.icpn,
+          "ICPN_MISMATCH")
+    _need(identity["profile_id"] == route.profile_id
+          and doc["provider"]["id"] == route.provider_id, "PROFILE_ROUTE_MISMATCH")
+    settings = _provider_settings(doc["provider"]["settings"])
+    regions = doc["memory"]["regions"]
+    _need(len(regions) == 1, "PROVIDER_SINGLE_REGION_ONLY")
+    region = regions[0]
+    flash = route.flash_profile
+    _need(region["id"] == FLASH_REGION_ID, "MEMORY_REGION_ID_FIXED")
+    _need(region["erase_unit"] == flash["erase_granularity"]
+          and region["program_unit"] == flash["erase_granularity"],
+          "MEMORY_GEOMETRY_READ_ONLY")
+    _need(flash["flash_base"] <= region["address"]
+          and region["address"] + region["size"] <= flash["flash_base"] + flash["flash_size"],
+          "MEMORY_REGION_OUTSIDE_FLASH_WINDOW")
+    route_ops = route.capabilities["operations"]
+    _need(set(region["operations"]) <= set(route_ops), "REGION_OPERATION_NOT_IN_ROUTE")
+    _need(bool(set(region["operations"]) & set(_EPV)), "REGION_OPERATION_NOT_IN_ROUTE")
+    route_permitted = route.completion_permitted or (DEFAULT_FINALIZATION,)
+    permitted = doc["completion"]["permitted"]
+    _need(set(permitted) <= set(route_permitted), "COMPLETION_NOT_PERMITTED_BY_ROUTE")
+    _need(doc["hardware"]["power_source"] in POWER_SOURCES_SUPPORTED, "POWER_SOURCE_UNSUPPORTED")
+    transport = ({"protocol": "swd", "clock_hz": settings["swd_clock_hz"]}
+                 if "swd_clock_hz" in settings else None)
+    new_flash = {k: v for k, v in flash.items() if k != "transport_settings"}
+    new_flash.update(flash_base=region["address"], flash_size=region["size"])
+    if transport is not None:
+        new_flash["transport_settings"] = transport
+    new_caps = dict(route.capabilities,
+                    operations=[op for op in route_ops if op in region["operations"]],
+                    max_image_bytes=min(route.max_image_bytes, region["size"]))
+    completion = (route.completion_permitted
+                  if tuple(permitted) == tuple(route_permitted) else tuple(permitted))
+    effective = dataclasses.replace(
+        route, capabilities=new_caps, flash_profile=new_flash,
+        completion_permitted=completion,
+        programming_profile=doc if "electrical_evidence" in doc else None)
+    try:
+        resource = bundle_v3.resource_set_descriptor(effective)
+    except bundle_v3.BundleBuildError as exc:
+        raise ProfileV2Error("PROFILE_ROUTE_INVALID") from exc
+    # One authority: what the PPU re-derives from these bytes is this Profile.
+    _need(profile_from_resource_set(resource).sha256 == profile.sha256,
+          "PROFILE_RESOURCE_MISMATCH")
+    return effective
+
+
+def profile_constraints(route: bundle_v3.ProgrammingRoute) -> dict[str, Any]:
+    """What a Profile on this Route may set, and who limits each value."""
+    flash = route.flash_profile
+    clock = (flash.get("transport_settings") or {}).get("clock_hz")
+    return {
+        "base_route": {"route_id": route.route_id, "platform": route.target["platform"],
+                       "site_interface": route.site_interface,
+                       "provider": route.provider_id, "profile": route.profile_id,
+                       "driver_abi": route.capabilities["driver_abi"],
+                       "target_config": flash["target_config"]},
+        "memory": {
+            "flash_window": {"address": flash["flash_base"], "size": flash["flash_size"],
+                             "erase_unit": flash["erase_granularity"],
+                             "program_unit": flash["erase_granularity"]},
+            "operations": [op for op in _EPVR if op in route.capabilities["operations"]],
+            "max_regions": 1,
+            "editable": ["address", "size", "operations"],
+            # No Memory backend other than the Route's Flash window exists.
+            "backends": {"eeprom": "UNSUPPORTED", "otp": "UNSUPPORTED",
+                         "option_bytes": "UNSUPPORTED"},
+        },
+        "provider_settings": {name: {
+            **{k: v for k, v in rule.items() if k != "route_field"},
+            "provider_range": {"minimum": rule["minimum"], "maximum": rule["maximum"]},
+            # No locked manufacturer source states an SWD clock limit.
+            "manufacturer_limit": None,
+            "route_value": clock if name == "swd_clock_hz" else None,
+            "editable": True,
+        } for name, rule in bundle_v3.PROVIDER_SETTINGS_SCHEMA.items()},
+        "read_only_settings": {"target_config": flash["target_config"],
+                               "timeout": "PROVIDER_DEFAULT"},
+        "completion": {"policies": list(FINALIZATIONS), "default": DEFAULT_FINALIZATION,
+                       "route_permitted": list(route.completion_permitted
+                                               or (DEFAULT_FINALIZATION,))},
+        "power_sources": {"external": "SUPPORTED", "ppu": "UNSUPPORTED", "fixture": "UNSUPPORTED"},
+    }
 
 
 def installed_capabilities(provider_id: str, procedures: object) -> Snapshot:
@@ -609,4 +758,8 @@ def managed_execution_identity(
     return {"profile_snapshot_sha256": profile.sha256,
             "provider_capabilities_sha256": capabilities.sha256,
             "execution_plan_sha256": plan.sha256,
-            "target_finalization": plan.data["target_finalization"]["requested"]}
+            "target_finalization": plan.data["target_finalization"]["requested"],
+            # The Plan's Provider settings, handed to the Site interface with
+            # the admitted Binding (the OpenOCD Worker reads the same value
+            # from the verified Bundle Flash Profile).
+            "provider_settings": plan.data["provider_settings"]}

@@ -43,6 +43,7 @@ const BOOTSTRAP_GET_ACTIONS = [
 // PPU alias, and they stay under /api/manager so the maintenance capability
 // cookie (Path=/api/manager) is still presented with them.
 const PROGRAMMING_POST_RESOURCES = [
+  /^profiles$/,
   /^batches$/,
   new RegExp(`^batches/${RUN_ID}/stop$`),
   // Manual Repeat: the operator's Continue of one paused Site (WP-02).
@@ -50,7 +51,13 @@ const PROGRAMMING_POST_RESOURCES = [
   /^starts$/,
   new RegExp(`^starts/${RUN_ID}/void$`),
 ];
+// Controller-local Programming Profiles (Profile v2 Phase 3): Manager-owned,
+// not under a PPU. Create is POST; save is PUT and delete is DELETE of one
+// Profile, each naming the revision it was shown.
+const PROFILE_RESOURCE = new RegExp(`^profiles/${RUN_ID}$`);
 const PROGRAMMING_GET_RESOURCES = [
+  /^profiles$/,
+  PROFILE_RESOURCE,
   new RegExp(`^batches/${RUN_ID}$`),
   // Cycle History of one Batch: read-only, cursor-paged (Batch Statistics v1).
   new RegExp(`^batches/${RUN_ID}/cycles$`),
@@ -63,9 +70,25 @@ const CYCLE_HISTORY_RESOURCE = new RegExp(`^batches/${RUN_ID}/cycles$`);
  * plain decimal integers. Anything else is dropped, never passed through.
  */
 function programmingReadQuery(request: Request, resource: string): string {
-  if (request.method !== "GET" || !CYCLE_HISTORY_RESOURCE.test(resource)) return "";
   const params = new URL(request.url).searchParams;
   const kept = new URLSearchParams();
+  // Profiles: the exact-ICPN filter of the list, the revision of one Profile.
+  if (request.method === "GET" && resource === "profiles") {
+    const icpn = params.get("icpn");
+    if (icpn != null && /^[A-Za-z0-9][A-Za-z0-9._+/-]{0,95}$/.test(icpn)) kept.set("icpn", icpn);
+    // Narrows the built-in Profiles to the Routes this PPU's class may run.
+    const alias = params.get("ppu_alias");
+    if (alias != null && validPpuAlias(alias.trim())) kept.set("ppu_alias", alias.trim());
+    const query = kept.toString();
+    return query ? `?${query}` : "";
+  }
+  if ((request.method === "GET" || request.method === "DELETE") && PROFILE_RESOURCE.test(resource)) {
+    const revision = params.get("revision");
+    if (revision != null && /^[1-9]\d{0,8}$/.test(revision)) kept.set("revision", revision);
+    const query = kept.toString();
+    return query ? `?${query}` : "";
+  }
+  if (request.method !== "GET" || !CYCLE_HISTORY_RESOURCE.test(resource)) return "";
   for (const name of ["offset", "limit"]) {
     const value = params.get(name);
     if (value != null && /^\d{1,9}$/.test(value)) kept.set(name, value);
@@ -92,6 +115,7 @@ function bootstrapActionAllowed(method: string, action: string): boolean {
 
 function programmingResourceAllowed(method: string, resource: string): boolean {
   if (method === "GET") return PROGRAMMING_GET_RESOURCES.some(pattern => pattern.test(resource));
+  if (method === "PUT" || method === "DELETE") return PROFILE_RESOURCE.test(resource);
   if (method !== "POST") return false;
   return PROGRAMMING_POST_RESOURCES.some(pattern => pattern.test(resource));
 }
@@ -278,6 +302,10 @@ async function authorizedAliases(
   resource: string, body: ArrayBuffer | undefined, declared: string | null,
 ): Promise<string[] | null | "unreadable"> {
   if (resource === "batches") return body ? targetAliases(body) : null;
+  // A Profile belongs to this Controller, not to a PPU. Its editor acts for
+  // the PPU selected in EMode, whose maintenance capability it must hold:
+  // the same declared-PPU boundary as issuing a start.
+  if (resource === "profiles" || PROFILE_RESOURCE.test(resource)) return declared ? [declared] : null;
   const stop = /^batches\/([0-9a-f]{32})\/(?:stop|continue)$/.exec(resource);
   if (stop) {
     // Stop queuing and Continue change the Manager's scheduling state for
@@ -331,9 +359,9 @@ export async function relayManagerProgrammingRequest(
   }
 
   let body: ArrayBuffer | undefined;
-  if (request.method === "POST") {
-    body = await request.arrayBuffer();
-    if (body.byteLength <= 0 || body.byteLength > MAX_BOOTSTRAP_BROWSER_REQUEST_BYTES) {
+  if (request.method !== "GET") {
+    body = request.method === "DELETE" ? undefined : await request.arrayBuffer();
+    if (body && (body.byteLength <= 0 || body.byteLength > MAX_BOOTSTRAP_BROWSER_REQUEST_BYTES)) {
       return json(413, {
         ok: false,
         error: {

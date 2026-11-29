@@ -581,6 +581,159 @@ def run_managed_programming(route: dict[str, Any]) -> dict[str, Any]:
     return evidence
 
 
+# -- Programming Profile v2 Phase 3 (no browser) -----------------------------
+
+def http_call(method: str, url: str, body: dict[str, Any] | None = None, *,
+              timeout: float = 30.0) -> tuple[int, dict[str, Any]]:
+    raw = None if body is None else json.dumps(body).encode("utf-8")
+    request = Request(url, data=raw, method=method,
+                      headers={"Accept": "application/json",
+                               **({"Content-Type": "application/json"} if raw else {})})
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            return int(response.status), json.load(response)
+    except HTTPError as exc:
+        try:
+            payload = json.loads(exc.read() or b"{}")
+        except ValueError:
+            payload = {}
+        return int(exc.code), payload if isinstance(payload, dict) else {}
+
+
+def profile_fixture_routes(work: Path) -> Path:
+    """Test fixture: the committed Routes, with the built-in Mock Route
+    explicitly permitting RESET_HALT / RESET_RUN. A Mock permission is never
+    a Physical Route permission (the Physical Route is copied unchanged)."""
+    root = work / "programming-routes"
+    root.mkdir(parents=True, exist_ok=True)
+    for path in sorted(PRODUCTION_ROUTES.glob("*.json")):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if data["target"]["platform"] == "mock":
+            data["profile"]["completion"] = {"permitted": ["NO_RESET", "RESET_HALT", "RESET_RUN"]}
+        (root / path.name).write_text(json.dumps(data, indent=2), encoding="utf-8")
+    return root
+
+
+def profile_catalog(work: Path) -> Path:
+    """Isolated Manager SQLite Catalog database (never a live one)."""
+    from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository
+    from plasma_web.device_catalog import default_catalog_manifest_path
+
+    database = work / "catalog.sqlite3"
+    CatalogSqliteShadowRepository(database).import_verified_manifest(default_catalog_manifest_path())
+    return database
+
+
+def profile_batch(alias: str, site: int, reference: dict[str, Any], finalization: str,
+                  image: bytes, label: str) -> dict[str, Any]:
+    return run_manager_batch({
+        "icpn": MOCK_ROUTE_ICPN, "targets": [{"ppu_alias": alias, "site_ids": [site]}],
+        "operations": ["erase", "program", "verify"],
+        "image_base64": base64.b64encode(image).decode("ascii"), "image_filename": "profile.bin",
+        "profile": reference, "target_finalization": finalization,
+    }, label=label)
+
+
+def profile_receipt(batch: dict[str, Any], alias: str, site: int) -> dict[str, Any]:
+    run_id = unit_run_id(batch, alias, site)
+    run = http_json(f"http://127.0.0.1:{MANAGER_PORT}/api/registry/{alias}/bootstrap/"
+                    f"programming/runs/{run_id}", timeout=10.0).get("run") or {}
+    return run.get("receipt") or {}
+
+
+def run_profile_editor_flow(work: Path, processes: list[tuple[str, subprocess.Popen[str]]],
+                            extra_env: dict[str, str]) -> dict[str, Any]:
+    """EMode Save -> reread -> PMode-style select -> Mock Batch -> Receipt,
+    then an edit, a stale revision, a READ reset denial and a Manager restart."""
+    manager = f"http://127.0.0.1:{MANAGER_PORT}/api/programming/profiles"
+    alias = str(PPUS[0]["name"])
+    listed = http_json(f"{manager}?icpn={MOCK_ROUTE_ICPN}&ppu_alias={alias}", timeout=10.0)
+    builtin = [item for item in listed.get("builtin") or [] if item.get("kind") == "builtin"]
+    if len(builtin) != 1 or builtin[0]["constraints"]["base_route"]["site_interface"] != "mock":
+        raise MockCDError(f"Mock PPU Profile list is not the one Mock built-in Profile: {listed}")
+    template = builtin[0]
+    document = json.loads(json.dumps(template["profile"]))
+    region = document["memory"]["regions"][0]
+    region["address"], region["size"] = MOCK_FLASH_BASE, 64 * 1024
+    document["provider"]["settings"] = {"swd_clock_hz": 2_000_000}
+    document["completion"]["permitted"] = ["NO_RESET", "RESET_HALT"]
+    electrical = template["electrical"]["manufacturer"]
+    if electrical.get("state") == "RESOLVED":
+        document["electrical_evidence"] = {"manufacturer_baseline_id": electrical["manufacturer_baseline_id"],
+                                           "sha256": electrical["sha256"]}
+    status, created = http_call("POST", manager, {
+        "display_name": "Mock CD fast SWD", "base_route_id": template["base_route_id"],
+        "profile": document})
+    if status != 201 or created["profile"]["status"] != "VALID":
+        raise MockCDError(f"Profile save refused: HTTP {status} {created}")
+    profile = created["profile"]
+    pid, sha = profile["profile_id"], profile["snapshot_sha256"]
+    reread = http_json(f"{manager}/{pid}", timeout=10.0)["profile"]
+    if reread["snapshot_sha256"] != sha or reread["revision"] != 1:
+        raise MockCDError(f"reread Profile differs: {reread}")
+    log(f"PASS Profile saved + reread (revision 1, snapshot {sha[:12]})")
+    reference = {"profile_id": pid, "revision": 1, "snapshot_sha256": sha}
+    image = mock_image(4096, 11)
+    first = profile_batch(alias, 6, reference, "RESET_HALT", image,
+                          "Batch with Profile r1 + RESET_HALT ppu-a[6]")
+    receipt = profile_receipt(first, alias, 6)
+    expected = {"profile_id": pid, "revision": 1, "display_name": "Mock CD fast SWD",
+                "base_route_id": template["base_route_id"], "snapshot_sha256": sha}
+    if (receipt.get("programming_profile") != expected
+            or receipt.get("observed_profile_snapshot_sha256") != sha
+            or receipt.get("observed_execution_plan_sha256")
+            != receipt.get("expected_execution_plan_sha256")
+            or (receipt.get("provider_settings") or {}).get("reported") != {"swd_clock_hz": 2_000_000}
+            or (receipt.get("finalization") or {}).get("requested") != "RESET_HALT"
+            or (receipt.get("finalization") or {}).get("execution") != "SUCCEEDED"
+            or first.get("profile", {}).get("snapshot_sha256") != sha):
+        raise MockCDError(f"Receipt does not trace Profile r1: {json.dumps(receipt)[:3000]}")
+    log("PASS Receipt traces Profile revision, Snapshot, Plan, Provider setting and RESET_HALT")
+    document["provider"]["settings"] = {"swd_clock_hz": 4_000_000}
+    status, updated = http_call("PUT", f"{manager}/{pid}", {
+        "revision": 1, "display_name": "Mock CD fast SWD", "base_route_id": template["base_route_id"],
+        "profile": document})
+    if status != 200 or updated["profile"]["revision"] != 2:
+        raise MockCDError(f"Profile edit refused: HTTP {status} {updated}")
+    status, issued = http_post_json(f"http://127.0.0.1:{MANAGER_PORT}/api/programming/starts",
+                                    {"kind": "batch"})
+    status, stale = http_post_json(f"http://127.0.0.1:{MANAGER_PORT}/api/programming/batches", {
+        "icpn": MOCK_ROUTE_ICPN, "targets": [{"ppu_alias": alias, "site_ids": [6]}],
+        "operations": ["erase"], "address": MOCK_FLASH_BASE, "length": 1024,
+        "profile": reference, "start_id": issued["start"]["start_id"]})
+    if status != 409 or stale.get("error", {}).get("code") != "profile_revision_conflict":
+        raise MockCDError(f"a stale Profile revision was not refused: HTTP {status} {stale}")
+    status, read = http_post_json(f"http://127.0.0.1:{MANAGER_PORT}/api/programming/batches", {
+        "icpn": MOCK_ROUTE_ICPN, "targets": [{"ppu_alias": alias, "site_ids": [6]}],
+        "operation": "read", "address": MOCK_FLASH_BASE, "length": 1024,
+        "target_finalization": "RESET_HALT", "start_id": issued["start"]["start_id"]})
+    if status != 422 or read.get("error", {}).get("code") != "read_finalization_denied":
+        raise MockCDError(f"READ with RESET_HALT was not refused: HTTP {status} {read}")
+    log("PASS stale Profile revision 409 and READ RESET_HALT 422 (nothing started)")
+    # Manager restart: the Profile persists in the SQLite Catalog database.
+    index = next(i for i, (name, _proc) in enumerate(processes) if name == "manager")
+    stop_processes([processes.pop(index)])
+    start_manager(work, processes, extra_env=extra_env)
+    wait_manager_fleet()
+    after = http_json(f"{manager}?icpn={MOCK_ROUTE_ICPN}&ppu_alias={alias}", timeout=10.0)
+    kept = [item for item in after.get("profiles") or [] if item.get("profile_id") == pid]
+    if len(kept) != 1 or kept[0]["revision"] != 2 or kept[0]["status"] != "VALID":
+        raise MockCDError(f"Profile not selectable after Manager restart: {after}")
+    second = profile_batch(alias, 7, {"profile_id": pid, "revision": 2,
+                                      "snapshot_sha256": kept[0]["snapshot_sha256"]},
+                           "NO_RESET", mock_image(2048, 12),
+                           "Batch with Profile r2 after Manager restart ppu-a[7]")
+    receipt2 = profile_receipt(second, alias, 7)
+    if ((receipt2.get("provider_settings") or {}).get("reported") != {"swd_clock_hz": 4_000_000}
+            or receipt2.get("programming_profile", {}).get("revision") != 2):
+        raise MockCDError(f"restart Batch does not trace Profile r2: {json.dumps(receipt2)[:3000]}")
+    log("PASS Profile persists across a Manager restart and runs revision 2")
+    return {"profile_id": pid, "revision_1_sha256": sha,
+            "revision_2_sha256": kept[0]["snapshot_sha256"],
+            "batch_r1": first["batch_id"], "batch_r2": second["batch_id"],
+            "activation_r1": activation_kind(first, alias)}
+
+
 def write_acceptance(result: str, scenarios: dict[str, str], *, error: str | None = None,
                      evidence: dict[str, Any] | None = None) -> None:
     ARTIFACT_DIR.mkdir(parents=True, exist_ok=True)
@@ -648,6 +801,7 @@ def run() -> None:
         "managed_reservation_released_after_read": "PENDING",
         "managed_batch_one_mib_image": "PENDING",
         "mock_route_site_interface_boundary": "PENDING",
+        "programming_profile_save_select_execute_restart": "PENDING",
         "worker_binding": "PENDING",
         "browser_contract_sanitization": "PENDING",
         "local_product_routing": "PENDING",
@@ -655,7 +809,9 @@ def run() -> None:
     evidence: dict[str, Any] = {}
     work = Path(tempfile.mkdtemp(prefix="plasma-mock-cd-"))
     try:
-        start_manager(work, processes)
+        manager_extra = {"PLASMA_PROGRAMMING_ROUTES_ROOT": str(profile_fixture_routes(work)),
+                         "PLASMA_CATALOG_SQLITE_DB": str(profile_catalog(work))}
+        start_manager(work, processes, extra_env=manager_extra)
         specs = start_managed_ppus(work, processes)
         scenarios["ppu_runtime_ready"] = "PASS"
         wait_enrolled(specs, processes)
@@ -670,6 +826,8 @@ def run() -> None:
         scenarios["managed_reservation_released_after_read"] = "PASS"
         scenarios["managed_batch_one_mib_image"] = "PASS"
         scenarios["mock_route_site_interface_boundary"] = "PASS"
+        evidence["programming_profile"] = run_profile_editor_flow(work, processes, manager_extra)
+        scenarios["programming_profile_save_select_execute_restart"] = "PASS"
 
         web = start_process(
             "web",

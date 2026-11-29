@@ -7,6 +7,10 @@ An item leaves this register only when its backend invariant, recovery semantics
 ## High Priority
 
 
+### Programming Profile v2 Phase 3 — Profile Editor + managed Profile selection (Gate 1 approved 2026-11-29)
+
+**Status:** implemented Host-only in a Draft PR: Manager SQLite Catalog database schema v4 Profile store (revisions, conflict, soft delete, backup / restore), Manager REST + BFF, EMode Editor, PMode selection, Batch-frozen revision → effective Route → Resource Set → PPU admission → Provider, Receipt traceability; Mock CD covers save → Batch → restart. Contract: [Programming Profile v2 — Phase 3](../architecture/opf-programming-profile-v2-provider-neutral.md). **Open:** Gate 2 merge; deployment; Site HIL of a Profile-selected SWD clock / Region; multi-Region Providers, EEPROM / OTP / Option Bytes backends, Provider timeout, Site Hardware Adapter (VDD / VPP / current / NRST / BOOT / Pin Matrix) remain unimplemented and are shown UNSUPPORTED; a Manager rollback below schema v4 after a Profile was saved needs a pre-Profile database backup.
+
 ### Programming Profile v2 Phase 2 — Managed Runtime Integration (Gate 1 approved 2026-11-29)
 
 **Status:** implemented Host-only in a Draft PR (Manager → PPU admission → C-3 Worker → ABI-v5 adapter → Receipt; default `NO_RESET`, explicit `RESET_HALT` / `RESET_RUN`). Contract: [Programming Profile v2 — Phase 2](../architecture/opf-programming-profile-v2-provider-neutral.md). **Open:** Gate 2 merge; deployment (the live Z2 Runtime still ends with `reset run`); Site HIL for NO_RESET / RESET_HALT / RESET_RUN (real OpenOCD chain abort, `verify_image` on STM32F1, post-`shutdown` target state NOT_VERIFIED); Route `profile.completion` for the shipped STM32F103C8T6 Route is an owner choice (today NO_RESET only); `PROGRAMMING_REQUIRED_RUN_ONCE`, `TEST_RUN`, Power Control and hardware actions remain out of scope.
