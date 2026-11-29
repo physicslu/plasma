@@ -179,7 +179,7 @@ def test_tampered_profile_resource_or_bundle_member_is_refused():
     (dict(hardware={"power_source": "ppu"}), "POWER_SOURCE_UNSUPPORTED"),
 ])
 def test_a_profile_may_narrow_but_never_widen_its_route(change, code):
-    base = route()
+    base = route(completion={"permitted": ["NO_RESET"]})      # a NO_RESET-only Route
     with pytest.raises(profile_v2.ProfileV2Error, match=code):
         profile_v2.apply_profile(base, snapshot(edited(base, **change)))
 
@@ -425,7 +425,8 @@ def test_manager_rest_profile_crud_validation_and_restart(manager, catalog_db):
     [builtin] = listed["builtin"]
     assert builtin["base_route_id"] == PHYSICAL and builtin["kind"] == "builtin"
     assert builtin["constraints"]["provider_settings"]["swd_clock_hz"]["manufacturer_limit"] is None
-    assert builtin["constraints"]["completion"]["route_permitted"] == ["NO_RESET"]
+    assert builtin["constraints"]["completion"]["route_permitted"] == [
+        "NO_RESET", "RESET_HALT", "RESET_RUN"]
     assert builtin["electrical"]["site_hardware"]["programmable_vdd"]["state"] == "UNSUPPORTED"
     document = edited(base, clock=2_000_000, electrical=True)
     status, created = call("POST", "/api/programming/profiles", {
@@ -603,8 +604,9 @@ def test_batch_freezes_one_profile_revision_for_every_site_and_cycle(tmp_path, c
 def test_batch_refuses_a_stale_mismatched_or_unpermitted_profile(tmp_path, catalog_db):
     base = route()
     batches, workflow, gateway = batch_rig(tmp_path, catalog_db, "0" * 64)
+    # The Route permits every finalization; this Profile narrows it to NO_RESET.
     created = workflow.profiles.create({"display_name": "P", "base_route_id": PHYSICAL,
-                                        "profile": edited(base)})["profile"]
+                                        "profile": edited(base, permitted=["NO_RESET"])})["profile"]
     pid = created["profile_id"]
     cases = [
         ({"profile_id": pid, "revision": 2}, {}, 409, "profile_revision_conflict"),
