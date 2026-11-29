@@ -20,6 +20,8 @@ BINDING=ROOT/"data/ic-support/bindings/stm32f103c-pilot-v0.json"
 
 EXPECTED_F1_SHA256="a2b9463d58d434ff4792f1830b4e6d0fbe75ea3d084568801402aa799c91b0c4"
 EXPECTED_F1_BLOB="c3219788d61591a63aae8cd8df3d25ef15d5c8f3"
+EXPECTED_F1_CORRECTED_SHA256="2836d878ee5401c68d0471fb9d16dabbd03573346894f53092dbbb8a17c5a001"
+EXPECTED_F1_CORRECTED_BLOB="5221891da96cee6927fea92cac33e2b7f73cea28"
 EXPECTED_HIST_SHA256="18912f112f0a49eb194716c4211c7f28b73e67776029a0ee79e7af9f4fbae6a3"
 EXPECTED_HIST_BLOB="b9f5e265fb5307c19b3a2a9f85f200711663e5ed"
 EXPECTED_GAP_SHA256="a4f4fc7db33bf5be34f6f114e266474625cd63cb8ba9719f103535c7036b26e4"
@@ -151,8 +153,9 @@ def main()->int:
     req(len(f1)==1,"Production F1 source missing/duplicated")
     source=f1[0]
     req(source["row_count"]==280
-        and source["sha256"]==EXPECTED_F1_SHA256
-        and source["git_blob_sha"]==EXPECTED_F1_BLOB,
+        and source["path"]=="../research/stm32f1-commercial-icpn-v2.csv"
+        and source["sha256"]==EXPECTED_F1_CORRECTED_SHA256
+        and source["git_blob_sha"]==EXPECTED_F1_CORRECTED_BLOB,
         "Production manifest F1 integrity binding drift")
 
     print("STM32F1_LAYER1_PRODUCTION_PUBLICATION_V25_PASS")

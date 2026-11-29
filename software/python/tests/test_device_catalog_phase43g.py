@@ -1,10 +1,15 @@
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 import threading
 from http.client import HTTPConnection
+from pathlib import Path
+from unittest.mock import patch
 
-from plasma_web.device_catalog import get_default_device_catalog
+from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository
+from plasma_web.device_catalog import default_catalog_manifest_path, get_default_device_catalog
 from plasma_manager.server import PlasmaManagerHandler, PlasmaManagerHTTPServer
 from plasma_web.programming_qualification import get_default_programming_qualification_registry
 
@@ -39,24 +44,31 @@ def test_phase43g_exact_icpns_are_catalog_admitted_without_runtime_claims() -> N
 def test_phase43g_exact_icpns_are_exposed_by_rest_catalog() -> None:
     level_counts = get_default_programming_qualification_registry().summary["catalog_level_counts"]
     expected_catalog_size = sum(level_counts[str(level)] for level in (1, 2, 3))
-    server = PlasmaManagerHTTPServer(("127.0.0.1", 0), PlasmaManagerHandler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        for icpn in EXPECTED:
-            connection = HTTPConnection("127.0.0.1", server.server_port)
-            connection.request("GET", f"/api/devices/search?q={icpn}&limit=5")
-            response = connection.getresponse()
-            payload = json.loads(response.read())
-            connection.close()
-            assert response.status == 200
-            assert payload["catalog_size"] == expected_catalog_size
-            assert payload["levels"] == [1, 2, 3]
-            _assert_payload(next(item for item in payload["results"] if item["icpn"] == icpn), icpn)
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join()
+    with tempfile.TemporaryDirectory(prefix="plasma-catalog-rest-") as directory:
+        database = Path(directory) / "catalog.sqlite3"
+        CatalogSqliteShadowRepository(database).import_verified_manifest(
+            default_catalog_manifest_path(),
+            qualification_registry=get_default_programming_qualification_registry(),
+        )
+        with patch.dict(os.environ, {"PLASMA_CATALOG_SQLITE_DB": str(database)}):
+            server = PlasmaManagerHTTPServer(("127.0.0.1", 0), PlasmaManagerHandler)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                for icpn in EXPECTED:
+                    connection = HTTPConnection("127.0.0.1", server.server_port)
+                    connection.request("GET", f"/api/devices/search?q={icpn}&limit=5")
+                    response = connection.getresponse()
+                    payload = json.loads(response.read())
+                    connection.close()
+                    assert response.status == 200
+                    assert payload["catalog_size"] == expected_catalog_size
+                    assert payload["levels"] == [1, 2, 3]
+                    _assert_payload(next(item for item in payload["results"] if item["icpn"] == icpn), icpn)
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join()
 
 
 def main() -> int:
