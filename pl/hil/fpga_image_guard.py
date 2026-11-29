@@ -88,6 +88,23 @@ def manager_last_load() -> str:
                          capture_output=True, timeout=10).stdout
     loads = [line for line in log.splitlines()
              if "fpga_manager fpga0: writing " in line]
+    if not loads:
+        # The dmesg ring is volatile: on a long-running boot unrelated kernel
+        # messages overwrite the load line (Z2, 36 days, 2026-11-29). Fall
+        # back to THIS boot's durable kernel journal: `-k` is _TRANSPORT=kernel
+        # only (user space cannot forge it) and `-b` pins the current boot ID.
+        # The ring, when it still holds a load, is newest and always wins.
+        boot = (PROC / "sys/kernel/random/boot_id").read_text().strip()
+        boot = boot.replace("-", "")
+        need(re.fullmatch(r"[0-9a-f]{32}", boot) is not None, "BOOT_ID_UNAVAILABLE")
+        try:
+            journal = subprocess.run(
+                ["journalctl", "-k", "-b", boot, "-o", "cat", "--no-pager"],
+                text=True, check=True, capture_output=True, timeout=30).stdout
+        except (OSError, subprocess.SubprocessError):
+            journal = ""
+        loads = [line for line in journal.splitlines()
+                 if line.startswith("fpga_manager fpga0: writing ")]
     need(bool(loads), "No current-boot FPGA Manager loading evidence")
     return loads[-1]
 

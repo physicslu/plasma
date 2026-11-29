@@ -1762,5 +1762,50 @@ class MMIOResourceAdmissionTests(unittest.TestCase):
                              for lo, hi in spans))
 
 
+
+class ManagerLoadProvenanceTests(unittest.TestCase):
+    """dmesg ring first; this boot's kernel journal only when the ring lost it."""
+
+    BOOT = "4cefdc0c-f586-4d19-b126-1d8e1108c8f1"
+    LINE = "fpga_manager fpga0: writing plasma-swd-independent-d0add58c.bin to Xilinx Zynq FPGA Manager"
+
+    def run_with(self, dmesg, journal=None, journal_error=None):
+        calls = []
+
+        def fake(argv, **kwargs):
+            calls.append(argv)
+            if argv[0] == "dmesg":
+                return type("R", (), {"stdout": dmesg})()
+            if journal_error is not None:
+                raise journal_error
+            return type("R", (), {"stdout": journal})()
+        with tempfile.TemporaryDirectory() as td:
+            proc = Path(td)
+            (proc / "sys/kernel/random").mkdir(parents=True)
+            (proc / "sys/kernel/random/boot_id").write_text(self.BOOT + "\n")
+            with patch.object(guard, "PROC", proc), \
+                 patch.object(guard.subprocess, "run", side_effect=fake):
+                return guard.manager_last_load(), calls
+
+    def test_ring_record_wins_and_journal_is_not_read(self):
+        line, calls = self.run_with("[1.0] " + self.LINE + "\n")
+        self.assertIn("d0add58c", line)
+        self.assertEqual([c[0] for c in calls], ["dmesg"])
+
+    def test_overwritten_ring_uses_current_boot_kernel_journal(self):
+        line, calls = self.run_with("[9.0] oom-kill\n", "noise\n" + self.LINE + "\n")
+        self.assertEqual(line, self.LINE)
+        self.assertEqual(calls[1], ["journalctl", "-k", "-b", self.BOOT.replace("-", ""),
+                                    "-o", "cat", "--no-pager"])
+
+    def test_no_record_anywhere_or_journal_failure_is_denied(self):
+        for kwargs in ({"journal": "noise\n"},
+                       {"journal_error": OSError("no journalctl")},
+                       {"journal": "user: " + self.LINE + "\n"}):
+            with self.subTest(kwargs), self.assertRaisesRegex(
+                    guard.TargetSafetyDenied, "No current-boot FPGA Manager"):
+                self.run_with("", **kwargs)
+
+
 if __name__ == "__main__":
     unittest.main()
