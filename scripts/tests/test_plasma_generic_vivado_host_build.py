@@ -61,6 +61,17 @@ class GenericVivadoContracts(unittest.TestCase):
                 with self.subTest(changed=changed), self.assertRaisesRegex(
                         build.BuildDenied, error):
                     build.verify_paired_image_outputs(build_dir, {**receipt, **changed}, SHA)
+            # A unique on-device firmware name is bound by SHA, not filename.
+            manifest["firmware_name"] = "plasma-swd-opp-" + SHA[:12] + ".bin"
+            receipt["manifest_sha256"] = write_manifest()
+            build.verify_paired_image_outputs(build_dir, receipt, SHA)
+            for unsafe in ("../escape.bin", "image.bit", "a b.bin", ""):
+                manifest["firmware_name"] = unsafe
+                receipt["manifest_sha256"] = write_manifest()
+                with self.subTest(unsafe=unsafe), self.assertRaisesRegex(
+                        build.BuildDenied, "SOURCE_OR_MANIFEST_MISMATCH"):
+                    build.verify_paired_image_outputs(build_dir, receipt, SHA)
+            manifest["firmware_name"] = firmware.name
             manifest["firmware_sha256"] = "0" * 64
             receipt["manifest_sha256"] = write_manifest()
             with self.assertRaisesRegex(build.BuildDenied, "SOURCE_OR_MANIFEST_MISMATCH"):

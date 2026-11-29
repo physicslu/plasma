@@ -295,7 +295,9 @@ def pair_manifest(build: Path, source_sha: str, verified_hwh: Path) -> dict:
         "image_id": f"z2-swd-opp-v1-{source_sha[:12]}",
         "board_id": "pynq-z2", "fpga_part": "xc7z020clg400-1",
         "soc_compatible": "xlnx,zynq-7000",
-        "firmware_name": "system_wrapper.bin",
+        # Unique on-device name: Root stages /lib/firmware no-overwrite, so a
+        # generic name would collide with any other image (PR #1540).
+        "firmware_name": f"plasma-swd-opp-{source_sha[:12]}.bin",
         "firmware_sha256": sha256(firmware),
         "recovery_name": guard.GOLDEN_RECOVERY_NAME,
         "recovery_sha256": guard.GOLDEN_RECOVERY_SHA256,

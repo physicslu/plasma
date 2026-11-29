@@ -408,6 +408,7 @@ def test_paired_candidate_manifest_is_root_devmem_resource_image(tmp_path):
     release = root.parse_image_manifest_bytes(
         (artifacts / "plasma-image-manifest.json").read_bytes())
     assert paired["image_id"] == "z2-swd-opp-v1-" + "b" * 12
+    assert release.firmware_name == "plasma-swd-opp-" + "b" * 12 + ".bin"
     assert release.expected_uio["backend"] == "devmem"
     assert release.abi_version == 0x00050001
     assert list(guard.devmem_resources(release)) == [
