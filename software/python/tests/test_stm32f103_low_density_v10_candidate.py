@@ -41,11 +41,11 @@ class STM32F103LowDensityCandidateGate1Test(unittest.TestCase):
 
     def test_existing_77_plus_exact_12_and_no_exclusions(self):
         registry = get_default_openocd_software_qualification_registry()
-        self.assertEqual(len(registry.supported_exact_icpns("STMicroelectronics")), 264)
+        self.assertEqual(len(registry.supported_exact_icpns("STMicroelectronics")), 274)
         for row in self.original["app"]["records"]:
             self.assertEqual(registry.state_for("STMicroelectronics", row["icpn"]), "SUPPORTED")
         for icpn in EXCLUDED:
-            self.assertEqual(registry.state_for("STMicroelectronics", icpn), "UNKNOWN")
+            self.assertEqual(registry.state_for("STMicroelectronics", icpn), "SUPPORTED")
 
     def test_source_hash_unavailable_must_fail_closed(self):
         self.mutated(["source", "evidence", "official_datasheet"], "original_bytes_attested", True)
@@ -87,7 +87,7 @@ class STM32F103LowDensityCandidateGate1Test(unittest.TestCase):
                 self.assertTrue(projected["job_selectable"])
                 self.assertFalse(projected["execution_authorized"])
                 self.assertFalse(result["physical_programming_qualified"])
-        for name in ("STM32F103C4T6", "STM32F103C6T8A", "STM32F103R4T6ATR", "STM32F103C6U7A", "STM32F103T6U6A"):
+        for name in ("STM32F103C4T6", "STM32F103C6T8A", "STM32F103R4T6ATR", "STM32F103C6U7A"):
             self.assertEqual(registry.state_for("STMicroelectronics", name), "UNKNOWN")
 
     def test_geometry_and_device_id_mismatch_rejected(self):

@@ -38,6 +38,7 @@ F101_QUALIFICATION_REL = "release/openocd-qualification/openocd-0.12.0-stm32f101
 F101_HIGH_XL_QUALIFICATION_REL = "release/openocd-qualification/openocd-0.12.0-stm32f101-high-xl-24-v1.json"
 F100_QUALIFICATION_REL = "release/openocd-qualification/openocd-0.12.0-stm32f100-value-line-61-v1.json"
 CONNECTIVITY_QUALIFICATION_REL = "release/openocd-qualification/openocd-0.12.0-stm32f105-f107-connectivity-30-v1.json"
+VFQFPN36_QUALIFICATION_REL = "release/openocd-qualification/openocd-0.12.0-stm32f103-vfqfpn36-10-v1.json"
 QUALIFICATION_REL = "release/openocd-qualification/openocd-0.12.0-stm32f103-v8.json"
 MEDIUM_QUALIFICATION_REL = "release/openocd-qualification/openocd-0.12.0-stm32f103-medium-v4.json"
 APPLICABILITY_REL = "release/openocd-qualification/stm32f103-medium-density-lqfp-t6-t7-applicability-v2.json"
@@ -1544,7 +1545,9 @@ class OpenOCDSoftwareQualificationRegistry:
                                                   source_lock["source_lock_id"])
         self._admit_connectivity_qualification(root, catalog_by_key, q_provider,
                                                source_lock["source_lock_id"])
-        self.qualification_id = "adr0002-phase2-openocd-012-stm32f105-f107-connectivity-30-v1"
+        self._admit_vfqfpn36_qualification(root, catalog_by_key, q_provider,
+                                           source_lock["source_lock_id"])
+        self.qualification_id = "adr0002-phase2-openocd-012-stm32f103-vfqfpn36-10-v1"
         self.acceptance_boundary = deepcopy(boundary)
         self.default_unreviewed_state = qualification_manifest.get(
             "default_unreviewed_software_state"
@@ -2568,6 +2571,142 @@ class OpenOCDSoftwareQualificationRegistry:
                                         "applicability_id": evidence["qualification_id"]},
             }
         _require(len(self._records) == 264, "connectivity combined L2 count drift")
+
+    def _admit_vfqfpn36_qualification(self, root: Path,
+                                       catalog_by_key: dict[tuple[str, str], Any],
+                                       provider: dict[str, Any], source_lock_id: str) -> None:
+        """Admit only the ten newly reviewed exact orders against Production v2."""
+        packet = _read_json(root / VFQFPN36_QUALIFICATION_REL)
+        expected = {
+            "STM32F103T4U6A": ("STM32F103T4", 16384, "0x412", "low", "6", None),
+            "STM32F103T6U6A": ("STM32F103T6", 32768, "0x412", "low", "6", None),
+            "STM32F103T6U7A": ("STM32F103T6", 32768, "0x412", "low", "7", None),
+            "STM32F103T8U6": ("STM32F103T8", 65536, "0x410", "medium", "6", None),
+            "STM32F103T8U6TR": ("STM32F103T8", 65536, "0x410", "medium", "6", "STM32F103T8U6"),
+            "STM32F103T8U7": ("STM32F103T8", 65536, "0x410", "medium", "7", None),
+            "STM32F103T8U7TR": ("STM32F103T8", 65536, "0x410", "medium", "7", "STM32F103T8U7"),
+            "STM32F103TBU6": ("STM32F103TB", 131072, "0x410", "medium", "6", None),
+            "STM32F103TBU6TR": ("STM32F103TB", 131072, "0x410", "medium", "6", "STM32F103TBU6"),
+            "STM32F103TBU7": ("STM32F103TB", 131072, "0x410", "medium", "7", None),
+        }
+        catalog_source = packet.get("production_catalog", {})
+        catalog_rel = "data/device-catalog/research/stm32f1-commercial-icpn-v2.csv"
+        catalog_bytes = (root / catalog_rel).read_bytes()
+        _require(catalog_source == {
+            "path": catalog_rel,
+            "git_blob_sha1": "5221891da96cee6927fea92cac33e2b7f73cea28",
+            "sha256": "2836d878ee5401c68d0471fb9d16dabbd03573346894f53092dbbb8a17c5a001",
+            "row_count": 280,
+        } and _git_blob_sha1(catalog_bytes) == catalog_source["git_blob_sha1"]
+        and hashlib.sha256(catalog_bytes).hexdigest() == catalog_source["sha256"],
+                 "VFQFPN36 Production catalog identity drift")
+        _require(packet.get("qualification_id") ==
+                 "adr0002-phase2-openocd-012-stm32f103-vfqfpn36-10-v1"
+                 and packet.get("predecessor", {}).get("qualification_id") ==
+                 "adr0002-phase2-openocd-012-stm32f105-f107-connectivity-30-v1"
+                 and packet["predecessor"].get("supported_exact_icpn_count") == 264
+                 and len(self._records) == 264
+                 and packet.get("provider_source_lock_id") == source_lock_id
+                 and packet.get("provider") == {key: provider[key] for key in
+                     ("provider_id", "version", "source_commit", "runtime_id", "target_config", "flash_driver")},
+                 "VFQFPN36 predecessor or Provider drift")
+        pins = {"PA13/SWDIO": 25, "PA14/SWCLK": 28, "NRST": 4, "BOOT0": 35,
+                "VDD": [1, 19, 27], "VSS": [18, 26, 36], "VDDA": 6, "VSSA": 5}
+        _require(packet.get("package_route") == {"package": "VFQFPN", "pin_count": 36,
+                  "pins": pins, "physical_socket_verified": False},
+                 "VFQFPN36 pin mapping or physical boundary drift")
+        _require(packet.get("operation_scope") == list(REQUIRED_OPERATIONS)
+                 and packet.get("blocked_operations") == ["mass_erase", "option_bytes",
+                     "otp", "rdp_mutation", "wp_mutation"]
+                 and packet.get("source_bytes_status") == "SOURCE_BYTES_NOT_ARCHIVED"
+                 and packet.get("non_claims") == {"installed_runtime_attested": False,
+                     "physical_programming_qualified": False, "execution_authorized": False,
+                     "ppu_family_ready": False}, "VFQFPN36 operation or evidence boundary drift")
+        evidence = packet.get("manufacturer_evidence", {})
+        _require(set(evidence) == {"low", "medium"}
+                 and evidence["low"].get("datasheet") == "DS5936 Rev 7"
+                 and evidence["low"].get("url") == "https://www.st.com/resource/en/datasheet/stm32f103c6.pdf"
+                 and evidence["low"].get("errata", "").startswith("ES0348 Rev 10:")
+                 and evidence["medium"].get("datasheet") == "DS5319 Rev 20"
+                 and evidence["medium"].get("url") == "https://www.st.com/resource/en/datasheet/stm32f103c8.pdf"
+                 and evidence["medium"].get("errata", "").startswith("ES096 Rev 15:")
+                 and all(evidence[d].get("programming_manual") == "PM0075 Rev 2"
+                         and evidence[d].get("reference_manual") == "RM0008"
+                         and evidence[d].get("locators") for d in ("low", "medium")),
+                 "VFQFPN36 manufacturer evidence incomplete")
+        expected_locks = {
+            "release/openocd-qualification/stm32f103-low-density-ds5936-source-lock-v1.json",
+            "data/ic-support/benchmarks/stm32f103c/source-lock.json",
+            SOURCE_LOCK_REL,
+        }
+        _require({item.get("path") for item in packet.get("source_locks", [])} == expected_locks,
+                 "VFQFPN36 source lock scope drift")
+        for item in packet.get("source_locks", []):
+            rel = item.get("path")
+            _require(_git_blob_sha1((root / rel).read_bytes()) == item.get("git_blob_sha1"),
+                     "VFQFPN36 source lock drift")
+        _require(len(packet.get("source_locks", [])) == 3
+                 and packet.get("raw_flash_capacity_policy") == {
+                    "device_id_and_size_must_match": True,
+                    "fallback_is_qualification_authority": False,
+                    "mismatch_rejected": True,
+                 }, "VFQFPN36 raw capacity or source policy drift")
+        records = packet.get("records", [])
+        _require(isinstance(records, list) and len(records) == 10
+                 and {r.get("icpn") for r in records} == set(expected),
+                 "VFQFPN36 exact scope mismatch")
+        for raw in records:
+            icpn = raw["icpn"]
+            base, size, devid, density, grade, parent = expected[icpn]
+            key = ("STMicroelectronics", icpn)
+            row = catalog_by_key.get(key)
+            geometry_id = f"{base.lower()}-{size // 1024}k-v0"
+            geometry_rel = f"data/ic-support/profiles/memory-geometry/{geometry_id}.json"
+            geometry_bytes = (root / geometry_rel).read_bytes()
+            geom = _read_json(root / geometry_rel)
+            profile_id = f"stm32f1-{density}-density-flash-v0"
+            _require(key not in self._records and row is not None
+                     and (row.base_device, row.package, int(row.pin_count), row.flash_size,
+                          row.temperature_grade, row.option_suffix, row.target_config) ==
+                     (base, "VFQFPN", 36, f"{size // 1024} KiB",
+                      "-40 to 85 C" if grade == "6" else "-40 to 105 C",
+                      ("ATR" if parent else "A") if density == "low" else
+                      ("TR" if parent else None),
+                      provider["target_config"]),
+                     "VFQFPN36 exact Production identity mismatch " + icpn)
+            _require(raw == {"icpn": icpn, "base_device": base,
+                     "density": density, "temperature_grade": grade,
+                     "packing_equivalent_to": parent, "device_id": devid,
+                     "geometry_profile_id": geometry_id, "geometry_git_blob_sha1": _git_blob_sha1(geometry_bytes),
+                     "programming_profile_id": profile_id, "main_flash_size_bytes": size,
+                     "page_count": size // 1024, "flash_banks": 1,
+                     "operations": list(REQUIRED_OPERATIONS)},
+                     "VFQFPN36 reviewed exact facts mismatch " + icpn)
+            data = geom.get("data", {})
+            _require(geom.get("profile_id") == geometry_id
+                     and geom.get("scope", {}).get("base_device") == base
+                     and data.get("main_flash_start") == "0x08000000"
+                     and data.get("main_flash_size_bytes") == size
+                     and data.get("page_size_bytes") == 1024
+                     and data.get("page_count") == size // 1024
+                     and data.get("program_granularity_bytes") == 2
+                     and data.get("flash_banks") == 1,
+                     "VFQFPN36 geometry mismatch " + icpn)
+            if parent:
+                source = next((x for x in records if x["icpn"] == parent), None)
+                _require(source is not None and all(raw[k] == source[k] for k in
+                    ("base_device", "density", "temperature_grade", "device_id",
+                     "geometry_profile_id", "programming_profile_id", "main_flash_size_bytes",
+                     "page_count", "flash_banks", "operations")),
+                     "VFQFPN36 TR equivalence mismatch " + icpn)
+            self._records[key] = {"manufacturer": key[0], "icpn": icpn,
+                "base_device": base, "software_state": "SUPPORTED",
+                "programming_profile_id": profile_id, "memory_geometry_profile_id": geometry_id,
+                "main_flash_size_bytes": size, "page_count": size // 1024,
+                "operations": list(REQUIRED_OPERATIONS),
+                "qualification_basis": {"kind": "manufacturer_applicability",
+                    "applicability_id": packet["qualification_id"]}}
+        _require(len(self._records) == 274, "VFQFPN36 combined exact count mismatch")
 
     @property
     def reviewed_exact_keys(self) -> tuple[tuple[str, str], ...]:
