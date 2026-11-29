@@ -1799,8 +1799,15 @@ class MMIOResourceAdmissionTests(unittest.TestCase):
                 ("MAPPING_OUTSIDE_SITE_PAGE", "MAPS"))
 
     def test_site_lease_cannot_open_common_or_lt02_window(self):
-        sys.path.insert(0, str(ROOT / "software/python"))
-        from plasma_interfaces.linux_mmio import LinuxMMIO, MMIOAperture, MMIOError
+        # Load linux_mmio (+ its sibling swd_site) without the runtime-wide
+        # package __init__, which needs yaml/StrEnum absent in bootstrap CI.
+        import importlib
+        import types
+        package = types.ModuleType("root_mmio_pkg")
+        package.__path__ = [str(ROOT / "software/python/plasma_interfaces")]
+        sys.modules.setdefault("root_mmio_pkg", package)
+        mmio = importlib.import_module("root_mmio_pkg.linux_mmio")
+        LinuxMMIO, MMIOAperture, MMIOError = mmio.LinuxMMIO, mmio.MMIOAperture, mmio.MMIOError
         for base in (0x43C03000, 0x43C0F000):
             with self.subTest(hex(base)), self.assertRaises(MMIOError):
                 LinuxMMIO((MMIOAperture(base, frozenset({0}), frozenset()),),
