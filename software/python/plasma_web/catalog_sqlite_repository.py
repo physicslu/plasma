@@ -1086,10 +1086,16 @@ class CatalogSqliteShadowRepository:
             reviewed = self._validate_l2_source(record, q)
             self._validate_l2_applicability(record, q, reviewed)
 
+    @staticmethod
+    def _stage_fingerprint(parent_revision: str, actor: str, changes: list[dict[str, Any]]) -> str:
+        # Integrity binding within the trusted Publisher/OS boundary. This is
+        # not an authentication mechanism for untrusted writers.
+        return _digest({"parent_revision": parent_revision, "actor": actor, "changes": changes})
+
     def stage_revision(self, changes: list[dict[str, Any]], *, actor: str) -> str:
         """Stage exact records against the current active revision; staging is never public."""
-        if not actor.strip() or not changes:
-            raise DeviceCatalogIntegrityError("publisher actor and changes required")
+        if not isinstance(actor, str) or not actor.strip() or not isinstance(changes, list) or not 1 <= len(changes) <= 1000:
+            raise DeviceCatalogIntegrityError("publisher actor and 1-1000 changes required")
         staged_changes = json.loads(_encoded(changes))
         seen: set[tuple[str, str]] = set()
         for change in staged_changes:
@@ -1108,15 +1114,17 @@ class CatalogSqliteShadowRepository:
                 self._validate_l2_applicability(record, q, reviewed)
                 if q["publication_evidence"].get("source_path"):
                     packet = Path(q["publication_evidence"]["source_path"]).read_bytes()
+                    packet_digest = hashlib.sha256(packet).hexdigest()
+                    if packet_digest != q["publication_evidence"]["source_sha256"]:
+                        raise DeviceCatalogIntegrityError("reviewed packet changed during staging")
                     packet_id = self._store_evidence("PLASMA reviewed qualification", record.identifier,
-                                                     hashlib.sha256(packet).hexdigest(), packet, actor=actor)
+                                                     packet_digest, packet, actor=actor)
                     q["publication_evidence"].pop("source_path")
                     q["publication_evidence"]["reviewed_evidence_id"] = packet_id
             key = _identity(record)
             if key in seen:
                 raise DeviceCatalogIntegrityError("duplicate exact ICPN in staging")
             seen.add(key)
-        stage_id = _digest(staged_changes)
         with sqlite3.connect(self.path, timeout=10) as conn:
             self._init_schema(conn)
             conn.execute("PRAGMA foreign_keys = ON")
@@ -1125,8 +1133,16 @@ class CatalogSqliteShadowRepository:
             if parent is None:
                 raise DeviceCatalogIntegrityError("no active Catalog revision")
             self._read_revision(conn, parent[0])
-            conn.execute("INSERT OR REPLACE INTO catalog_staging VALUES (?, ?, ?, ?)",
-                         (stage_id, parent[0], actor, _encoded(staged_changes)))
+            stage_id = self._stage_fingerprint(parent[0], actor, staged_changes)
+            existing = conn.execute(
+                "SELECT parent_revision,actor,changes_json FROM catalog_staging WHERE stage_id=?", (stage_id,)
+            ).fetchone()
+            staged_row = (parent[0], actor, _encoded(staged_changes))
+            if existing is not None:
+                if existing != staged_row:
+                    raise DeviceCatalogIntegrityError("staging fingerprint collision or altered payload")
+                return stage_id
+            conn.execute("INSERT INTO catalog_staging VALUES (?, ?, ?, ?)", (stage_id, *staged_row))
             conn.execute("INSERT INTO catalog_audit_events(action,actor,predecessor,revision_sha256,detail) VALUES (?,?,?,?,?)",
                          ("STAGE", actor, parent[0], stage_id, "validated input"))
         return stage_id
@@ -1177,9 +1193,11 @@ class CatalogSqliteShadowRepository:
                     return active[0]
             if stage is None or active is None or stage[0] != active[0] or stage[1] != actor:
                 raise DeviceCatalogIntegrityError("staging missing, stale or actor mismatch")
+            changes = json.loads(stage[2])
+            if not isinstance(changes, list) or not changes or self._stage_fingerprint(stage[0], stage[1], changes) != stage_id:
+                raise DeviceCatalogIntegrityError("staged approval fingerprint mismatch")
             parent = self._read_revision(conn, active[0])
             self._verify_snapshot_evidence(parent)
-            changes = json.loads(stage[2])
             source_revision = _digest({"parent": active[0], "stage": stage_id})
             records = {_identity(row): row for row in parent.catalog.records}
             qualifications = dict(parent.qualifications)

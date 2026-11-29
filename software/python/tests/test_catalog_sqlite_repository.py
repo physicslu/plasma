@@ -1628,3 +1628,48 @@ def test_management_local_batch_atomic_preview_and_selector_refresh(tmp_path: Pa
     repo.delete_local_record("LocalVendor", "LOCAL123", actor="test")
     assert repo.local_records() == []
     assert repo.read_active().revision_sha256 == initial
+
+@pytest.mark.parametrize("mutation", ["payload", "actor", "parent"])
+def test_staged_approval_binding_rejects_substitution(tmp_path: Path, mutation: str) -> None:
+    repo, initial, record, l1, _ = _publisher_fixture(tmp_path)
+    changes = [{"record": asdict(record), "qualification": l1}]
+    stage = repo.stage_revision(changes, actor="owner")
+    assert repo.stage_revision(changes, actor="owner") == stage
+    actor = "owner"
+    expected = initial
+    if mutation == "parent":
+        other = replace(record, identifier=record.identifier + "-OTHER")
+        other_stage = repo.stage_revision([{"record": asdict(other), "qualification": l1}], actor=actor)
+        expected = repo.publish_staged(other_stage, actor=actor)
+        with pytest.raises(DeviceCatalogIntegrityError, match="stale"):
+            repo.publish_staged(stage, actor=actor)
+    with sqlite3.connect(repo.path) as conn:
+        if mutation == "payload":
+            changes[0]["record"]["identifier"] += "-ALTERED"
+            conn.execute("UPDATE catalog_staging SET changes_json=? WHERE stage_id=?", (json.dumps(changes), stage))
+        elif mutation == "actor":
+            actor = "different-owner"
+            conn.execute("UPDATE catalog_staging SET actor=? WHERE stage_id=?", (actor, stage))
+        else:
+            conn.execute("UPDATE catalog_staging SET parent_revision=? WHERE stage_id=?", (expected, stage))
+        count = conn.execute("SELECT count(*) FROM catalog_audit_events WHERE action='PUBLISH'").fetchone()[0]
+    with pytest.raises(DeviceCatalogIntegrityError, match="approval fingerprint mismatch"):
+        repo.publish_staged(stage, actor=actor)
+    assert repo.read_active().revision_sha256 == expected
+    with sqlite3.connect(repo.path) as conn:
+        assert conn.execute("SELECT count(*) FROM catalog_audit_events WHERE action='PUBLISH'").fetchone()[0] == count
+
+
+def test_stage_identity_is_bound_to_actor_and_parent(tmp_path: Path) -> None:
+    repo, initial, record, l1, _ = _publisher_fixture(tmp_path)
+    changes = [{"record": asdict(record), "qualification": l1}]
+    owner_stage = repo.stage_revision(changes, actor="owner")
+    other_stage = repo.stage_revision(changes, actor="other")
+    assert owner_stage != other_stage
+    published = repo.publish_staged(other_stage, actor="other")
+    assert published != initial
+    restaged = repo.stage_revision(changes, actor="owner")
+    assert restaged != owner_stage
+    with pytest.raises(DeviceCatalogIntegrityError, match="stale"):
+        repo.publish_staged(owner_stage, actor="owner")
+    assert repo.publish_staged(restaged, actor="owner") != published
