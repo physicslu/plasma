@@ -156,5 +156,94 @@ class OpenOCDEvidenceRootTests(unittest.TestCase):
         self.assertIn('if nxp_search.get("total_count", 0) < 1', script)
 
 
+_PACKAGED_REGISTRIES = r"""
+import json, os, sys
+root, python_root = sys.argv[1], sys.argv[2]
+sys.path.insert(0, python_root)
+os.environ["PLASMA_DEVICE_CATALOG_MANIFEST"] = os.path.join(
+    root, "data", "device-catalog", "production", "icpn-v1-manifest.json")
+os.environ["PLASMA_IC_SUPPORT_ROOT"] = os.path.join(root, "data", "ic-support")
+os.environ["PLASMA_RUNTIME_EVIDENCE_ROOT"] = root
+from plasma_web.programming_qualification import get_default_programming_qualification_registry
+from plasma_web.openocd_software_qualification import get_default_openocd_software_qualification_registry
+from plasma_web.openocd_provider_registry import get_default_openocd_provider_registry
+from plasma_web.physical_compatibility import get_default_physical_compatibility_registry
+from plasma_web.family_ready import get_default_family_ready_registry
+from plasma_web.nxp_kl25_qualification import get_default_nxp_kl25_qualification_provider
+loaded = {
+    "programming": get_default_programming_qualification_registry(),
+    "openocd_software": get_default_openocd_software_qualification_registry(),
+    "openocd_provider": get_default_openocd_provider_registry(),
+    "physical_compatibility": get_default_physical_compatibility_registry(),
+    "family_ready": get_default_family_ready_registry(),
+    "nxp_kl25": get_default_nxp_kl25_qualification_provider(),
+}
+print(json.dumps({name: type(value).__name__ for name, value in loaded.items()}))
+"""
+_XL_DOCUMENTARY_REVIEW = "docs/architecture/stm32f103-high-xl-l2-data-only-gap-audit-20261127.md"
+
+
+class PackagedCatalogExportRootTests(unittest.TestCase):
+    """The Control Station Catalog export must hold every file the loaders read.
+
+    scripts/control-station-runtime.py exports only CATALOG_TREES via git
+    archive; its full Selector trace runs only in the manual packaging suite.
+    #1551 locked a docs/architecture review outside that export and broke every
+    runtime build without failing ordinary CI. Build the root-reading registries
+    against the export with an explicit evidence root (missing files fail
+    closed instead of looking like a slim bundle).
+    """
+
+    @staticmethod
+    def _export(destination: Path) -> None:
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "control_station_runtime_evidence_root", REPO / "scripts" / "control-station-runtime.py")
+        assert spec and spec.loader
+        packager = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(packager)
+        packager._export_canonical_catalog(REPO, destination)
+
+    @staticmethod
+    def _load_registries(root: Path):
+        import subprocess
+        import sys
+
+        return subprocess.run(
+            [sys.executable, "-I", "-B", "-c", _PACKAGED_REGISTRIES,
+             str(root), str(REPO / "software" / "python")],
+            cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=300,
+        )
+
+    def test_catalog_registries_load_from_packaged_export_only(self) -> None:
+        import json
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self._export(root)
+            completed = self._load_registries(root)
+        self.assertEqual(completed.returncode, 0, completed.stderr[-2000:])
+        self.assertEqual(json.loads(completed.stdout.strip().splitlines()[-1]), {
+            "programming": "ProgrammingQualificationRegistry",
+            "openocd_software": "OpenOCDSoftwareQualificationRegistry",
+            "openocd_provider": "OpenOCDProviderRegistry",
+            "physical_compatibility": "PhysicalCompatibilityRegistry",
+            "family_ready": "FamilyReadyRegistry",
+            "nxp_kl25": "NxpKl25QualificationProvider",
+        })
+
+    def test_export_missing_locked_documentary_review_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self._export(root)
+            review = root / _XL_DOCUMENTARY_REVIEW
+            self.assertTrue(review.is_file())
+            review.unlink()
+            completed = self._load_registries(root)
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn(Path(_XL_DOCUMENTARY_REVIEW).name, completed.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
