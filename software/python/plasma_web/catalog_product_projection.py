@@ -1,0 +1,160 @@
+"""Product-only projection of already validated Catalog qualifications.
+
+This is a serialization boundary, NOT a qualification or publisher authority.
+Callers must validate exact applicability and authorize publication first.
+No source files, evidence roots or CAS are read here.
+"""
+from __future__ import annotations
+
+from copy import deepcopy
+from typing import Any
+
+from .device_catalog import DeviceCatalogIntegrityError, DeviceCatalogRecord
+
+
+_LEVEL_STATES = ("DISCOVERED", "PROGRAMMING_CANDIDATE", "PROGRAMMABLE", "PLASMA_VERIFIED")
+_RESULT_FIELDS = (
+    "schema_version", "registry_id", "state", "reviewed", "identity_state",
+    "catalog_level", "catalog_level_state", "selector_visible", "job_selectable",
+    "execution_authorized", "installed_runtime_attested", "hardware_runtime_ready",
+    "physical_programming_qualified", "ppu_ready", "socket_ready", "ppu_readiness_source",
+)
+_PROVIDER_FIELDS = (
+    "provider_id", "version", "source_commit", "runtime_id", "target_config", "flash_driver",
+)
+_GEOMETRY_FIELDS = (
+    "main_flash_start", "main_flash_size_bytes", "page_count", "erase_unit",
+    "erase_unit_bytes", "program_unit", "program_unit_bytes",
+)
+
+
+def _require(condition: bool, message: str) -> None:
+    if not condition:
+        raise DeviceCatalogIntegrityError(f"Product qualification: {message}")
+
+
+def _fields(value: Any, names: tuple[str, ...]) -> dict[str, Any]:
+    """Copy only selected scalar fields; no arbitrary nested evidence objects."""
+    _require(isinstance(value, dict), "expected object")
+    result = {}
+    for name in names:
+        if name in value:
+            item = value[name]
+            _require(item is None or type(item) in (str, bool, int, float),
+                     f"invalid scalar {name}")
+            result[name] = item
+    return result
+
+
+def _strings(value: Any) -> list[str]:
+    _require(isinstance(value, list) and all(isinstance(item, str) for item in value),
+             "expected string list")
+    return list(value)
+
+
+def _programming(value: Any) -> dict[str, Any] | None:
+    if value is None:
+        return None
+    result = _fields(value, ("programming_profile_id", "memory_geometry_profile_id"))
+    for key in ("debug_transport", "blocked_operations", "backend_constraints"):
+        result[key] = _strings(value.get(key))
+    electrical = value.get("electrical")
+    result["electrical"] = _fields(electrical, ("external_vpp_required",))
+    result["electrical"]["vdd_programming_v"] = _fields(
+        electrical.get("vdd_programming_v"), ("min", "max")
+    )
+    result["flash_geometry"] = _fields(value.get("flash_geometry"), _GEOMETRY_FIELDS)
+    return result
+
+
+def _configuration(value: Any) -> dict[str, Any]:
+    result = _fields(value, (
+        "configuration_id", "verification_type", "result", "connection_mode",
+        "electrical_measurement", "physical_wiring_revision",
+    ))
+    result["identity"] = _fields(value.get("identity"), ("manufacturer", "icpn", "package", "pin_count"))
+    result["ppu_site"] = _fields(value.get("ppu_site"), (
+        "model", "hardware_revision", "ppu_id", "device_id", "site_id",
+    ))
+    result["engine"] = _fields(value.get("engine"), (
+        "provider_id", "provider_version", "target_config", "runtime_sha",
+        "fpga_image_id", "abi", "adapter", "openocd_binary_sha256",
+    ))
+    socket = value.get("socket")
+    result["socket"] = None if socket is None else _fields(socket, ("model", "revision"))
+    for name in ("physical_scope", "limitations"):
+        result[name] = _strings(value.get(name, []))
+    return result
+
+
+def _family(value: Any) -> dict[str, Any] | None:
+    if value is None:
+        return None
+    result = _fields(value, (
+        "evidence_origin", "group_id", "anchor_configuration_id",
+        "programming_profile_id", "erase_unit_bytes",
+    ))
+    result["provider"] = _fields(value.get("provider"), _PROVIDER_FIELDS)
+    result["limitations"] = _strings(value.get("limitations", []))
+    # Manufacturer guide, source locks and review packet stay in engineering.
+    return result
+
+
+def project_product_qualification(
+    record: DeviceCatalogRecord, qualification: dict[str, Any]
+) -> dict[str, Any]:
+    """Project an approved exact-ICPN result without retaining its evidence.
+
+    Structural invariants are checked here, but a caller must never regard a
+    successful projection as authorization to promote or publish a device.
+    """
+    q = qualification
+    result = _fields(q, _RESULT_FIELDS)
+    level = result.get("catalog_level")
+    _require(record.production_admitted and record.icpn == record.identifier
+             and result.get("identity_state") == "IDENTIFIED", "exact identity required")
+    _require(type(level) is int and 0 <= level <= 3
+             and result.get("catalog_level_state") == _LEVEL_STATES[level],
+             "invalid level")
+    _require(result.get("selector_visible") is (level >= 1)
+             and result.get("job_selectable") is (level >= 2), "unsafe visibility")
+    for key in ("execution_authorized", "installed_runtime_attested",
+                "hardware_runtime_ready", "physical_programming_qualified"):
+        _require(result.get(key) is False, f"unexpected {key}")
+    _require((result.get("state") == "SUPPORTED") is (level >= 2),
+             "support/level mismatch")
+    _require(type(result.get("ppu_ready")) is bool and type(result.get("socket_ready")) is bool,
+             "invalid readiness flags")
+    _require((result["ppu_ready"] or result["socket_ready"]) is (level == 3),
+             "physical readiness/level mismatch")
+    _require(result.get("ppu_readiness_source") in (None, "DIRECT_HIL", "FAMILY_DERIVED"),
+             "invalid readiness source")
+    _require((result.get("ppu_readiness_source") is not None) is result["ppu_ready"],
+             "PPU readiness/source mismatch")
+
+    provider = q.get("provider")
+    result["provider"] = None if provider is None else _fields(provider, _PROVIDER_FIELDS)
+    operations = q.get("operations")
+    _require(isinstance(operations, dict) and all(isinstance(key, str) for key in operations),
+             "invalid operation map")
+    result["operations"] = {key: _fields(value, ("state", "scope"))
+                            for key, value in operations.items()}
+    result["programming"] = _programming(q.get("programming"))
+    if level >= 2:
+        _require(bool(result["provider"]) and bool(result["programming"]),
+                 "missing qualified Provider/Profile")
+        _require(all(result["operations"].get(op, {}).get("state") == "SUPPORTED"
+                     for op in ("erase", "program", "read", "verify")),
+                 "missing qualified operation")
+    configurations = q.get("verified_configurations")
+    _require(isinstance(configurations, list), "invalid configurations")
+    result["verified_configurations"] = [_configuration(item) for item in configurations]
+    result["family_ready"] = _family(q.get("family_ready"))
+    _require(level == 3 or (not configurations and result["family_ready"] is None),
+             "unexpected physical claim")
+    _require((result["family_ready"] is not None) is
+             (result.get("ppu_readiness_source") == "FAMILY_DERIVED"),
+             "Family Ready/source mismatch")
+    # A source-only evidence field (publication_evidence, route_evidence,
+    # qualification_gaps, raw receipts, provenance, source locks) is not copied.
+    return deepcopy(result)
