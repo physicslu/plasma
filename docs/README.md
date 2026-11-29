@@ -53,6 +53,7 @@
 - **Plan** · `Accepted policy 2026-11-09` · `not implemented` — [ADR-0008: PLASMA PPU Local Owner Mode](adr/0008-local-owner-mode.md)：使用者離線自主設定、安裝與燒錄，不需帳號／License／原廠操作授權；須經本機控制權建立且保留完整硬體與交易安全檢查。
 
 - **Plan** · `Accepted policy 2026-11-14` · `implementation pending` — [ADR-0009: PLASMA Open Programming Platform](adr/0009-open-programming-platform.md)：OPP 平台定位、保留 OPF、使用者自備主控、Engine/DIB 模組化；現行執行契約不變。
+- **Plan** · `Owner approved 2026-11-29` · `Phase 0` — [PPU Site Interface v1](architecture/ppu-site-interface-v1.md)、[Programming Interface v1](architecture/programming-interface-spec-v1.md)、[FPGA IP Integration v1](architecture/fpga-ip-integration-spec-v1.md)、[Transport Capability v1](architecture/transport-capability-contract-v1.md)、[Verification Plan v1](architecture/fpga-ip-verification-plan-v1.md)：ADR-0009 延伸決策，20 Pin IDC、12 Digital I/O、AMD Native IP、四 Site 初期實作目標；電氣／實體／Driver 尚未驗證。
 
 ## PPU architecture and runtime
 
