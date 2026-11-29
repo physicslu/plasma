@@ -209,25 +209,25 @@ class CatalogPromotionFrameworkTests(unittest.TestCase):
         self.assertEqual(report["discovered_exact_icpns"], 5885)
         self.assertEqual(
             report["catalog_level_counts"],
-            {"0": 204, "1": 5505, "2": 99, "3": 77},
+            {"0": 204, "1": 5445, "2": 159, "3": 77},
         )
         self.assertEqual(
             report["promotion_evidence_counts"],
             {
                 EVIDENCE_BACKEND_CANDIDATE_ROUTE: 1488,
-                EVIDENCE_CATALOG_MAPPED_ROUTE: 4016,
+                EVIDENCE_CATALOG_MAPPED_ROUTE: 3956,
                 EVIDENCE_IDENTITY_ONLY: 204,
-                EVIDENCE_REVIEWED_PROGRAMMING_PROVIDER: 100,
+                EVIDENCE_REVIEWED_PROGRAMMING_PROVIDER: 160,
                 "PLASMA_VERIFIED_CONFIGURATION": 1,
                 EVIDENCE_PLASMA_FAMILY_READY: 76,
             },
         )
         self.assertEqual(report["selector_visible_exact_icpns"], 5681)
-        self.assertEqual(report["job_selectable_exact_icpns"], 176)
+        self.assertEqual(report["job_selectable_exact_icpns"], 236)
 
         self.assertEqual(
             by_manufacturer["STMicroelectronics"]["catalog_level_counts"],
-            {"0": 103, "1": 4350, "2": 99, "3": 77},
+            {"0": 103, "1": 4290, "2": 159, "3": 77},
         )
         self.assertEqual(
             by_manufacturer["NXP"]["catalog_level_counts"],
@@ -242,7 +242,7 @@ class CatalogPromotionFrameworkTests(unittest.TestCase):
             by_manufacturer["STMicroelectronics"]["promotion_blocker_counts"][EDGE_L1_TO_L2],
             {
                 BACKEND_CANDIDATE_NOT_PROVIDER_QUALIFIED: 362,
-                MAPPED_ROUTE_NOT_PROVIDER_QUALIFIED: 3988,
+                MAPPED_ROUTE_NOT_PROVIDER_QUALIFIED: 3928,
             },
         )
         self.assertEqual(
@@ -257,7 +257,7 @@ class CatalogPromotionFrameworkTests(unittest.TestCase):
         )
         self.assertEqual(
             report["promotion_blocker_counts"][EDGE_L2_TO_L3],
-            {PLASMA_VERIFIED_CONFIGURATION_MISSING: 99},
+            {PLASMA_VERIFIED_CONFIGURATION_MISSING: 159},
         )
 
 
