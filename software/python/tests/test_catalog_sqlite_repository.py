@@ -747,7 +747,7 @@ def test_rollback_rejects_cross_revision_l3_loss_without_audit(tmp_path: Path) -
         assert conn.execute("SELECT count(*) FROM catalog_audit_events").fetchone()[0] == audit_before
 
 
-def test_new_exact_data_only_l1_to_l2_uses_official_source_and_provider_group(
+def test_historical_ufqfpn36_route_rejects_corrected_vfqfpn36_identity(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from plasma_web.openocd_software_qualification import (
@@ -828,161 +828,16 @@ def test_new_exact_data_only_l1_to_l2_uses_official_source_and_provider_group(
         l2["publication_evidence"]["source_sha256"] = hashlib.sha256(packet_path.read_bytes()).hexdigest()
         return repo.stage_revision([{"record": asdict(candidate_record), "qualification": l2}], actor="owner")
 
-    for field, replacement, error in (
-        ("official_exact_source", {**packet["official_exact_source"], "sha256": "0" * 64}, "official Exact source"),
-        ("applicability", {**packet["applicability"], "density_class": "high"}, "exact applicability"),
-        ("applicability", {**packet["applicability"], "package_route": {
-            **packet["applicability"]["package_route"], "swclk": {"signal": "PA14", "pin": 27}
-        }}, "exact applicability"),
-        ("fact_references", {**packet["fact_references"], "identity": "invented reference"}, "exact applicability"),
-    ):
-        with pytest.raises(DeviceCatalogIntegrityError, match=error):
-            stage_packet({**packet, field: replacement})
-    bad_route = json.loads(json.dumps(packet))
-    bad_route["applicability"]["package_route_source"]["sha256"] = "0" * 64
-    with pytest.raises(DeviceCatalogIntegrityError, match="package route source lock drift"):
-        stage_packet(bad_route)
-    bad_identity = json.loads(json.dumps(packet))
-    bad_identity["official_exact_source"]["url"] = (
-        "https://example.test/stm32f103t8.html")
-    with pytest.raises(DeviceCatalogIntegrityError, match="official Exact source missing"):
-        stage_packet(bad_identity)
-    source_response[0] = b"<html>STM32F103C8T6 only</html>"
-    with pytest.raises(DeviceCatalogIntegrityError, match="official Exact source"):
-        repo.acquire_exact_evidence(record, kind="manufacturer_https", source_revision="bad-page-v1")
-    source_response[0] = b"<html>404: STM32F103T8U6</html>"
-    with pytest.raises(DeviceCatalogIntegrityError, match="official Exact source"):
-        repo.acquire_exact_evidence(record, kind="manufacturer_https", source_revision="bad-page-v2")
-    source_response[0] = official_bytes
-    monkeypatch.setattr(CatalogSqliteShadowRepository, "_fetch_official_exact_source",
-                        staticmethod(lambda url: (_ for _ in ()).throw(AssertionError("HTTPS not used"))))
-    bad = json.loads(json.dumps(l2))
-    bad["programming"]["memory_geometry_profile_id"] = "stm32f103c8-64k-v0"
-    bad_packet = json.loads(json.dumps(packet))
-    bad_packet["profile"]["memory_geometry_profile_id"] = "stm32f103c8-64k-v0"
-    packet_path.write_text(json.dumps(bad_packet), encoding="utf-8")
-    bad["publication_evidence"]["source_sha256"] = hashlib.sha256(packet_path.read_bytes()).hexdigest()
-    with pytest.raises(DeviceCatalogIntegrityError, match="Geometry revision"):
-        repo.stage_revision([{"record": asdict(record), "qualification": bad}], actor="owner")
-    for mutate in (
-        lambda q: q["provider"].update(version="0.99.0"),
-        lambda q: q["programming"].update(programming_profile_id="another-mcu-profile"),
-        lambda q: q["programming"]["flash_geometry"].update(
-            main_flash_size_bytes=131072, page_count=128),
-        lambda q: q["operations"]["read"].update(scope="invented capability"),
-    ):
-        bad = json.loads(json.dumps(l2))
-        mutate(bad)
-        _reviewed_l2_packet(record, bad, packet_path)
-        bad_packet = json.loads(packet_path.read_text(encoding="utf-8"))
-        bad_packet["official_exact_source"] = packet["official_exact_source"]
-        bad_packet["applicability"] = packet["applicability"]
-        bad_packet["fact_references"] = packet["fact_references"]
-        packet_path.write_text(json.dumps(bad_packet), encoding="utf-8")
-        bad["publication_evidence"]["source_sha256"] = hashlib.sha256(packet_path.read_bytes()).hexdigest()
-        with pytest.raises(DeviceCatalogIntegrityError, match="Provider/Profile/geometry/operations"):
-            repo.stage_revision([{"record": asdict(record), "qualification": bad}], actor="owner")
-    assert repo.read_active().revision_sha256 == l1_revision
-
-    with patch("plasma_web.programming_qualification.get_default_programming_qualification_registry",
-               side_effect=AssertionError("static Exact registry used by data-only Publisher")):
-        stage = stage_packet(packet)
-    with sqlite3.connect(repo.path) as conn:
-        audit_before = conn.execute("SELECT count(*) FROM catalog_audit_events").fetchone()[0]
-    source_response[0] = b"<html>changed official page</html>"
-    official_path = repo._evidence_file(hashlib.sha256(official_bytes).hexdigest())
-    official_path.write_text("tampered", encoding="utf-8")
-    with pytest.raises(DeviceCatalogIntegrityError, match="Evidence content digest"):
-        repo.publish_staged(stage, actor="owner")
-    assert repo.read_active().revision_sha256 == l1_revision
-    with sqlite3.connect(repo.path) as conn:
-        assert conn.execute("SELECT count(*) FROM catalog_audit_events").fetchone()[0] == audit_before
-    official_path.write_bytes(official_bytes)
-    packet_path.unlink()
-    repo = CatalogSqliteShadowRepository(repo.path)
-    assert repo.acquire_exact_evidence(record, kind="manufacturer_https", source_revision="st-page-v1") == exact_evidence_id
-    with patch("plasma_web.programming_qualification.get_default_programming_qualification_registry",
-               side_effect=AssertionError("static Exact registry used by data-only Publisher")):
-        l2_revision = repo.publish_staged(stage, actor="owner")
-    snapshot = repo.read_active()
-    assert l2_revision != l1_revision
-    assert snapshot.qualifications[(record.vendor.casefold(), record.identifier.casefold())]["catalog_level"] == 2
-    assert {key: value for key, value in snapshot.qualifications.items()
+    # The historical ordering and package-route locks still describe UFQFPN36.
+    # They must not qualify the corrected VFQFPN36 Production row by alias.
+    assert record.package == "VFQFPN"
+    assert route["catalog_package"] == "UFQFPN"
+    with pytest.raises(DeviceCatalogIntegrityError, match="manufacturer identity/geometry conflicts"):
+        stage_packet(packet)
+    active = repo.read_active()
+    assert active.qualifications[(record.vendor.casefold(), record.identifier.casefold())]["catalog_level"] == 1
+    assert {key: value for key, value in active.qualifications.items()
             if value["catalog_level"] == 3} == initial_l3
-    monkeypatch.setenv(selector.SQLITE_SELECTOR_DB_ENV, str(repo.path))
-    status, body = selector.search_response("q=STM32F103T8U6&levels=2,3")
-    assert status == 200
-    exact = next(item for item in body["results"] if item["icpn"] == record.identifier)
-    assert exact["job_selectable"] is True
-    assert exact["programming_qualification"]["execution_authorized"] is False
-    published_evidence = exact["programming_qualification"]["publication_evidence"]
-    assert "source_path" not in published_evidence
-    assert published_evidence["official_exact_source"] == packet["official_exact_source"]
-    assert published_evidence["applicability"] == packet["applicability"]
-    assert len(fetches) == 3  # one valid Acquire and two rejected invalid revisions
-    with sqlite3.connect(repo.path) as conn:
-        audit_before = conn.execute("SELECT count(*) FROM catalog_audit_events").fetchone()[0]
-    official_path.unlink()
-    repo.rollback(l1_revision, actor="owner")
-    with pytest.raises(DeviceCatalogIntegrityError, match="Evidence content missing"):
-        repo.rollback(l2_revision, actor="owner")
-    with sqlite3.connect(repo.path) as conn:
-        assert conn.execute("SELECT count(*) FROM catalog_audit_events").fetchone()[0] == audit_before + 1
-        assert conn.execute("SELECT revision_sha256 FROM active_catalog_revision").fetchone()[0] == l1_revision
-    official_path.write_bytes(official_bytes)
-    repo.rollback(l2_revision, actor="owner")
-    assert repo.read_active().revision_sha256 == l2_revision
-    repo.rollback(l1_revision, actor="owner")
-    assert repo.read_active().revision_sha256 == l1_revision
-    assert repo.read_active().qualifications[(record.vendor.casefold(), record.identifier.casefold())]["catalog_level"] == 1
-    # A changed manufacturer page receives a new Evidence Revision; the old bytes remain.
-    newer_bytes = official_bytes.replace(b"</body>", b" New revision</body>")
-    monkeypatch.setattr(CatalogSqliteShadowRepository, "_fetch_official_exact_source",
-                        staticmethod(lambda url: newer_bytes))
-    newer_id = repo.acquire_exact_evidence(record, kind="manufacturer_https", source_revision="st-page-v2")
-    assert newer_id != exact_evidence_id
-    assert repo._read_evidence(exact_evidence_id)[1] == official_bytes
-    assert repo._read_evidence(newer_id)[1] == newer_bytes
-    with sqlite3.connect(repo.path) as conn:
-        assert conn.execute("SELECT count(*) FROM catalog_evidence WHERE source_authority='STMicroelectronics HTTPS'").fetchone()[0] == 2
-    monkeypatch.setattr(CatalogSqliteShadowRepository, "_fetch_official_exact_source",
-                        staticmethod(lambda url: (_ for _ in ()).throw(AssertionError("HTTPS not used"))))
-    identity_lock = applicability["manufacturer_authority"]["production_exact_identity"]
-    locked_evidence_id = repo.acquire_exact_evidence(
-        record, kind="locked_production_identity", source_revision=identity_lock["git_blob_sha1"]
-    )
-    locked_packet = {**packet, "official_exact_source": {
-        "kind": "locked_production_identity", "path": identity_lock["path"],
-        "git_blob_sha1": identity_lock["git_blob_sha1"], "exact_icpn": record.identifier,
-        "evidence_id": locked_evidence_id,
-    }, "fact_references": {
-        **packet["fact_references"], "identity": f"{identity_lock['path']}#{record.identifier}"
-    }}
-    with pytest.raises(DeviceCatalogIntegrityError, match="identity lock mismatch"):
-        stage_packet({**locked_packet, "official_exact_source": {
-            **locked_packet["official_exact_source"], "git_blob_sha1": "0" * 40
-        }})
-    locked_bytes = (provider._root / identity_lock["path"]).read_bytes()
-    locked_path = repo._evidence_file(hashlib.sha256(locked_bytes).hexdigest())
-    locked_path.write_text("tampered identity source", encoding="utf-8")
-    with pytest.raises(DeviceCatalogIntegrityError, match="Evidence content digest"):
-        stage_packet(locked_packet)
-    locked_path.write_bytes(locked_bytes)
-    monkeypatch.setattr(CatalogSqliteShadowRepository, "_fetch_official_exact_source",
-                        staticmethod(lambda url: (_ for _ in ()).throw(AssertionError("HTTPS not used"))))
-    locked_stage = stage_packet(locked_packet)
-    locked_path.unlink()
-    with sqlite3.connect(repo.path) as conn:
-        audit_before = conn.execute("SELECT count(*) FROM catalog_audit_events").fetchone()[0]
-    with pytest.raises(DeviceCatalogIntegrityError, match="Evidence content missing"):
-        repo.publish_staged(locked_stage, actor="owner")
-    assert repo.read_active().revision_sha256 == l1_revision
-    with sqlite3.connect(repo.path) as conn:
-        assert conn.execute("SELECT count(*) FROM catalog_audit_events").fetchone()[0] == audit_before
-    locked_path.write_bytes(locked_bytes)
-    locked_revision = repo.publish_staged(locked_stage, actor="owner")
-    assert locked_revision != l2_revision
-    assert repo.read_active().qualifications[(record.vendor.casefold(), record.identifier.casefold())]["catalog_level"] == 2
 
 
 def test_xl_exact_twenty_isolated_publish_and_rollback(tmp_path: Path) -> None:

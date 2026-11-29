@@ -240,6 +240,7 @@ jobs:
       - name: Report admitted production source SHA-256
         run: |
           sha256sum data/device-catalog/research/stm32f1-commercial-icpn.csv
+          sha256sum data/device-catalog/research/stm32f1-commercial-icpn-v2.csv
           sha256sum data/device-catalog/research/stm32f2-commercial-icpn.csv
           sha256sum data/device-catalog/research/stm32f4-commercial-icpn.csv
       - name: Validate ICPN v1 production manifest and runtime view

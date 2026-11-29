@@ -409,6 +409,11 @@ def main() -> int:
         '"data/device-catalog/research/stm32f1-commercial-icpn.csv"',
         owner="AI IC Support",
     )
+    require(
+        ai_support,
+        '"data/device-catalog/research/stm32f1-commercial-icpn-v2.csv"',
+        owner="AI IC Support",
+    )
 
     forbidden_ai_tokens = (
         '"data/device-catalog/production/icpn-v1-manifest.json"',
@@ -445,6 +450,7 @@ def main() -> int:
         '"software/python/plasma_web/openocd_software_qualification.py"',
         '"software/python/tests/test_openocd_software_qualification_v1.py"',
         '"data/device-catalog/research/stm32f1-commercial-icpn.csv"',
+        '"data/device-catalog/research/stm32f1-commercial-icpn-v2.csv"',
         '"data/device-catalog/research/stm32f1-ordering-authority-v2.4.json"',
         '"data/ic-support/profiles/memory-geometry/stm32f103r8-64k-v0.json"',
         '"data/ic-support/profiles/memory-geometry/stm32f103rb-128k-v0.json"',

@@ -1,0 +1,47 @@
+# STM32F1 final software qualification gap audit — 2026-11-29
+
+**Authority and scope.** Host-only review at main `c051d553ace2cb99f60340d64a5ec58f7aa9d7b3`, under ADR-0002 and #1551, #1561, #1565, #1566, #1568, #1570. The source-locked historical STM32F1 CSV is Git blob `c3219788d61591a63aae8cd8df3d25ef15d5c8f3`. The canonical 280 exact ICPNs comprise 264 already at L2/L3 and these 16 L1. Existing OpenOCD 0.12.0 source lock, Programming Profiles, geometry, qualification ledgers and 77 L3 records are reused. This review does not repeat qualification of the 264, claim installed Runtime or physical programming, or modify a live Catalog database.
+
+## Decision and source custody
+
+**Promoted: 0. Remaining L1: 16.** Official ST documents resolve the F103 T-pin package *designation* as VFQFPN36, and the Production source is corrected by a new manifest-selected STM32F1 v2 CSV. The old CSV and every historical source-locked evidence file remain byte-for-byte intact. The correction does not establish a new `SUPPORTED` package route or erase the earlier L1 exclusions. No global UFQFPN/VFQFPN alias is introduced. The source chosen by the Production manifest is the canonical source; the former file is retained solely as the historical evidence identity.
+
+Official ST PDF text and product pages were reviewed on 2026-11-29. Original PDF bytes, byte lengths and new PDF SHA-256 values are **NOT_ATTESTED**; no new hash is claimed. The v2 CSV's Git blob and SHA-256 in the manifest attest *that CSV only*. ST material declarations warn that a package-family document may not describe a specific device; they are not a pin mapping authority.
+
+| Group | Official source and exact locator | New fact / remaining limit |
+| --- | --- | --- |
+| G1 low | [DS5936 Rev 7](https://www.st.com/resource/en/datasheet/stm32f103c6.pdf), Fig. 7 p25, Table 5, Fig. 38–39 pp75–77, ordering Table 58; [ST F103T4](https://www.st.com/en/microcontrollers-microprocessors/stm32f103t4.html) | T4/T6 `U` is VFQFPN36. PA13/SWDIO pin 25, PA14/SWCLK pin 28, NRST 4, BOOT0 35; VDD 1/19/27, VSS 18/26/36, VDDA 6, VSSA 5. Existing 0x412 / 1 KiB page semantics apply. No newly reviewed exact package admission packet. |
+| G1 medium | [DS5319 Rev 20](https://www.st.com/resource/en/datasheet/stm32f103c8.pdf), Table 2, Fig. 8 p25, Table 5 pp27–33, Fig. 41–42 pp80–82, ordering §7 p104; [ST F103T8](https://www.st.com/en/microcontrollers-microprocessors/stm32f103t8.html), [ST F103TB](https://www.st.com/en/microcontrollers-microprocessors/stm32f103tb.html) | T8/TB `U` is VFQFPN36. Same SWD/reset/boot/power pin mapping; `0x410` / 1 KiB page. `TR` is packing, but each exact ICPN still needs a new reviewed packet, including T8/TB base geometry and protection scope. Previous medium non-LQFP applicability expressly excludes these seven. |
+| G2 F101 | [DocID13586 Rev 17](https://www.st.com/resource/en/datasheet/stm32f101v8.pdf), Table 1 p1, Table 4 pp24–27, Table 52 p92; [ST F101RB](https://www.st.com/en/microcontrollers-microprocessors/stm32f101rb.html) | Exact RBH6 product exists, 128 KiB, but this F101 medium-density pin table supplies no TFBGA64 ball column or TFBGA64 drawing. F100 TFBGA64 A8/A7 is not transferable. |
+| G2 F103 | [DS5319 Rev 20](https://www.st.com/resource/en/datasheet/stm32f103r8.pdf), Table 5 pp27–33, TFBGA64 drawing §6.8 pp97–99, ordering §7 p104; [ST F103RB](https://www.st.com/en/microcontrollers-microprocessors/stm32f103rb.html) | F103 TFBGA64 standard RB mapping has PA13/SWDIO A8 and PA14/SWCLK A7, and 128 KiB / 1 KiB pages. Ordering §7 describes the `R` suffix as customer-dedicated; `RTR` adds tape/reel to that code. Neither is proven operation/protection-equivalent to standard RBH6. |
+| G3 | [DS5944 Rev 11](https://www.st.com/resource/en/datasheet/stm32f100ve.pdf), device summary and ordering; [PM0063 Rev 2](https://www.st.com/resource/en/programming_manual/pm0063-stm32f100xx-value-line-flash-programming-stmicroelectronics.pdf), introduction and Flash organization; [ES0136 Rev 7](https://www.st.com/resource/en/errata_sheet/es0136-stm32f100xc-stm32f100xd-and-stm32f100xe-highdensity-value-line-device-errata-stmicroelectronics.pdf), Table 1 note 1 p2; [ST F100VE](https://www.st.com/en/microcontrollers-microprocessors/stm32f100ve.html) | Exact VET6 exists; family material documents 512 KiB and 2 KiB pages. The existing 0x428 Provider route is source-backed for the admitted high-density Value Line group, but non-B VET6 silicon-ID, revision, protection and errata applicability are unproven. ES0136 explicitly applies only to sales types with internal code B. |
+| G4 | [DS6014 / DocID15274 Rev 10](https://www.st.com/resource/en/datasheet/stm32f105rc.pdf), Table 62 p94; [ES022 Rev 11](https://www.st.com/resource/en/errata_sheet/es022-stm32f105xx-stm32f107xx-device-errata-stmicroelectronics.pdf), applicability/revision and Flash BSY; [ST F105RC](https://www.st.com/en/microcontrollers-microprocessors/stm32f105rc.html) | V/W are listed exact products, and DS6014 labels their position an internal software option. Neither DS6014 nor the reviewed ES022 gives the option's factory program, RDP/WP state or unmodified erase/program/read/verify rights. No security mutation is authorized to find out. |
+
+## Exact 16 dispositions
+
+All 16 were L1 at the baseline and remain L1 `UNKNOWN`; promotion decision is **NO**. The canonical L1→L2 blocker is `PROVIDER_QUALIFICATION_INCOMPLETE` for each, with the concrete reason below. `SOURCE_BYTES_NOT_ARCHIVED` applies to newly reviewed PDF text where original bytes were not obtained. Exact identity is preserved for every row.
+
+| Exact ICPN | Evidence gap after this review | Required supplement category |
+| --- | --- | --- |
+| STM32F103T4U6A | VFQFPN36 identity corrected; exact T4 package route/admission absent | Package Identity / Mapping Required |
+| STM32F103T6U6A | VFQFPN36 identity corrected; exact T6 package route/admission absent | Package Identity / Mapping Required |
+| STM32F103T6U7A | VFQFPN36 identity corrected; exact T6/T7 package route/admission absent | Package Identity / Mapping Required |
+| STM32F103T8U6 | VFQFPN36 corrected; T8 geometry and new exact route packet absent | Package Identity / Mapping Required |
+| STM32F103T8U6TR | VFQFPN36 corrected; T8 direct part and packing equivalence packet absent | Package Identity / Mapping Required |
+| STM32F103T8U7 | VFQFPN36 corrected; T8/T7 geometry and exact route packet absent | Package Identity / Mapping Required |
+| STM32F103T8U7TR | VFQFPN36 corrected; T8/T7 direct part and packing equivalence packet absent | Package Identity / Mapping Required |
+| STM32F103TBU6 | VFQFPN36 corrected; TB geometry and new exact route packet absent | Package Identity / Mapping Required |
+| STM32F103TBU6TR | VFQFPN36 corrected; TB direct part and packing equivalence packet absent | Package Identity / Mapping Required |
+| STM32F103TBU7 | VFQFPN36 corrected; TB/T7 geometry and exact route packet absent | Package Identity / Mapping Required |
+| STM32F101RBH6 | Official F101 TFBGA64 SWD ballout/drawing missing | Package Identity / Mapping Required |
+| STM32F103RBH6R | Customer-dedicated `R` programming/protection equivalence missing | Manufacturer Evidence Required |
+| STM32F103RBH6RTR | Customer-dedicated `R` equivalence plus exact RTR packing inheritance missing | Manufacturer Evidence Required |
+| STM32F100VET6 | Non-B silicon revision, 0x428 applicability and protection/Flash errata evidence missing | Silicon Revision / Protection Evidence Required |
+| STM32F105RCT6V | Internal option V factory program and RDP/WP/E/P/R/V limits missing | Silicon Revision / Protection Evidence Required |
+| STM32F105RCT6W | Internal option W factory program and RDP/WP/E/P/R/V limits missing | Silicon Revision / Protection Evidence Required |
+
+The G1 remaining condition is **a fresh bounded qualification**, not a claim that ST still uses the wrong package name. An exact VFQFPN36 route packet must explicitly bind each row to DS5936 or DS5319, pin/power/boot/reset map, temperature and package drawing, density-specific `0x412`/`0x410` and Flash geometry, existing Profile and pinned Provider, operation scope and negative/tamper checks. Historical L1 exclusion evidence must remain historical. G2 needs an ST F101 RBH6-specific ballout/drawing, and ST written clarification of F103 `R` factory state and equivalence; a product listing or generic material declaration does not provide these. G3 needs an ST historical non-B erratum or written device/revision/Flash/protection applicability. G4 needs ST written option V/W factory-program, RDP/WP, erase/read/program/verify behavior. These four evidence requests can proceed independently of other STM32 series work.
+
+## Catalog and acceptance accounting
+
+Production manifest now points to `stm32f1-commercial-icpn-v2.csv`, whose only row-field changes from the historical 280-row source are those ten `UFQFPN` → `VFQFPN` package fields. The original CSV and its source-locked ledgers are untouched. Catalog revision changes by content; count and qualification state do not. F1: **280 total; 264 L2/L3 (94.29%); 16 L1**. Global: **5,885 total; L0 204, L1 5,417, L2 187, L3 77**. No promotion-specific SQLite Stage/Publish/Rollback is required; existing focused Publisher regression remains in the test suite. Host-only tests and exact-HEAD CI are recorded in the PR; no hardware, deployment, live Catalog publication or security mutation was run.
