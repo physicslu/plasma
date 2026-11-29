@@ -10,6 +10,7 @@ from plasma_web.device_catalog import DeviceCatalogIntegrityError, get_default_d
 from plasma_web.openocd_software_qualification import (
     OpenOCDSoftwareQualificationRegistry,
     F102_QUALIFICATION_REL,
+    F101_QUALIFICATION_REL,
     REQUIRED_OPERATIONS,
     ROOT,
     get_default_openocd_software_qualification_registry,
@@ -31,6 +32,7 @@ EVIDENCE_FILES = (
     "data/ic-support/target/stm32f103xl.cfg",
     "release/openocd-qualification/openocd-0.12.0-stm32f103-v11.json",
     "release/openocd-qualification/openocd-0.12.0-stm32f102-13-v1.json",
+    "release/openocd-qualification/openocd-0.12.0-stm32f101-low-medium-30-v1.json",
     "release/openocd-qualification/openocd-0.12.0-stm32f103-xl-20-v1.json",
     "release/openocd-qualification/stm32f103-xl-manufacturer-documentary-lock-v1.json",
     "release/openocd-qualification/catalog-stm32f103-xl-lqfp64-route-v1.json",
@@ -193,7 +195,10 @@ class OpenOCDSoftwareQualificationV1Tests(unittest.TestCase):
         )
         f102 = tuple(row.identifier for row in self.catalog.records
                      if row.identifier.startswith("STM32F102"))
-        expected = tuple(sorted((*expected, *extra, *LOW_DENSITY_EXACT, *XL_EXACT, *f102)))
+        f101 = tuple(row.identifier for row in self.catalog.records
+                     if row.identifier.startswith("STM32F101") and row.identifier != "STM32F101RBH6"
+                     and row.base_device[10] in "468B")
+        expected = tuple(sorted((*expected, *extra, *LOW_DENSITY_EXACT, *XL_EXACT, *f102, *f101)))
         self.assertEqual(
             self.registry.supported_exact_icpns("STMicroelectronics"),
             expected,
@@ -442,21 +447,21 @@ class OpenOCDSoftwareQualificationV1Tests(unittest.TestCase):
     def test_default_registry_is_available_in_full_source_tree(self):
         registry = get_default_openocd_software_qualification_registry()
         self.assertIsNotNone(registry)
-        self.assertEqual(registry.summary["supported_exact_icpns"], 122)
-        self.assertEqual(registry.summary["reviewed_exact_icpns"], 122)
+        self.assertEqual(registry.summary["supported_exact_icpns"], 152)
+        self.assertEqual(registry.summary["reviewed_exact_icpns"], 152)
         self.assertEqual(
             registry.summary["unreviewed_default_unknown_exact_icpns"],
-            registry.summary["catalog_exact_icpns"] - 122,
+            registry.summary["catalog_exact_icpns"] - 152,
         )
         self.assertEqual(
             registry.summary["qualification_id"],
-            "adr0002-phase2-openocd-012-stm32f102-13-v1",
+            "adr0002-phase2-openocd-012-stm32f101-low-medium-30-v1",
         )
         self.assertEqual(
             registry.summary["selector_visibility_rule"],
             "CATALOG_LEVEL_2_PROGRAMMABLE",
         )
-        self.assertEqual(len(registry.reviewed_exact_keys), 122)
+        self.assertEqual(len(registry.reviewed_exact_keys), 152)
 
     def test_f102_exact_e_p_v_r_and_source_lock_fail_closed(self):
         evidence = json.loads((ROOT / F102_QUALIFICATION_REL).read_text())
@@ -481,7 +486,7 @@ class OpenOCDSoftwareQualificationV1Tests(unittest.TestCase):
             self.assertNotIn("stm32f103", json.dumps(group["manufacturer_evidence"]).lower())
             self.assertTrue(all("F102" in " ".join(item["manufacturer_basis"])
                                 for item in group["operation_qualification"].values()))
-        self.assertEqual(self.registry.state_for("STMicroelectronics", "STM32F101C4T6A"),
+        self.assertEqual(self.registry.state_for("STMicroelectronics", "STM32F101RBH6"),
                          "UNKNOWN")
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
@@ -495,6 +500,46 @@ class OpenOCDSoftwareQualificationV1Tests(unittest.TestCase):
                 lambda x: x["records"].pop(),
             ):
                 candidate = json.loads((ROOT / F102_QUALIFICATION_REL).read_text())
+                mutate(candidate)
+                path.write_text(json.dumps(candidate))
+                with self.assertRaises(DeviceCatalogIntegrityError):
+                    OpenOCDSoftwareQualificationRegistry(self.catalog, root)
+
+    def test_f101_low_medium_exact_e_p_v_r_and_fail_closed(self):
+        evidence = json.loads((ROOT / F101_QUALIFICATION_REL).read_text())
+        exact = {row["icpn"] for row in evidence["records"]}
+        self.assertEqual(len(exact), 30)
+        self.assertNotIn("STM32F101RBH6", exact)
+        for row in evidence["records"]:
+            with self.subTest(icpn=row["icpn"]):
+                q = self.registry.describe("STMicroelectronics", row["icpn"])
+                self.assertEqual(q["software_state"], "SUPPORTED")
+                self.assertEqual(q["programming"]["flash_geometry"]["main_flash_size_bytes"],
+                                 row["flash_size_bytes"])
+                self.assertEqual(q["programming"]["flash_geometry"]["erase_unit_bytes"], 1024)
+                self.assertTrue(all(q["operations"][op]["state"] == "SUPPORTED"
+                                    for op in REQUIRED_OPERATIONS))
+                self.assertIn("FULL_BANK_ERASE", q["programming"]["blocked_operations"])
+                self.assertFalse(q["installed_runtime_attested"])
+                self.assertFalse(q["physical_programming_qualified"])
+        self.assertEqual(self.registry.state_for("STMicroelectronics", "STM32F101RBH6"),
+                         "UNKNOWN")
+        for group in self.registry._f101_groups.values():
+            self.assertEqual(group["series"], "STM32F101")
+            self.assertTrue(all("F101" in " ".join(item["manufacturer_basis"])
+                                for item in group["operation_qualification"].values()))
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            copy_evidence_tree(root)
+            path = root / F101_QUALIFICATION_REL
+            for mutate in (
+                lambda x: x["authorities"]["ordering"].update(git_blob_sha1="0" * 40),
+                lambda x: x["records"][0].update(flash_size_bytes=32768),
+                lambda x: x["silicon"]["low"].update(device_id="0x410"),
+                lambda x: x["package_routes"]["UFQFPN36"]["swclk"].update(pin=0),
+                lambda x: x["records"].pop(),
+            ):
+                candidate = json.loads((ROOT / F101_QUALIFICATION_REL).read_text())
                 mutate(candidate)
                 path.write_text(json.dumps(candidate))
                 with self.assertRaises(DeviceCatalogIntegrityError):

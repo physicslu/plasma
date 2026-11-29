@@ -34,6 +34,7 @@ XL_TARGET_SOURCE_LOCK_REL = "release/openocd-qualification/stm32f103-xl-target-c
 XL_QUALIFICATION_REL = "release/openocd-qualification/openocd-0.12.0-stm32f103-xl-20-v1.json"
 QUALIFICATION_V11_REL = "release/openocd-qualification/openocd-0.12.0-stm32f103-v11.json"
 F102_QUALIFICATION_REL = "release/openocd-qualification/openocd-0.12.0-stm32f102-13-v1.json"
+F101_QUALIFICATION_REL = "release/openocd-qualification/openocd-0.12.0-stm32f101-low-medium-30-v1.json"
 QUALIFICATION_REL = "release/openocd-qualification/openocd-0.12.0-stm32f103-v8.json"
 MEDIUM_QUALIFICATION_REL = "release/openocd-qualification/openocd-0.12.0-stm32f103-medium-v4.json"
 APPLICABILITY_REL = "release/openocd-qualification/stm32f103-medium-density-lqfp-t6-t7-applicability-v2.json"
@@ -1532,7 +1533,9 @@ class OpenOCDSoftwareQualificationRegistry:
                                                  source_lock["source_lock_id"])
         self._admit_f102_documentary_qualification(root, catalog_by_key, q_provider,
                                                    source_lock["source_lock_id"])
-        self.qualification_id = "adr0002-phase2-openocd-012-stm32f102-13-v1"
+        self._admit_f101_documentary_qualification(root, catalog_by_key, q_provider,
+                                                   source_lock["source_lock_id"])
+        self.qualification_id = "adr0002-phase2-openocd-012-stm32f101-low-medium-30-v1"
         self.acceptance_boundary = deepcopy(boundary)
         self.default_unreviewed_state = qualification_manifest.get(
             "default_unreviewed_software_state"
@@ -1850,6 +1853,183 @@ class OpenOCDSoftwareQualificationRegistry:
         _require(len(self._records) == evidence["combined_supported_exact_icpn_count"],
                  "F102 combined L2 count drift")
 
+    def _admit_f101_documentary_qualification(self, root: Path,
+                                               catalog_by_key: dict[tuple[str, str], Any],
+                                               provider: dict[str, Any],
+                                               source_lock_id: str) -> None:
+        """Review the F101 low/medium exact cohort against ST ordering and F1 driver."""
+        evidence = _read_json(root / F101_QUALIFICATION_REL)
+
+        def locked(item: dict[str, str]) -> bytes:
+            rel = item.get("path")
+            _require(isinstance(rel, str), "F101 source path missing")
+            path = (root / rel).resolve()
+            _require(path.is_relative_to(root.resolve()), "F101 source escapes root")
+            raw = path.read_bytes()
+            _require(_git_blob_sha1(raw) == item.get("git_blob_sha1"),
+                     f"F101 source lock drift: {rel}")
+            return raw
+
+        _require(evidence.get("qualification_id") ==
+                 "adr0002-phase2-openocd-012-stm32f101-low-medium-30-v1"
+                 and evidence.get("status") == "reviewed_source_only"
+                 and evidence.get("series") == "STM32F101"
+                 and evidence.get("provider_source_lock_id") == source_lock_id
+                 and evidence.get("predecessor", {}).get("supported_exact_icpn_count") == 122
+                 and evidence.get("reviewed_exact_icpn_count") == 30
+                 and evidence.get("new_supported_exact_icpn_count") == 30
+                 and evidence.get("combined_supported_exact_icpn_count") == 152
+                 and evidence.get("reviewed_operation_scope") == list(REQUIRED_OPERATIONS)
+                 and evidence.get("non_claims") == {
+                     "installed_runtime_attested": False,
+                     "physical_programming_qualified": False,
+                     "execution_authorized": False,
+                 }, "F101 qualification boundary drift")
+        predecessor = json.loads(locked(evidence["predecessor"]))
+        _require(predecessor["qualification_id"] ==
+                 "adr0002-phase2-openocd-012-stm32f102-13-v1"
+                 and predecessor["combined_supported_exact_icpn_count"] == 122
+                 and len(self._records) == 122, "F101 predecessor drift")
+        authorities = evidence["authorities"]
+        source_rows = {r["icpn"]: r for r in csv.DictReader(
+            locked(authorities["production_catalog"]).decode().splitlines())}
+        ordering = json.loads(locked(authorities["ordering"]))
+        bands = {b["name"]: b for b in ordering["records"]["STM32F101"]["bands"]}
+        documents = evidence["official_documents"]
+        _require(set(documents) == {"low", "medium", "programming", "reference",
+                                    "low_errata", "medium_errata"}
+                 and all(not doc["original_bytes_attested"] and doc["reviewed_sections"]
+                         and doc["url"].startswith("https://www.st.com/")
+                         for doc in documents.values())
+                 and all((bands[d]["document"], bands[d]["source_url"]) ==
+                         (documents[d]["document"], documents[d]["url"])
+                         for d in ("low", "medium"))
+                 and documents["programming"]["document"] == "PM0075 Rev 2"
+                 and documents["reference"]["document"] == "RM0008 Rev 21"
+                 and documents["low_errata"]["document"] == "ES0348 Rev 10"
+                 and documents["medium_errata"]["document"] == "ES096 Rev 15"
+                 and evidence["silicon"] == {
+                     "low": {"device_id": "0x412", "page_size_bytes": 1024,
+                             "max_flash_kib": 32},
+                     "medium": {"device_id": "0x410", "page_size_bytes": 1024,
+                                "max_flash_kib": 128},
+                 }
+                 and evidence["package_routes"] == {
+                     f"{package}{count}": {"pin_count": count,
+                                           "swdio": {"signal": "PA13", "pin": swdio},
+                                           "swclk": {"signal": "PA14", "pin": swclk}}
+                     for package, count, swdio, swclk in (
+                         ("LQFP", 48, 34, 37), ("LQFP", 64, 46, 49),
+                         ("LQFP", 100, 72, 76), ("UFQFPN", 36, 25, 28),
+                         ("UFQFPN", 48, 34, 37))},
+                 "F101 official document, silicon or package drift")
+        profiles = {d: json.loads(locked(authorities[f"{d}_profile"]))
+                    for d in ("low", "medium")}
+        _require(profiles["low"]["data"]["expected_device_id"] == "0x412"
+                 and profiles["low"]["data"]["supported_flash_sizes_bytes"] == [16384, 32768]
+                 and profiles["low"]["data"]["flash_size_read_fail_closed"] is True
+                 and profiles["medium"]["data"]["program_granularity_bytes"] == 2,
+                 "F101 reused programming Profile drift")
+        self._f101_groups = {}
+        for density, profile in profiles.items():
+            group = deepcopy(self._programming_groups_by_profile[profile["profile_id"]])
+            group["group_id"] = f"st-stm32f101-{density}-programming-v1"
+            group["series"] = "STM32F101"
+            group["manufacturer_evidence"] = {
+                "direct_applicability_id": evidence["qualification_id"],
+                "programming_profile_id": profile["profile_id"],
+                "programming_profile_path": authorities[f"{density}_profile"]["path"],
+                "source_lock": {
+                    "ordering_authority_git_blob_sha1": authorities["ordering"]["git_blob_sha1"],
+                    "programming_profile_git_blob_sha1": authorities[f"{density}_profile"]["git_blob_sha1"],
+                },
+                "official_datasheet": deepcopy(documents[density]),
+                "official_programming_manual": deepcopy(documents["programming"]),
+                "official_reference_manual": deepcopy(documents["reference"]),
+                "official_errata": deepcopy(documents[f"{density}_errata"]),
+            }
+            for operation in REQUIRED_OPERATIONS:
+                review = group["operation_qualification"][operation]
+                review["manufacturer_basis"] = [
+                    f"{documents[density]['document']} STM32F101 Flash and SWD applicability",
+                    "PM0075 Rev 2 and RM0008 Rev 21 STM32F101 Flash operations",
+                    f"{documents[f'{density}_errata']['document']} reviewed Flash BSY delay",
+                ]
+                review["differential_basis"] = [
+                    f"pinned stm32f1x {evidence['silicon'][density]['device_id']} "
+                    "1024-byte page geometry",
+                ]
+            if density == "medium":
+                group["blocked_operations"] = [*group["blocked_operations"],
+                                               "MASS_ERASE", "FULL_BANK_ERASE"]
+                group["backend_constraints"] = [*group["backend_constraints"],
+                                                "full-bank erase is outside the reviewed page-erase scope"]
+            _require(group["density_class"] == density
+                     and group["silicon_identity"]["openocd_device_id"] ==
+                         evidence["silicon"][density]["device_id"]
+                     and group["shared_flash_geometry"]["erase_unit_bytes"] == 1024
+                     and all(group["operation_qualification"][op]["state"] == "SUPPORTED"
+                             for op in REQUIRED_OPERATIONS), "F101 operation mismatch")
+            self._f101_groups[density] = group
+
+        records = evidence.get("records", [])
+        expected = {icpn for icpn, source in source_rows.items()
+                    if icpn.startswith("STM32F101") and source["base_device"][10] in "468B"
+                    and source["package"] in {"LQFP", "UFQFPN"}}
+        _require(len(records) == len(expected) == 30
+                 and {r.get("icpn") for r in records} == expected
+                 and evidence["excluded_exact_icpns"] == {
+                     "STM32F101RBH6":
+                     "TFBGA64 SWD ball mapping is absent from the reviewed official medium-density pin table"},
+                 "F101 exact cohort scope drift")
+        for raw in records:
+            icpn = raw["icpn"]
+            source = source_rows[icpn]
+            row = catalog_by_key.get(("STMicroelectronics", icpn))
+            density = raw["density_class"]
+            band = bands.get(density)
+            base = source["base_device"]
+            size = band["flash_kib"][base[10]] * 1024
+            route = evidence["package_routes"].get(f"{raw['package']}{raw['pin_count']}")
+            _require(row is not None and band is not None and route is not None
+                     and density in {"low", "medium"} and row.subfamily == "STM32F101"
+                     and row.identity_state == "IDENTIFIED" and row.mapping_status == "mapped"
+                     and row.target_config == provider["target_config"]
+                     and row.source_authority == "STMicroelectronics official"
+                     and row.source_reference == source["source_reference"] == raw["source_reference"]
+                     and row.base_device == raw["base_device"] == base
+                     and row.package == source["package"] == raw["package"]
+                     and row.pin_count == source["pin_count"] == str(raw["pin_count"])
+                     and row.flash_size == source["flash_size"] == f"{size // 1024} KiB"
+                     and (row.option_suffix or "") == raw["option_suffix"]
+                     and base[10] in band["flash_codes"]
+                     and raw["flash_size_bytes"] == size
+                     and raw["page_count"] == size // 1024
+                     and raw["geometry_id"] == f"{base.lower()}-{size // 1024}k-catalog-v1"
+                     and raw["pin_count"] == band["pin_count"][base[9]]
+                     and row.temperature_grade == band["temperature_c"][icpn[len(base)+1]]
+                     and raw["package"] == band["package"][icpn[len(base)]]
+                     and raw["option_suffix"] in band["allowed_tails"]
+                     and (row.source_reference == band["source_url"] or
+                          row.source_reference.startswith(
+                              f"https://www.st.com/en/microcontrollers-microprocessors/{base.lower()}.html#plasma-evidence=")),
+                     f"F101 exact identity, ordering or geometry drift: {icpn}")
+            record = {
+                "manufacturer": row.vendor, "icpn": icpn, "base_device": base,
+                "software_state": "SUPPORTED",
+                "programming_profile_id": profiles[density]["profile_id"],
+                "memory_geometry_profile_id": raw["geometry_id"],
+                "main_flash_size_bytes": size, "page_count": size // 1024,
+                "operations": list(REQUIRED_OPERATIONS),
+                "qualification_basis": {"kind": "manufacturer_applicability",
+                                        "applicability_id": evidence["qualification_id"]},
+            }
+            key = (row.vendor, icpn)
+            _require(key not in self._records, "F101 duplicate exact qualification")
+            self._records[key] = record
+        _require(len(self._records) == evidence["combined_supported_exact_icpn_count"],
+                 "F101 combined L2 count drift")
+
     @property
     def reviewed_exact_keys(self) -> tuple[tuple[str, str], ...]:
         """Exact ICPNs with an explicit provider review result."""
@@ -1891,8 +2071,9 @@ class OpenOCDSoftwareQualificationRegistry:
             return payload
 
         profile_id = record["programming_profile_id"]
-        if exact_icpn.startswith("STM32F102"):
-            group = self._f102_groups["low" if record["main_flash_size_bytes"] <= 32768 else "medium"]
+        if exact_icpn.startswith("STM32F101") or exact_icpn.startswith("STM32F102"):
+            groups = self._f101_groups if exact_icpn.startswith("STM32F101") else self._f102_groups
+            group = groups["low" if record["main_flash_size_bytes"] <= 32768 else "medium"]
             operation_qualification = group["operation_qualification"]
         else:
             group = self._programming_groups_by_profile[profile_id]
@@ -1975,6 +2156,7 @@ def get_default_openocd_software_qualification_registry() -> OpenOCDSoftwareQual
         XL_QUALIFICATION_REL,
         QUALIFICATION_V11_REL,
         F102_QUALIFICATION_REL,
+        F101_QUALIFICATION_REL,
         QUALIFICATION_REL,
         MEDIUM_QUALIFICATION_REL,
         APPLICABILITY_REL,
