@@ -1,0 +1,2 @@
+http://127.0.80.1:18080 latest_jobs {1: 'job-20261128-155740-fea6fea3', 2: 'job-20261128-155742-ceea0825', 3: 'job-20261128-155741-71a74605', 4: 'job-20261128-155741-31b1ef37', 5: 'job-20261128-155740-440f67fb', 6: 'job-20261128-155742-201cabbe', 7: 'job-20261128-155742-e3971d8b', 8: 'job-20261128-155741-b64c1ca6'}
+Mock Site jobs unchanged by the physical Batch

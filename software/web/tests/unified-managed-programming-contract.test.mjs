@@ -11,16 +11,28 @@ const read = path => readFile(new URL(path, root), "utf8");
 
 const core = await read("app/programming/managed-programming.ts");
 const emode = await read("app/engineering/managed-programming-workspace.tsx");
-const router = await read("app/engineering/programming-workspace-v2.tsx");
+const page = await read("app/engineering/page.tsx");
+const pmode = await read("app/fleet/factory-console-v2.tsx");
 const api = await read("app/engineering/bundle-programming-api.ts");
 const bff = await read("app/api/manager/bootstrap-bff.ts");
 const panel = await read("app/operator-ui/programming-job-panel.tsx");
 const selector = await read("app/operator-ui/programming-source-selector.tsx");
 const view = await read("app/operator-ui/programming-run-view.tsx");
 
+test("both managed modes show one warning per PPU for a failed Batch time sync", () => {
+  assert.match(emode, /Object\.entries\(next\.time_sync \?\? \{\}\)/);
+  assert.match(emode, /loggedTimeSync\.current\.has\(key\)/);
+  assert.match(emode, /!\["SYNCED", "CORRECTED"\]\.includes\(observation\.status\)/);
+  assert.match(pmode, /Object\.entries\(batch\.time_sync \?\? \{\}\)/);
+  assert.match(pmode, /loggedRecords\.current\.has\(key\)/);
+  assert.match(pmode, /observation\.status === "SYNCED" \|\| observation\.status === "CORRECTED" \? "INFO" : "WARN"/);
+});
+
 test("formal Console routes EMode Programming to the Manager backend, never the Mock runtime", () => {
-  assert.match(router, /apiMode === "managed" \? <ManagedProgrammingWorkspace \/> : <StandaloneProgrammingWorkspace \/>/);
-  assert.match(router, /if \(!hydrated\) return null;/);
+  // U10: the Console is Manager-managed only; there is no standalone router.
+  assert.match(page, /import ManagedProgrammingWorkspace from "\.\/managed-programming-workspace";/);
+  assert.match(page, /active === "programming" \? \(\s*<ManagedProgrammingWorkspace \/>/);
+  assert.doesNotMatch(page, /StandaloneProgrammingWorkspace|programming-workspace-v2"|apiMode/);
 });
 
 test("managed Programming has no direct PPU Gateway client, Job router or Batch runtime", () => {
@@ -52,18 +64,16 @@ test("ONLINE and Programming capability are judged separately with exact reasons
 });
 
 test("one Start: lock -> plan -> exactly one start -> observe; no retry of any write", () => {
-  // Only independent Read plans/starts a run in the Browser; programming
-  // submits one Manager Batch and the Manager owns every Site plan/Job.
-  assert.equal((core.match(/planProgramming\(/g) ?? []).length, 1);
-  assert.equal((core.match(/startProgramming\(/g) ?? []).length, 1);
+  // U2: programming and Read Memory each submit one Manager Batch; the
+  // Manager owns every Site plan/Job. The Browser never plans or starts a run.
+  assert.doesNotMatch(core, /planProgramming\(|startProgramming\(/);
   assert.match(core, /export async function runManagedRead\(/);
   // Both modes use the canonical Manager Batch entry point.
   assert.equal((emode.match(/runManagedBatch\(/g) ?? []).length, 1);
   assert.doesNotMatch(emode, /planProgramming\(|startProgramming\(/);
-  // The only loops are the read-only status polls (run, Batch).
+  // The only loops are the read-only Batch status polls (programming, Read).
   assert.equal((core.match(/\bwhile \(/g) ?? []).length, 2);
-  assert.match(core, /while \(run\.outcome == null\)/);
-  assert.match(core, /while \(batch\.outcome == null\)/);
+  assert.equal((core.match(/while \(batch\.outcome == null\)/g) ?? []).length, 2);
   assert.doesNotMatch(core, /for \(let (retry|attempt)/);
   assert.match(core, /MANAGED_JOB_POLICY = Object\.freeze\(\{ attempts: 1, auto_retry: "DISABLED" as const \}\)/);
   assert.match(core, /status != null && status >= 400 && status < 500/);
@@ -178,7 +188,7 @@ test("EMode sections are numbered 1 / 2 (2-1 … 2-4) / 3 / 4 and no current fea
 
 test("the standing PROGRAMMING PLAN panel is gone; the Backend plan still runs and is logged", () => {
   assert.doesNotMatch(emode, /PROGRAMMING PLAN|managed-plan|aria-label="Programming plan"/);
-  assert.match(core, /plan = await planProgramming\(request\.alias, \{/);
+  assert.match(core, /batch = await startProgrammingBatch\(\{[\s\S]{0,200}operation: "read",/);
   assert.match(core, /batch = await startProgrammingBatch\(input, startId\)/);
   assert.match(emode, /\[PLAN\] \$\{planned\.plan_id\} · Route/);
   assert.match(emode, /Resource SHA256 \$\{planned\.resource\.resource_set_sha256\} · Job Binding SHA256/);
@@ -188,7 +198,7 @@ test("EMode Batch Policy: Repeat / Retry / Stop Policy are decided by the Manage
   // Manual Repeat (WP-02): an editable Cycle count and the replace-IC choice
   // (default Yes) are inputs only; the Browser never loops over Cycles.
   assert.match(emode, /repeatValue: repeatCount,\s*repeatDisabled: active,/);
-  assert.match(emode, /const \[replaceIc, setReplaceIc\] = useState\(true\);/);
+  assert.match(emode, /const \[replaceIc, setReplaceIc\] = useJobSetting\("emode\.replaceIc", true\);/);
   assert.match(emode, /repeatParsed <= MAX_REPEAT/);
   assert.match(core, /export async function continueAwaitingSites\(/);
   assert.equal((core.match(/continueProgrammingBatch\(/g) ?? []).length, 1);
@@ -196,7 +206,8 @@ test("EMode Batch Policy: Repeat / Retry / Stop Policy are decided by the Manage
   assert.doesNotMatch(api, /actor/);
   // One Batch request; the Browser has no retry loop and no plan / start of its own.
   assert.equal((emode.match(/runManagedBatch\(/g) ?? []).length, 1);
-  assert.equal((core.match(/startProgrammingBatch\(/g) ?? []).length, 1);
+  // One Batch request each for programming and Read Memory (U2).
+  assert.equal((core.match(/startProgrammingBatch\(/g) ?? []).length, 2);
   assert.doesNotMatch(emode, /runManagedProgramming\(|planProgramming\(|startProgramming\(/);
   assert.doesNotMatch(emode, /for \(let (retry|attempt)|while \(/);
   assert.match(emode, /retryMax: MAX_RETRY_LIMIT/);
@@ -211,7 +222,7 @@ test("EMode Batch Policy: Repeat / Retry / Stop Policy are decided by the Manage
 });
 
 test("Image is the default Source; switching clears file, plan and validation state only", () => {
-  assert.match(emode, /useState<ProgrammingSource>\("image"\)/);
+  assert.match(emode, /useJobSetting<ProgrammingSource>\("emode\.source", "image"\)/);
   assert.match(emode, /function changeSource\(next: ProgrammingSource\) \{\s*if \(active \|\| next === source\) return;\s*setSource\(next\);\s*setFile\(null\);\s*clearRunState\(\);/);
   assert.match(selector, /role="radiogroup"/);
   assert.match(selector, /\{ value: "image", label: "Programming Image" \},\s*\{ value: "bundle", label: "Bundle" \}/);
@@ -224,11 +235,12 @@ test("Bundle source sends the user's bytes unchanged; the Browser builds nothing
   assert.doesNotMatch(core + emode + api, /manifest\.json|canonical_zip|owner_authorization/);
 });
 
-test("UI PASS needs the Manager receipt, single submission, verified SAFE_OFF and matching identities", () => {
-  assert.match(core, /if \(run\.outcome !== "PASS"\) return \{ verdict: run\.outcome, reason: run\.reason \}/);
-  for (const reason of ["RECEIPT_MISSING", "SAFE_OFF_NOT_VERIFIED", "JOB_SUBMISSION_COUNT_NOT_ONE",
-    "JOB_BINDING_NOT_CONFIRMED", "RESOURCE_SET_NOT_CONFIRMED", "READBACK_SHA256_MISMATCH"]) {
-    assert.match(core, new RegExp(reason));
+test("U9: the run verdict is the Manager's; the Browser keeps no second receipt check", () => {
+  // The Manager accepts a PASS only with its own full receipt proof.
+  assert.match(core, /export function runVerdict\(run: ProgrammingRun\): \{ verdict: RunVerdict; reason: string \| null \} \{\s*if \(run\.outcome == null\) return \{ verdict: "RUNNING", reason: null \};\s*return \{ verdict: run\.outcome, reason: run\.reason \};\s*\}/);
+  for (const reason of ["RECEIPT_MISSING", "JOB_SUBMISSION_COUNT_NOT_ONE", "JOB_BINDING_NOT_CONFIRMED",
+    "RESOURCE_SET_NOT_CONFIRMED", "READBACK_SHA256_MISMATCH", "LAST_ATTEMPT_NOT_PASS", "RUN_DOES_NOT_MATCH_BATCH"]) {
+    assert.doesNotMatch(core, new RegExp(reason));
   }
   // Progress is the PPU-reported value or nothing: no synthetic percentage.
   assert.match(core, /const value = run\.job\?\.progress_percent;/);
@@ -256,8 +268,9 @@ const factory = await read("app/fleet/factory-console-v2.tsx");
 const factoryBackend = await read("app/fleet/managed-factory-backend.ts");
 
 test("PMode discovers Manager Registry/Fleet and requires live Site interface admission", () => {
-  assert.match(factory, /const managed = apiMode === "managed";/);
-  assert.match(factory, /nextCatalog = managedFactoryCatalog\(topology\);/);
+  // U10: PMode is Manager-managed only; there is no apiMode branch.
+  assert.doesNotMatch(factory, /apiMode|const managed = /);
+  assert.match(factory, /const nextCatalog: EngineeringTargetCatalog = managedFactoryCatalog\(restoredTopology\);/);
   assert.match(factoryBackend, /siteCapability\(site, routes, icpn\)/);
   assert.match(factory, /const blocker = managedBatchBlocker\(managedTopology, managedRoutes\.routes, icpn,/);
   assert.doesNotMatch(factoryBackend, /site_count[^\n]*programmable|siteCount[^\n]*programmable/);
@@ -287,7 +300,7 @@ test("PR-D Manager controls Retry/Stop and the Browser restores durable Batch by
   assert.doesNotMatch(factory, /for \(const site of waiting\)/);
   assert.match(factory, /retryValue: siteRetryLimit/);
   assert.match(factory, /await stopProgrammingBatch\(activeBatchId\)/);
-  assert.match(factory, /managed \? readManagedBatch\(\)/);
+  assert.match(factory, /let managedId = readManagedBatch\(\);/);
   assert.match(factory, /getStartReconciliation\(pendingStart\)/);
   assert.match(factory, /await getProgrammingBatch\(batchId\)/);
   assert.match(factory, /writeManagedStart\(startId\)/);
@@ -298,8 +311,8 @@ test("PR-D Manager controls Retry/Stop and the Browser restores durable Batch by
 });
 
 test("PMode retains Factory UI and no Mock is presented as HIL acceptance", () => {
-  assert.match(factory, /useState<ProgrammingSource>\("image"\)/);
-  assert.match(factory, /source=\{managed \? \{ value: programmingSource/);
+  assert.match(factory, /useJobSetting<ProgrammingSource>\("pmode\.source", "image"\)/);
+  assert.match(factory, /source=\{\{ value: programmingSource, disabled: batchRunning, onChange: changeProgrammingSource \}\}/);
   assert.match(factory, /repeatDisabled: batchRunning,/);
   assert.match(factoryBackend, /readyLabel: "MANAGER BATCH READY"/);
   assert.doesNotMatch(factory, /data-testid="managed-production-mode"/);
@@ -367,7 +380,7 @@ test("EMode and PMode number the same four chapters and the same Programming Job
 
 test("removing the duplicated UI keeps the Manager evidence and the safety gates", () => {
   // Admission, Job Binding, Resource identity and Start reconciliation are untouched.
-  assert.match(core, /plan = await planProgramming\(request\.alias, \{/);
+  assert.match(core, /batch = await startProgrammingBatch\(\{[\s\S]{0,200}operation: "read",/);
   assert.match(core, /batch = await startProgrammingBatch\(input, startId\)/);
   assert.match(emode, /async function reconcileStartHold/);
   assert.match(emode, /managed-start-hold/);
@@ -419,7 +432,7 @@ test("PR-C: the Console reaches the canonical Batch resource, never an alias-sco
 });
 
 test("PR-C: EMode selects many Sites of one PPU and sends one Target Set", () => {
-  assert.match(emode, /const \[chosenSiteIds, setChosenSiteIds\] = useState<number\[\]>\(\[\]\);/);
+  assert.match(emode, /const \[chosenSiteIds, setChosenSiteIds\] = useJobSetting<number\[\]>\("emode\.siteIds", \[\]\);/);
   assert.match(emode, /const next = chosenSiteIds\.includes\(id\)/);
   assert.match(api, /targets: input\.targets[\s\S]*\? input\.targets\.map\(/);
   assert.match(api, /: \[\{ ppu_alias: input\.alias, site_ids: \[\.\.\.input\.siteIds\] \}\]/);
@@ -438,12 +451,11 @@ test("PR-C: EMode selects many Sites of one PPU and sends one Target Set", () =>
 test("PR-C: every Site is judged on its own, and the Batch verdict never replaces a Site's", () => {
   assert.match(core, /export function batchSiteVerdict\(/);
   assert.match(core, /export function runOfUnit\(/);
-  // The aggregate is necessary but not sufficient: every Site must pass too.
-  assert.match(core, /for \(const unit of batch\.units\) \{\s*const judged = batchSiteVerdict\(batch, unit, runOfUnit\(batch, unit\)\);/);
-  // A Site is judged on the Manager's record of it, and on the full receipt
-  // whenever the Browser still holds that Site's run.
+  // U9: the Batch verdict is the Manager's aggregate; a Site's is the Manager's
+  // record of THAT Site, refused only when it names another PPU / Site / Batch.
+  assert.match(core, /export function batchVerdict\(batch: ProgrammingBatch\): \{ verdict: BatchVerdict; reason: string \| null \} \{\s*if \(batch\.outcome == null\) return \{ verdict: "RUNNING", reason: null \};\s*return \{ verdict: batch\.outcome, reason: batch\.reason \};/);
   assert.match(core, /const attempt = unit\.attempts\[unit\.attempts\.length - 1\];/);
-  assert.match(core, /attempt\.safe_off !== true \? "SAFE_OFF_NOT_VERIFIED"/);
+  assert.match(core, /return \{ verdict: "FAIL", reason: "ATTEMPT_IDENTITY_MISMATCH" \};/);
   assert.match(core, /run\.run_id !== attempt\.run_id\) return null;/);
   // The Site row shows that Site's verdict, not the Batch aggregate.
   assert.match(emode, /const rowVerdict = batch && unit\s*\? batchSiteVerdict\(batch, unit, runOfUnit\(batch, unit\)\)\.verdict : null;/);
@@ -524,6 +536,32 @@ test("T18 Same-IC Debug: 2 Sites x Repeat 10 is Cycle-oriented and never shows Y
   assert.match(stats.statisticsLogLine(s), /no YIELD/);
 });
 
+test("Built-in Mock PPU Batch: numbers kept, never under production KPI names (D4)", () => {
+  for (const replaceIc of [true, false]) {
+    const s = stats.batchStatistics({ mock: true, sites: 8, repeat: 2, replaceIc,
+      tally: { settled: 16, pass: 15, fail: 1 }, jobAttempts: 16, retryAttempts: 0, sitesCompleted: 8 });
+    assert.equal(s.mock, true);
+    const items = stats.statisticsKpis(s, "00:00:10");
+    assert.deepEqual(items[0], { key: "source", label: "SOURCE", value: "MOCK", tone: "info" });
+    // No production key or label survives: YIELD / PASS IC / TOTAL IC are MOCK-prefixed.
+    for (const item of items.slice(1)) {
+      if (item.key === "sites" || item.key === "batch-time") continue;
+      assert.match(item.key, /^mock-/);
+      assert.match(item.label, /^MOCK /);
+    }
+    assert.equal(items.some(item => item.key === "yield" || item.label === "YIELD" || item.label === "PASS IC"), false);
+    assert.equal(kpi(items, replaceIc ? "mock-yield" : "mock-cycle-pass-rate"), "93.8%");
+    assert.match(stats.statisticsLogLine(s), /^\[STATISTICS\] MOCK \(simulated, not production\) · /);
+    assert.match(stats.statisticsMeta(s), /^MOCK PPU · not production · /);
+  }
+  // A Physical (or unclassified historical) Batch keeps the production names.
+  const physical = stats.batchStatistics({ sites: 1, repeat: 1, replaceIc: true,
+    tally: { settled: 1, pass: 1, fail: 0 } });
+  assert.equal(physical.mock, false);
+  assert.equal(stats.statisticsKpis(physical, "00:00:01")[0].label, "SITES");
+  assert.doesNotMatch(stats.statisticsLogLine(physical), /MOCK/);
+});
+
 test("rates are N/A without a settled Cycle, never 100%", () => {
   for (const replaceIc of [true, false]) {
     const s = stats.batchStatistics({ sites: 2, repeat: 10, replaceIc });
@@ -542,11 +580,14 @@ test("T06/T07 Stop after the first Cycle: PARTIAL keeps 2 PASS Cycles, 18 remain
   assert.match(stats.statisticsLogLine(s), /Cycles PASS 2 · FAIL 0 · settled 2\/20 · remaining 18/);
 });
 
-test("T03/T09 one-Cycle Sites use the verified verdict; OUTCOME_UNKNOWN never counts as PASS", () => {
+test("T03/T09 Cycles are the Manager's counters; OUTCOME_UNKNOWN never counts as PASS", () => {
   assert.deepEqual(stats.unitCycleTally({ planned: 1, settled: 1, pass: 1, fail: 0 }, "PASS"), { settled: 1, pass: 1, fail: 0 });
-  // A Manager PASS the Browser's receipt check rejects is a FAIL, never a PASS.
-  assert.deepEqual(stats.unitCycleTally({ planned: 1, settled: 1, pass: 1, fail: 0 }, "FAIL"), { settled: 1, pass: 0, fail: 1 });
+  // U9: the Manager's counters are the tally; the Browser never re-judges them.
+  assert.deepEqual(stats.unitCycleTally({ planned: 1, settled: 1, pass: 0, fail: 1 }, "FAIL"), { settled: 1, pass: 0, fail: 1 });
   assert.deepEqual(stats.unitCycleTally({ planned: 1, settled: 0, pass: 0, fail: 0 }, "OUTCOME_UNKNOWN"), { settled: 0, pass: 0, fail: 0 });
+  // A record from a Manager without counters falls back to its final outcome only.
+  assert.deepEqual(stats.unitCycleTally(null, "PASS"), { settled: 1, pass: 1, fail: 0 });
+  assert.deepEqual(stats.unitCycleTally(null, "OUTCOME_UNKNOWN"), { settled: 0, pass: 0, fail: 0 });
   // Repeat: the Manager's settled counters; an unknown Cycle is not settled.
   assert.deepEqual(stats.unitCycleTally({ planned: 3, settled: 1, pass: 1, fail: 0 }, "OUTCOME_UNKNOWN"), { settled: 1, pass: 1, fail: 0 });
 });
@@ -688,4 +729,13 @@ test("Console surfaces use the one SAFE_OFF label; READY stays the PPU Site capa
   // Site READY is the PPU's own idle Site + Profile, never a Batch or SAFE_OFF guess.
   assert.match(core, /if \(site\.current_job_id \|\| site\.state !== "idle"\) \{/);
   assert.match(core, /return \{ programmable: true, label: "READY", reason: "" \};/);
+});
+
+test("a Programming Image is bound only when Program or Verify is selected", () => {
+  // Moved from the retired server-batch-api contract (U10): the managed
+  // request carries a file only for P/V; Erase-only sends no Image.
+  assert.match(api, /export function operationsTakeImage\(operations: readonly string\[\]\): boolean \{\s*return operations\.includes\("program"\) \|\| operations\.includes\("verify"\);/);
+  assert.match(emode, /const needsImage = operations != null && operationsTakeImage\(operations\);/);
+  assert.match(factory, /const managedNeedsFile = managedChosen != null && operationsTakeImage\(managedChosen\);/);
+  assert.match(core, /operations: readonly \["erase"\]; operation\?: undefined; file: null;/);
 });

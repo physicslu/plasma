@@ -96,7 +96,6 @@ _MANAGED_GET_PATTERNS = tuple(
         rf"^/api/jobs/{_SEGMENT}/files/{_SEGMENT}$",
         rf"^/api/engineering/targets/{_SEGMENT}/{_SEGMENT}/api/status$",
         rf"^/api/engineering/targets/{_SEGMENT}/{_SEGMENT}/api/jobs/{_SEGMENT}/files/{_SEGMENT}$",
-        rf"^/api/batches/{_SEGMENT}$",
     )
 )
 _MANAGED_POST_PATTERNS = tuple(
@@ -109,18 +108,10 @@ _MANAGED_POST_PATTERNS = tuple(
         r"^/api/mock/runtime$",
         r"^/api/engineering/diagnostics/loopback$",
         r"^/api/engineering/diagnostics/openocd-control-plane$",
-        r"^/api/engineering/session$",
-        # The legacy PPU Gateway Batch writes (POST /api/batches and its Batch /
-        # Target cancels) are deliberately absent: a Browser must not start or
-        # cancel a PPU-local Batch through Manager. Programming Batches are
-        # Manager-owned and start only at /api/programming/batches (U3). The
-        # read-only GET /api/batches/{id} relay above is retained.
-        r"^/api/jobs$",
-        rf"^/api/jobs/{_SEGMENT}/cancel$",
-        rf"^/api/engineering/targets/{_SEGMENT}/{_SEGMENT}/api/programming-assets/check$",
-        rf"^/api/engineering/targets/{_SEGMENT}/{_SEGMENT}/api/programming-assets$",
-        rf"^/api/engineering/targets/{_SEGMENT}/{_SEGMENT}/api/jobs$",
-        rf"^/api/engineering/targets/{_SEGMENT}/{_SEGMENT}/api/jobs/{_SEGMENT}/cancel$",
+        # The PPU no longer runs Batches (U10) and admits a Programming Job
+        # only under a Manager Batch Resource Reservation (U7): no /api/batches
+        # and no direct Job, Job cancel, Engineering session or Programming
+        # Asset route is relayed. Programming starts only at /api/programming/batches.
     )
 )
 
@@ -190,6 +181,12 @@ class PlasmaManagerHandler(BaseHTTPRequestHandler):
 
     def log_message(self, format: str, *args: Any) -> None:
         return
+
+    def end_headers(self) -> None:
+        # HTTP/1.0: every connection carries exactly one exchange. Say so
+        # explicitly, so a pooling client never reuses a closed connection.
+        self.send_header("Connection", "close")
+        super().end_headers()
 
     def _json(self, status: int, payload: dict[str, Any]) -> None:
         data = json.dumps(payload, ensure_ascii=False).encode("utf-8")

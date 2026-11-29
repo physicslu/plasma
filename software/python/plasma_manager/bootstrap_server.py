@@ -12,6 +12,9 @@ from .bootstrap import (
     BootstrapCredentialError,
     BootstrapCredentialStore,
     BootstrapManagerError,
+    PPU_CLASS_MOCK,
+    PPU_CLASS_PHYSICAL,
+    PPU_CLASS_UNKNOWN,
     ControllerReplacedError,
     ManagerBootstrapCoordinator,
 )
@@ -44,6 +47,10 @@ CANONICAL_STARTS = "/api/programming/starts"
 CANONICAL_START_RE = re.compile(r"^/api/programming/starts/([0-9a-f]{32})$")
 CANONICAL_START_VOID_RE = re.compile(r"^/api/programming/starts/([0-9a-f]{32})/void$")
 PROGRAMMING_ACK_RE = re.compile(r"^programming/runs/([0-9a-f]{32})/acknowledge$")
+#: Controller-local Programming Profiles (Profile v2 Phase 3). Manager-owned,
+#: like the Batch: not under a PPU. Validate / save / list never touch a PPU.
+CANONICAL_PROFILES = "/api/programming/profiles"
+CANONICAL_PROFILE_RE = re.compile(r"^/api/programming/profiles/([0-9a-f]{32})$")
 #: Retired in PR-C. A Console tab loaded before the Control Station was
 #: upgraded still holds the old JavaScript and will ask for these.
 RETIRED_PROGRAMMING_ACTIONS = (
@@ -53,6 +60,10 @@ RETIRED_PROGRAMMING_ACTIONS = (
     re.compile(r"^programming/starts$"),
     re.compile(r"^programming/starts/[0-9a-f]{32}$"),
     re.compile(r"^programming/starts/[0-9a-f]{32}/void$"),
+    # Retired in U2: the single plan + run. Every programming Job, Read
+    # Memory included, is a Batch attempt at /api/programming/batches.
+    re.compile(r"^programming/plans$"),
+    re.compile(r"^programming/runs$"),
 )
 
 
@@ -359,7 +370,8 @@ class BootstrapPlasmaManagerHandler(base_server.PlasmaManagerHandler):
                 f"Runtime state {runtime_state!r} is not eligible for normal Platform maintenance")
 
     def _retired_programming_route(self, action: str) -> bool:
-        """The alias-scoped Batch and start routes retired in PR-C (ADR 5.8).
+        """The alias-scoped Batch and start routes retired in PR-C (ADR 5.8),
+        and the single plan + run retired in U2.
 
         410 rather than 404: the route existed and is gone, so a Console
         still running the pre-upgrade JavaScript can say so instead of
@@ -371,8 +383,9 @@ class BootstrapPlasmaManagerHandler(base_server.PlasmaManagerHandler):
             return False
         self._json(HTTPStatus.GONE, {"ok": False, "error": {
             "code": "programming_route_retired",
-            "message": ("this alias-scoped programming route retired: a Batch and its "
-                        "start are owned by the Manager, not by a PPU, and live at "
+            "message": ("this alias-scoped programming route retired: every programming "
+                        "Job (Read Memory included) is an attempt of a Manager-owned Batch; "
+                        "a Batch and its start live at "
                         "/api/programming/batches and /api/programming/starts. Nothing "
                         "was started. Reload the Console to load the current version."),
         }})
@@ -428,7 +441,7 @@ class BootstrapPlasmaManagerHandler(base_server.PlasmaManagerHandler):
 
     def _bootstrap_get(self, alias: str, action: str) -> None:
         if action == "programming/routes":
-            self._programming_call(lambda: (HTTPStatus.OK, self._programming().list_routes()))
+            self._programming_call(lambda: (HTTPStatus.OK, self._programming().list_routes(alias)))
             return
         run_match = PROGRAMMING_RUN_RE.fullmatch(action)
         if run_match is not None:
@@ -667,17 +680,6 @@ class BootstrapPlasmaManagerHandler(base_server.PlasmaManagerHandler):
                     return
                 finally:
                     gate.end_platform_launch(alias)
-            if action == "programming/plans":
-                self._programming_call(
-                    lambda: (HTTPStatus.OK, self._programming().plan(alias, body)))
-                return
-            if action == "programming/runs":
-                # Same Platform safety gate as manual B2/B3 (idle, no recovery).
-                if not self._bootstrap_mutation_allowed(alias):
-                    return
-                self._programming_call(
-                    lambda: (HTTPStatus.ACCEPTED, self._programming().start(alias, body)))
-                return
             if self._retired_programming_route(action):
                 return
             ack_match = PROGRAMMING_ACK_RE.fullmatch(action)
@@ -750,8 +752,65 @@ class BootstrapPlasmaManagerHandler(base_server.PlasmaManagerHandler):
             },
         )
 
+    def _profile_revision(self, query: str) -> int | None:
+        values = parse_qs(query).get("revision")
+        if not values:
+            return None
+        if len(values) != 1 or not re.fullmatch(r"[1-9][0-9]{0,8}", values[0]):
+            raise ValueError("revision must be a positive integer")
+        return int(values[0])
+
+    def _profiles_request(self, parsed) -> bool:
+        """The canonical Programming Profile resources; False: not one."""
+        match = CANONICAL_PROFILE_RE.fullmatch(parsed.path)
+        if parsed.path != CANONICAL_PROFILES and match is None:
+            return False
+        service = lambda: self._programming().profiles  # noqa: E731
+        method = self.command
+        try:
+            if match is None and method == "GET":
+                query = parse_qs(parsed.query)
+                icpn = (query.get("icpn") or [None])[0]
+                alias = (query.get("ppu_alias") or [None])[0]
+                if alias is not None and self._valid_alias(alias) is None:
+                    raise ValueError("ppu_alias is invalid")
+                self._programming_call(lambda: (HTTPStatus.OK, service().list(icpn, alias)))
+            elif match is None and method == "POST":
+                body = self._read_json_object()
+                self._programming_call(lambda: (HTTPStatus.CREATED, service().create(body)))
+            elif match is not None and method == "GET":
+                revision = self._profile_revision(parsed.query)
+                self._programming_call(
+                    lambda: (HTTPStatus.OK, service().get(match.group(1), revision)))
+            elif match is not None and method == "PUT":
+                body = self._read_json_object()
+                self._programming_call(
+                    lambda: (HTTPStatus.OK, service().update(match.group(1), body)))
+            elif match is not None and method == "DELETE":
+                revision = self._profile_revision(parsed.query)
+                self._programming_call(
+                    lambda: (HTTPStatus.OK, service().delete(match.group(1), revision)))
+            else:
+                self._json(HTTPStatus.METHOD_NOT_ALLOWED, {"ok": False, "error": {
+                    "code": "method_not_allowed",
+                    "message": "this Programming Profile method is not supported"}})
+        except ValueError as exc:
+            self._json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": {
+                "code": "invalid_request", "message": str(exc)}})
+        return True
+
+    def do_PUT(self) -> None:  # noqa: N802
+        if not self._profiles_request(urlparse(self.path)):
+            super().do_PUT()
+
+    def do_DELETE(self) -> None:  # noqa: N802
+        if not self._profiles_request(urlparse(self.path)):
+            super().do_DELETE()
+
     def do_GET(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
+        if self._profiles_request(parsed):
+            return
         batch_match = CANONICAL_BATCH_RE.fullmatch(parsed.path)
         if batch_match is not None:
             batch_id = batch_match.group(1)
@@ -782,10 +841,33 @@ class BootstrapPlasmaManagerHandler(base_server.PlasmaManagerHandler):
             alias, action = bootstrap
             self._bootstrap_get(alias, action)
             return
+        if parsed.path == "/api/fleet":
+            self._json(HTTPStatus.OK, self._classified_fleet(self._poller().snapshot()))
+            return
         super().do_GET()
+
+    def _classified_fleet(self, snapshot: dict) -> dict:
+        """Fleet with each PPU's enrollment-proven class (built-in Mock PPU,
+        M2): Mock PPUs are labelled and counted apart, never by their alias."""
+        try:
+            credentials = self._bootstrap().credentials
+        except BootstrapManagerError:
+            credentials = None
+        ppus = [dict(item) for item in snapshot.get("ppus") or [] if isinstance(item, dict)]
+        for item in ppus:
+            alias = item.get("alias")
+            item["ppu_class"] = (credentials.ppu_class(alias)
+                                 if credentials is not None and isinstance(alias, str)
+                                 else PPU_CLASS_UNKNOWN)
+        summary = dict(snapshot.get("summary") or {})
+        summary["mock_ppus"] = sum(item["ppu_class"] == PPU_CLASS_MOCK for item in ppus)
+        summary["physical_ppus"] = sum(item["ppu_class"] == PPU_CLASS_PHYSICAL for item in ppus)
+        return {**snapshot, "summary": summary, "ppus": ppus}
 
     def do_POST(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
+        if self._profiles_request(parsed):
+            return
         if self._canonical_programming_post(parsed.path):
             return
         bootstrap = self._parse_bootstrap_route(parsed.path)

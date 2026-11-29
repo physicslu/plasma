@@ -38,8 +38,16 @@ Refused everywhere (UI, Manager plan `422 operations_invalid`, Job Binding, PPU,
 
 ### Step semantics (C-3 OpenOCD reference Provider)
 
-Target Finalization is unchanged by retirement: the existing preamble and ending remain
-(`reset halt` → `poll off` → `flash probe 0` … `reset run` → `shutdown`).
+Preamble unchanged: `reset halt` → `poll off` → `flash probe 0`. The ending is the Job's
+A user Programming Profile (Phase 3) may narrow the Route's operations and Flash window; each Job
+still runs one ordered list over one legal Range of its Job Binding.
+
+Completion Policy ([Programming Profile v2](opf-programming-profile-v2-provider-neutral.md),
+Phase 2): `NO_RESET` (default) → `shutdown` only, no `reset run` / `reset halt` / `resume`;
+an explicit, Profile-permitted `RESET_HALT` / `RESET_RUN` → OpenOCD `verify_image` of the
+expected bytes (when the list ends in a readback), then `reset halt` / `reset run`, then
+`shutdown`. OpenOCD stops at the first failing command, so a failed step never reaches the
+finalization. `read` is always `NO_RESET`. Host-only / Mock evidence; not deployed, no HIL.
 
 | Step | Action | Never does |
 | --- | --- | --- |
@@ -67,9 +75,12 @@ Target Finalization is unchanged by retirement: the existing preamble and ending
 
 ## Layers
 
-1. **Manager plan** (`POST …/programming/plans`): exactly one of `operations` or `operation`
-   (`read` only). Unchanged: Registry, pairing, Recovery, Resource Reuse / B1–B3,
-   plan TTL, one plan → one run, OUTCOME_UNKNOWN latch, `auto_retry = DISABLED`.
+1. **Manager Batch** (`POST /api/programming/batches`): exactly one of `operations` or
+   `operation` (`read` only). Every Job, Read Memory included, is an attempt of a
+   Manager-owned Batch; the Batch plans each attempt internally (the alias-scoped
+   `programming/plans` + `runs` retired in U2). Unchanged: Registry, pairing, Recovery,
+   Resource Reuse / B1–B3 (before the Reservation, U1), one plan → one run,
+   OUTCOME_UNKNOWN latch, `auto_retry = DISABLED`.
 2. **PPU Gateway** `/api/jobs`: `operations` (+ `job_binding`) → `Operation.PROGRAMMING`.
 3. **SiteManager**: re-derives the Resource Set, re-validates the list and verifies the exact
    Binding under the Job lease; `max_retries` must be 0.

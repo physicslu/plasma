@@ -1,0 +1,5 @@
+a4-builtin-reset-run batch 60cf1ab037546fa1a3ffbf85916e0901 outcome PASS None activation PASS
+ job job-20261129-135157-af86ad31 run_outcome PASS None safe_off True
+ finalization {"requested": "RESET_RUN", "reported_requested": "RESET_RUN", "execution": "SUCCEEDED", "observed_target_state": "NOT_OBSERVED", "verified": false} observed RESET_RUN
+ plan_ok True readback e691ab23b835bfe0 adapter_khz 2000 resource 861f9edaff7a78e6
+ profile null observed_snapshot 299c4a5d564a4bdf provider_settings {"planned": {}, "reported": null, "adapter_khz": 2000}

@@ -11,7 +11,10 @@ import re
 import sqlite3
 import os
 import tempfile
+import secrets
+from contextlib import closing
 from dataclasses import asdict, dataclass, replace
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, TYPE_CHECKING
 from urllib.parse import urlsplit
@@ -29,6 +32,24 @@ if TYPE_CHECKING:
 
 
 SCHEMA_VERSION = 3
+# Schema v4 adds the Controller-local Programming Profile tables (Programming
+# Profile v2 Phase 3). They are created additively on the first Profile write
+# only, so a Manager that never saves a Profile keeps a v3 database.
+PROFILE_SCHEMA_VERSION = 4
+READABLE_SCHEMA_VERSIONS = (1, 2, SCHEMA_VERSION, PROFILE_SCHEMA_VERSION)
+MAX_PROGRAMMING_PROFILES = 1024
+MAX_PROFILE_SNAPSHOT_BYTES = 16384
+_PROFILE_ID = re.compile(r"[0-9a-f]{32}\Z")
+_ROUTE_ID = re.compile(r"[a-z][a-z0-9_.-]{0,63}\Z")
+_SHA256 = re.compile(r"[0-9a-f]{64}\Z")
+
+
+class ProgrammingProfileNotFound(DeviceCatalogIntegrityError):
+    """No such (live) Controller-local Programming Profile or revision."""
+
+
+class ProgrammingProfileConflict(DeviceCatalogIntegrityError):
+    """The caller's expected revision is not the current one (no silent overwrite)."""
 
 
 def _encoded(value: object) -> str:
@@ -68,7 +89,7 @@ class CatalogSqliteShadowRepository:
     @staticmethod
     def _init_schema(conn: sqlite3.Connection) -> None:
         version = conn.execute("PRAGMA user_version").fetchone()[0]
-        if version not in (0, 1, 2, SCHEMA_VERSION):
+        if version not in (0, *READABLE_SCHEMA_VERSIONS):
             raise DeviceCatalogIntegrityError("unsupported SQLite Catalog schema")
         if version == 0 and conn.execute(
             "SELECT COUNT(*) FROM sqlite_master WHERE type='table'"
@@ -285,7 +306,7 @@ class CatalogSqliteShadowRepository:
             with sqlite3.connect(f"file:{self.path.resolve().as_posix()}?mode=ro", uri=True) as conn:
                 conn.execute("PRAGMA query_only = ON")
                 version = conn.execute("PRAGMA user_version").fetchone()[0]
-                if version not in (1, 2, SCHEMA_VERSION):
+                if version not in READABLE_SCHEMA_VERSIONS:
                     raise DeviceCatalogIntegrityError("unsupported SQLite Catalog schema")
                 row = conn.execute(
                     "SELECT revision_sha256 FROM active_catalog_revision WHERE singleton = 1"
@@ -388,26 +409,43 @@ class CatalogSqliteShadowRepository:
     def acquire_exact_evidence(self, record: DeviceCatalogRecord, *, kind: str,
                                source_revision: str, actor: str = "publisher") -> str:
         """Acquire and authenticate one official source revision; repeat calls stay offline."""
-        from .openocd_software_qualification import (
-            APPLICABILITY_REL, get_default_openocd_software_qualification_registry, _git_blob_sha1,
-        )
+        from .openocd_software_qualification import _git_blob_sha1
+        from .runtime_evidence_root import default_runtime_evidence_root
         if not isinstance(source_revision, str) or not source_revision.strip():
             raise DeviceCatalogIntegrityError("Evidence source revision required")
-        provider = get_default_openocd_software_qualification_registry()
-        if provider is None or record.vendor != "STMicroelectronics":
-            raise DeviceCatalogIntegrityError("official Exact source authority unsupported")
+        root = default_runtime_evidence_root()
         url = ("https://www.st.com/en/microcontrollers-microprocessors/"
                f"{record.base_device.lower()}.html")
         if kind == "manufacturer_https":
+            if record.vendor != "STMicroelectronics":
+                raise DeviceCatalogIntegrityError("official HTTPS authority unsupported")
             reference = url
-            authority = "STMicroelectronics HTTPS"
+            authority = f"{record.vendor} HTTPS"
         elif kind == "locked_production_identity":
-            applicability = json.loads((provider._root / APPLICABILITY_REL).read_text(encoding="utf-8"))
-            lock = applicability["manufacturer_authority"]["production_exact_identity"]
-            reference = lock["path"]
-            authority = "STMicroelectronics production identity lock"
-            if source_revision != lock["git_blob_sha1"]:
+            matches = []
+            for path in (root / "release/openocd-qualification").glob("*.json"):
+                try:
+                    document = json.loads(path.read_text(encoding="utf-8"))
+                    locks = [document.get("production_catalog")]
+                    locks.append(document.get("manufacturer_authority", {}).get(
+                        "production_exact_identity"))
+                    for lock in locks:
+                        if (isinstance(lock, dict) and lock.get("git_blob_sha1") == source_revision
+                                and isinstance(lock.get("path"), str)):
+                            source = (root / lock["path"]).resolve()
+                            if not source.is_relative_to(root.resolve()) or not source.is_file():
+                                continue
+                            content = source.read_bytes()
+                            if _git_blob_sha1(content) != source_revision:
+                                continue
+                            self._validate_exact_content(record, kind, content, source_revision)
+                            matches.append((lock["path"], content))
+                except (OSError, ValueError, TypeError, KeyError, DeviceCatalogIntegrityError):
+                    continue
+            if not matches or len(set(path for path, _ in matches)) != 1:
                 raise DeviceCatalogIntegrityError("official Exact identity lock mismatch")
+            reference, locked_content = matches[0]
+            authority = f"{record.vendor} production identity lock"
         else:
             raise DeviceCatalogIntegrityError("official Exact source kind unsupported")
         with sqlite3.connect(self.path, timeout=10) as conn:
@@ -420,7 +458,7 @@ class CatalogSqliteShadowRepository:
             self._validate_exact_content(record, kind, content, source_revision)
             return row[0]
         content = (self._fetch_official_exact_source(url) if kind == "manufacturer_https"
-                   else (provider._root / reference).read_bytes())
+                   else locked_content)
         self._validate_exact_content(record, kind, content, source_revision)
         return self._store_evidence(authority, reference, source_revision, content, actor=actor)
 
@@ -534,6 +572,14 @@ class CatalogSqliteShadowRepository:
     def _validate_l2_applicability(self, record: DeviceCatalogRecord, q: dict[str, Any],
                                    reviewed: dict[str, Any]) -> None:
         """Bind an exact part to source-validated provider semantics and manufacturer facts."""
+        applicability = reviewed.get("applicability")
+        if (isinstance(applicability, dict)
+                and applicability.get("exact_applicability_git_blob_sha1")):
+            self._validate_locked_l2(record, q, reviewed)
+            return
+        if isinstance(applicability, dict) and applicability.get("ordering_authority_id"):
+            self._validate_data_only_l2(record, q, reviewed)
+            return
         from .programming_qualification import get_default_programming_qualification_registry
 
         registry = get_default_programming_qualification_registry()
@@ -558,7 +604,184 @@ class CatalogSqliteShadowRepository:
                                  "ppu_readiness_source", "family_ready")))):
                 raise DeviceCatalogIntegrityError("L2 Provider/Profile/geometry/operations lack exact applicability")
             return
-        self._validate_data_only_l2(record, q, reviewed)
+        raise DeviceCatalogIntegrityError("L2 exact applicability authority missing")
+
+    def _validate_locked_l2(self, record: DeviceCatalogRecord, q: dict[str, Any],
+                            reviewed: dict[str, Any]) -> None:
+        """Resolve a reviewed exact part through versioned source and Profile locks."""
+        from .openocd_software_qualification import _git_blob_sha1
+        from .runtime_evidence_root import default_runtime_evidence_root
+
+        root = default_runtime_evidence_root()
+        def read_locked(lock: dict[str, str]) -> bytes:
+            if (not isinstance(lock, dict) or not isinstance(lock.get("path"), str)
+                    or not isinstance(lock.get("git_blob_sha1"), str)):
+                raise DeviceCatalogIntegrityError("L2 source lock malformed")
+            path = (root / lock["path"]).resolve()
+            if not path.is_relative_to(root.resolve()):
+                raise DeviceCatalogIntegrityError("L2 source lock outside authority root")
+            content = path.read_bytes()
+            if _git_blob_sha1(content) != lock["git_blob_sha1"]:
+                raise DeviceCatalogIntegrityError("L2 source lock drift")
+            return content
+
+        try:
+            candidates = []
+            for path in (root / "release/openocd-qualification").glob("*.json"):
+                source_bytes = path.read_bytes()
+                source_document = json.loads(source_bytes)
+                if not isinstance(source_document, dict):
+                    continue
+                lock = source_document.get("applicability")
+                if (isinstance(lock, dict) and lock.get("git_blob_sha1") ==
+                        reviewed["applicability"]["exact_applicability_git_blob_sha1"]
+                        and hashlib.sha256(source_bytes).hexdigest() ==
+                        reviewed["applicability"].get("qualification_sha256")):
+                    candidates.append(source_document)
+            if len(candidates) != 1:
+                raise DeviceCatalogIntegrityError("L2 qualification authority missing or ambiguous")
+            qualification = candidates[0]
+            locks = (qualification["source_lock"], qualification["applicability"],
+                     qualification["programming_profile"])
+            source, applicability, profile = [json.loads(read_locked(lock)) for lock in locks]
+            identity_lock = applicability["production_catalog"]
+            identity_bytes = read_locked(identity_lock)
+            exact_rows = [row for row in applicability["records"] if row["icpn"] == record.identifier]
+            if len(exact_rows) != 1 or record.identifier in applicability["excluded_exact_icpns"]:
+                raise DeviceCatalogIntegrityError("L2 Exact ICPN is outside reviewed applicability")
+            exact = exact_rows[0]
+            qualified_rows = [row for row in qualification["records"]
+                              if row["icpn"] == record.identifier]
+            if len(qualified_rows) != 1:
+                raise DeviceCatalogIntegrityError("L2 Exact ICPN lacks Provider qualification")
+            qualified = qualified_rows[0]
+            geometry_lock = {"path": exact["geometry_profile_path"],
+                             "git_blob_sha1": exact["geometry_git_blob_sha1"]}
+            geometry = json.loads(read_locked(geometry_lock))
+        except (OSError, KeyError, TypeError, ValueError) as exc:
+            raise DeviceCatalogIntegrityError("L2 source/Profile unavailable") from exc
+        group = qualification["manufacturer_programming_group"]
+        shared = group["shared_flash_geometry"]
+        source_proof = source["evidence"]["official_datasheet"]
+        profile_data = profile["data"]
+        geom = geometry["data"]
+        from .openocd_software_qualification import get_default_openocd_software_qualification_registry
+        admitted_provider = get_default_openocd_software_qualification_registry()
+        provider_keys = ("provider_id", "version", "source_commit", "runtime_id",
+                         "target_config", "flash_driver")
+        if (admitted_provider is None
+                or qualification.get("provider_source_lock_id") != admitted_provider.source_lock_id
+                or not isinstance(qualification.get("provider"), dict)
+                or any(qualification["provider"].get(key) != admitted_provider.provider.get(key)
+                       for key in provider_keys)):
+            raise DeviceCatalogIntegrityError("L2 Provider release is not qualified")
+        if (qualification.get("status") != "reviewed_source_only"
+                or source.get("status") != "REVIEWED_DOCUMENTARY_EVIDENCE"
+                or source_proof.get("documentary_review", {}).get("status") != "VERIFIED"
+                or profile.get("schema_version") != "0.1.0"
+                or profile.get("kind") != "programming"
+                or profile.get("status") != "reviewed_source_only"
+                or profile.get("profile_id") != locks[2]["profile_id"]
+                or profile.get("provider_source_lock_id") != qualification["provider_source_lock_id"]
+                or geometry.get("schema_version") != "0.1.0"
+                or geometry.get("kind") != "memory_geometry"
+                or geometry.get("status") != "reviewed_source_only"
+                or geometry.get("profile_id") != exact["geometry_profile_id"]
+                or geometry.get("scope", {}).get("base_device") != record.base_device
+                or geometry.get("provider_source_lock_id") != qualification["provider_source_lock_id"]
+                or group.get("manufacturer") != record.vendor
+                or group.get("series") != record.subfamily
+                or group.get("density_class") != reviewed["applicability"].get("density_class")
+                or group["manufacturer_evidence"]["direct_applicability_id"] != applicability["applicability_id"]
+                or group["manufacturer_evidence"]["source_lock_path"] != locks[0]["path"]
+                or group["manufacturer_evidence"]["programming_profile_id"] != profile["profile_id"]
+                or profile_data["expected_device_id"] != group["silicon_identity"]["openocd_device_id"]
+                or profile_data["page_size_bytes"] != shared["erase_unit_bytes"]
+                or profile_data["program_granularity_bytes"] != shared["program_unit_bytes"]
+                or not profile_data["flash_size_read_fail_closed"]
+                or profile_data["user_flash_size_override_as_authority"]
+                or not profile_data["prohibit_full_bank_erase_until_separately_approved"]):
+            raise DeviceCatalogIntegrityError("L2 Provider/Profile source contract drift")
+        self._validate_exact_content(record, "locked_production_identity", identity_bytes,
+                                     identity_lock["git_blob_sha1"])
+        if (record.vendor != exact["manufacturer"] or record.base_device != exact["base_device"]
+                or record.package != exact["package"] or record.pin_count != str(exact["pin_count"])
+                or record.flash_size != f"{exact['flash_size_bytes'] // 1024} KiB"
+                or record.temperature_grade != exact["temperature_grade"]
+                or record.target_config != qualification["provider"]["target_config"]
+                or exact["software_state"] != "SUPPORTED"
+                or exact["programming_profile_id"] != profile["profile_id"]
+                or exact["blockers"] or exact["runtime_execution_authorized"]
+                or qualified["manufacturer"] != record.vendor
+                or qualified["base_device"] != record.base_device
+                or qualified["software_state"] != "SUPPORTED"
+                or qualified["programming_profile_id"] != profile["profile_id"]
+                or qualified["memory_geometry_profile_id"] != geometry["profile_id"]
+                or qualified["qualification_blockers"]
+                or any(item.get("state") != "SUPPORTED"
+                       or item.get("source_implementation_present") is not True
+                       or item.get("exact_icpn_qualified") is not True
+                       for item in qualified["operations"].values())
+                or qualified["main_flash_size_bytes"] != exact["flash_size_bytes"]
+                or qualified["page_count"] != geom["page_count"]
+                or geom["main_flash_size_bytes"] != exact["flash_size_bytes"]
+                or geom["page_count"] * geom["page_size_bytes"] != exact["flash_size_bytes"]
+                or geom["page_size_bytes"] != shared["erase_unit_bytes"]
+                or geom["program_granularity_bytes"] != shared["program_unit_bytes"]
+                or exact["flash_size_bytes"] not in profile_data["supported_flash_sizes_bytes"]):
+            raise DeviceCatalogIntegrityError("L2 exact identity/Geometry conflict")
+        official = reviewed.get("official_exact_source")
+        if (not isinstance(official, dict) or official.get("kind") != "locked_production_identity"
+                or official.get("path") != identity_lock["path"]
+                or official.get("git_blob_sha1") != identity_lock["git_blob_sha1"]
+                or official.get("exact_icpn") != record.identifier):
+            raise DeviceCatalogIntegrityError("L2 official Exact identity lock mismatch")
+        metadata, saved = self._read_evidence(official.get("evidence_id"))
+        if (metadata[:3] != (f"{record.vendor} production identity lock", identity_lock["path"],
+                            identity_lock["git_blob_sha1"]) or saved != identity_bytes):
+            raise DeviceCatalogIntegrityError("L2 official Exact identity lock mismatch")
+        expected_provider = {k: qualification["provider"][k] for k in
+                             ("provider_id", "version", "source_commit", "runtime_id",
+                              "target_config", "flash_driver")}
+        expected_operations = {op: {"state": item["state"], "scope": item.get("scope")}
+                               for op, item in group["operation_qualification"].items()}
+        expected_programming = {
+            "programming_profile_id": profile["profile_id"],
+            "memory_geometry_profile_id": geometry["profile_id"],
+            "debug_transport": group["debug_transport"],
+            "electrical": {"vdd_programming_v": group["programming_electrical"]["vdd_programming_v"],
+                           "external_vpp_required": group["programming_electrical"]["external_vpp_required"]},
+            "flash_geometry": {"main_flash_start": shared["main_flash_start"],
+                               "main_flash_size_bytes": geom["main_flash_size_bytes"],
+                               "page_count": geom["page_count"],
+                               **{k: shared[k] for k in ("erase_unit", "erase_unit_bytes",
+                                                        "program_unit", "program_unit_bytes")}},
+            "blocked_operations": group["blocked_operations"],
+            "backend_constraints": group["backend_constraints"],
+        }
+        expected_applicability = {
+            "base_device": record.base_device, "density_class": group["density_class"],
+            "provider_source_lock_id": qualification["provider_source_lock_id"],
+            "programming_group_id": group["group_id"],
+            "qualification_sha256": reviewed["applicability"]["qualification_sha256"],
+            "profile_git_blob_sha1": locks[2]["git_blob_sha1"],
+            "geometry_git_blob_sha1": geometry_lock["git_blob_sha1"],
+            "exact_applicability_git_blob_sha1": locks[1]["git_blob_sha1"],
+        }
+        expected_references = {
+            "identity": f"{identity_lock['path']}#{record.identifier}",
+            "route": f"{qualification['provider_source_lock_id']}#{record.target_config}",
+            "geometry": f"{geometry_lock['path']}#{geometry_lock['git_blob_sha1']}",
+            "operations": f"{qualification['qualification_id']}#{group['group_id']}",
+        }
+        if (q.get("catalog_level") != 2 or q.get("schema_version") != "2.0.0"
+                or q.get("provider") != expected_provider
+                or q.get("programming") != expected_programming
+                or q.get("operations") != expected_operations
+                or q.get("qualification_gaps") != []
+                or reviewed.get("applicability") != expected_applicability
+                or reviewed.get("fact_references") != expected_references):
+            raise DeviceCatalogIntegrityError("L2 Provider/Profile/geometry/operations lack exact applicability")
 
     @staticmethod
     def _fetch_official_exact_source(url: str) -> bytes:
@@ -593,63 +816,88 @@ class CatalogSqliteShadowRepository:
         provider = get_default_openocd_software_qualification_registry()
         if provider is None or q.get("catalog_level") != 2:
             raise DeviceCatalogIntegrityError("L2 requires a source-validated Provider applicability")
-        profile_id = "stm32f1-medium-density-flash-v0"
-        group = provider._programming_groups_by_profile[profile_id]
-        if (group.get("manufacturer") != "STMicroelectronics"
-                or group.get("series") != "STM32F103"
-                or group.get("density_class") != "medium"):
+        profile_id = q.get("programming", {}).get("programming_profile_id")
+        group = provider._programming_groups_by_profile.get(profile_id)
+        if not isinstance(group, dict):
+            raise DeviceCatalogIntegrityError("L2 Provider/Profile/geometry/operations lack exact applicability")
+        if (group.get("manufacturer") != record.vendor
+                or group.get("series") != record.subfamily):
             raise DeviceCatalogIntegrityError("L2 Provider programming group drift")
         root = provider._root
+        route_lock = reviewed.get("applicability", {}).get("package_route_source")
+        if (not isinstance(route_lock, dict) or not isinstance(route_lock.get("path"), str)
+                or not isinstance(route_lock.get("sha256"), str)):
+            raise DeviceCatalogIntegrityError("L2 package route authority missing")
+        route_path = (root / route_lock["path"]).resolve()
+        if not route_path.is_relative_to(root.resolve()):
+            raise DeviceCatalogIntegrityError("L2 package route authority outside source root")
         try:
+            route_bytes = route_path.read_bytes()
+            route_authority = json.loads(route_bytes)
+            if hashlib.sha256(route_bytes).hexdigest() != route_lock["sha256"]:
+                raise DeviceCatalogIntegrityError("L2 package route source lock drift")
+            if not isinstance(route_authority, dict):
+                raise DeviceCatalogIntegrityError("L2 package route authority malformed")
             applicability = json.loads((root / APPLICABILITY_REL).read_text(encoding="utf-8"))
             ordering_lock = applicability["manufacturer_authority"]["ordering"]
             ordering_blob = ordering_lock["git_blob_sha1"]
             ordering_path = root / ordering_lock["path"]
             ordering_bytes = ordering_path.read_bytes()
             authority = json.loads(ordering_bytes)
-            bands = authority["records"]["STM32F103"]["bands"]
+            bands = authority["records"][record.subfamily]["bands"]
         except (OSError, ValueError, KeyError, TypeError) as exc:
             raise DeviceCatalogIntegrityError("L2 manufacturer applicability source unavailable") from exc
         if _git_blob_sha1(ordering_bytes) != ordering_blob:
             raise DeviceCatalogIntegrityError("L2 manufacturer ordering source lock drift")
-        band = next((item for item in bands if item["name"] == "medium"), None)
-        match = re.fullmatch(r"STM32F103([TCRV])([8B])([HTU])([67])(TR)?", record.identifier)
+        band = next((item for item in bands
+                     if item["name"] == group["density_class"]), None)
+        match = re.fullmatch(re.escape(record.subfamily) +
+                             r"([A-Z0-9])([A-Z0-9])([A-Z0-9])([A-Z0-9])(TR)?",
+                             record.identifier)
         if band is None or match is None:
             raise DeviceCatalogIntegrityError("L2 Exact ICPN is outside reviewed ordering applicability")
         pin_code, flash_code, package_code, temperature_code, tail = match.groups()
         flash_kib = band["flash_kib"].get(flash_code)
-        package = band["package_pin_overrides"].get(f"{package_code}/{pin_code}",
+        package = band.get("package_pin_overrides", {}).get(f"{package_code}/{pin_code}",
                                                    band["package"].get(package_code))
-        if (record.vendor != "STMicroelectronics" or record.family != "STM32F1"
-                or record.subfamily != "STM32F103"
-                or record.base_device != f"STM32F103{pin_code}{flash_code}"
+        if (record.vendor != applicability["manufacturer"]
+                or record.family != applicability["family"]
+                or record.base_device != f"{record.subfamily}{pin_code}{flash_code}"
                 or record.pin_count != str(band["pin_count"].get(pin_code))
                 or record.package != package or record.flash_size != f"{flash_kib} KiB"
                 or record.temperature_grade != band["temperature_c"].get(temperature_code)
                 or (record.option_suffix or "") != (tail or "")
-                or record.source_authority != "STMicroelectronics official"
+                or record.source_authority != applicability["manufacturer_authority"][
+                    "production_exact_identity"]["source_authority"]
                 or record.source_reference != band["source_url"]
                 or record.target_config != provider.provider["target_config"]):
             raise DeviceCatalogIntegrityError("L2 manufacturer identity/geometry conflicts with ordering authority")
-        # The previous non-LQFP review explicitly did not claim VFQFPN36. This
-        # independently reviewed package route is required before the shared
-        # medium-density Provider group can apply to that package.
-        if (pin_code, package_code, record.pin_count, record.package) != (
-            "T", "U", "36", "UFQFPN"
-        ):
+        # A separate, digest-locked package review must cover this exact part.
+        if (route_authority.get("schema_version") != "catalog-package-route-authority-v1"
+                or route_authority.get("status") != "reviewed_source_only"
+                or route_authority.get("manufacturer") != record.vendor
+                or route_authority.get("series") != record.subfamily
+                or route_authority.get("density_class") != group["density_class"]
+                or route_authority.get("provider_source_lock_id") != provider.source_lock_id
+                or route_authority.get("catalog_package") != record.package
+                or route_authority.get("pin_count") != record.pin_count
+                or not isinstance(route_authority.get("exact_icpns"), list)
+                or record.identifier not in route_authority["exact_icpns"]):
             raise DeviceCatalogIntegrityError("L2 package route lacks data-only applicability review")
-        package_route = {
-            "package": "VFQFPN36",
-            "transport": "SWD",
-            "swdio": {"signal": "PA13", "pin": 25},
-            "swclk": {"signal": "PA14", "pin": 28},
-            "source_document": "DS5319 Rev 20",
-            "source_locator": "Table 5, VFQFPN36 pin definitions",
-            "source_sha256": group["manufacturer_evidence"]["source_lock"]["st_ds5319_rev20"],
-        }
+        package_route = route_authority.get("package_route")
+        geometry_source_key = route_authority.get("geometry_source_lock_key")
+        if (not isinstance(package_route, dict)
+                or not package_route.get("package")
+                or package_route.get("transport") != "SWD"
+                or not isinstance(package_route.get("swdio"), dict)
+                or not isinstance(package_route.get("swclk"), dict)
+                or package_route.get("source_sha256") != group[
+                    "manufacturer_evidence"]["source_lock"].get(
+                        route_authority.get("source_lock_key"))
+                or not isinstance(geometry_source_key, str)
+                or not group["manufacturer_evidence"]["source_lock"].get(geometry_source_key)):
+            raise DeviceCatalogIntegrityError("L2 package route source mismatch")
         exact_source = reviewed.get("official_exact_source")
-        expected_url = ("https://www.st.com/en/microcontrollers-microprocessors/"
-                        f"{record.base_device.lower()}.html")
         if not isinstance(exact_source, dict):
             raise DeviceCatalogIntegrityError("L2 official Exact source missing")
         if exact_source.get("kind") == "locked_production_identity":
@@ -664,17 +912,23 @@ class CatalogSqliteShadowRepository:
             }:
                 raise DeviceCatalogIntegrityError("L2 official Exact identity lock mismatch")
             metadata, identity_bytes = self._read_evidence(exact_source.get("evidence_id"))
-            if metadata[:3] != ("STMicroelectronics production identity lock", identity_lock["path"],
+            if metadata[:3] != (f"{record.vendor} production identity lock", identity_lock["path"],
                                 identity_lock["git_blob_sha1"]):
                 raise DeviceCatalogIntegrityError("L2 official Exact identity lock mismatch")
             self._validate_exact_content(record, "locked_production_identity", identity_bytes, metadata[2])
         elif exact_source.get("kind") == "manufacturer_https":
+            expected_url = exact_source.get("url")
             identity_reference = f"{expected_url}#{record.identifier}"
-            if (exact_source.get("url") != expected_url
+            source_page = urlsplit(band["source_url"])
+            identity_page = urlsplit(expected_url) if isinstance(expected_url, str) else None
+            if (identity_page is None or identity_page.scheme != "https"
+                    or identity_page.netloc != source_page.netloc
+                    or record.base_device.lower() not in identity_page.path.lower()
+                    or identity_page.query or identity_page.fragment
                     or not isinstance(exact_source.get("sha256"), str)):
                 raise DeviceCatalogIntegrityError("L2 official Exact source missing")
             metadata, source_bytes = self._read_evidence(exact_source.get("evidence_id"))
-            if (metadata[0] != "STMicroelectronics HTTPS" or metadata[1] != expected_url
+            if (metadata[0] != f"{record.vendor} HTTPS" or metadata[1] != expected_url
                     or metadata[3] != exact_source["sha256"]):
                 raise DeviceCatalogIntegrityError("L2 official Exact source bytes or identity mismatch")
             self._validate_exact_content(record, "manufacturer_https", source_bytes, metadata[2])
@@ -685,13 +939,30 @@ class CatalogSqliteShadowRepository:
             rf"{record.base_device.lower()}-{flash_kib}k-catalog-v[1-9][0-9]*", geometry_id
         ):
             raise DeviceCatalogIntegrityError("L2 Geometry revision is not scoped to this base device")
-        reference = provider.describe("STMicroelectronics", "STM32F103C8T6")
-        expected_programming = dict(reference["programming"])
-        expected_programming["memory_geometry_profile_id"] = geometry_id
-        expected_geometry = dict(expected_programming["flash_geometry"])
-        expected_geometry["main_flash_size_bytes"] = flash_kib * 1024
-        expected_geometry["page_count"] = flash_kib * 1024 // group["shared_flash_geometry"]["erase_unit_bytes"]
-        expected_programming["flash_geometry"] = expected_geometry
+        shared = group["shared_flash_geometry"]
+        expected_programming = {
+            "programming_profile_id": profile_id,
+            "memory_geometry_profile_id": geometry_id,
+            "debug_transport": group["debug_transport"],
+            "electrical": {
+                "vdd_programming_v": group["programming_electrical"]["vdd_programming_v"],
+                "external_vpp_required": group["programming_electrical"]["external_vpp_required"],
+            },
+            "flash_geometry": {
+                "main_flash_start": shared["main_flash_start"],
+                "main_flash_size_bytes": flash_kib * 1024,
+                "page_count": flash_kib * 1024 // shared["erase_unit_bytes"],
+                **{key: shared[key] for key in ("erase_unit", "erase_unit_bytes",
+                                                  "program_unit", "program_unit_bytes")},
+            },
+            "blocked_operations": group["blocked_operations"],
+            "backend_constraints": group["backend_constraints"],
+        }
+        expected_provider = {key: provider.provider[key] for key in (
+            "provider_id", "version", "source_commit", "runtime_id",
+            "target_config", "flash_driver")}
+        expected_operations = {op: {"state": item["state"], "scope": item.get("scope")}
+                               for op, item in group["operation_qualification"].items()}
         expected_applicability = {
             "base_device": record.base_device,
             "density_class": band["name"],
@@ -700,20 +971,20 @@ class CatalogSqliteShadowRepository:
             "provider_source_lock_id": provider.source_lock_id,
             "programming_group_id": group["group_id"],
             "geometry_id": geometry_id,
+            "package_route_source": route_lock,
             "package_route": package_route,
         }
         expected_references = {
             "identity": identity_reference,
             "route": f"{provider.source_lock_id}#{provider.provider['target_config']}",
             "geometry": (f"{band['source_url']}#{band['document']};"
-                         f"st_pm0075_rev2:{group['manufacturer_evidence']['source_lock']['st_pm0075_rev2']}"),
+                         f"{geometry_source_key}:{group['manufacturer_evidence']['source_lock'][geometry_source_key]}"),
             "operations": f"{provider.qualification_id}#{group['group_id']}",
         }
         if (q.get("schema_version") != "2.0.0"
-                or q.get("registry_id") != "catalog-data-only-openocd-stm32f103-medium-v1"
-                or q.get("provider") != reference["provider"]
+                or q.get("provider") != expected_provider
                 or q.get("programming") != expected_programming
-                or q.get("operations") != reference["operations"]
+                or q.get("operations") != expected_operations
                 or q.get("qualification_gaps") != []
                 or reviewed.get("applicability") != expected_applicability
                 or reviewed.get("fact_references") != expected_references):
@@ -883,12 +1154,6 @@ class CatalogSqliteShadowRepository:
             source_revision = _digest({"parent": active[0], "stage": stage_id})
             records = {_identity(row): row for row in parent.catalog.records}
             qualifications = dict(parent.qualifications)
-            known_providers = {
-                (p.get("provider_id"), p.get("version"), p.get("source_commit"), p.get("target_config"),
-                 q.get("programming", {}).get("programming_profile_id"))
-                for q in qualifications.values() if isinstance(q.get("provider"), dict)
-                for p in [q["provider"]] if isinstance(q.get("programming"), dict)
-            }
             for change in changes:
                 data = dict(change["record"])
                 data["cpu_architectures"] = tuple(data["cpu_architectures"])
@@ -898,11 +1163,6 @@ class CatalogSqliteShadowRepository:
                 if q["catalog_level"] >= 2:
                     reviewed = self._validate_l2_source(record, q)
                     self._validate_l2_applicability(record, q, reviewed)
-                    p = q["provider"]
-                    lock = (p["provider_id"], p["version"], p["source_commit"], p["target_config"],
-                            q["programming"]["programming_profile_id"])
-                    if lock not in known_providers:
-                        raise DeviceCatalogIntegrityError("unknown Provider release or Profile lock")
                 key = _identity(record)
                 old = qualifications.get(key)
                 if old and old.get("catalog_level") == 3 and q != old:
@@ -1215,6 +1475,263 @@ class CatalogSqliteShadowRepository:
                     conn.execute("INSERT INTO catalog_audit_events(action,actor,predecessor,revision_sha256,detail) VALUES (?,?,?,?,?)", ("LOCAL_SAVE", actor, None, active[0], f"{key[0]}:{key[1]}:r{revision}"))
         return output
 
+    # ------------------------------------------------ Programming Profiles (v4)
+    #
+    # Controller-local Programming Profile v2 configurations: a separate
+    # authority from the Official Catalog in the same database. Official
+    # Publication and Rollback only touch catalog_* rows and the active
+    # revision pointer, so they never rewrite, roll back or delete a Profile.
+    # A Profile names its IC by the stable Exact ICPN, never a revision row.
+    # Every save is a new immutable revision; delete only marks the Profile,
+    # so a Batch, Receipt or Recovery can always read the snapshot it ran.
+
+    @staticmethod
+    def _init_profile_schema(conn: sqlite3.Connection) -> None:
+        CatalogSqliteShadowRepository._init_schema(conn)
+        conn.executescript("""
+            PRAGMA foreign_keys = ON;
+            CREATE TABLE IF NOT EXISTS programming_profiles (
+                profile_id TEXT PRIMARY KEY CHECK (length(profile_id) = 32),
+                exact_icpn TEXT NOT NULL CHECK (length(exact_icpn) BETWEEN 1 AND 96),
+                icpn_key TEXT NOT NULL,
+                current_revision INTEGER NOT NULL CHECK (current_revision >= 1),
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                deleted_at TEXT,
+                FOREIGN KEY (profile_id, current_revision)
+                    REFERENCES programming_profile_revisions(profile_id, revision)
+                    DEFERRABLE INITIALLY DEFERRED
+            );
+            CREATE TABLE IF NOT EXISTS programming_profile_revisions (
+                profile_id TEXT NOT NULL
+                    REFERENCES programming_profiles(profile_id) DEFERRABLE INITIALLY DEFERRED,
+                revision INTEGER NOT NULL CHECK (revision >= 1),
+                display_name TEXT NOT NULL CHECK (length(display_name) BETWEEN 1 AND 96),
+                base_route_id TEXT NOT NULL,
+                snapshot_json TEXT NOT NULL,
+                snapshot_sha256 TEXT NOT NULL CHECK (length(snapshot_sha256) = 64),
+                actor TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (profile_id, revision)
+            );
+            CREATE INDEX IF NOT EXISTS programming_profiles_icpn
+                ON programming_profiles(icpn_key);
+        """)
+        if conn.execute("PRAGMA user_version").fetchone()[0] < PROFILE_SCHEMA_VERSION:
+            conn.execute(f"PRAGMA user_version = {PROFILE_SCHEMA_VERSION}")
+
+    @staticmethod
+    def _has_profile_tables(conn: sqlite3.Connection) -> bool:
+        return conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='programming_profiles'"
+        ).fetchone() is not None
+
+    @staticmethod
+    def _profile_input(display_name: object, base_route_id: object, snapshot_json: object,
+                       snapshot_sha256: object, actor: object) -> None:
+        if (not isinstance(display_name, str) or not 0 < len(display_name.strip()) <= 96
+                or display_name != display_name.strip()
+                or any(ord(ch) < 32 for ch in display_name)
+                or not isinstance(base_route_id, str) or not _ROUTE_ID.fullmatch(base_route_id)
+                or not isinstance(snapshot_json, str)
+                or not 0 < len(snapshot_json.encode("utf-8")) <= MAX_PROFILE_SNAPSHOT_BYTES
+                or not isinstance(snapshot_sha256, str) or not _SHA256.fullmatch(snapshot_sha256)
+                or hashlib.sha256(snapshot_json.encode("utf-8")).hexdigest() != snapshot_sha256
+                or not isinstance(actor, str) or not actor.strip()):
+            raise DeviceCatalogIntegrityError("invalid Programming Profile record")
+
+    @staticmethod
+    def _profile_view(head: tuple, row: tuple) -> dict[str, Any]:
+        profile_id, exact_icpn, current, created_at, updated_at, deleted_at = head
+        revision, display_name, base_route_id, snapshot_json, snapshot_sha256, revised_at = row
+        return {"profile_id": profile_id, "exact_icpn": exact_icpn, "revision": revision,
+                "current_revision": current, "display_name": display_name,
+                "base_route_id": base_route_id, "snapshot_json": snapshot_json,
+                "snapshot_sha256": snapshot_sha256, "created_at": created_at,
+                "updated_at": updated_at, "revised_at": revised_at, "deleted_at": deleted_at}
+
+    _HEAD = ("SELECT profile_id,exact_icpn,current_revision,created_at,updated_at,deleted_at "
+             "FROM programming_profiles")
+    _REVISION = ("SELECT revision,display_name,base_route_id,snapshot_json,snapshot_sha256,"
+                 "created_at FROM programming_profile_revisions WHERE profile_id=? AND revision=?")
+
+    def _ro(self) -> sqlite3.Connection:
+        return sqlite3.connect(f"file:{self.path.resolve().as_posix()}?mode=ro", uri=True)
+
+    def programming_profiles(self, exact_icpn: str | None = None) -> list[dict[str, Any]]:
+        """Current revision of every live Profile (optionally one Exact ICPN)."""
+        if not self.path.is_file():
+            raise DeviceCatalogIntegrityError("SQLite Catalog database missing")
+        with closing(self._ro()) as conn:
+            if not self._has_profile_tables(conn):
+                return []  # a v3 database: no Profile was ever saved
+            query, args = self._HEAD + " WHERE deleted_at IS NULL", ()
+            if exact_icpn is not None:
+                query, args = query + " AND icpn_key=?", (exact_icpn.strip().casefold(),)
+            heads = conn.execute(query + " ORDER BY created_at, profile_id", args).fetchall()
+            return [self._profile_view(head, conn.execute(
+                self._REVISION, (head[0], head[2])).fetchone()) for head in heads]
+
+    def programming_profile(self, profile_id: str, revision: int | None = None) -> dict[str, Any]:
+        """One Profile: its current revision, or any historical revision
+        (also of a deleted Profile, so history stays traceable)."""
+        if not isinstance(profile_id, str) or not _PROFILE_ID.fullmatch(profile_id) or (
+                revision is not None and (type(revision) is not int or revision < 1)):
+            raise ProgrammingProfileNotFound("Programming Profile not found")
+        if not self.path.is_file():
+            raise DeviceCatalogIntegrityError("SQLite Catalog database missing")
+        with closing(self._ro()) as conn:
+            head = (conn.execute(self._HEAD + " WHERE profile_id=?", (profile_id,)).fetchone()
+                    if self._has_profile_tables(conn) else None)
+            if head is None or (revision is None and head[5] is not None):
+                raise ProgrammingProfileNotFound("Programming Profile not found")
+            row = conn.execute(self._REVISION, (profile_id, revision or head[2])).fetchone()
+            if row is None:
+                raise ProgrammingProfileNotFound("Programming Profile revision not found")
+            return self._profile_view(head, row)
+
+    def programming_profile_revisions(self, profile_id: str) -> list[dict[str, Any]]:
+        current = self.programming_profile(profile_id)
+        with closing(self._ro()) as conn:
+            rows = conn.execute(
+                "SELECT revision,display_name,base_route_id,snapshot_sha256,created_at "
+                "FROM programming_profile_revisions WHERE profile_id=? ORDER BY revision",
+                (current["profile_id"],)).fetchall()
+        return [dict(zip(("revision", "display_name", "base_route_id", "snapshot_sha256",
+                          "created_at"), row)) for row in rows]
+
+    def _write_profile(self, profile_id: str | None, *, expected_revision: int | None,
+                       exact_icpn: str | None, display_name: str, base_route_id: str,
+                       snapshot_json: str, snapshot_sha256: str, actor: str) -> dict[str, Any]:
+        self._profile_input(display_name, base_route_id, snapshot_json, snapshot_sha256, actor)
+        now = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+        with closing(sqlite3.connect(self.path, timeout=10)) as conn:
+            self._init_profile_schema(conn)
+            conn.execute("PRAGMA foreign_keys = ON")
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                if profile_id is None:
+                    if (not isinstance(exact_icpn, str) or not 0 < len(exact_icpn.strip()) <= 96
+                            or exact_icpn != exact_icpn.strip()):
+                        raise DeviceCatalogIntegrityError("invalid Programming Profile record")
+                    live = conn.execute("SELECT COUNT(*) FROM programming_profiles "
+                                        "WHERE deleted_at IS NULL").fetchone()[0]
+                    if live >= MAX_PROGRAMMING_PROFILES:
+                        raise DeviceCatalogIntegrityError("Programming Profile limit reached")
+                    profile_id, revision, action = secrets.token_hex(16), 1, "PROFILE_CREATE"
+                    conn.execute(
+                        "INSERT INTO programming_profiles(profile_id,exact_icpn,icpn_key,"
+                        "current_revision,created_at,updated_at) VALUES (?,?,?,?,?,?)",
+                        (profile_id, exact_icpn, exact_icpn.casefold(), revision, now, now))
+                else:
+                    head = conn.execute(self._HEAD + " WHERE profile_id=? AND deleted_at IS NULL",
+                                        (profile_id,)).fetchone()
+                    if head is None:
+                        raise ProgrammingProfileNotFound("Programming Profile not found")
+                    if expected_revision != head[2]:
+                        raise ProgrammingProfileConflict("Programming Profile revision conflict")
+                    revision, action = head[2] + 1, "PROFILE_UPDATE"
+                    conn.execute("UPDATE programming_profiles SET current_revision=?, updated_at=? "
+                                 "WHERE profile_id=?", (revision, now, profile_id))
+                conn.execute(
+                    "INSERT INTO programming_profile_revisions VALUES (?,?,?,?,?,?,?,?)",
+                    (profile_id, revision, display_name, base_route_id, snapshot_json,
+                     snapshot_sha256, actor, now))
+                conn.execute("INSERT INTO catalog_audit_events(action,actor,predecessor,"
+                             "revision_sha256,detail) VALUES (?,?,?,?,?)",
+                             (action, actor, None, None, f"{profile_id}:r{revision}:{snapshot_sha256}"))
+                conn.commit()
+            except BaseException:
+                conn.rollback()
+                raise
+        return self.programming_profile(profile_id)
+
+    def create_programming_profile(self, *, exact_icpn: str, display_name: str,
+                                   base_route_id: str, snapshot_json: str,
+                                   snapshot_sha256: str, actor: str) -> dict[str, Any]:
+        return self._write_profile(None, expected_revision=None, exact_icpn=exact_icpn,
+                                   display_name=display_name, base_route_id=base_route_id,
+                                   snapshot_json=snapshot_json,
+                                   snapshot_sha256=snapshot_sha256, actor=actor)
+
+    def update_programming_profile(self, profile_id: str, *, expected_revision: int,
+                                   display_name: str, base_route_id: str, snapshot_json: str,
+                                   snapshot_sha256: str, actor: str) -> dict[str, Any]:
+        """A new revision, only on top of the revision the caller edited."""
+        if not isinstance(profile_id, str) or not _PROFILE_ID.fullmatch(profile_id):
+            raise ProgrammingProfileNotFound("Programming Profile not found")
+        if type(expected_revision) is not int:
+            raise ProgrammingProfileConflict("Programming Profile revision conflict")
+        return self._write_profile(profile_id, expected_revision=expected_revision,
+                                   exact_icpn=None, display_name=display_name,
+                                   base_route_id=base_route_id, snapshot_json=snapshot_json,
+                                   snapshot_sha256=snapshot_sha256, actor=actor)
+
+    def delete_programming_profile(self, profile_id: str, *, expected_revision: int,
+                                   actor: str) -> None:
+        """Retire a Profile from selection; every revision stays readable."""
+        if not isinstance(profile_id, str) or not _PROFILE_ID.fullmatch(profile_id):
+            raise ProgrammingProfileNotFound("Programming Profile not found")
+        if not isinstance(actor, str) or not actor.strip():
+            raise DeviceCatalogIntegrityError("actor required")
+        now = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+        with closing(sqlite3.connect(self.path, timeout=10)) as conn:
+            self._init_profile_schema(conn)
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                head = conn.execute(self._HEAD + " WHERE profile_id=? AND deleted_at IS NULL",
+                                    (profile_id,)).fetchone()
+                if head is None:
+                    raise ProgrammingProfileNotFound("Programming Profile not found")
+                if type(expected_revision) is not int or expected_revision != head[2]:
+                    raise ProgrammingProfileConflict("Programming Profile revision conflict")
+                conn.execute("UPDATE programming_profiles SET deleted_at=?, updated_at=? "
+                             "WHERE profile_id=?", (now, now, profile_id))
+                conn.execute("INSERT INTO catalog_audit_events(action,actor,predecessor,"
+                             "revision_sha256,detail) VALUES (?,?,?,?,?)",
+                             ("PROFILE_DELETE", actor, None, None, f"{profile_id}:r{head[2]}"))
+                conn.commit()
+            except BaseException:
+                conn.rollback()
+                raise
+
+    # -------------------------------------------------------- backup / restore
+    @staticmethod
+    def _verify_database(conn: sqlite3.Connection) -> None:
+        if conn.execute("PRAGMA integrity_check").fetchone()[0] != "ok" \
+                or conn.execute("PRAGMA foreign_key_check").fetchall() \
+                or conn.execute("PRAGMA user_version").fetchone()[0] not in READABLE_SCHEMA_VERSIONS:
+            raise DeviceCatalogIntegrityError("SQLite Catalog backup integrity failure")
+
+    def backup_to(self, target: Path) -> None:
+        """Consistent online snapshot (WAL-safe) of the whole database:
+        Official revisions, Local overlays, Evidence metadata and every
+        Programming Profile revision. Refuses to overwrite an existing file."""
+        target = Path(target)
+        if target.exists():
+            raise DeviceCatalogIntegrityError("backup target already exists")
+        with closing(self._ro()) as source, closing(sqlite3.connect(target)) as copy:
+            source.backup(copy)
+            self._verify_database(copy)
+
+    def restore_from(self, source: Path, *, actor: str) -> None:
+        """Replace this database's contents with a verified backup, atomically."""
+        if not isinstance(actor, str) or not actor.strip():
+            raise DeviceCatalogIntegrityError("restore actor required")
+        with closing(sqlite3.connect(f"file:{Path(source).resolve().as_posix()}?mode=ro",
+                                     uri=True)) as backup:
+            self._verify_database(backup)
+            if backup.execute("SELECT revision_sha256 FROM active_catalog_revision "
+                              "WHERE singleton=1").fetchone() is None:
+                raise DeviceCatalogIntegrityError("backup has no active Catalog revision")
+            with closing(sqlite3.connect(self.path, timeout=10)) as target:
+                backup.backup(target)
+                self._verify_database(target)
+                target.execute("INSERT INTO catalog_audit_events(action,actor,predecessor,"
+                               "revision_sha256,detail) VALUES (?,?,?,?,?)",
+                               ("RESTORE", actor, None, None, "verified backup"))
+                target.commit()
+
     def history(self) -> dict[str, Any]:
         with sqlite3.connect(self.path) as conn:
             self._init_schema(conn)
@@ -1275,9 +1792,22 @@ def main() -> int:
     action.add_argument("--acquire-evidence", type=Path,
                         help="JSON official source request: manufacturer, exact_icpn, kind, source_revision")
     action.add_argument("--local-file", type=Path, help="JSON local Profile with namespace/manufacturer/icpn/profile")
+    action.add_argument("--backup", type=Path,
+                        help="consistent snapshot of the whole database (incl. Programming Profiles)")
+    action.add_argument("--restore", type=Path, help="verified backup to restore over --db")
     parser.add_argument("--actor", help="authorized publisher identity (required for writes)")
     args = parser.parse_args()
     repository = CatalogSqliteShadowRepository(args.db)
+    if args.backup:
+        repository.backup_to(args.backup)
+        print(_encoded({"result": "BACKUP_VERIFIED", "backup": str(args.backup)}))
+        return 0
+    if args.restore:
+        if not args.actor:
+            parser.error("--actor is required for restore")
+        repository.restore_from(args.restore, actor=args.actor)
+        print(_encoded({"result": "RESTORED", "db": str(args.db)}))
+        return 0
     if args.stage_file or args.publish_stage or args.rollback or args.local_file or args.acquire_evidence:
         if not args.actor:
             parser.error("--actor is required for publication and local writes")

@@ -1,8 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { beginBatchExecutionActivity } from "../batch-execution-activity";
 import type { DeviceSearchResult } from "../device-catalog-api";
 import { useI18n } from "../i18n";
+import { useJobSetting } from "../workspace-session";
 import { BatchSummary } from "../operator-ui/batch-summary";
 import { OperatorPanelHeader } from "../operator-ui/operator-panel";
 import { ProgrammingJobPanel } from "../operator-ui/programming-job-panel";
@@ -73,6 +75,10 @@ import EngineeringLogPanel, {
   type EngineeringLogCategory,
   type EngineeringLogEntry,
 } from "./engineering-log-panel";
+import {
+  ProgrammingProfileSelector, selectedProfileOf, type ProfileSelection,
+} from "./programming-profile-editor";
+import type { CompletionPolicy, ProgrammingProfileView } from "./bundle-programming-api";
 import "./programming-workspace-base.css";
 import "./programming-workspace-v2.css";
 
@@ -219,29 +225,34 @@ export default function ManagedProgrammingWorkspace() {
   const [connection, setConnection] = useState<ConnectionState>("connecting");
   const [topology, setTopology] = useState<ManagedTopology | null>(null);
   const [topologyError, setTopologyError] = useState<string | null>(null);
-  const [selectedAlias, setSelectedAlias] = useState<string | null>(null);
+  const [selectedAlias, setSelectedAlias] = useJobSetting<string | null>("emode.alias", null);
   const [routesByAlias, setRoutesByAlias] = useState<Record<string, RoutesState>>({});
   const [platform, setPlatform] = useState<{ alias: string; availability: ManagedAvailability } | null>(null);
 
-  const [targetDevice, setTargetDevice] = useState<DeviceSearchResult | null>(null);
-  const [source, setSource] = useState<ProgrammingSource>("image");
-  const [file, setFile] = useState<File | null>(null);
+  const [targetDevice, setTargetDevice] = useJobSetting<DeviceSearchResult | null>("emode.targetDevice", null);
+  const [source, setSource] = useJobSetting<ProgrammingSource>("emode.source", "image");
+  const [file, setFile] = useJobSetting<File | null>("emode.file", null);
   // EMode covers many Sites of ONE PPU: the Manager runs them as one Batch in
   // concurrent per-Site lanes (bounded by the PPU job limit) and judges each
   // Site on its own.
-  const [chosenSiteIds, setChosenSiteIds] = useState<number[]>([]);
-  const [checkedOperations, setCheckedOperations] = useState(ALL_OPERATIONS);
+  const [chosenSiteIds, setChosenSiteIds] = useJobSetting<number[]>("emode.siteIds", []);
+  const [checkedOperations, setCheckedOperations] = useJobSetting("emode.operations", ALL_OPERATIONS);
 
   const [phase, setPhase] = useState<Phase>("idle");
   const [locked, setLocked] = useState<LockedInput | null>(null);
   const [run, setRun] = useState<ProgrammingRun | null>(null);
   // Batch Policy: Manager-owned Repeat (Cycles per Site), Retry and Stop Policy.
-  const [repeatCount, setRepeatCount] = useState("1");
-  const [replaceIc, setReplaceIc] = useState(true);
+  const [repeatCount, setRepeatCount] = useJobSetting("emode.repeatCount", "1");
+  const [replaceIc, setReplaceIc] = useJobSetting("emode.replaceIc", true);
   // Manual Repeat: Sites the operator marked "IC replaced", per pause.
   const [replacedMarks, setReplacedMarks] = useState<ReadonlySet<string>>(new Set());
-  const [retryLimit, setRetryLimit] = useState(0);
-  const [stopPolicy, setStopPolicy] = useState<StopPolicy>({ kind: "never" });
+  const [retryLimit, setRetryLimit] = useJobSetting("emode.retryLimit", 0);
+  const [stopPolicy, setStopPolicy] = useJobSetting<StopPolicy>("emode.stopPolicy", { kind: "never" });
+  // Programming Profile v2: the selected saved Profile (or built-in) and this
+  // Batch's explicit Completion Policy (NO_RESET unless chosen).
+  const [profileSelection, setProfileSelection] = useJobSetting<ProfileSelection | null>("emode.profile", null);
+  const [finalization, setFinalization] = useJobSetting<CompletionPolicy>("emode.finalization", "NO_RESET");
+  const [profileViews, setProfileViews] = useState<ProgrammingProfileView[]>([]);
   const [batch, setBatch] = useState<ProgrammingBatch | null>(null);
   const [stopping, setStopping] = useState(false);
   const [runContext, setRunContext] = useState<RunContext | null>(null);
@@ -273,6 +284,7 @@ export default function ManagedProgrammingWorkspace() {
   // Plan IDs whose [PLAN] detail lines were written (one set per Site attempt).
   const loggedPlans = useRef(new Set<string>());
   const loggedBatchId = useRef<string | null>(null);
+  const loggedTimeSync = useRef(new Set<string>());
   const readUrls = useRef(new Map<number, string>());
   const logSequence = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
@@ -344,7 +356,7 @@ export default function ManagedProgrammingWorkspace() {
       stopped = true;
       if (timer) clearTimeout(timer);
     };
-  }, [appendLog]);
+  }, [appendLog, setSelectedAlias]);
 
   // Programming Routes and Platform admission of the selected PPU (reads only).
   useEffect(() => {
@@ -380,6 +392,9 @@ export default function ManagedProgrammingWorkspace() {
   const reading = readPhase !== "idle";
   // One Site, one Job: a Batch run and a READ Job lock each other out.
   const active = phase !== "idle" || reading;
+  // The global mode-switch guard: an EMode Batch or READ holds the same
+  // execution lease as a PMode Batch until its Manager answer is terminal.
+  useEffect(() => (active ? beginBatchExecutionActivity() : undefined), [active]);
 
   const capabilities = useMemo(
     () => new Map((ppu?.sites ?? []).map(site => [site.site_id, siteCapability(site, routes, icpn)] as const)),
@@ -393,12 +408,17 @@ export default function ManagedProgrammingWorkspace() {
   // Only Operations a committed Route Profile declares can be selected, and a
   // Batch is one list for every Site in it: an Operation only SOME Sites
   // declare is not offered, because the Manager would refuse that Site alone.
-  const declaredOperations = useMemo(() => {
+  const selectedProfile = selectedProfileOf(profileViews, profileSelection);
+  // The selected Profile may permit fewer operations than its Route declares.
+  const profileOperationsKey = selectedProfile?.view.profile.memory.regions[0]?.operations.join(",") ?? null;
+  const routeOperations = useMemo(() => {
     if (!siteIds.length) return routeSequenceOperations(routes, icpn, null);
     return siteIds
       .map(id => routeSequenceOperations(routes, icpn, id))
       .reduce((shared, declared) => shared.filter(item => declared.includes(item)));
   }, [routes, icpn, siteIds]);
+  const declaredOperations = profileOperationsKey == null ? routeOperations
+    : routeOperations.filter(item => profileOperationsKey.split(",").includes(item));
   const selectedOperations = SEQUENCE_OPERATIONS.filter(
     item => checkedOperations[item] && declaredOperations.includes(item));
   const operations = normalizeOperations(selectedOperations);
@@ -591,6 +611,7 @@ export default function ManagedProgrammingWorkspace() {
     loggedAttempts.current = new Map();
     loggedPlans.current = new Set();
     loggedBatchId.current = null;
+    loggedTimeSync.current.clear();
     setRun(null);
     setRunContext(null);
     setBlockedMessage(null);
@@ -688,15 +709,21 @@ export default function ManagedProgrammingWorkspace() {
     // Double-click protection: the lock is taken synchronously, before any await.
     if (startLock.current || !readiness.ready || !ppu || !siteIds.length || !icpn || !operations || !jobRoute
       || (needsImage && !file) || repeatValue == null) return;
+    // Only a SAVED Profile revision is ever sent; the Manager freezes it.
+    const profileFields = { profile: selectedProfile?.reference ?? null, targetFinalization: finalization };
+    // Erase only addresses the selected Profile's Region (built-in: the Route window).
+    const eraseRange = selectedProfile
+      ? { address: selectedProfile.region.address, length: selectedProfile.region.size }
+      : { address: jobRoute.flash_base, length: jobRoute.flash_size };
     startLock.current = true;
     const policy = { retryLimit, stopPolicy, repeat: repeatValue, replaceIc };
     const started = [...siteIds];
     const request: ManagedBatchRequest = needsImage && file
-      ? { alias: ppu.alias, siteIds: started, icpn, operations, source, file, ...policy }
+      ? { alias: ppu.alias, siteIds: started, icpn, operations, source, file, ...policy, ...profileFields }
       // Erase only: no Programming Image; the whole Flash range of the Profile.
       : {
         alias: ppu.alias, siteIds: started, icpn, operations: ["erase"], source, file: null,
-        range: { address: jobRoute.flash_base, length: jobRoute.flash_size }, ...policy,
+        range: eraseRange, ...policy, ...profileFields,
       };
     const operationLabel = operations.map(item => item.toUpperCase()).join(" → ");
     // Site interface the PPU reports: a Mock result is never hardware evidence.
@@ -742,6 +769,9 @@ export default function ManagedProgrammingWorkspace() {
     appendLog(`[START] ${operationLabel} · PPU ${ppu.alias} (${ppu.ppuId ?? "—"}) · ${started.map(siteLabel).join(", ")} (${started.length} Site${started.length === 1 ? "" : "s"}) · ${icpn} · ${
       request.file ? `${source.toUpperCase()} ${request.file.name}` : `no Programming Image · ${hex(request.range.address)} + ${request.range.length} B`
     } · Retry ${retryLimit} · Stop Policy ${stopPolicy.kind === "never" ? "never" : `${stopPolicy.threshold} failed Site${stopPolicy.threshold === 1 ? "" : "s"}`} · Repeat ${repeatValue} Cycle(s)/Site · ${replaceIc ? "replace IC each Cycle" : "same-IC Debug"} · parallel Site lanes`, false, "USR");
+    appendLog(`[PROFILE] ${selectedProfile?.reference
+      ? `${selectedProfile.view.display_name} · revision ${selectedProfile.reference.revision} · Snapshot SHA256 ${selectedProfile.reference.snapshot_sha256}`
+      : "Built-in (Route-derived)"} · Completion ${finalization}`, false, "USR");
     try {
       const final = await runManagedBatch(request, {
         onLocked: input => {
@@ -768,6 +798,15 @@ export default function ManagedProgrammingWorkspace() {
             void history.reader.sync().catch(() => undefined);
           }
           setBatch(next);
+          for (const [alias, observation] of Object.entries(next.time_sync ?? {})) {
+            const key = `${next.batch_id}:${alias}`;
+            if (loggedTimeSync.current.has(key)) continue;
+            loggedTimeSync.current.add(key);
+            appendLog(`[TIME SYNC] PPU ${alias} · ${observation.status} · ${observation.service ?? "service unknown"}${
+              observation.after_offset_ms == null ? "" : ` · offset ${observation.after_offset_ms} ms`}${
+              observation.warning_code ? ` · ${observation.warning_code}` : ""} · ${observation.elapsed_ms} ms`,
+              !["SYNCED", "CORRECTED"].includes(observation.status), "PPU");
+          }
           setRun(next.current_run);
           setPhase(next.attempts.length ? "running" : "starting");
           setStatusNote(null);
@@ -927,7 +966,7 @@ export default function ManagedProgrammingWorkspace() {
       abortRef.current = abort;
       setReadPhase("planning");
       appendLog(`[READ] START · PPU ${alias} · ${label} · ${icpn} · ${hex(address)} + ${length} B (whole Flash) · ${
-        handle ? `save to ${handle.name}` : "Browser download"} · independent Job, not part of the Batch`, false, "USR");
+        handle ? `save to ${handle.name}` : "Browser download"} · its own one-Site Batch, not part of the programming Batch`, false, "USR");
       const result = await runManagedRead({ alias, siteId: id, icpn, address, length }, {
         onPlan: next => appendLog(`[READ] PLAN ${next.plan_id} · Route ${next.route.route_id} · Job Binding SHA256 ${next.job_binding_sha256}`, false, "DAT"),
         onRun: next => setReadPhase(next.outcome == null ? "running" : "saving"),
@@ -1128,6 +1167,19 @@ export default function ManagedProgrammingWorkspace() {
               targetPlaceholder="Search ICPN / IC identifier..."
               targetLabel="Target IC"
               targetLevels={PICKER_LEVELS}
+              profile={(
+                <ProgrammingProfileSelector
+                  mode="engineering"
+                  alias={ppu?.alias ?? null}
+                  icpn={icpn}
+                  disabled={active}
+                  selection={profileSelection}
+                  onSelect={next => { setProfileSelection(next); clearRunState(); }}
+                  finalization={finalization}
+                  onFinalization={setFinalization}
+                  onProfiles={setProfileViews}
+                />
+              )}
               imageLabel="Programming Source"
               source={{ value: source, disabled: active, onChange: changeSource }}
               image={{

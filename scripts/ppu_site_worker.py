@@ -63,6 +63,10 @@ CONTROL_OPS = frozenset({"open_session", "open_job_session", "close_session", "s
 # ``read`` is an independent operation.
 PROGRAMMING = "programming"
 SEQUENCE_OPERATIONS = ("erase", "program", "verify")
+# Completion Policy of one programming Job (Programming Profile v2). NO_RESET
+# is the default: no post-operation reset, halt or resume is issued.
+NO_RESET = "NO_RESET"
+FINALIZATIONS = (NO_RESET, "RESET_HALT", "RESET_RUN")
 FLASH_OPERATIONS = frozenset({PROGRAMMING, "read"})
 
 
@@ -521,6 +525,7 @@ class SiteWorkerCore:
                         "supported_sites": sorted(self.adapter.supported_sites),
                         "operations": sorted(self.adapter.operations),
                         "sealed_sites": sorted(self._sealed),
+                        "admission_record_sites": sorted(self.adapter.startup_sealed_sites()),
                         "not_ready": getattr(self.adapter, "not_ready", None),
                         "identity": dict(self.adapter.identity()),
                         "sessions": sessions,
@@ -612,11 +617,17 @@ class SiteWorkerCore:
                         "address": s.flash_range.address, "length": s.flash_range.length,
                         "bound": True}
         if op == "run":
-            _require(set(request) in ({"protocol", "op", "session_id", "site", "operation"},
-                                      {"protocol", "op", "session_id", "site", "operation", "observe_stages"})
+            _require({"protocol", "op", "session_id", "site", "operation"} <= set(request)
+                     <= {"protocol", "op", "session_id", "site", "operation", "observe_stages",
+                         "finalization"}
                      and type(request["session_id"]) is str and type(request["site"]) is int
                      and type(request["operation"]) is str
-                     and ("observe_stages" not in request or request["observe_stages"] is True),
+                     and ("observe_stages" not in request or request["observe_stages"] is True)
+                     # A Completion Policy belongs to a programming Job only;
+                     # an independent read never resets or starts the target.
+                     and ("finalization" not in request
+                          or (request["operation"] == PROGRAMMING
+                              and request["finalization"] in FINALIZATIONS)),
                      "REQUEST_INVALID")
             with self._lock:
                 s = self._sessions.get(request["session_id"])
@@ -627,7 +638,8 @@ class SiteWorkerCore:
                              and request["operation"] == s.provider_route["operation"],
                              "PROVIDER_ROUTE_MISMATCH")
             return self._execute(s, request["site"], request["operation"],
-                                 event_sink if request.get("observe_stages") else None)
+                                 event_sink if request.get("observe_stages") else None,
+                                 finalization=request.get("finalization", NO_RESET))
         if op == "close_session":
             _require(set(request) == {"protocol", "op", "session_id"}
                      and type(request["session_id"]) is str, "REQUEST_INVALID")
@@ -770,8 +782,14 @@ class SiteWorkerCore:
         return self._execute(s, site, op)
 
     def _execute(self, s: _Session, site: int, op: str,
-                 event_sink: Callable[[dict[str, Any]], None] | None = None) -> dict[str, Any]:
+                 event_sink: Callable[[dict[str, Any]], None] | None = None, *,
+                 finalization: str = "NO_RESET") -> dict[str, Any]:
         _require(op in self.adapter.operations, "OPERATION_DENIED")
+        # An explicit RESET_HALT / RESET_RUN runs only on an adapter that
+        # declares it; refused here, before the operation guard or any I/O.
+        _require(finalization == NO_RESET
+                 or finalization in getattr(self.adapter, "finalizations", ()),
+                 "FINALIZATION_UNSUPPORTED")
         with self._lock:
             _require(not s.closed, "SESSION_CLOSED")
             _require(self.clock() < s.expires, "SESSION_EXPIRED")
@@ -819,6 +837,7 @@ class SiteWorkerCore:
                     result = dict(self.adapter.run(
                         site, op, deadline=s.expires, cancel=s.cancel, image=s.image,
                         flash_range=s.flash_range, operations=steps,
+                        **({} if finalization == NO_RESET else {"finalization": finalization}),
                         **({"stage_event": emit_stage} if event_sink is not None
                            and getattr(self.adapter, "supports_stage_events", False) else {})
                     ))
@@ -995,9 +1014,10 @@ class SiteWorkerClient:
         self.socket_path = Path(socket_path)
         self.timeout_s = timeout_s
 
-    def call(self, op: str, **fields: Any) -> dict[str, Any]:
+    def call(self, op: str, *, _socket_timeout_s: float | None = None,
+             **fields: Any) -> dict[str, Any]:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
-            sock.settimeout(self.timeout_s)
+            sock.settimeout(self.timeout_s if _socket_timeout_s is None else _socket_timeout_s)
             sock.connect(str(self.socket_path))
             sock.sendall((json.dumps({"protocol": PROTOCOL, "op": op, **fields}) + "\n").encode())
             data = b""

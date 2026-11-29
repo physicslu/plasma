@@ -1,0 +1,2 @@
+b3-n-read-reset HTTP 422 {"code": "read_finalization_denied", "message": "an independent read always ends with NO_RESET"}
+start state None

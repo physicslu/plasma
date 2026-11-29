@@ -1,0 +1,2 @@
+z2 http://192.168.2.99:18080 commissioned
+mock-ppu-01 http://127.0.80.1:18080 commissioned

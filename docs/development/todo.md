@@ -7,6 +7,14 @@ An item leaves this register only when its backend invariant, recovery semantics
 ## High Priority
 
 
+### Programming Profile v2 Phase 3 — Profile Editor + managed Profile selection (Gate 1 approved 2026-11-29)
+
+**Status:** implemented Host-only in a Draft PR: Manager SQLite Catalog database schema v4 Profile store (revisions, conflict, soft delete, backup / restore), Manager REST + BFF, EMode Editor, PMode selection, Batch-frozen revision → effective Route → Resource Set → PPU admission → Provider, Receipt traceability; Mock CD covers save → Batch → restart. Contract: [Programming Profile v2 — Phase 3](../architecture/opf-programming-profile-v2-provider-neutral.md). **Open:** Gate 2 merge; deployment; Site HIL of a Profile-selected SWD clock / Region; multi-Region Providers, EEPROM / OTP / Option Bytes backends, Provider timeout, Site Hardware Adapter (VDD / VPP / current / NRST / BOOT / Pin Matrix) remain unimplemented and are shown UNSUPPORTED; a Manager rollback below schema v4 after a Profile was saved needs a pre-Profile database backup.
+
+### Programming Profile v2 Phase 2 — Managed Runtime Integration (Gate 1 approved 2026-11-29)
+
+**Status:** implemented Host-only in a Draft PR (Manager → PPU admission → C-3 Worker → ABI-v5 adapter → Receipt; default `NO_RESET`, explicit `RESET_HALT` / `RESET_RUN`). Contract: [Programming Profile v2 — Phase 2](../architecture/opf-programming-profile-v2-provider-neutral.md). **Open:** Gate 2 merge; deployment (the live Z2 Runtime still ends with `reset run`); Site HIL for NO_RESET / RESET_HALT / RESET_RUN (real OpenOCD chain abort, `verify_image` on STM32F1, post-`shutdown` target state NOT_VERIFIED); the shipped STM32F103C8T6 Route permits NO_RESET / RESET_HALT / RESET_RUN (owner Gate 1 2026-11-29; default NO_RESET); `PROGRAMMING_REQUIRED_RUN_ONCE`, `TEST_RUN`, Power Control and hardware actions remain out of scope.
+
 ### Legacy `flash_cycle` Retirement — Path 3 implementation Gate 1
 
 **Status:** PR #1469 merged at `b3cd58d3dc86667a1b9c708ecd943ec84b8d94d7`; post-merge Python/Web regression follow-up is pending in Draft PR #1470 under the same approved Path 3 Gate 1. Legacy admission/executors are removed; clients use ordered operations and independent read. Corrective PR acceptance and separate Gate 2 remain pending. HIL/deployment NOT_RUN.
@@ -449,6 +457,40 @@ Required work:
 - OFE-4, visual Bundle Builder: add, import and link Package files (Provider, Profile, Driver, FPGA, Firmware), show the package graph, then Validate → Build → Export/Download → (authorized) Deploy. Building or importing must never activate an FPGA image or start a Job by itself.
 - Reuse the existing `plasma_opf.bundle_v3` writer and the existing Manager/PPU verifiers. Add no second Bundle format, ZIP writer or privileged bypass.
 - An accepted upload is not B2 admission, B3 activation, Job admission or a physical Flash PASS. Experimental results never promote L2/L3 qualification.
+
+### Built-in Mock PPU — Control Station Product Capability
+
+**Status:** Linux M1–M3 IMPLEMENTED under owner Gate 1 (2026-11-28, D1–D7) on branch `agent/builtin-mock-ppu-20261128` (Draft PR, awaiting Gate 2; not deployed). **M4 Windows/macOS: DEFERRED** (separate future scope, below).
+
+**Decision:** The Mock PPU is a built-in PLASMA product capability, installed with the Control Station Installer and started by default. It is not only a CI test tool.
+
+**Architecture constraints (apply now to any change that touches Mock):**
+
+- Keep the Mock PPU Runtime, Mock Driver, Mock Settings and Virtual Flash independently packageable.
+- Mock and Physical PPUs share the one Unified Manager Programming Engine (Batch Coordinator, Admission, Job Binding, Resource Reservation). No Mock-only Batch engine, Scheduler or Manager.
+- The Mock PPU must run without a Git worktree, Playwright or a CI fixture.
+- Do not integrate the Mock Driver directly into the Manager Scheduler; the Manager reaches a Mock PPU through the same PPU boundary as a Physical PPU.
+- Isolate Mock and Physical PPUs in device identity, execution resources and production statistics.
+
+**Implemented (Linux, M1–M3):**
+
+- M1 — product launcher `python -m plasma_server.mock_ppu serve` (Runtime + real PPU Bootstrap + real Gateway, stable device root, Manager registry/commission/ticket enrollment); `ppu-bootstrap-service.py` CLI takes the device paths/sockets, and `--mock-enrollment-ticket-file` arms one Engineering ticket only while UNENROLLED and only when the 0600 package target is `platform: mock`. `scripts/mock-cd.py` and `mock-cd-browser-stack.py` run the product launcher; the fixture-only Bootstrap/provisioning code is deleted.
+- M2 — the Manager binds each enrolled PPU's class (`mock` / `physical` / `unknown`) from its MACed Bootstrap status (`target`), refuses Mock/non-Mock mixed Batches (`409 mixed_mock_physical_batch`) before the start is consumed, resolves Mock Routes only for Mock Batches (`data/opf/programming-routes/mock-site-simulated.json`), records `ppu_class` on Batches and Cycle History, and labels Fleet and Console statistics `MOCK`. Historical/unproven records read `unknown` (never Mock).
+- M3 — `plasmactl install|deploy local-control-station` ships the PPU control plane in the release and manages `plasma-mock-ppu.service` (default on; `--no-mock-ppu` / `--mock-ppu`).
+
+**M4 — Windows / macOS Control Station (DEFERRED; concrete platform dependencies):**
+
+| Dependency | Where | Linux mechanism | macOS gap | Windows gap |
+| --- | --- | --- | --- | --- |
+| Runtime control socket peer identity | `plasma_server/runtime_control.py` (Bootstrap B3 Job-admission lease) | AF_UNIX + `SO_PEERCRED` | needs `LOCAL_PEERCRED`/`getpeereid` | AF_UNIX has no peer credentials; needs a named pipe with client identity or ACL |
+| G13 controller admission socket | `scripts/ppu_controller.py` `AdmissionServer` | AF_UNIX, socket file mode 0600/0660 | POSIX perms work; verify path length (104 bytes) | needs ACL-protected named pipe or AF_UNIX + DACL |
+| Bootstrap / controller state locks | `ppu-bootstrap-service.py`, `ppu_controller.py` (`fcntl.flock`) | `fcntl` | available | no `fcntl`; needs `msvcrt.locking`/LockFileEx |
+| Per-PPU loopback host (Bootstrap fixed at `<host>:18081`) | `plasma_server/mock_ppu.py` (dedicated `127.0.80.1`) | all of 127/8 on `lo` | only 127.0.0.1 unless `lo0` aliases are configured | 127/8 works; firewall prompts possible |
+| Process group supervision | `mock_ppu.Stack` (`start_new_session`, `killpg`) | POSIX sessions | POSIX | needs Job Objects / `CREATE_NEW_PROCESS_GROUP` |
+| Device root symlinks / `O_NOFOLLOW` | `mock_ppu.provision`, Bootstrap product root `current` | symlinks | symlinks | symlink privilege; `O_NOFOLLOW` absent |
+| Service lifecycle | installer | user systemd unit | launchd agent | SCM service |
+
+Do not weaken Linux peer authentication or G13 to fit another platform; M4 needs each platform's own peer authentication behind a separate Gate 1.
 
 ### Real Provider and Physical IC Quantity Handoff
 

@@ -46,6 +46,13 @@
       "flash_base": 134217728,
       "flash_size": 65536,
       "erase_granularity": 1024
+    },
+    "completion": {
+      "permitted": [
+        "NO_RESET",
+        "RESET_HALT",
+        "RESET_RUN"
+      ]
     }
   }
 }

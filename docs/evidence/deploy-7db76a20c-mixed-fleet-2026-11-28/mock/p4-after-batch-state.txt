@@ -1,0 +1,2 @@
+z2 {'active_job_count': 0, 'busy': False, 'owner_id': None, 'owner_kind': None} {'epoch': 'de42354e79b043bc96994a8e0ab32c01', 'ppu_id': 'z2-hil', 'state': 'NONE'}
+mock-ppu-01 {'active_job_count': 0, 'busy': False, 'owner_id': None, 'owner_kind': None} {'epoch': '930883292aa745d08c33d1778777d19f', 'ppu_id': 'mock-ppu-01', 'state': 'NONE'}

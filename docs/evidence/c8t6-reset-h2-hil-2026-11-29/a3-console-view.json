@@ -1,0 +1,14 @@
+{
+ "emode_options": [
+  "內建 · z2-site2-stm32f103c8t6-operations",
+  "H2 Site 2 SWD 4 MHz · r2"
+ ],
+ "emode_summary": "H2 Site 2 SWD 4 MHz · r2 · Route z2-site2-stm32f103c8t6-operations · Region 0x08000000 + 65536 B · SWD 4000 kHz · 允許 NO_RESET · SHA256 e64f004abc84",
+ "pmode_options": [
+  "內建 · mock-site-simulated",
+  "內建 · z2-site2-stm32f103c8t6-operations",
+  "H2 Site 2 SWD 4 MHz · r2"
+ ],
+ "pmode_summary": "H2 Site 2 SWD 4 MHz · r2 · Route z2-site2-stm32f103c8t6-operations · Region 0x08000000 + 65536 B · SWD 4000 kHz · 允許 NO_RESET · SHA256 e64f004abc84",
+ "pmode_editor_buttons": 0
+}

@@ -2,7 +2,7 @@
 // The Manager alone schedules PPU/Site Jobs, persists Journal/Receipt and
 // applies retry/stop. This module only projects truth into the Factory UI.
 
-import type { EngineeringTargetCatalog, PPUStatus } from "../plasma-api";
+import { PlasmaApiError, type EngineeringTargetCatalog, type PPUStatus } from "../plasma-api";
 import {
   awaitingUnits, batchSiteVerdict, runOfUnit, siteCapability, unitCycleLabel, unitFailDetail,
   unitProgressPercent, type ManagedTopology, type ProgrammingRoute,
@@ -10,7 +10,7 @@ import {
 import type { ProgrammingBatch, ProgrammingBatchUnit } from "../engineering/bundle-programming-api";
 import { unitCycleTally } from "../programming/batch-statistics";
 import type { ProgrammingCapabilityCatalog } from "../programming-capabilities";
-import type { BatchSiteSnapshot, ServerBatchSiteState, ServerBatchSnapshot, ServerBatchState } from "../server-batch-api";
+import type { BatchSiteSnapshot, ServerBatchSiteState, ServerBatchSnapshot, ServerBatchState } from "../batch-snapshot";
 
 /** Factory catalog keyed by Manager Alias; the device PPU ID is shown, never routed on. */
 export function managedFactoryCatalog(topology: ManagedTopology): ProgrammingCapabilityCatalog {
@@ -25,7 +25,8 @@ export function managedFactoryCatalog(topology: ManagedTopology): ProgrammingCap
       display_name: facility.displayName,
       ppus: facility.ppus.map(ppu => ({
         ppu_id: ppu.alias,
-        display_name: `${ppu.alias} · PPU ID ${ppu.ppuId ?? "unknown"}`,
+        // A Mock PPU is always named MOCK where an operator selects it.
+        display_name: `${ppu.ppuClass === "mock" ? "MOCK · " : ""}${ppu.alias} · PPU ID ${ppu.ppuId ?? "unknown"}`,
         model: ppu.model ?? "—",
         site_count: ppu.siteCount,
         provider: "manager",
@@ -39,11 +40,18 @@ export function managedFactoryCatalog(topology: ManagedTopology): ProgrammingCap
   };
 }
 
-/** Site status of one PPU from the Manager Fleet. Throws the exact reason when not observable. */
+/**
+ * Site status of one PPU from the Manager Fleet. Throws the exact reason when
+ * not observable. A commissioned PPU the Fleet cannot observe right now is a
+ * transient fault (the PMode status recovery re-reads the Fleet); a PPU that
+ * is not a Registry entry is not.
+ */
 export function managedPpuStatus(topology: ManagedTopology, alias: string): PPUStatus {
   const ppu = topology.ppus.find(item => item.alias === alias);
   if (!ppu) throw new Error("PPU is not a commissioned Manager Registry entry");
-  if (!ppu.online) throw new Error(`${ppu.availability.label} · ${ppu.availability.reason}`);
+  if (!ppu.online) {
+    throw new PlasmaApiError(`${ppu.availability.label} · ${ppu.availability.reason}`, undefined, ppu.availability.code, true);
+  }
   return {
     sites: ppu.sites.map(site => ({
       site_id: site.site_id,
@@ -105,8 +113,8 @@ export function managedProductionSnapshot(
   topology: ManagedTopology | null,
 ): ServerBatchSnapshot {
   const siteState = (unit: ProgrammingBatchUnit): ServerBatchSiteState => {
-    // Manager aggregate and raw unit outcome alone NEVER prove PASS. Require
-    // per-Site attempt identity, Binding, SAFE_OFF and receipt when available.
+    // The Manager's Site outcome is the verdict (U9: it alone judges the
+    // receipt); the projection only refuses a record of another Site.
     const judged = batchSiteVerdict(batch, unit, runOfUnit(batch, unit));
     if (judged.verdict === "PASS") return "success";
     if (judged.verdict === "FAIL") return "faulted";
@@ -174,11 +182,11 @@ export function managedProductionSnapshot(
       ? "partial"
     : "error";
   return {
-    batch_id: batch.batch_id, state,
+    batch_id: batch.batch_id, state, mock: batch.ppu_class === "mock",
     // Forward Manager truth unchanged, including unknown historical timing.
     created_at: batch.created_at ?? "",
     started_at: batch.started_at ?? null, finished_at: batch.finished_at ?? null,
-    operations: [...batch.operations],
+    operations: [...(batch.operations ?? [])],
     awaiting_continue: awaitingUnits(batch).map(unit => ({
       ppu_id: unit.ppu_alias, site_id: unit.site_id, continue_seq: unit.cycle!.continue_seq,
       detail: unitFailDetail(unit) ?? unitCycleLabel(unit) ?? "waiting for Continue",

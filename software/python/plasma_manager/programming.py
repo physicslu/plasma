@@ -59,10 +59,13 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 from urllib.parse import quote
 
-from plasma_opf import bundle_v3
+from plasma_opf.site_safety import (  # noqa: F401 - re-exported for Receipt readers
+    FAILED_SAFE_OFF_VERIFIED, PRE_HARDWARE_DENIED, SITE_SAFETY_SCHEMA, site_safety_class,
+)
+from plasma_opf import bundle_v3, profile_v2
 from .shared_control import SharedControlError, shared_boundary, shared_control_reason
-from .bootstrap import BootstrapManagerError
-from .client import PPUHTTPError
+from .bootstrap import PPU_CLASS_MOCK, PPU_CLASS_UNKNOWN, BootstrapManagerError
+from .client import PPUHTTPError, PPUTransportError
 
 ROUTES_ENV = "PLASMA_PROGRAMMING_ROUTES_ROOT"
 ROUTES_RELATIVE = Path("data/opf/programming-routes")
@@ -215,6 +218,9 @@ class _Plan:
     image_asset: dict[str, Any] | None
     binding: dict[str, Any]
     binding_sha256: str
+    # Profile v2 inputs the Receipt's expected Execution Plan is rebuilt from.
+    resource: dict[str, Any] | None = None
+    capabilities: profile_v2.Snapshot | None = None
 
 
 @dataclass(frozen=True)
@@ -242,8 +248,10 @@ class BatchPreparation:
     only: a restarted Manager never inherits it.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, mock: bool = False) -> None:
         self.lock = threading.Lock()
+        #: A Mock Batch resolves only Mock Routes; any other Batch never does.
+        self.mock = mock
         self.prepared: _Prepared | None = None
         #: How many times this Batch actually prepared (tests / evidence).
         self.preparations = 0
@@ -304,15 +312,8 @@ def _strict_base64(value: object, field: str = "image") -> bytes:
 
 
 
-#: Structured C-3 Site Worker safety evidence (docs/architecture/
-#: site-safety-evidence-v1.md). Same rules as the PPU Runtime's
-#: ``plasma_server.site_manager.site_safety_class``; a shared contract table
-#: (tests/test_site_safety_evidence.py) keeps the two judgments identical.
-SITE_SAFETY_SCHEMA = "plasma.ppu.site-safety.v1"
-PRE_HARDWARE_DENIED = "PRE_HARDWARE_DENIED"
-FAILED_SAFE_OFF_VERIFIED = "FAILED_SAFE_OFF_VERIFIED"
-_SITE_SAFETY_PREFIX = {PRE_HARDWARE_DENIED: "TRANSPORT_DENIED:",
-                       FAILED_SAFE_OFF_VERIFIED: "OPERATION_FAILED_SAFE:"}
+#: Structured C-3 Site Worker safety evidence: one shared judgment
+#: (plasma_opf.site_safety), also used by the PPU Runtime.
 #: A Run whose Job the Site Worker refused before any hardware access.
 SITE_DENIED_BEFORE_HARDWARE = "SITE_DENIED_BEFORE_HARDWARE"
 #: Receipt ``safe_off_state``: what is known about the Site's end state,
@@ -322,40 +323,6 @@ SAFE_OFF_NOT_TOUCHED = "NOT_TOUCHED"
 SAFE_OFF_NOT_VERIFIED = "NOT_VERIFIED"
 
 
-def site_safety_class(context: Any, *, job_id: Any, site_id: Any,
-                      operation: Any) -> str | None:
-    """PRE_HARDWARE_DENIED / FAILED_SAFE_OFF_VERIFIED, or None (unproven).
-
-    Trusted only when the Worker's structured statement names exactly this
-    Job, Site, operation and the ``run`` stage, the outcome is explicitly
-    known, and the refusal code matches the statement's class. A code text
-    alone (e.g. ``TRANSPORT_DENIED:``) proves nothing.
-    """
-    if not isinstance(context, dict) or context.get("outcome_unknown") is not False:
-        return None
-    safety = context.get("site_worker_safety")
-    if not isinstance(safety, dict) or safety.get("schema") != SITE_SAFETY_SCHEMA:
-        return None
-    kind, code = safety.get("class"), safety.get("code")
-    prefix = _SITE_SAFETY_PREFIX.get(kind) if type(kind) is str else None
-    if (prefix is None or type(code) is not str or not code
-            or context.get("site_worker_code") != prefix + code):
-        return None
-    if context.get("site_worker_stage") != "run" or safety.get("stage") != "run":
-        return None
-    if (type(job_id) is not str or safety.get("job_id") != job_id
-            or context.get("job_id") != job_id):
-        return None
-    if (type(site_id) is not int or type(safety.get("site")) is not int
-            or safety.get("site") != site_id or context.get("site_id") != site_id):
-        return None
-    if (type(operation) is not str or safety.get("operation") != operation
-            or context.get("operation") != operation):
-        return None
-    touched, safe_off = safety.get("hardware_touched"), safety.get("safe_off")
-    if kind == PRE_HARDWARE_DENIED:
-        return kind if touched is False and safe_off is None else None
-    return kind if touched is True and safe_off is True else None
 
 
 def _job_site_safety(run: _Run, plan: _Plan, job: Mapping[str, Any],
@@ -476,6 +443,9 @@ class BundleProgrammingWorkflow:
         #: start is Manager-owned and carries no PPU (PR-C, ADR 5.8): the
         #: token is an idempotency guard, never an authority.
         self._pending_batch_starts: dict[str, float] = {}
+        # Controller-local Programming Profiles (SQLite Catalog DB, Phase 3).
+        from .programming_profiles import ProgrammingProfileService
+        self.profiles = ProgrammingProfileService(self)
         self._load_journal()
 
     # ------------------------------------------------------------------ journal
@@ -605,6 +575,14 @@ class BundleProgrammingWorkflow:
             raise ProgrammingError(409, "ppu_not_enabled",
                                    "PPU must complete Validate & Enable before programming")
         return record
+
+    def ppu_class(self, alias: str) -> str:
+        """Mock / physical / unknown, as the enrolled device proved it (M2)."""
+        credentials = getattr(self.coordinator, "credentials", None)
+        if credentials is None:
+            return PPU_CLASS_UNKNOWN
+        with shared_boundary("PROGRAMMING_CLASS_READ"):
+            return credentials.ppu_class(alias)
 
     def _routes_dir(self) -> Path:
         root = self.routes_root if self.routes_root is not None else default_routes_root()
@@ -776,9 +754,57 @@ class BundleProgrammingWorkflow:
             raise ProgrammingError(409, "resource_reservation_refused", "PPU refused Resource Reservation")
         return reservation
 
-    def begin_batch_resource(self, alias: str, owner_id: str,
-                             resource_sha: str, site: int) -> None:
-        """One Bootstrap asset read, then atomic PPU reservation on that identity."""
+    def activate_batch_resource(self, alias: str, prepared: _Prepared, site: int, *,
+                                step: Callable[..., None],
+                                platform_block: Callable[[], tuple[str, str] | None]
+                                = lambda: None) -> tuple | None:
+        """Make this Batch's Programming Resources Active BEFORE its Reservation (U1).
+
+        Returns the identity it read when the Resources are already Active and
+        verified by the PPU (reused untouched, and handed to the Reservation so
+        a Batch still reads it once), or None when B1/B2/B3 ran. Otherwise the Batch must carry its own
+        Bundle or Image and the PPU must be released (no run, no lease, Site
+        idle); then the one Manager activation runs, never with an FPGA load.
+        Nothing here touches a DUT. The Reservation acquired afterwards
+        re-derives the identity under the PPU's own lock, so a change in
+        between fails closed, and B3 needs the asset quiesce lease that a held
+        Reservation refuses, so no activation can happen inside a Batch run.
+        """
+        _resource, resource_sha, built, _image, _asset = prepared.resources
+        observed = self._batch_resource_identity(alias, site)
+        active, _ppu_id, report = observed
+        if report.get("state") == "VERIFIED":
+            if not (active.get("state") == "ACTIVE"
+                    and report.get("asset_set_sha256") == active.get("asset_set_sha256")):
+                raise ProgrammingError(409, "active_set_report_inconsistent",
+                                       "PPU Runtime and Bootstrap report different Active Sets")
+            if report.get("resource_set_sha256") == resource_sha:
+                return observed
+        elif report.get("state") != "UNAVAILABLE":
+            raise ProgrammingError(409, "ppu_runtime_resource_identity_unsupported",
+                                   "PPU Resource identity report is not recognized")
+        if built is None:
+            raise ProgrammingError(409, "resource_activation_requires_image",
+                                   "these Programming Resources must already be Active; "
+                                   "program an Image first")
+        if self._active_run(alias) is not None:
+            raise _StepFailure("RUN_IN_PROGRESS", outcome="BLOCKED")
+        # The existing gates, asked only when a Platform mutation is needed.
+        blocked = platform_block() or self.target_block(alias, site)
+        if blocked is not None:
+            raise _StepFailure(blocked[1], outcome="BLOCKED", failure_domain=blocked[0])
+        try:
+            self._activate_bundle(alias, built, step=step)
+        except _OutcomeUnknown as exc:
+            # B3 may have run: never resubmitted. The Bootstrap refuses a
+            # second deployment while one runs, and the next Batch re-reads
+            # the Active Set instead of assuming either result.
+            raise _StepFailure(exc.reason, outcome="OUTCOME_UNKNOWN",
+                               failure_domain=TARGET_TRANSACTION_UNKNOWN) from exc
+        return None
+
+    def _batch_resource_identity(self, alias: str, site: int) -> tuple:
+        """One Bootstrap asset read and one PPU status read: (Active Set, ppu_id, report)."""
         active = self._timed_bootstrap_read(alias, self.coordinator.assets, "assets")
         if active.get("state") == "RECOVERY_REQUIRED":
             raise _StepFailure("PPU_RECOVERY_REQUIRED", outcome="BLOCKED")
@@ -787,6 +813,14 @@ class BundleProgrammingWorkflow:
         status = self._gateway_get(client, f"/api/status?site={site}")
         ppu = status.get("ppu") if isinstance(status.get("ppu"), dict) else {}
         ppu_id, report = self._resource_report(ppu.get("ppu_id"), ppu.get("active_resources"))
+        return active, ppu_id, report
+
+    def begin_batch_resource(self, alias: str, owner_id: str,
+                             resource_sha: str, site: int, *,
+                             observed: tuple | None = None) -> None:
+        """One identity read (or the one ``activate_batch_resource`` just made),
+        then atomic PPU reservation on that identity."""
+        active, ppu_id, report = observed or self._batch_resource_identity(alias, site)
         expected = {"ppu_id": ppu_id, "asset_set_sha256": active.get("asset_set_sha256"),
                     "generation": report.get("generation"),
                     "resource_set_sha256": resource_sha}
@@ -824,6 +858,67 @@ class BundleProgrammingWorkflow:
             self._reservation_write(alias, {"action": "release", "owner_id": owner_id,
                                             "token": session["reservation"]["token"]})
 
+    def pre_start_time_sync(self, alias: str, owner_id: str, ppu_id: str) -> dict[str, Any]:
+        """One optional PPU observation; it never changes Programming Admission."""
+        started = self.monotonic()
+        result: dict[str, Any] = {
+            "ppu_id": ppu_id, "status": "UNAVAILABLE", "source": None,
+            "service": None, "before_offset_ms": None, "after_offset_ms": None,
+            "uncertainty_ms": None, "adjustment_performed": False,
+            "warning_code": "PPU_TIME_SYNC_UNAVAILABLE", "observed_at_utc": _now(),
+        }
+        try:
+            threshold_ms = int(os.environ.get("PLASMA_PRESTART_TIME_SYNC_THRESHOLD_MS", "100"))
+            budget_ms = int(os.environ.get("PLASMA_PRESTART_TIME_SYNC_BUDGET_MS", "1000"))
+            if not 1 <= threshold_ms <= 1000 or not 100 <= budget_ms <= 5000:
+                raise ValueError("time sync configuration out of range")
+            session = self._batch_session(alias, owner_id)
+            token = session["reservation"]["token"] if session is not None else None
+            record = self._record(alias)
+            client = self.gateway_client_factory(record.endpoint, self.request_timeout_s)
+            signer = getattr(self.coordinator, "gateway_signer", None)
+            if signer is not None and hasattr(client, "write_signer"):
+                client.write_signer = signer(alias)
+            status, _headers, payload = client.relay(
+                "POST", "/api/pre-start-time-sync",
+                headers={"Accept": "application/json", "Content-Type": "application/json"},
+                body=json.dumps({"owner_id": owner_id, "token": token,
+                                 "threshold_ms": threshold_ms, "budget_ms": budget_ms},
+                                sort_keys=True).encode(),
+                timeout_s=budget_ms / 1000 + 0.2,
+                max_response_bytes=65536)
+            answer = json.loads(payload)
+            observed = answer.get("time_sync") if status == 200 and isinstance(answer, dict) else None
+            if (not isinstance(observed, dict) or observed.get("ppu_id") != ppu_id
+                    or observed.get("status") not in {"SYNCED", "CORRECTED", "SKIPPED_BUSY",
+                                                       "UNAVAILABLE", "UNTRUSTED_SOURCE", "TIMEOUT",
+                                                       "FAILED", "UNSUPPORTED"}
+                    or type(observed.get("adjustment_performed")) is not bool):
+                raise ValueError("untrusted PPU time sync response")
+            if observed["status"] in {"SYNCED", "CORRECTED"}:
+                after = observed.get("after_offset_ms")
+                before = observed.get("before_offset_ms")
+                adjusted = observed["adjustment_performed"]
+                if (type(before) not in (float, int) or type(after) not in (float, int)
+                        or abs(after) > threshold_ms
+                        or adjusted != (observed["status"] == "CORRECTED")
+                        or observed.get("source") != "chronyd"):
+                    raise ValueError("unverified PPU time sync success")
+            result = observed
+        except TimeoutError as exc:
+            result.update(status="TIMEOUT", warning_code=type(exc).__name__.upper())
+        except PPUTransportError as exc:
+            cause = exc.__cause__
+            timed_out = isinstance(cause, TimeoutError) or isinstance(
+                getattr(cause, "reason", None), TimeoutError)
+            result.update(status="TIMEOUT" if timed_out else "UNAVAILABLE",
+                          warning_code="PPU_TIME_SYNC_TIMEOUT" if timed_out
+                          else "PPU_TIME_SYNC_TRANSPORT_ERROR")
+        except Exception as exc:  # noqa: BLE001 - optional observation only
+            result.update(warning_code=type(exc).__name__.upper())
+        result["elapsed_ms"] = round((self.monotonic() - started) * 1000, 3)
+        return result
+
     def target_block(self, alias: str, site: int, *,
                      execution_owner_id: str | None = None,
                      evidence: dict[str, Any] | None = None) -> tuple[str, str] | None:
@@ -848,7 +943,7 @@ class BundleProgrammingWorkflow:
             if self._unknown_latched(alias) is not None:
                 return TARGET_NOT_READY, "OUTCOME_UNKNOWN_UNRESOLVED"
             active = [r for r in self._runs.values() if r.alias == alias and r.outcome is None]
-            if any(r.site == site or r.plan.get("activation_required")
+            if any(r.site == site
                    or not r.plan.get("execution_owner_id")
                    or (execution_owner_id is not None
                        and r.plan.get("execution_owner_id") != execution_owner_id)
@@ -888,8 +983,15 @@ class BundleProgrammingWorkflow:
         return None if verdict is None else verdict[1]
 
     # --------------------------------------------------------------------- API
-    def list_routes(self) -> dict[str, Any]:
-        return {"ok": True, "routes": [r.summary() for r in self.routes()]}
+    def routes_for(self, *, mock: bool) -> tuple[bundle_v3.ProgrammingRoute, ...]:
+        """The Routes a Mock (or a non-Mock) Batch may resolve. A Mock Route
+        never serves a Physical PPU and a Physical Route never a Mock PPU."""
+        return tuple(route for route in self.routes()
+                     if (route.target.get("platform") == PPU_CLASS_MOCK) == mock)
+
+    def list_routes(self, alias: str | None = None) -> dict[str, Any]:
+        mock = alias is not None and self.ppu_class(alias) == PPU_CLASS_MOCK
+        return {"ok": True, "routes": [r.summary() for r in self.routes_for(mock=mock)]}
 
     def _ppu_resources(self, alias: str, site: int) -> tuple[str, dict[str, Any]]:
         """PPU id + the Resource identity the PPU derived from its Active Set."""
@@ -969,7 +1071,8 @@ class BundleProgrammingWorkflow:
         when every PPU in the Target Set happens to be unready.
         """
         allowed = {"icpn", "site_id", "operation", "operations", "image_base64",
-                   "image_filename", "bundle_base64", "address", "length"}
+                   "image_filename", "bundle_base64", "address", "length",
+                   "target_finalization", "profile"}
         if not isinstance(body, Mapping) or not {"icpn", "site_id"} <= set(body) \
                 or len({"operation", "operations"} & set(body)) != 1 or set(body) - allowed:
             raise ProgrammingError(400, "invalid_request",
@@ -1001,6 +1104,23 @@ class BundleProgrammingWorkflow:
                     f"[\"{operation}\"] instead of a separate operation")
         if type(icpn) is not str or not icpn.strip() or len(icpn) > 96:
             raise ProgrammingError(400, "invalid_request", "icpn is invalid")
+        # Programming Profile v2 Completion Policy: NO_RESET unless this
+        # request asks for another one explicitly; a read never resets.
+        finalization = body.get("target_finalization", profile_v2.DEFAULT_FINALIZATION)
+        if finalization not in profile_v2.FINALIZATIONS:
+            raise ProgrammingError(400, "invalid_request",
+                                   "target_finalization must be one of "
+                                   + ", ".join(profile_v2.FINALIZATIONS))
+        if operations is None and finalization != profile_v2.DEFAULT_FINALIZATION:
+            raise ProgrammingError(422, "read_finalization_denied",
+                                   "an independent read always ends with NO_RESET")
+        # A user Programming Profile arrives here only as the exact revision a
+        # Batch froze at its start (programming_profiles.freeze), re-verified.
+        profile = None
+        if "profile" in body:
+            from .programming_profiles import frozen_snapshot
+            frozen_snapshot(body["profile"])
+            profile = body["profile"]
         self._require_site(site)
         # The Operation is the user's choice; the Manager never rewrites it.
         if operations is None and (type(operation) is not str
@@ -1044,7 +1164,8 @@ class BundleProgrammingWorkflow:
                 "operation": operation, "image_operation": image_operation,
                 "label": label, "image": image, "archive": archive,
                 "filename": body.get("image_filename"),
-                "address": address, "length": length}
+                "address": address, "length": length, "target_finalization": finalization,
+                "profile": profile}
 
     @staticmethod
     def _require_site(site: object) -> int:
@@ -1061,7 +1182,7 @@ class BundleProgrammingWorkflow:
         """
         self._parse_request({**dict(body), "site_id": 1})
 
-    def prepare(self, body: Mapping[str, Any]) -> _Prepared:
+    def prepare(self, body: Mapping[str, Any], *, mock: bool = False) -> _Prepared:
         """The Batch-once part of a plan. Touches no PPU and authorizes nothing."""
         if not isinstance(body, Mapping):
             raise ProgrammingError(400, "invalid_request", "plan body must be an object")
@@ -1070,7 +1191,7 @@ class BundleProgrammingWorkflow:
         # next Cycle prepare again, never reuse what it did not resolve.
         fingerprint = self._routes_fingerprint()
         return self._prepare_parsed(spec, self._parse_request({**spec, "site_id": 1}),
-                                    fingerprint)
+                                    fingerprint, mock=mock)
 
     def _prepared_for(self, preparation: BatchPreparation,
                       body: Mapping[str, Any]) -> _Prepared:
@@ -1081,16 +1202,29 @@ class BundleProgrammingWorkflow:
             prepared = preparation.prepared
             if (prepared is None or prepared.spec != spec
                     or prepared.routes_fingerprint != fingerprint):
-                prepared = self.prepare(body)
+                prepared = self.prepare(body, mock=preparation.mock)
                 preparation.prepared = prepared
                 preparation.preparations += 1
             return prepared
 
     def _prepare_parsed(self, spec: dict[str, Any], parsed: dict[str, Any],
-                        fingerprint: str | None) -> _Prepared:
+                        fingerprint: str | None, *, mock: bool = False) -> _Prepared:
         icpn, operations = parsed["icpn"], parsed["operations"]
-        routes = self.routes()
+        routes = self.routes_for(mock=mock)
         required = operations or [parsed["operation"]]
+        if parsed["profile"] is not None:
+            # The selected Profile names its base Route; it never re-resolves.
+            from .programming_profiles import frozen_snapshot
+            frozen = parsed["profile"]
+            base = next((r for r in routes if r.route_id == frozen["base_route_id"]), None)
+            if base is None or base.icpn != icpn.strip():
+                raise ProgrammingError(422, "profile_route_unavailable",
+                                       "the Profile's base Route is not available for this "
+                                       "IC and PPU class")
+            try:
+                routes = (profile_v2.apply_profile(base, frozen_snapshot(frozen)),)
+            except profile_v2.ProfileV2Error as exc:
+                raise ProgrammingError(422, "profile_invalid", exc.code) from exc
         if not bundle_v3.resolve_routes(routes, icpn=icpn.strip()):
             raise ProgrammingError(422, "programming_route_not_found",
                                    "no Programming Route declares this IC")
@@ -1142,7 +1276,7 @@ class BundleProgrammingWorkflow:
             prepared = self._prepared_for(preparation, body)
         parsed = prepared.parsed
         operations, operation = parsed["operations"], parsed["operation"]
-        label, archive = parsed["label"], parsed["archive"]
+        archive = parsed["archive"]
         address, length = parsed["address"], parsed["length"]
         route = prepared.route
         resource, resource_sha, built, image, image_asset = prepared.resources
@@ -1182,11 +1316,12 @@ class BundleProgrammingWorkflow:
         else:
             raise ProgrammingError(409, "ppu_runtime_resource_identity_unsupported",
                                    "PPU Resource identity report is not recognized")
-        activation_required = not resource_reuse
-        if activation_required and built is None:
-            raise ProgrammingError(409, "resource_activation_requires_image",
-                                   f"{label} needs these Programming Resources already Active; "
-                                   "program an Image first")
+        if not resource_reuse:
+            # Every plan belongs to a Batch, which activates its Resources
+            # before its Reservation (U1); a plan never activates (U2).
+            raise ProgrammingError(409, "batch_resource_not_active",
+                                   "the Batch's Programming Resources are no longer Active "
+                                   "on this PPU; nothing was submitted")
         try:
             binding = bundle_v3.job_image_binding(
                 resource, image_asset, ppu_id=ppu_id, site_id=site, operation=operation,
@@ -1195,6 +1330,21 @@ class BundleProgrammingWorkflow:
             raise ProgrammingError(422, "job_binding_invalid", str(exc)) from exc
         binding_sha = bundle_v3.sha256_hex(bundle_v3.canonical_json(binding))
         plan_id = secrets.token_hex(16)
+        # Programming Profile v2: the Profile derived from this Resource Set,
+        # the capabilities the PPU's installed Site interface reports and the
+        # requested Completion Policy must form a valid Execution Plan before
+        # anything is sent. The PPU re-derives all of it at Job admission.
+        try:
+            capabilities = profile_v2.parse_provider_execution_capabilities(
+                report.get("execution_capabilities"))
+            execution = profile_v2.managed_execution_identity(
+                resource, capabilities, job_id=plan_id, job_binding=binding,
+                asset_set_sha256=active.get("asset_set_sha256"),
+                target_finalization=parsed["target_finalization"])
+        except profile_v2.ProfileV2Error as exc:
+            raise ProgrammingError(422, "execution_plan_denied",
+                                   f"the Programming Profile cannot run this Job: {exc.code}") from exc
+        execution.pop("execution_plan_sha256")  # the PPU's Plan binds its own Job ID
         payload = {
             "schema": PLAN_SCHEMA, "plan_id": plan_id, "ppu_alias": alias,
             "site_id": site, "operation": operation,
@@ -1215,13 +1365,18 @@ class BundleProgrammingWorkflow:
                 "sha256": image_asset["sha256"], "size": image_asset["size"],
                 "load_address": image_asset["load_address"], "format": image_asset["format"]},
             "job_binding": binding, "job_binding_sha256": binding_sha,
+            "execution": execution,
+            # The Batch-frozen user Profile revision (None: built-in Route Profile).
+            "profile": None if parsed["profile"] is None else {
+                key: parsed["profile"][key] for key in (
+                    "profile_id", "revision", "display_name", "base_route_id",
+                    "snapshot_sha256")},
             "active_asset_set": {"state": active.get("state"),
                                  "asset_set_sha256": active.get("asset_set_sha256")},
-            "activation_required": activation_required,
+            # Kept for readers of the plan schema: a plan never activates (U2).
+            "activation_required": False,
             "fpga_load": False,
-            "steps": (["B1_UPLOAD", "B2_ADMIT", "B3_ACTIVATE"] if activation_required
-                      else ["RESOURCE_REUSE"])
-                     + [f"{operation.upper()}_JOB", "VERIFY_RECEIPT"]
+            "steps": ["RESOURCE_REUSE", f"{operation.upper()}_JOB", "VERIFY_RECEIPT"]
                      + (["FETCH_READ_OUTPUT"] if operation == "read" else []),
             "catalog_gate": "NOT_USED",
             "confirm_required": CONFIRM_TOKEN,
@@ -1235,7 +1390,8 @@ class BundleProgrammingWorkflow:
             self._plans[plan_id] = _Plan(
                 plan_id, alias, site, now, built, route, payload, operation=operation,
                 operations=operations, resource_set_sha256=resource_sha, image=image, image_asset=image_asset,
-                binding=binding, binding_sha256=binding_sha)
+                binding=binding, binding_sha256=binding_sha, resource=resource,
+                capabilities=capabilities)
             # The plan_id is the run's start_id: its issue is journalled so a
             # start that never arrives can later be proven "not accepted".
             self._starts[plan_id] = {
@@ -1282,7 +1438,6 @@ class BundleProgrammingWorkflow:
             if active and (execution_owner_id is None or any(
                     r.site == plan.site
                     or r.plan.get("execution_owner_id") != execution_owner_id
-                    or r.plan.get("activation_required") or plan.payload["activation_required"]
                     or r.plan.get("resource") != plan.payload["resource"]
                     or r.plan.get("image_asset") != plan.payload["image_asset"]
                     or r.plan.get("active_asset_set") != plan.payload["active_asset_set"]
@@ -1365,7 +1520,8 @@ class BundleProgrammingWorkflow:
                     "expired; nothing was started")
 
     def consume_batch_start(self, start_id: str, batch_id: str,
-                            targets: list[dict[str, Any]]) -> None:
+                            targets: list[dict[str, Any]],
+                            operation: str = PROGRAMMING) -> None:
         """One start ID admits one Batch; journalled before the Batch exists.
 
         The record carries the whole Target Set, because that is what was
@@ -1381,7 +1537,8 @@ class BundleProgrammingWorkflow:
                 "operation": PROGRAMMING, "operations": None, "job_binding_sha256": None,
                 "run_id": None, "issued_at": _now()})
             sites = [site for target in targets for site in target["site_ids"]]
-            record.update(state="CONSUMED", batch_id=batch_id,
+            # A Read Memory Batch (U2) is admitted as "read", never "programming".
+            record.update(state="CONSUMED", batch_id=batch_id, operation=operation,
                           targets=[dict(target) for target in targets],
                           site_id=sites[0] if len(sites) == 1 else None,
                           updated_at=_now())
@@ -1489,7 +1646,8 @@ class BundleProgrammingWorkflow:
                 view.update(kind="batch", batch=batch, outcome=batch.get("outcome"), identity={
                     "ppu_alias": single, "site_id": sites[0] if len(sites) == 1 else None,
                     "targets": targets, "ppu_id": None,
-                    "operation": PROGRAMMING, "operations": batch.get("operations"),
+                    "operation": batch.get("operation") or PROGRAMMING,
+                    "operations": batch.get("operations"),
                     "job_binding_sha256": (attempts[-1].get("job_binding_sha256")
                                            if attempts else None)})
                 outcome = batch.get("outcome")
@@ -1582,28 +1740,13 @@ class BundleProgrammingWorkflow:
             if signer is not None and hasattr(client, "write_signer"):
                 client.write_signer = signer(run.alias)
             self._update(run, state="preflight")
-            started = self.monotonic() if os.environ.get("PLASMA_M0_TIMING") == "1" else None
-            try:
-                self._readiness(client, run.site, plan.route.site_interface,
-                                plan.payload.get("execution_owner_id"), run.alias)
-            finally:
-                if started is not None:
-                    _m0_timing("manager_preflight", run_id=run.run_id, plan_id=plan.plan_id,
-                               ppu_alias=run.alias, site_id=run.site,
-                               duration_ms=round((self.monotonic() - started) * 1000, 3))
-            self._step(run, "PREFLIGHT", "PASS")
-            activated = plan.payload["activation_required"]
-            if activated:
-                self._activate(run, plan)
             session = self._batch_session(run.alias, plan.payload.get("execution_owner_id"))
             active = (session["assets"] if session is not None else
                       self._timed_bootstrap_read(run.alias, self.coordinator.assets, "assets"))
-            expected_set = (plan.bundle.archive_sha256 if activated
-                            else plan.payload["active_asset_set"]["asset_set_sha256"])
+            expected_set = plan.payload["active_asset_set"]["asset_set_sha256"]
             if not (active.get("state") == "ACTIVE"
                     and active.get("asset_set_sha256") == expected_set):
-                raise _StepFailure("ACTIVE_SET_MISMATCH_AFTER_ACTIVATION" if activated
-                                   else "ACTIVE_SET_CHANGED_SINCE_PLAN")
+                raise _StepFailure("ACTIVE_SET_CHANGED_SINCE_PLAN")
             self._update(run, state="submitting")
             started = self.monotonic() if os.environ.get("PLASMA_M0_TIMING") == "1" else None
             try:
@@ -1614,6 +1757,11 @@ class BundleProgrammingWorkflow:
                     _m0_timing("manager_presubmit_readiness", run_id=run.run_id,
                                plan_id=plan.plan_id, ppu_alias=run.alias, site_id=run.site,
                                duration_ms=round((self.monotonic() - started) * 1000, 3))
+            # U4: this one readiness read, immediately before the single
+            # submission, is the run's preflight. An earlier identical read
+            # (two PPU HTTP calls and one full Active Set verification per
+            # attempt) proved nothing this one does not prove later.
+            self._step(run, "PREFLIGHT", "PASS")
             # The PPU itself must prove the Resources the Job is bound to.
             report = ready.get("active_resources")
             if not (isinstance(report, dict) and report.get("state") == "VERIFIED"
@@ -1621,11 +1769,10 @@ class BundleProgrammingWorkflow:
                     and report.get("resource_set_sha256") == plan.resource_set_sha256
                     and ready.get("ppu_id") == plan.binding["ppu_id"]):
                 raise _StepFailure("RESOURCE_IDENTITY_NOT_CONFIRMED")
-            if not activated:
-                self._step(run, "RESOURCE_REUSE", "PPU_VERIFIED",
-                           asset_set_sha256=expected_set,
-                           resource_set_sha256=plan.resource_set_sha256,
-                           generation=report.get("generation"))
+            self._step(run, "RESOURCE_REUSE", "PPU_VERIFIED",
+                       asset_set_sha256=expected_set,
+                       resource_set_sha256=plan.resource_set_sha256,
+                       generation=report.get("generation"))
             job_id = self._submit_once(run, plan, client)
             self._update(run, state="running")
             job = self._poll_job(run, client, job_id)
@@ -1651,13 +1798,20 @@ class BundleProgrammingWorkflow:
                     pass  # failure latch prevents any subsequent Start
 
 
-    def _activate(self, run: _Run, plan: _Plan) -> None:
-        alias, archive = run.alias, plan.bundle.archive
-        digest = plan.bundle.archive_sha256
+    def _activate_bundle(self, alias: str, bundle: bundle_v3.ProgrammingBundle, *,
+                         step: Callable[..., None], began: Callable[[], None] = lambda: None,
+                         on_queued: Callable[[dict[str, Any]], None] = lambda _a: None) -> None:
+        """B1 upload -> B2 admit -> B3 activate one Bundle (never an FPGA load).
+
+        The one implementation of Manager-driven activation. A failure up to
+        B2 is definitive (``_StepFailure``); once B3 may have been submitted
+        a failure is ``_OutcomeUnknown`` and is never resubmitted.
+        """
+        archive, digest = bundle.archive, bundle.archive_sha256
         if not self.gate.try_begin_platform_launch(alias):
             raise _StepFailure("PPU_CONTROL_PLANE_BUSY", outcome="BLOCKED")
         try:
-            self._update(run, state="activating")
+            began()
             try:
                 status, created = self.coordinator.create_upload(
                     alias, {"size": len(archive), "sha256": digest})
@@ -1678,7 +1832,7 @@ class BundleProgrammingWorkflow:
                 if status != 200 or not isinstance(got, dict) or got.get("state") != "committed" \
                         or got.get("sha256") != digest:
                     raise _StepFailure("B1_COMMIT_REJECTED")
-                self._step(run, "B1_UPLOAD", "PASS", upload_id=upload_id, size=len(archive))
+                step("B1_UPLOAD", "PASS", upload_id=upload_id, size=len(archive))
                 status, admitted = self.coordinator.start_deployment(
                     alias, {"kind": "bundle", "upload_id": upload_id, "archive_sha256": digest})
                 b2 = admitted.get("deployment") if isinstance(admitted, dict) else None
@@ -1686,7 +1840,7 @@ class BundleProgrammingWorkflow:
                         or type(b2.get("transaction_id")) is not str:
                     raise _StepFailure("B2_ADMISSION_REJECTED")
                 admission_tx = b2["transaction_id"]
-                self._step(run, "B2_ADMIT", "PASS", transaction_id=admission_tx)
+                step("B2_ADMIT", "PASS", transaction_id=admission_tx)
             except _StepFailure:
                 raise
             except Exception as exc:  # B1/B2 never activate anything: definitive failure.
@@ -1703,10 +1857,9 @@ class BundleProgrammingWorkflow:
             if status not in (200, 202) or not isinstance(b3, dict) or type(b3.get("transaction_id")) is not str:
                 raise _OutcomeUnknown("B3_SUBMISSION_OUTCOME_UNKNOWN_DO_NOT_RESUBMIT")
             b3_tx = b3["transaction_id"]
-            self._update(run, activation={"upload_id": upload_id, "admission_transaction_id": admission_tx,
-                                          "b3_transaction_id": b3_tx, "mode": "activate",
-                                          "fpga_load": False})
-            self._step(run, "B3_SUBMIT", "QUEUED", transaction_id=b3_tx)
+            on_queued({"upload_id": upload_id, "admission_transaction_id": admission_tx,
+                    "b3_transaction_id": b3_tx, "mode": "activate", "fpga_load": False})
+            step("B3_SUBMIT", "QUEUED", transaction_id=b3_tx)
         finally:
             self.gate.end_platform_launch(alias)
         deadline = self.monotonic() + self.deployment_deadline_s
@@ -1723,7 +1876,7 @@ class BundleProgrammingWorkflow:
                 result = deployment.get("result")
                 if not isinstance(result, dict) or result.get("result") != "PASS":
                     raise _OutcomeUnknown("B3_SUCCESS_EVIDENCE_MISSING")
-                self._step(run, "B3_ACTIVATE", "PASS", transaction_id=b3_tx)
+                step("B3_ACTIVATE", "PASS", transaction_id=b3_tx)
                 return
             if state in ("failed",):
                 raise _StepFailure("B3_FAILED")
@@ -1740,15 +1893,20 @@ class BundleProgrammingWorkflow:
             "site_id": run.site, "timeout_s": 180.0,
             "target": plan.route.icpn, "provider": plan.route.provider_id,
             "profile": plan.route.profile_id, "job_binding": plan.binding,
+            "execution_intent": {key: plan.payload["execution"][key] for key in (
+                "target_finalization", "profile_snapshot_sha256",
+                "provider_capabilities_sha256")},
             # A programming Job is addressed by its list, never by one operation.
             **({"operation": plan.operation} if plan.operations is None
                else {"operations": plan.operations}),
         }
-        if plan.payload.get("execution_owner_id") is not None:
-            payload["execution_owner_id"] = plan.payload["execution_owner_id"]
-            session = self._batch_session(run.alias, plan.payload["execution_owner_id"])
-            if session is not None:
-                payload["resource_reservation_token"] = session["reservation"]["token"]
+        # U7: the PPU admits a Programming Job only under the Batch's ACTIVE
+        # Resource Reservation; without one nothing is sent (BLOCKED, not UNKNOWN).
+        session = self._batch_session(run.alias, plan.payload.get("execution_owner_id"))
+        if session is None:
+            raise _StepFailure("RESOURCE_RESERVATION_MISSING", outcome="BLOCKED")
+        payload["execution_owner_id"] = plan.payload["execution_owner_id"]
+        payload["resource_reservation_token"] = session["reservation"]["token"]
         if plan.image is not None:
             payload["image_asset"] = plan.image_asset
             payload["asset_base64"] = base64.b64encode(plan.image).decode("ascii")
@@ -1904,7 +2062,10 @@ class BundleProgrammingWorkflow:
         # observation travels in the PPU Job error instead.
         failure = {} if evidence else _site_worker_failure(run, plan, job, result)
         safe_off = failure.get("safe_off") if failure else evidence.get("safe_off")
-        steps = evidence.get("steps") if isinstance(evidence.get("steps"), dict) else {}
+        # A definite FAIL after every listed step (a failed finalization) keeps
+        # its Flash evidence in the Site Worker result.
+        source = evidence or failure
+        steps = source.get("steps") if isinstance(source.get("steps"), dict) else {}
         echo = job.get("job_binding") if isinstance(job.get("job_binding"), dict) else {}
         binding = plan.binding
         job_range = binding["range"]
@@ -1917,6 +2078,54 @@ class BundleProgrammingWorkflow:
             and echo.get("range") == job_range
             and echo.get("site_id") == run.site
             and echo.get("ppu_id") == binding["ppu_id"])
+        # Programming Profile v2 identity: the Plan the PPU admitted must be the
+        # one this Manager rebuilds from its own frozen inputs and the Job ID.
+        planned = plan.payload.get("execution") or {}
+        requested = planned.get("target_finalization")
+        expected_plan_sha = None
+        if plan.resource is not None and plan.capabilities is not None \
+                and type(job.get("job_id")) is str:
+            try:
+                expected_plan_sha = profile_v2.managed_execution_identity(
+                    plan.resource, plan.capabilities, job_id=job["job_id"],
+                    job_binding=binding,
+                    asset_set_sha256=plan.payload["active_asset_set"]["asset_set_sha256"],
+                    target_finalization=requested)["execution_plan_sha256"]
+            except profile_v2.ProfileV2Error:
+                expected_plan_sha = None
+        execution_identity = {
+            "expected_profile_snapshot_sha256": planned.get("profile_snapshot_sha256"),
+            "observed_profile_snapshot_sha256": echo.get("profile_snapshot_sha256"),
+            "expected_provider_capabilities_sha256": planned.get("provider_capabilities_sha256"),
+            "observed_provider_capabilities_sha256": echo.get("provider_capabilities_sha256"),
+            "expected_execution_plan_sha256": expected_plan_sha,
+            "observed_execution_plan_sha256": echo.get("execution_plan_sha256"),
+            "observed_target_finalization": echo.get("target_finalization"),
+        }
+        plan_confirmed = (
+            expected_plan_sha is not None
+            and echo.get("execution_plan_sha256") == expected_plan_sha
+            and echo.get("profile_snapshot_sha256") == planned.get("profile_snapshot_sha256")
+            and echo.get("provider_capabilities_sha256")
+            == planned.get("provider_capabilities_sha256")
+            and echo.get("target_finalization") == requested)
+        # Requested vs executed vs observed Completion Policy. Only what the
+        # Provider reported counts; the Manager judges ``verified`` itself.
+        reported = source.get("finalization") if isinstance(source.get("finalization"), dict) else {}
+        executed = (reported.get("execution")
+                    if reported.get("execution") in profile_v2.FINALIZATION_EXECUTIONS
+                    else "UNKNOWN")
+        observed_state = (reported.get("observed_target_state")
+                          if reported.get("observed_target_state") in profile_v2.OBSERVED_STATES
+                          else "UNKNOWN")
+        finalization = {
+            "requested": requested, "reported_requested": reported.get("requested"),
+            "execution": executed, "observed_target_state": observed_state,
+            "verified": (requested in profile_v2.FINALIZATIONS and profile_v2.finalization_record(
+                requested, observed_state)["verified"]),
+        }
+        finalization_ok = (reported.get("requested") == requested and executed == (
+            "NOT_REQUESTED" if requested == profile_v2.DEFAULT_FINALIZATION else "SUCCEEDED"))
         # A refused run carries no details and no Worker result: its
         # structured safety statement is the only evidence (never the code).
         safety = (None if evidence or failure
@@ -2003,9 +2212,21 @@ class BundleProgrammingWorkflow:
             "observed_job_binding_sha256": echo.get("job_binding_sha256"),
             "expected_image_asset_sha256": binding["image_asset_sha256"],
             "observed_image_asset_sha256": echo.get("image_asset_sha256"),
+            **execution_identity,
+            "finalization": finalization,
+            # Traceability (Programming Profile v2 Phase 3): the Batch-frozen
+            # Profile revision, the Provider settings the planned Execution
+            # Plan carries and what the Provider reported it applied.
+            "programming_profile": plan.payload.get("profile"),
+            "provider_settings": {
+                "planned": planned.get("provider_settings"),
+                "reported": (source.get("provider_settings")
+                             if isinstance(source.get("provider_settings"), dict) else None),
+                "adapter_khz": source.get("adapter_khz"),
+            },
             "active_asset_set_sha256": echo.get("asset_set_sha256"),
             "active_generation": echo.get("generation"),
-            "resource_reuse": not plan.payload["activation_required"],
+            "resource_reuse": True,
             "safe_off": safe_off,
             "safe_off_source": ("site_worker_failure" if failure
                                 else "job_details" if evidence
@@ -2018,6 +2239,10 @@ class BundleProgrammingWorkflow:
             "site_safety": ({"class": safety, "code": result["error"]["context"]
                              ["site_worker_safety"]["code"]} if safety else None),
             "flash_result": failure.get("result") if failure else evidence.get("result"),
+            # Flash evidence on its own, apart from the Completion Policy: every
+            # planned step observed exactly as expected (null: a read Job).
+            "flash_steps_verified": (None if operations is None else all(
+                observed_steps[name] == expected_steps[name] for name in operations)),
             "attempts": result.get("attempts"), "error": result.get("error"),
             "elapsed_ms": result.get("elapsed_ms"),
         }
@@ -2028,11 +2253,16 @@ class BundleProgrammingWorkflow:
         # SAFE_OFF first so an unsafe end state is always the reported reason.
         checks = [
             (safe_off is True, "SAFE_OFF_NOT_VERIFIED"),
+            # A requested finalization that failed after the Flash steps is its
+            # own reason: never a PASS and never a blind retry (Batch).
+            (executed != "FAILED", "FINALIZATION_FAILED"),
             (plan.operation in RECEIPT_OPERATIONS, "OPERATION_RECEIPT_UNSUPPORTED"),
             (job.get("state") == "success" and result.get("state") == "success", "JOB_NOT_SUCCESS"),
             (job.get("site_id") == run.site and job.get("operation") == plan.operation,
              "JOB_IDENTITY_MISMATCH"),
             (binding_confirmed, "JOB_BINDING_NOT_CONFIRMED"),
+            (plan_confirmed, "EXECUTION_PLAN_NOT_CONFIRMED"),
+            (finalization_ok, "FINALIZATION_NOT_CONFIRMED"),
             (image_ok, "IMAGE_IDENTITY_MISMATCH"),
             (result.get("attempts") == 1, "JOB_ATTEMPTS_NOT_ONE"),
         ]

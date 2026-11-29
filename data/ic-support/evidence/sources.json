@@ -70,6 +70,27 @@
       "note": "Official document identity, revision, URL, sections and relevant facts independently reviewed; original PDF bytes/hash NOT_ATTESTED, separately from documentary L2 qualification."
     },
     {
+      "source_id": "st_pm0063_rev2",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "PM0063",
+      "revision": "2",
+      "document_date": "2010-10",
+      "title": "STM32F100xx value line Flash programming",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/programming_manual/pm0063-stm32f100xx-value-line-flash-programming-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "programming_algorithm",
+        "memory_organization",
+        "option_bytes",
+        "security"
+      ],
+      "note": "Official document identity and relevant sections reviewed; original PDF bytes/hash NOT_ATTESTED."
+    },
+    {
       "source_id": "st_pm0075_rev2",
       "manufacturer": "STMicroelectronics",
       "document_number": "PM0075",
@@ -90,6 +111,45 @@
       ]
     },
     {
+      "source_id": "st_ds16554_rev4",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DocID16554",
+      "revision": "4",
+      "title": "STM32F103xF/G XL-density datasheet",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f103vg.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_scope",
+        "flash_capacity",
+        "package_family",
+        "exact_ordering_grammar"
+      ],
+      "note": "Documentary review only; original PDF bytes and hash NOT_ATTESTED."
+    },
+    {
+      "source_id": "st_pm0068_rev2",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "PM0068",
+      "revision": "2",
+      "title": "STM32F10xxx XL-density Flash programming manual",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/programming_manual/pm0068-stm32f10xxx-xldensity-flash-programming-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "memory_organization",
+        "programming_algorithm",
+        "flash_bank_registers"
+      ],
+      "note": "Documentary review only; original PDF bytes and hash NOT_ATTESTED."
+    },
+    {
       "source_id": "plasma_stm32f1_catalog_main",
       "manufacturer": "Plasma",
       "document_number": "stm32f1-commercial-icpn.csv",
@@ -108,6 +168,64 @@
         "flash_capacity",
         "openocd_mapping"
       ]
+    },
+    {
+      "source_id": "st_ds6014_rev10",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS6014",
+      "revision": "10",
+      "title": "STM32F105xx STM32F107xx connectivity line datasheet",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f105rc.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "exact_icpn",
+        "flash_capacity",
+        "package_pinout",
+        "electrical"
+      ],
+      "note": "Official document identity and cited sections reviewed; original PDF bytes/hash NOT_ATTESTED."
+    },
+    {
+      "source_id": "st_rm0008_rev21",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "RM0008",
+      "revision": "21",
+      "title": "STM32F101xx/F102xx/F103xx/F105xx/F107xx reference manual",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/reference_manual/cd00171190.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_id",
+        "debug_transport",
+        "memory_organization"
+      ],
+      "note": "Official document identity and cited sections reviewed; original PDF bytes/hash NOT_ATTESTED."
+    },
+    {
+      "source_id": "st_es022_rev11",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES022",
+      "revision": "11",
+      "title": "STM32F105xx STM32F107xx device errata",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es022-stm32f105xx-stm32f107xx-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "silicon_revision",
+        "flash_errata",
+        "debug_errata"
+      ],
+      "note": "Official document identity and cited sections reviewed; original PDF bytes/hash NOT_ATTESTED."
     }
   ]
 }

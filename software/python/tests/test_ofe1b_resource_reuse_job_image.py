@@ -25,7 +25,7 @@ import pytest
 
 from plasma_core.enums import Operation
 from plasma_core.errors import PlasmaError
-from plasma_opf import bundle_v3
+from plasma_opf import bundle_v3, profile_v2
 from plasma_web.gateway_base import PlasmaWebHandler
 
 from .test_c3_rest_flash_cycle import Stack, TERMINAL, run, short_tmp
@@ -158,7 +158,20 @@ def binding_for(resource, image: bytes | None, *, operation="programming", site=
     return asset, binding
 
 
-def job_body(resource, image: bytes | None, *, operation="programming", **kw):
+def execution_intent(resource, finalization="NO_RESET"):
+    """What the Manager sends with a Job (Programming Profile v2): the
+    requested Completion Policy and the Profile / installed-capability
+    digests the PPU re-derives at admission."""
+    kinds = {p["kind"]: p["id"] for p in resource["packages"]}
+    capabilities = profile_v2.installed_capabilities(
+        kinds["platform-provider"], profile_v2.SINGLE_SESSION_PROCEDURES)
+    return {"target_finalization": finalization,
+            "profile_snapshot_sha256": profile_v2.profile_from_resource_set(resource).sha256,
+            "provider_capabilities_sha256": capabilities.sha256}
+
+
+def job_body(resource, image: bytes | None, *, operation="programming",
+             finalization="NO_RESET", **kw):
     asset, binding = binding_for(resource, image, operation=operation, **kw)
     kinds = {p["kind"]: p["id"] for p in resource["packages"]}
     body = {"site_id": kw.get("site", 2),
@@ -166,7 +179,7 @@ def job_body(resource, image: bytes | None, *, operation="programming", **kw):
                else {"operation": operation}),
             "target": resource["constraints"]["icpn"],
             "provider": kinds["platform-provider"], "profile": kinds["programming-profile"],
-            "job_binding": binding}
+            "job_binding": binding, "execution_intent": execution_intent(resource, finalization)}
     if image is not None:
         body.update(image_asset=asset, asset_base64=base64.b64encode(image).decode())
     return body
@@ -295,6 +308,8 @@ def test_firmware_a_then_b_reuse_same_active_resources_on_c3():
                 resource = stack_resource()
                 calls = []
                 active = install_resolver(stack, resource, calls=calls)
+                await stack.reserved({})  # the Batch Reservation verifies once
+                calls.clear()
                 # Same Active Set + same Resources, two different Images.
                 for firmware in (FW_A, FW_B):
                     body = job_body(resource, firmware)
@@ -326,9 +341,14 @@ def test_firmware_a_then_b_reuse_same_active_resources_on_c3():
 
 def _denied(stack, body, expect):
     async def go():
-        status, received = await stack.api("POST", "/api/jobs", body)
+        reserved = await stack.reserved(body, required=False)
+        status, received = await stack.api("POST", "/api/jobs", reserved)
         assert status != 202, received
-        assert expect in json.dumps(received), received
+        # U7: where the PPU cannot even grant a Reservation (no verifiable
+        # Active Set, quiesced), the Job is refused before its Binding is read.
+        unreserved = "resource_reservation_token" not in reserved
+        assert expect in json.dumps(received) or (
+            unreserved and "Reservation required" in json.dumps(received)), received
         assert stack.sim.argvs == []
     return go()
 
@@ -343,8 +363,9 @@ def _denied(stack, body, expect):
     ("resolver_fails", "JOB_RESOURCE_IDENTITY_UNAVAILABLE"),
     # A single erase / program is never a Job of its own on C-3: they are
     # steps of one ``programming`` Job (tests/test_c3_programming_operations.py).
-    ("erase_backend", "separate erase Job is not offered"),
-    ("program_backend", "separate program Job is not offered"),
+    # A separate single-operation Job now has no Execution Plan (admission).
+    ("erase_backend", "EXECUTION_PLAN_DENIED:JOB_OPERATION_UNSUPPORTED"),
+    ("program_backend", "EXECUTION_PLAN_DENIED:JOB_OPERATION_UNSUPPORTED"),
     ("not_in_profile", "JOB_OPERATION_NOT_IN_PROFILE"),
     ("fpga_reload_lock", "quiesced"),
 ])

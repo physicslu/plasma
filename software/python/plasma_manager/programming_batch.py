@@ -93,9 +93,10 @@ from typing import Any, Callable, Generator, Mapping
 from .programming import (
     SHARED_CONTROL_FAILURE, TARGET_NOT_READY, TARGET_STATE_UNAVAILABLE,
     TARGET_TRANSACTION_UNKNOWN, BatchPreparation, BundleProgrammingWorkflow, JOB_TERMINAL,
-    SITE_DENIED_BEFORE_HARDWARE, ProgrammingError, _m0_timing,
+    PROGRAMMING, SITE_DENIED_BEFORE_HARDWARE, ProgrammingError, _m0_timing,
 )
-from .bootstrap import BootstrapManagerError
+from .bootstrap import (PPU_CLASS_MOCK, PPU_CLASS_PHYSICAL, PPU_CLASS_UNKNOWN,
+                        BootstrapManagerError)
 from .client import PPUHTTPError
 
 BATCH_SCHEMA = "plasma.manager.programming-batch.v2"
@@ -123,8 +124,12 @@ BATCH_TERMINAL = frozenset({"PASS", "FAIL", "PARTIAL", "OUTCOME_UNKNOWN", "BLOCK
 # A Target counts as executed only when a Job was submitted for it.
 EXECUTED_OUTCOMES = frozenset({"PASS", "FAIL", "OUTCOME_UNKNOWN"})
 SETTLED_UNIT_OUTCOMES = EXECUTED_OUTCOMES | {"PARTIAL"}
-PLAN_KEYS = frozenset({"icpn", "operations", "image_base64", "image_filename",
-                       "bundle_base64", "address", "length"})
+PLAN_KEYS = frozenset({"icpn", "operations", "operation", "image_base64", "image_filename",
+                       "bundle_base64", "address", "length",
+                       # Programming Profile v2: the explicit Completion Policy
+                       # of every Job, and the user Profile revision (frozen
+                       # once at Batch start; absent: the built-in Profile).
+                       "target_finalization", "profile"})
 TARGET_KEY = "targets"
 POLICY_KEYS = frozenset({"retry_limit", "stop_policy", "repeat", "replace_ic_before_next_cycle"})
 START_KEYS = frozenset({"start_id"})
@@ -186,6 +191,25 @@ def parse_targets(body: Mapping[str, Any]) -> tuple[dict[str, Any], ...]:
         raise ProgrammingError(400, "invalid_request",
                                f"a Batch covers at most {MAX_SITES_PER_BATCH} Sites")
     return tuple(parsed)
+
+
+def batch_ppu_class(classes: Mapping[str, str]) -> str:
+    """The one class of a Batch's PPUs; a Mock/non-Mock mixture is refused.
+
+    ``unknown`` (unproven, e.g. an older Bootstrap) is never Mock, so it may
+    not join a Mock PPU in one Batch either.
+    """
+    values = set(classes.values())
+    if PPU_CLASS_MOCK in values and len(values) > 1:
+        mock = sorted(alias for alias, value in classes.items() if value == PPU_CLASS_MOCK)
+        other = sorted(alias for alias, value in classes.items() if value != PPU_CLASS_MOCK)
+        raise ProgrammingError(
+            409, "mixed_mock_physical_batch",
+            f"a Batch cannot mix Mock PPUs ({', '.join(mock)}) with non-Mock PPUs "
+            f"({', '.join(other)})")
+    if len(values) == 1:
+        return values.pop()
+    return PPU_CLASS_PHYSICAL if values == {PPU_CLASS_PHYSICAL} else PPU_CLASS_UNKNOWN
 
 
 def site_count(targets) -> int:
@@ -257,6 +281,10 @@ def retry_eligibility(run: Mapping[str, Any]) -> tuple[bool, str]:
     """Is this finished run a definite FAIL that a new attempt may follow?"""
     if run.get("outcome") != "FAIL":
         return False, f"OUTCOME_{run.get('outcome')}_IS_NOT_A_DEFINITE_FAIL"
+    if run.get("reason") == "FINALIZATION_FAILED":
+        # Every Flash step already ran; a new attempt would erase, program and
+        # reset the target again. The operator decides, never the Batch.
+        return False, "FINALIZATION_FAILED_NOT_RETRYABLE"
     trusted, why = terminal_evidence(run)
     return (True, "DEFINITE_FAIL_SAFE_OFF_VERIFIED") if trusted else (False, why)
 
@@ -290,7 +318,9 @@ def terminal_evidence(run: Mapping[str, Any] | None) -> tuple[bool, str]:
         return False, "SAFE_OFF_NOT_VERIFIED"
     if (receipt.get("observed_job_binding_sha256") != receipt.get("expected_job_binding_sha256")
             or receipt.get("observed_resource_set_sha256")
-            != receipt.get("expected_resource_set_sha256")):
+            != receipt.get("expected_resource_set_sha256")
+            or receipt.get("observed_execution_plan_sha256")
+            != receipt.get("expected_execution_plan_sha256")):
         # The PPU did not prove it ran the Job that was planned.
         return False, "JOB_IDENTITY_NOT_CONFIRMED"
     if receipt.get("safe_off") is not True:
@@ -419,6 +449,8 @@ def _receipt_summary(run: Mapping[str, Any] | None) -> dict[str, Any] | None:
                                   == receipt.get("expected_job_binding_sha256")),
         "job_binding_sha256": receipt.get("observed_job_binding_sha256"),
         "resource_set_sha256": receipt.get("observed_resource_set_sha256"),
+        "profile_snapshot_sha256": receipt.get("observed_profile_snapshot_sha256"),
+        "execution_plan_sha256": receipt.get("observed_execution_plan_sha256"),
         "readback_sha256": receipt.get("readback_sha256"),
         "bytes_verified": receipt.get("bytes_verified"),
         "elapsed_ms": receipt.get("elapsed_ms"),
@@ -1063,6 +1095,8 @@ class ProgrammingBatchCoordinator:
         attempts = [attempt for unit in units for attempt in unit["attempts"]]
         outcomes = [unit.get("outcome") for unit in units]
         view = {**batch, "units": units,
+                # Historical records (before M2) carry no class: unknown.
+                "ppu_class": batch.get("ppu_class") or PPU_CLASS_UNKNOWN,
                 # The CURRENT Cycle's attempts of every Site (live detail);
                 # settled Cycles are in the Cycle History (``/cycles``).
                 "attempts": attempts,
@@ -1114,11 +1148,13 @@ class ProgrammingBatchCoordinator:
     def _start(self, body: Mapping[str, Any]) -> dict[str, Any]:
         if (not isinstance(body, Mapping)
                 or set(body) - PLAN_KEYS - {TARGET_KEY} - POLICY_KEYS - START_KEYS
-                or "operations" not in body or TARGET_KEY not in body):
+                or len({"operations", "operation"} & set(body)) != 1
+                or TARGET_KEY not in body):
             raise ProgrammingError(
                 400, "invalid_request",
                 "a batch requires icpn, targets, an operations list with its Programming "
-                "Image, Bundle or erase range, and optional retry_limit / stop_policy")
+                "Image, Bundle or erase range (or operation \"read\" with its range), and "
+                "optional retry_limit / stop_policy")
         if "start_id" not in body:
             raise ProgrammingError(
                 400, "invalid_request",
@@ -1127,6 +1163,13 @@ class ProgrammingBatchCoordinator:
         policy = parse_policy(body, site_count(targets))
         plan_body = {key: body[key] for key in body if key in PLAN_KEYS}
         start_id = body["start_id"]
+        if "profile" in plan_body:
+            # Resolve the selected revision ONCE: every Site, Cycle, Repeat and
+            # Retry of this Batch runs this snapshot, whatever is saved later.
+            plan_body["profile"] = self.workflow.profiles.freeze(
+                plan_body["profile"], icpn=plan_body.get("icpn"),
+                target_finalization=plan_body.get(
+                    "target_finalization", "NO_RESET"))
         aliases = [target["ppu_alias"] for target in targets]
         # Validity first (§5.3), and all of it before any PPU is read. A Batch
         # whose specification is illegal is refused even when every PPU in it
@@ -1147,6 +1190,11 @@ class ProgrammingBatchCoordinator:
             # request and resend the same token.
             for alias in aliases:
                 self.workflow._require_commissioned(alias)
+            # Built-in Mock PPU isolation (D3): a Batch is wholly Mock or wholly
+            # not, by each PPU's enrollment-proven class. Refused before the
+            # start is consumed and before any PPU is read or reserved.
+            classes = {alias: self.workflow.ppu_class(alias) for alias in aliases}
+            ppu_class = batch_ppu_class(classes)
             # The token is an idempotency guard, never an authority, and it is
             # not issued under a PPU: every Target's own authority was checked
             # on its own just above (§5.3, §5.8). No Target Set ordering can
@@ -1171,11 +1219,21 @@ class ProgrammingBatchCoordinator:
                 "start_id": start_id,
                 "targets": [dict(target, site_ids=list(target["site_ids"]))
                             for target in targets],
-                "operations": plan_body["operations"],
+                # The ordered E/P/V list, or None for the independent read Job.
+                "operations": plan_body.get("operations"),
+                "operation": plan_body.get("operation"),
                 "source": _source_of(plan_body), "icpn": plan_body.get("icpn"),
+                "target_finalization": plan_body.get("target_finalization", "NO_RESET"),
+                # The frozen Profile revision and its snapshot, kept with the
+                # Batch so History and Recovery never depend on the Store.
+                "profile": plan_body.get("profile"),
+                # mock | physical | unknown. A MOCK Batch's counts are never
+                # production quantities (D4); a record without it predates M2.
+                "ppu_class": ppu_class,
                 "policy": policy, "state": "running",
                 "execution_status": "RUNNING", "outcome": None, "reason": None,
                 "stop_requested": False, "failure_domain": None, "units": units,
+                "time_sync": {},
                 "journal_persisted": True,
                 "created_at": accepted_at, "updated_at": accepted_at,
                 "started_at": accepted_at, "finished_at": None,
@@ -1184,7 +1242,8 @@ class ProgrammingBatchCoordinator:
             # never reconcile as "not accepted". Partial admission has still
             # consumed it, so a BLOCKED Target needs a NEW start.
             self.workflow.consume_batch_start(
-                start_id, batch["batch_id"], batch["targets"])
+                start_id, batch["batch_id"], batch["targets"],
+                batch["operation"] or PROGRAMMING)
             self._batches[batch["batch_id"]] = batch
             try:
                 self._persist_locked()
@@ -1389,10 +1448,12 @@ class ProgrammingBatchCoordinator:
             raise ProgrammingError(400, "invalid_request",
                                    "offset must be >= 0 and limit 1..1000")
         with self._lock:
-            self._get(batch_id)
+            batch = self._get(batch_id)
             total, page = self._ledger_page(batch_id, offset, limit)
         records = [{**record, "seq": seq} for seq, record in page if record is not None]
-        return {"ok": True, "batch_id": batch_id, "total": total, "offset": offset,
+        return {"ok": True, "batch_id": batch_id,
+                "ppu_class": batch.get("ppu_class") or PPU_CLASS_UNKNOWN,
+                "total": total, "offset": offset,
                 "next_offset": offset + len(page), "records": records}
 
     # ---------------------------------------------------------------- execution
@@ -1577,51 +1638,92 @@ class ProgrammingBatchCoordinator:
         # Share only the initial PPU-wide Platform verdict. Site readiness
         # remains independent; no remote call runs under the Journal lock.
         platforms = {}
+        time_syncs: dict[str, Future] = {}
         lanes = []
         # Batch-once immutable preparation (WO-2 F2 M2), shared by every lane
         # of this Batch run and by none other. It carries no PPU state.
-        preparation = BatchPreparation()
+        preparation = BatchPreparation(mock=batch.get("ppu_class") == PPU_CLASS_MOCK)
         owner_id = batch["batch_id"]
         blocks: dict[str, tuple[str, str]] = {}
         self._reservation_blocks[owner_id] = blocks
         prepared = self.workflow._prepared_for(preparation, {**plan_body, "site_id": 1})
         resource_sha = prepared.resources[1]
         reserved: list[str] = []
+
+        def refuse(alias: str, exc: Exception) -> None:
+            """A PPU-local refusal blocks that PPU; anything else is shared."""
+            if hasattr(exc, "failure_domain") and hasattr(exc, "reason"):
+                blocks[alias] = (exc.failure_domain, exc.reason)
+            elif isinstance(exc, ProgrammingError):
+                blocks[alias] = (TARGET_NOT_READY, exc.code.upper())
+            elif isinstance(exc, (BootstrapManagerError, PPUHTTPError,
+                                  TimeoutError, ConnectionError)):
+                blocks[alias] = (TARGET_STATE_UNAVAILABLE,
+                                 f"PPU_STATE_UNREADABLE_{type(exc).__name__}")
+            else:
+                for held_alias in reserved:
+                    try:
+                        self.workflow.end_batch_resource(held_alias, owner_id)
+                    except Exception:
+                        pass
+                self._reservation_blocks.pop(owner_id, None)
+                raise _SharedControlFailure(
+                    f"SITE_AUTHORITY_UNJUDGEABLE_{type(exc).__name__}") from exc
+
+        observed: dict[str, tuple | None] = {}
+        # U1: every PPU's Resources are made Active (or found Active) BEFORE
+        # any Reservation, so no Reservation waits on another PPU's B3.
         for target in batch["targets"]:
             alias = target["ppu_alias"]
+            if self.workflow._unknown_latched(alias) is not None:
+                blocks[alias] = (TARGET_NOT_READY, "OUTCOME_UNKNOWN_UNRESOLVED")
+                continue
+            if batch["stop_requested"]:
+                # Stop queuing: start no Platform mutation. The lanes report
+                # the stop exactly as they always have.
+                continue
+            steps: list[dict[str, Any]] = []
+
+            def record_step(name: str, result: str, _steps=steps, **detail: Any) -> None:
+                _steps.append({"step": name, "result": result, "at": _now(), **detail})
+
             try:
-                if self.workflow._unknown_latched(alias) is not None:
-                    blocks[alias] = (TARGET_NOT_READY, "OUTCOME_UNKNOWN_UNRESOLVED")
-                    continue
+                observed[alias] = self.workflow.activate_batch_resource(
+                    alias, prepared, target["site_ids"][0], step=record_step,
+                    platform_block=lambda alias=alias: self._platform_block(alias))
+            except Exception as exc:
+                refuse(alias, exc)
+            finally:
+                if steps:   # B1 was reached: keep its evidence whatever followed
+                    done = alias in observed
+                    with self._lock:
+                        batch.setdefault("resource_activation", {})[alias] = {
+                            "steps": steps, "fpga_load": False,
+                            "result": "PASS" if done else "BLOCKED",
+                            "reason": None if done else blocks.get(
+                                alias, (None, "SHARED_CONTROL_FAILURE"))[1]}
+                        batch["updated_at"] = _now()
+                        self._persist_locked()
+        for target in batch["targets"]:
+            alias = target["ppu_alias"]
+            if alias in blocks:
+                continue
+            try:
                 self.workflow.begin_batch_resource(alias, owner_id, resource_sha,
-                                                   target["site_ids"][0])
+                                                   target["site_ids"][0],
+                                                   observed=observed.get(alias))
                 reserved.append(alias)
             except Exception as exc:
-                if hasattr(exc, "failure_domain") and hasattr(exc, "reason"):
-                    blocks[alias] = (exc.failure_domain, exc.reason)
-                elif isinstance(exc, ProgrammingError):
-                    blocks[alias] = (TARGET_NOT_READY, exc.code.upper())
-                elif isinstance(exc, (BootstrapManagerError, PPUHTTPError,
-                                      TimeoutError, ConnectionError)):
-                    blocks[alias] = (TARGET_STATE_UNAVAILABLE,
-                                     f"PPU_STATE_UNREADABLE_{type(exc).__name__}")
-                else:
-                    for held_alias in reserved:
-                        try:
-                            self.workflow.end_batch_resource(held_alias, owner_id)
-                        except Exception:
-                            pass
-                    self._reservation_blocks.pop(owner_id, None)
-                    raise _SharedControlFailure(
-                        f"SITE_AUTHORITY_UNJUDGEABLE_{type(exc).__name__}") from exc
+                refuse(alias, exc)
         for unit in batch["units"]:
             if unit["outcome"] is not None:
                 continue
             alias = unit["ppu_alias"]
             leader = alias not in platforms
             future = platforms.setdefault(alias, Future())
+            sync_future = time_syncs.setdefault(alias, Future())
             lanes.append((unit, self._run_lane(
-                batch, unit, plan_body, future, leader, preparation)))
+                batch, unit, plan_body, future, leader, preparation, sync_future)))
         failure = None
         if lanes:
             with ThreadPoolExecutor(max_workers=len(lanes),
@@ -1672,7 +1774,8 @@ class ProgrammingBatchCoordinator:
     def _run_lane(self, batch: dict[str, Any], unit: dict[str, Any],
                   plan_body: Mapping[str, Any], platform: Future,
                   platform_leader: bool,
-                  preparation: BatchPreparation | None = None) -> Generator[
+                  preparation: BatchPreparation | None = None,
+                  time_sync: Future | None = None) -> Generator[
                       None, None, tuple[str | None, str | None]]:
         """Every Cycle of ONE Site lane. Returns that Site's outcome and reason.
 
@@ -1682,6 +1785,34 @@ class ProgrammingBatchCoordinator:
         through the same dispatch and admission gates, never around them.
         """
         alias, cycle, policy = unit["ppu_alias"], unit["cycle"], batch["policy"]
+        if time_sync is not None:
+            if platform_leader:
+                try:
+                    session = self.workflow._batch_session(alias, batch["batch_id"])
+                    if session is None:
+                        observation = {"ppu_id": None, "status": "SKIPPED_BUSY",
+                                       "source": None, "service": None,
+                                       "before_offset_ms": None, "after_offset_ms": None,
+                                       "uncertainty_ms": None, "elapsed_ms": 0.0,
+                                       "adjustment_performed": False,
+                                       "warning_code": "NO_BATCH_RESERVATION",
+                                       "observed_at_utc": _now()}
+                    else:
+                        observation = self.workflow.pre_start_time_sync(
+                            alias, batch["batch_id"], session["reservation"]["ppu_id"])
+                    with self._lock:
+                        batch.setdefault("time_sync", {})[alias] = observation
+                        batch["updated_at"] = _now()
+                        self._persist_locked()
+                except BaseException as exc:
+                    time_sync.set_exception(exc)
+                    raise
+                else:
+                    time_sync.set_result(observation)
+            else:
+                # The PPU-wide observation precedes every first Job. A warning
+                # never changes a Site's Programming Admission or outcome.
+                time_sync.result()
         first = True
         while True:
             outcome, reason = yield from self._run_cycle(

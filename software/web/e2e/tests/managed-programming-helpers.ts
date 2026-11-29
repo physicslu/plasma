@@ -29,9 +29,27 @@ export type MockPpu = {
   siteInterface?: string;
   /** One PPU can report different interface families on separate Sites. */
   siteInterfaces?: Record<number, string>;
+  /** Physical Site count the PPU reports (default 8, a PYNQ-Z2 carrier). */
+  siteCount?: number;
 };
 
 export const Z2: MockPpu = { alias: "z2", ppuId: "z2-hil", facilityId: "lab", enabledSites: [2] };
+
+/**
+ * A multi-Facility Mock Manager fleet for layout specs: `facilities` Facilities
+ * (`mock-facility-01` …), each with one PPU per entry of `siteCounts`, aliased
+ * `<facility>-ppu-NN`, every physical Site enabled.
+ */
+export function mockFleet(facilities = 3, siteCounts: number[] = [2, 4, 6, 8]): MockPpu[] {
+  return Array.from({ length: facilities }, (_, facilityIndex) => {
+    const facilityId = `mock-facility-${String(facilityIndex + 1).padStart(2, "0")}`;
+    return siteCounts.map((siteCount, ppuIndex) => {
+      const alias = `${facilityId}-ppu-${String(ppuIndex + 1).padStart(2, "0")}`;
+      return { alias, ppuId: alias, facilityId, siteCount,
+        enabledSites: Array.from({ length: siteCount }, (_, index) => index + 1) };
+    });
+  }).flat();
+}
 
 export function route(operations = ["erase", "program", "verify", "read"]) {
   return {
@@ -68,7 +86,8 @@ const device = {
 function fleetView(ppu: MockPpu) {
   const enabled = ppu.enabledSites ?? [2];
   const reachable = (ppu.transport ?? "reachable") === "reachable";
-  const sites = Array.from({ length: 8 }, (_, index) => {
+  const siteCount = ppu.siteCount ?? 8;
+  const sites = Array.from({ length: siteCount }, (_, index) => {
     const siteId = index + 1;
     const on = enabled.includes(siteId);
     const busy = (ppu.busySites ?? []).includes(siteId);
@@ -85,8 +104,8 @@ function fleetView(ppu: MockPpu) {
     transport_state: ppu.transport ?? "reachable",
     execution_state: reachable ? ppu.execution ?? "ready" : "unknown",
     observation: { state: ppu.observation ?? "current", last_success_at: "2026-11-11T00:00:00+00:00", stale_age_s: 0 },
-    topology: { source: "current", site_count: 8, enabled_site_count: enabled.length, sites: reachable ? sites : [] },
-    current_capacity: { site_count: 8, enabled_site_count: enabled.length },
+    topology: { source: "current", site_count: siteCount, enabled_site_count: enabled.length, sites: reachable ? sites : [] },
+    current_capacity: { site_count: siteCount, enabled_site_count: enabled.length },
     identity_conflict: false,
     degraded: !reachable || (ppu.execution ?? "ready") !== "ready",
   };
@@ -175,6 +194,8 @@ export async function mockManager(page: Page, options: {
   batchError?: { code: string; message: string };
   /** true: the Manager admits the Batch but the answer never arrives (HTTP 504). */
   batchLost?: boolean;
+  /** true: the Manager applies STOP QUEUING but its answer is lost (BFF 503). */
+  stopLost?: boolean;
   /** Fault injection on the reconciliation answer: an HTTP status, or an edited view. */
   reconcile?: (view: Record<string, unknown>) => Record<string, unknown> | number;
   /** HTTP status of the Batch start ID issue (default 200). */
@@ -189,6 +210,8 @@ export async function mockManager(page: Page, options: {
   unitProgress?: boolean;
   /** Authoritative Manager wall-clock fixture; never a sum of Site durations. */
   batchTiming?: { startedAt: string; finishedAt: string };
+  /** Programming Profile v2: a save answers 409 (another client saved first). */
+  profileConflict?: boolean;
 } = {}) {
   const ppus = options.ppus ?? [Z2];
   const counters: Counters = { plans: [], starts: [], downloads: [], batches: [], stops: [], jobs: [], polls: 0, acks: 0, issued: [], reconciles: [], voids: [], requests: [], mutations: [] };
@@ -227,6 +250,79 @@ export async function mockManager(page: Page, options: {
     const alias = new URL(r.request().url()).pathname.split("/")[4];
     const ppu = ppus.find(item => item.alias === alias);
     return r.fulfill(ppu ? json(bootstrapStatus(ppu)) : json({ ok: false, error: { code: "ppu_not_found", message: "not found" } }, 404));
+  });
+  // Programming Profile v2 Phase 3: the Manager's Controller-local Profiles.
+  // The built-in Profile is derived from each Route; saves are revisioned.
+  const userProfiles = new Map<string, Record<string, unknown>>();
+  const profileRoutes = (options.routes ?? [operationsRoute()]) as Array<ReturnType<typeof operationsRoute>>;
+  const constraintsOf = (r: ReturnType<typeof operationsRoute>) => ({
+    base_route: { route_id: r.route_id, platform: r.target.platform, site_interface: r.site_interface,
+      provider: r.provider, profile: r.profile, driver_abi: r.driver_abi, target_config: r.target_config },
+    memory: { flash_window: { address: r.flash_base, size: r.flash_size, erase_unit: 1024, program_unit: 1024 },
+      operations: r.operations, max_regions: 1, editable: ["address", "size", "operations"],
+      backends: { eeprom: "UNSUPPORTED", otp: "UNSUPPORTED", option_bytes: "UNSUPPORTED" } },
+    provider_settings: { swd_clock_hz: { type: "integer", unit: "Hz", minimum: 1000, maximum: 12_500_000,
+      multiple_of: 1000, default: null, provider_range: { minimum: 1000, maximum: 12_500_000 },
+      manufacturer_limit: null, route_value: null, editable: true } },
+    read_only_settings: { target_config: r.target_config, timeout: "PROVIDER_DEFAULT" },
+    completion: { policies: ["NO_RESET", "RESET_HALT", "RESET_RUN"], default: "NO_RESET", route_permitted: ["NO_RESET"] },
+    power_sources: { external: "SUPPORTED", ppu: "UNSUPPORTED", fixture: "UNSUPPORTED" },
+  });
+  const electrical = {
+    manufacturer: { state: "RESOLVED", manufacturer_baseline_id: "stm32f103c8t6-manufacturer-only-v1",
+      sha256: sha("3"), icpn: "STM32F103C8T6", operating_vdd_v: { min: 2.0, max: 3.6 },
+      programming: { vdd_programming_v: { min: 2.0, max: 3.6 } } },
+    reference: null, requested: { power_source: "external" },
+    site_hardware: Object.fromEntries(["programmable_vdd", "programmable_vpp", "current_limit",
+      "voltage_current_measurement", "hardware_nrst", "boot_control", "pin_matrix"]
+      .map(name => [name, { state: "UNSUPPORTED", reason: "no Site hardware adapter in this release" }])),
+    electrical_compatibility: "NOT_EVALUATED", measurement: "NOT_MEASURED",
+  };
+  const builtinOf = (r: ReturnType<typeof operationsRoute>) => ({
+    kind: "builtin", profile_id: null, display_name: `Built-in · ${r.route_id}`, exact_icpn: r.icpn,
+    base_route_id: r.route_id, revision: null, snapshot_sha256: sha("c"), status: "VALID", errors: [],
+    profile: {
+      schema: "plasma.programming-profile.v2",
+      identity: { profile_id: r.profile, part_number: r.icpn, manufacturer_icpn: r.icpn },
+      provider: { id: r.provider, settings: {} },
+      memory: { regions: [{ id: "flash", address: r.flash_base, size: r.flash_size, erase_unit: 1024,
+        program_unit: 1024, operations: r.operations }] },
+      workflows: { programming: { steps: [{ id: "programming", type: "provider.execute", procedure: "programming" }] },
+        read: { steps: [{ id: "read", type: "provider.execute", procedure: "read" }] } },
+      completion: { permitted: ["NO_RESET"] }, hardware: { power_source: "external" },
+    },
+    constraints: constraintsOf(r), electrical,
+  });
+  const profileSha = (document: unknown) => createHash("sha256").update(JSON.stringify(document)).digest("hex");
+  await page.route(/\/api\/manager\/programming\/profiles(\/[0-9a-f]{32})?(\?|$)/, async (r: Route) => {
+    const url = new URL(r.request().url());
+    const id = url.pathname.split("/")[5] ?? null;
+    const method = r.request().method();
+    if (method === "GET" && id === null) {
+      const icpn = url.searchParams.get("icpn");
+      return r.fulfill(json({ ok: true, icpn,
+        builtin: profileRoutes.filter(item => item.icpn === icpn).map(builtinOf),
+        profiles: [...userProfiles.values()].filter(item => item.exact_icpn === icpn) }));
+    }
+    const body = method === "GET" || method === "DELETE" ? {} : r.request().postDataJSON() as Record<string, unknown>;
+    if (method === "POST" || method === "PUT") {
+      const current = id ? userProfiles.get(id) : null;
+      if (options.profileConflict || (id && (!current || current.revision !== body.revision))) {
+        return r.fulfill(json({ ok: false, error: { code: "profile_revision_conflict", message: "the Profile changed since it was read; reload it" } }, 409));
+      }
+      const base = profileRoutes.find(item => item.route_id === body.base_route_id)!;
+      const profileId = id ?? hex32(0xa0000 + userProfiles.size + 1);
+      const saved = { ...builtinOf(base), kind: "user", profile_id: profileId,
+        display_name: body.display_name, revision: current ? Number(current.revision) + 1 : 1,
+        profile: body.profile, snapshot_sha256: profileSha(body.profile) };
+      userProfiles.set(profileId, saved);
+      return r.fulfill(json({ ok: true, profile: saved }, id ? 200 : 201));
+    }
+    if (method === "DELETE" && id) {
+      userProfiles.delete(id);
+      return r.fulfill(json({ ok: true, profile_id: id, deleted: true }));
+    }
+    return r.fulfill(json({ ok: true, profile: id ? userProfiles.get(id) : null }));
   });
   await page.route(/\/bootstrap\/programming\/routes$/, r => r.fulfill(options.routesStatus
     ? json({ ok: false, error: { code: "programming_routes_unavailable", message: "Programming Routes are unavailable: ROUTE_ROOT_UNAVAILABLE" } }, options.routesStatus)
@@ -276,13 +372,9 @@ export async function mockManager(page: Page, options: {
     return { payload };
   }
 
-  await page.route(/\/bootstrap\/programming\/plans$/, async (r: Route) => {
-    const alias = new URL(r.request().url()).pathname.split("/")[4];
-    const body = r.request().postDataJSON() as Record<string, unknown>;
-    counters.plans.push({ alias, body });
-    const made = makePlan(alias, body, 1);
-    if (!made.payload) return r.fulfill(json({ ok: false, error: made.error }, made.status));
-    await r.fulfill(json({ ok: true, plan: made.payload }));
+  // U2: the single plan + run retired; `legacyRequests` reports any call to them.
+  await page.route(/\/bootstrap\/programming\/(plans|runs)$/, async (r: Route) => {
+    await r.fulfill(json({ ok: false, error: { code: "programming_route_retired", message: "retired" } }, 410));
   });
 
   function runRecord(runId: string) {
@@ -360,27 +452,6 @@ export async function mockManager(page: Page, options: {
     };
   }
 
-  await page.route(/\/bootstrap\/programming\/runs$/, async (r: Route) => {
-    const alias = new URL(r.request().url()).pathname.split("/")[4];
-    const body = r.request().postDataJSON() as Record<string, unknown>;
-    counters.starts.push({ alias, body });
-    const planned = plans.get(String(body.plan_id));
-    if (!planned || runs.has(`run:${body.plan_id}`) || startRecords.get(String(body.plan_id))?.state === "VOIDED") {
-      return r.fulfill(json({ ok: false, error: { code: "programming_plan_not_found", message: "plan is missing or already consumed" } }, 404));
-    }
-    if (planned.script.startError) {
-      return r.fulfill(json({ ok: false, error: planned.script.startError }, planned.script.startStatus ?? 409));
-    }
-    const runId = hex32(0xf000 + counters.starts.length);
-    runs.set(runId, { alias, planId: String(body.plan_id), polls: 0, acknowledged: false });
-    runs.set(`run:${body.plan_id}`, runs.get(runId)!);
-    Object.assign(startRecords.get(String(body.plan_id))!, { state: "CONSUMED", runId });
-    if (planned.script.startLost) {
-      // Admitted and journalled; only the answer is lost.
-      return r.fulfill(json({ ok: false, error: { code: "manager_unavailable", message: "Manager Bootstrap path is unavailable" } }, 504));
-    }
-    await r.fulfill(json({ ok: true, run: runRecord(runId) }, 202));
-  });
   await page.route(/\/bootstrap\/programming\/runs\/[0-9a-f]{32}$/, async (r: Route) => {
     counters.polls += 1;
     const runId = new URL(r.request().url()).pathname.split("/").pop()!;
@@ -412,9 +483,9 @@ export async function mockManager(page: Page, options: {
   }
 
   function planBodyFor(batch: MockBatch, siteId: number) {
-    const { operations, image_base64, image_filename, bundle_base64, address, length, icpn } = batch.body;
+    const { operations, operation, image_base64, image_filename, bundle_base64, address, length, icpn } = batch.body;
     return Object.fromEntries(Object.entries({
-      icpn, site_id: siteId, operations, image_base64, image_filename, bundle_base64, address, length,
+      icpn, site_id: siteId, operations, operation, image_base64, image_filename, bundle_base64, address, length,
     }).filter(([, value]) => value !== undefined));
   }
 
@@ -591,7 +662,8 @@ export async function mockManager(page: Page, options: {
     const record: Record<string, unknown> = {
       schema: "plasma.manager.programming-batch.v1", batch_id: batchId, start_id: batch.startId,
       targets: batch.body.targets, units,
-      icpn: "STM32F103C8T6", operations: batch.body.operations,
+      // A Read Memory Batch (U2) carries `operation: "read"` and no operations list.
+      icpn: "STM32F103C8T6", operations: batch.body.operations ?? null, operation: batch.body.operation ?? null,
       source: "bundle_base64" in batch.body ? "bundle" : "image_base64" in batch.body ? "image" : "range",
       policy: { repeat: 1, retry_limit: Number(batch.body.retry_limit ?? 0), stop_policy: batch.body.stop_policy ?? { kind: "never" } },
       started_at: options.batchTiming?.startedAt ?? "2026-11-16T12:00:00+00:00",
@@ -656,6 +728,8 @@ export async function mockManager(page: Page, options: {
     Object.assign(startRecords.get(startId)!, {
       state: "CONSUMED", batchId, alias, targets: body.targets,
       siteId: sites.length === 1 ? sites[0].siteId : null,
+      // A Read Memory Batch is admitted as "read" (U2).
+      operation: body.operation ?? "programming",
     });
     batches.set(batchId, batch);
     submitAttempt(batch, batch.units[0], String(first.payload.plan_id));
@@ -672,7 +746,7 @@ export async function mockManager(page: Page, options: {
         }
       }
     }
-    if (options.batchLost) {
+    if (options.batchLost || planned.script.startLost) {
       return r.fulfill(json({ ok: false, error: { code: "manager_unavailable", message: "Manager unavailable" } }, 504));
     }
     await r.fulfill(json({ ok: true, batch: batchRecord(batchId) }, 202));
@@ -688,6 +762,10 @@ export async function mockManager(page: Page, options: {
     counters.stops.push(JSON.stringify(r.request().postDataJSON()));
     const batch = batches.get(batchId)!;
     if (!batch.outcome) batch.stopRequested = true;
+    if (options.stopLost) {
+      await r.fulfill(json({ ok: false, error: { code: "manager_unavailable", message: "Network connection lost" } }, 503));
+      return;
+    }
     await r.fulfill(json({ ok: true, batch: batchRecord(batchId) }));
   });
 
@@ -804,5 +882,5 @@ export async function mockManager(page: Page, options: {
 /** No request may ever reach a PPU Gateway relay, the Mock provider or the Batch runtime. */
 export function legacyRequests(counters: Counters): string[] {
   return counters.requests.filter(entry =>
-    /\/api\/manager\/ppu\/|\/api\/engineering\/|\/api\/jobs|\/api\/batches|\/api\/status|\/api\/programming-assets/.test(entry));
+    /\/api\/manager\/ppu\/|\/api\/engineering\/|\/api\/jobs|\/api\/batches|\/api\/status|\/api\/programming-assets|\/bootstrap\/programming\/(plans|runs)$/.test(entry));
 }

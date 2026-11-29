@@ -27,7 +27,7 @@ from plasma_manager.programming import (  # noqa: E402
     _site_worker_failure,
 )
 from plasma_manager.server import PPUOperationGate  # noqa: E402
-from plasma_opf import bundle_v3  # noqa: E402
+from plasma_opf import bundle_v3, profile_v2  # noqa: E402
 
 ROUTES = ROOT / "data/opf/programming-routes"
 V01 = ROOT / "docs/evidence/bluepill-z2-flash-2026-10-27/firmware/plasma-blue-pill-cdc.bin"
@@ -104,6 +104,33 @@ class FakeCoordinator:
 
 ROUTE_RESOURCE_SHA = bundle_v3.resource_set_sha256(bundle_v3.resource_set_descriptor(
     bundle_v3.load_route(ROUTES / "z2-site2-stm32f103c8t6-operations.json")))
+#: Extra Resource Sets a test's fake PPU may hold (e.g. a Route that permits
+#: an explicit Completion Policy), keyed by Resource Set SHA256.
+EXTRA_RESOURCES: dict[str, dict] = {}
+
+
+def resource_by_sha(sha):
+    """The Resource Set a fake PPU re-derives from its Active Set, as the
+    real SiteManager does: shipped Routes plus any a test registered."""
+    if sha in EXTRA_RESOURCES:
+        return EXTRA_RESOURCES[sha]
+    for route in bundle_v3.load_routes(ROUTES):
+        resource = bundle_v3.resource_set_descriptor(route)
+        if bundle_v3.resource_set_sha256(resource) == sha:
+            return resource
+    return None
+
+
+def register_resource(route) -> str:
+    resource = bundle_v3.resource_set_descriptor(route)
+    sha = bundle_v3.resource_set_sha256(resource)
+    EXTRA_RESOURCES[sha] = resource
+    return sha
+
+
+def installed_capabilities(resource) -> profile_v2.Snapshot:
+    provider = next(p["id"] for p in resource["packages"] if p["kind"] == "platform-provider")
+    return profile_v2.installed_capabilities(provider, profile_v2.SINGLE_SESSION_PROCEDURES)
 
 
 class FakeGateway:
@@ -150,6 +177,17 @@ class FakeGateway:
         self.worker_refusal = worker_refusal
         self.polls = 0
         self.resource_reservation = None
+        # Programming Profile v2: what the installed interface can run (None:
+        # an interface without declared procedures) and receipt tampering.
+        self.capabilities_override: dict | None | bool = False
+        self.finalization_override: dict = {}
+
+    def _finalization(self, post):
+        intent = post.get("execution_intent") or {}
+        requested = intent.get("target_finalization", "NO_RESET")
+        return {"requested": requested,
+                "execution": "NOT_REQUESTED" if requested == "NO_RESET" else "SUCCEEDED",
+                "observed_target_state": "NOT_OBSERVED", **self.finalization_override}
 
     def _resp(self, status, payload):
         return status, {"Content-Type": "application/json"}, json.dumps(payload).encode()
@@ -212,6 +250,13 @@ class FakeGateway:
                         **({"operations": binding["operations"]}
                            if "operations" in binding else {}),
                         "asset_set_sha256": self.coordinator.active_sha, "generation": 1}
+                resource = resource_by_sha(binding["resource_set_sha256"])
+                if resource is not None and "execution_intent" in post:
+                    # The PPU's own Plan for this Job (SiteManager admission).
+                    echo.update(profile_v2.managed_execution_identity(
+                        resource, installed_capabilities(resource), job_id=self._job_id(),
+                        job_binding=binding, asset_set_sha256=self.coordinator.active_sha,
+                        target_finalization=post["execution_intent"]["target_finalization"]))
                 if isinstance(self.echo, dict):
                     echo.update(self.echo)
             # A programming Job is addressed by its operations list.
@@ -239,11 +284,13 @@ class FakeGateway:
                 for name in self.drop_steps:
                     steps.pop(name, None)
                 evidence = {"result": result, "operations": operations, "steps": steps,
+                            "finalization": self._finalization(post),
                             "safe_off": self.safe_off}
             else:
                 data = self._read_bytes(length)
                 evidence = {"result": result, "read_address": address, "read_length": length,
                             "bytes_read": length, "sha256": hashlib.sha256(data).hexdigest(),
+                            "finalization": self._finalization(post),
                             "safe_off": self.safe_off}
                 if state == "success":
                     output_files = ["/var/lib/plasma/output/job/read_SITE2_flash.bin"]
@@ -280,6 +327,9 @@ class FakeGateway:
         worker = {"site": site, "operation": kind, "adapter": "z2-abi5-swd-openocd5088",
                   "result": "FAIL", "code": "VERIFY_MISMATCH", "failed_step": "verify",
                   "openocd_rc": 0, "readback_sha256": "0" * 64,
+                  "finalization": {**self._finalization(post), "execution": (
+                      "NOT_REQUESTED" if self._finalization(post)["requested"] == "NO_RESET"
+                      else "NOT_EXECUTED")},
                   "safe_off": self.safe_off,
                   "safe_off_evidence": {"admission_revoked": True, "marker_present": True,
                                         "termination_reason": None}, **tamper}
@@ -344,8 +394,15 @@ class FakeGateway:
         active = self.coordinator.active_sha if self.coordinator else None
         if active is None:
             return {"state": "UNAVAILABLE", "reason": "ASSET_SET_RESOURCE_NOT_ACTIVE"}
-        return {"state": "VERIFIED", "asset_set_sha256": active, "generation": 1,
-                "resource_set_sha256": self.resource_for(active)}
+        sha = self.resource_for(active)
+        report = {"state": "VERIFIED", "asset_set_sha256": active, "generation": 1,
+                  "resource_set_sha256": sha}
+        resource = resource_by_sha(sha)
+        if self.capabilities_override is not False:
+            report["execution_capabilities"] = self.capabilities_override
+        elif resource is not None:
+            report["execution_capabilities"] = installed_capabilities(resource).data
+        return report
 
 
 class FakeRegistry:
@@ -363,8 +420,13 @@ def image() -> bytes:
     return V01.read_bytes()
 
 
+#: The PPU's Active Set already carries the Route's Resources: since U2 a
+#: plan never activates (a Batch activates before its Reservation, U1).
+ACTIVE_SET_SHA = "e" * 64
+
+
 def make(tmp_path, *, coordinator=None, gateway=None, registry=None, journal=True):
-    coordinator = coordinator or FakeCoordinator()
+    coordinator = coordinator or FakeCoordinator(active_sha=ACTIVE_SET_SHA)
     gateway = gateway or FakeGateway(image=image())
     if gateway.coordinator is None:
         gateway.coordinator = coordinator
@@ -374,7 +436,32 @@ def make(tmp_path, *, coordinator=None, gateway=None, registry=None, journal=Tru
         gate=PPUOperationGate(), request_timeout_s=5.0, routes_root=ROUTES,
         journal_path=(tmp_path / "runs.json") if journal else None,
         sleep=lambda _s: None, spawn=lambda target: target(), poll_interval_s=0.0)
+    workflow.start = _batch_owned_start(workflow)
     return workflow, coordinator, gateway
+
+
+TEST_BATCH = "test-batch"
+
+
+def _batch_owned_start(workflow):
+    """U7: the Manager submits a Job only under its Batch Resource Reservation.
+    A test that drives one run directly starts it the way a one-run Batch
+    does: reserve the plan's Resources on the PPU, then start under that owner.
+    If the PPU refuses the Reservation, the run is BLOCKED, as in production."""
+    start = workflow.start
+
+    def started(alias, body, *, execution_owner_id=None):
+        if execution_owner_id is None:
+            execution_owner_id = TEST_BATCH
+            plan = workflow._plans.get(body.get("plan_id")) if isinstance(body, dict) else None
+            if plan is not None and workflow._batch_session(alias, TEST_BATCH) is None:
+                try:
+                    workflow.begin_batch_resource(
+                        alias, TEST_BATCH, plan.payload["resource"]["resource_set_sha256"], plan.site)
+                except Exception:  # noqa: BLE001 - refused: the run is then BLOCKED
+                    pass
+        return start(alias, body, execution_owner_id=execution_owner_id)
+    return started
 
 
 def plan_body(raw: bytes | None = None, site: int = 2, icpn: str = ICPN,
@@ -421,34 +508,6 @@ def test_user_bundle_is_canonical_and_verifiable(tmp_path):
         "platform-provider", "programming-profile", "firmware-asset"]
 
 
-def test_success_with_activation_runs_b1_b2_b3_then_one_programming_job(tmp_path):
-    workflow, coord, gateway = make(tmp_path)
-    planned, run = run_once(workflow)
-    assert planned["activation_required"] is True
-    assert planned["catalog_gate"] == "NOT_USED"
-    assert run["outcome"] == "PASS", run
-    assert coord.calls.count("B2") == 1 and coord.calls.count("B3") == 1
-    assert bytes(coord.uploaded) and coord.upload_sha == planned["bundle"]["archive_sha256"]
-    assert len(gateway.posts) == 1 and run["job_submission_count"] == 1
-    post = gateway.posts[0]
-    assert post["operations"] == ["erase", "program", "verify"] and post["site_id"] == 2
-    assert "operation" not in post
-    # Job Image source: Binding + Image Asset; never the Bundle reference.
-    assert not {"asset_set_sha256", "asset_package_id", "bundle_asset_sha256"} & set(post)
-    assert post["job_binding"] == planned["job_binding"]
-    assert post["image_asset"]["sha256"] == hashlib.sha256(image()).hexdigest()
-    assert base64.b64decode(post["asset_base64"]) == image()
-    receipt = run["receipt"]
-    assert receipt["readback_sha256"] == receipt["expected_image_sha256"] \
-        == receipt["observed_image_sha256"]
-    assert receipt["bytes_verified"] == len(image()) and receipt["safe_off"] is True
-    assert receipt["resource_reuse"] is False
-    assert [s["step"] for s in run["steps"]] == [
-        "PREFLIGHT", "B1_UPLOAD", "B2_ADMIT", "B3_SUBMIT", "B3_ACTIVATE",
-        "PROGRAMMING_SUBMIT", "VERIFY_RECEIPT"]
-    # journal is durable and holds no image/bundle bytes
-    journal = (tmp_path / "runs.json").read_text()
-    assert run["run_id"] in journal and base64.b64encode(image()[:64]).decode() not in journal
 
 
 def test_already_active_skips_b1_b2_b3(tmp_path):
@@ -546,7 +605,7 @@ def test_route_interface_mismatch_blocks_before_b1_b2_b3(tmp_path):
     gateway = FakeGateway(image=image(), status_interface="fpga")
     workflow, coordinator, gateway = make(tmp_path, gateway=gateway)
     planned = workflow.plan(ALIAS, plan_body(site=1))["plan"]
-    assert planned["activation_required"] is True
+    assert planned["activation_required"] is False
     started = workflow.start(
         ALIAS, {"plan_id": planned["plan_id"], "confirm": CONFIRM_TOKEN})
     run = workflow.run_status(ALIAS, started["run"]["run_id"])["run"]
@@ -609,27 +668,10 @@ def test_job_post_timeout_is_outcome_unknown_and_latches_without_retry(tmp_path)
     assert len(gateway.posts) == 2  # only after explicit operator acknowledgement
 
 
-def test_b3_outcome_unknown_never_submits_job(tmp_path):
-    coord = FakeCoordinator(b3_raises=True)
-    workflow, _c, gateway = make(tmp_path, coordinator=coord)
-    _planned, run = run_once(workflow)
-    assert run["outcome"] == "OUTCOME_UNKNOWN"
-    assert run["reason"] == "B3_SUBMISSION_OUTCOME_UNKNOWN_DO_NOT_RESUBMIT"
-    assert coord.calls.count("B3") == 1 and gateway.posts == []
 
 
-def test_b3_status_timeout_is_outcome_unknown(tmp_path):
-    coord = FakeCoordinator(status_raises_after_b3=True)
-    workflow, _c, gateway = make(tmp_path, coordinator=coord)
-    _planned, run = run_once(workflow)
-    assert run["outcome"] == "OUTCOME_UNKNOWN" and gateway.posts == []
 
 
-def test_b3_failed_is_definitive_failure_without_job(tmp_path):
-    coord = FakeCoordinator(b3_final="failed")
-    workflow, _c, gateway = make(tmp_path, coordinator=coord)
-    _planned, run = run_once(workflow)
-    assert run["outcome"] == "FAIL" and run["reason"] == "B3_FAILED" and gateway.posts == []
 
 
 def test_safe_off_failure_is_reported_as_distinct_fail(tmp_path):
@@ -809,18 +851,17 @@ def plan_run(workflow, body):
 def test_same_resources_firmware_a_then_b_without_b1_b2_b3(tmp_path):
     workflow, coord, gateway = make(tmp_path)
     plan_a, run_a = plan_run(workflow, plan_body(image()))
-    assert run_a["outcome"] == "PASS" and plan_a["activation_required"] is True
-    b3_calls = coord.calls.count("B3")
+    assert run_a["outcome"] == "PASS" and plan_a["activation_required"] is False
     gateway.polls = 0
     plan_b, run_b = plan_run(workflow, plan_body(other_image()))
     assert run_b["outcome"] == "PASS", run_b
     # Firmware B: same Resource SHA, different Image SHA, no B1/B2/B3, no FPGA load.
     assert plan_b["activation_required"] is False and plan_b["resource"]["reuse"] is True
-    assert coord.calls.count("B3") == b3_calls and coord.calls.count("B1_create") == 1
+    assert not {"B1_create", "B2", "B3"} & set(coord.calls)
     assert plan_a["resource"]["resource_set_sha256"] == plan_b["resource"]["resource_set_sha256"]
     assert plan_a["image_asset"]["sha256"] != plan_b["image_asset"]["sha256"]
     assert plan_a["bundle"]["archive_sha256"] != plan_b["bundle"]["archive_sha256"]
-    assert coord.active_sha == plan_a["bundle"]["archive_sha256"]  # Bundle A stays Active
+    assert coord.active_sha == ACTIVE_SET_SHA  # the Active Set is untouched
     assert plan_b["fpga_load"] is False and len(gateway.posts) == 2
     assert base64.b64decode(gateway.posts[1]["asset_base64"]) == other_image()
     receipt = run_b["receipt"]
@@ -830,24 +871,8 @@ def test_same_resources_firmware_a_then_b_without_b1_b2_b3(tmp_path):
     assert receipt["observed_resource_set_sha256"] == plan_a["resource"]["resource_set_sha256"]
 
 
-def test_different_ppu_resources_take_the_canonical_b1_b2_b3_path(tmp_path):
-    coord = FakeCoordinator(active_sha="e" * 64)
-    gateway = FakeGateway(image=image(), coordinator=coord,
-                          resource_for=lambda active: "d" * 64 if active == "e" * 64
-                          else ROUTE_RESOURCE_SHA)
-    workflow, _c, _g = make(tmp_path, coordinator=coord, gateway=gateway)
-    planned, run = plan_run(workflow, plan_body())
-    assert planned["activation_required"] is True and planned["resource"]["reuse"] is False
-    assert run["outcome"] == "PASS" and coord.calls.count("B3") == 1
 
 
-def test_resources_unconfirmed_after_activation_never_submit(tmp_path):
-    coord = FakeCoordinator()
-    gateway = FakeGateway(image=image(), coordinator=coord, resource_for=lambda _a: "d" * 64)
-    workflow, _c, _g = make(tmp_path, coordinator=coord, gateway=gateway)
-    _planned, run = plan_run(workflow, plan_body())
-    assert run["outcome"] == "FAIL" and run["reason"] == "RESOURCE_IDENTITY_NOT_CONFIRMED"
-    assert gateway.posts == []
 
 
 @pytest.mark.parametrize("gateway_kw, status, code", [
@@ -1056,15 +1081,23 @@ def test_erase_read_ranges_follow_flash_geometry(tmp_path, op, address, length, 
     assert planned["job_binding"]["image_asset_sha256"] is None
 
 
-def test_erase_without_active_matching_resources_needs_an_image_first(tmp_path):
-    workflow, coord, gateway = make(tmp_path)
-    for body in (ops_body(["erase"]),
+@pytest.mark.parametrize("active_sha, resource_for", [
+    (None, None),                                  # EMPTY Active Set
+    ("e" * 64, lambda _active: "d" * 64),          # another Resource Set is Active
+])
+def test_a_plan_never_activates(tmp_path, active_sha, resource_for):
+    """U2: a plan reuses PPU-verified Resources or refuses. Activation is the
+    Batch's job before its Reservation (U1), never a plan's or a run's."""
+    coord = FakeCoordinator(active_sha=active_sha)
+    gateway = FakeGateway(image=image(), coordinator=coord, resource_for=resource_for)
+    workflow, coord, gateway = make(tmp_path, coordinator=coord, gateway=gateway)
+    for body in (plan_body(), ops_body(["erase"]),
                  {"icpn": ICPN, "site_id": 2, "operation": "read",
                   "address": 0x08000000, "length": 64}):
         with pytest.raises(ProgrammingError) as caught:
             workflow.plan(ALIAS, body)
-        assert caught.value.code == "resource_activation_requires_image"
-    assert "B1_create" not in coord.calls and gateway.posts == []
+        assert caught.value.code == "batch_resource_not_active"
+    assert not {"B1_create", "B2", "B3"} & set(coord.calls) and gateway.posts == []
 
 
 # --------------------------------------------------------------- Read Memory
@@ -1230,26 +1263,6 @@ def _rezip(archive: bytes, mutate) -> bytes:
     return bundle_v3.canonical_zip(contents)
 
 
-def test_bundle_source_cache_miss_admits_the_users_exact_archive(tmp_path):
-    workflow, coord, gateway = make(tmp_path)
-    built = user_bundle()
-    planned, run = plan_run(workflow, bundle_body(built.archive))
-    assert planned["source"] == "bundle" and planned["activation_required"] is True
-    assert planned["bundle"]["archive_sha256"] == built.archive_sha256
-    assert planned["bundle"]["bundle_name"] == "customer-release"
-    assert planned["steps"][:3] == ["B1_UPLOAD", "B2_ADMIT", "B3_ACTIVATE"]
-    assert run["outcome"] == "PASS", run
-    # B1 carried the user's own bytes; B3 activated exactly that identity.
-    assert bytes(coord.uploaded) == built.archive and coord.active_sha == built.archive_sha256
-    assert coord.b3_body["fpga_load"] is False
-    assert len(gateway.posts) == 1 and run["job_submission_count"] == 1
-    post = gateway.posts[0]
-    assert base64.b64decode(post["asset_base64"]) == image()
-    assert post["job_binding"] == planned["job_binding"]
-    assert not {"bundle_base64", "asset_set_sha256"} & set(post)
-    receipt = run["receipt"]
-    assert receipt["resource_reuse"] is False and receipt["safe_off"] is True
-    assert receipt["readback_sha256"] == hashlib.sha256(image()).hexdigest()
 
 
 def test_bundle_source_reuses_ppu_verified_resources_without_b1_b2_b3(tmp_path):
@@ -1422,3 +1435,202 @@ def test_user_bundle_passes_the_host_only_ppu_bundle_verifier(tmp_path):
         path, expected_sha256=built.archive_sha256, target_profile=route.target)
     assert [p.kind for p in verified.packages] == [
         "platform-provider", "programming-profile", "firmware-asset"]
+
+
+def test_u7_a_run_without_its_batch_reservation_is_blocked_before_any_job_post(tmp_path):
+    """U7: the Manager never sends a Programming Job outside its Batch
+    Resource Reservation; the refusal is definite (BLOCKED), never UNKNOWN."""
+    workflow, _coordinator, gateway = make(tmp_path)
+    planned = workflow.plan(ALIAS, plan_body())["plan"]
+    started = workflow.start(ALIAS, {"plan_id": planned["plan_id"], "confirm": CONFIRM_TOKEN},
+                             execution_owner_id="batch-without-reservation")
+    run = workflow.run_status(ALIAS, started["run"]["run_id"])["run"]
+    assert (run["outcome"], run["reason"]) == ("BLOCKED", "RESOURCE_RESERVATION_MISSING")
+    assert gateway.posts == []
+    assert gateway.resource_reservation is None
+
+
+# ------------------------------------- Programming Profile v2 Phase 2 (Manager)
+#
+# The Manager derives the Profile from the Route's Resource Set, plans with the
+# capabilities the PPU's installed interface reports, sends only intent and
+# digests, and confirms the PPU's own Plan (rebuilt with the PPU's Job ID).
+
+def completion_routes(tmp_path, permitted=("NO_RESET", "RESET_HALT", "RESET_RUN")) -> Path:
+    root = tmp_path / "completion-routes"
+    root.mkdir(exist_ok=True)
+    name = "z2-site2-stm32f103c8t6-operations.json"
+    data = json.loads((ROUTES / name).read_text())
+    data["profile"]["completion"] = {"permitted": list(permitted)}
+    (root / name).write_text(json.dumps(data))
+    return root
+
+
+def completion_workflow(tmp_path, permitted=("NO_RESET", "RESET_HALT", "RESET_RUN"),
+                        **gateway_kw):
+    root = completion_routes(tmp_path, permitted)
+    sha = register_resource(bundle_v3.load_route(root / "z2-site2-stm32f103c8t6-operations.json"))
+    coord = FakeCoordinator(active_sha="e" * 64)
+    gateway = FakeGateway(image=image(), coordinator=coord, resource_for=lambda _a: sha,
+                          **gateway_kw)
+    workflow, _c, _g = make(tmp_path, coordinator=coord, gateway=gateway)
+    workflow.routes_root = root
+    return workflow, coord, gateway
+
+
+@pytest.mark.parametrize("operations", LEGAL_LISTS, ids=lambda ops: "+".join(ops))
+def test_default_job_requests_no_reset_and_confirms_the_ppu_plan(tmp_path, operations):
+    workflow, _coord, gateway = ops_workflow(tmp_path)
+    planned, run = plan_run(workflow, ops_body(operations))
+    assert planned["execution"]["target_finalization"] == "NO_RESET"
+    [post] = gateway.posts
+    assert post["execution_intent"] == {
+        key: planned["execution"][key] for key in (
+            "target_finalization", "profile_snapshot_sha256", "provider_capabilities_sha256")}
+    # The Plan digest never goes into the Binding it hashes.
+    assert "execution_plan_sha256" not in post["job_binding"]
+    assert run["outcome"] == "PASS", run
+    receipt = run["receipt"]
+    assert receipt["expected_execution_plan_sha256"] == receipt["observed_execution_plan_sha256"]
+    assert receipt["expected_profile_snapshot_sha256"] == \
+        receipt["observed_profile_snapshot_sha256"]
+    assert receipt["finalization"] == {
+        "requested": "NO_RESET", "reported_requested": "NO_RESET",
+        "execution": "NOT_REQUESTED", "observed_target_state": "NOT_OBSERVED",
+        "verified": False}
+    assert receipt["flash_steps_verified"] is True
+
+
+@pytest.mark.parametrize("finalization", ["RESET_HALT", "RESET_RUN"])
+def test_explicit_finalization_is_requested_executed_but_never_verified_unobserved(
+        tmp_path, finalization):
+    workflow, _coord, gateway = completion_workflow(tmp_path)
+    _planned, run = plan_run(workflow, ops_body(["erase", "program", "verify"],
+                                                target_finalization=finalization))
+    assert gateway.posts[0]["execution_intent"]["target_finalization"] == finalization
+    assert run["outcome"] == "PASS", run
+    assert run["receipt"]["finalization"] == {
+        "requested": finalization, "reported_requested": finalization,
+        "execution": "SUCCEEDED", "observed_target_state": "NOT_OBSERVED", "verified": False}
+
+
+def test_observed_halt_after_reset_halt_is_the_only_verified_state(tmp_path):
+    workflow, _coord, gateway = completion_workflow(
+        tmp_path)
+    gateway.finalization_override = {"observed_target_state": "HALTED"}
+    _planned, run = plan_run(workflow, ops_body(["program"], target_finalization="RESET_HALT"))
+    assert run["receipt"]["finalization"]["verified"] is True
+
+
+@pytest.mark.parametrize("body, code", [
+    ({"target_finalization": "RESET_RUN"}, "execution_plan_denied"),      # Route permits NO_RESET only
+    ({"target_finalization": "RUN_FOREVER"}, "invalid_request"),
+])
+def test_unpermitted_or_unknown_finalization_never_reaches_the_ppu(tmp_path, body, code):
+    workflow, _coord, gateway = completion_workflow(tmp_path, permitted=("NO_RESET",))
+    with pytest.raises(ProgrammingError) as caught:
+        workflow.plan(ALIAS, ops_body(["erase", "program", "verify"], **body))
+    assert caught.value.code == code
+    if code == "execution_plan_denied":
+        assert "FINALIZATION_NOT_AUTHORIZED" in str(caught.value)
+    assert gateway.posts == []
+
+
+def test_read_never_requests_a_reset(tmp_path):
+    workflow, _coord, gateway = completion_workflow(tmp_path)
+    with pytest.raises(ProgrammingError) as caught:
+        workflow.plan(ALIAS, {"icpn": ICPN, "site_id": 2, "operation": "read",
+                              "address": 0x08000000, "length": 256,
+                              "target_finalization": "RESET_RUN"})
+    assert caught.value.code == "read_finalization_denied"
+    assert gateway.posts == []
+
+
+@pytest.mark.parametrize("override", [None, {"schema": "nope"}])
+def test_ppu_without_installed_capabilities_is_refused_before_submission(tmp_path, override):
+    workflow, _coord, gateway = ops_workflow(tmp_path)
+    gateway.capabilities_override = override
+    with pytest.raises(ProgrammingError) as caught:
+        workflow.plan(ALIAS, ops_body(["program"]))
+    assert caught.value.code == "execution_plan_denied"
+    assert gateway.posts == []
+
+
+def test_installed_capability_without_the_requested_finalization_is_refused(tmp_path):
+    workflow, _coord, gateway = completion_workflow(tmp_path)
+    gateway.capabilities_override = profile_v2.installed_capabilities(
+        "openocd-platform-reference",
+        [{"id": "programming", "operations": ["erase", "program", "verify"],
+          "segmented": False, "finalizations": ["NO_RESET"]},
+         {"id": "read", "operations": ["read"], "segmented": False,
+          "finalizations": ["NO_RESET"]}]).data
+    with pytest.raises(ProgrammingError) as caught:
+        workflow.plan(ALIAS, ops_body(["program"], target_finalization="RESET_RUN"))
+    assert "FINALIZATION_UNSUPPORTED" in str(caught.value)
+    assert gateway.posts == []
+
+
+@pytest.mark.parametrize("echo, reason", [
+    ({"execution_plan_sha256": "0" * 64}, "EXECUTION_PLAN_NOT_CONFIRMED"),
+    ({"profile_snapshot_sha256": "0" * 64}, "EXECUTION_PLAN_NOT_CONFIRMED"),
+    ({"provider_capabilities_sha256": "0" * 64}, "EXECUTION_PLAN_NOT_CONFIRMED"),
+    ({"target_finalization": "RESET_RUN"}, "EXECUTION_PLAN_NOT_CONFIRMED"),
+])
+def test_ppu_plan_identity_that_does_not_match_is_not_a_pass(tmp_path, echo, reason):
+    workflow, _coord, _gateway = ops_workflow(tmp_path, echo=echo)
+    _planned, run = plan_run(workflow, ops_body(["program"]))
+    assert run["outcome"] == "FAIL" and run["reason"] == reason
+
+
+@pytest.mark.parametrize("override, reason", [
+    ({"execution": "SUCCEEDED"}, "FINALIZATION_NOT_CONFIRMED"),       # RESET ran unrequested
+    ({"requested": "RESET_RUN"}, "FINALIZATION_NOT_CONFIRMED"),
+    ({"execution": "bogus"}, "FINALIZATION_NOT_CONFIRMED"),
+])
+def test_receipt_finalization_that_was_not_requested_is_not_a_pass(tmp_path, override, reason):
+    workflow, _coord, gateway = ops_workflow(tmp_path)
+    gateway.finalization_override = override
+    _planned, run = plan_run(workflow, ops_body(["erase", "program", "verify"]))
+    assert run["outcome"] == "FAIL" and run["reason"] == reason
+    assert run["receipt"]["finalization"]["verified"] is False
+
+
+def test_failed_finalization_keeps_flash_evidence_and_is_never_retried(tmp_path):
+    from plasma_manager.programming_batch import retry_eligibility
+    workflow, _coord, gateway = completion_workflow(tmp_path, job_final="failed")
+    sha = hashlib.sha256(image()).hexdigest()
+    length = len(image())
+    gateway.worker_failure = {
+        "code": "FINALIZATION_FAILED", "failed_step": None, "flash_steps_passed": True,
+        "operations": ["erase", "program", "verify"],
+        "steps": {"erase": {"erase_address": 0x08000000,
+                            "erase_length": -(-length // 1024) * 1024},
+                  "program": {"write_address": 0x08000000, "bytes_written": length,
+                              "image_sha256": sha},
+                  "verify": {"verify_address": 0x08000000, "bytes_verified": length,
+                             "readback_sha256": sha}},
+        "finalization": {"requested": "RESET_RUN", "execution": "FAILED",
+                         "observed_target_state": "NOT_OBSERVED"}}
+    _planned, run = plan_run(workflow, ops_body(["erase", "program", "verify"],
+                                                target_finalization="RESET_RUN"))
+    assert run["outcome"] == "FAIL" and run["reason"] == "FINALIZATION_FAILED"
+    receipt = run["receipt"]
+    assert receipt["flash_steps_verified"] is True
+    assert receipt["observed_steps"] == receipt["expected_steps"]
+    assert receipt["finalization"]["execution"] == "FAILED"
+    assert receipt["safe_off"] is True
+    assert retry_eligibility(run) == (False, "FINALIZATION_FAILED_NOT_RETRYABLE")
+    assert len(gateway.posts) == 1
+
+
+def test_profile_edited_during_a_batch_is_never_adopted(tmp_path):
+    """The Batch's Resources (and so its Profile) are the Active Set: an edited
+    Route yields another Resource Set, which the plan refuses."""
+    workflow, _coord, gateway = ops_workflow(tmp_path)
+    plan_run(workflow, ops_body(["program"]))
+    root = completion_routes(tmp_path, ("NO_RESET", "RESET_RUN"))
+    workflow.routes_root = root
+    with pytest.raises(ProgrammingError) as caught:
+        workflow.plan(ALIAS, ops_body(["program"], target_finalization="RESET_RUN"))
+    assert caught.value.code == "batch_resource_not_active"
+    assert len(gateway.posts) == 1
