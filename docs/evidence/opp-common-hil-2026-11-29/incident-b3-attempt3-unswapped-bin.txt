@@ -1,0 +1,3 @@
+{"boot_id":"4cefdc0c-f586-4d19-b126-1d8e1108c8f1","download_count":0,"evidence_sha256":"34f58d1bd10fb27a9954a3a916cd77815542af87a4a2b3b12257599142aa578e","firmware_sha256":"5f44e2950eaed7587524173127bc829d62e3aeb9ef7c0eaf093bdf602b046f6f","image":"plasma-swd-independent-d0add58c.bin","image_id":"z2-swd-opp-v1-cd216fca3509","last_error":"OSError","manifest_sha256":"03432f728b755aaa03c23370d5ae4f109e2c9e7eed61d60e91cf5fe5414fcb94","restore_count":0,"schema":"plasma.fpga.image-deployment.v3","session_id":"fpga-0b1c2e8c32b247ba8308ef3231de2e4b","status":"UNKNOWN","test_count":0}
+write init error: 0xffffffea
+[3158195.123135] fpga_manager fpga0: Invalid bitstream, could not find a sync word. Bitstream must be a byte swapped .bin file

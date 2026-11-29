@@ -1,0 +1,124 @@
+{
+ "abi": "opp.common.v1+swd.site.v5-candidate",
+ "bin_sha256": "5f44e2950eaed7587524173127bc829d62e3aeb9ef7c0eaf093bdf602b046f6f",
+ "bit_sha256": "e2cd3523c6f1965f26c51588682347abae848057cba317fa50ab3286faa02609",
+ "board": "pynq-z2",
+ "build_dir": "<runner-workspace>/candidate/pl/build/vivado-6s7izqxc",
+ "execution_capability": "vivado-host-build",
+ "execution_path": "path2-cli",
+ "external_swd_io_timing": {
+  "external_io_timing_qualified": false,
+  "gate": "BLOCKED_MISSING_OFFCHIP_TIMING",
+  "scope": "Vivado IO constraint completeness, NOT SWD target HIL",
+  "timing18_warnings": 6,
+  "unconstrained_input_ports": 2,
+  "unconstrained_output_ports": 4
+ },
+ "fpga_only_swd_rx_ideal_budget": {
+  "candidate_hw_max_swd_hz": 12500000,
+  "candidate_max_half_period_ns": 40.0,
+  "estimated_ideal_fpga_only": {
+   "site1": {
+    "candidate_12_5mhz_fpga_only_margin_ns": 22.737,
+    "clock_to_swclk_pad_slow_max_ns": 13.61,
+    "necessary_fpga_only_halfcycle_ns": 17.263,
+    "swdio_input_setup_slow_ns": 3.653,
+    "target_tco_and_cable_accounted": false,
+    "unqualified_25mhz_ideal_margin_ns": 2.737
+   },
+   "site2": {
+    "candidate_12_5mhz_fpga_only_margin_ns": 23.016,
+    "clock_to_swclk_pad_slow_max_ns": 13.871,
+    "necessary_fpga_only_halfcycle_ns": 16.984,
+    "swdio_input_setup_slow_ns": 3.113,
+    "target_tco_and_cable_accounted": false,
+    "unqualified_25mhz_ideal_margin_ns": 3.016
+   }
+  },
+  "external_timing_qualified": false,
+  "fclk_hz": 100000000,
+  "warning": "FPGA-only necessary condition; not a DUT timing proof"
+ },
+ "host_build_status": "SUPERVISOR_REVIEW_REQUIRED",
+ "hwh": {
+  "external_swd_pads": [
+   "swclk_site1",
+   "swclk_site2",
+   "swdio_site1",
+   "swdio_site2"
+  ],
+  "ps7_fclk_hz": 100000000,
+  "real_target_qualified": false,
+  "regions": {
+   "lt02_diag": {
+    "base": "0x43C0F000",
+    "resource": "lt02-diag-v1",
+    "size": 4096
+   },
+   "opp_common": {
+    "base": "0x43C03000",
+    "resource": "opp-common-v1",
+    "size": 4096
+   },
+   "swd_site1": {
+    "base": "0x43C01000",
+    "resource": "swd-v5-site1",
+    "size": 4096
+   },
+   "swd_site2": {
+    "base": "0x43C02000",
+    "resource": "swd-v5-site2",
+    "size": 4096
+   }
+  },
+  "site_count_implemented": 2
+ },
+ "hwh_sha256": "87ba0d113cea63e87e4664df323f21da587c7142e27acb6a683326c85dd269a8",
+ "image_id": "z2-swd-opp-v1-cd216fca3509",
+ "manifest_path": "<runner-workspace>/candidate/pl/build/vivado-6s7izqxc/artifacts/plasma-image-manifest.json",
+ "manifest_sha256": "03432f728b755aaa03c23370d5ae4f109e2c9e7eed61d60e91cf5fe5414fcb94",
+ "map": {
+  "lt02_diag": {
+   "base": "0x43C0F000",
+   "resource": "lt02-diag-v1",
+   "size": 4096
+  },
+  "opp_common": {
+   "base": "0x43C03000",
+   "resource": "opp-common-v1",
+   "size": 4096
+  },
+  "swd_site1": {
+   "base": "0x43C01000",
+   "resource": "swd-v5-site1",
+   "size": 4096
+  },
+  "swd_site2": {
+   "base": "0x43C02000",
+   "resource": "swd-v5-site2",
+   "size": 4096
+  }
+ },
+ "openocd_swd": "NOT_QUALIFIED",
+ "part": "xc7z020clg400-1",
+ "physical_image_loaded": "NOT_RUN",
+ "physical_load": "NOT_RUN",
+ "project": "pl/projects/z2-swd-independent",
+ "real_dut": "NOT_RUN",
+ "report_sha256": {
+  "check_timing.rpt": "b6d88b37e6d57f8d468d1a92d306b40e7c956536daa15c97970a4ce885907ba3",
+  "datasheet_io.rpt": "68e6ee7e2807f2029b8df579255e9ae318983d2eadb735f5cd8d10501905246a",
+  "drc.rpt": "e3930639452c2583769b66d3696b587f308dfd67a7a529489e6bd833e3f47075",
+  "io_pad_configuration.rpt": "e1d55d8948a6f5421acebdb4c55d2330c7d25efbeb51815b5d33bb3f481f3c32",
+  "methodology.rpt": "378c23de06d7d583cec76b212f32d5bcf851776b8ede0dc6131a580533420906",
+  "timing_summary.rpt": "58aa3e239dd3fc43e0768b061f94d8afd7dc15d0fbf5cf6581ea8fd896d444bc",
+  "utilization.rpt": "99b6c420e4191eb9fb99c34a9e43a12c55751512777118f9d5b2f8ddb6ea1905"
+ },
+ "schema": "plasma.opp.swd5.host-build.evidence.v1",
+ "source_sha": "cd216fca35090b365b6f42bf39fa69a2729fb0d0",
+ "status": "HOST_BUILD_EVIDENCE_READY_REVIEW_REQUIRED",
+ "vivado_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+ "vivado_stdout_sha256": "8ba8fe1880b282e616b207f257dc2d71bd6e7ebe83c6a58b337aa2b965cc2be5",
+ "xdc_sha256": "ed0dd74ffc58b78aa246b87a351aa5818ae948fe1a38a1407af51225c1f814e2",
+ "z2_hil": "NOT_RUN"
+}

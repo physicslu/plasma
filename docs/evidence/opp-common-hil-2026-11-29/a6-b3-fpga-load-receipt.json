@@ -1,0 +1,76 @@
+{
+ "result": {
+  "active_asset_set": {
+   "already_active": false,
+   "asset_set_sha256": "071985a37632809ae675425074b8c3ad72e255f9d2380c66b2f64695612618c4",
+   "generation": 30
+  },
+  "archive_sha256": "071985a37632809ae675425074b8c3ad72e255f9d2380c66b2f64695612618c4",
+  "bundle_name": "opp-common-lt02-swd5-image",
+  "coordinator_receipt": {
+   "api_transaction_id": "830d6b24aece4bf5a76b1d90ba7e9754",
+   "coordinator_release_id": "2026.11.29-071985a37632809a",
+   "coordinator_state": "fpga_loaded",
+   "coordinator_transaction_id": "b93f927a-445e-4154-8111-1e6433e09e74"
+  },
+  "dut": "NOT_RUN",
+  "files_verified": 3,
+  "fpga": "LOADED",
+  "fpga_load": {
+   "auto_restore": false,
+   "boot_id": "4cefdc0c-f586-4d19-b126-1d8e1108c8f1",
+   "download_count": 1,
+   "fpga_bin_sha256": "c48624ec4eaa45efb8ea508d9a93d6481bbe7bddbf0e1a5d9d790d3e33ba60e0",
+   "fpga_image_id": "z2-swd-opp-v1-cd216fca3509",
+   "fpga_manifest_sha256": "060abac302d77ae4b3355a7c17dce559c7672e5eb3762f0cfa67b70472e5b818",
+   "identity": "IDENTITY_PASS",
+   "manifest_promoted": true,
+   "requested": true,
+   "result": "fpga_loaded"
+  },
+  "install_path": "/opt/plasma/assets/staged/071985a37632809ae675425074b8c3ad72e255f9d2380c66b2f64695612618c4",
+  "mode": "activate",
+  "package_order": [
+   "opp-common-swd5-cd216fca3509"
+  ],
+  "per_package_install_executed": true,
+  "ready": false,
+  "result": "PASS",
+  "runtime_activation_executed": false,
+  "runtime_site_readmission": "REQUIRED",
+  "schema": "plasma.ppu.b3-deployment-receipt.v2",
+  "source_commit": "cd216fca35090b365b6f42bf39fa69a2729fb0d0",
+  "stage": "bundle_install_and_fpga_load",
+  "transaction": {
+   "api_transaction_id": "830d6b24aece4bf5a76b1d90ba7e9754",
+   "artifact_sha256": "071985a37632809ae675425074b8c3ad72e255f9d2380c66b2f64695612618c4",
+   "asset_activation_fpga": true,
+   "asset_activation_previous": {
+    "asset_set_sha256": "05b3e967e2fea8ea2c52f1f6227d8b880bf15195841639296145bc55e873ef0a",
+    "fpga": "NOT_VERIFIED",
+    "generation": 29,
+    "profile": "NOT_VERIFIED",
+    "ready": false,
+    "schema": "plasma.ppu.active-assets.v1",
+    "state": "ACTIVE"
+   },
+   "error_code": null,
+   "error_message": null,
+   "kind": "bundle",
+   "module": "opp-common-lt02-swd5-image",
+   "package_kind": "bundle",
+   "previous_release": null,
+   "release_artifact": "/var/lib/plasma-bootstrap/uploads/c30f568f26f04bd68582c8b61c6be288.tar.gz",
+   "release_id": "2026.11.29-071985a37632809a",
+   "schema_version": 1,
+   "sequence": 8,
+   "source_commit": "cd216fca35090b365b6f42bf39fa69a2729fb0d0",
+   "started_at_epoch_s": 1795969557.8117604,
+   "state": "fpga_loaded",
+   "transaction_id": "b93f927a-445e-4154-8111-1e6433e09e74",
+   "updated_at_epoch_s": 1795969570.7302775
+  }
+ },
+ "state": "succeeded",
+ "transaction_id": "830d6b24aece4bf5a76b1d90ba7e9754"
+}

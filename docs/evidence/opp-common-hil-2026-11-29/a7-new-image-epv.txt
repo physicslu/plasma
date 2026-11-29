@@ -1,0 +1,18 @@
+a7-site1 site 1 batch 6ff69e39440367fd8d23352346545576 outcome PASS None attempts 1
+ job job-20261129-162708-2d312d51 run_outcome PASS None site_id 1
+ binding_ok True plan_ok True resource_ok True profile_ok True
+ image_sha e691ab23b835bfe0 readback e691ab23b835bfe0 bytes_verified 62800 ops ['erase', 'program', 'verify']
+ safe_off True job_details VERIFIED finalization {"requested": "NO_RESET", "reported_requested": "NO_RESET", "execution": "NOT_REQUESTED", "observed_target_state": "NOT_OBSERVED", "verified": false} adapter_khz 2000
+ active 05b3e967e2fea8ea gen 31 elapsed_ms 9230
+a7-site2 site 2 batch 20a0482f2aed03febefd9dc19a8a8a35 outcome PASS None attempts 1
+ job job-20261129-162720-c232622b run_outcome PASS None site_id 2
+ binding_ok True plan_ok True resource_ok True profile_ok True
+ image_sha e691ab23b835bfe0 readback e691ab23b835bfe0 bytes_verified 62800 ops ['erase', 'program', 'verify']
+ safe_off True job_details VERIFIED finalization {"requested": "NO_RESET", "reported_requested": "NO_RESET", "execution": "NOT_REQUESTED", "observed_target_state": "NOT_OBSERVED", "verified": false} adapter_khz 2000
+ active 05b3e967e2fea8ea gen 31 elapsed_ms 8239
+a7-site2-profile-r2 site 2 batch aabdb7d59a3a9d1fe2006cfeb42455f2 outcome PASS None attempts 1
+ job job-20261129-162733-3b47172d run_outcome PASS None site_id 2
+ binding_ok True plan_ok True resource_ok True profile_ok True
+ image_sha e691ab23b835bfe0 readback e691ab23b835bfe0 bytes_verified 62800 ops ['erase', 'program', 'verify']
+ safe_off True job_details VERIFIED finalization {"requested": "NO_RESET", "reported_requested": "NO_RESET", "execution": "NOT_REQUESTED", "observed_target_state": "NOT_OBSERVED", "verified": false} adapter_khz 4000
+ active f1750add09cb7e9d gen 32 elapsed_ms 8323

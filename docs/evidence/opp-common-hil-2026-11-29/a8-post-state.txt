@@ -1,0 +1,8 @@
+/opt/plasma/releases/0.2.1-60ecfb3681bc
+root_manifest f8369ba8542c5bc33c5e7b8bd1bcb80f18cd56132c9e91c750b9897f3109abeb
+root_guard a52654aabebd10361ef0281cf79d483f91bcd1eb4a6677ca5be562b7a3ed084c
+journal 15d877895034204fedfdf4786a2acc3ba16446b24288a944188d135c5e8cb295
+fpga_manager operating
+no-openocd
+admission_records 0
+{"activated_epoch_s": 1795969652.2680895, "asset_set_sha256": "f1750add09cb7e9def08d9b25edfc70c7e8561b631871a4e713f79a1ac149d8c", "generation": 32, "manifest_sha256": "096c8f26f5547af088506b35366066ac87386f5dfa0c5864fdb333afff373cd6", "previous_asset_set_sha256": "05b3e967e2fea8ea2c52f1f6227d8b880bf15195841639296145bc55e873ef0a", "schema": "plasma.ppu.active-assets.v1"}
