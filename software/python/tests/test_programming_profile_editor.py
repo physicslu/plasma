@@ -798,6 +798,7 @@ def test_f101_qualification_publish_and_rollback_keep_v4_profiles(tmp_path):
     repo = CatalogSqliteShadowRepository(database)
     initial = repo.import_verified_manifest(default_catalog_manifest_path(),
                                             qualification_registry=BeforeF101())
+    l2_before = Counter(q["catalog_level"] for q in repo.read_active().qualifications.values())[2]
     created = _save(repo, edited(route(), clock=2_000_000))   # v3 -> v4
 
     def profile_rows():
@@ -815,7 +816,8 @@ def test_f101_qualification_publish_and_rollback_keep_v4_profiles(tmp_path):
     published = repo.publish_staged(repo.stage_revision(changes, actor="f101"), actor="f101")
     after = CatalogSqliteShadowRepository(database).read_active()      # Manager restart
     assert published != initial and profile_rows() == stored
-    assert Counter(q["catalog_level"] for q in after.qualifications.values())[2] == 75
+    # Relative to the imported Catalog: later qualifications on main move the total.
+    assert Counter(q["catalog_level"] for q in after.qualifications.values())[2] == l2_before + 30
     assert all(after.qualifications[key]["job_selectable"] for key in keys)
     # A Profile belongs to its exact ICPN: an F101 has none (no F101 Route).
     assert repo.programming_profiles("STM32F101C8T6") == []
