@@ -87,11 +87,12 @@ def check_exact(*, release, passive: dict, uio: dict,
                 # SWD register provider. Root opens /dev/mem only after the
                 # paired Manifest, current-boot journal, identity readback and
                 # process-conflict-free admission.
-                need(release.axi_base == 0x43C01000 and
-                     release.axi_bytes == 0x2000 and
-                     release.abi_version == 0x00050001 and
-                     release.site_bitmap == 3 and
-                     passive["proc_conflicts"] == [],
+                # Geometry comes from the trusted Root resource policy.
+                try:
+                    guard.devmem_resources(release)
+                except guard.TargetSafetyDenied as exc:
+                    raise AdmissionDenied("DEVMEM_OWNER_NOT_ADMITTED") from exc
+                need(passive["proc_conflicts"] == [],
                      "DEVMEM_OWNER_NOT_ADMITTED")
         else:
             need(type(uio) is dict and uio == owner,

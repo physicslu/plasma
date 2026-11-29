@@ -59,11 +59,12 @@ def fixture_hwh() -> ET.Element:
     ET.SubElement(reset, "PORT", NAME="ext_reset_in",
                   SIGNAME="ps7_0_FCLK_RESET0_N")
     fabric = ET.SubElement(root, "MODULE", INSTANCE="axi_interconnect_0")
-    ET.SubElement(fabric, "PARAMETER", NAME="NUM_MI", VALUE="3")
-    for clock in ("ACLK", "S00_ACLK", "M00_ACLK", "M01_ACLK", "M02_ACLK"):
+    ET.SubElement(fabric, "PARAMETER", NAME="NUM_MI", VALUE="4")
+    for clock in ("ACLK", "S00_ACLK", "M00_ACLK", "M01_ACLK", "M02_ACLK",
+                  "M03_ACLK"):
         ET.SubElement(fabric, "PORT", NAME=clock, SIGNAME="ps7_0_FCLK_CLK0")
     for reset_pin in ("ARESETN", "S00_ARESETN", "M00_ARESETN",
-                      "M01_ARESETN", "M02_ARESETN"):
+                      "M01_ARESETN", "M02_ARESETN", "M03_ARESETN"):
         ET.SubElement(fabric, "PORT", NAME=reset_pin,
                       SIGNAME="rst_ps7_0_100M_peripheral_aresetn")
     ET.SubElement(fabric, "BUSINTERFACE", NAME="S00_AXI",
@@ -107,6 +108,18 @@ def fixture_hwh() -> ET.Element:
     ET.SubElement(root, "MEMRANGE", INSTANCE="opp_common",
                   MASTERBUSINTERFACE="M_AXI_GP0", SLAVEBUSINTERFACE="s_axi",
                   BASEVALUE="0x43c03000", HIGHVALUE="0x43c03fff")
+    lt02 = ET.SubElement(root, "MODULE", INSTANCE="lt02_diag")
+    ET.SubElement(lt02, "PARAMETER", NAME="AXI_BASE_ADDRESS", VALUE="0x43C0F000")
+    ET.SubElement(lt02, "PORT", NAME="s_axi_aclk", SIGNAME="ps7_0_FCLK_CLK0")
+    ET.SubElement(lt02, "PORT", NAME="s_axi_aresetn",
+                  SIGNAME="rst_ps7_0_100M_peripheral_aresetn")
+    ET.SubElement(lt02, "BUSINTERFACE", NAME="S_AXI",
+                  BUSNAME="axi_interconnect_0_M03_AXI")
+    ET.SubElement(fabric, "BUSINTERFACE", NAME="M03_AXI",
+                  BUSNAME="axi_interconnect_0_M03_AXI")
+    ET.SubElement(root, "MEMRANGE", INSTANCE="lt02_diag",
+                  MASTERBUSINTERFACE="M_AXI_GP0", SLAVEBUSINTERFACE="S_AXI",
+                  BASEVALUE="0x43c0f000", HIGHVALUE="0x43c0ffff")
     return root
 
 
@@ -116,6 +129,8 @@ def test_hwh_common_and_two_real_slaves_are_not_f1b_composite():
     assert result["regions"]["swd_site1"]["base"] == "0x43C01000"
     assert result["regions"]["swd_site2"]["base"] == "0x43C02000"
     assert result["regions"]["opp_common"]["base"] == "0x43C03000"
+    assert result["regions"]["lt02_diag"] == {
+        "base": "0x43C0F000", "size": 4096, "resource": "lt02-diag-v1"}
     assert result["real_target_qualified"] is False
 
 
@@ -126,8 +141,11 @@ def test_hwh_common_parameter_literal_formats():
 
 
 @pytest.mark.parametrize("tamper,expected", [
-    ("missing_common", "OPP_HWH_REQUIRES_THREE_AXI_REGIONS"),
-    ("missing_site", "OPP_HWH_REQUIRES_THREE_AXI_REGIONS"),
+    ("missing_common", "OPP_HWH_REQUIRES_FOUR_AXI_REGIONS"),
+    ("missing_site", "OPP_HWH_REQUIRES_FOUR_AXI_REGIONS"),
+    ("lt02_at_future_site3", "OPP_HWH_WINDOW_MISMATCH"),
+    ("lt02_wrong_param", "OPP_HWH_LT02_PARAM_OR_CLOCK_MISMATCH"),
+    ("lt02_wrong_route", "OPP_HWH_INTERCONNECT_ROUTE_MISMATCH"),
     ("wrong_common_mem_intf", "OPP_HWH_UNEXPECTED_OR_DUPLICATE_SLAVE"),
     ("wrong_common_bus_intf", "OPP_HWH_INTERCONNECT_ROUTE_MISMATCH"),
     ("old_composite", "OPP_HWH_UNEXPECTED_OR_DUPLICATE_SLAVE"),
@@ -146,13 +164,21 @@ def test_hwh_common_parameter_literal_formats():
 def test_reject_unsafe_or_fabricated_hwh(tamper, expected):
     h = fixture_hwh()
     mem = list(h.iter("MEMRANGE"))
+    by_name = {m.get("INSTANCE"): m for m in mem}
     modules = {m.get("INSTANCE"): m for m in h.iter("MODULE")}
     if tamper == "missing_common":
-        h.remove(mem[-1])
+        h.remove(by_name["opp_common"])
+    elif tamper == "lt02_at_future_site3":
+        by_name["lt02_diag"].set("BASEVALUE", "0x43c04000")
+        by_name["lt02_diag"].set("HIGHVALUE", "0x43c04fff")
+    elif tamper == "lt02_wrong_param":
+        modules["lt02_diag"].find("PARAMETER").set("VALUE", "0x40004000")
+    elif tamper == "lt02_wrong_route":
+        modules["lt02_diag"].find("BUSINTERFACE").set("BUSNAME", "unrelated")
     elif tamper == "missing_site":
         h.remove(mem[1])
     elif tamper == "wrong_common_mem_intf":
-        mem[-1].set("SLAVEBUSINTERFACE", "S_AXI")
+        by_name["opp_common"].set("SLAVEBUSINTERFACE", "S_AXI")
     elif tamper == "wrong_common_bus_intf":
         next(b for b in modules["opp_common"].iter("BUSINTERFACE")
              if b.get("NAME") == "s_axi").set("NAME", "S_AXI")
@@ -356,3 +382,29 @@ def test_cloned_source_not_counted_as_hardware_build():
     assert "SWD_VIVADO_BUILD_FAILED" in script_text
     assert "SWD_VIVADO_BUILD_TIMED_OUT_STARTED" in script_text
     assert "z2_hil" in script_text and "NOT_RUN" in script_text
+
+
+def test_paired_candidate_manifest_is_root_devmem_resource_image(tmp_path):
+    """The emitted Manifest must parse in Root and match the HWH exactly."""
+    from pl.hil import fpga_image_root as root
+    from pl.hil import fpga_image_guard as guard
+    impl = tmp_path / "project/z2_swd_independent.runs/impl_1"
+    impl.mkdir(parents=True)
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    hwh = tmp_path / "system.hwh"
+    ET.ElementTree(fixture_hwh()).write(hwh, encoding="utf-8")
+    for name, data in (("system_wrapper.bin", b"\x55" * 64),
+                       ("system_wrapper.bit", b"\xAA" * 64)):
+        (impl / name).write_bytes(data)
+        (artifacts / name).write_bytes(data)
+    (artifacts / "system.hwh").write_bytes(hwh.read_bytes())
+    paired = swd.pair_manifest(tmp_path, "b" * 40, hwh)
+    release = root.parse_image_manifest_bytes(
+        (artifacts / "plasma-image-manifest.json").read_bytes())
+    assert paired["image_id"] == "z2-swd-opp-v1-" + "b" * 12
+    assert release.expected_uio["backend"] == "devmem"
+    assert release.abi_version == 0x00050001
+    assert list(guard.devmem_resources(release)) == [
+        "swd-v5-site1", "swd-v5-site2", "opp-common-v1", "lt02-diag-v1"]
+    assert (release.axi_base, release.axi_bytes) == (0x43C01000, 0xF000)

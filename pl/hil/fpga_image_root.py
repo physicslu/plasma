@@ -72,6 +72,8 @@ class ImageManifest:
     owner_bytes: int
     uio_name: str
     expected_uio: dict
+    # Names selected from guard.MMIO_RESOURCES (devmem only); () = legacy.
+    mmio_resources: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         # Recovery is a device fact, not a Manifest claim: every Manifest
@@ -130,7 +132,8 @@ def parse_image_manifest_bytes(raw: bytes) -> ImageManifest:
               "abi_offset", "identity_words", "site_bitmap",
               "site_bitmap_offset", "axi_base", "axi_bytes", "owner_base",
               "owner_bytes", "uio_name", "expected_uio"}
-    need(type(data) is dict and set(data) in (fields, fields - {"uio_name"}) and
+    need(type(data) is dict and
+         set(data) - {"mmio_resources"} in (fields, fields - {"uio_name"}) and
          data["schema"] == "plasma.fpga.image.v1",
          "IMAGE_MANIFEST_SCHEMA_DENIED")
     # This is the Z2 prototype Root. Manifest claims cannot change its board.
@@ -215,7 +218,38 @@ def parse_image_manifest_bytes(raw: bytes) -> ImageManifest:
            len(uio["irq_counts"]) == 2 and
            all(type(n) is int and 0 <= n <= 0xFFFFFFFF
                for n in uio["irq_counts"]))), "IMAGE_RELEASE_UIO_DENIED")
-    if devmem:
+    resources = data.get("mmio_resources")
+    # A UIO Manifest never carries devmem resource grants.
+    need(resources is None or devmem, "IMAGE_RESOURCES_REQUIRE_DEVMEM")
+    if devmem and resources is not None:
+        # Declared resources: names only, each a trusted Root policy entry.
+        need(type(resources) is list and 2 <= len(resources) <= 8 and
+             all(type(n) is str and n in guard.MMIO_RESOURCES for n in resources) and
+             len(set(resources)) == len(resources) and
+             set(guard.LEGACY_DEVMEM_RESOURCES) <= set(resources),
+             "IMAGE_RESOURCE_UNKNOWN_OR_DUPLICATE")
+        policy = [guard.MMIO_RESOURCES[n] for n in resources]
+        low = min(item[2] for item in policy)
+        span = max(item[2] + item[3] for item in policy) - low
+        required = {(item[2] - low + off, word, 0xFFFFFFFF)
+                    for item in policy for off, word in item[4]}
+        sitemap = None
+        if data["site_bitmap_offset"] is not None:
+            # Only Common SITE_PRESENT may prove the hardware Site bitmap.
+            need("opp-common-v1" in resources and
+                 data["site_bitmap_offset"] ==
+                 guard.MMIO_RESOURCES["opp-common-v1"][2] - low + 0x30,
+                 "IMAGE_RESOURCE_SITE_BITMAP_DENIED")
+            sitemap = (data["site_bitmap_offset"], 3, 0xFFFFFFFF)
+        need(data["axi_base"] == low and data["axi_bytes"] == span and
+             data["abi_version"] == 0x00050001 and data["abi_offset"] == 0 and
+             len(words) == len(required) + (sitemap is not None) and
+             {tuple(w) for w in words} == required | ({sitemap} - {None}) and
+             data["site_bitmap"] == 3 and
+             uio["driver"] == "uio_pdrv_genirq" and
+             uio["runtime"] == "suspended",
+             "DEVMEM_RESOURCE_IMAGE_CONTRACT_DENIED")
+    elif devmem:
         # /dev/mem remains limited to the ABI-v5 two-Site geometry. Image
         # identity and bytes are bound by the Bundle, Root journal and live
         # readback; no factory Image ID is an authority.
@@ -242,7 +276,8 @@ def parse_image_manifest_bytes(raw: bytes) -> ImageManifest:
         site_bitmap_offset=data["site_bitmap_offset"],
         axi_base=data["axi_base"], axi_bytes=data["axi_bytes"],
         owner_base=data["owner_base"], owner_bytes=data["owner_bytes"],
-        uio_name=data.get("uio_name", ""), expected_uio=uio)
+        uio_name=data.get("uio_name", ""), expected_uio=uio,
+        mmio_resources=tuple(resources or ()))
 
 
 def validate_hwh_bytes(raw: bytes, manifest: ImageManifest) -> None:
@@ -282,6 +317,13 @@ def validate_hwh_bytes(raw: bytes, manifest: ImageManifest) -> None:
          system.get("PACKAGE", "") +
          system.get("SPEEDGRADE", "") == manifest.fpga_part,
          "IMAGE_HWH_TARGET_MISMATCH")
+    if manifest.mmio_resources:
+        # Declared resources: HWH must map exactly these windows, no more.
+        need(sorted(ranges) == sorted(
+            (guard.MMIO_RESOURCES[n][2],
+             guard.MMIO_RESOURCES[n][2] + guard.MMIO_RESOURCES[n][3] - 1)
+            for n in manifest.mmio_resources),
+            "IMAGE_HWH_RESOURCE_MAP_MISMATCH")
     addresses = [manifest.axi_base + offset for offset, _, _ in
                  manifest.identity_words]
     need(all(sum(lo <= address and address + 3 <= hi

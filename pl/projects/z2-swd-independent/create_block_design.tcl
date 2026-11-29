@@ -1,4 +1,5 @@
-# PYNQ-Z2 PS7 GP0 -> one Common and two independent SWD AXI4-Lite slaves.
+# PYNQ-Z2 PS7 GP0 -> Common, two independent SWD Sites and one LT02
+# diagnostic Data Buffer (AXI4-Lite slaves).
 # Do not claim this BD is valid HWH before actual Vivado implementation.
 create_bd_design system
 set ps [create_bd_cell -type ip -vlnv xilinx.com:ip:processing_system7:5.5 ps7_0]
@@ -13,10 +14,10 @@ set_property -dict [list \
     CONFIG.PCW_EN_CLK0_PORT {1} \
     CONFIG.PCW_FPGA0_PERIPHERAL_FREQMHZ {100}] $ps
 
-# An ordinary 1x3 AXI Interconnect only routes address/control accesses.
+# An ordinary 1x4 AXI Interconnect only routes address/control accesses.
 # It is NOT a shared SWD bit engine; the two Sites run concurrently in PL.
 set fabric [create_bd_cell -type ip -vlnv xilinx.com:ip:axi_interconnect:2.1 axi_interconnect_0]
-set_property -dict [list CONFIG.NUM_SI {1} CONFIG.NUM_MI {3}] $fabric
+set_property -dict [list CONFIG.NUM_SI {1} CONFIG.NUM_MI {4}] $fabric
 set common [create_bd_cell -type module -reference opp_common_axi_lite_v1 opp_common]
 if {![info exists ::env(PLASMA_SOURCE_SHA)] ||
     ![regexp {^[a-f0-9]{40}$} $::env(PLASMA_SOURCE_SHA)]} {
@@ -33,7 +34,12 @@ set site1 [create_bd_cell -type module -reference plasma_swd_site_axi_lite swd_s
 set site2 [create_bd_cell -type module -reference plasma_swd_site_axi_lite swd_site2]
 set_property -dict [list CONFIG.SITE_ID {1} CONFIG.SITE_BASE_ADDRESS {0x43C01000}] $site1
 set_property -dict [list CONFIG.SITE_ID {2} CONFIG.SITE_BASE_ADDRESS {0x43C02000}] $site2
-foreach cell {opp_common swd_site1 swd_site2} {
+# Existing LT02 2 KiB Data Buffer (pl_mmio_loopback_axi_lite), diagnostic
+# only and without PL IO. Placed on the last page of the 64 KiB owner so that
+# 0x43C04000-0x43C0EFFF remains free for future SWD Sites (#1569).
+set lt02 [create_bd_cell -type module -reference pl_mmio_loopback_axi_lite lt02_diag]
+set_property CONFIG.AXI_BASE_ADDRESS {0x43C0F000} $lt02
+foreach cell {opp_common swd_site1 swd_site2 lt02_diag} {
     if {[llength [get_bd_intf_pins -quiet $cell/S_AXI]] != 1} {
         error "SWD_AXILITE_SLAVE_INFERENCE_FAILED:$cell"
     }
@@ -46,6 +52,8 @@ connect_bd_intf_net [get_bd_intf_pins axi_interconnect_0/M01_AXI] \
     [get_bd_intf_pins swd_site2/S_AXI]
 connect_bd_intf_net [get_bd_intf_pins axi_interconnect_0/M02_AXI] \
     [get_bd_intf_pins opp_common/S_AXI]
+connect_bd_intf_net [get_bd_intf_pins axi_interconnect_0/M03_AXI] \
+    [get_bd_intf_pins lt02_diag/S_AXI]
 
 set rst [create_bd_cell -type ip -vlnv xilinx.com:ip:proc_sys_reset:5.0 rst_ps7_0_100M]
 # Vivado 2026.1 exposes C_EXT_RESET_HIGH as read-only. Its actual value is
@@ -59,6 +67,8 @@ connect_bd_net [get_bd_pins ps7_0/FCLK_CLK0] \
     [get_bd_pins axi_interconnect_0/M00_ACLK] \
     [get_bd_pins axi_interconnect_0/M01_ACLK] \
     [get_bd_pins axi_interconnect_0/M02_ACLK] \
+    [get_bd_pins axi_interconnect_0/M03_ACLK] \
+    [get_bd_pins lt02_diag/s_axi_aclk] \
     [get_bd_pins opp_common/s_axi_aclk] \
     [get_bd_pins swd_site1/s_axi_aclk] \
     [get_bd_pins swd_site2/s_axi_aclk]
@@ -70,6 +80,8 @@ connect_bd_net [get_bd_pins rst_ps7_0_100M/peripheral_aresetn] \
     [get_bd_pins axi_interconnect_0/M00_ARESETN] \
     [get_bd_pins axi_interconnect_0/M01_ARESETN] \
     [get_bd_pins axi_interconnect_0/M02_ARESETN] \
+    [get_bd_pins axi_interconnect_0/M03_ARESETN] \
+    [get_bd_pins lt02_diag/s_axi_aresetn] \
     [get_bd_pins opp_common/s_axi_aresetn] \
     [get_bd_pins swd_site1/s_axi_aresetn] \
     [get_bd_pins swd_site2/s_axi_aresetn]
@@ -83,6 +95,9 @@ assign_bd_address -offset 0x43C02000 -range 4K \
 assign_bd_address -offset 0x43C03000 -range 4K \
     -target_address_space [get_bd_addr_spaces ps7_0/Data] \
     [get_bd_addr_segs opp_common/S_AXI/reg0] -force
+assign_bd_address -offset 0x43C0F000 -range 4K \
+    -target_address_space [get_bd_addr_spaces ps7_0/Data] \
+    [get_bd_addr_segs lt02_diag/S_AXI/reg0] -force
 
 # Four *scalar* FPGA pad ports, physically independent JA/JB.
 foreach {cell pin external} {
@@ -100,10 +115,10 @@ foreach {cell pin external} {
 # IRQ register semantics and Linux interrupts require separate qualification.
 
 set regions [get_bd_addr_segs -of_objects [get_bd_addr_spaces ps7_0/Data]]
-if {[llength $regions] != 3} {
-    error "SWD_PS7_GP0_MUST_MAP_COMMON_AND_TWO_SITE_SLAVES"
+if {[llength $regions] != 4} {
+    error "SWD_PS7_GP0_MUST_MAP_COMMON_LT02_AND_TWO_SITE_SLAVES"
 }
-foreach {instance start} {swd_site1 0x43C01000 swd_site2 0x43C02000 opp_common 0x43C03000} {
+foreach {instance start} {swd_site1 0x43C01000 swd_site2 0x43C02000 opp_common 0x43C03000 lt02_diag 0x43C0F000} {
     set mapped [get_bd_addr_segs -of_objects [get_bd_addr_spaces ps7_0/Data] \
         -filter "NAME =~ *$instance*"]
     if {[llength $mapped] != 1 ||

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail-closed HWH/BIT/Timing qualification for Common and two SWD Sites.
+"""Fail-closed HWH/BIT/Timing qualification: Common, LT02 and two SWD Sites.
 
 No device IO. Never use F1-B's internal synthetic DPIDR verifier.
 A positive receipt means actual files satisfy checked HOST-BUILD contracts,
@@ -18,8 +18,13 @@ import xml.etree.ElementTree as ET
 
 BASES = {"swd_site1": 0x43C01000, "swd_site2": 0x43C02000}
 COMMON_BASE = 0x43C03000
+# Existing LT02 Data Buffer, diagnostic resource on the owner's last page.
+LT02_BASE = 0x43C0F000
 SLAVE_INTERFACES = {"swd_site1": "S_AXI", "swd_site2": "S_AXI",
-                    "opp_common": "s_axi"}
+                    "opp_common": "s_axi", "lt02_diag": "S_AXI"}
+# Root policy names (pl/hil/fpga_image_guard.MMIO_RESOURCES) of each slave.
+RESOURCE_NAMES = {"swd_site1": "swd-v5-site1", "swd_site2": "swd-v5-site2",
+                  "opp_common": "opp-common-v1", "lt02_diag": "lt02-diag-v1"}
 IMAGE_ID = 0x7a322d7377642d6f70702d76352d3031
 LENGTH = 0x1000
 PINS = {"swclk_site1": "Y18", "swdio_site1": "Y19",
@@ -84,14 +89,15 @@ def wide_number(value: str | None) -> int:
 def validate_hwh(root: ET.Element, source_sha: str | None = None) -> dict:
     modules = {m.get("INSTANCE"): m for m in root.iter("MODULE")}
     require({"ps7_0", "rst_ps7_0_100M", "axi_interconnect_0",
-             "opp_common", *BASES}.issubset(modules), "SWD_HWH_REQUIRED_MODULE_MISSING")
-    require(number(parameters(modules["axi_interconnect_0"]).get("NUM_MI")) == 3,
+             "opp_common", "lt02_diag", *BASES}.issubset(modules),
+            "SWD_HWH_REQUIRED_MODULE_MISSING")
+    require(number(parameters(modules["axi_interconnect_0"]).get("NUM_MI")) == 4,
             "OPP_HWH_INTERCONNECT_COUNT_MISMATCH")
     # The Linux owner resource at 0x43C00000 is not an AXI slave.
     mem = list(root.iter("MEMRANGE"))
-    require(len(mem) == 3, "OPP_HWH_REQUIRES_THREE_AXI_REGIONS")
+    require(len(mem) == 4, "OPP_HWH_REQUIRES_FOUR_AXI_REGIONS")
     mapped = {}
-    expected_bases = {**BASES, "opp_common": COMMON_BASE}
+    expected_bases = {**BASES, "opp_common": COMMON_BASE, "lt02_diag": LT02_BASE}
     for item in mem:
         require(item.get("MASTERBUSINTERFACE") == "M_AXI_GP0",
                 "SWD_HWH_UNEXPECTED_AXIMASTER")
@@ -151,6 +157,12 @@ def validate_hwh(root: ET.Element, source_sha: str | None = None) -> dict:
         require(SHA40.fullmatch(source_sha) is not None and
                 wide_number(common_params.get("BUILD_ID")) == int(source_sha[:32], 16),
                 "OPP_HWH_BUILD_ID_MISMATCH")
+    lt02 = modules["lt02_diag"]
+    require(number(parameters(lt02).get("AXI_BASE_ADDRESS")) == LT02_BASE and
+            ports(lt02).get("s_axi_aclk") == "ps7_0_FCLK_CLK0" and
+            ports(lt02).get("s_axi_aresetn") ==
+            "rst_ps7_0_100M_peripheral_aresetn",
+            "OPP_HWH_LT02_PARAM_OR_CLOCK_MISMATCH")
     common_wiring = ports(common)
     require(common_wiring.get("s_axi_aclk") == "ps7_0_FCLK_CLK0" and
             common_wiring.get("s_axi_aresetn") ==
@@ -159,15 +171,16 @@ def validate_hwh(root: ET.Element, source_sha: str | None = None) -> dict:
     fabric_wiring = ports(modules["axi_interconnect_0"])
     require(all(fabric_wiring.get(name) == "ps7_0_FCLK_CLK0"
                 for name in ("ACLK", "S00_ACLK", "M00_ACLK", "M01_ACLK",
-                             "M02_ACLK")) and
+                             "M02_ACLK", "M03_ACLK")) and
             all(fabric_wiring.get(name) ==
                 "rst_ps7_0_100M_peripheral_aresetn"
                 for name in ("ARESETN", "S00_ARESETN", "M00_ARESETN",
-                             "M01_ARESETN", "M02_ARESETN")),
+                             "M01_ARESETN", "M02_ARESETN", "M03_ARESETN")),
             "OPP_HWH_INTERCONNECT_CLOCK_RESET_MISMATCH")
     buses = {name: {b.get("NAME"): b.get("BUSNAME")
                     for b in modules[name].iter("BUSINTERFACE")}
-             for name in ("ps7_0", "axi_interconnect_0", "opp_common", *BASES)}
+             for name in ("ps7_0", "axi_interconnect_0", "opp_common",
+                          "lt02_diag", *BASES)}
     fabric_buses = buses["axi_interconnect_0"]
     require(buses["ps7_0"].get("M_AXI_GP0") == fabric_buses.get("S00_AXI") and
             all(fabric_buses.get(port) ==
@@ -175,7 +188,8 @@ def validate_hwh(root: ET.Element, source_sha: str | None = None) -> dict:
                 fabric_buses.get(port) is not None
                 for port, slave in (("M00_AXI", "swd_site1"),
                                     ("M01_AXI", "swd_site2"),
-                                    ("M02_AXI", "opp_common"))),
+                                    ("M02_AXI", "opp_common"),
+                                    ("M03_AXI", "lt02_diag"))),
             "OPP_HWH_INTERCONNECT_ROUTE_MISMATCH")
     exposed = []
     for ext in root.iter("EXTERNALPORTS"):
@@ -187,7 +201,8 @@ def validate_hwh(root: ET.Element, source_sha: str | None = None) -> dict:
     require(actual == set(PINS) and len(actual) == 4 and len(exposed) == len(set(exposed)),
             "SWD_HWH_WRONG_EXTERNAL_SWDPADS")
     return {
-        "regions": {name: {"base": f"0x{value:08X}", "size": LENGTH}
+        "regions": {name: {"base": f"0x{value:08X}", "size": LENGTH,
+                           "resource": RESOURCE_NAMES[name]}
                     for name, value in expected_bases.items()},
         "external_swd_pads": sorted(actual),
         "ps7_fclk_hz": 100000000,
@@ -241,16 +256,23 @@ def pair_manifest(build: Path, source_sha: str, verified_hwh: Path) -> dict:
         "firmware_sha256": sha256(firmware),
         "recovery_name": guard.GOLDEN_RECOVERY_NAME,
         "recovery_sha256": guard.GOLDEN_RECOVERY_SHA256,
-        "abi_version": 0x00010000, "abi_offset": 0x2004,
+        # SWD driver ABI v5 stays the image ABI (B3 qualification and the
+        # Site Worker); Common/LT02 are Root-policy resources, devmem backend.
+        "abi_version": 0x00050001, "abi_offset": 0,
         "identity_words": [[0, 0x00050001, 0xFFFFFFFF],
                            [0x1000, 0x00050002, 0xFFFFFFFF],
                            [0x2000, 0x4D534C50, 0xFFFFFFFF],
                            [0x2004, 0x00010000, 0xFFFFFFFF],
-                           [0x2030, 3, 0xFFFFFFFF]],
+                           [0x2030, 3, 0xFFFFFFFF],
+                           [0xE000, 0x4C543032, 0xFFFFFFFF],
+                           [0xE004, 0x00010000, 0xFFFFFFFF]],
         "site_bitmap": 3, "site_bitmap_offset": 0x2030,
-        "axi_base": 0x43C01000, "axi_bytes": 0x3000,
+        "axi_base": 0x43C01000, "axi_bytes": 0xF000,
         "owner_base": 0x43C00000, "owner_bytes": 0x10000,
-        "expected_uio": {"platform_node": "43c00000.audio-codec-ctrl",
+        "mmio_resources": ["swd-v5-site1", "swd-v5-site2",
+                           "opp-common-v1", "lt02-diag-v1"],
+        "expected_uio": {"backend": "devmem",
+                         "platform_node": "43c00000.audio-codec-ctrl",
                          "driver": "uio_pdrv_genirq",
                          "maps": [[0x43C00000, 0x10000]],
                          "runtime": "suspended"},

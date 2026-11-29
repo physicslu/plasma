@@ -28,6 +28,28 @@ FIRMWARE = Path("/lib/firmware")
 # reviewed privileged-source update (Root code Manifest re-provisioning).
 GOLDEN_RECOVERY_NAME = "base.bin"
 GOLDEN_RECOVERY_SHA256 = "c6768695213c4a9725108351310dc2e23fa4029dbfe9120e155c676cce89e19c"
+# Trusted PYNQ-Z2 PS7 GP0 MMIO Resource Policy (PR #1540). A devmem Image
+# Manifest may only *select* resource names from this table; base, size,
+# type, Site, ABI identity words and access class are device facts kept in
+# this protected tree, so a Manifest can never expand hardware authority.
+# All resources lie inside the bound Linux owner 0x43C00000-0x43C0FFFF.
+# 0x43C04000-0x43C0EFFF stays unallocated for future SWD Sites (#1569).
+# name: (type, site, base, size, ((offset, word), ...), access)
+MMIO_RESOURCES = {
+    "swd-v5-site1": ("swd-site", 1, 0x43C01000, 0x1000,
+                     ((0x000, 0x00050001),), "site-owner"),
+    "swd-v5-site2": ("swd-site", 2, 0x43C02000, 0x1000,
+                     ((0x000, 0x00050002),), "site-owner"),
+    "opp-common-v1": ("ppu-common", 0, 0x43C03000, 0x1000,
+                      ((0x000, 0x4D534C50), (0x004, 0x00010000)),
+                      "identity-ro-scratch-rw"),
+    "lt02-diag-v1": ("diagnostic", 0, 0x43C0F000, 0x1000,
+                     ((0x000, 0x4C543032), (0x004, 0x00010000)),
+                     "diagnostic-exclusive"),
+}
+# A devmem Manifest without ``mmio_resources`` is the historical two-Site
+# ABI-v5 geometry (0x43C01000, 0x2000) and keeps its exact legacy checks.
+LEGACY_DEVMEM_RESOURCES = ("swd-v5-site1", "swd-v5-site2")
 # Retain the historic on-disk lock path so legacy SWD04 and this generic
 # executor cannot both own/configure the same FPGA at once.
 OWNER_DIR = Path("/run/plasma-z2-swd05")
@@ -326,11 +348,43 @@ def _proc_flocks(procroot: Path) -> dict[tuple[int, int], set[tuple[str, str]]]:
     return held
 
 
+def devmem_resources(release) -> dict[str, tuple]:
+    """Root-admitted MMIO resources of a parsed devmem Image Manifest.
+
+    Legacy Manifests map to the exact historical two-Site geometry; declared
+    resources were already checked against MMIO_RESOURCES by the parser.
+    """
+    declared = tuple(getattr(release, "mmio_resources", ()) or ())
+    names = declared or LEGACY_DEVMEM_RESOURCES
+    need(release.expected_uio.get("backend") == "devmem" and
+         release.abi_version == 0x00050001 and release.site_bitmap == 3 and
+         set(LEGACY_DEVMEM_RESOURCES) <= set(names) and
+         all(name in MMIO_RESOURCES for name in names),
+         "DEVMEM_RESOURCES_NOT_ADMITTED")
+    resources = {name: MMIO_RESOURCES[name] for name in names}
+    low = min(item[2] for item in resources.values())
+    high = max(item[2] + item[3] for item in resources.values())
+    need(release.axi_base == low and release.axi_bytes == high - low and
+         (declared or (low, high - low) == (0x43C01000, 0x2000)),
+         "DEVMEM_RESOURCES_NOT_ADMITTED")
+    return resources
+
+
 def site_page(release, site: int) -> tuple[int, int]:
-    need(release.site_bitmap == 3 and release.axi_bytes == 0x2000 and
-         site in (1, 2), "SITE_PAGE_DENIED")
-    base = release.axi_base + (site - 1) * 0x1000
-    return base, base + 0x1000
+    need(site in (1, 2), "SITE_PAGE_DENIED")
+    if not getattr(release, "mmio_resources", ()):
+        # Historical geometry, unchanged.
+        need(release.site_bitmap == 3 and release.axi_bytes == 0x2000,
+             "SITE_PAGE_DENIED")
+        base = release.axi_base + (site - 1) * 0x1000
+        return base, base + 0x1000
+    try:
+        resources = devmem_resources(release)
+    except TargetSafetyDenied as exc:
+        raise TargetSafetyDenied("SITE_PAGE_DENIED") from exc
+    base, size = next((item[2], item[3]) for item in resources.values()
+                      if item[0] == "swd-site" and item[1] == site)
+    return base, base + size
 
 
 def cooperating_site_owners(*, release, admitting_site: int, boot_id: str,

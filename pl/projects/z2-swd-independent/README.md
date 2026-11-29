@@ -32,6 +32,17 @@ does not infer runtime readiness or DUT state. `CAPABILITIES=0` and
 `PPU_STATUS=0` make no unassigned capability/status claim. The verified
 HWH must contain exactly these three non-overlapping 4-KiB GP0 regions.
 
+**PR #1540 (Gate 1 amendment A, 2026-11-29):** the image also carries the
+existing LT02 `pl_mmio_loopback_axi_lite` 2 KiB Data Buffer as a *diagnostic*
+slave at `0x43C0F000–0x43C0FFFF`, the last page of the bound Linux owner, so
+`0x43C04000–0x43C0EFFF` stays free for future SWD Sites (#1569). GP0 map:
+Site 1 `0x43C01000`, Site 2 `0x43C02000`, Common `0x43C03000`, LT02
+`0x43C0F000` (4 KiB each). The paired Manifest is a devmem ABI-v5 image that
+selects these four windows by name from the protected Root
+`MMIO_RESOURCES` policy (`mmio_resources`); Root derives the enclosing
+aperture (`0x43C01000`, `0xF000`) and requires the HWH GP0 map to equal the
+declared resources exactly. Sites remain confined to their own page.
+
 The Host Build writes BIT, HWH, BIN and a source/firmware-hashed candidate
 `plasma-image-manifest.json` under its private build directory. The retained
 `d0add58c` release Manifest remains paired solely to its historical image.

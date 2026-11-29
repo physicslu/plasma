@@ -1597,5 +1597,170 @@ class RootStateAncestorTests(unittest.TestCase):
                 stage._state_file_trusted(require_file=False)
 
 
+
+class MMIOResourceAdmissionTests(unittest.TestCase):
+    """PR #1540 A2: Root-policy MMIO resources; legacy devmem unchanged."""
+
+    LEGACY = ROOT / "pl/hil/releases/swd-independent-d0add58c/plasma-image-manifest.json"
+    WINDOWS = {"swd-v5-site1": 0x43C01000, "swd-v5-site2": 0x43C02000,
+               "opp-common-v1": 0x43C03000, "lt02-diag-v1": 0x43C0F000}
+
+    def legacy(self):
+        return json.loads(self.LEGACY.read_text())
+
+    def candidate(self):
+        data = self.legacy()
+        data.update({
+            "image_id": "z2-swd-opp-v1-aaaaaaaaaaaa",
+            "identity_words": [[0, 0x00050001, 0xFFFFFFFF],
+                               [0x1000, 0x00050002, 0xFFFFFFFF],
+                               [0x2000, 0x4D534C50, 0xFFFFFFFF],
+                               [0x2004, 0x00010000, 0xFFFFFFFF],
+                               [0x2030, 3, 0xFFFFFFFF],
+                               [0xE000, 0x4C543032, 0xFFFFFFFF],
+                               [0xE004, 0x00010000, 0xFFFFFFFF]],
+            "site_bitmap_offset": 0x2030, "axi_bytes": 0xF000,
+            "mmio_resources": list(self.WINDOWS)})
+        return data
+
+    def parse(self, data):
+        return stage.parse_image_manifest_bytes(json.dumps(data).encode())
+
+    def denied(self, data, code):
+        with self.assertRaisesRegex(stage.ImageDeploymentDenied, code):
+            self.parse(data)
+
+    @staticmethod
+    def hwh(bases):
+        ranges = "".join(
+            f"<MEMRANGE MASTERBUSINTERFACE='M_AXI_GP0' BASEVALUE='0x{b:08x}' "
+            f"HIGHVALUE='0x{b + 0xfff:08x}'/>" for b in bases)
+        return (f"<ROOT><SYSTEMINFO BOARD='tul.com.tw:pynq-z2:part0:1.0' "
+                f"DEVICE='7z020' PACKAGE='clg400' SPEEDGRADE='-1'/>{ranges}"
+                f"</ROOT>").encode()
+
+    def test_legacy_manifest_admission_unchanged(self):
+        release = self.parse(self.legacy())
+        self.assertEqual(release.mmio_resources, ())
+        self.assertEqual(set(guard.devmem_resources(release)),
+                         set(guard.LEGACY_DEVMEM_RESOURCES))
+        self.assertEqual(guard.site_page(release, 2), (0x43C02000, 0x43C03000))
+        stage.validate_hwh_bytes(self.hwh([0x43C01000, 0x43C02000]), release)
+        # Legacy HWH may still not map Common outside its 0x2000 aperture.
+        with self.assertRaisesRegex(stage.ImageDeploymentDenied,
+                                    "IMAGE_HWH_RANGE_INVALID"):
+            stage.validate_hwh_bytes(self.hwh([0x43C01000, 0x43C02000,
+                                               0x43C03000]), release)
+
+    def test_common_lt02_image_admission(self):
+        release = self.parse(self.candidate())
+        resources = guard.devmem_resources(release)
+        self.assertEqual(list(resources), list(self.WINDOWS))
+        self.assertEqual(resources["opp-common-v1"][5], "identity-ro-scratch-rw")
+        self.assertEqual(resources["lt02-diag-v1"][0], "diagnostic")
+        self.assertEqual(guard.site_page(release, 1), (0x43C01000, 0x43C02000))
+        self.assertEqual(guard.site_page(release, 2), (0x43C02000, 0x43C03000))
+        stage.validate_hwh_bytes(self.hwh(self.WINDOWS.values()), release)
+
+    def test_hwh_must_equal_declared_resource_map(self):
+        release = self.parse(self.candidate())
+        for bases in ([0x43C01000, 0x43C02000, 0x43C03000],          # missing LT02
+                      [*self.WINDOWS.values(), 0x43C04000],          # extra slave
+                      [0x43C01000, 0x43C02000, 0x43C03000, 0x43C04000]):  # moved
+            with self.assertRaisesRegex(stage.ImageDeploymentDenied,
+                                        "IMAGE_HWH_RESOURCE_MAP_MISMATCH"):
+                stage.validate_hwh_bytes(self.hwh(bases), release)
+
+    def test_untrusted_or_malformed_resource_declarations_rejected(self):
+        cases = {
+            "unknown": ["swd-v5-site1", "swd-v5-site2", "swd-v5-site3"],
+            "duplicate": ["swd-v5-site1", "swd-v5-site2", "swd-v5-site2"],
+            "no_site2": ["swd-v5-site1", "opp-common-v1"],
+            "not_list": "swd-v5-site1",
+            "non_string": ["swd-v5-site1", "swd-v5-site2", 0x43C03000],
+        }
+        for name, value in cases.items():
+            with self.subTest(name):
+                data = self.candidate()
+                data["mmio_resources"] = value
+                self.denied(data, "IMAGE_RESOURCE_UNKNOWN_OR_DUPLICATE")
+
+    def test_manifest_cannot_expand_geometry_or_identity(self):
+        mutations = {
+            "overflow_aperture": ("axi_bytes", 0x10000),
+            "shifted_base": ("axi_base", 0x43C00000),
+            "wrong_abi": ("abi_version", 0x00010000),
+            "abi_offset": ("abi_offset", 0x2004),
+            "site_bitmap": ("site_bitmap", 1),
+        }
+        for name, (key, value) in mutations.items():
+            with self.subTest(name):
+                data = self.candidate()
+                data[key] = value
+                with self.assertRaises(stage.ImageDeploymentDenied):
+                    self.parse(data)
+        data = self.candidate()
+        data["identity_words"] = data["identity_words"][:-1]  # drop LT02 ABI
+        self.denied(data, "DEVMEM_RESOURCE_IMAGE_CONTRACT_DENIED")
+        data = self.candidate()
+        data["identity_words"][2] = [0x2000, 0x12345678, 0xFFFFFFFF]  # wrong MAGIC
+        self.denied(data, "DEVMEM_RESOURCE_IMAGE_CONTRACT_DENIED")
+        data = self.candidate()
+        data["identity_words"][2] = [0x2002, 0x4D534C50, 0xFFFFFFFF]  # misaligned
+        with self.assertRaises(stage.ImageDeploymentDenied):
+            self.parse(data)
+
+    def test_site_bitmap_only_from_common_site_present(self):
+        data = self.candidate()
+        data["site_bitmap_offset"] = 0x1000
+        data["identity_words"][4] = [0x1000, 3, 0xFFFFFFFF]
+        with self.assertRaises(stage.ImageDeploymentDenied):
+            self.parse(data)
+        data = self.candidate()
+        data["mmio_resources"].remove("opp-common-v1")
+        self.denied(data, "IMAGE_RESOURCE_SITE_BITMAP_DENIED")
+
+    def test_uio_backend_cannot_carry_resource_grants(self):
+        data = self.candidate()
+        del data["expected_uio"]["backend"]
+        self.denied(data, "IMAGE_RESOURCES_REQUIRE_DEVMEM")
+
+    def test_resource_release_without_devmem_backend_not_admitted(self):
+        release = replace(self.parse(self.candidate()),
+                          expected_uio={**self.candidate()["expected_uio"],
+                                        "backend": "uio"})
+        with self.assertRaisesRegex(guard.TargetSafetyDenied,
+                                    "DEVMEM_RESOURCES_NOT_ADMITTED"):
+            guard.devmem_resources(release)
+        with self.assertRaisesRegex(guard.TargetSafetyDenied, "SITE_PAGE_DENIED"):
+            guard.site_page(release, 1)
+
+    def test_other_site_owner_may_not_map_common_or_lt02(self):
+        release = self.parse(self.candidate())
+        owners = {"1000": 2}
+        self.assertIsNone(guard._devmem_unproven(
+            "1000", [(0x43C02000, 0x1000)], owners, release))
+        for page in (0x43C01000, 0x43C03000, 0x43C0F000):
+            self.assertEqual(guard._devmem_unproven(
+                "1000", [(page, 0x1000)], owners, release),
+                ("MAPPING_OUTSIDE_SITE_PAGE", "MAPS"))
+
+    def test_site_lease_cannot_open_common_or_lt02_window(self):
+        sys.path.insert(0, str(ROOT / "software/python"))
+        from plasma_interfaces.linux_mmio import LinuxMMIO, MMIOAperture, MMIOError
+        for base in (0x43C03000, 0x43C0F000):
+            with self.subTest(hex(base)), self.assertRaises(MMIOError):
+                LinuxMMIO((MMIOAperture(base, frozenset({0}), frozenset()),),
+                          site_owner=2)
+
+    def test_policy_has_no_overlap_and_stays_in_owner(self):
+        spans = sorted((v[2], v[2] + v[3]) for v in guard.MMIO_RESOURCES.values())
+        self.assertTrue(all(a[1] <= b[0] for a, b in zip(spans, spans[1:])))
+        self.assertTrue(all(0x43C00000 <= lo and hi <= 0x43C10000 for lo, hi in spans))
+        # Future SWD Site pages (#1569) are not allocated.
+        self.assertFalse(any(lo <= 0x43C04000 < hi or lo <= 0x43C05000 < hi
+                             for lo, hi in spans))
+
+
 if __name__ == "__main__":
     unittest.main()
