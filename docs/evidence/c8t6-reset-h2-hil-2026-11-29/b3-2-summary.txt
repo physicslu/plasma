@@ -1,0 +1,4 @@
+b3-2-reset-run batch 83027ffdb1852eb03bb882c70f07a9c9 outcome PASS None activation None
+ job job-20261129-134925-1c40daae run_outcome PASS None safe_off True
+ finalization {"requested": "RESET_RUN", "reported_requested": "RESET_RUN", "execution": "SUCCEEDED", "observed_target_state": "NOT_OBSERVED", "verified": false} observed RESET_RUN
+ plan_ok True readback e691ab23b835bfe0 adapter_khz 2000 resource 861f9edaff7a78e6
