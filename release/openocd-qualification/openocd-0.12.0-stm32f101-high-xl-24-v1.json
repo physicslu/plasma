@@ -40,7 +40,8 @@
         "pin definitions",
         "electrical characteristics"
       ],
-      "original_bytes_attested": false
+      "original_bytes_attested": false,
+      "original_bytes_status": "NOT_ATTESTED"
     },
     "xl": {
       "document": "DocID16553 Rev 5",
@@ -50,7 +51,8 @@
         "pin definitions",
         "electrical characteristics"
       ],
-      "original_bytes_attested": false
+      "original_bytes_attested": false,
+      "original_bytes_status": "NOT_ATTESTED"
     },
     "high_programming": {
       "document": "PM0075 Rev 2",
@@ -60,7 +62,8 @@
         "Main Flash programming and erase",
         "option bytes and read protection"
       ],
-      "original_bytes_attested": false
+      "original_bytes_attested": false,
+      "original_bytes_status": "NOT_ATTESTED"
     },
     "xl_programming": {
       "document": "PM0068 Rev 2",
@@ -70,7 +73,8 @@
         "Main Flash programming and erase",
         "option bytes and read protection"
       ],
-      "original_bytes_attested": false
+      "original_bytes_attested": false,
+      "original_bytes_status": "NOT_ATTESTED"
     },
     "reference": {
       "document": "RM0008 Rev 21",
@@ -79,7 +83,8 @@
         "Flash organization",
         "DBGMCU device ID"
       ],
-      "original_bytes_attested": false
+      "original_bytes_attested": false,
+      "original_bytes_status": "NOT_ATTESTED"
     },
     "high_errata": {
       "document": "ES0340 Rev 17",
@@ -88,7 +93,8 @@
         "applicability and silicon revisions",
         "Flash limitations"
       ],
-      "original_bytes_attested": false
+      "original_bytes_attested": false,
+      "original_bytes_status": "NOT_ATTESTED"
     },
     "xl_errata": {
       "document": "ES0346 Rev 7",
@@ -97,7 +103,8 @@
         "applicability and silicon revisions",
         "Flash limitations"
       ],
-      "original_bytes_attested": false
+      "original_bytes_attested": false,
+      "original_bytes_status": "NOT_ATTESTED"
     }
   },
   "reviewed_operation_scope": [

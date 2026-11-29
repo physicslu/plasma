@@ -2078,6 +2078,7 @@ class OpenOCDSoftwareQualificationRegistry:
         _require(set(documents) == {"high", "xl", "high_programming", "xl_programming",
                                     "reference", "high_errata", "xl_errata"}
                  and all(doc["original_bytes_attested"] is False
+                         and doc["original_bytes_status"] == "NOT_ATTESTED"
                          and doc["reviewed_sections"]
                          and doc["url"].startswith("https://www.st.com/")
                          for doc in documents.values())
