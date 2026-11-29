@@ -70,6 +70,27 @@
       "note": "Official document identity, revision, URL, sections and relevant facts independently reviewed; original PDF bytes/hash NOT_ATTESTED, separately from documentary L2 qualification."
     },
     {
+      "source_id": "st_pm0063_rev2",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "PM0063",
+      "revision": "2",
+      "document_date": "2010-10",
+      "title": "STM32F100xx value line Flash programming",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/programming_manual/pm0063-stm32f100xx-value-line-flash-programming-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "programming_algorithm",
+        "memory_organization",
+        "option_bytes",
+        "security"
+      ],
+      "note": "Official document identity and relevant sections reviewed; original PDF bytes/hash NOT_ATTESTED."
+    },
+    {
       "source_id": "st_pm0075_rev2",
       "manufacturer": "STMicroelectronics",
       "document_number": "PM0075",

@@ -1,0 +1,902 @@
+{
+  "schema_version": 1,
+  "qualification_id": "adr0002-phase2-openocd-012-stm32f100-value-line-61-v1",
+  "status": "reviewed_source_only",
+  "series": "STM32F100",
+  "provider_source_lock_id": "openocd-0.12.0-stm32f1-source-lock-v1",
+  "predecessor": {
+    "path": "release/openocd-qualification/openocd-0.12.0-stm32f101-high-xl-24-v1.json",
+    "git_blob_sha1": "86ed4b464fab16477b417f8d7f655c7a8e3a0ff8"
+  },
+  "authorities": {
+    "production_catalog": {
+      "path": "data/device-catalog/research/stm32f1-commercial-icpn.csv",
+      "git_blob_sha1": "c3219788d61591a63aae8cd8df3d25ef15d5c8f3"
+    },
+    "ordering": {
+      "path": "data/device-catalog/research/stm32f1-ordering-authority-v2.4.json",
+      "git_blob_sha1": "0c4b4b1d2e727726d0431ef89d687a6b6d2e98cf"
+    },
+    "low_medium_profile": {
+      "path": "data/ic-support/profiles/programming/stm32f100-low-medium-flash-v1.json",
+      "git_blob_sha1": "0abdc628724bd3ffe709fd904ff8598b556e5693"
+    },
+    "high_profile": {
+      "path": "data/ic-support/profiles/programming/stm32f100-high-flash-v1.json",
+      "git_blob_sha1": "824787a658548d37f9e81b7bdd94714cfc7721e6"
+    }
+  },
+  "official_documents": {
+    "low_medium": {
+      "document": "DocID16455 Rev 9",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f100v8.pdf",
+      "reviewed_sections": [
+        "device summary",
+        "pin definitions including TFBGA64 balls",
+        "ordering information"
+      ],
+      "original_bytes_attested": false,
+      "original_bytes_status": "NOT_ATTESTED"
+    },
+    "high": {
+      "document": "DS5944 Rev 11",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f100vd.pdf",
+      "reviewed_sections": [
+        "device summary",
+        "LQFP64/100/144 pin definitions",
+        "ordering information"
+      ],
+      "original_bytes_attested": false,
+      "original_bytes_status": "NOT_ATTESTED"
+    },
+    "programming": {
+      "document": "PM0063 Rev 2",
+      "url": "https://www.st.com/resource/en/programming_manual/pm0063-stm32f100xx-value-line-flash-programming-stmicroelectronics.pdf",
+      "reviewed_sections": [
+        "Flash organization",
+        "half-word programming",
+        "page erase"
+      ],
+      "original_bytes_attested": false,
+      "original_bytes_status": "NOT_ATTESTED"
+    },
+    "reference": {
+      "document": "RM0041 Rev 6",
+      "url": "https://www.st.com/resource/en/reference_manual/cd00246267-stm32f100xx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf",
+      "reviewed_sections": [
+        "Flash memory map",
+        "DBGMCU identity and debug pins"
+      ],
+      "original_bytes_attested": false,
+      "original_bytes_status": "NOT_ATTESTED"
+    },
+    "low_medium_errata": {
+      "document": "ES093 Rev 8",
+      "url": "https://www.st.com/resource/en/errata_sheet/es093-stm32f100x4-stm32f100x6-stm32f100x8-and-stm32f100xb-low-and-mediumdensity-value-line-device-errata-stmicroelectronics.pdf",
+      "reviewed_sections": [
+        "applicability",
+        "Flash and debug limitations"
+      ],
+      "original_bytes_attested": false,
+      "original_bytes_status": "NOT_ATTESTED"
+    },
+    "high_errata": {
+      "document": "ES0136 Rev 7",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0136-stm32f100xc-stm32f100xd-and-stm32f100xe-highdensity-value-line-device-errata-stmicroelectronics.pdf",
+      "reviewed_sections": [
+        "applicability",
+        "Flash and debug limitations"
+      ],
+      "original_bytes_attested": false,
+      "original_bytes_status": "NOT_ATTESTED"
+    }
+  },
+  "reviewed_operation_scope": [
+    "probe",
+    "erase",
+    "program",
+    "read",
+    "verify"
+  ],
+  "silicon": {
+    "low_medium": {
+      "device_id": "0x420",
+      "page_size_bytes": 1024,
+      "max_flash_kib": 128
+    },
+    "high": {
+      "device_id": "0x428",
+      "page_size_bytes": 2048,
+      "max_flash_kib": 512
+    }
+  },
+  "package_routes": {
+    "LQFP48": {
+      "pin_count": 48,
+      "swdio": {
+        "signal": "PA13",
+        "pin": 34
+      },
+      "swclk": {
+        "signal": "PA14",
+        "pin": 37
+      }
+    },
+    "LQFP64": {
+      "pin_count": 64,
+      "swdio": {
+        "signal": "PA13",
+        "pin": 46
+      },
+      "swclk": {
+        "signal": "PA14",
+        "pin": 49
+      }
+    },
+    "LQFP100": {
+      "pin_count": 100,
+      "swdio": {
+        "signal": "PA13",
+        "pin": 72
+      },
+      "swclk": {
+        "signal": "PA14",
+        "pin": 76
+      }
+    },
+    "LQFP144": {
+      "pin_count": 144,
+      "swdio": {
+        "signal": "PA13",
+        "pin": 105
+      },
+      "swclk": {
+        "signal": "PA14",
+        "pin": 109
+      }
+    },
+    "TFBGA64": {
+      "pin_count": 64,
+      "swdio": {
+        "signal": "PA13",
+        "pin": "A8"
+      },
+      "swclk": {
+        "signal": "PA14",
+        "pin": "A7"
+      }
+    }
+  },
+  "reviewed_exact_icpn_count": 61,
+  "combined_supported_exact_icpn_count": 236,
+  "non_claims": {
+    "installed_runtime_attested": false,
+    "physical_programming_qualified": false,
+    "execution_authorized": false
+  },
+  "records": [
+    {
+      "icpn": "STM32F100C4T6B",
+      "base_device": "STM32F100C4",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100v8.pdf",
+      "density_class": "low_medium",
+      "package": "LQFP",
+      "pin_count": 48,
+      "option_suffix": "B",
+      "flash_size_bytes": 16384,
+      "page_count": 16,
+      "geometry_id": "stm32f100c4-16k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100C4T6BTR",
+      "base_device": "STM32F100C4",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100v8.pdf",
+      "density_class": "low_medium",
+      "package": "LQFP",
+      "pin_count": 48,
+      "option_suffix": "BTR",
+      "flash_size_bytes": 16384,
+      "page_count": 16,
+      "geometry_id": "stm32f100c4-16k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100C4T7B",
+      "base_device": "STM32F100C4",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100v8.pdf",
+      "density_class": "low_medium",
+      "package": "LQFP",
+      "pin_count": 48,
+      "option_suffix": "B",
+      "flash_size_bytes": 16384,
+      "page_count": 16,
+      "geometry_id": "stm32f100c4-16k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100C6T6B",
+      "base_device": "STM32F100C6",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100v8.pdf",
+      "density_class": "low_medium",
+      "package": "LQFP",
+      "pin_count": 48,
+      "option_suffix": "B",
+      "flash_size_bytes": 32768,
+      "page_count": 32,
+      "geometry_id": "stm32f100c6-32k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100C6T6BTR",
+      "base_device": "STM32F100C6",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100v8.pdf",
+      "density_class": "low_medium",
+      "package": "LQFP",
+      "pin_count": 48,
+      "option_suffix": "BTR",
+      "flash_size_bytes": 32768,
+      "page_count": 32,
+      "geometry_id": "stm32f100c6-32k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100C6T7B",
+      "base_device": "STM32F100C6",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100v8.pdf",
+      "density_class": "low_medium",
+      "package": "LQFP",
+      "pin_count": 48,
+      "option_suffix": "B",
+      "flash_size_bytes": 32768,
+      "page_count": 32,
+      "geometry_id": "stm32f100c6-32k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100C6T7BTR",
+      "base_device": "STM32F100C6",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100v8.pdf",
+      "density_class": "low_medium",
+      "package": "LQFP",
+      "pin_count": 48,
+      "option_suffix": "BTR",
+      "flash_size_bytes": 32768,
+      "page_count": 32,
+      "geometry_id": "stm32f100c6-32k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100C8T6B",
+      "base_device": "STM32F100C8",
+      "source_reference": "https://www.st.com/en/microcontrollers-microprocessors/stm32f100c8.html#plasma-evidence=stm32f1-phase2.6.3-browser-20260829T130248Z-075cb97",
+      "density_class": "low_medium",
+      "package": "LQFP",
+      "pin_count": 48,
+      "option_suffix": "B",
+      "flash_size_bytes": 65536,
+      "page_count": 64,
+      "geometry_id": "stm32f100c8-64k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100C8T6BTR",
+      "base_device": "STM32F100C8",
+      "source_reference": "https://www.st.com/en/microcontrollers-microprocessors/stm32f100c8.html#plasma-evidence=stm32f1-phase2.6.3-browser-20260829T130248Z-075cb97",
+      "density_class": "low_medium",
+      "package": "LQFP",
+      "pin_count": 48,
+      "option_suffix": "BTR",
+      "flash_size_bytes": 65536,
+      "page_count": 64,
+      "geometry_id": "stm32f100c8-64k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100C8T7B",
+      "base_device": "STM32F100C8",
+      "source_reference": "https://www.st.com/en/microcontrollers-microprocessors/stm32f100c8.html#plasma-evidence=stm32f1-phase2.6.3-browser-20260829T130248Z-075cb97",
+      "density_class": "low_medium",
+      "package": "LQFP",
+      "pin_count": 48,
+      "option_suffix": "B",
+      "flash_size_bytes": 65536,
+      "page_count": 64,
+      "geometry_id": "stm32f100c8-64k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100C8T7BTR",
+      "base_device": "STM32F100C8",
+      "source_reference": "https://www.st.com/en/microcontrollers-microprocessors/stm32f100c8.html#plasma-evidence=stm32f1-phase2.6.3-browser-20260829T130248Z-075cb97",
+      "density_class": "low_medium",
+      "package": "LQFP",
+      "pin_count": 48,
+      "option_suffix": "BTR",
+      "flash_size_bytes": 65536,
+      "page_count": 64,
+      "geometry_id": "stm32f100c8-64k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100CBT6B",
+      "base_device": "STM32F100CB",
+      "source_reference": "https://www.st.com/en/microcontrollers-microprocessors/stm32f100cb.html#plasma-evidence=stm32f1-phase2.9-scaleout-batch1-2026-08-29-retained-20260829T161336Z-396213d",
+      "density_class": "low_medium",
+      "package": "LQFP",
+      "pin_count": 48,
+      "option_suffix": "B",
+      "flash_size_bytes": 131072,
+      "page_count": 128,
+      "geometry_id": "stm32f100cb-128k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100CBT6BTR",
+      "base_device": "STM32F100CB",
+      "source_reference": "https://www.st.com/en/microcontrollers-microprocessors/stm32f100cb.html#plasma-evidence=stm32f1-phase2.9-scaleout-batch1-2026-08-29-retained-20260829T161336Z-396213d",
+      "density_class": "low_medium",
+      "package": "LQFP",
+      "pin_count": 48,
+      "option_suffix": "BTR",
+      "flash_size_bytes": 131072,
+      "page_count": 128,
+      "geometry_id": "stm32f100cb-128k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100CBT7B",
+      "base_device": "STM32F100CB",
+      "source_reference": "https://www.st.com/en/microcontrollers-microprocessors/stm32f100cb.html#plasma-evidence=stm32f1-phase2.9-scaleout-batch1-2026-08-29-retained-20260829T161336Z-396213d",
+      "density_class": "low_medium",
+      "package": "LQFP",
+      "pin_count": 48,
+      "option_suffix": "B",
+      "flash_size_bytes": 131072,
+      "page_count": 128,
+      "geometry_id": "stm32f100cb-128k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100CBT7BTR",
+      "base_device": "STM32F100CB",
+      "source_reference": "https://www.st.com/en/microcontrollers-microprocessors/stm32f100cb.html#plasma-evidence=stm32f1-phase2.9-scaleout-batch1-2026-08-29-retained-20260829T161336Z-396213d",
+      "density_class": "low_medium",
+      "package": "LQFP",
+      "pin_count": 48,
+      "option_suffix": "BTR",
+      "flash_size_bytes": 131072,
+      "page_count": 128,
+      "geometry_id": "stm32f100cb-128k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100R4H6B",
+      "base_device": "STM32F100R4",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100v8.pdf",
+      "density_class": "low_medium",
+      "package": "TFBGA",
+      "pin_count": 64,
+      "option_suffix": "B",
+      "flash_size_bytes": 16384,
+      "page_count": 16,
+      "geometry_id": "stm32f100r4-16k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100R4T6B",
+      "base_device": "STM32F100R4",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100v8.pdf",
+      "density_class": "low_medium",
+      "package": "LQFP",
+      "pin_count": 64,
+      "option_suffix": "B",
+      "flash_size_bytes": 16384,
+      "page_count": 16,
+      "geometry_id": "stm32f100r4-16k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100R4T6BTR",
+      "base_device": "STM32F100R4",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100v8.pdf",
+      "density_class": "low_medium",
+      "package": "LQFP",
+      "pin_count": 64,
+      "option_suffix": "BTR",
+      "flash_size_bytes": 16384,
+      "page_count": 16,
+      "geometry_id": "stm32f100r4-16k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100R6H6B",
+      "base_device": "STM32F100R6",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100v8.pdf",
+      "density_class": "low_medium",
+      "package": "TFBGA",
+      "pin_count": 64,
+      "option_suffix": "B",
+      "flash_size_bytes": 32768,
+      "page_count": 32,
+      "geometry_id": "stm32f100r6-32k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100R6T6B",
+      "base_device": "STM32F100R6",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100v8.pdf",
+      "density_class": "low_medium",
+      "package": "LQFP",
+      "pin_count": 64,
+      "option_suffix": "B",
+      "flash_size_bytes": 32768,
+      "page_count": 32,
+      "geometry_id": "stm32f100r6-32k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100R6T6BTR",
+      "base_device": "STM32F100R6",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100v8.pdf",
+      "density_class": "low_medium",
+      "package": "LQFP",
+      "pin_count": 64,
+      "option_suffix": "BTR",
+      "flash_size_bytes": 32768,
+      "page_count": 32,
+      "geometry_id": "stm32f100r6-32k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100R8H6B",
+      "base_device": "STM32F100R8",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100v8.pdf",
+      "density_class": "low_medium",
+      "package": "TFBGA",
+      "pin_count": 64,
+      "option_suffix": "B",
+      "flash_size_bytes": 65536,
+      "page_count": 64,
+      "geometry_id": "stm32f100r8-64k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100R8H7B",
+      "base_device": "STM32F100R8",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100v8.pdf",
+      "density_class": "low_medium",
+      "package": "TFBGA",
+      "pin_count": 64,
+      "option_suffix": "B",
+      "flash_size_bytes": 65536,
+      "page_count": 64,
+      "geometry_id": "stm32f100r8-64k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100R8T6B",
+      "base_device": "STM32F100R8",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100v8.pdf",
+      "density_class": "low_medium",
+      "package": "LQFP",
+      "pin_count": 64,
+      "option_suffix": "B",
+      "flash_size_bytes": 65536,
+      "page_count": 64,
+      "geometry_id": "stm32f100r8-64k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100R8T6BTR",
+      "base_device": "STM32F100R8",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100v8.pdf",
+      "density_class": "low_medium",
+      "package": "LQFP",
+      "pin_count": 64,
+      "option_suffix": "BTR",
+      "flash_size_bytes": 65536,
+      "page_count": 64,
+      "geometry_id": "stm32f100r8-64k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100R8T7B",
+      "base_device": "STM32F100R8",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100v8.pdf",
+      "density_class": "low_medium",
+      "package": "LQFP",
+      "pin_count": 64,
+      "option_suffix": "B",
+      "flash_size_bytes": 65536,
+      "page_count": 64,
+      "geometry_id": "stm32f100r8-64k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100R8T7BTR",
+      "base_device": "STM32F100R8",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100v8.pdf",
+      "density_class": "low_medium",
+      "package": "LQFP",
+      "pin_count": 64,
+      "option_suffix": "BTR",
+      "flash_size_bytes": 65536,
+      "page_count": 64,
+      "geometry_id": "stm32f100r8-64k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100RBH6B",
+      "base_device": "STM32F100RB",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100v8.pdf",
+      "density_class": "low_medium",
+      "package": "TFBGA",
+      "pin_count": 64,
+      "option_suffix": "B",
+      "flash_size_bytes": 131072,
+      "page_count": 128,
+      "geometry_id": "stm32f100rb-128k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100RBH6BTR",
+      "base_device": "STM32F100RB",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100v8.pdf",
+      "density_class": "low_medium",
+      "package": "TFBGA",
+      "pin_count": 64,
+      "option_suffix": "BTR",
+      "flash_size_bytes": 131072,
+      "page_count": 128,
+      "geometry_id": "stm32f100rb-128k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100RBT6B",
+      "base_device": "STM32F100RB",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100v8.pdf",
+      "density_class": "low_medium",
+      "package": "LQFP",
+      "pin_count": 64,
+      "option_suffix": "B",
+      "flash_size_bytes": 131072,
+      "page_count": 128,
+      "geometry_id": "stm32f100rb-128k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100RBT6BTR",
+      "base_device": "STM32F100RB",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100v8.pdf",
+      "density_class": "low_medium",
+      "package": "LQFP",
+      "pin_count": 64,
+      "option_suffix": "BTR",
+      "flash_size_bytes": 131072,
+      "page_count": 128,
+      "geometry_id": "stm32f100rb-128k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100RCT6B",
+      "base_device": "STM32F100RC",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100vd.pdf",
+      "density_class": "high",
+      "package": "LQFP",
+      "pin_count": 64,
+      "option_suffix": "B",
+      "flash_size_bytes": 262144,
+      "page_count": 128,
+      "geometry_id": "stm32f100rc-256k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100RCT6BTR",
+      "base_device": "STM32F100RC",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100vd.pdf",
+      "density_class": "high",
+      "package": "LQFP",
+      "pin_count": 64,
+      "option_suffix": "BTR",
+      "flash_size_bytes": 262144,
+      "page_count": 128,
+      "geometry_id": "stm32f100rc-256k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100RCT7B",
+      "base_device": "STM32F100RC",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100vd.pdf",
+      "density_class": "high",
+      "package": "LQFP",
+      "pin_count": 64,
+      "option_suffix": "B",
+      "flash_size_bytes": 262144,
+      "page_count": 128,
+      "geometry_id": "stm32f100rc-256k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100RDT6B",
+      "base_device": "STM32F100RD",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100vd.pdf",
+      "density_class": "high",
+      "package": "LQFP",
+      "pin_count": 64,
+      "option_suffix": "B",
+      "flash_size_bytes": 393216,
+      "page_count": 192,
+      "geometry_id": "stm32f100rd-384k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100RDT6BTR",
+      "base_device": "STM32F100RD",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100vd.pdf",
+      "density_class": "high",
+      "package": "LQFP",
+      "pin_count": 64,
+      "option_suffix": "BTR",
+      "flash_size_bytes": 393216,
+      "page_count": 192,
+      "geometry_id": "stm32f100rd-384k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100RDT7B",
+      "base_device": "STM32F100RD",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100vd.pdf",
+      "density_class": "high",
+      "package": "LQFP",
+      "pin_count": 64,
+      "option_suffix": "B",
+      "flash_size_bytes": 393216,
+      "page_count": 192,
+      "geometry_id": "stm32f100rd-384k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100RET6B",
+      "base_device": "STM32F100RE",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100vd.pdf",
+      "density_class": "high",
+      "package": "LQFP",
+      "pin_count": 64,
+      "option_suffix": "B",
+      "flash_size_bytes": 524288,
+      "page_count": 256,
+      "geometry_id": "stm32f100re-512k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100RET6BTR",
+      "base_device": "STM32F100RE",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100vd.pdf",
+      "density_class": "high",
+      "package": "LQFP",
+      "pin_count": 64,
+      "option_suffix": "BTR",
+      "flash_size_bytes": 524288,
+      "page_count": 256,
+      "geometry_id": "stm32f100re-512k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100RET7BTR",
+      "base_device": "STM32F100RE",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100vd.pdf",
+      "density_class": "high",
+      "package": "LQFP",
+      "pin_count": 64,
+      "option_suffix": "BTR",
+      "flash_size_bytes": 524288,
+      "page_count": 256,
+      "geometry_id": "stm32f100re-512k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100V8T6B",
+      "base_device": "STM32F100V8",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100v8.pdf",
+      "density_class": "low_medium",
+      "package": "LQFP",
+      "pin_count": 100,
+      "option_suffix": "B",
+      "flash_size_bytes": 65536,
+      "page_count": 64,
+      "geometry_id": "stm32f100v8-64k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100V8T6BTR",
+      "base_device": "STM32F100V8",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100v8.pdf",
+      "density_class": "low_medium",
+      "package": "LQFP",
+      "pin_count": 100,
+      "option_suffix": "BTR",
+      "flash_size_bytes": 65536,
+      "page_count": 64,
+      "geometry_id": "stm32f100v8-64k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100V8T7B",
+      "base_device": "STM32F100V8",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100v8.pdf",
+      "density_class": "low_medium",
+      "package": "LQFP",
+      "pin_count": 100,
+      "option_suffix": "B",
+      "flash_size_bytes": 65536,
+      "page_count": 64,
+      "geometry_id": "stm32f100v8-64k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100VBT6B",
+      "base_device": "STM32F100VB",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100v8.pdf",
+      "density_class": "low_medium",
+      "package": "LQFP",
+      "pin_count": 100,
+      "option_suffix": "B",
+      "flash_size_bytes": 131072,
+      "page_count": 128,
+      "geometry_id": "stm32f100vb-128k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100VBT6BTR",
+      "base_device": "STM32F100VB",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100v8.pdf",
+      "density_class": "low_medium",
+      "package": "LQFP",
+      "pin_count": 100,
+      "option_suffix": "BTR",
+      "flash_size_bytes": 131072,
+      "page_count": 128,
+      "geometry_id": "stm32f100vb-128k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100VBT7B",
+      "base_device": "STM32F100VB",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100v8.pdf",
+      "density_class": "low_medium",
+      "package": "LQFP",
+      "pin_count": 100,
+      "option_suffix": "B",
+      "flash_size_bytes": 131072,
+      "page_count": 128,
+      "geometry_id": "stm32f100vb-128k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100VCT6B",
+      "base_device": "STM32F100VC",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100vd.pdf",
+      "density_class": "high",
+      "package": "LQFP",
+      "pin_count": 100,
+      "option_suffix": "B",
+      "flash_size_bytes": 262144,
+      "page_count": 128,
+      "geometry_id": "stm32f100vc-256k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100VCT6BTR",
+      "base_device": "STM32F100VC",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100vd.pdf",
+      "density_class": "high",
+      "package": "LQFP",
+      "pin_count": 100,
+      "option_suffix": "BTR",
+      "flash_size_bytes": 262144,
+      "page_count": 128,
+      "geometry_id": "stm32f100vc-256k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100VDT6B",
+      "base_device": "STM32F100VD",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100vd.pdf",
+      "density_class": "high",
+      "package": "LQFP",
+      "pin_count": 100,
+      "option_suffix": "B",
+      "flash_size_bytes": 393216,
+      "page_count": 192,
+      "geometry_id": "stm32f100vd-384k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100VDT6BTR",
+      "base_device": "STM32F100VD",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100vd.pdf",
+      "density_class": "high",
+      "package": "LQFP",
+      "pin_count": 100,
+      "option_suffix": "BTR",
+      "flash_size_bytes": 393216,
+      "page_count": 192,
+      "geometry_id": "stm32f100vd-384k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100VDT7B",
+      "base_device": "STM32F100VD",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100vd.pdf",
+      "density_class": "high",
+      "package": "LQFP",
+      "pin_count": 100,
+      "option_suffix": "B",
+      "flash_size_bytes": 393216,
+      "page_count": 192,
+      "geometry_id": "stm32f100vd-384k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100VET6B",
+      "base_device": "STM32F100VE",
+      "source_reference": "https://www.st.com/en/microcontrollers-microprocessors/stm32f100ve.html#plasma-evidence=stm32f1-phase2.9-scaleout-batch1-2026-08-29-retained-20260829T161336Z-396213d",
+      "density_class": "high",
+      "package": "LQFP",
+      "pin_count": 100,
+      "option_suffix": "B",
+      "flash_size_bytes": 524288,
+      "page_count": 256,
+      "geometry_id": "stm32f100ve-512k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100VET6BTR",
+      "base_device": "STM32F100VE",
+      "source_reference": "https://www.st.com/en/microcontrollers-microprocessors/stm32f100ve.html#plasma-evidence=stm32f1-phase2.9-scaleout-batch1-2026-08-29-retained-20260829T161336Z-396213d",
+      "density_class": "high",
+      "package": "LQFP",
+      "pin_count": 100,
+      "option_suffix": "BTR",
+      "flash_size_bytes": 524288,
+      "page_count": 256,
+      "geometry_id": "stm32f100ve-512k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100VET7B",
+      "base_device": "STM32F100VE",
+      "source_reference": "https://www.st.com/en/microcontrollers-microprocessors/stm32f100ve.html#plasma-evidence=stm32f1-phase2.9-scaleout-batch1-2026-08-29-retained-20260829T161336Z-396213d",
+      "density_class": "high",
+      "package": "LQFP",
+      "pin_count": 100,
+      "option_suffix": "B",
+      "flash_size_bytes": 524288,
+      "page_count": 256,
+      "geometry_id": "stm32f100ve-512k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100ZCT6B",
+      "base_device": "STM32F100ZC",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100vd.pdf",
+      "density_class": "high",
+      "package": "LQFP",
+      "pin_count": 144,
+      "option_suffix": "B",
+      "flash_size_bytes": 262144,
+      "page_count": 128,
+      "geometry_id": "stm32f100zc-256k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100ZDT6B",
+      "base_device": "STM32F100ZD",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100vd.pdf",
+      "density_class": "high",
+      "package": "LQFP",
+      "pin_count": 144,
+      "option_suffix": "B",
+      "flash_size_bytes": 393216,
+      "page_count": 192,
+      "geometry_id": "stm32f100zd-384k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100ZDT6BTR",
+      "base_device": "STM32F100ZD",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100vd.pdf",
+      "density_class": "high",
+      "package": "LQFP",
+      "pin_count": 144,
+      "option_suffix": "BTR",
+      "flash_size_bytes": 393216,
+      "page_count": 192,
+      "geometry_id": "stm32f100zd-384k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100ZET6B",
+      "base_device": "STM32F100ZE",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100vd.pdf",
+      "density_class": "high",
+      "package": "LQFP",
+      "pin_count": 144,
+      "option_suffix": "B",
+      "flash_size_bytes": 524288,
+      "page_count": 256,
+      "geometry_id": "stm32f100ze-512k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100ZET6BTR",
+      "base_device": "STM32F100ZE",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100vd.pdf",
+      "density_class": "high",
+      "package": "LQFP",
+      "pin_count": 144,
+      "option_suffix": "BTR",
+      "flash_size_bytes": 524288,
+      "page_count": 256,
+      "geometry_id": "stm32f100ze-512k-catalog-v1"
+    },
+    {
+      "icpn": "STM32F100ZET7B",
+      "base_device": "STM32F100ZE",
+      "source_reference": "https://www.st.com/resource/en/datasheet/stm32f100vd.pdf",
+      "density_class": "high",
+      "package": "LQFP",
+      "pin_count": 144,
+      "option_suffix": "B",
+      "flash_size_bytes": 524288,
+      "page_count": 256,
+      "geometry_id": "stm32f100ze-512k-catalog-v1"
+    }
+  ],
+  "excluded_exact_icpns": {
+    "STM32F100VET6": "ES0136 Rev 7 applies only to high-density sales types with internal code B"
+  }
+}
