@@ -512,21 +512,29 @@ def test_real_ic_support_baseline_matches_the_electrical_reference():
 
 # ------------------------------------------------------- Batch (fake PPU)
 
-def batch_rig(tmp_path, catalog_db, effective_sha, spawn_batch=None):
+def batch_rig(tmp_path, catalog_db, effective_sha, spawn_batch=None, *, aliases=("z2",),
+              gateways=None, per_alias=None):
+    """``gateways`` (dict) receives one fake PPU per alias when given."""
     from .test_bundle_programming_workflow import EXTRA_RESOURCES  # noqa: F401
     from .test_programming_batch_targets import (
         ACTIVE_SHA, Coordinators, FakeCoordinator, MultiplexGateway, Registry, image)
 
-    coordinator = FakeCoordinator(active_sha=ACTIVE_SHA)
-    gateway = MultiplexGateway(image=image(), coordinator=coordinator,
-                               resource_for=lambda _a: effective_sha)
+    coordinators, by_endpoint, endpoints = {}, {}, {}
+    for index, alias in enumerate(aliases):
+        coordinators[alias] = FakeCoordinator(active_sha=ACTIVE_SHA)
+        endpoints[alias] = f"http://192.0.2.{10 + index}:18080"
+        by_endpoint[endpoints[alias]] = MultiplexGateway(
+            image=image(), coordinator=coordinators[alias],
+            resource_for=lambda _a: effective_sha, **(per_alias or {}).get(alias, {}))
+        if gateways is not None:
+            gateways[alias] = by_endpoint[endpoints[alias]]
+    gateway = by_endpoint[endpoints[aliases[0]]]
     root = tmp_path / "routes"
     root.mkdir()
     shutil.copy(ROUTES / f"{PHYSICAL}.json", root)
     workflow = BundleProgrammingWorkflow(
-        coordinator=Coordinators({"z2": coordinator}),
-        registry=Registry({"z2": "http://192.0.2.10:18080"}),
-        gateway_client_factory=lambda endpoint, timeout: gateway,
+        coordinator=Coordinators(coordinators), registry=Registry(endpoints),
+        gateway_client_factory=lambda endpoint, timeout: by_endpoint[endpoint],
         gate=PPUOperationGate(), request_timeout_s=5.0, routes_root=root,
         journal_path=tmp_path / "runs.json",
         sleep=lambda _s: None, spawn=lambda target: target(), poll_interval_s=0.0)
@@ -538,11 +546,11 @@ def batch_rig(tmp_path, catalog_db, effective_sha, spawn_batch=None):
     return batches, workflow, gateway
 
 
-def _batch_body(workflow, profile, **extra):
+def _batch_body(workflow, profile, *, targets=None, **extra):
     from .test_programming_batch_targets import image
 
     start = workflow.issue_batch_start({"kind": "batch"})["start"]["start_id"]
-    return {"icpn": ICPN, "targets": [{"ppu_alias": "z2", "site_ids": [2, 3]}],
+    return {"icpn": ICPN, "targets": targets or [{"ppu_alias": "z2", "site_ids": [2, 3]}],
             "operations": ["erase", "program", "verify"],
             "image_base64": base64.b64encode(image()).decode(), "image_filename": "app.bin",
             "start_id": start, "profile": profile, **extra}
@@ -617,6 +625,206 @@ def test_batch_refuses_a_stale_mismatched_or_unpermitted_profile(tmp_path, catal
         # Refused before the start is consumed: the operator may resend it.
         assert workflow._starts[body["start_id"]]["state"] == "ISSUED"
     assert not [post for post in gateway.posts if "job_binding" in post]
+
+
+# ------------------------- Phase 4: the frozen revision under every lifecycle path
+
+TWO_PPUS = [{"ppu_alias": "z2", "site_ids": [2, 3]}, {"ppu_alias": "z2b", "site_ids": [2]}]
+
+
+def profile_batch_rig(tmp_path, catalog_db, **rig):
+    from .test_bundle_programming_workflow import register_resource
+
+    base = route()
+    document = edited(base, clock=2_000_000, region=(BASE, 0x8000))
+    effective_sha = register_resource(profile_v2.apply_profile(base, snapshot(document)))
+    gateways = {}
+    batches, workflow, _gateway = batch_rig(tmp_path, catalog_db, effective_sha,
+                                            aliases=("z2", "z2b"), gateways=gateways, **rig)
+    created = workflow.profiles.create({"display_name": "Fast", "base_route_id": PHYSICAL,
+                                        "profile": document})["profile"]
+    reference = {"profile_id": created["profile_id"], "revision": 1,
+                 "snapshot_sha256": created["snapshot_sha256"]}
+
+    def edit_then_delete():
+        workflow.profiles.update(created["profile_id"], {
+            "revision": 1, "display_name": "Edited", "base_route_id": PHYSICAL,
+            "profile": edited(base, clock=4_000_000, region=(BASE, 0x8000))})
+        workflow.profiles.delete(created["profile_id"], 2)
+
+    return batches, workflow, gateways, reference, effective_sha, edit_then_delete
+
+
+def jobs_of(gateways):
+    return [post for gateway in gateways.values() for post in gateway.posts
+            if "job_binding" in post]
+
+
+def assert_one_revision(posts, frozen_sha, effective_sha):
+    assert posts
+    assert {p["execution_intent"]["profile_snapshot_sha256"] for p in posts} == {frozen_sha}
+    assert {p["job_binding"]["resource_set_sha256"] for p in posts} == {effective_sha}
+
+
+def test_retry_resends_the_frozen_revision_after_the_profile_changed(tmp_path, catalog_db):
+    deferred = []
+    batches, workflow, gateways, reference, effective_sha, edit_then_delete = profile_batch_rig(
+        tmp_path, catalog_db, spawn_batch=deferred.append,
+        per_alias={"z2": {"job_final": ["failed", "success"]}})
+    accepted = batches.start_batch(_batch_body(workflow, reference, targets=TWO_PPUS,
+                                               retry_limit=1))["batch"]
+    edit_then_delete()
+    deferred.pop()()
+    batch = batches.status_batch(accepted["batch_id"])["batch"]
+    assert batch["outcome"] == "PASS", json.dumps(batch)[:3000]
+    assert sorted(len(u["attempts"]) for u in batch["units"]) == [1, 1, 2]   # one Retry
+    posts = jobs_of(gateways)
+    assert len(posts) == 4
+    assert_one_revision(posts, reference["snapshot_sha256"], effective_sha)
+    assert batch["profile"]["revision"] == 1
+
+
+def test_stop_queuing_keeps_the_frozen_revision_and_queues_nothing(tmp_path, catalog_db):
+    import threading
+
+    from .test_programming_batch_targets import defer_admission
+
+    batches, workflow, gateways, reference, effective_sha, edit_then_delete = profile_batch_rig(
+        tmp_path, catalog_db)
+    stopped, seen = threading.Event(), {}
+    defer_admission(batches, workflow, lambda alias, site: (alias, site) != ("z2", 2), stopped)
+    original = gateways["z2"].relay
+
+    def relay(method, path, **kw):
+        if method == "GET" and path.startswith("/api/status?job=") and not seen:
+            edit_then_delete()
+            seen["view"] = batches.request_stop_batch(next(iter(batches._batches)),
+                                                      {"stop": "STOP_QUEUING"})
+            stopped.set()
+        return original(method, path, **kw)
+
+    gateways["z2"].relay = relay
+    accepted = batches.start_batch(_batch_body(workflow, reference, targets=TWO_PPUS))["batch"]
+    batch = batches.status_batch(accepted["batch_id"])["batch"]
+    assert [(u["ppu_alias"], u["site_id"], u["status"]) for u in batch["units"]] == [
+        ("z2", 2, "FINISHED"), ("z2", 3, "SKIPPED"), ("z2b", 2, "SKIPPED")]
+    assert batch["execution_status"] == "STOPPED" and batch["outcome"] == "PARTIAL"
+    assert_one_revision(jobs_of(gateways), reference["snapshot_sha256"], effective_sha)
+    assert len(jobs_of(gateways)) == 1
+    assert batch["profile"]["snapshot_sha256"] == reference["snapshot_sha256"]
+
+
+def test_outcome_unknown_and_manager_restart_keep_the_frozen_revision(tmp_path, catalog_db):
+    held = []
+    batches, workflow, gateways, reference, effective_sha, edit_then_delete = profile_batch_rig(
+        tmp_path, catalog_db, spawn_batch=held.append, per_alias={"z2b": {"post_raises": True}})
+    accepted = batches.start_batch(_batch_body(workflow, reference, targets=TWO_PPUS))["batch"]
+    edit_then_delete()
+    held.pop()()
+    batch = batches.status_batch(accepted["batch_id"])["batch"]
+    # A Job that may have reached the PPU is UNKNOWN, latched and never resent.
+    assert [u["outcome"] for u in batch["units"]] == ["PASS", "PASS", "OUTCOME_UNKNOWN"]
+    assert workflow._unknown_latched("z2b") is not None
+    assert len(gateways["z2b"].posts) == 1
+    assert_one_revision(jobs_of(gateways), reference["snapshot_sha256"], effective_sha)
+    # Manager restart (new coordinator over the same journal), Profile deleted:
+    # the Batch still names, and Recovery reads, its own frozen Snapshot.
+    reloaded = ProgrammingBatchCoordinator(workflow, journal_path=tmp_path / "batches.json")
+    kept = reloaded.status_batch(accepted["batch_id"])["batch"]
+    assert kept["profile"] == batch["profile"]
+    assert kept["profile"]["snapshot"] == snapshot(edited(
+        route(), clock=2_000_000, region=(BASE, 0x8000))).data
+    assert [u["outcome"] for u in kept["units"]] == ["PASS", "PASS", "OUTCOME_UNKNOWN"]
+    assert len(jobs_of(gateways)) == 3
+
+
+def test_a_restart_during_a_profile_attempt_is_unknown_and_resends_nothing(tmp_path, catalog_db):
+    held = []
+    batches, workflow, gateways, reference, _sha, edit_then_delete = profile_batch_rig(
+        tmp_path, catalog_db, spawn_batch=held.append)
+    workflow.spawn = held.append
+    accepted = batches.start_batch(_batch_body(workflow, reference, targets=TWO_PPUS))["batch"]
+    edit_then_delete()
+
+    class Died(BaseException):
+        pass
+
+    batches.sleep = lambda _s: (_ for _ in ()).throw(Died())
+    with pytest.raises(Died):
+        held.pop()()
+    sent = len(jobs_of(gateways))
+    reloaded = ProgrammingBatchCoordinator(workflow, journal_path=tmp_path / "batches.json")
+    batch = reloaded.status_batch(accepted["batch_id"])["batch"]
+    assert {u["outcome"] for u in batch["units"]} <= {"OUTCOME_UNKNOWN", "BLOCKED"}
+    assert "OUTCOME_UNKNOWN" in {u["outcome"] for u in batch["units"]}
+    assert batch["profile"]["snapshot_sha256"] == reference["snapshot_sha256"]
+    assert len(jobs_of(gateways)) == sent                    # nothing resent
+
+
+def test_f101_qualification_publish_and_rollback_keep_v4_profiles(tmp_path):
+    """#1565 delta: the F101 L1 -> L2 Official publish and its rollback on a
+    v4 database (Profiles saved) leave every Profile row and revision intact."""
+    from collections import Counter
+
+    from plasma_web.device_catalog import get_default_device_catalog
+    from plasma_web.programming_qualification import (
+        get_default_programming_qualification_registry)
+
+    from .test_catalog_sqlite_repository import _reviewed_l2_packet
+
+    catalog = get_default_device_catalog()
+    registry = get_default_programming_qualification_registry()
+    exacts = [row for row in catalog.records
+              if row.identifier.startswith("STM32F101") and row.base_device[10] in "468B"
+              and row.identifier != "STM32F101RBH6"]
+    keys = {(row.vendor.casefold(), row.identifier.casefold()) for row in exacts}
+    assert len(exacts) == 30
+
+    class BeforeF101:
+        _catalog = catalog
+
+        def describe(self, manufacturer, exact_icpn):
+            q = registry.describe(manufacturer, exact_icpn)
+            if (manufacturer.casefold(), exact_icpn.casefold()) not in keys:
+                return q
+            q = json.loads(json.dumps(q))
+            q.update(state="CANDIDATE", reviewed=False, catalog_level=1,
+                     catalog_level_state="PROGRAMMING_CANDIDATE", job_selectable=False,
+                     provider=None, programming=None, operations={})
+            q.pop("qualification_gaps", None)
+            return q
+
+    database = tmp_path / "f101.sqlite3"
+    repo = CatalogSqliteShadowRepository(database)
+    initial = repo.import_verified_manifest(default_catalog_manifest_path(),
+                                            qualification_registry=BeforeF101())
+    l2_before = Counter(q["catalog_level"] for q in repo.read_active().qualifications.values())[2]
+    created = _save(repo, edited(route(), clock=2_000_000))   # v3 -> v4
+
+    def profile_rows():
+        with sqlite3.connect(database) as conn:
+            assert conn.execute("PRAGMA user_version").fetchone()[0] == 4
+            return (conn.execute("SELECT * FROM programming_profiles").fetchall(),
+                    conn.execute("SELECT * FROM programming_profile_revisions").fetchall())
+
+    stored = profile_rows()
+    changes = []
+    for row in exacts:
+        q = json.loads(json.dumps(registry.describe(row.vendor, row.identifier)))
+        _reviewed_l2_packet(row, q, tmp_path / f"{row.identifier}-reviewed.json")
+        changes.append({"record": asdict(row), "qualification": q})
+    published = repo.publish_staged(repo.stage_revision(changes, actor="f101"), actor="f101")
+    after = CatalogSqliteShadowRepository(database).read_active()      # Manager restart
+    assert published != initial and profile_rows() == stored
+    # Relative to the imported Catalog: later qualifications on main move the total.
+    assert Counter(q["catalog_level"] for q in after.qualifications.values())[2] == l2_before + 30
+    assert all(after.qualifications[key]["job_selectable"] for key in keys)
+    # A Profile belongs to its exact ICPN: an F101 has none (no F101 Route).
+    assert repo.programming_profiles("STM32F101C8T6") == []
+    repo.rollback(initial, actor="f101")
+    assert repo.read_active().revision_sha256 == initial and profile_rows() == stored
+    assert repo.programming_profile(created["profile_id"])["snapshot_sha256"] == \
+        created["snapshot_sha256"]
 
 
 # ---------------------------------- Provider receives the edited setting

@@ -268,6 +268,14 @@ fixture Route → Receipt → edit → stale revision 409 → READ reset 422 →
 r2). Physical HIL: NOT_RUN; a Mock RESET_* permission is never a Physical Route permission
 (the shipped C8T6 Route still permits `NO_RESET` only).
 
+## Phase 4 — Mock System Acceptance and Deployment Readiness
+
+Acceptance evidence, cross-version (live Controller / PPU code) results and the
+lockstep deploy / `--backup` / `--restore` rollback procedure:
+[ppv2-phase4-mock-acceptance-2026-11-29](../evidence/ppv2-phase4-mock-acceptance-2026-11-29/README.md).
+Controller Side and PPU Side move in lockstep; restore the Catalog database only
+with `--restore` (WAL mode), never by copying the file.
+
 ## Hardware actions (reserved for a later real Hardware Adapter)
 
 | Action | Typed fields | Notes |
