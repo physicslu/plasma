@@ -197,6 +197,35 @@ class CatalogSqliteShadowRepository:
             ))
         return result
 
+    @classmethod
+    def prepare_product_rows(
+        cls,
+        catalog: DeviceCatalog,
+        qualification_registry: ProgrammingQualificationRegistry,
+    ) -> list[tuple[str, str, str, str]]:
+        """Engineering-side input to the new product snapshot publication.
+
+        Reuse canonical source/registry matching and exact identity checks.
+        This prepares rows only: it does not authorize or activate publication.
+        Existing live paths are not switched until the product validators,
+        trusted Publisher and packaging cutover are complete.
+        """
+        from .catalog_product_projection import project_product_qualification
+
+        if qualification_registry is None:
+            raise DeviceCatalogIntegrityError("product projection requires qualified source")
+        prepared = cls._prepared_rows(catalog, qualification_registry)
+        records = {_identity(record): record for record in catalog.records}
+        result = []
+        for vendor, icpn, record_json, qualification_json in prepared:
+            if qualification_json is None:
+                raise DeviceCatalogIntegrityError("product qualification missing")
+            product = project_product_qualification(
+                records[(vendor, icpn)], json.loads(qualification_json)
+            )
+            result.append((vendor, icpn, record_json, _encoded(product)))
+        return result
+
     @staticmethod
     def _fingerprint(
         metadata: dict[str, Any],
