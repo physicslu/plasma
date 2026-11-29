@@ -6,7 +6,7 @@ from copy import deepcopy
 
 import pytest
 
-from plasma_web.catalog_product_projection import project_product_qualification
+from plasma_web.catalog_product_projection import project_product_qualification, validate_product_qualification
 from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository
 from plasma_web.device_catalog import DeviceCatalogIntegrityError, get_default_device_catalog
 from plasma_web.programming_qualification import get_default_programming_qualification_registry
@@ -25,6 +25,7 @@ def test_current_canonical_catalog_product_projection() -> None:
         assert json.loads(record_json)["identifier"] == record.identifier
         source = registry.describe(record.vendor, record.identifier)
         product = json.loads(qualification_json)
+        validate_product_qualification(record, product)
         for key in (
             "catalog_level", "catalog_level_state", "state", "selector_visible",
             "job_selectable", "provider", "programming", "operations",
@@ -88,3 +89,62 @@ def test_projection_rejects_inconsistent_results(changes) -> None:
     source.update(changes)
     with pytest.raises(DeviceCatalogIntegrityError):
         project_product_qualification(record, source)
+
+@pytest.mark.parametrize("mutation", [
+    "wrong_icpn", "wrong_provider", "missing_configuration", "wrong_site",
+    "failed_configuration", "invented_socket", "duplicate_configuration",
+])
+def test_product_read_validator_rejects_inconsistent_physical_configuration(mutation) -> None:
+    registry = get_default_programming_qualification_registry()
+    record = registry._catalog.resolve("STMicroelectronics", "STM32F103C8T6")
+    product = project_product_qualification(record, registry.describe(record.vendor, record.identifier))
+    configurations = product["verified_configurations"]
+    first = configurations[0]
+    if mutation == "wrong_icpn":
+        first["identity"]["icpn"] = "OTHER"
+    elif mutation == "wrong_provider":
+        first["engine"]["provider_id"] = "other"
+    elif mutation == "missing_configuration":
+        configurations.clear()
+    elif mutation == "wrong_site":
+        first["ppu_site"]["site_id"] = 0
+    elif mutation == "failed_configuration":
+        first["result"] = "FAILED"
+    elif mutation == "invented_socket":
+        product["socket_ready"] = True
+    else:
+        configurations.append(deepcopy(first))
+    with pytest.raises(DeviceCatalogIntegrityError):
+        validate_product_qualification(record, product)
+
+
+def test_product_read_validator_rejects_embedded_engineering_fields() -> None:
+    registry = get_default_programming_qualification_registry()
+    record = registry._catalog.resolve("STMicroelectronics", "STM32F103C8T6")
+    product = project_product_qualification(record, registry.describe(record.vendor, record.identifier))
+    product["verified_configurations"][0]["evidence"] = [{"path": "engineering/receipt.json"}]
+    with pytest.raises(DeviceCatalogIntegrityError, match="non-product fields"):
+        validate_product_qualification(record, product)
+
+
+@pytest.mark.parametrize("mutation", ["provider", "profile", "erase", "anchor", "socket"])
+def test_product_read_validator_rejects_inconsistent_family_ready(mutation) -> None:
+    registry = get_default_programming_qualification_registry()
+    record, source = next(
+        (record, source) for record in registry._catalog.records
+        if (source := registry.describe(record.vendor, record.identifier)).get("family_ready")
+    )
+    product = project_product_qualification(record, source)
+    family = product["family_ready"]
+    if mutation == "provider":
+        family["provider"]["version"] = "other"
+    elif mutation == "profile":
+        family["programming_profile_id"] = "other"
+    elif mutation == "erase":
+        family["erase_unit_bytes"] *= 2
+    elif mutation == "anchor":
+        family["anchor_configuration_id"] = ""
+    else:
+        product["socket_ready"] = True
+    with pytest.raises(DeviceCatalogIntegrityError):
+        validate_product_qualification(record, product)

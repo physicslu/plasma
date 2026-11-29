@@ -155,6 +155,67 @@ def project_product_qualification(
     _require((result["family_ready"] is not None) is
              (result.get("ppu_readiness_source") == "FAMILY_DERIVED"),
              "Family Ready/source mismatch")
+    # Product-side consistency is independent of documentary qualification.
+    # In particular, a readiness bit cannot stand in for a configuration.
+    direct = False
+    socket_ready = False
+    configuration_ids: set[str] = set()
+    for configuration in result["verified_configurations"]:
+        kind = configuration.get("verification_type")
+        identity = configuration["identity"]
+        engine = configuration["engine"]
+        configuration_id = configuration.get("configuration_id")
+        _require(isinstance(configuration_id, str) and bool(configuration_id)
+                 and configuration_id not in configuration_ids, "invalid configuration identity")
+        configuration_ids.add(configuration_id)
+        _require(configuration.get("result") == "PASSED"
+                 and kind in ("PPU_SITE", "SOCKET_ADAPTER")
+                 and identity == {"manufacturer": record.vendor, "icpn": record.identifier,
+                                  "package": record.package, "pin_count": record.pin_count},
+                 "configuration exact identity/result mismatch")
+        provider = result["provider"] or {}
+        _require(bool(provider.get("provider_id")) and bool(provider.get("version"))
+                 and engine.get("provider_id") == provider.get("provider_id")
+                 and engine.get("provider_version") == provider.get("version"),
+                 "configuration Provider mismatch")
+        site = configuration["ppu_site"].get("site_id")
+        _require(type(site) is int and site > 0, "invalid configuration Site")
+        if kind == "PPU_SITE":
+            _require(configuration.get("connection_mode") == "DIRECT_WIRE"
+                     and configuration["socket"] is None, "invalid direct PPU configuration")
+            direct = True
+        else:
+            socket = configuration["socket"] or {}
+            _require(configuration.get("connection_mode") == "SOCKET_ADAPTER"
+                     and all(isinstance(socket.get(key), str) and socket[key]
+                             for key in ("model", "revision")), "invalid Socket configuration")
+            socket_ready = True
+    family = result["family_ready"]
+    if family is not None:
+        provider = result["provider"] or {}
+        programming = result["programming"] or {}
+        _require(not configurations and family.get("evidence_origin") == "FAMILY_DERIVED"
+                 and bool(family.get("group_id")) and bool(family.get("anchor_configuration_id"))
+                 and all(family["provider"].get(key) == provider.get(key)
+                         and bool(provider.get(key))
+                         for key in ("provider_id", "version", "target_config", "flash_driver"))
+                 and family.get("programming_profile_id") == programming.get("programming_profile_id")
+                 and family.get("erase_unit_bytes") == programming.get("flash_geometry", {}).get("erase_unit_bytes"),
+                 "Family Ready Provider/Profile/configuration mismatch")
+    _require(result["ppu_ready"] is (direct or family is not None)
+             and result["socket_ready"] is socket_ready
+             and result.get("ppu_readiness_source") ==
+             ("DIRECT_HIL" if direct else "FAMILY_DERIVED" if family is not None else None),
+             "configuration/readiness mismatch")
     # A source-only evidence field (publication_evidence, route_evidence,
     # qualification_gaps, raw receipts, provenance, source locks) is not copied.
     return deepcopy(result)
+
+def validate_product_qualification(record: DeviceCatalogRecord, qualification: dict[str, Any]) -> None:
+    """Validate a stored product row without accessing engineering evidence.
+
+    Require the exact canonical projection, rather than silently stripping
+    unexpected fields on read. This verifies consistency, not publisher identity.
+    """
+    projected = project_product_qualification(record, qualification)
+    _require(projected == qualification, "non-product fields in stored qualification")
