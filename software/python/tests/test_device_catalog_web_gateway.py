@@ -180,7 +180,7 @@ class DeviceCatalogWebGatewayTests(unittest.TestCase):
             64,
         )
 
-    def test_unreviewed_vfqfpn36_source_mismatch_remains_unknown(self) -> None:
+    def test_reviewed_vfqfpn36_exact_is_l2_without_physical_claim(self) -> None:
         status, payload = self.request("/api/devices/search?q=STM32F103T8U6&limit=1")
         self.assertEqual(status, 200)
         self.assertEqual(payload["count"], 1)
@@ -188,11 +188,12 @@ class DeviceCatalogWebGatewayTests(unittest.TestCase):
         self.assertEqual(result["icpn"], "STM32F103T8U6")
         self.assertEqual(result["backend"]["mapping_status"], "mapped")
         qualification = result["programming_qualification"]
-        self.assertEqual(qualification["state"], "UNKNOWN")
-        self.assertFalse(qualification["reviewed"])
-        self.assertIsNone(qualification["provider"])
-        self.assertEqual(qualification["operations"], {})
-        self.assertIsNone(qualification["programming"])
+        self.assertEqual(qualification["state"], "SUPPORTED")
+        self.assertTrue(qualification["reviewed"])
+        self.assertEqual(qualification["provider"]["flash_driver"], "stm32f1x")
+        self.assertEqual(qualification["programming"]["memory_geometry_profile_id"],
+                         "stm32f103t8-64k-v0")
+        self.assertFalse(qualification["physical_programming_qualified"])
 
     def test_stm32f103_bounded_direct_applicability_is_phase2_supported(self) -> None:
         cases = (
@@ -620,17 +621,17 @@ class DeviceCatalogWebGatewayTests(unittest.TestCase):
             self.assertEqual(l2["total_count"], 0)
 
     def test_customer_selector_filters_l1_l2_and_l3_server_side(self) -> None:
-        status, l1 = self.request("/api/devices/search?q=STM32F103T8U6&levels=1&limit=5")
+        status, l1 = self.request("/api/devices/search?q=STM32F103RBH6R&levels=1&limit=5")
         self.assertEqual(status, 200)
         self.assertEqual(l1["levels"], [1])
         self.assertGreaterEqual(l1["count"], 1)
-        self.assertEqual(l1["results"][0]["icpn"], "STM32F103T8U6")
+        self.assertEqual(l1["results"][0]["icpn"], "STM32F103RBH6R")
         self.assertEqual(l1["results"][0]["catalog_level"], 1)
         self.assertEqual(l1["results"][0]["catalog_level_state"], "PROGRAMMING_CANDIDATE")
         self.assertFalse(l1["results"][0]["job_selectable"])
         self.assertTrue(l1["results"][0]["programming_qualification"]["selector_visible"])
 
-        status, l1_as_l2 = self.request("/api/devices/search?q=STM32F103T8U6&levels=2&limit=5")
+        status, l1_as_l2 = self.request("/api/devices/search?q=STM32F103RBH6R&levels=2&limit=5")
         self.assertEqual(status, 200)
         self.assertEqual(l1_as_l2["count"], 0)
         self.assertEqual(l1_as_l2["total_count"], 0)

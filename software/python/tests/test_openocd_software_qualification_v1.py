@@ -14,6 +14,7 @@ from plasma_web.openocd_software_qualification import (
     F101_HIGH_XL_QUALIFICATION_REL,
     F100_QUALIFICATION_REL,
     CONNECTIVITY_QUALIFICATION_REL,
+    VFQFPN36_QUALIFICATION_REL,
     REQUIRED_OPERATIONS,
     ROOT,
     get_default_openocd_software_qualification_registry,
@@ -34,6 +35,7 @@ EVIDENCE_FILES = (
     "release/openocd-qualification/stm32f103-xl-target-config-source-lock-v1.json",
     "data/ic-support/target/stm32f103xl.cfg",
     "release/openocd-qualification/openocd-0.12.0-stm32f103-v11.json",
+    VFQFPN36_QUALIFICATION_REL,
     "release/openocd-qualification/openocd-0.12.0-stm32f102-13-v1.json",
     "release/openocd-qualification/openocd-0.12.0-stm32f101-low-medium-30-v1.json",
     "release/openocd-qualification/openocd-0.12.0-stm32f101-high-xl-24-v1.json",
@@ -93,6 +95,7 @@ EVIDENCE_FILES = (
     "data/ic-support/profiles/memory-geometry/stm32f103ze-512k-v0.json",
     "data/device-catalog/research/stm32f1-ordering-authority-v2.4.json",
     "data/device-catalog/research/stm32f1-commercial-icpn.csv",
+    "data/device-catalog/research/stm32f1-commercial-icpn-v2.csv",
 )
 
 
@@ -107,6 +110,8 @@ def copy_evidence_tree(destination: Path) -> None:
     ]
     low_paths += [f"data/ic-support/profiles/memory-geometry/stm32f103{base}-{size}k-v0.json"
                   for base, size in (("c4", 16), ("c6", 32), ("r4", 16), ("r6", 32))]
+    low_paths += [f"data/ic-support/profiles/memory-geometry/stm32f103{base}-{size}k-v0.json"
+                  for base, size in (("t4", 16), ("t6", 32), ("t8", 64), ("tb", 128))]
     for rel in (*EVIDENCE_FILES, *low_paths):
         src = ROOT / rel
         dst = destination / rel
@@ -212,7 +217,9 @@ class OpenOCDSoftwareQualificationV1Tests(unittest.TestCase):
         connectivity = tuple(row.identifier for row in self.catalog.records
                              if row.identifier.startswith(("STM32F105", "STM32F107"))
                              and row.identifier not in {"STM32F105RCT6V", "STM32F105RCT6W"})
-        expected = tuple(sorted((*expected, *extra, *LOW_DENSITY_EXACT, *XL_EXACT,
+        vfqfpn = tuple(item["icpn"] for item in json.loads(
+            (ROOT / VFQFPN36_QUALIFICATION_REL).read_text())["records"])
+        expected = tuple(sorted((*expected, *extra, *LOW_DENSITY_EXACT, *XL_EXACT, *vfqfpn,
                                  *f102, *f101, *f100, *connectivity)))
         self.assertEqual(
             self.registry.supported_exact_icpns("STMicroelectronics"),
@@ -347,7 +354,7 @@ class OpenOCDSoftwareQualificationV1Tests(unittest.TestCase):
     def test_same_base_or_cfg_without_exact_review_does_not_grant_supported(self):
         # Unreviewed VFQFPN36 exact ICPN remains L1 despite a shared medium-density driver.
         self.assertEqual(
-            self.registry.state_for("STMicroelectronics", "STM32F103T8U6"),
+            self.registry.state_for("STMicroelectronics", "STM32F103TBU7TR"),
             "UNKNOWN",
         )
         # A syntactically plausible but non-admitted exact order code is never synthesized.
@@ -382,7 +389,7 @@ class OpenOCDSoftwareQualificationV1Tests(unittest.TestCase):
             self.registry.state_for("STMicroelectronics", "STM32F407VGT6"),
             "UNKNOWN",
         )
-        self.assertIsNone(self.registry.lookup("STMicroelectronics", "STM32F103T8U6"))
+        self.assertIsNone(self.registry.lookup("STMicroelectronics", "STM32F103TBU7TR"))
         self.assertIsNone(self.registry.lookup("STMicroelectronics", "STM32F103V8T7"))
 
     def test_projection_separates_supported_from_unreviewed_mapping(self):
@@ -435,7 +442,7 @@ class OpenOCDSoftwareQualificationV1Tests(unittest.TestCase):
                     expected_pages,
                 )
 
-        unreviewed = self.registry.describe("STMicroelectronics", "STM32F103T8U6")
+        unreviewed = self.registry.describe("STMicroelectronics", "STM32F103TBU7TR")
         self.assertEqual(unreviewed["software_state"], "UNKNOWN")
         self.assertFalse(unreviewed["reviewed"])
         self.assertIsNone(unreviewed["provider"])
@@ -462,21 +469,54 @@ class OpenOCDSoftwareQualificationV1Tests(unittest.TestCase):
     def test_default_registry_is_available_in_full_source_tree(self):
         registry = get_default_openocd_software_qualification_registry()
         self.assertIsNotNone(registry)
-        self.assertEqual(registry.summary["supported_exact_icpns"], 264)
-        self.assertEqual(registry.summary["reviewed_exact_icpns"], 264)
+        self.assertEqual(registry.summary["supported_exact_icpns"], 274)
+        self.assertEqual(registry.summary["reviewed_exact_icpns"], 274)
         self.assertEqual(
             registry.summary["unreviewed_default_unknown_exact_icpns"],
-            registry.summary["catalog_exact_icpns"] - 264,
+            registry.summary["catalog_exact_icpns"] - 274,
         )
         self.assertEqual(
             registry.summary["qualification_id"],
-            "adr0002-phase2-openocd-012-stm32f105-f107-connectivity-30-v1",
+            "adr0002-phase2-openocd-012-stm32f103-vfqfpn36-10-v1",
         )
         self.assertEqual(
             registry.summary["selector_visibility_rule"],
             "CATALOG_LEVEL_2_PROGRAMMABLE",
         )
-        self.assertEqual(len(registry.reviewed_exact_keys), 264)
+        self.assertEqual(len(registry.reviewed_exact_keys), 274)
+
+    def test_vfqfpn36_exact_packet_geometry_and_fail_closed_mutations(self):
+        packet = json.loads((ROOT / VFQFPN36_QUALIFICATION_REL).read_text())
+        exact = {r["icpn"] for r in packet["records"]}
+        self.assertEqual(len(exact), 10)
+        self.assertEqual(len([r for r in self.catalog.records
+                              if r.identifier in exact and r.package == "VFQFPN"]), 10)
+        for raw in packet["records"]:
+            q = self.registry.describe("STMicroelectronics", raw["icpn"])
+            self.assertEqual(q["software_state"], "SUPPORTED")
+            self.assertEqual(q["programming"]["flash_geometry"]["main_flash_size_bytes"],
+                             raw["main_flash_size_bytes"])
+            self.assertEqual(q["programming"]["flash_geometry"]["page_count"],
+                             raw["page_count"])
+            self.assertEqual(set(q["operations"]), set(REQUIRED_OPERATIONS))
+            self.assertFalse(q["physical_programming_qualified"])
+        for mutate in (
+            lambda p: p["package_route"]["pins"].update({"PA13/SWDIO": 24}),
+            lambda p: p["records"][0].update(device_id="0x410"),
+            lambda p: p["records"][0].update(main_flash_size_bytes=32768),
+            lambda p: p["records"][4].update(packing_equivalent_to="STM32F103T8U7"),
+            lambda p: p["records"].append({"icpn": "STM32F103TBU7TR"}),
+            lambda p: p["source_locks"][0].update(git_blob_sha1="0" * 40),
+            lambda p: p["raw_flash_capacity_policy"].update(fallback_is_qualification_authority=True),
+        ):
+            with self.subTest(mutate=mutate), tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                copy_evidence_tree(root)
+                changed = json.loads(json.dumps(packet))
+                mutate(changed)
+                (root / VFQFPN36_QUALIFICATION_REL).write_text(json.dumps(changed))
+                with self.assertRaises(DeviceCatalogIntegrityError):
+                    OpenOCDSoftwareQualificationRegistry(self.catalog, root)
 
     def test_f102_exact_e_p_v_r_and_source_lock_fail_closed(self):
         evidence = json.loads((ROOT / F102_QUALIFICATION_REL).read_text())
@@ -709,12 +749,7 @@ class OpenOCDSoftwareQualificationV1Tests(unittest.TestCase):
                 self.assertFalse(row["installed_runtime_attested"])
                 self.assertFalse(row["physical_programming_qualified"])
 
-        excluded = (
-            "STM32F103RBH6R", "STM32F103RBH6RTR",
-            "STM32F103T8U6", "STM32F103T8U6TR",
-            "STM32F103T8U7", "STM32F103T8U7TR",
-            "STM32F103TBU6", "STM32F103TBU6TR", "STM32F103TBU7",
-        )
+        excluded = ("STM32F103RBH6R", "STM32F103RBH6RTR")
         for icpn in excluded:
             with self.subTest(excluded=icpn):
                 result = self.registry.describe("STMicroelectronics", icpn)

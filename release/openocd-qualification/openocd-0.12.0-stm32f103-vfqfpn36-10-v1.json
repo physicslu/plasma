@@ -1,0 +1,329 @@
+{
+  "schema_version": 1,
+  "qualification_id": "adr0002-phase2-openocd-012-stm32f103-vfqfpn36-10-v1",
+  "predecessor": {
+    "qualification_id": "adr0002-phase2-openocd-012-stm32f105-f107-connectivity-30-v1",
+    "supported_exact_icpn_count": 264
+  },
+  "production_catalog": {
+    "path": "data/device-catalog/research/stm32f1-commercial-icpn-v2.csv",
+    "git_blob_sha1": "5221891da96cee6927fea92cac33e2b7f73cea28",
+    "sha256": "2836d878ee5401c68d0471fb9d16dabbd03573346894f53092dbbb8a17c5a001",
+    "row_count": 280
+  },
+  "provider_source_lock_id": "openocd-0.12.0-stm32f1-source-lock-v1",
+  "provider": {
+    "provider_id": "openocd-upstream",
+    "version": "0.12.0",
+    "source_commit": "9ea7f3d647c8ecf6b0f1424002dfc3f4504a162c",
+    "runtime_id": "0.12.0-9ea7f3d647c8",
+    "target_config": "tcl/target/stm32f1x.cfg",
+    "flash_driver": "stm32f1x"
+  },
+  "manufacturer_evidence": {
+    "low": {
+      "datasheet": "DS5936 Rev 7",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f103c6.pdf",
+      "locators": [
+        "Fig. 7 p25",
+        "Table 5",
+        "Fig. 38-39 pp75-77",
+        "Ordering Table 58"
+      ],
+      "programming_manual": "PM0075 Rev 2",
+      "reference_manual": "RM0008",
+      "errata": "ES0348 Rev 10: STM32F103T4/T6 suffix A; Flash BSY delay reviewed",
+      "errata_url": "https://www.st.com/resource/en/errata_sheet/es0348-stm32f101x46-stm32f102x46-stm32f103x46-device-errata-stmicroelectronics.pdf"
+    },
+    "medium": {
+      "datasheet": "DS5319 Rev 20",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f103c8.pdf",
+      "locators": [
+        "Table 2",
+        "Fig. 8 p25",
+        "Table 5 pp27-33",
+        "Fig. 41-42 pp80-82",
+        "Ordering section 7 p104"
+      ],
+      "programming_manual": "PM0075 Rev 2",
+      "reference_manual": "RM0008",
+      "errata": "ES096 Rev 15: T8 explicit; TB omitted from Table 1, applicability NOT_VERIFIED; Flash BSY delay reviewed",
+      "errata_url": "https://www.st.com/resource/en/errata_sheet/es096-stm32f101x8b-stm32f102x8b-and-stm32f103x8b-mediumdensity-device-limitations-stmicroelectronics.pdf"
+    }
+  },
+  "source_bytes_status": "SOURCE_BYTES_NOT_ARCHIVED",
+  "package_route": {
+    "package": "VFQFPN",
+    "pin_count": 36,
+    "pins": {
+      "PA13/SWDIO": 25,
+      "PA14/SWCLK": 28,
+      "NRST": 4,
+      "BOOT0": 35,
+      "VDD": [
+        1,
+        19,
+        27
+      ],
+      "VSS": [
+        18,
+        26,
+        36
+      ],
+      "VDDA": 6,
+      "VSSA": 5
+    },
+    "physical_socket_verified": false
+  },
+  "operation_scope": [
+    "probe",
+    "erase",
+    "program",
+    "read",
+    "verify"
+  ],
+  "blocked_operations": [
+    "mass_erase",
+    "option_bytes",
+    "otp",
+    "rdp_mutation",
+    "wp_mutation"
+  ],
+  "non_claims": {
+    "installed_runtime_attested": false,
+    "physical_programming_qualified": false,
+    "execution_authorized": false,
+    "ppu_family_ready": false
+  },
+  "records": [
+    {
+      "icpn": "STM32F103T4U6A",
+      "base_device": "STM32F103T4",
+      "density": "low",
+      "temperature_grade": "6",
+      "packing_equivalent_to": null,
+      "device_id": "0x412",
+      "geometry_profile_id": "stm32f103t4-16k-v0",
+      "geometry_git_blob_sha1": "05084bfcef200f4c212723200a6f43caa1c3ff08",
+      "programming_profile_id": "stm32f1-low-density-flash-v0",
+      "main_flash_size_bytes": 16384,
+      "page_count": 16,
+      "flash_banks": 1,
+      "operations": [
+        "probe",
+        "erase",
+        "program",
+        "read",
+        "verify"
+      ]
+    },
+    {
+      "icpn": "STM32F103T6U6A",
+      "base_device": "STM32F103T6",
+      "density": "low",
+      "temperature_grade": "6",
+      "packing_equivalent_to": null,
+      "device_id": "0x412",
+      "geometry_profile_id": "stm32f103t6-32k-v0",
+      "geometry_git_blob_sha1": "5c238b13751e21c16b21f2ff842bc4335207ab17",
+      "programming_profile_id": "stm32f1-low-density-flash-v0",
+      "main_flash_size_bytes": 32768,
+      "page_count": 32,
+      "flash_banks": 1,
+      "operations": [
+        "probe",
+        "erase",
+        "program",
+        "read",
+        "verify"
+      ]
+    },
+    {
+      "icpn": "STM32F103T6U7A",
+      "base_device": "STM32F103T6",
+      "density": "low",
+      "temperature_grade": "7",
+      "packing_equivalent_to": null,
+      "device_id": "0x412",
+      "geometry_profile_id": "stm32f103t6-32k-v0",
+      "geometry_git_blob_sha1": "5c238b13751e21c16b21f2ff842bc4335207ab17",
+      "programming_profile_id": "stm32f1-low-density-flash-v0",
+      "main_flash_size_bytes": 32768,
+      "page_count": 32,
+      "flash_banks": 1,
+      "operations": [
+        "probe",
+        "erase",
+        "program",
+        "read",
+        "verify"
+      ]
+    },
+    {
+      "icpn": "STM32F103T8U6",
+      "base_device": "STM32F103T8",
+      "density": "medium",
+      "temperature_grade": "6",
+      "packing_equivalent_to": null,
+      "device_id": "0x410",
+      "geometry_profile_id": "stm32f103t8-64k-v0",
+      "geometry_git_blob_sha1": "c7e1ae0fb138934199a4c8e8a82ef99f17325bb5",
+      "programming_profile_id": "stm32f1-medium-density-flash-v0",
+      "main_flash_size_bytes": 65536,
+      "page_count": 64,
+      "flash_banks": 1,
+      "operations": [
+        "probe",
+        "erase",
+        "program",
+        "read",
+        "verify"
+      ]
+    },
+    {
+      "icpn": "STM32F103T8U6TR",
+      "base_device": "STM32F103T8",
+      "density": "medium",
+      "temperature_grade": "6",
+      "packing_equivalent_to": "STM32F103T8U6",
+      "device_id": "0x410",
+      "geometry_profile_id": "stm32f103t8-64k-v0",
+      "geometry_git_blob_sha1": "c7e1ae0fb138934199a4c8e8a82ef99f17325bb5",
+      "programming_profile_id": "stm32f1-medium-density-flash-v0",
+      "main_flash_size_bytes": 65536,
+      "page_count": 64,
+      "flash_banks": 1,
+      "operations": [
+        "probe",
+        "erase",
+        "program",
+        "read",
+        "verify"
+      ]
+    },
+    {
+      "icpn": "STM32F103T8U7",
+      "base_device": "STM32F103T8",
+      "density": "medium",
+      "temperature_grade": "7",
+      "packing_equivalent_to": null,
+      "device_id": "0x410",
+      "geometry_profile_id": "stm32f103t8-64k-v0",
+      "geometry_git_blob_sha1": "c7e1ae0fb138934199a4c8e8a82ef99f17325bb5",
+      "programming_profile_id": "stm32f1-medium-density-flash-v0",
+      "main_flash_size_bytes": 65536,
+      "page_count": 64,
+      "flash_banks": 1,
+      "operations": [
+        "probe",
+        "erase",
+        "program",
+        "read",
+        "verify"
+      ]
+    },
+    {
+      "icpn": "STM32F103T8U7TR",
+      "base_device": "STM32F103T8",
+      "density": "medium",
+      "temperature_grade": "7",
+      "packing_equivalent_to": "STM32F103T8U7",
+      "device_id": "0x410",
+      "geometry_profile_id": "stm32f103t8-64k-v0",
+      "geometry_git_blob_sha1": "c7e1ae0fb138934199a4c8e8a82ef99f17325bb5",
+      "programming_profile_id": "stm32f1-medium-density-flash-v0",
+      "main_flash_size_bytes": 65536,
+      "page_count": 64,
+      "flash_banks": 1,
+      "operations": [
+        "probe",
+        "erase",
+        "program",
+        "read",
+        "verify"
+      ]
+    },
+    {
+      "icpn": "STM32F103TBU6",
+      "base_device": "STM32F103TB",
+      "density": "medium",
+      "temperature_grade": "6",
+      "packing_equivalent_to": null,
+      "device_id": "0x410",
+      "geometry_profile_id": "stm32f103tb-128k-v0",
+      "geometry_git_blob_sha1": "686d6eec1f6cc739b1a9932bf62bd3bbd25003d7",
+      "programming_profile_id": "stm32f1-medium-density-flash-v0",
+      "main_flash_size_bytes": 131072,
+      "page_count": 128,
+      "flash_banks": 1,
+      "operations": [
+        "probe",
+        "erase",
+        "program",
+        "read",
+        "verify"
+      ]
+    },
+    {
+      "icpn": "STM32F103TBU6TR",
+      "base_device": "STM32F103TB",
+      "density": "medium",
+      "temperature_grade": "6",
+      "packing_equivalent_to": "STM32F103TBU6",
+      "device_id": "0x410",
+      "geometry_profile_id": "stm32f103tb-128k-v0",
+      "geometry_git_blob_sha1": "686d6eec1f6cc739b1a9932bf62bd3bbd25003d7",
+      "programming_profile_id": "stm32f1-medium-density-flash-v0",
+      "main_flash_size_bytes": 131072,
+      "page_count": 128,
+      "flash_banks": 1,
+      "operations": [
+        "probe",
+        "erase",
+        "program",
+        "read",
+        "verify"
+      ]
+    },
+    {
+      "icpn": "STM32F103TBU7",
+      "base_device": "STM32F103TB",
+      "density": "medium",
+      "temperature_grade": "7",
+      "packing_equivalent_to": null,
+      "device_id": "0x410",
+      "geometry_profile_id": "stm32f103tb-128k-v0",
+      "geometry_git_blob_sha1": "686d6eec1f6cc739b1a9932bf62bd3bbd25003d7",
+      "programming_profile_id": "stm32f1-medium-density-flash-v0",
+      "main_flash_size_bytes": 131072,
+      "page_count": 128,
+      "flash_banks": 1,
+      "operations": [
+        "probe",
+        "erase",
+        "program",
+        "read",
+        "verify"
+      ]
+    }
+  ],
+  "source_locks": [
+    {
+      "path": "release/openocd-qualification/stm32f103-low-density-ds5936-source-lock-v1.json",
+      "git_blob_sha1": "9efb62f463e9180457f7afbc63a30aabdb75b7de"
+    },
+    {
+      "path": "data/ic-support/benchmarks/stm32f103c/source-lock.json",
+      "git_blob_sha1": "ad2ae3f33147546315d997ea7bb0393547789edc"
+    },
+    {
+      "path": "release/openocd-qualification/openocd-0.12.0-stm32f1-source-lock-v1.json",
+      "git_blob_sha1": "cd51329857250a24fcb5cc34b14d20076f648462"
+    }
+  ],
+  "raw_flash_capacity_policy": {
+    "device_id_and_size_must_match": true,
+    "fallback_is_qualification_authority": false,
+    "mismatch_rejected": true
+  }
+}
