@@ -24,7 +24,9 @@ spec.loader.exec_module(builder)
 V01 = ROOT / "docs/evidence/bluepill-z2-flash-2026-10-27/firmware/plasma-blue-pill-cdc.bin"
 # The current E/P/V/R Profile changes canonical Bundle bytes and Resource identity.
 # This golden digest covers new output; historical archives/receipts are untouched.
-EXPECTED_V01_BUNDLE_SHA = "b42df06ca97b7b43cebb5d09f4cd86451a38c18a14fbd3459e2dc45502684fc0"
+# 2026-11-29: the C8T6 Route's Completion Policy (NO_RESET/RESET_HALT/RESET_RUN)
+# adds plasma-completion.json to the Profile package.
+EXPECTED_V01_BUNDLE_SHA = "aac05136bd190ca8d745fe17d2105b71150ed75770fef32b4686bf99d4d94a7d"
 
 
 def test_v01_fixture_exact_source_reproduces_same_zip(tmp_path):

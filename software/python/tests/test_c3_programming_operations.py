@@ -43,6 +43,8 @@ LEGAL = [["erase"], ["program"], ["verify"], ["erase", "program"], ["program", "
 
 def ops_route(operations=ALL, completion=None) -> bundle_v3.ProgrammingRoute:
     data = json.loads(ROUTE_PATH.read_text())
+    # None: no Completion Policy (NO_RESET only), whatever the shipped Route permits.
+    data["profile"].pop("completion", None)
     if completion is not None:
         data["profile"]["completion"] = {"permitted": list(completion)}
     data["provider"]["id"] = C3_PROVIDER

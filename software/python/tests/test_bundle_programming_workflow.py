@@ -1466,8 +1466,9 @@ def completion_routes(tmp_path, permitted=("NO_RESET", "RESET_HALT", "RESET_RUN"
     return root
 
 
-def completion_workflow(tmp_path, **gateway_kw):
-    root = completion_routes(tmp_path)
+def completion_workflow(tmp_path, permitted=("NO_RESET", "RESET_HALT", "RESET_RUN"),
+                        **gateway_kw):
+    root = completion_routes(tmp_path, permitted)
     sha = register_resource(bundle_v3.load_route(root / "z2-site2-stm32f103c8t6-operations.json"))
     coord = FakeCoordinator(active_sha="e" * 64)
     gateway = FakeGateway(image=image(), coordinator=coord, resource_for=lambda _a: sha,
@@ -1522,11 +1523,11 @@ def test_observed_halt_after_reset_halt_is_the_only_verified_state(tmp_path):
 
 
 @pytest.mark.parametrize("body, code", [
-    ({"target_finalization": "RESET_RUN"}, "execution_plan_denied"),      # Profile permits NO_RESET only
+    ({"target_finalization": "RESET_RUN"}, "execution_plan_denied"),      # Route permits NO_RESET only
     ({"target_finalization": "RUN_FOREVER"}, "invalid_request"),
 ])
 def test_unpermitted_or_unknown_finalization_never_reaches_the_ppu(tmp_path, body, code):
-    workflow, _coord, gateway = ops_workflow(tmp_path)
+    workflow, _coord, gateway = completion_workflow(tmp_path, permitted=("NO_RESET",))
     with pytest.raises(ProgrammingError) as caught:
         workflow.plan(ALIAS, ops_body(["erase", "program", "verify"], **body))
     assert caught.value.code == code
