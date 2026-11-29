@@ -42,7 +42,7 @@ This ADR does not move live OpenOCD to SWPC or Manager. Existing AGENTS.md, PS-l
 5. Evaluate external FPGA and SPI transport using Raspberry Pi; synthesize, measure throughput and qualify the complete configuration.
 6. Publish versioned interfaces, compatibility evidence and hardware designs under separately selected licenses.
 
-Each implementation phase requires its own bounded Gate 1 and Gate 2. FPGA vendor, exact board, connector, voltage/current ranges, cost, licenses and SKU names remain undecided. Raspberry Pi, external FPGA, 12 V VPP and multi-Site concurrent operation are NOT_VERIFIED by this decision. Existing single-Site evidence is not generalized. No RTL, code, deployment or hardware operation is authorized by this documentation change.
+Each implementation phase requires its own bounded Gate 1 and Gate 2. FPGA vendor, exact board, connector, voltage/current ranges, cost, licenses and SKU names were undecided in the original decision; see the 2026-11-29 refinement below for the initial Zynq IP and logical connector baseline. Raspberry Pi, external FPGA, 12 V VPP and multi-Site concurrent operation are NOT_VERIFIED by this decision. Existing single-Site evidence is not generalized. No RTL, code, deployment or hardware operation is authorized by this documentation change.
 
 ## References
 
@@ -50,3 +50,23 @@ Each implementation phase requires its own bounded Gate 1 and Gate 2. FPGA vendo
 - [Local Owner Mode](0008-local-owner-mode.md)
 - [Independent SWD engine](0006-independent-swd-engine-and-future-gpio-bus.md)
 - [Operating contract](../../AGENTS.md)
+
+## Owner decision 2026-11-29 — AMD Native IP First / Site Interface v1
+
+Status: owner-approved Phase 0 design direction, repository adoption pending Gate 2; implementation NOT_RUN. This narrows the prior undecided connector and reference-engine selection for the initial Zynq implementation, not the OPP vendor-neutral platform contract.
+
+- First implementation four Sites; eight remains product expansion target. Retain existing independent SWD-v5 and native OpenOCD path unchanged. Use AMD AXI UART 16550, AXI Quad SPI (Standard SPI master, fixed SCK), and AXI IIC; four independent instances of each new protocol. No custom serial-controller RTL unless measured limitations justify a later decision. Same-Site concurrency requires co-resident independent engines; not all IP must be in one image.
+- Engine-to-DIB / adapter logical connector: keyed IDC 20-pin, 2x10, 2.54 mm; 4 Programming + 8 Control (two groups of four), 4 power/reference (VDD1, VDD2, VAUX_3V3, VIO_REF), 4 GND. Separate HV VPP. Per-pin routing, GPIO on unused pins, open-drain and Hi-Z, exclusive output ownership. Adapter ID via I2C EEPROM; management supply and isolation from unpowered DUT required. Exact physical pinout, electrical limits and EEPROM topology remain TBD.
+- Fixed SPI clock is accepted for initial implementation, with Profile compatibility against actual SCK and device min/max/timing; no assumption every slave is safe at any lower frequency.
+- No standalone resource benchmark phase; utilization, synthesis, implementation and timing are Integration acceptance evidence. Preserve current SWD-v5 ABI, existing global address governance, active-Batch image lock, and all existing ownership/safety/recovery rules.
+- AMD IP is vendor-licensed, not PLASMA open-source RTL. AMD product pages identify EULA licensing ([UART](https://www.amd.com/en/products/adaptive-socs-and-fpgas/intellectual-property/axi_uart16550.html), [SPI](https://www.amd.com/en/products/adaptive-socs-and-fpgas/intellectual-property/axi_quadspi.html), [IIC](https://www.amd.com/en/products/adaptive-socs-and-fpgas/intellectual-property/axi_iic.html)); [UG896](https://docs.amd.com/r/en-US/ug896-vivado-ip/Using-Fee-Based-Licensed-IP) distinguishes included and purchased IP. Actual selected Vivado catalog license and redistribution rights for generated HDL/netlists/bitstreams remain NOT_VERIFIED; publish PLASMA-owned specs and configuration only within applicable licenses, do not commit vendor-generated source by default. No additional IP fee or unrestricted distribution claim.
+
+### Phase 0 specifications
+
+- [PPU Site Interface v1](../architecture/ppu-site-interface-v1.md): connector and signal budget authority.
+- [Programming Interface v1](../architecture/programming-interface-spec-v1.md): protocol settings and manufacturer references.
+- [FPGA IP Integration v1](../architecture/fpga-ip-integration-spec-v1.md): architecture, build, driver and resource boundaries.
+- [Transport Capability v1](../architecture/transport-capability-contract-v1.md): compatibility semantics within existing OPF/Profile contracts.
+- [Verification Plan v1](../architecture/fpga-ip-verification-plan-v1.md): staged evidence and acceptance.
+
+Gap audit: ADR-0006 already owns SWD and output ownership, ADR-0007 owns locks, ADR-0004 owns lifecycle/build, ADR-0002 owns Catalog maturity, Programming Profile v2 owns execution-plan semantics, OPP register map owns address governance. The new documents extend only the previously missing connector, native IP selection, transport-specific capabilities and integration/verification requirements. No new execution route or schema is created. Phase 0 is docs-only; no merge, deployment or hardware operation.
