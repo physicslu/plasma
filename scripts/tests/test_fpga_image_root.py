@@ -36,7 +36,7 @@ class FakePort:
         return 123
 
     def report(self, port, release, image, *, previous_image=None,
-               require_mmio=False):
+               require_mmio=False, unknown_recovery=False):
         if image != self.image:
             raise stage.ImageDeploymentDenied("MANAGER_PROVENANCE_MISMATCH")
         return {"target_boot_id": self.boot, "image_id": release.image_id,
@@ -330,15 +330,68 @@ class GenericImageRootTests(unittest.TestCase):
                 stage.run(verb)
         self.assertEqual(self.port.writes, [])
 
-    def test_failed_load_denies_uncontrolled_retry_or_restore(self):
+    def unknown_after_failed_download(self):
         self.port.fail = True
         with self.assertRaises(RuntimeError):
             stage.run("download")
         self.assertEqual(stage.read_state(self.release)["status"], "UNKNOWN")
         self.port.fail = False
-        for verb in ("download", "test", "restore"):
-            with self.assertRaises(stage.ImageDeploymentDenied):
-                stage.run(verb)
+        (self.folder / "sys/kernel/random").mkdir(parents=True, exist_ok=True)
+        (self.folder / "sys/kernel/random/boot_id").write_text(self.port.boot)
+        self.stack.enter_context(patch.object(guard, "PROC", self.folder))
+
+    def last_load(self, name):
+        return patch.object(guard, "manager_last_load", return_value=(
+            "fpga_manager fpga0: writing " + name + " to Xilinx Zynq FPGA Manager"))
+
+    def test_failed_load_denies_uncontrolled_retry_or_restore(self):
+        self.unknown_after_failed_download()
+        with self.last_load(self.release.firmware_name):
+            for verb in ("download", "test"):
+                with self.assertRaisesRegex(stage.ImageDeploymentDenied,
+                                            "UNCERTAIN_PRIOR_OPERATION_MANUAL_RECOVERY"):
+                    stage.run(verb)
+        self.assertEqual(len(self.port.writes), 1)
+
+    def test_unknown_is_resolved_only_by_protected_golden_restore(self):
+        self.unknown_after_failed_download()
+        seen = []
+        original = self.port.report
+        def report(port, release, image, **kwargs):
+            seen.append((image, kwargs.get("unknown_recovery", False)))
+            return original(port, release, image, **kwargs)
+        with self.last_load(self.release.firmware_name), \
+                patch.object(stage, "live_report", side_effect=report):
+            # The failed attempt is the expected Manager image for the census.
+            self.port.image = self.release.firmware_name
+            result = stage.run("restore")
+        self.assertEqual(result["result"], "RESTORED_VERIFIED")
+        self.assertEqual(self.port.writes, [self.release.firmware_name,
+                                            self.release.recovery_name])
+        self.assertEqual(seen[0], (self.release.firmware_name, True))
+        self.assertEqual(seen[-1], (self.release.recovery_name, False))
+        state = stage.read_state(self.release)
+        self.assertEqual((state["status"], state["image"]), ("RECOVERY", "base.bin"))
+        # RECOVERY is the ordinary state from which a new Download may run.
+        self.assertEqual(stage.run("download")["result"], "LOADED_AND_HELD")
+
+    def test_unknown_restore_denied_on_unrelated_load_boot_change_or_reservation(self):
+        self.unknown_after_failed_download()
+        with self.last_load("someone-else.bin"):
+            with self.assertRaisesRegex(stage.ImageDeploymentDenied,
+                                        "UNKNOWN_RECOVERY_LAST_LOAD_UNRELATED"):
+                stage.run("restore")
+        self.reservation.write_text(json.dumps({"state": "ACTIVE"}))
+        with self.last_load(self.release.firmware_name):
+            with self.assertRaisesRegex(stage.ImageDeploymentDenied,
+                                        "RUNTIME_RESOURCE_RESERVATION_ACTIVE"):
+                stage.run("restore")
+        self.reservation.unlink()
+        (self.folder / "sys/kernel/random/boot_id").write_text("another-boot-000000")
+        with self.last_load(self.release.firmware_name):
+            with self.assertRaisesRegex(stage.ImageDeploymentDenied,
+                                        "UNKNOWN_RECOVERY_CONTEXT_CHANGED"):
+                stage.run("restore")
         self.assertEqual(len(self.port.writes), 1)
 
     def test_post_load_report_failure_stays_unknown(self):
@@ -1805,6 +1858,37 @@ class ManagerLoadProvenanceTests(unittest.TestCase):
             with self.subTest(kwargs), self.assertRaisesRegex(
                     guard.TargetSafetyDenied, "No current-boot FPGA Manager"):
                 self.run_with("", **kwargs)
+
+
+
+class UnknownRecoveryAdmissionTests(unittest.TestCase):
+    """FPGA Manager error state is admissible only for UNKNOWN Golden restore."""
+
+    def facts(self, state):
+        return {"observation_kind": "LIVE_ROOT_READ_ONLY", "root": True,
+                "boot_id": "b", "manager_state": state,
+                "recovery_sha256": guard.GOLDEN_RECOVERY_SHA256,
+                "candidate_sha256": "c" * 64}
+
+    def test_error_state_needs_recovery_mode_and_busy_state_is_never_ok(self):
+        release = type("R", (), {"firmware_sha256": "c" * 64})()
+        for state, recovery in (("write init error: 0xffffffea", False),
+                                ("write init", True), ("write", True)):
+            with self.subTest(state=state, recovery=recovery), \
+                    self.assertRaisesRegex(admission.AdmissionDenied,
+                                           "INCOMPLETE_ROOT_OR_PROCESS_FACTS"):
+                admission.check_exact(
+                    release=release, passive=self.facts(state), uio=None,
+                    original_manager_load=None, expected_firmware="base.bin",
+                    require_mmio=False, unknown_recovery=recovery)
+
+    def test_recovery_mode_cannot_be_combined_with_mmio_or_program_session(self):
+        with self.assertRaisesRegex(admission.AdmissionDenied,
+                                    "UNKNOWN_RECOVERY_MODE_INVALID"):
+            admission.check_exact(
+                release=None, passive=self.facts("operating"), uio=None,
+                original_manager_load=None, expected_firmware="base.bin",
+                require_mmio=True, unknown_recovery=True)
 
 
 if __name__ == "__main__":

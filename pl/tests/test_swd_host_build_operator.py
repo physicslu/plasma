@@ -37,6 +37,15 @@ clk_fpga_0 | swclk_site2 | FDRE | - | 14.118 (r) | SLOW | 10.833 (r) | SLOW |
 Setup between Clocks
 """
 
+def synthetic_bit(payload: bytes = bytes.fromhex("ffffffffaa995566") * 256) -> bytes:
+    """Xilinx BIT envelope around a synthetic payload: format fixture ONLY."""
+    out = (9).to_bytes(2, "big") + bytes.fromhex("0ff00ff00ff00ff000") + (1).to_bytes(2, "big")
+    for tag, value in ((b"a", b"system_wrapper\0"), (b"b", b"7z020clg400\0"),
+                       (b"c", b"2026/11/29\0"), (b"d", b"00:00:00\0")):
+        out += tag + len(value).to_bytes(2, "big") + value
+    return out + b"e" + len(payload).to_bytes(4, "big") + payload
+
+
 def fixture_hwh() -> ET.Element:
     root = ET.Element("SYSTEM")
     ET.SubElement(root, "SYSTEMINFO", BOARD="tul.com.tw:pynq-z2:part0:1.0",
@@ -221,7 +230,7 @@ def test_artifact_requires_real_tcl_marker_and_records_no_hardware(tmp_path):
     hwh = tmp_path / "system.hwh"
     ET.ElementTree(fixture_hwh()).write(hwh, encoding="utf-8")
     bit = tmp_path / "system_wrapper.bit"
-    bit.write_bytes(b"\xAA" * 4096)
+    bit.write_bytes(synthetic_bit())
     reports = tmp_path / "reports"
     reports.mkdir()
     for name in swd.REPORT_NAMES:
@@ -257,11 +266,9 @@ def test_artifact_requires_real_tcl_marker_and_records_no_hardware(tmp_path):
     artifacts.mkdir()
     (artifacts / "system_wrapper.bit").write_bytes(bit.read_bytes())
     (artifacts / "system.hwh").write_bytes(hwh.read_bytes())
-    (artifacts / "system_wrapper.bin").write_bytes(b"synthetic bin fixture")
     run = tmp_path / "project/z2_swd_independent.runs/impl_1"
     run.mkdir(parents=True)
     (run / "system_wrapper.bit").write_bytes(bit.read_bytes())
-    (run / "system_wrapper.bin").write_bytes(b"synthetic bin fixture")
     generic = swd.verify_artifacts(
         hwh=hwh, bit=bit, reports=reports, source_sha=sha, build=tmp_path)
     assert generic["map"] == result["hwh"]["regions"]
@@ -394,10 +401,8 @@ def test_paired_candidate_manifest_is_root_devmem_resource_image(tmp_path):
     artifacts.mkdir()
     hwh = tmp_path / "system.hwh"
     ET.ElementTree(fixture_hwh()).write(hwh, encoding="utf-8")
-    for name, data in (("system_wrapper.bin", b"\x55" * 64),
-                       ("system_wrapper.bit", b"\xAA" * 64)):
-        (impl / name).write_bytes(data)
-        (artifacts / name).write_bytes(data)
+    (impl / "system_wrapper.bit").write_bytes(synthetic_bit())
+    (artifacts / "system_wrapper.bit").write_bytes(synthetic_bit())
     (artifacts / "system.hwh").write_bytes(hwh.read_bytes())
     paired = swd.pair_manifest(tmp_path, "b" * 40, hwh)
     release = root.parse_image_manifest_bytes(
@@ -408,3 +413,18 @@ def test_paired_candidate_manifest_is_root_devmem_resource_image(tmp_path):
     assert list(guard.devmem_resources(release)) == [
         "swd-v5-site1", "swd-v5-site2", "opp-common-v1", "lt02-diag-v1"]
     assert (release.axi_base, release.axi_bytes) == (0x43C01000, 0xF000)
+    firmware = (artifacts / "system_wrapper.bin").read_bytes()
+    assert firmware[:8] == bytes.fromhex("ffffffff665599aa")  # word byte-swapped
+    assert firmware.endswith(bytes.fromhex("00000020"))      # Bootgen 2026.1 NOP
+    assert release.firmware_sha256 == swd.sha256(artifacts / "system_wrapper.bin")
+
+
+@pytest.mark.parametrize("bit,code", [
+    (b"\xAA" * 4096, "OPP_BIT_ENVELOPE_INVALID"),
+    (synthetic_bit()[:-2], "OPP_BIT_ENVELOPE_INVALID"),
+    (synthetic_bit().replace(b"7z020clg400", b"7z010clg400"), "OPP_BIT_PART_MISMATCH"),
+    (synthetic_bit(b"\x00" * 64), "OPP_BIN_SYNC_WORD_MISSING"),
+])
+def test_zynq_bin_conversion_rejects_bad_bit(bit, code):
+    with pytest.raises(swd.SWDBuildDenied, match=code):
+        swd.zynq_fpga_manager_bin(bit)

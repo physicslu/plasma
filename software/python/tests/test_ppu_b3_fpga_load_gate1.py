@@ -31,7 +31,8 @@ from .test_ppu_bundle_v3_smoke_execution_gate1 import build_smoke
 
 assets = load("ppu_b3_fpga_load_asset_set_gate1", "ppu_asset_set.py")
 IMAGE_ID = "z2-custom-swd-v2"
-BITSTREAM = b"synthetic-no-hardware-fpga-bin-v2"
+# Zynq FPGA Manager form: 32-bit word byte-swapped, sync 66 55 99 AA.
+BITSTREAM = bytes.fromhex("ffffffff665599aa") + b"synthetic-no-hardware-fpga-bin-v2"
 
 
 def fpga_bundle(tmp_path: Path):
@@ -751,3 +752,16 @@ def test_service_missing_mode_and_fpga_flag_never_infer_privilege(tmp_path):
     with pytest.raises(bootstrap.BootstrapServiceError, match="B3_INSTALL_REQUEST_FIELDS_DENIED"):
         srv.start_deployment(body)
     assert calls == []
+
+
+def test_root_handoff_rejects_unswapped_vivado_bin_before_any_pl_write(tmp_path):
+    """PR #1540: a raw Vivado -bin_file (sync AA 99 55 66) is not loadable."""
+    staged, digest, _bin_sha, _ = installed_set(tmp_path)
+    with root_sandbox(tmp_path, staged):
+        handoff, manifest, bin_bytes, hwh = protected_root.read_staged_fpga_handoff(digest)
+    unswapped = bytes.fromhex("ffffffffaa995566") + bin_bytes[8:]
+    with pytest.raises(protected_root.ImageDeploymentDenied,
+                       match="ROOT_HANDOFF_BIN_NOT_ZYNQ_BYTE_SWAPPED"):
+        protected_root.validate_bundle_fpga_handoff(
+            handoff, expected_active_set_sha256=digest,
+            manifest_bytes=manifest, bin_bytes=unswapped, hwh_bytes=hwh)

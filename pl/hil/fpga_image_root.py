@@ -24,6 +24,7 @@ from pl.hil import fpga_image_admission as admission
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST_FILE = guard.FIRMWARE / "plasma-image-manifest.json"
+ZYNQ_SWAPPED_SYNC = bytes.fromhex("665599aa")
 STATE = Path("/var/lib/plasma-privileged/fpga-deployment-state.json")
 #: U11: the PPU Runtime's durable Batch Resource Reservation (installer state
 #: root /var/lib/plasma, Runtime output_root). Read only to REFUSE an operator
@@ -374,6 +375,10 @@ def validate_bundle_fpga_handoff(
     need(type(bin_bytes) is bytes and 0 < len(bin_bytes) <= 16_000_000 and
          type(hwh_bytes) is bytes and 0 < len(hwh_bytes) <= 4_000_000,
          "ROOT_HANDOFF_IMAGE_SIZE_INVALID")
+    # Linux zynq-fpga accepts only the 32-bit word byte-swapped payload; its
+    # sync word then reads 66 55 99 AA. An unswapped BIT body (AA 99 55 66)
+    # fails inside FPGA Manager and leaves the Root journal UNKNOWN (#1540).
+    need(ZYNQ_SWAPPED_SYNC in bin_bytes[:256], "ROOT_HANDOFF_BIN_NOT_ZYNQ_BYTE_SWAPPED")
     manifest = parse_image_manifest_bytes(manifest_bytes)
     validate_hwh_bytes(hwh_bytes, manifest)
     prefix = "payload/packages/" + package_id + "/fpga/"
@@ -686,14 +691,15 @@ def _digest(data: object) -> str:
 
 def live_report(port: guard.RootZ2TargetPort, release: ImageManifest,
                 image: str, *, previous_image: str | None = None,
-                require_mmio: bool = True) -> dict:
+                require_mmio: bool = True, unknown_recovery: bool = False) -> dict:
     need(image in (release.recovery_name, release.firmware_name) or
          (previous_image is not None and image == previous_image),
          "IMAGE_NOT_IN_MANIFEST")
     report = admission.collect_live(root_port=port, release=release,
                                     expected_firmware=image,
                                     previous_firmware=previous_image,
-                                    require_mmio=require_mmio)
+                                    require_mmio=require_mmio,
+                                    unknown_recovery=unknown_recovery)
     need(report["expected_manager_firmware"] == image and
          port.image_sha256("candidate") == release.firmware_sha256 and
          port.image_sha256("recovery") == guard.GOLDEN_RECOVERY_SHA256,
@@ -757,6 +763,26 @@ def _confirm_current(port, release: ImageManifest, record: dict | None,
                  (record.get("manifest_sha256") != current_manifest or
                   record["image_id"] != release.image_id or
                   record.get("firmware_sha256") != release.firmware_sha256))
+    # PR #1540: an UNKNOWN journal (failed/uncertain Download or Restore)
+    # may only be resolved by the protected Golden restore, on the same boot,
+    # for the same promoted Manifest, after the full census. Everything else
+    # on UNKNOWN still requires manual recovery.
+    unknown_restore = (record is not None and operation == "restore" and
+                       record["status"] == "UNKNOWN")
+    if unknown_restore:
+        need(record["schema"] == SCHEMA and
+             record["boot_id"] ==
+             (guard.PROC / "sys/kernel/random/boot_id").read_text().strip() and
+             not different, "UNKNOWN_RECOVERY_CONTEXT_CHANGED")
+        # The last current-boot FPGA Manager write names what was attempted.
+        last = guard.manager_last_load()
+        attempted = next((name for name in (release.firmware_name,
+                                            release.recovery_name)
+                          if ": writing " + name + " to " in last), None)
+        need(attempted is not None, "UNKNOWN_RECOVERY_LAST_LOAD_UNRELATED")
+        report = live_report(port, release, attempted, require_mmio=False,
+                             unknown_recovery=True)
+        return record, report
     if record is not None:
         need(record["status"] in ("RECOVERY", "IMAGE"),
              "UNCERTAIN_PRIOR_OPERATION_MANUAL_RECOVERY")

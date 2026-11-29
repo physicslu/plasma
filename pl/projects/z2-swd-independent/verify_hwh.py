@@ -232,19 +232,62 @@ def check_xdc(xdc: Path) -> str:
     return sha256(xdc)
 
 
+ZYNQ_SWAPPED_SYNC = bytes.fromhex("665599aa")
+BOOTGEN_TRAILER = bytes.fromhex("00000020")
+
+
+def bit_payload(data: bytes) -> bytes:
+    """Xilinx tagged BIT envelope -> configuration payload (tag 'e')."""
+    try:
+        magic = int.from_bytes(data[0:2], "big")
+        require(data[2:2 + magic] == bytes.fromhex("0ff00ff00ff00ff000"),
+                "OPP_BIT_ENVELOPE_INVALID")
+        pos = 2 + magic
+        require(int.from_bytes(data[pos:pos + 2], "big") == 1, "OPP_BIT_ENVELOPE_INVALID")
+        pos += 2
+        for tag in b"abcd":
+            require(data[pos] == tag, "OPP_BIT_ENVELOPE_INVALID")
+            length = int.from_bytes(data[pos + 1:pos + 3], "big")
+            pos += 3
+            require(length > 0 and pos + length <= len(data), "OPP_BIT_ENVELOPE_INVALID")
+            if tag == ord("b"):
+                require(data[pos:pos + length].rstrip(b"\0") == b"7z020clg400",
+                        "OPP_BIT_PART_MISMATCH")
+            pos += length
+        require(data[pos] == ord("e"), "OPP_BIT_ENVELOPE_INVALID")
+        length = int.from_bytes(data[pos + 1:pos + 5], "big")
+        pos += 5
+    except IndexError as exc:
+        raise SWDBuildDenied("OPP_BIT_ENVELOPE_INVALID") from exc
+    require(length > 0 and length % 4 == 0 and pos + length == len(data),
+            "OPP_BIT_ENVELOPE_INVALID")
+    return data[pos:]
+
+
+def zynq_fpga_manager_bin(bit: bytes) -> bytes:
+    """The reviewed Bootgen 2026.1 Zynq form (pl/hil/swd04, pspl02):
+    every 32-bit payload word byte-swapped plus one 0x20000000 NOP."""
+    payload = bit_payload(bit)
+    swapped = b"".join(payload[i:i + 4][::-1] for i in range(0, len(payload), 4))
+    firmware = swapped + BOOTGEN_TRAILER
+    require(ZYNQ_SWAPPED_SYNC in firmware[:256], "OPP_BIN_SYNC_WORD_MISSING")
+    return firmware
+
+
 def pair_manifest(build: Path, source_sha: str, verified_hwh: Path) -> dict:
-    """Write a Host-only candidate paired to the exact generated BIN and HWH."""
+    """Write the FPGA Manager BIN (from the verified BIT) and its Manifest."""
     artifacts = build / "artifacts"
     firmware = artifacts / "system_wrapper.bin"
     bit = artifacts / "system_wrapper.bit"
     hwh = artifacts / "system.hwh"
-    require(all(p.is_file() and not p.is_symlink() for p in (firmware, bit, hwh)),
+    require(all(p.is_file() and not p.is_symlink() for p in (bit, hwh)),
             "OPP_PAIRED_ARTIFACT_MISSING")
     project = build / "project/z2_swd_independent.runs/impl_1"
-    require(sha256(firmware) == sha256(project / "system_wrapper.bin") and
-            sha256(bit) == sha256(project / "system_wrapper.bit") and
+    require(sha256(bit) == sha256(project / "system_wrapper.bit") and
             sha256(hwh) == sha256(verified_hwh),
             "OPP_PAIRED_ARTIFACT_MISMATCH")
+    require(not firmware.exists(), "OPP_PAIRED_BIN_ALREADY_EXISTS")
+    firmware.write_bytes(zynq_fpga_manager_bin(bit.read_bytes()))
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
     from pl.hil import fpga_image_guard as guard
     manifest = {
