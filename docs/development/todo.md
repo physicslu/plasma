@@ -386,6 +386,14 @@ Architectural invariant:
 
 ## Deferred product capability
 
+### Versioned Programming Qualification history (Owner deferred 2026-11-30)
+
+**Status:** TODO — design and implementation deferred until the Registry identity and Catalog revision display corrections are complete. Coordinate with ADR-0011; do not overwrite historical qualifications or infer equivalence from a version string.
+
+- Append qualification records per exact Manufacturer/ICPN and exact tested Provider version/source/Engine ID/binary digest, Programming Profile revision, PPU HW/Runtime, FPGA image, Site/Adapter/Socket hardware revision and pin-map revision as applicable. Socket part/revision and Adapter revision are independent qualification identities, not a single global PASS flag.
+- Preserve historical PASS/FAIL/NOT_RUN, tested operations, date, scope and configuration-specific evidence; an untested replacement never inherits a PASS automatically. Explicitly reviewed compatibility rules may reuse unaffected evidence without granting execution.
+- Keep Engineering evidence immutable and separate from the Product SQLite projection. Design the common provider-neutral model, per-record packet provenance, compatibility and admission contracts before any schema evolution. Preserve existing L2/L3 evidence, and require current selected Engine/configuration match for any new qualification claim. No migration or implementation authorized by this TODO.
+
 
 ### Factory Log / Engineering Job Log — six-category classification and operator audit
 
