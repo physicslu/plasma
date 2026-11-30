@@ -182,8 +182,8 @@ class OpenOCDSoftwareQualificationRegistry:
             and xl_target_lock.get("source_commit") == release["source_commit"]
             and base.get("path") == expected_external["target_config"][0]
             and base.get("git_blob_sha1") == expected_external["target_config"][1]
-            and extension.get("repository_path") == "data/ic-support/target/stm32f103xl.cfg"
-            and extension.get("installed_path") == "tcl/target/stm32f103xl.cfg",
+            and extension.get("repository_path") == "data/ic-support/target/plasma_stm32f103xl.cfg"
+            and extension.get("installed_path") == "tcl/target/plasma_stm32f103xl.cfg",
             "XL target configuration source identity drift",
         )
         extension_bytes = (root / extension["repository_path"]).read_bytes()

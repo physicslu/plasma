@@ -1,0 +1,5 @@
+{
+  "schema": "plasma.openocd.engine-artifact-pins.v1",
+  "comment": "Immutable OpenOCD engine artifacts per architecture; produced by the reproducibility workflow from release/openocd.json build inputs.",
+  "artifacts": {}
+}

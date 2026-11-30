@@ -75,7 +75,11 @@ _FINAL_MARK = re.compile(
     r"^(?:User : |Info : )?PLASMA_FINALIZATION_(STARTED|COMPLETED)\r?$", re.MULTILINE)
 SAFE_OFF = "SAFE_OFF_MODE_OFF_VERIFIED"
 ADMIT_TIMEOUT_S = 120
-XL_TARGET_CONFIG = "target/stm32f103xl.cfg"
+# PLASMA extensions carry the plasma_ prefix (never shadow an upstream file).
+XL_TARGET_CONFIG = "target/plasma_stm32f103xl.cfg"
+# Pre-#1584 name, still accepted from existing Bundles/Profiles and engines.
+LEGACY_XL_TARGET_CONFIG = "target/stm32f103xl.cfg"
+XL_TARGET_CONFIGS = frozenset({XL_TARGET_CONFIG, LEGACY_XL_TARGET_CONFIG})
 
 #: A Root denial code: one upper-case token, optionally followed by up to six
 #: ``:``-separated fields of letters, digits or ``_`` (e.g. the /proc census
@@ -275,10 +279,15 @@ class Abi5OpenocdAdapter:
         """The bound target config must be a regular file inside this engine's
         scripts root (no symlink escape); the name was shape-checked at bind."""
         root = self.scripts_root.resolve()
-        path = (root / bound.profile.target_config).resolve()
-        if root not in path.parents or not path.is_file():
-            raise TransportDenied("TARGET_CONFIG_NOT_FOUND")
-        return bound.profile.target_config
+        requested = bound.profile.target_config
+        # Either XL name resolves to whichever of the two this engine ships.
+        candidates = ([XL_TARGET_CONFIG, LEGACY_XL_TARGET_CONFIG]
+                      if requested in XL_TARGET_CONFIGS else [requested])
+        for name in candidates:
+            path = (root / name).resolve()
+            if root in path.parents and path.is_file():
+                return name
+        raise TransportDenied("TARGET_CONFIG_NOT_FOUND")
 
     @staticmethod
     def _tcl_path(path: Path) -> str:
@@ -313,7 +322,7 @@ class Abi5OpenocdAdapter:
         command, so the finalization runs only after every action succeeded."""
         command = FINALIZATION_COMMANDS[finalization]
         target_config = self._target_config(bound)
-        xl_route = target_config == XL_TARGET_CONFIG
+        xl_route = target_config in XL_TARGET_CONFIGS
         if xl_route and (bound.profile.flash_base != 0x08000000
                          or bound.profile.flash_size not in (768 * 1024, 1024 * 1024)
                          or bound.profile.erase_granularity != 2048):
@@ -347,7 +356,7 @@ class Abi5OpenocdAdapter:
     @staticmethod
     def _erase_segments(profile: FlashProfile, address: int, length: int) -> list[tuple[int, int]]:
         """Keep a two-bank XL erase page based, including whole-bank ranges."""
-        if profile.target_config != XL_TARGET_CONFIG:
+        if profile.target_config not in XL_TARGET_CONFIGS:
             return [(address, length)]
         if ((address - profile.flash_base) % profile.erase_granularity
                 or length % profile.erase_granularity):
@@ -476,7 +485,7 @@ class Abi5OpenocdAdapter:
 
             erased, wrote = ERASED.findall(log), WROTE.findall(log)
             if rc != 0 and not finalization_failed:
-                if bound.profile.target_config == XL_TARGET_CONFIG and any(
+                if bound.profile.target_config in XL_TARGET_CONFIGS and any(
                     marker in log for marker in (
                         "PLASMA_FLASH_CAPACITY_UNSUPPORTED",
                         "PLASMA_FLASH_DEVICE_ID_MISMATCH",

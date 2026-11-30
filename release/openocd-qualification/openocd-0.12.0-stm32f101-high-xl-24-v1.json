@@ -6,7 +6,7 @@
   "provider_source_lock_id": "openocd-0.12.0-stm32f1-source-lock-v1",
   "predecessor": {
     "path": "release/openocd-qualification/openocd-0.12.0-stm32f101-low-medium-30-v1.json",
-    "git_blob_sha1": "045ec6a5e4bbf24db0f4b13ae8c8be98885b0f79",
+    "git_blob_sha1": "8d4e141e883906a7dabc2842f5994f586fb9577a",
     "supported_exact_icpn_count": 152
   },
   "authorities": {
@@ -28,7 +28,7 @@
     },
     "xl_target_extension": {
       "path": "release/openocd-qualification/stm32f103-xl-target-config-source-lock-v1.json",
-      "git_blob_sha1": "ad460d6e5888ec39fc8785ebb6d78a9d9e36b2dc"
+      "git_blob_sha1": "8cbe140a701c7b3db6f5b86b1d6d9d9e860cf8fc"
     }
   },
   "official_documents": {

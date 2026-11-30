@@ -35,12 +35,33 @@ class BootstrapKitError(RuntimeError):
 
 
 class KitPreinstallRefused(BootstrapKitError):
-    """The kit was refused by verification; no kit tooling was executed."""
+    """Refused before any target mutation: kit verification, or a structured
+    pre-install refusal reported by the kit's own install tooling."""
 
 
-# Exit code reserved for a verification refusal before any kit command ran.
+# Exit code reserved for a refusal proven to precede any target mutation.
 # Every other failure (exit 2) may have executed install tooling.
 EXIT_PREINSTALL_REFUSED = 3
+PREINSTALL_REFUSAL_PREFIX = "PLASMA_PREINSTALL_REFUSAL="
+PREINSTALL_REFUSAL_COMPONENTS = frozenset({"openocd-runtime"})
+
+
+def _structured_preinstall_refusal(output: str) -> dict[str, object] | None:
+    """The last structured refusal line, only if it proves no mutation."""
+    for line in reversed(output.splitlines()):
+        if not line.startswith(PREINSTALL_REFUSAL_PREFIX):
+            continue
+        try:
+            refusal = json.loads(line[len(PREINSTALL_REFUSAL_PREFIX):])
+        except json.JSONDecodeError:
+            return None
+        if (isinstance(refusal, dict) and refusal.get("mutation") is False
+                and refusal.get("component") in PREINSTALL_REFUSAL_COMPONENTS
+                and isinstance(refusal.get("code"), str)
+                and re.fullmatch(r"[A-Z0-9_]{1,64}", refusal["code"])):
+            return refusal
+        return None
+    return None
 
 
 @dataclass(frozen=True)
@@ -302,6 +323,11 @@ def install_verified_kit(
         )
     except (OSError, subprocess.SubprocessError) as exc:
         raise BootstrapKitError(f"kit deployment command failed to execute: {exc}") from exc
+    if completed.returncode == EXIT_PREINSTALL_REFUSED:
+        refusal = _structured_preinstall_refusal(completed.stdout or "")
+        if refusal is not None:
+            raise KitPreinstallRefused(
+                f"{refusal['component']}:{refusal['code']}: {str(refusal.get('message', ''))[:300]}")
     if completed.returncode != 0:
         tail = completed.stdout[-8000:] if completed.stdout else ""
         raise BootstrapKitError(f"kit deployment failed with exit {completed.returncode}: {tail}")

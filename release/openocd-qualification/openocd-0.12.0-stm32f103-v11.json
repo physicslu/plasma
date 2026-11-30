@@ -9,7 +9,7 @@
   },
   "xl_qualification": {
     "path": "release/openocd-qualification/openocd-0.12.0-stm32f103-xl-20-v1.json",
-    "git_blob_sha1": "f2ab054a710705973f629722b91cd1c7cce8a909"
+    "git_blob_sha1": "facf8ce8a492d77741f922587272cc589ea2afa1"
   },
   "supported_exact_icpn_count": 109,
   "new_xl_exact_icpn_count": 20,
