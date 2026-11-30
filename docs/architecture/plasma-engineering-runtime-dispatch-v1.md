@@ -13,6 +13,50 @@ permission to run other tasks, operate devices, or deploy production Runtime.
 See `AGENTS.md` §11.1 and the canonical Three-Path execution model for
 approval and evidence requirements.
 
+## Development Run Tracking v1 — Issue #981 observability
+
+For an authenticated, admitted Issue #981 Work Order, two GitHub-hosted jobs
+in the existing reusable Workflow register the GitHub Run after trusted
+authorization and finalize its tracking record after the selected Path 2 or
+Path 3 execution job ends. The SWPC execution jobs do not depend on tracking
+and do not gain any Issue write permission. Both tracking jobs read only the
+trusted main helper at the authorized trusted SHA, with checkout credentials
+not persisted; their job-scoped token has only contents: read and issues:
+write. No PAT, new workflow, runner, service or deployment is required.
+
+The original Owner comment is immutable. A separate github-actions[bot]
+comment is identified by a fixed marker combining the authenticated Work
+Order Comment ID, GitHub Run ID and Run Attempt. It contains a link to the
+actual Run and a machine-readable plasma.dispatch.run-tracking.v1 record
+with full trusted and pinned source SHA, selected path and execution job,
+run number/attempt and status. No objective, raw Work Order, prompt, log,
+credential or receipt contents are copied to the Issue.
+
+Registration uses AUTHORIZED (not a claim that SWPC has started). Finalization
+records the selected execution job result as COMPLETED, FAILED, CANCELLED or
+NOT_RUN; COMPLETED means GitHub job success only, not deployment, functional
+acceptance or physical HIL qualification. Actual receipts and artifacts must
+still be checked. Both operations find the exact bot-owned marker using
+paginated Issue comments since the Owner comment was created. Registration
+never overwrites an existing final record. Finalization updates the matching
+record or creates one if registration was absent (including failed-jobs-only
+reruns); different attempts have independent records. Ambiguous duplicate
+bot records are rejected, and Owner or other-user comments are never edited.
+Only the Owner-authenticated issue_comment event and validated authorization
+outputs may enter the tracker; the bot comment cannot authorize execution.
+The existing dispatcher admission, A2 claim, PPU safeguards and Qualification
+workflow_dispatch gate are unchanged.
+
+Tracking is best effort: API/permission failure or forced workflow
+cancellation can leave a missing or stale record; it is not an execution
+gate. Do not automatically resend a Work Order because a tracking record is
+missing. Use the canonical Run page/receipt to reconcile. No ambiguous create
+is retried inside the helper. The existing global workflow concurrency and
+sequential register/finalize dependencies avoid concurrent writers for the
+same run attempt. Hosted tests use the actual helper with a fake Issue API;
+live Issue write permission and real post-merge tracking remain separate
+runtime observations.
+
 ## Development Branch Dispatch v1 — Gate 1 pre-merge source pinning
 
 **Implemented in main by PR #1052; pre-merge validation is partial.**
