@@ -5,7 +5,7 @@ import test from "node:test";
 const selector = () => fs.readFile(new URL("../app/devices/ic-selector.tsx", import.meta.url), "utf8");
 const styles = () => fs.readFile(new URL("../app/devices/devices.css", import.meta.url), "utf8");
 
-test("the third of the original four IC status tags has exactly three display states", async () => {
+test("the detailed production mapping retains three states without a search-result badge", async () => {
   const source = await selector();
   assert.match(source, /type OpenOcdTagState = "mapped" \| "candidate" \| "no_mapping"/);
   assert.match(source, /if \(device\.backend\.mapping_status === "mapped"\) return "mapped"/);
@@ -18,18 +18,18 @@ test("the third of the original four IC status tags has exactly three display st
   assert.match(source, /PLASMA CFG · 已綁定/);
   assert.match(source, /PLASMA CFG · 研究候選/);
   assert.match(source, /PLASMA CFG · 未綁定/);
-  assert.match(source, /openOcdConfigLabel\(openOcdTagState\(device\), zh\)/);
+  assert.match(source, /openOcdConfigLabel\(openOcdTagState\(selected\), zh\)/);
   assert.doesNotMatch(source, /openOcdConfigLabel\(device\.backend\.mapping_status, zh\)/);
   assert.match(source, /icSelectorStatusPhysical/);
   assert.match(source, /icSelectorStatusEvidence/);
   assert.doesNotMatch(source, /icSelectorCandidateHint/);
 });
 
-test("mapped is green, candidate amber and no mapping neutral without granting programming", async () => {
+test("mapping evidence and readiness remain independent without granting programming", async () => {
   const source = await selector();
   const css = await styles();
-  assert.match(source, /openOcdTagState\(device\) === "mapped" \? "verified"/);
-  assert.match(source, /openOcdTagState\(device\) === "candidate" \? "pending" : "unmapped"/);
+  const cards = source.split("{results.map(device => {")[1].split("{totalCount > SEARCH_PAGE_SIZE")[0];
+  assert.doesNotMatch(cards, /openOcdTagState|openOcdConfigLabel/);
   assert.match(css, /\.icSelectorStatusRow \.verified \{/);
   assert.match(css, /\.icSelectorStatusRow \.pending \{/);
   assert.match(css, /\.icSelectorStatusRow \.unmapped \{/);
