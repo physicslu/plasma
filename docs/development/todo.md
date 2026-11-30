@@ -6,6 +6,19 @@ An item leaves this register only when its backend invariant, recovery semantics
 
 ## High Priority
 
+### Unified PLASMA OpenOCD Engine & Generic Engine Deployment Retirement (Gate 1 design 2026-11-30)
+
+**Status:** Owner rulings Q1–Q6 accepted (2026-11-30). U1 (Unified build, Manifest v3, Host-only qualification) is implemented in a Draft PR. U2 (Kit, selection, Generic deploy retirement, HIL) is TODO. Design: [Unified OpenOCD Engine — Gate 1](../architecture/plasma-unified-openocd-engine-gate1.md), [ADR-0011](../adr/0011-unified-plasma-openocd-engine.md).
+
+**Gaps:**
+
+- The Native `plasma_swd` engine (`5088db4c`) is not in the Runtime Kit, has no reproducible build and lacks `plasma_stm32f103xl.cfg`.
+- The unused Generic `v0.12.0` engine is still a mandatory Kit/`plasmactl` dependency.
+- Catalog L2 evidence is metadata-scoped to `0.12.0-9ea7f3d647c8`.
+
+**Next:** owner rulings Q1–Q6, then PR-U1 (Unified build) and PR-U2 (install/select + Generic deploy retirement), then deploy plus HIL. #1585 (declarative flash banks) stays separate.
+
+
 
 ### Programming Profile v2 Phase 3 — Profile Editor + managed Profile selection (Gate 1 approved 2026-11-29)
 

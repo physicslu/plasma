@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "source_lock_id": "openocd-0.12.0+dev-5088db4c9154-stm32f103-xl-target-config-v2",
+  "status": "pinned_host_only_source_review",
+  "supersedes_for_engine": "openocd-0.12.0-stm32f103-xl-target-config-v1",
+  "scope": "Unified PLASMA OpenOCD Engine (ADR-0011). v1 stays the frozen Catalog/Qualification lock for release/openocd.json (0.12.0); this lock never promotes v1 evidence.",
+  "source_commit": "5088db4c9154ca833c6d558381074b33672e127a",
+  "base_target_config": {
+    "path": "tcl/target/stm32f1x.cfg",
+    "git_blob_sha1": "9e22a4a86a525df2b5b6287eda93aa48fc1e07ab"
+  },
+  "base_delta_from_v1": {
+    "v1_git_blob_sha1": "53e81a59f6b479cb503e7b73ba32bfbe9c685313",
+    "reviewed_change": "single line: 'dap create $_CHIPNAME.dap -chain-position $_CHIPNAME.cpu' -> '-tap $_CHIPNAME.cpu'; no flash bank, size or device-id change",
+    "flash_driver_delta": "src/flash/nor/stm32f1x.c: log formatting, cortex_m_get_impl_part(), APM32F0 (Cortex-M0+) property case; STM32F1 probe/erase/write paths unchanged"
+  },
+  "extension": {
+    "repository_path": "data/ic-support/target/plasma_stm32f103xl.cfg",
+    "installed_path": "share/openocd/scripts/target/plasma_stm32f103xl.cfg",
+    "git_blob_sha1": "d082f3e444b36aba89f8c6a10fc0beb483fb2aa6",
+    "sha256": "d6adb59ac0e4b7ff17dd27fe963ca8d5f4d77ffbd9709748a9842a12cbf31373"
+  },
+  "reviewed_contract": {
+    "bank_1_base": "0x08000000",
+    "bank_2_base": "0x08080000",
+    "device_id": "0x430",
+    "raw_flash_size_register": "0x1FFFF7E0",
+    "allowed_flash_kib": [
+      768,
+      1024
+    ],
+    "capacity_check_before_flash_probe": true,
+    "both_banks_probed_before_operations": true
+  },
+  "non_claims": {
+    "installed_runtime_attested": false,
+    "physical_programming_qualified": false,
+    "execution_authorized": false,
+    "catalog_level_promoted": false
+  }
+}
