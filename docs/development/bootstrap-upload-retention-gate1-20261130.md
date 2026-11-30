@@ -133,3 +133,17 @@ owner 裁決：D1 = 1 h、D2 = 24 h、D3 = 只在建立新上傳時清理、D4 =
   - **meta 無法解析**：只影響那一組上傳（改用 24 h 規則），不會讓整次清理停下。
 - 測試：`software/python/tests/test_ppu_bootstrap_upload_retention.py`，共 16 項。HTTP 整合測試沿用
   `test_ppu_bootstrap_request_auth.py` 已驗證身分的真實服務 fixture。
+
+## 8. Z2 實機驗收（2026-11-30）
+
+| 步驟 | 結果 |
+|---|---|
+| 部署 | Kit run 46341755773（source `7b473ff3`），用 `plasmactl deploy z2-ps` 部署 Runtime `0.2.1-7b473ff370b5`，PASS |
+| Bootstrap 重啟 | Runtime 部署只更新磁碟上的 `/opt/plasma/bootstrap/ppu-bootstrap-service.py`，**不會重啟** `plasma-bootstrap`。另外執行 `systemctl restart plasma-bootstrap` 後，新程式碼才生效。 |
+| 第 1 輪 B1→B3 | `fpga_load=false`，對 Set `f1750add`。新上傳 `3dee4a67…`；舊的 `93b8b41f…` 當時仍被部署紀錄引用，因此保留（R1）。B3 `succeeded`，`already_active=true`，Gen 32。 |
+| 第 2 輪 B1→B3 | 新上傳 `cbbf94fa…`；`93b8b41f…` 已不被引用且超過 1 h，被刪除，journal 記錄 `plasma-bootstrap upload pruned: upload_id=93b8b41f… state=committed bytes=66624 sha256=f1750add…`。`3dee4a67…` 在 1 h 寬限期內，保留（R4）。B3 `succeeded`，Gen 32。 |
+| Post-check | 服務四個都在運作；Root IMAGE（`plasma-swd-opp-cd216fca3509.bin`）；FPGA Manager `operating`；沒有 OpenOCD；Active Set 不變；沒有載入 FPGA，也沒有燒錄 DUT。 |
+
+Z2 目前執行的是本分支（未合併）。Rollback：用 `plasmactl deploy z2-ps` 部署回 `0.2.1-60ecfb3681bc` kit，再重啟 `plasma-bootstrap`。
+
+觀察：「Runtime 部署不會重啟 Bootstrap」是既有行為，不在本 Gate 範圍內，所以沒有修改。之後修改 Bootstrap 程式碼的部署都需要另外重啟服務。
