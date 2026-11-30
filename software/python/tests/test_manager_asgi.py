@@ -106,3 +106,25 @@ def test_configured_manager_request_uses_existing_owners(tmp_path):
     assert ConfiguredRequest.registry_store is not None
     assert ConfiguredRequest.network_commissioning is not None
     assert ConfiguredRequest.aggregator is not None
+
+
+def test_local_swagger_assets_and_read_only_documentation():
+    with TestClient(create_app(BootstrapManagerRequest)) as client:
+        page = client.get("/docs")
+        assert page.status_code == 200
+        assert "https://" not in page.text and "http://" not in page.text
+        assert '"validatorUrl": null' in page.text
+        assert '"supportedSubmitMethods": []' in page.text
+        assert "connect-src 'self'" in page.headers["content-security-policy"]
+        for name, media in (("swagger-ui-bundle.js", "application/javascript"),
+                            ("swagger-ui.css", "text/css"), ("favicon.png", "image/png")):
+            asset = client.get("/docs/assets/" + name)
+            assert asset.status_code == 200 and asset.content
+            assert asset.headers["content-type"].startswith(media)
+        assert client.get("/docs/assets/unknown.js").status_code == 404
+        schema = client.get("/openapi.json").json()
+        assert "get" in schema["paths"]["/api/health/live"]
+        assert "post" in schema["paths"]["/api/programming/batches"]
+        assert schema["paths"]["/api/programming/batches/{batch_id}"]["get"]["parameters"][0]["name"] == "batch_id"
+        assert "/{path}" not in schema["paths"]
+        assert client.post("/api/fleet").status_code == 405

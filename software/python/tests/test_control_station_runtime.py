@@ -128,17 +128,24 @@ def test_windows_arm64_fails_closed(monkeypatch) -> None:
         runtime.host_target()
 
 
-def test_wheel_runtime_identity_rejects_modified_lock(tmp_path: Path):
+def test_wheel_runtime_identity_rejects_modified_lock(tmp_path: Path, monkeypatch):
     wheelhouse = tmp_path / "wheelhouse"
     wheelhouse.mkdir()
-    for name in ("plasma_multichannel", "fastapi", "uvicorn", "pydantic_core"):
+    for name in ("plasma_multichannel", "fastapi", "uvicorn", "pydantic_core", "fastapi_offline"):
         wheel = wheelhouse / f"{name}-1.0-py3-none-any.whl"
         with zipfile.ZipFile(wheel, "w") as archive:
             archive.writestr(f"{name}-1.0.dist-info/METADATA",
                              f"Name: {name}\nVersion: 1.0\n")
+    import hashlib
+    tool = runtime._wheelhouse_tool()
+    with pytest.raises(ValueError, match="unapproved Swagger asset wheel digest"):
+        tool.lock_bytes(wheelhouse)
+    monkeypatch.setattr(tool, "SWAGGER_ASSET_WHEEL_SHA256",
+                        hashlib.sha256((wheelhouse / "fastapi_offline-1.0-py3-none-any.whl").read_bytes()).hexdigest())
+    monkeypatch.setattr(runtime, "_wheelhouse_tool", lambda: tool)
     lock = wheelhouse / "requirements.lock"
-    lock.write_bytes(runtime._wheelhouse_tool().lock_bytes(wheelhouse))
-    assert runtime._wheelhouse_identity(wheelhouse)["wheel_count"] == 4
+    lock.write_bytes(tool.lock_bytes(wheelhouse))
+    assert runtime._wheelhouse_identity(wheelhouse)["wheel_count"] == 5
     lock.write_bytes(b"invalid")
     with pytest.raises(runtime.RuntimePackagingError, match="lock mismatch"):
         runtime._wheelhouse_identity(wheelhouse)

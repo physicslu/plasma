@@ -25,6 +25,9 @@ import zipfile
 from email.parser import BytesParser
 
 
+SWAGGER_ASSET_WHEEL_SHA256 = "60c8399fd7d3e3b01510e14468709e3dea1a0e773ef920372d057392d736a1f9"
+
+
 def lock_bytes(directory: Path) -> bytes:
     records = {}
     for wheel in sorted(directory.glob("*.whl")):
@@ -46,8 +49,10 @@ def lock_bytes(directory: Path) -> bytes:
         if any("@" in req for req in metadata.get_all("Requires-Dist", [])):
             raise ValueError(f"direct URL dependency is forbidden: {name}")
         digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
+        if name == "fastapi-offline" and digest != SWAGGER_ASSET_WHEEL_SHA256:
+            raise ValueError("unapproved Swagger asset wheel digest")
         records[name] = f"{name}=={version} --hash=sha256:{digest}"
-    required = {"plasma-multichannel", "fastapi", "uvicorn", "pydantic-core"}
+    required = {"plasma-multichannel", "fastapi", "uvicorn", "pydantic-core", "fastapi-offline"}
     if not required <= records.keys():
         raise ValueError(f"missing Controller wheels: {sorted(required - records.keys())}")
     return ("\n".join(records[name] for name in sorted(records)) + "\n").encode("ascii")

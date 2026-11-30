@@ -1,29 +1,116 @@
-"""Controller-only ASGI transport candidate; not yet the installed entrypoint."""
+"""Controller Manager ASGI transport; existing domain policy remains authoritative."""
 
 from __future__ import annotations
 
 import argparse
+from importlib.metadata import distribution
 from io import BytesIO
 from pathlib import Path
 from threading import Thread
 from urllib.parse import quote
 
 from fastapi import FastAPI, Request
+from fastapi.openapi.docs import get_swagger_ui_html
 from starlette.concurrency import run_in_threadpool
-from starlette.responses import Response
+from starlette.responses import FileResponse, Response
 
 from .config import ManagerConfig, load_manager_config
 from .server import (MAX_MANAGER_REQUEST_BYTES, ManagerRequest, PPUOperationGate,
                      configure_manager_request, warm_device_selector)
 
 
-def create_app(request_type: type[ManagerRequest]) -> FastAPI:
-    """Exercise the existing Manager policy on ASGI without a second policy owner.
 
-    The caller supplies the configured request class. Explicit endpoint schemas
-    and production lifecycle wiring are subsequent migration work.
-    """
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, redirect_slashes=False)
+# Only these local files are exposed. Do not mount third-party templates,
+# OAuth helpers, ReDoc, or an arbitrary static directory.
+_SWAGGER_ASSETS = {
+    "swagger-ui-bundle.js": "application/javascript",
+    "swagger-ui.css": "text/css",
+    "favicon.png": "image/png",
+}
+_SWAGGER_ROOT = "/docs/assets"
+_DOCS_HEADERS = {
+    "Cache-Control": "no-store",
+    "Content-Security-Policy": (
+        "default-src 'none'; script-src 'self' 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+        "font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; "
+        "base-uri 'none'; form-action 'none'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+}
+
+# Explicitly document the stable Manager-owned endpoints; the legacy
+# parser still authorizes every request, including dynamic relay routes.
+# No framework body/parameter validation is inserted ahead of that policy.
+_DOCUMENTED_ROUTES = (
+    ("/api/health/live", "GET", "Manager liveness"),
+    ("/api/registry", "GET", "Registry snapshot"),
+    ("/api/registry", "POST", "Register PPU"),
+    ("/api/fleet", "GET", "Fleet snapshot"),
+    ("/api/devices/search", "GET", "Search qualified Device Catalog"),
+)
+_PROGRAMMING_ROUTES = (
+    ("/api/programming/batches", "POST", "Start managed programming batch"),
+    ("/api/programming/batches/{batch_id}", "GET", "Batch status"),
+    ("/api/programming/batches/{batch_id}/cycles", "GET", "Batch cycle history"),
+    ("/api/programming/batches/{batch_id}/stop", "POST", "Stop queueing batch work"),
+    ("/api/programming/batches/{batch_id}/continue", "POST", "Continue managed batch"),
+    ("/api/programming/starts", "POST", "Create programming start"),
+    ("/api/programming/starts/{start_id}", "GET", "Reconcile start outcome"),
+    ("/api/programming/starts/{start_id}/void", "POST", "Void programming start"),
+    ("/api/programming/profiles", "GET", "List programming profiles"),
+    ("/api/programming/profiles", "POST", "Create programming profile"),
+    ("/api/programming/profiles/{profile_id}", "GET", "Read programming profile"),
+    ("/api/programming/profiles/{profile_id}", "PUT", "Update programming profile"),
+    ("/api/programming/profiles/{profile_id}", "DELETE", "Delete programming profile"),
+)
+
+
+def _swagger_assets() -> dict[str, Path]:
+    dist = distribution("fastapi-offline")
+    assets = {}
+    for name in _SWAGGER_ASSETS:
+        files = [entry for entry in dist.files or ()
+                 if str(entry).replace("\\", "/") == "fastapi_offline/static/" + name]
+        if len(files) != 1:
+            raise RuntimeError(f"local Swagger asset missing from wheel: {name}")
+        file = Path(dist.locate_file(files[0]))
+        if not file.is_file() or not file.stat().st_size:
+            raise RuntimeError(f"local Swagger asset unavailable: {name}")
+        assets[name] = file
+    return assets
+
+
+def _add_docs(app: FastAPI) -> None:
+    assets = _swagger_assets()
+
+    @app.get("/docs", include_in_schema=False)
+    async def swagger():
+        response = get_swagger_ui_html(
+            openapi_url="/openapi.json", title="Plasma Manager API",
+            swagger_js_url=f"{_SWAGGER_ROOT}/swagger-ui-bundle.js",
+            swagger_css_url=f"{_SWAGGER_ROOT}/swagger-ui.css",
+            swagger_favicon_url=f"{_SWAGGER_ROOT}/favicon.png",
+            swagger_ui_parameters={"validatorUrl": None, "supportedSubmitMethods": [],
+                                   "persistAuthorization": False},
+        )
+        response.headers.update(_DOCS_HEADERS)
+        return response
+
+    @app.get(_SWAGGER_ROOT + "/{name}", include_in_schema=False)
+    async def swagger_asset(name: str):
+        if name not in assets:
+            return Response(status_code=404, headers=_DOCS_HEADERS)
+        return FileResponse(assets[name], media_type=_SWAGGER_ASSETS[name], headers=_DOCS_HEADERS)
+
+
+def create_app(request_type: type[ManagerRequest]) -> FastAPI:
+    """Expose one existing Manager policy with local, read-only API documentation."""
+    app = FastAPI(title="Plasma Manager", version="3",
+                  description="Manager-owned REST API overview. Existing Manager policy validates requests. Dynamic managed relay routes are not enumerated here.",
+                  docs_url=None, redoc_url=None, openapi_url="/openapi.json", redirect_slashes=False)
+    _add_docs(app)
 
     class ASGIManagerRequest(request_type):
         def __init__(self, request: Request, body: bytes) -> None:
@@ -58,7 +145,6 @@ def create_app(request_type: type[ManagerRequest]) -> FastAPI:
                 raise RuntimeError("Manager request completed without a response")
             return self.response
 
-    @app.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
     async def dispatch(request: Request) -> Response:
         # Preserve the existing bounded body contract. Do not read an unbounded
         # upload into memory or invoke policy on an incomplete request.
@@ -74,6 +160,23 @@ def create_app(request_type: type[ManagerRequest]) -> FastAPI:
         context = ASGIManagerRequest(request, bytes(chunks))
         return await run_in_threadpool(context.dispatch)
 
+    from .bootstrap_server import BootstrapManagerRequest
+    documented = _DOCUMENTED_ROUTES
+    if issubclass(request_type, BootstrapManagerRequest):
+        documented += _PROGRAMMING_ROUTES
+    for path, method, summary in documented:
+        # FastAPI must not parse/validate request bodies before existing policy.
+        # Declare path parameters only in OpenAPI metadata, not in the handler.
+        parameters = [{"name": name, "in": "path", "required": True,
+                       "schema": {"type": "string"}}
+                      for name in ("batch_id", "start_id", "profile_id")
+                      if "{" + name + "}" in path]
+        app.add_api_route(path, dispatch, methods=[method], summary=summary,
+                          name=method.lower() + "_" + path.strip("/").replace("/", "_").replace("{", "").replace("}", ""),
+                          response_class=Response,
+                          openapi_extra={"parameters": parameters})
+    app.add_api_route("/{path:path}", dispatch, methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+                      include_in_schema=False)
     return app
 
 
