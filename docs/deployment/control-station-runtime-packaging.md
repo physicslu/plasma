@@ -100,15 +100,35 @@ __main__.py
 **Device Selector (OPF S5 / PR-C2).** Plasma Manager owns the Catalog-only
 Device Selector and answers `GET /api/devices/search` in-process; it is never
 relayed to a PPU (the Catalog-free PPU Gateway has no Selector route since S5-B).
-At build time `scripts/control-station-runtime.py` traces a Selector warm-up
-plus a sweep of every public L1–L3 record and ships exactly the Python modules
-and Catalog files it read (including complete evidence sets checked by
-`source_files_available`) under `manager/catalog/`. `__main__.py` defaults
-`PLASMA_DEVICE_CATALOG_MANIFEST`, `PLASMA_IC_SUPPORT_ROOT` and
-`PLASMA_RUNTIME_EVIDENCE_ROOT` to that directory unless explicitly set. The
-zipapp never contains the PPU Gateway, Server or interfaces. Missing modules or
-data make the Selector answer 503, never an empty result. The Console calls the
-same-origin BFF `GET /api/manager/devices/search`.
+For CQES, the engineering Publisher validates the committed qualification
+sources and emits an independent schema-v5 Product Catalog artifact. The
+runtime builder accepts an explicitly approved artifact and revision; the
+initial release build may invoke the same engineering publisher for its seed.
+The runtime trace reads only that verified product snapshot and executable
+Programming Routes. The installed Manager enforces the product-only schema
+and does not configure documentary source roots, read engineering Evidence,
+or generate a Catalog from source files. The zipapp excludes the PPU Gateway,
+Server and interfaces. Missing or incompatible data make the Selector answer
+503, never an empty result.
+
+Engineering-side initial publication and independent runtime consumption:
+
+```sh
+python scripts/control-station-runtime.py publish-catalog --output /tmp/product.sqlite3
+python scripts/control-station-runtime.py build --standalone-console software/web/dist/standalone \
+  --output-dir /tmp/runtime --catalog-artifact /tmp/product.sqlite3 --catalog-revision TRUSTED_REVISION
+```
+
+Use the revision returned by the trusted Publisher, not a digest supplied by
+an untrusted caller. First install seeds a fresh persistent database from the
+packaged artifact and trusted revision; existing databases are never
+automatically overwritten or migrated. Old development schema replacement
+requires explicit authorized clean cutover with evidence preservation.
+Ordinary v5 Catalog updates use the existing Publisher's
+`--install-product` operation with trusted expected revision and active
+parent. They do not rebuild the Console, Manager or PPU.
+The Console calls the same-origin BFF `GET /api/manager/devices/search`.
+
 
 The target invocation is conceptually:
 
@@ -155,10 +175,10 @@ runtime/
 │   └── ... Vinext standalone runtime files
 └── manager/
     ├── manager.pyz
-    ├── catalog/          # traced Device Selector Catalog data (PR-C2)
-    │   ├── data/device-catalog/...
-    │   ├── data/ic-support/...
-    │   └── release/openocd*.json ...
+    ├── catalog/          # approved product seed and execution data
+    │   ├── product.sqlite3
+    │   ├── product-revision.json
+    │   └── data/opf/programming-routes/...
     └── THIRD_PARTY_LICENSES/
         └── PyYAML.txt
 ```
@@ -258,3 +278,9 @@ Control Station runtime payload
 The adapters own filesystem placement, service definitions, privileges, install lifecycle and host-specific logging integration. They must not fork the Console/BFF or Manager application behavior by operating system.
 
 The macOS and Windows pilots deliberately keep Node.js and Python external. macOS records validated absolute executable paths for `launchd`; Windows resolves supported system-wide runtime locations from its SCM launch wrappers. Both separate immutable application payload from mutable configuration/state/logs. Signing and full upgrade/rollback remain outside these pilots.
+
+### Product Catalog authority and recovery
+
+The trusted engineering Publisher/build OS identity controls source qualification and approved artifact publication. The Controller installation/maintenance OS identity controls official SQLite activation and backup/restore; ordinary Console/BFF credentials can edit local records and Profiles but cannot invoke official publish, stage, source acquisition or rollback. These are existing local service/OS trust boundaries, not a new signing service. A caller with arbitrary write access as the trusted OS identity is outside this threat model. Keep approved artifacts, database directories and backups protected by OS ownership/ACLs; do not expose the CLI as a network endpoint.
+
+For current-format backups the existing repository CLI returns `backup_sha256`. Retain that complete-file digest in the trusted operator's records, independently of the backup. Recovery is an explicit, quiesced maintenance operation using `--restore BACKUP --expected-backup-sha256 TRUSTED_SHA256 --actor OPERATOR`. A valid SQLite structure or digest supplied by the backup itself is insufficient. Legacy engineering stores remain subject to their own evidence custody policy. Clean development cutover retains the full prior state archive (including adjacent evidence CAS); no engineering evidence deletion is authorized. Before any future disposal, inventory unique evidence into engineering custody.

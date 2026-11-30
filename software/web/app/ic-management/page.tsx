@@ -68,6 +68,7 @@ function ManagementContent() {
   const [sameIcConfirmed, setSameIcConfirmed] = useState(false);
   const [history, setHistory] = useState<History | null>(null);
   const [evidence, setEvidence] = useState<Evidence[]>([]);
+  const [engineeringAvailable, setEngineeringAvailable] = useState(false);
   const [form, setForm] = useState<LocalEntry>(empty);
   const [search, setSearch] = useState("");
   const [batch, setBatch] = useState<LocalEntry[]>([]);
@@ -86,12 +87,12 @@ function ManagementContent() {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const reload = useCallback(async () => {
-    const result = await api<{ local: LocalEntry[]; linked_profiles?: LinkedProfileEntry[]; history: History; evidence: Evidence[] }>();
-    setLocal(result.local); setLinkedProfiles(result.linked_profiles ?? []); setHistory(result.history); setEvidence(result.evidence);
+    const result = await api<{ local: LocalEntry[]; linked_profiles?: LinkedProfileEntry[]; history: History; evidence?: Evidence[]; engineering_publication_available?: boolean }>();
+    setLocal(result.local); setLinkedProfiles(result.linked_profiles ?? []); setHistory(result.history); setEvidence(result.evidence ?? []); setEngineeringAvailable(result.engineering_publication_available === true);
   }, []);
   useEffect(() => {
-    void api<{ local: LocalEntry[]; linked_profiles?: LinkedProfileEntry[]; history: History; evidence: Evidence[] }>()
-      .then(result => { setLocal(result.local); setLinkedProfiles(result.linked_profiles ?? []); setHistory(result.history); setEvidence(result.evidence); })
+    void api<{ local: LocalEntry[]; linked_profiles?: LinkedProfileEntry[]; history: History; evidence?: Evidence[]; engineering_publication_available?: boolean }>()
+      .then(result => { setLocal(result.local); setLinkedProfiles(result.linked_profiles ?? []); setHistory(result.history); setEvidence(result.evidence ?? []); setEngineeringAvailable(result.engineering_publication_available === true); })
       .catch(error => setMessage(String(error)));
   }, []);
   async function run(task: () => Promise<void>) {
@@ -113,6 +114,7 @@ function ManagementContent() {
     const entries = Array.isArray(parsed) ? parsed : parsed.local ?? parsed.official;
     if (!Array.isArray(entries)) throw new Error("JSON import must contain a local array");
     if (entries.length && entries.every(entry => entry && typeof entry === "object" && "qualification" in entry)) {
+      if (!engineeringAvailable) throw new Error("Official updates require a trusted Product Catalog artifact installed by the Publisher.");
       setOfficialBatch(entries); setBatch([]); setPreview([]); setOfficialValidated(false); setStageId("");
       setMessage(`${entries.length} official candidates loaded. Review before staging.`);
       return;
@@ -180,12 +182,12 @@ function ManagementContent() {
           const anchor = document.createElement("a"); anchor.href = url; anchor.download = "plasma-official-catalog.json"; anchor.click(); URL.revokeObjectURL(url);
         })}>Export official JSON</button></div>
       {preview.length > 0 && <div className="managementList" aria-label="Changes preview">{preview.map((item, index) => <p key={index}>{item.change} · {item.record.vendor} {item.record.identifier} · r{item.revision}</p>)}</div>}
-      {officialBatch.length > 0 && <div className="managementList" aria-label="Official changes preview">{officialBatch.map((item, index) => <p key={index}>OFFICIAL CANDIDATE · {String(item.record.vendor)} {String(item.record.identifier)}</p>)}
+      {engineeringAvailable && officialBatch.length > 0 && <div className="managementList" aria-label="Official changes preview">{officialBatch.map((item, index) => <p key={index}>OFFICIAL CANDIDATE · {String(item.record.vendor)} {String(item.record.identifier)}</p>)}
         <button disabled={busy} onClick={() => void run(async () => { await api("validate-official", { changes: officialBatch }); setOfficialValidated(true); setMessage("Official batch validated. Review the candidates before staging."); })}>Validate official batch</button>
         <button disabled={busy || !officialValidated} onClick={() => void run(async () => { const result = await api<{ stage_id: string }>("stage", { changes: officialBatch }); setStageId(result.stage_id); setMessage("Official batch staged atomically."); })}>Stage official batch</button>
         <button disabled={busy || !stageId} onClick={() => void run(async () => { const result = await api<{ revision: string }>("publish", { stage_id: stageId }); setStageId(""); setOfficialBatch([]); await reload(); setMessage(`Published ${result.revision}`); })}>Publish official batch</button></div>}
     </section>
-    <section><h2>Official Catalog · Validate / Stage / Publish</h2><p>Official Exact ICPN qualification remains governed by source evidence and the existing Publisher. Local profiles never grant Job admission.</p>
+    <section><h2>{engineeringAvailable ? "Official Catalog · Validate / Stage / Publish" : "Official Catalog · Read only"}</h2><p>{engineeringAvailable ? "Official Exact ICPN qualification remains governed by source evidence and the existing Publisher." : "Official revisions are installed by the trusted Publisher using a verified Product Catalog artifact."} Local profiles never grant Job admission.</p>
       <div className="managementActions"><input aria-label="Search official ICs" placeholder="Vendor, family or exact ICPN" value={officialSearch} onChange={event => setOfficialSearch(event.target.value)} />
         <button disabled={busy || officialSearch.trim().length < 2} onClick={() => void run(async () => { const result = await api<{ official: OfficialSummary[]; total_count: number }>("search", undefined, `?q=${encodeURIComponent(officialSearch)}`); setOfficialMatches(result.official); setMessage(`${result.total_count} official matches`); })}>Search official</button></div>
       <div className="managementList">{officialMatches.map(item => <button key={`${item.vendor}:${item.identifier}`} onClick={() => void run(() => loadOfficial(item.vendor, item.identifier))}>
@@ -193,22 +195,22 @@ function ManagementContent() {
       </button>)}</div>
       <div className="managementGrid"><label>Manufacturer<input value={officialVendor} onChange={event => setOfficialVendor(event.target.value)} /></label><label>Exact ICPN<input value={officialICPN} onChange={event => setOfficialICPN(event.target.value)} /></label></div>
       <button disabled={busy} onClick={() => void run(() => loadOfficial(officialVendor, officialICPN))}>Load official record</button>
-      {official && <><p>Editing candidate from revision <code>{official.revision.slice(0, 12)}</code>. Published snapshot stays immutable.</p>
+      {official && <><p>{engineeringAvailable ? "Editing candidate from revision" : "Published record from revision"} <code>{official.revision.slice(0, 12)}</code>. Published snapshot stays immutable.</p>
         <button type="button" onClick={() => { setForm({ record: { vendor: String(official.record.vendor ?? ""), identifier: "", family: String(official.record.family ?? ""), package: String(official.record.package ?? ""), flash_size: String(official.record.flash_size ?? "") }, profile: { profile_id: "", provider_id: "", operations: [] } }); setBatch([]); setPreview([]); setMessage("Official identity copied into a new LOCAL / UNVERIFIED draft. Enter a new exact ICPN."); }}>Copy official as new local IC</button>
-        <div className="managementGrid"><label>Source revision<input value={sourceRevision} onChange={event => setSourceRevision(event.target.value)} /></label>
+        {engineeringAvailable ? <><div className="managementGrid"><label>Source revision<input value={sourceRevision} onChange={event => setSourceRevision(event.target.value)} /></label>
           <label>Evidence kind<select value={sourceKind} onChange={event => setSourceKind(event.target.value)}><option value="manufacturer_https">Manufacturer HTTPS</option><option value="locked_production_identity">Locked production identity</option></select></label></div>
         <button disabled={busy || !sourceRevision} onClick={() => void run(async () => { const result = await api<{ evidence_id: string }>("evidence", { record: official.record, kind: sourceKind, source_revision: sourceRevision }); await reload(); setMessage(`Evidence ${result.evidence_id} acquired or reused from local store.`); })}>Acquire / reuse Source Evidence</button>
         <div className="managementGrid">{(["family", "package", "flash_size", "source_reference"] as const).map(key => <label key={key}>{key.replace("_", " ")}<input value={String(official.record[key] ?? "")} onChange={event => { setStageId(""); setOfficialValidated(false); setOfficial({ ...official, record: { ...official.record, [key]: event.target.value } }); }} /></label>)}</div>
         <details><summary>Advanced official fields and Evidence</summary><textarea aria-label="Official candidate JSON" defaultValue={JSON.stringify({ record: official.record, qualification: official.qualification }, null, 2)} onBlur={event => { try { const value = JSON.parse(event.target.value); setStageId(""); setOfficialValidated(false); setOfficial({ ...official, record: value.record, qualification: value.qualification }); } catch { setMessage("Invalid candidate JSON"); } }} /></details>
         <div className="managementActions"><button disabled={busy} onClick={() => void run(async () => { await api("validate-official", { changes: [{ record: official.record, qualification: official.qualification }] }); setOfficialValidated(true); setMessage("Official candidate validated."); })}>Validate</button>
           <button disabled={busy || !officialValidated} onClick={() => void run(async () => { const result = await api<{ stage_id: string }>("stage", { changes: [{ record: official.record, qualification: official.qualification }] }); setStageId(result.stage_id); setMessage("Official candidate staged."); })}>Stage</button>
-          <button disabled={busy || !stageId} onClick={() => void run(async () => { const result = await api<{ revision: string }>("publish", { stage_id: stageId }); setStageId(""); await reload(); setMessage(`Published ${result.revision}. IC Selector reads the active revision immediately.`); })}>Publish</button></div></>}
+          <button disabled={busy || !stageId} onClick={() => void run(async () => { const result = await api<{ revision: string }>("publish", { stage_id: stageId }); setStageId(""); await reload(); setMessage(`Published ${result.revision}. IC Selector reads the active revision immediately.`); })}>Publish</button></div></> : <details><summary>Official product fields</summary><pre>{JSON.stringify({ record: official.record, qualification: official.qualification }, null, 2)}</pre></details>}</>}
     </section>
-    <section><h2>Source Evidence</h2><div className="managementList">{evidence.map(item => <p key={item.evidence_id}><code>{item.evidence_id.slice(0, 16)}</code> · {item.authority} · {item.source_revision}<br />{item.reference}</p>)}</div></section>
+    {engineeringAvailable && <section><h2>Source Evidence</h2><div className="managementList">{evidence.map(item => <p key={item.evidence_id}><code>{item.evidence_id.slice(0, 16)}</code> · {item.authority} · {item.source_revision}<br />{item.reference}</p>)}</div></section>}
     <section><h2>Revision History / Diff / Audit</h2><p>Active revision <code>{history?.active_revision ?? "—"}</code></p>
       <div className="managementList">{history?.revisions.map(item => <div key={item.revision}><code>{item.revision.slice(0, 16)}</code> · {item.count} ICs
         <button disabled={busy || item.revision === history.active_revision} onClick={() => void run(async () => { const result = await api<{ changes: typeof diff }>("diff", undefined, `?revision=${item.revision}`); setDiff(result.changes); })}>Diff</button>
-        <button disabled={busy || item.revision === history.active_revision} onClick={() => void run(async () => { await api("rollback", { revision: item.revision }); await reload(); setMessage(`Rolled back to ${item.revision}`); })}>Rollback</button></div>)}</div>
+        {engineeringAvailable && <button disabled={busy || item.revision === history.active_revision} onClick={() => void run(async () => { await api("rollback", { revision: item.revision }); await reload(); setMessage(`Rolled back to ${item.revision}`); })}>Rollback</button>}</div>)}</div>
       {diff.map((item, index) => <details key={index}><summary>{item.status} · {item.vendor} {item.identifier}</summary>
         <p>Record: {item.before?.record?.family ? String(item.before.record.family) : "—"} → {item.after?.record?.family ? String(item.after.record.family) : "—"}</p>
         <p>Qualification: {String(item.before?.qualification?.catalog_level ?? "—")} → {String(item.after?.qualification?.catalog_level ?? "—")}</p>

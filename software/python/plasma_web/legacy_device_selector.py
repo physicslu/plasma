@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import os
 import re
+from dataclasses import replace
 from typing import Any
 from urllib.parse import parse_qs
 
@@ -186,6 +187,63 @@ def _microchip_ic_information(
     }
 
 
+def prepare_product_display(
+    record: Any, qualification: dict[str, Any], *,
+    canonical_record: Any = None, canonical_qualification: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Engineering-only resolution at artifact publication, never product search.
+
+    A reviewed data-only update must not erase independently reviewed manufacturer
+    facts for an unchanged exact identity. Do not reuse source-only route claims
+    for a changed qualification, or attach any metadata to a different identity.
+    """
+    basic = None
+    nxp = None
+    microchip = None
+    candidate = reference = upstream = selected = None
+    providers = []
+    if (qualification.get("catalog_level", 0) >= 1
+            and qualification.get("data_only_publication") is True
+            and canonical_record is not None
+            and canonical_qualification is not None
+            and not canonical_qualification.get("data_only_publication")
+            and replace(record, catalog_revision_sha256=canonical_record.catalog_revision_sha256) == canonical_record):
+        previous = prepare_product_display(canonical_record, canonical_qualification)
+        # These are manufacturer identity and electrical baseline facts, not
+        # the Provider/operation approval for the newly published revision.
+        independent = ("manufacturer_device_basic_profile",
+                       "nxp_manufacturer_device_profile", "selected_profile")
+        same_qualification = all(
+            qualification.get(key) == canonical_qualification.get(key)
+            for key in ("catalog_level", "state", "provider", "programming", "operations",
+                        "ppu_ready", "socket_ready", "ppu_readiness_source")
+        )
+        if same_qualification:
+            return previous
+        return {key: (value if key in independent else [] if key == "backend_providers" else None)
+                for key, value in previous.items()}
+    if qualification.get("catalog_level", 0) >= 1 and not qualification.get("data_only_publication"):
+        basic = get_default_manufacturer_device_basic_resolver().resolve_exact(
+            record.identifier, manufacturer=record.vendor, family=record.family,
+            series=record.subfamily, base_device=record.base_device, package=record.package,
+            pin_count=record.pin_count, flash_size=record.flash_size, temperature_grade=record.temperature_grade)
+        if record.vendor == "NXP" and record.family in {"MCX", "K32L2"}:
+            nxp = get_default_nxp_manufacturer_device_evidence().resolve_exact(record)
+        microchip = _microchip_ic_information(record, qualification)
+        candidate = get_default_backend_candidate_registry().lookup(record)
+        reference = backend_source_reference(record, candidate, default_pinned_upstream())
+        provider_registry = get_default_openocd_provider_registry()
+        providers = provider_registry.describe(record.vendor, record.identifier) if provider_registry is not None else []
+        upstream = microchip_upstream_openocd_evidence(record)
+        support = get_default_ic_support_resolver().resolve_exact(record.identifier)
+        selected = support.to_selected_profile_payload() if support is not None else None
+    return {"manufacturer_device_basic_profile": basic.to_payload() if basic is not None else None,
+            "nxp_manufacturer_device_profile": nxp, "microchip_ic_information": microchip,
+            "backend_candidate": candidate, "backend_source_reference": reference,
+            "backend_providers": providers, "upstream_openocd_evidence": upstream,
+            "selected_profile": selected}
+
+
 def _parse_public_catalog_levels(raw: str | None) -> tuple[int, ...]:
     """Parse the customer-facing IC Selector level filter.
 
@@ -245,7 +303,8 @@ def _device_search_payload(
     # Candidate evidence is an independent, read-only display projection.
     # It never modifies authoritative backend routing or Job admission.
     needs_legacy_enrichment = any(
-        not qualification_for(record).get("data_only_publication") for record in matches
+        not qualification_for(record).get("data_only_publication")
+        and "product_display" not in qualification_for(record) for record in matches
     )
     candidates = get_default_backend_candidate_registry() if needs_legacy_enrichment else None
     upstream = default_pinned_upstream() if needs_legacy_enrichment else None
@@ -275,7 +334,8 @@ def _device_search_payload(
             } if attached is not None else None
         )
         qualification = qualification_for(record)
-        published_only = bool(qualification.get("data_only_publication"))
+        product_display = qualification.get("product_display")
+        published_only = product_display is not None or bool(qualification.get("data_only_publication"))
         item["catalog_level"] = qualification["catalog_level"]
         item["catalog_level_state"] = qualification["catalog_level_state"]
         item["job_selectable"] = bool(qualification.get("job_selectable", False))
@@ -327,6 +387,8 @@ def _device_search_payload(
             if support is not None
             else None
         )
+        if product_display is not None:
+            item.update(product_display)
         item["programming_qualification"] = qualification
         results.append(item)
 

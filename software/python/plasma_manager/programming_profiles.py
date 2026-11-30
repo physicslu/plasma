@@ -38,7 +38,23 @@ def _repository_path() -> Path | None:
 
 
 def _default_electrical(icpn: str) -> dict[str, Any] | None:
-    """The frozen IC Support manufacturer baseline of one exact ICPN."""
+    """Resolve the electrical binding from a product row, never source files in v5."""
+    from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository
+    path = _repository_path()
+    if path is not None:
+        repo = CatalogSqliteShadowRepository(path)
+        if repo.is_product_database():
+            snapshot = repo.read_active()
+            matches = [q for (_, exact), q in snapshot.qualifications.items() if exact == icpn.casefold()]
+            if len(matches) != 1:
+                return None
+            selected = matches[0]["product_display"]["selected_profile"]
+            if selected is None:
+                return None
+            baseline = selected["manufacturer_baseline"]
+            return {"manufacturer_baseline_id": baseline["baseline_id"], "sha256": baseline["sha256"],
+                    "icpn": selected["icpn"], "operating_vdd_v": selected["device"]["operating_electrical"].get("vdd_v"),
+                    "programming": selected["programming"]["electrical"]}
     from plasma_core.ic_support import get_default_ic_support_resolver
 
     resolved = get_default_ic_support_resolver().resolve_exact(icpn)

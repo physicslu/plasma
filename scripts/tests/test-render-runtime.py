@@ -78,7 +78,23 @@ def main() -> None:
         "no_proxy": "127.0.0.1,localhost",
     }
 
-    with tempfile.TemporaryFile(mode="w+t") as logs:
+    with tempfile.TemporaryDirectory(prefix="render-product-") as temporary, tempfile.TemporaryFile(mode="w+t") as logs:
+        root = Path(temporary)
+        artifact_root = root / "artifact"
+        artifact_root.mkdir()
+        # The acceptance workflow builds the Console but does not run render-build.
+        # Exercise the same trusted publisher before starting the runtime.
+        published = subprocess.run(
+            [sys.executable, str(REPOSITORY_ROOT / "scripts/control-station-runtime.py"),
+             "publish-catalog", "--output", str(artifact_root / "product.sqlite3")],
+            cwd=REPOSITORY_ROOT, check=True, capture_output=True, text=True, timeout=900,
+        )
+        (artifact_root / "product-revision.json").write_text(published.stdout, encoding="utf-8")
+        environment.update(PLASMA_RENDER_PRODUCT_CATALOG_DIR=str(artifact_root),
+                           PLASMA_RENDER_STATE_ROOT=str(root / "state"),
+                           PLASMA_DEVICE_CATALOG_MANIFEST=str(root / "missing-manifest.json"),
+                           PLASMA_IC_SUPPORT_ROOT=str(root / "missing-support"),
+                           PLASMA_RUNTIME_EVIDENCE_ROOT=str(root / "missing-evidence"))
         process = subprocess.Popen(
             ["bash", "scripts/render-start.sh"],
             cwd=REPOSITORY_ROOT,

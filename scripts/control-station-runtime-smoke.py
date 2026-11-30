@@ -480,7 +480,14 @@ def run_smoke(runtime_dir: Path, *, node_executable: str = "node") -> None:
         clean_env["NO_PROXY"] = "127.0.0.1,localhost"
         clean_env["no_proxy"] = "127.0.0.1,localhost"
         clean_env["PYTHONUNBUFFERED"] = "1"
+        for name in ("PLASMA_DEVICE_CATALOG_MANIFEST", "PLASMA_IC_SUPPORT_ROOT",
+                     "PLASMA_RUNTIME_EVIDENCE_ROOT", "PLASMA_PROGRAMMING_ROUTES_ROOT"):
+            clean_env.pop(name, None)
+        clean_env["PLASMA_CATALOG_SQLITE_DB"] = str(temp_root / "catalog.sqlite3")
         try:
+            subprocess.run([sys.executable, str(manager_entry), "--seed-catalog",
+                            clean_env["PLASMA_CATALOG_SQLITE_DB"]], cwd=temp_root,
+                           env=clean_env, check=True, timeout=180)
             _probe_manager_bootstrap(
                 manager_entry,
                 manager_config,
@@ -495,7 +502,13 @@ def run_smoke(runtime_dir: Path, *, node_executable: str = "node") -> None:
                 stderr=subprocess.STDOUT,
             )
             _wait_for_manager(manager_port, manager_process)
-            print("Control Station packaged Manager readiness: PASS", flush=True)
+            status, catalog = _request_json(f"http://127.0.0.1:{manager_port}/api/devices/search?q=STM32F103C8T6")
+            if status != 200 or not catalog.get("results"):
+                raise SmokeError("packaged Product Catalog Selector unavailable")
+            status, management = _request_json(f"http://127.0.0.1:{manager_port}/api/catalog/management")
+            if status != 200 or management.get("engineering_publication_available") is not False or "evidence" in management:
+                raise SmokeError("packaged Product Catalog management boundary unavailable")
+            print("Control Station packaged Manager readiness and offline Product Catalog: PASS", flush=True)
 
             console_env = {
                 **clean_env,

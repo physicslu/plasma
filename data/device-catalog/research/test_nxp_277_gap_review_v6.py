@@ -112,6 +112,22 @@ class Nxp277GapReviewTests(unittest.TestCase):
                     "sha256": "39cf41e7bf67ee076c19ad53c388c3d9b61b556767c1a7b8ec9420cc1542ad77",
                 }])
                 current["sources"].remove(nxp_lpc[0])
+                # STM32F1 v2 corrected package identity after this historical NXP
+                # review. Verify that exact successor before replaying its predecessor.
+                f1 = next(i for i, s in enumerate(current["sources"])
+                          if s["manufacturer"] == "STMicroelectronics" and s["family"] == "STM32F1")
+                self.assertEqual(current["sources"][f1], {
+                    "manufacturer": "STMicroelectronics", "family": "STM32F1",
+                    "path": "../research/stm32f1-commercial-icpn-v2.csv", "row_count": 280,
+                    "git_blob_sha": "5221891da96cee6927fea92cac33e2b7f73cea28",
+                    "sha256": "2836d878ee5401c68d0471fb9d16dabbd03573346894f53092dbbb8a17c5a001",
+                })
+                current["sources"][f1] = {
+                    "manufacturer": "STMicroelectronics", "family": "STM32F1",
+                    "path": "../research/stm32f1-commercial-icpn.csv", "row_count": 280,
+                    "git_blob_sha": "c3219788d61591a63aae8cd8df3d25ef15d5c8f3",
+                    "sha256": "a2b9463d58d434ff4792f1830b4e6d0fbe75ea3d084568801402aa799c91b0c4",
+                }
                 previous = (json.dumps(current, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
                 original = hashlib.sha1(
                     f"blob {len(previous)}".encode() + bytes([0]) + previous).hexdigest()

@@ -12,6 +12,7 @@ import sqlite3
 import os
 import tempfile
 import secrets
+import shutil
 from contextlib import closing
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
@@ -36,6 +37,8 @@ SCHEMA_VERSION = 3
 # Profile v2 Phase 3). They are created additively on the first Profile write
 # only, so a Manager that never saves a Profile keeps a v3 database.
 PROFILE_SCHEMA_VERSION = 4
+# CQES product schema: engineering-only tables are excluded.
+PRODUCT_SCHEMA_VERSION = 5
 READABLE_SCHEMA_VERSIONS = (1, 2, SCHEMA_VERSION, PROFILE_SCHEMA_VERSION)
 MAX_PROGRAMMING_PROFILES = 1024
 MAX_PROFILE_SNAPSHOT_BYTES = 16384
@@ -95,6 +98,53 @@ class CatalogSqliteShadowRepository:
             "SELECT COUNT(*) FROM sqlite_master WHERE type='table'"
         ).fetchone()[0]:
             raise DeviceCatalogIntegrityError("refusing to adopt unknown SQLite schema")
+        CatalogSqliteShadowRepository._init_catalog_tables(conn, engineering=True)
+        if version < SCHEMA_VERSION:
+            conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
+    @staticmethod
+    def _require_product_schema(conn: sqlite3.Connection) -> None:
+        if conn.execute("PRAGMA user_version").fetchone()[0] != PRODUCT_SCHEMA_VERSION:
+            raise DeviceCatalogIntegrityError("unsupported product Catalog schema; clean replacement required")
+        tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        expected = {"catalog_revisions", "catalog_records", "active_catalog_revision",
+                    "catalog_audit_events", "controller_overlays", "sqlite_sequence",
+                    "programming_profiles", "programming_profile_revisions"}
+        if tables != expected:
+            raise DeviceCatalogIntegrityError("unexpected or missing product Catalog tables")
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type IN ('trigger','view')").fetchone():
+            raise DeviceCatalogIntegrityError("unexpected product Catalog schema objects")
+
+    @classmethod
+    def _init_local_schema(cls, conn: sqlite3.Connection) -> None:
+        if conn.execute("PRAGMA user_version").fetchone()[0] == PRODUCT_SCHEMA_VERSION:
+            cls._require_product_schema(conn)
+            return
+        if os.environ.get("PLASMA_CATALOG_PRODUCT_ONLY") == "1":
+            raise DeviceCatalogIntegrityError("unsupported product Catalog schema; clean replacement required")
+        cls._init_schema(conn)
+
+    def is_product_database(self) -> bool:
+        """Identify the configured database role without reading engineering data."""
+        with closing(self._ro()) as conn:
+            version = conn.execute("PRAGMA user_version").fetchone()[0]
+            if version == PRODUCT_SCHEMA_VERSION:
+                self._require_product_schema(conn)
+                return True
+            if version not in READABLE_SCHEMA_VERSIONS or os.environ.get("PLASMA_CATALOG_PRODUCT_ONLY") == "1":
+                raise DeviceCatalogIntegrityError("unsupported product Catalog schema; clean replacement required")
+            return False
+
+    def _require_engineering_database(self) -> None:
+        with closing(self._ro()) as conn:
+            version = conn.execute("PRAGMA user_version").fetchone()[0]
+            if version == PRODUCT_SCHEMA_VERSION:
+                raise DeviceCatalogIntegrityError("engineering Catalog operation requires engineering database")
+            if version not in READABLE_SCHEMA_VERSIONS:
+                raise DeviceCatalogIntegrityError("unsupported SQLite Catalog schema")
+
+    @staticmethod
+    def _init_catalog_tables(conn: sqlite3.Connection, *, engineering: bool) -> None:
         conn.executescript("""
             PRAGMA foreign_keys = ON;
             CREATE TABLE IF NOT EXISTS catalog_revisions (
@@ -119,12 +169,6 @@ class CatalogSqliteShadowRepository:
                 revision_sha256 TEXT NOT NULL
                     REFERENCES catalog_revisions(revision_sha256)
             );
-            CREATE TABLE IF NOT EXISTS catalog_staging (
-                stage_id TEXT PRIMARY KEY,
-                parent_revision TEXT NOT NULL REFERENCES catalog_revisions(revision_sha256),
-                actor TEXT NOT NULL,
-                changes_json TEXT NOT NULL
-            );
             CREATE TABLE IF NOT EXISTS catalog_audit_events (
                 event_id INTEGER PRIMARY KEY AUTOINCREMENT,
                 action TEXT NOT NULL,
@@ -141,6 +185,16 @@ class CatalogSqliteShadowRepository:
                 profile_json TEXT NOT NULL,
                 PRIMARY KEY(namespace, vendor_key, icpn_key)
             );
+        """)
+        if not engineering:
+            return
+        conn.executescript("""
+            CREATE TABLE IF NOT EXISTS catalog_staging (
+                stage_id TEXT PRIMARY KEY,
+                parent_revision TEXT NOT NULL REFERENCES catalog_revisions(revision_sha256),
+                actor TEXT NOT NULL,
+                changes_json TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS catalog_evidence (
                 evidence_id TEXT PRIMARY KEY,
                 source_authority TEXT NOT NULL,
@@ -153,8 +207,6 @@ class CatalogSqliteShadowRepository:
                 UNIQUE(source_authority, source_reference, source_revision)
             );
         """)
-        if version < SCHEMA_VERSION:
-            conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
     @staticmethod
     def _metadata(catalog: DeviceCatalog) -> dict[str, Any]:
@@ -197,6 +249,35 @@ class CatalogSqliteShadowRepository:
             ))
         return result
 
+    @classmethod
+    def prepare_product_rows(
+        cls,
+        catalog: DeviceCatalog,
+        qualification_registry: ProgrammingQualificationRegistry,
+    ) -> list[tuple[str, str, str, str]]:
+        """Engineering-side input to the new product snapshot publication.
+
+        Reuse canonical source/registry matching and exact identity checks.
+        This prepares rows only: it does not authorize or activate publication.
+        Existing live paths are not switched until the product validators,
+        trusted Publisher and packaging cutover are complete.
+        """
+        from .catalog_product_projection import project_product_qualification, project_product_record
+
+        if qualification_registry is None:
+            raise DeviceCatalogIntegrityError("product projection requires qualified source")
+        prepared = cls._prepared_rows(catalog, qualification_registry)
+        records = {_identity(record): record for record in catalog.records}
+        result = []
+        for vendor, icpn, record_json, qualification_json in prepared:
+            if qualification_json is None:
+                raise DeviceCatalogIntegrityError("product qualification missing")
+            product = project_product_qualification(
+                records[(vendor, icpn)], json.loads(qualification_json)
+            )
+            result.append((vendor, icpn, _encoded(asdict(project_product_record(records[(vendor, icpn)]))), _encoded(product)))
+        return result
+
     @staticmethod
     def _fingerprint(
         metadata: dict[str, Any],
@@ -227,6 +308,7 @@ class CatalogSqliteShadowRepository:
         records: list[DeviceCatalogRecord] = []
         qualifications: dict[tuple[str, str], dict[str, Any]] = {}
         seen: set[tuple[str, str]] = set()
+        product = conn.execute("PRAGMA user_version").fetchone()[0] == PRODUCT_SCHEMA_VERSION
         for vendor, icpn, record_json, qualification_json in raw:
             data = json.loads(record_json)
             data["cpu_architectures"] = tuple(data["cpu_architectures"])
@@ -240,7 +322,29 @@ class CatalogSqliteShadowRepository:
                 value = json.loads(qualification_json)
                 if value.get("execution_authorized") is not False:
                     raise DeviceCatalogIntegrityError("SQLite Catalog must not authorize execution")
+                if product:
+                    from .catalog_product_projection import project_product_record, validate_product_qualification
+                    if project_product_record(record) != record:
+                        raise DeviceCatalogIntegrityError("engineering provenance in product record")
+                    validate_product_qualification(record, value)
+                    if "product_display" not in value:
+                        raise DeviceCatalogIntegrityError("product Catalog display metadata missing")
                 qualifications[key] = value
+            elif product:
+                raise DeviceCatalogIntegrityError("product Catalog qualification missing")
+        if product:
+            # A family-derived assertion must refer to a real direct PPU
+            # configuration in the same approved immutable revision.
+            anchors = {
+                cfg["configuration_id"]
+                for q in qualifications.values()
+                for cfg in q["verified_configurations"]
+                if cfg.get("verification_type") == "PPU_SITE"
+            }
+            for q in qualifications.values():
+                family = q.get("family_ready")
+                if family is not None and family["anchor_configuration_id"] not in anchors:
+                    raise DeviceCatalogIntegrityError("product Family Ready anchor missing")
         if metadata.get("source_revision_sha256") != row[2]:
             raise DeviceCatalogIntegrityError("SQLite source revision drift")
         catalog = DeviceCatalog(
@@ -260,6 +364,10 @@ class CatalogSqliteShadowRepository:
         qualification_registry: ProgrammingQualificationRegistry | None = None,
     ) -> str:
         """Atomic, idempotent *shadow-only* import of verified manifest bytes."""
+        if os.environ.get("PLASMA_CATALOG_PRODUCT_ONLY") == "1":
+            raise DeviceCatalogIntegrityError("engineering Catalog import forbidden in product runtime")
+        if self.path.exists():
+            self._require_engineering_database()
         catalog = DeviceCatalog.from_manifest(Path(manifest_path))
         metadata = self._metadata(catalog)
         rows = self._prepared_rows(catalog, qualification_registry)
@@ -299,25 +407,170 @@ class CatalogSqliteShadowRepository:
             )
         return revision
 
+    def export_product_snapshot(self, target: Path, *, expected_source_revision: str, actor: str) -> str:
+        """Trusted engineering-side export to a fresh, independent product artifact.
+
+        The caller must be the trusted Publisher OS identity. No HTTP input,
+        arbitrary qualification registry, live replacement or migration is accepted.
+        """
+        from .catalog_product_projection import project_product_display, project_product_qualification, project_product_record
+        from .legacy_device_selector import prepare_product_display
+        from .programming_qualification import get_default_programming_qualification_registry
+
+        if not isinstance(actor, str) or not actor.strip():
+            raise DeviceCatalogIntegrityError("publisher actor required")
+        target = Path(target)
+        if target.exists():
+            raise DeviceCatalogIntegrityError("product artifact target already exists")
+        self._require_engineering_database()
+        source = self.read_active()
+        if source.revision_sha256 != expected_source_revision:
+            raise DeviceCatalogIntegrityError("engineering source revision mismatch")
+        self._verify_snapshot_evidence(source, strict=True)
+        registry = get_default_programming_qualification_registry()
+        rows = []
+        for record in source.catalog.records:
+            key = _identity(record)
+            q = source.qualifications.get(key)
+            if not isinstance(q, dict):
+                raise DeviceCatalogIntegrityError("engineering qualification missing")
+            canonical = registry._catalog.resolve(record.vendor, record.identifier)
+            canonical_q = registry.describe(record.vendor, record.identifier) if canonical is not None else None
+            if q.get("data_only_publication") is True:
+                # Reuse full existing publication checks. Evidence remains in
+                # the engineering database/CAS, not in the resulting artifact.
+                self._validate_publication(record, q)
+            elif canonical != record or canonical_q != q:
+                raise DeviceCatalogIntegrityError("unapproved engineering qualification drift")
+            projected = project_product_qualification(record, q)
+            display = prepare_product_display(
+                record, q, canonical_record=canonical, canonical_qualification=canonical_q)
+            projected["product_display"] = project_product_display(record, display)
+            rows.append((*key, _encoded(asdict(project_product_record(record))), _encoded(projected)))
+        metadata = self._metadata(source.catalog)
+        return self._write_product_artifact(target, metadata, rows, actor=actor, action="PRODUCT_EXPORT")
+
+    @classmethod
+    def _write_product_artifact(cls, target: Path, metadata: dict[str, Any],
+                                rows: list[tuple[str, str, str, str]], *, actor: str, action: str) -> str:
+        revision = cls._fingerprint(metadata, rows)
+        # Build and verify privately on the destination filesystem. A hard link
+        # publishes the completed file without replacing an existing destination.
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".catalog-product-", dir=target.parent) as directory:
+            candidate = Path(directory) / "catalog.sqlite3"
+            with closing(sqlite3.connect(candidate)) as conn:
+                cls._init_catalog_tables(conn, engineering=False)
+                cls._init_profile_tables(conn)
+                conn.execute(f"PRAGMA user_version = {PRODUCT_SCHEMA_VERSION}")
+                conn.execute("INSERT INTO catalog_revisions VALUES (?,?,?,?)",
+                             (revision, metadata["source_revision_sha256"], _encoded(metadata), len(rows)))
+                conn.executemany("INSERT INTO catalog_records VALUES (?,?,?,?,?,?)",
+                                 ((revision, index, *row) for index, row in enumerate(rows)))
+                conn.execute("INSERT INTO active_catalog_revision VALUES (1,?)", (revision,))
+                conn.execute("INSERT INTO catalog_audit_events(action,actor,predecessor,revision_sha256,detail) VALUES (?,?,?,?,?)",
+                             (action, actor, None, revision, "validated product projection"))
+                conn.commit()
+            cls(candidate).read_product_snapshot(expected_revision=revision)
+            try:
+                os.link(candidate, target)
+            except FileExistsError as exc:
+                raise DeviceCatalogIntegrityError("product artifact target already exists") from exc
+        return revision
+
+
+    def seed_product_snapshot(self, artifact: Path, *, expected_revision: str, actor: str) -> str:
+        """First install from a trusted artifact. Never overwrite any existing DB."""
+        if not isinstance(actor, str) or not actor.strip():
+            raise DeviceCatalogIntegrityError("publisher actor required")
+        if self.path.exists():
+            raise DeviceCatalogIntegrityError("product seed target already exists; clean replacement requires explicit authorization")
+        source = self.__class__(artifact).read_product_snapshot(expected_revision=expected_revision)
+        rows = [(*_identity(record), _encoded(asdict(record)), _encoded(source.qualifications[_identity(record)]))
+                for record in source.catalog.records]
+        metadata = self._metadata(source.catalog)
+        if self._fingerprint(metadata, rows) != expected_revision:
+            raise DeviceCatalogIntegrityError("product artifact canonical rows mismatch")
+        return self._write_product_artifact(self.path, metadata, rows, actor=actor, action="PRODUCT_SEED")
+
+    def read_product_snapshot(self, *, expected_revision: str) -> CatalogShadowSnapshot:
+        """Verify an artifact against a revision supplied by trusted publication."""
+        if not isinstance(expected_revision, str) or not _SHA256.fullmatch(expected_revision):
+            raise DeviceCatalogIntegrityError("trusted expected product revision required")
+        try:
+            with closing(sqlite3.connect(f"file:{self.path.resolve().as_posix()}?mode=ro", uri=True)) as conn:
+                conn.execute("PRAGMA query_only = ON")
+                conn.execute("BEGIN")
+                if conn.execute("PRAGMA user_version").fetchone()[0] != PRODUCT_SCHEMA_VERSION:
+                    raise DeviceCatalogIntegrityError("unsupported product Catalog schema; clean replacement required")
+                if conn.execute("PRAGMA integrity_check").fetchone()[0] != "ok" or conn.execute("PRAGMA foreign_key_check").fetchall():
+                    raise DeviceCatalogIntegrityError("product Catalog database integrity failure")
+                self._require_product_schema(conn)
+                row = conn.execute("SELECT revision_sha256 FROM active_catalog_revision WHERE singleton=1").fetchone()
+                if row is None or row[0] != expected_revision:
+                    raise DeviceCatalogIntegrityError("product Catalog expected revision mismatch")
+                return self._read_revision(conn, expected_revision)
+        except (sqlite3.DatabaseError, ValueError, KeyError, TypeError) as exc:
+            raise DeviceCatalogIntegrityError("product Catalog integrity failure") from exc
+
     def read_active(self) -> CatalogShadowSnapshot:
         if not self.path.is_file():
             raise DeviceCatalogIntegrityError("SQLite Catalog shadow database missing")
         try:
-            with sqlite3.connect(f"file:{self.path.resolve().as_posix()}?mode=ro", uri=True) as conn:
+            with closing(sqlite3.connect(f"file:{self.path.resolve().as_posix()}?mode=ro", uri=True)) as conn:
                 conn.execute("PRAGMA query_only = ON")
+                conn.execute("BEGIN")
                 version = conn.execute("PRAGMA user_version").fetchone()[0]
-                if version not in READABLE_SCHEMA_VERSIONS:
-                    raise DeviceCatalogIntegrityError("unsupported SQLite Catalog schema")
+                if version == PRODUCT_SCHEMA_VERSION:
+                    self._require_product_schema(conn)
+                elif version not in READABLE_SCHEMA_VERSIONS or os.environ.get("PLASMA_CATALOG_PRODUCT_ONLY") == "1":
+                    raise DeviceCatalogIntegrityError("unsupported SQLite Catalog schema; clean replacement required")
                 row = conn.execute(
                     "SELECT revision_sha256 FROM active_catalog_revision WHERE singleton = 1"
                 ).fetchone()
                 if row is None:
                     raise DeviceCatalogIntegrityError("SQLite Catalog has no published shadow revision")
                 snapshot = self._read_revision(conn, row[0])
-                self._verify_snapshot_evidence(snapshot)
+                if version != PRODUCT_SCHEMA_VERSION:
+                    self._verify_snapshot_evidence(snapshot)
                 return snapshot
         except (sqlite3.DatabaseError, ValueError, KeyError, TypeError) as exc:
             raise DeviceCatalogIntegrityError("SQLite Catalog shadow integrity failure") from exc
+
+    def install_product_revision(self, artifact: Path, *, expected_revision: str,
+                                 expected_parent: str, actor: str) -> str:
+        """Install trusted official rows only; preserve local Profiles and overlays."""
+        if not isinstance(actor, str) or not actor.strip() or not isinstance(expected_parent, str) or not _SHA256.fullmatch(expected_parent):
+            raise DeviceCatalogIntegrityError("publisher actor and expected parent required")
+        source = self.__class__(artifact).read_product_snapshot(expected_revision=expected_revision)
+        metadata = self._metadata(source.catalog)
+        rows = [(*_identity(record), _encoded(asdict(record)), _encoded(source.qualifications[_identity(record)]))
+                for record in source.catalog.records]
+        if self._fingerprint(metadata, rows) != expected_revision:
+            raise DeviceCatalogIntegrityError("product artifact canonical rows mismatch")
+        with closing(sqlite3.connect(self.path, timeout=10)) as conn, conn:
+            self._require_product_schema(conn)
+            conn.execute("PRAGMA foreign_keys = ON")
+            conn.execute("BEGIN IMMEDIATE")
+            active = conn.execute("SELECT revision_sha256 FROM active_catalog_revision WHERE singleton=1").fetchone()
+            if active is None:
+                raise DeviceCatalogIntegrityError("no active product Catalog")
+            current = self._read_revision(conn, active[0])
+            if active[0] == expected_revision:
+                return expected_revision
+            if active[0] != expected_parent:
+                raise DeviceCatalogIntegrityError("stale product Catalog parent")
+            self._preserve_l3(current, source)
+            if conn.execute("SELECT 1 FROM catalog_revisions WHERE revision_sha256=?", (expected_revision,)).fetchone() is None:
+                conn.execute("INSERT INTO catalog_revisions VALUES (?,?,?,?)",
+                             (expected_revision, source.catalog.revision_sha256, _encoded(metadata), len(rows)))
+                conn.executemany("INSERT INTO catalog_records VALUES (?,?,?,?,?,?)",
+                                 ((expected_revision, index, *row) for index, row in enumerate(rows)))
+            self._read_revision(conn, expected_revision)
+            conn.execute("UPDATE active_catalog_revision SET revision_sha256=? WHERE singleton=1", (expected_revision,))
+            conn.execute("INSERT INTO catalog_audit_events(action,actor,predecessor,revision_sha256,detail) VALUES (?,?,?,?,?)",
+                         ("PRODUCT_INSTALL", actor, active[0], expected_revision, "trusted product revision"))
+        return expected_revision
 
     def _evidence_file(self, digest: str) -> Path:
         if not re.fullmatch(r"[0-9a-f]{64}", digest):
@@ -409,6 +662,7 @@ class CatalogSqliteShadowRepository:
     def acquire_exact_evidence(self, record: DeviceCatalogRecord, *, kind: str,
                                source_revision: str, actor: str = "publisher") -> str:
         """Acquire and authenticate one official source revision; repeat calls stay offline."""
+        self._require_engineering_database()
         from .openocd_software_qualification import _git_blob_sha1
         from .runtime_evidence_root import default_runtime_evidence_root
         if not isinstance(source_revision, str) or not source_revision.strip():
@@ -1057,10 +1311,17 @@ class CatalogSqliteShadowRepository:
             reviewed = self._validate_l2_source(record, q)
             self._validate_l2_applicability(record, q, reviewed)
 
+    @staticmethod
+    def _stage_fingerprint(parent_revision: str, actor: str, changes: list[dict[str, Any]]) -> str:
+        # Integrity binding within the trusted Publisher/OS boundary. This is
+        # not an authentication mechanism for untrusted writers.
+        return _digest({"parent_revision": parent_revision, "actor": actor, "changes": changes})
+
     def stage_revision(self, changes: list[dict[str, Any]], *, actor: str) -> str:
         """Stage exact records against the current active revision; staging is never public."""
-        if not actor.strip() or not changes:
-            raise DeviceCatalogIntegrityError("publisher actor and changes required")
+        self._require_engineering_database()
+        if not isinstance(actor, str) or not actor.strip() or not isinstance(changes, list) or not 1 <= len(changes) <= 1000:
+            raise DeviceCatalogIntegrityError("publisher actor and 1-1000 changes required")
         staged_changes = json.loads(_encoded(changes))
         seen: set[tuple[str, str]] = set()
         for change in staged_changes:
@@ -1079,15 +1340,17 @@ class CatalogSqliteShadowRepository:
                 self._validate_l2_applicability(record, q, reviewed)
                 if q["publication_evidence"].get("source_path"):
                     packet = Path(q["publication_evidence"]["source_path"]).read_bytes()
+                    packet_digest = hashlib.sha256(packet).hexdigest()
+                    if packet_digest != q["publication_evidence"]["source_sha256"]:
+                        raise DeviceCatalogIntegrityError("reviewed packet changed during staging")
                     packet_id = self._store_evidence("PLASMA reviewed qualification", record.identifier,
-                                                     hashlib.sha256(packet).hexdigest(), packet, actor=actor)
+                                                     packet_digest, packet, actor=actor)
                     q["publication_evidence"].pop("source_path")
                     q["publication_evidence"]["reviewed_evidence_id"] = packet_id
             key = _identity(record)
             if key in seen:
                 raise DeviceCatalogIntegrityError("duplicate exact ICPN in staging")
             seen.add(key)
-        stage_id = _digest(staged_changes)
         with sqlite3.connect(self.path, timeout=10) as conn:
             self._init_schema(conn)
             conn.execute("PRAGMA foreign_keys = ON")
@@ -1096,14 +1359,23 @@ class CatalogSqliteShadowRepository:
             if parent is None:
                 raise DeviceCatalogIntegrityError("no active Catalog revision")
             self._read_revision(conn, parent[0])
-            conn.execute("INSERT OR REPLACE INTO catalog_staging VALUES (?, ?, ?, ?)",
-                         (stage_id, parent[0], actor, _encoded(staged_changes)))
+            stage_id = self._stage_fingerprint(parent[0], actor, staged_changes)
+            existing = conn.execute(
+                "SELECT parent_revision,actor,changes_json FROM catalog_staging WHERE stage_id=?", (stage_id,)
+            ).fetchone()
+            staged_row = (parent[0], actor, _encoded(staged_changes))
+            if existing is not None:
+                if existing != staged_row:
+                    raise DeviceCatalogIntegrityError("staging fingerprint collision or altered payload")
+                return stage_id
+            conn.execute("INSERT INTO catalog_staging VALUES (?, ?, ?, ?)", (stage_id, *staged_row))
             conn.execute("INSERT INTO catalog_audit_events(action,actor,predecessor,revision_sha256,detail) VALUES (?,?,?,?,?)",
                          ("STAGE", actor, parent[0], stage_id, "validated input"))
         return stage_id
 
     def validate_changes(self, changes: list[dict[str, Any]]) -> list[dict[str, str]]:
         """Preview an official batch without staging or changing the active snapshot."""
+        self._require_engineering_database()
         if not isinstance(changes, list) or not changes or len(changes) > 1000:
             raise DeviceCatalogIntegrityError("1-1000 official changes required")
         active = self.read_active()
@@ -1134,6 +1406,7 @@ class CatalogSqliteShadowRepository:
         return preview
 
     def publish_staged(self, stage_id: str, *, actor: str) -> str:
+        self._require_engineering_database()
         with sqlite3.connect(self.path, timeout=10) as conn:
             conn.execute("PRAGMA foreign_keys = ON")
             conn.execute("BEGIN IMMEDIATE")
@@ -1148,9 +1421,11 @@ class CatalogSqliteShadowRepository:
                     return active[0]
             if stage is None or active is None or stage[0] != active[0] or stage[1] != actor:
                 raise DeviceCatalogIntegrityError("staging missing, stale or actor mismatch")
+            changes = json.loads(stage[2])
+            if not isinstance(changes, list) or not changes or self._stage_fingerprint(stage[0], stage[1], changes) != stage_id:
+                raise DeviceCatalogIntegrityError("staged approval fingerprint mismatch")
             parent = self._read_revision(conn, active[0])
             self._verify_snapshot_evidence(parent)
-            changes = json.loads(stage[2])
             source_revision = _digest({"parent": active[0], "stage": stage_id})
             records = {_identity(row): row for row in parent.catalog.records}
             qualifications = dict(parent.qualifications)
@@ -1165,8 +1440,12 @@ class CatalogSqliteShadowRepository:
                     self._validate_l2_applicability(record, q, reviewed)
                 key = _identity(record)
                 old = qualifications.get(key)
-                if old and old.get("catalog_level") == 3 and q != old:
-                    raise DeviceCatalogIntegrityError("L3 revision requires separately authorized revocation")
+                if old and old.get("catalog_level") == 3:
+                    if q != old or records.get(key) != record:
+                        raise DeviceCatalogIntegrityError("L3 revision requires separately authorized revocation")
+                    # An unchanged L3 is not a new promotion. Preserve its
+                    # approved identity, readiness, and qualification bytes.
+                    continue
                 # This marker prevents legacy display enrichers from claiming authority
                 # over data they have never reviewed.
                 if q["catalog_level"] >= 2:
@@ -1218,19 +1497,26 @@ class CatalogSqliteShadowRepository:
                 raise DeviceCatalogIntegrityError("no active Catalog revision")
             target = self._read_revision(conn, revision)
             current = self._read_revision(conn, previous[0])
-            self._verify_snapshot_evidence(target, strict=True)
-            current_records = {_identity(row): row for row in current.catalog.records}
-            target_records = {_identity(row): row for row in target.catalog.records}
-            if any(
-                target.qualifications.get(key) != qualification
-                or target_records.get(key) != current_records.get(key)
-                for key, qualification in current.qualifications.items()
-                if qualification.get("catalog_level") == 3
-            ):
-                raise DeviceCatalogIntegrityError("L3 revision requires separately authorized revocation")
+            if conn.execute("PRAGMA user_version").fetchone()[0] == PRODUCT_SCHEMA_VERSION:
+                self._require_product_schema(conn)
+            else:
+                self._verify_snapshot_evidence(target, strict=True)
+            self._preserve_l3(current, target)
             conn.execute("UPDATE active_catalog_revision SET revision_sha256=? WHERE singleton=1", (revision,))
             conn.execute("INSERT INTO catalog_audit_events(action,actor,predecessor,revision_sha256,detail) VALUES (?,?,?,?,?)",
                          ("ROLLBACK", actor, previous[0], revision, "validated snapshot"))
+
+    @staticmethod
+    def _preserve_l3(current: CatalogShadowSnapshot, target: CatalogShadowSnapshot) -> None:
+        current_records = {_identity(row): row for row in current.catalog.records}
+        target_records = {_identity(row): row for row in target.catalog.records}
+        if any(
+            target.qualifications.get(key) != qualification
+            or target_records.get(key) != current_records.get(key)
+            for key, qualification in current.qualifications.items()
+            if qualification.get("catalog_level") == 3
+        ):
+            raise DeviceCatalogIntegrityError("L3 revision requires separately authorized revocation")
 
     def put_local_profile(self, namespace: str, manufacturer: str, exact_icpn: str,
                           profile: dict[str, Any], *, actor: str) -> None:
@@ -1260,7 +1546,7 @@ class CatalogSqliteShadowRepository:
     def local_records(self) -> list[dict[str, Any]]:
         """Controller-owned records remain outside immutable official snapshots."""
         with sqlite3.connect(self.path) as conn:
-            self._init_schema(conn)
+            self._init_local_schema(conn)
             rows = conn.execute("SELECT profile_json FROM controller_overlays WHERE namespace='user_catalog' ORDER BY vendor_key,icpn_key").fetchall()
         return [json.loads(row[0]) for row in rows]
 
@@ -1277,7 +1563,7 @@ class CatalogSqliteShadowRepository:
             snapshot = self.read_active()
             official_keys = {_identity(row) for row in snapshot.catalog.records}
         with sqlite3.connect(self.path) as conn:
-            self._init_schema(conn)
+            self._init_local_schema(conn)
             rows = conn.execute(
                 "SELECT profile_json FROM controller_overlays "
                 "WHERE namespace='official_profile_link' ORDER BY vendor_key,icpn_key"
@@ -1313,7 +1599,7 @@ class CatalogSqliteShadowRepository:
             )
         key = (vendor.strip().casefold(), icpn.strip().casefold())
         with sqlite3.connect(self.path, timeout=10) as conn:
-            self._init_schema(conn)
+            self._init_local_schema(conn)
             conn.execute("BEGIN IMMEDIATE")
             current = conn.execute(
                 "SELECT profile_json FROM controller_overlays "
@@ -1396,7 +1682,7 @@ class CatalogSqliteShadowRepository:
         if not all(isinstance(value, str) and value.strip() for value in (vendor, icpn, actor)):
             raise DeviceCatalogIntegrityError("local identity and actor required")
         with sqlite3.connect(self.path, timeout=10) as conn:
-            self._init_schema(conn)
+            self._init_local_schema(conn)
             conn.execute("BEGIN IMMEDIATE")
             cursor = conn.execute("DELETE FROM controller_overlays WHERE namespace='user_catalog' AND vendor_key=? AND icpn_key=?", (vendor.casefold(), icpn.casefold()))
             if cursor.rowcount != 1:
@@ -1450,7 +1736,7 @@ class CatalogSqliteShadowRepository:
             seen.add(key)
             prepared.append((key, {"record": {"vendor": record["vendor"].strip(), "identifier": record["identifier"].strip(), "family": str(record.get("family", "")), "package": str(record.get("package", "")), "flash_size": str(record.get("flash_size", ""))}, "profile": profile}))
         with sqlite3.connect(self.path, timeout=10) as conn:
-            self._init_schema(conn)
+            self._init_local_schema(conn)
             conn.execute("BEGIN IMMEDIATE")
             active = conn.execute("SELECT revision_sha256 FROM active_catalog_revision WHERE singleton=1").fetchone()
             if active is None:
@@ -1487,7 +1773,15 @@ class CatalogSqliteShadowRepository:
 
     @staticmethod
     def _init_profile_schema(conn: sqlite3.Connection) -> None:
-        CatalogSqliteShadowRepository._init_schema(conn)
+        CatalogSqliteShadowRepository._init_local_schema(conn)
+        if conn.execute("PRAGMA user_version").fetchone()[0] == PRODUCT_SCHEMA_VERSION:
+            return
+        CatalogSqliteShadowRepository._init_profile_tables(conn)
+        if conn.execute("PRAGMA user_version").fetchone()[0] < PROFILE_SCHEMA_VERSION:
+            conn.execute(f"PRAGMA user_version = {PROFILE_SCHEMA_VERSION}")
+
+    @staticmethod
+    def _init_profile_tables(conn: sqlite3.Connection) -> None:
         conn.executescript("""
             PRAGMA foreign_keys = ON;
             CREATE TABLE IF NOT EXISTS programming_profiles (
@@ -1517,8 +1811,6 @@ class CatalogSqliteShadowRepository:
             CREATE INDEX IF NOT EXISTS programming_profiles_icpn
                 ON programming_profiles(icpn_key);
         """)
-        if conn.execute("PRAGMA user_version").fetchone()[0] < PROFILE_SCHEMA_VERSION:
-            conn.execute(f"PRAGMA user_version = {PROFILE_SCHEMA_VERSION}")
 
     @staticmethod
     def _has_profile_tables(conn: sqlite3.Connection) -> bool:
@@ -1700,41 +1992,92 @@ class CatalogSqliteShadowRepository:
     def _verify_database(conn: sqlite3.Connection) -> None:
         if conn.execute("PRAGMA integrity_check").fetchone()[0] != "ok" \
                 or conn.execute("PRAGMA foreign_key_check").fetchall() \
-                or conn.execute("PRAGMA user_version").fetchone()[0] not in READABLE_SCHEMA_VERSIONS:
+                or conn.execute("PRAGMA user_version").fetchone()[0] not in (*READABLE_SCHEMA_VERSIONS, PRODUCT_SCHEMA_VERSION):
             raise DeviceCatalogIntegrityError("SQLite Catalog backup integrity failure")
+        if conn.execute("PRAGMA user_version").fetchone()[0] == PRODUCT_SCHEMA_VERSION:
+            CatalogSqliteShadowRepository._require_product_schema(conn)
+            for (revision,) in conn.execute("SELECT revision_sha256 FROM catalog_revisions"):
+                CatalogSqliteShadowRepository._read_revision(conn, revision)
 
-    def backup_to(self, target: Path) -> None:
-        """Consistent online snapshot (WAL-safe) of the whole database:
-        Official revisions, Local overlays, Evidence metadata and every
-        Programming Profile revision. Refuses to overwrite an existing file."""
+    def backup_to(self, target: Path) -> str:
+        """Consistent offline backup artifact, no overwrite, with complete file digest.
+
+        Retain the returned digest in trusted operator custody, independently of
+        the backup being restored. The digest does not authenticate its author.
+        """
         target = Path(target)
         if target.exists():
             raise DeviceCatalogIntegrityError("backup target already exists")
-        with closing(self._ro()) as source, closing(sqlite3.connect(target)) as copy:
-            source.backup(copy)
-            self._verify_database(copy)
+        with tempfile.TemporaryDirectory(prefix=".catalog-backup-", dir=target.parent) as directory:
+            candidate = Path(directory) / "backup.sqlite3"
+            with closing(self._ro()) as source, closing(sqlite3.connect(candidate)) as copy:
+                source.backup(copy)
+                self._verify_database(copy)
+                # The complete file, not a WAL sidecar, is the recovery artifact.
+                copy.execute("PRAGMA journal_mode=DELETE")
+            with candidate.open("rb") as stream:
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            try:
+                os.link(candidate, target)
+            except FileExistsError as exc:
+                raise DeviceCatalogIntegrityError("backup target already exists") from exc
+        return digest
 
-    def restore_from(self, source: Path, *, actor: str) -> None:
-        """Replace this database's contents with a verified backup, atomically."""
+    def restore_from(self, source: Path, *, actor: str, expected_backup_sha256: str | None = None) -> None:
+        """Restore a trusted backup. Product recovery is a local OS/operator action.
+
+        The expected complete-file digest must be obtained from the trusted
+        backup operation, not calculated from an untrusted file on receipt.
+        A private copy prevents path replacement and WAL sidecar substitution
+        after validation. The caller must quiesce conflicting writers.
+        """
         if not isinstance(actor, str) or not actor.strip():
             raise DeviceCatalogIntegrityError("restore actor required")
-        with closing(sqlite3.connect(f"file:{Path(source).resolve().as_posix()}?mode=ro",
-                                     uri=True)) as backup:
-            self._verify_database(backup)
-            if backup.execute("SELECT revision_sha256 FROM active_catalog_revision "
-                              "WHERE singleton=1").fetchone() is None:
-                raise DeviceCatalogIntegrityError("backup has no active Catalog revision")
-            with closing(sqlite3.connect(self.path, timeout=10)) as target:
-                backup.backup(target)
-                self._verify_database(target)
-                target.execute("INSERT INTO catalog_audit_events(action,actor,predecessor,"
-                               "revision_sha256,detail) VALUES (?,?,?,?,?)",
-                               ("RESTORE", actor, None, None, "verified backup"))
-                target.commit()
+        source = Path(source)
+        if source.resolve() == self.path.resolve():
+            raise DeviceCatalogIntegrityError("backup source must differ from target")
+        if expected_backup_sha256 is not None and (
+                not isinstance(expected_backup_sha256, str) or not _SHA256.fullmatch(expected_backup_sha256)):
+            raise DeviceCatalogIntegrityError("trusted backup SHA-256 required")
+        with tempfile.TemporaryDirectory(prefix="catalog-restore-") as directory:
+            candidate = Path(directory) / "backup.sqlite3"
+            shutil.copyfile(source, candidate)
+            with candidate.open("rb") as stream:
+                actual_digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            if expected_backup_sha256 is not None and actual_digest != expected_backup_sha256:
+                raise DeviceCatalogIntegrityError("trusted backup SHA-256 mismatch")
+            with closing(sqlite3.connect(candidate.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)) as backup:
+                self._verify_database(backup)
+                active = backup.execute("SELECT revision_sha256 FROM active_catalog_revision WHERE singleton=1").fetchone()
+                if active is None:
+                    raise DeviceCatalogIntegrityError("backup has no active Catalog revision")
+                source_version = backup.execute("PRAGMA user_version").fetchone()[0]
+                target_version = 0
+                if self.path.exists():
+                    with closing(self._ro()) as existing:
+                        target_version = existing.execute("PRAGMA user_version").fetchone()[0]
+                        if target_version == 0 and existing.execute(
+                                "SELECT 1 FROM sqlite_master WHERE type='table'").fetchone():
+                            raise DeviceCatalogIntegrityError("refusing to replace unknown SQLite schema")
+                product = (source_version == PRODUCT_SCHEMA_VERSION or target_version == PRODUCT_SCHEMA_VERSION
+                           or os.environ.get("PLASMA_CATALOG_PRODUCT_ONLY") == "1")
+                if product:
+                    if source_version != PRODUCT_SCHEMA_VERSION or target_version not in (0, PRODUCT_SCHEMA_VERSION):
+                        raise DeviceCatalogIntegrityError("product restore requires current-format backup")
+                    if expected_backup_sha256 is None:
+                        raise DeviceCatalogIntegrityError("trusted backup SHA-256 required")
+                    self._read_revision(backup, active[0])
+                with closing(sqlite3.connect(self.path, timeout=10)) as target:
+                    backup.backup(target)
+                    self._verify_database(target)
+                    target.execute("INSERT INTO catalog_audit_events(action,actor,predecessor,"
+                                   "revision_sha256,detail) VALUES (?,?,?,?,?)",
+                                   ("RESTORE", actor, None, active[0], "trusted verified backup" if product else "verified backup"))
+                    target.commit()
 
     def history(self) -> dict[str, Any]:
         with sqlite3.connect(self.path) as conn:
-            self._init_schema(conn)
+            self._init_local_schema(conn)
             active = conn.execute("SELECT revision_sha256 FROM active_catalog_revision WHERE singleton=1").fetchone()
             revisions = conn.execute("SELECT revision_sha256,row_count FROM catalog_revisions ORDER BY rowid DESC LIMIT 100").fetchall()
             audit = conn.execute("SELECT action,actor,predecessor,revision_sha256,detail,created_at FROM catalog_audit_events ORDER BY event_id DESC LIMIT 100").fetchall()
@@ -1752,7 +2095,7 @@ class CatalogSqliteShadowRepository:
 
     def diff_revision(self, revision: str) -> list[dict[str, Any]]:
         with sqlite3.connect(self.path) as conn:
-            self._init_schema(conn)
+            self._init_local_schema(conn)
             active = conn.execute("SELECT revision_sha256 FROM active_catalog_revision WHERE singleton=1").fetchone()
             if active is None:
                 raise DeviceCatalogIntegrityError("no active Catalog revision")
@@ -1792,20 +2135,45 @@ def main() -> int:
     action.add_argument("--acquire-evidence", type=Path,
                         help="JSON official source request: manufacturer, exact_icpn, kind, source_revision")
     action.add_argument("--local-file", type=Path, help="JSON local Profile with namespace/manufacturer/icpn/profile")
+    action.add_argument("--export-product", type=Path, help="export an approved engineering revision to a fresh product artifact")
+    action.add_argument("--install-product", type=Path, help="install a trusted product artifact into an existing v5 Catalog")
+    action.add_argument("--seed-product", type=Path, help="first install a trusted product artifact; never overwrite")
+    parser.add_argument("--expected-product-revision", help="trusted revision for product installation")
+    parser.add_argument("--expected-parent", help="expected active product revision")
+    parser.add_argument("--expected-source-revision", help="trusted engineering revision required for product export")
+    parser.add_argument("--expected-backup-sha256", help="trusted complete backup digest required for product restore")
     action.add_argument("--backup", type=Path,
                         help="consistent snapshot of the whole database (incl. Programming Profiles)")
     action.add_argument("--restore", type=Path, help="verified backup to restore over --db")
     parser.add_argument("--actor", help="authorized publisher identity (required for writes)")
     args = parser.parse_args()
     repository = CatalogSqliteShadowRepository(args.db)
+    if args.seed_product:
+        if not args.actor or not args.expected_product_revision:
+            parser.error("--actor and --expected-product-revision are required")
+        revision = repository.seed_product_snapshot(args.seed_product, expected_revision=args.expected_product_revision, actor=args.actor)
+        print(_encoded({"result": "PRODUCT_SEEDED", "revision_sha256": revision}))
+        return 0
+    if args.install_product:
+        if not args.actor or not args.expected_product_revision or not args.expected_parent:
+            parser.error("--actor, --expected-product-revision and --expected-parent are required")
+        revision = repository.install_product_revision(args.install_product, expected_revision=args.expected_product_revision, expected_parent=args.expected_parent, actor=args.actor)
+        print(_encoded({"result": "PRODUCT_INSTALLED", "revision_sha256": revision}))
+        return 0
+    if args.export_product:
+        if not args.actor or not args.expected_source_revision:
+            parser.error("--actor and --expected-source-revision are required for product export")
+        revision = repository.export_product_snapshot(args.export_product, expected_source_revision=args.expected_source_revision, actor=args.actor)
+        print(_encoded({"result": "PRODUCT_EXPORTED", "revision_sha256": revision, "runtime_cutover": False}))
+        return 0
     if args.backup:
-        repository.backup_to(args.backup)
-        print(_encoded({"result": "BACKUP_VERIFIED", "backup": str(args.backup)}))
+        digest = repository.backup_to(args.backup)
+        print(_encoded({"result": "BACKUP_VERIFIED", "backup": str(args.backup), "backup_sha256": digest}))
         return 0
     if args.restore:
         if not args.actor:
             parser.error("--actor is required for restore")
-        repository.restore_from(args.restore, actor=args.actor)
+        repository.restore_from(args.restore, actor=args.actor, expected_backup_sha256=args.expected_backup_sha256)
         print(_encoded({"result": "RESTORED", "db": str(args.db)}))
         return 0
     if args.stage_file or args.publish_stage or args.rollback or args.local_file or args.acquire_evidence:
