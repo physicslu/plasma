@@ -1717,13 +1717,13 @@ def test_product_export_is_fresh_complete_and_revision_bound(tmp_path: Path, mon
     assert artifact.read_active().revision_sha256 == revision
     # Independently compare both real Selector consumers, not the projection
     # function against itself. Cache each verified snapshot only in this test.
-    source_view = read_selector_view(str(repo.path))
-    product_view = read_selector_view(str(target))
+    source_view = read_selector_view(str(repo.path), True)
+    product_view = read_selector_view(str(target), True)
     from urllib.parse import urlencode
     def collect(path, view):
         with monkeypatch.context() as patcher:
             patcher.setenv(selector.SQLITE_SELECTOR_DB_ENV, str(path))
-            patcher.setattr(selector, "read_selector_view", lambda _: view)
+            patcher.setattr(selector, "read_selector_view", lambda _path, include_active_revision: view if include_active_revision else view[:3])
             items = {}
             for vendor in sorted({r.vendor for r in view[0].records}):
                 offset = 0
@@ -1761,6 +1761,9 @@ def test_product_export_is_fresh_complete_and_revision_bound(tmp_path: Path, mon
             assert actual == expected
     for key, actual in product_items.items():
         previous = source_items[key]
+        assert actual["catalog"]["active_revision_sha256"] == revision
+        assert previous["catalog"]["active_revision_sha256"] == source_view[3]
+        assert actual["catalog"]["revision_sha256"] == previous["catalog"]["revision_sha256"]
         for field in ("vendor", "icpn", "identifier", "family", "subfamily", "plasma_series",
                       "package", "pin_count", "flash_size", "temperature_grade", "base_device",
                       "option_suffix", "identity", "cpu_architectures", "backend", "physical_validation",

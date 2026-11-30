@@ -423,6 +423,16 @@ def test_product_management_separates_local_and_engineering_authority(
     status, official = _get(manager_port, "/api/catalog/management/official?vendor=STMicroelectronics&icpn=STM32F103C8T6")
     assert status == 200 and official["qualification"]["catalog_level"] == 3
     assert "publication_evidence" not in official["qualification"]
+    status, selected = _get(manager_port, "/api/devices/search?q=STM32F103C8T6&limit=1")
+    assert status == 200
+    record = selected["results"][0]
+    assert record["identifier"] == "STM32F103C8T6"
+    assert record["catalog"]["active_revision_sha256"] == revision
+    assert record["catalog"]["revision_sha256"] == product.read_active().catalog.resolve("STMicroelectronics", "STM32F103C8T6").catalog_revision_sha256
+    assert record["catalog"]["revision_sha256"] != revision
+    assert record["programming_qualification"]["registry_id"] == official["qualification"]["registry_id"]
+    assert record["package"] == "LQFP"
+    assert record["pin_count"] == "48"
 
     def post(action, body):
         request = urllib.request.Request(

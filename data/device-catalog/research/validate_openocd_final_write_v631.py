@@ -48,6 +48,60 @@ def render(fields,rows)->bytes:
     w.writeheader();w.writerows(rows)
     return s.getvalue().encode("utf-8")
 
+def rewind_f1_source(manifest:dict)->None:
+    """Replay the reviewed F1 v2 package-only correction in historical scope.
+
+    The current source is independently byte-locked; the old source remains
+    available for the frozen v6.31 manifest and row-partition proof.
+    """
+    historical={
+        "manufacturer":"STMicroelectronics","family":"STM32F1",
+        "path":"../research/stm32f1-commercial-icpn.csv","row_count":280,
+        "git_blob_sha":"c3219788d61591a63aae8cd8df3d25ef15d5c8f3",
+        "sha256":"a2b9463d58d434ff4792f1830b4e6d0fbe75ea3d084568801402aa799c91b0c4",
+    }
+    successor={
+        **historical,
+        "path":"../research/stm32f1-commercial-icpn-v2.csv",
+        "git_blob_sha":"5221891da96cee6927fea92cac33e2b7f73cea28",
+        "sha256":"2836d878ee5401c68d0471fb9d16dabbd03573346894f53092dbbb8a17c5a001",
+    }
+    matches=[i for i,s in enumerate(manifest["sources"])
+             if s.get("manufacturer")=="STMicroelectronics" and s.get("family")=="STM32F1"]
+    req(len(matches)==1,"historical F1 source missing/duplicated")
+    index=matches[0]
+    source=manifest["sources"][index]
+    req(source in (historical,successor),"unreviewed F1 source evolution")
+    if source==historical:
+        return
+    def locked_rows(entry):
+        raw=(MANIFEST.parent/entry["path"]).resolve().read_bytes()
+        req(blob(raw)==entry["git_blob_sha"] and sha(raw)==entry["sha256"],
+            "F1 historical/successor source bytes drift")
+        fields,rows=parse(raw)
+        req(len(rows)==entry["row_count"] and len({r["icpn"] for r in rows})==len(rows),
+            "F1 historical/successor identity count drift")
+        return fields,rows
+    old_fields,old_rows=locked_rows(historical)
+    new_fields,new_rows=locked_rows(successor)
+    req(old_fields==new_fields,"F1 source columns drift")
+    corrected={
+        "STM32F103T4U6A","STM32F103T6U6A","STM32F103T6U7A",
+        "STM32F103T8U6","STM32F103T8U6TR","STM32F103T8U7","STM32F103T8U7TR",
+        "STM32F103TBU6","STM32F103TBU6TR","STM32F103TBU7",
+    }
+    changed=set()
+    for before,after in zip(old_rows,new_rows,strict=True):
+        if before!=after:
+            req(before["icpn"] in corrected and before["package"]=="UFQFPN"
+                and before["pin_count"]=="36"
+                and after=={**before,"package":"VFQFPN"},
+                "F1 successor contains a non-reviewed package delta")
+            changed.add(before["icpn"])
+    req(changed==corrected,"F1 successor correction scope drift")
+    manifest["sources"][index]=historical
+
+
 def validate()->dict:
     p=json.loads(POLICY.read_text(encoding="utf-8"))
     pre=p["production_preimages"]
@@ -158,7 +212,8 @@ def validate()->dict:
     req(live_sources[32:34] == new_nxp_admissions,
         "new NXP LPC81X/LPC11U2X source scope drift in historical ST replay")
     manifest=deepcopy(live_manifest)
-    manifest["sources"]=live_sources[:28]
+    manifest["sources"]=deepcopy(live_sources[:28])
+    rewind_f1_source(manifest)
     manifest_raw=(json.dumps(manifest,indent=2)+"\n").encode("utf-8")
     req(len(manifest["sources"])==28,"historical ST source-count drift")
     req(sum(int(s["row_count"]) for s in manifest["sources"])==4629,

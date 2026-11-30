@@ -58,3 +58,19 @@ test("upstream evidence projection cannot mutate qualification, mapping or runti
   assert.match(gateway, /if product_display is not None:\s+item\.update\(product_display\)/);
   assert.doesNotMatch(code, /subprocess|os\.system|flash_write|job_selectable\s*=(?!=)|row\.mapping_status\s*=(?!=)/);
 });
+
+
+test("Catalog identity labels distinguish active snapshot from source and registry from package", async () => {
+  const selector = await read("../app/devices/ic-selector.tsx");
+  const manager = await read("../app/ic-management/page.tsx");
+  const api = await read("../app/device-catalog-api.ts");
+  assert.match(selector, /Product Catalog Revision/);
+  assert.match(selector, /selected\.catalog\.active_revision_sha256/);
+  assert.match(selector, /Source Catalog Revision/);
+  assert.match(selector, /selected\.catalog\.revision_sha256/);
+  assert.match(selector, /Software qualification registry revision \(not IC package\)/);
+  assert.match(selector, /individual qualification packet/);
+  assert.match(manager, /Product Catalog Revision/);
+  assert.match(manager, /history\?\.active_revision/);
+  assert.match(api, /active_revision_sha256\?: string/);
+});

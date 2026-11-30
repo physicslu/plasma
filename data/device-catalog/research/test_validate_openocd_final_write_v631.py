@@ -1,4 +1,6 @@
-import csv, unittest
+import csv, json, unittest
+from copy import deepcopy
+from unittest.mock import patch
 
 import validate_openocd_final_write_v631 as v
 from openocd_backend_evolution_v631 import (
@@ -73,6 +75,37 @@ class TestOpenOCDFinalWriteV631(unittest.TestCase):
             })
         with self.assertRaises(BackendEvolutionError):
             backend_state(rows,family)
+
+    def test_f1_successor_replays_frozen_manifest_without_mutating_live(self):
+        live=json.loads(v.MANIFEST.read_bytes())
+        replay=deepcopy(live)
+        replay["sources"]=replay["sources"][:28]
+        v.rewind_f1_source(replay)
+        original=next(s for s in replay["sources"] if s["family"]=="STM32F1")
+        current=next(s for s in live["sources"] if s["family"]=="STM32F1")
+        self.assertEqual(original["path"],"../research/stm32f1-commercial-icpn.csv")
+        self.assertEqual(current["path"],"../research/stm32f1-commercial-icpn-v2.csv")
+        raw=(json.dumps(replay,indent=2)+"\n").encode("utf-8")
+        policy=json.loads(v.POLICY.read_bytes())
+        expected=(policy["production_preimages"] if self.summary["repository_write_state"]=="pre"
+                  else policy["frozen_postimages"])["MANIFEST"]
+        self.assertEqual(v.blob(raw),expected["git_blob_sha"])
+        self.assertEqual(v.sha(raw),expected["sha256"])
+
+    def test_f1_unknown_pin_and_corrupt_successor_fail_closed(self):
+        live=json.loads(v.MANIFEST.read_bytes())
+        replay=deepcopy(live)
+        source=next(s for s in replay["sources"] if s["family"]=="STM32F1")
+        source["sha256"]="0"*64
+        with self.assertRaisesRegex(RuntimeError,"unreviewed F1"):
+            v.rewind_f1_source(replay)
+        original_read=v.Path.read_bytes
+        def corrupt_successor(path):
+            raw=original_read(path)
+            return raw+b"\n" if path.name=="stm32f1-commercial-icpn-v2.csv" else raw
+        with patch.object(v.Path,"read_bytes",corrupt_successor):
+            with self.assertRaisesRegex(RuntimeError,"source bytes drift"):
+                v.rewind_f1_source(deepcopy(live))
 
     def test_projection_and_blocked_boundary(self):
         self.assertEqual(self.summary["safe_exact_count"],103)
