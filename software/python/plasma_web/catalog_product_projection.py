@@ -100,6 +100,133 @@ def _family(value: Any) -> dict[str, Any] | None:
     return result
 
 
+def _product_range(value: Any) -> dict[str, Any] | None:
+    return None if value is None else _fields(value, ("min", "max"))
+
+
+def _selected_profile(record: DeviceCatalogRecord, value: Any) -> dict[str, Any] | None:
+    if value is None:
+        return None
+    result = _fields(value, ("schema_version", "status", "icpn"))
+    _require(result.get("icpn") == record.identifier, "selected Profile exact identity mismatch")
+    # The baseline digest is the existing Profile v2 electrical reference
+    # binding, not a document lock. Do not retain the source document list.
+    result["manufacturer_baseline"] = _fields(value.get("manufacturer_baseline"),
+                                               ("baseline_id", "status", "sha256", "authority"))
+    result["catalog_identity"] = _fields(value.get("catalog_identity"),
+                                          ("base_device", "package", "pin_count", "flash_size"))
+    device = value["device"]
+    identity = _fields(device["identity"], ("cpu_core", "cpu_max_frequency_hz", "package",
+                                            "pin_count", "temperature_grade"))
+    if "ambient_temperature_c" in device["identity"]:
+        identity["ambient_temperature_c"] = _product_range(device["identity"]["ambient_temperature_c"])
+    electrical = _fields(device["operating_electrical"],
+                         ("vdda_min_when_adc_used_v", "absolute_maximum_values_are_not_setpoints"))
+    for name in ("vdd_v", "io_supply_v", "vdda_v"):
+        if name in device["operating_electrical"]:
+            electrical[name] = _product_range(device["operating_electrical"][name])
+    result["device"] = {"identity": identity, "operating_electrical": electrical,
+                        "memory_map": {name: _fields(item, ("start", "end", "size_bytes", "page_size_bytes", "page_count"))
+                                       for name, item in device["memory_map"].items()
+                                       if name in ("main_flash", "sram", "system_memory", "option_bytes")}}
+    programming = value["programming"]
+    interfaces = {}
+    for name, iface in programming["interfaces"].items():
+        interface = _fields(iface, ("status", "boot_source", "transport_detail"))
+        if "clock_hz" in iface:
+            interface["clock_hz"] = _fields(iface["clock_hz"], ("manufacturer_min", "manufacturer_max", "manufacturer_recommended", "status"))
+        if "required_signal_pins" in iface:
+            interface["required_signal_pins"] = [_fields(pin, ("signal", "mcu_pin", "io_level"))
+                                                 for pin in iface["required_signal_pins"]]
+        for field in ("recommended_support_signals", "special_requirements"):
+            if field in iface:
+                interface[field] = _strings(iface[field])
+        interfaces[name] = interface
+    pe = programming["electrical"]
+    conditions = _fields(pe, ("io_reference",))
+    for name, keys in (("vdd_programming_v", ("min", "max", "basis")),
+                       ("recommended_vdd_v", ("status", "value")),
+                       ("external_vpp", ("required", "basis")),
+                       ("programmer_current_limit", ("status", "value")),
+                       ("programming_specific_power_sequence", ("status",))):
+        if name in pe:
+            conditions[name] = _fields(pe[name], keys)
+    result["programming"] = {
+        "interfaces": interfaces, "electrical": conditions,
+        "flash_geometry": _fields(programming["flash_geometry"], (
+            "erase_unit", "erase_unit_bytes", "program_unit", "program_unit_bytes",
+            "program_alignment_bytes", "mass_erase_supported", "verify_by_readback")),
+        "program_model": {"normal_write_flow": _strings(programming["program_model"]["normal_write_flow"]),
+                          "not_yet_modeled": _strings(programming["program_model"].get("not_yet_modeled", []))},
+    }
+    compatibility = _fields(value.get("plasma_compatibility"), ("site_electrical_compatibility",
+                            "socket_compatibility", "hardware_runtime_ready", "physical_programming_qualified"))
+    _require(compatibility.get("hardware_runtime_ready") is False
+             and compatibility.get("physical_programming_qualified") is False, "selected Profile cannot grant authority")
+    result["plasma_compatibility"] = compatibility
+    support = value["ic_support"]
+    result["ic_support"] = _fields(support, ("binding_set_id", "binding_status"))
+    result["ic_support"]["profiles"] = {key: _fields(item, ("profile_id", "kind", "status"))
+                                         for key, item in support["profiles"].items()}
+    return result
+
+
+def _backend_display(record: DeviceCatalogRecord, display: dict[str, Any]) -> dict[str, Any]:
+    candidate = display.get("backend_candidate")
+    if candidate is not None:
+        candidate = _fields(candidate, ("family", "status", "production_mapping_status", "provider_id",
+                            "source_repository", "source_commit", "target_config_source_path", "flash_driver",
+                            "expected_device_id", "loader_source_path", "dfp_exact_variant_status",
+                            "executable", "production_binding_authorized", "hardware_runtime_ready",
+                            "physical_programming_qualified"))
+        _require(candidate.get("family") == record.family and record.mapping_status == "no_mapping"
+                 and candidate.get("status") == "research_only"
+                 and candidate.get("production_mapping_status") == "no_mapping"
+                 and all(candidate.get(key) is False for key in ("executable", "production_binding_authorized",
+                        "hardware_runtime_ready", "physical_programming_qualified")), "unsafe candidate metadata")
+    reference = display.get("backend_source_reference")
+    if reference is not None:
+        reference = _fields(reference, ("provider_id", "provider_name", "mapping_status", "target_config",
+                            "flash_driver", "source_repository", "source_version", "source_commit",
+                            "pinned_release_runtime_id", "installed_runtime_id", "installed_binary_sha256",
+                            "evidence_scope", "hardware_runtime_ready", "physical_programming_qualified"))
+        _require(reference.get("hardware_runtime_ready") is False
+                 and reference.get("physical_programming_qualified") is False
+                 and reference.get("installed_runtime_id") is None
+                 and reference.get("installed_binary_sha256") is None, "unsafe source reference")
+    providers = []
+    for item in display.get("backend_providers", []):
+        provider = _fields(item, ("provider_id", "provider_distribution", "source_repository", "source_commit",
+                           "source_version", "declared_release_runtime_id", "target_config", "flash_driver",
+                           "mapping_status", "installed_runtime_id", "installed_binary_sha256", "site_id",
+                           "software_process_capability", "hardware_runtime_ready", "real_ic_erase_program_verify",
+                           "production_write_authorized", "executable", "source_evidence_only"))
+        _require(all(provider.get(key) is False for key in ("hardware_runtime_ready", "real_ic_erase_program_verify",
+                         "production_write_authorized", "executable"))
+                 and provider.get("source_evidence_only") is True
+                 and all(provider.get(key) is None for key in ("installed_runtime_id", "installed_binary_sha256", "site_id")),
+                 "unsafe provider metadata")
+        # Build receipts and their documentary hashes remain engineering-only.
+        provider["software_build_evidence"] = []
+        provider["qualified_hardware_operations"] = []
+        providers.append(provider)
+    upstream = display.get("upstream_openocd_evidence")
+    if upstream is not None:
+        value = upstream
+        upstream = _fields(value, ("status", "scope", "distribution", "source_version", "source_commit",
+                           "base_device", "production_binding_authorized", "executable", "physical_programming_qualified"))
+        _require(upstream.get("base_device") == record.base_device
+                 and upstream.get("scope") == "source_only_non_executable"
+                 and all(upstream.get(key) is False for key in ("production_binding_authorized", "executable",
+                         "physical_programming_qualified")), "unsafe upstream metadata")
+        for key, fields in (("target_cfg", ("path",)), ("flash_driver", ("path",)),
+                            ("device_id", ("kind", "value"))):
+            upstream[key] = None if value.get(key) is None else _fields(value[key], fields)
+    return {"backend_candidate": candidate, "backend_source_reference": reference,
+            "backend_providers": providers, "upstream_openocd_evidence": upstream,
+            "selected_profile": _selected_profile(record, display.get("selected_profile"))}
+
+
 def project_product_display(record: DeviceCatalogRecord, display: dict[str, Any]) -> dict[str, Any]:
     """Only reviewed product facts, never raw manufacturer/source locks."""
     _require(isinstance(display, dict), "invalid product display")
@@ -153,6 +280,7 @@ def project_product_display(record: DeviceCatalogRecord, display: dict[str, Any]
         # Keep a non-documentary empty object for the transitional REST shape.
         info["source"] = {}
         result["microchip_ic_information"] = info
+    result.update(_backend_display(record, display))
     return result
 
 

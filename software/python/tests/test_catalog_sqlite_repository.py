@@ -1733,7 +1733,7 @@ def test_product_export_is_fresh_complete_and_revision_bound(tmp_path: Path, mon
                  "get_default_manufacturer_device_basic_resolver", "get_default_nxp_manufacturer_device_evidence",
                  "_microchip_ic_information", "microchip_upstream_openocd_evidence"):
         monkeypatch.setattr(selector, name, unexpected)
-    for query in ("STM32F103C8T6", "MCX", "ATSAML", "PIC32MX"):
+    for query in ("STM32F103C8T6", "STM32H5", "STM32C5", "MCX", "ATSAML", "PIC32MX"):
         status, payload = selector.search_response(f"q={query}&limit=3")
         assert status == 200, payload
         assert payload["results"]
@@ -1741,6 +1741,11 @@ def test_product_export_is_fresh_complete_and_revision_bound(tmp_path: Path, mon
             key = (item["vendor"].casefold(), item["identifier"].casefold())
             display = snapshot.qualifications[key]["product_display"]
             assert all(item[name] == value for name, value in display.items())
+    from plasma_manager.programming_profiles import _default_electrical
+    electrical = _default_electrical("STM32F103C8T6")
+    assert electrical is not None
+    assert electrical["icpn"] == "STM32F103C8T6"
+    assert electrical["sha256"]
     with sqlite3.connect(target) as conn:
         conn.execute("UPDATE catalog_records SET qualification_json='{}' WHERE ordinal=0")
     with pytest.raises(DeviceCatalogIntegrityError, match="digest/row count mismatch"):

@@ -191,6 +191,8 @@ def prepare_product_display(record: Any, qualification: dict[str, Any]) -> dict[
     basic = None
     nxp = None
     microchip = None
+    candidate = reference = upstream = selected = None
+    providers = []
     if qualification.get("catalog_level", 0) >= 1 and not qualification.get("data_only_publication"):
         basic = get_default_manufacturer_device_basic_resolver().resolve_exact(
             record.identifier, manufacturer=record.vendor, family=record.family,
@@ -199,8 +201,18 @@ def prepare_product_display(record: Any, qualification: dict[str, Any]) -> dict[
         if record.vendor == "NXP" and record.family in {"MCX", "K32L2"}:
             nxp = get_default_nxp_manufacturer_device_evidence().resolve_exact(record)
         microchip = _microchip_ic_information(record, qualification)
+        candidate = get_default_backend_candidate_registry().lookup(record)
+        reference = backend_source_reference(record, candidate, default_pinned_upstream())
+        provider_registry = get_default_openocd_provider_registry()
+        providers = provider_registry.describe(record.vendor, record.identifier) if provider_registry is not None else []
+        upstream = microchip_upstream_openocd_evidence(record)
+        support = get_default_ic_support_resolver().resolve_exact(record.identifier)
+        selected = support.to_selected_profile_payload() if support is not None else None
     return {"manufacturer_device_basic_profile": basic.to_payload() if basic is not None else None,
-            "nxp_manufacturer_device_profile": nxp, "microchip_ic_information": microchip}
+            "nxp_manufacturer_device_profile": nxp, "microchip_ic_information": microchip,
+            "backend_candidate": candidate, "backend_source_reference": reference,
+            "backend_providers": providers, "upstream_openocd_evidence": upstream,
+            "selected_profile": selected}
 
 
 def _parse_public_catalog_levels(raw: str | None) -> tuple[int, ...]:
