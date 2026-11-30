@@ -1,7 +1,22 @@
-# Shared source-only BD helper for the new board-specific projects.
-# Caller owns PS7, fabric, reset generation, clock constraints, mux and pad wiring.
-# Never load a board or program a DUT. No native IP is simulated by this helper.
+# Shared source-only BD helper; no hardware access.
 namespace eval plasma_native {
+    proc config {site_count swd uart spi iic} {
+        if {$site_count ni {1 2 4}} {error "SITE_COUNT_UNSUPPORTED"}
+        foreach flag [list $swd $uart $spi $iic] {
+            if {$flag ni {0 1}} {error "PROTOCOL_ENABLE_INVALID"}
+        }
+        if {!($swd || $uart || $spi || $iic)} {error "NO_PROTOCOL_ENABLED"}
+        return [dict create SITE_COUNT $site_count ENABLE_SWD $swd ENABLE_UART $uart ENABLE_SPI $spi ENABLE_IIC $iic]
+    }
+    proc validate {cfg} {
+        if {[lsort [dict keys $cfg]] ne [lsort {SITE_COUNT ENABLE_SWD ENABLE_UART ENABLE_SPI ENABLE_IIC}]} {
+            error "CONFIG_KEYS_INVALID"
+        }
+        return [config [dict get $cfg SITE_COUNT] [dict get $cfg ENABLE_SWD] [dict get $cfg ENABLE_UART] [dict get $cfg ENABLE_SPI] [dict get $cfg ENABLE_IIC]]
+    }
+    proc enabled {cfg kind} {
+        return [dict get $cfg ENABLE_[string toupper $kind]]
+    }
     proc addresses {site} {
         if {![string is integer -strict $site] || $site < 1 || $site > 4} {
             error "NATIVE_SITE_ID_OUT_OF_RANGE"
@@ -12,43 +27,80 @@ namespace eval plasma_native {
         }
         return $result
     }
+    proc swd_address {site} {
+        addresses $site
+        return [lindex {0x43C01000 0x43C02000 0x43C04000 0x43C05000} [expr {$site-1}]]
+    }
+    proc plan {cfg} {
+        set cfg [validate $cfg]
+        set windows [list [list common 0x43C03000 4096] [list lt02 0x43C0F000 4096]]
+        set caps 0
+        foreach kind {swd uart spi iic} bit {0 1 2 3} {
+            if {[enabled $cfg $kind]} {set caps [expr {$caps | (1 << $bit)}]}
+        }
+        set n [dict get $cfg SITE_COUNT]
+        for {set s 1} {$s <= $n} {incr s} {
+            set a [addresses $s]
+            if {[enabled $cfg swd]} {lappend windows [list swd_site$s [swd_address $s] 4096]}
+            foreach kind {uart spi iic gpio} {
+                if {$kind eq "gpio" || [enabled $cfg $kind]} {
+                    lappend windows [list ${kind}_site$s [dict get $a $kind] 65536]
+                }
+            }
+        }
+        return [dict create windows $windows capabilities $caps site_present [expr {(1 << $n)-1}] site_ready 0 num_mi [llength $windows]]
+    }
     proc require_one {objects label} {
         if {[llength $objects] != 1} {error "NATIVE_BD_OBJECT_REQUIRED:$label"}
         return [lindex $objects 0]
     }
-    proc create {site axi_clk axi_resetn uart_clk spi_clk masters ps_space} {
+    # masters is a dict keyed by enabled native protocol; no dummy IPs.
+    proc create {cfg site axi_clk axi_resetn uart_clk spi_clk masters ps_space} {
+        set cfg [validate $cfg]
         set offsets [addresses $site]
-        if {[llength $masters] != 3 || [llength [lsort -unique $masters]] != 3} {
-            error "NATIVE_BD_REQUIRES_THREE_DISTINCT_AXI_MASTERS"
+        if {$site > [dict get $cfg SITE_COUNT]} {error "SITE_NOT_COMPILED"}
+        set kinds {}
+        foreach kind {uart spi iic} {
+            if {[enabled $cfg $kind]} {lappend kinds $kind}
         }
-        set uart uart_site$site
-        set spi spi_site$site
-        set iic iic_site$site
-        create_bd_cell -type ip -vlnv xilinx.com:ip:axi_uart16550:2.0 $uart
-        create_bd_cell -type ip -vlnv xilinx.com:ip:axi_quad_spi:3.2 $spi
-        create_bd_cell -type ip -vlnv xilinx.com:ip:axi_iic:2.1 $iic
-        # Candidate references 96 MHz XIN, 32 MHz ext_spi_clk, 100 MHz AXI.
-        # Caller must generate/verify actual clocks; not runtime speed controls.
-        set_property -dict [list CONFIG.C_HAS_EXTERNAL_XIN 1] [get_bd_cells $uart]
-        set_property -dict [list CONFIG.C_SPI_MODE 0 CONFIG.C_XIP_MODE 0 \
-            CONFIG.C_TYPE_OF_AXI4_INTERFACE 0 CONFIG.C_NUM_TRANSFER_BITS 8 \
-            CONFIG.C_NUM_SS_BITS 1 CONFIG.C_USE_STARTUP 0 \
-            CONFIG.C_SCK_RATIO 32 CONFIG.C_FIFO_DEPTH 256] [get_bd_cells $spi]
-        set_property -dict [list CONFIG.IIC_FREQ_KHZ 100] [get_bd_cells $iic]
-        foreach cell [list $uart $spi $iic] master $masters kind {uart spi iic} {
+        if {[lsort [dict keys $masters]] ne [lsort $kinds] ||
+            [llength [lsort -unique [dict values $masters]]] != [llength $kinds]} {
+            error "NATIVE_BD_MASTER_MAP_MISMATCH"
+        }
+        set result [dict create irq {}]
+        foreach kind $kinds {
+            set cell ${kind}_site$site
+            switch $kind {
+                uart {
+                    create_bd_cell -type ip -vlnv xilinx.com:ip:axi_uart16550:2.0 $cell
+                    set_property -dict [list CONFIG.C_HAS_EXTERNAL_XIN 1] [get_bd_cells $cell]
+                    connect_bd_net $uart_clk [require_one [get_bd_pins -quiet $cell/xin] $cell/xin]
+                    set irq ip2intc_irpt
+                }
+                spi {
+                    create_bd_cell -type ip -vlnv xilinx.com:ip:axi_quad_spi:3.2 $cell
+                    set_property -dict [list CONFIG.C_SPI_MODE 0 CONFIG.C_XIP_MODE 0 \
+                        CONFIG.C_TYPE_OF_AXI4_INTERFACE 0 CONFIG.C_NUM_TRANSFER_BITS 8 \
+                        CONFIG.C_NUM_SS_BITS 1 CONFIG.C_USE_STARTUP 0 \
+                        CONFIG.C_SCK_RATIO 32 CONFIG.C_FIFO_DEPTH 256] [get_bd_cells $cell]
+                    connect_bd_net $spi_clk [require_one [get_bd_pins -quiet $cell/ext_spi_clk] $cell/ext_spi_clk]
+                    set irq ip2intc_irpt
+                }
+                iic {
+                    create_bd_cell -type ip -vlnv xilinx.com:ip:axi_iic:2.1 $cell
+                    set_property -dict [list CONFIG.IIC_FREQ_KHZ 100] [get_bd_cells $cell]
+                    set irq iic2intc_irpt
+                }
+            }
             set intf [require_one [get_bd_intf_pins -quiet $cell/S_AXI] $cell/S_AXI]
-            connect_bd_intf_net $master $intf
+            connect_bd_intf_net [dict get $masters $kind] $intf
             connect_bd_net $axi_clk [require_one [get_bd_pins -quiet $cell/s_axi_aclk] $cell/clock]
             connect_bd_net $axi_resetn [require_one [get_bd_pins -quiet $cell/s_axi_aresetn] $cell/reset]
             set seg [require_one [get_bd_addr_segs -of_objects $intf] $cell/segment]
-            assign_bd_address -offset [dict get $offsets $kind] -range 64K \
-                -target_address_space $ps_space $seg
+            assign_bd_address -offset [dict get $offsets $kind] -range 64K -target_address_space $ps_space $seg
+            dict set result $kind $cell
+            dict lappend result irq [require_one [get_bd_pins -quiet $cell/$irq] $cell/irq]
         }
-        connect_bd_net $uart_clk [require_one [get_bd_pins -quiet $uart/xin] $uart/xin]
-        connect_bd_net $spi_clk [require_one [get_bd_pins -quiet $spi/ext_spi_clk] $spi/ext_spi_clk]
-        return [dict create uart $uart spi $spi iic $iic \
-            irq [list [require_one [get_bd_pins -quiet $uart/ip2intc_irpt] $uart/irq] \
-                      [require_one [get_bd_pins -quiet $spi/ip2intc_irpt] $spi/irq] \
-                      [require_one [get_bd_pins -quiet $iic/iic2intc_irpt] $iic/irq]]]
+        return $result
     }
 }

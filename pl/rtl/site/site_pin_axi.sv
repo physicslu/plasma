@@ -1,6 +1,11 @@
 // Site GPIO/mux AXI4-Lite candidate. One outstanding transaction per direction.
 // Full-word writes only; independent AW/W buffering; no physical MMIO authority.
-module site_pin_axi (
+module site_pin_axi #(
+    parameter bit ENABLE_SWD = 1'b1,
+    parameter bit ENABLE_UART = 1'b1,
+    parameter bit ENABLE_SPI = 1'b1,
+    parameter bit ENABLE_IIC = 1'b1
+) (
  input logic clk, rst_n, permit, fault, site_busy,
  input logic [15:0] awaddr, input logic awvalid, output logic awready,
  input logic [31:0] wdata, input logic [3:0] wstrb, input logic wvalid, output logic wready,
@@ -46,6 +51,7 @@ module site_pin_axi (
    case(araddr)
      16'h0000: read_data=32'h504d5558;
      16'h0004: read_data=32'h00010000;
+     16'h0008: read_data={28'h0,ENABLE_IIC,ENABLE_SPI,ENABLE_UART,ENABLE_SWD};
      16'h0010: read_data={20'h0,gpio_dir};
      16'h0014: read_data={20'h0,gpio_out};
      16'h0018: read_data={20'h0,gpio_in};
@@ -101,7 +107,8 @@ module site_pin_axi (
      if (!permit || fault) begin gpio_dir<=0; gpio_out<=0; gpio_od<=0; end
    end
  end
- site_pin_mux mux (.clk(clk),.rst_n(rst_n),.permit(permit),.fault(fault),.site_busy(site_busy),
+ site_pin_mux #(.ENABLE_SWD(ENABLE_SWD), .ENABLE_UART(ENABLE_UART),
+ .ENABLE_SPI(ENABLE_SPI), .ENABLE_IIC(ENABLE_IIC)) mux (.clk(clk),.rst_n(rst_n),.permit(permit),.fault(fault),.site_busy(site_busy),
  .commit(commit),.route_shadow(shadow_q),.gpio_out(gpio_out),.gpio_dir(gpio_dir),.gpio_od(gpio_od),
  .engine_out(engine_out),.engine_oe(engine_oe),.pad_in(pad_in),.pad_out(pad_out),.pad_oe(pad_oe),
  .engine_in(engine_in),.gpio_in(gpio_in),.route_active(active_route),.commit_ok(commit_ok),

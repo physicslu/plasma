@@ -1,7 +1,12 @@
 // Single-Site routing reference. All control and engine signals are in clk domain.
 // External asynchronous pad inputs go directly to protocol PHYs; GPIO has a
 // separate synchronizer. No AXI or board pin assignment is implied here.
-module site_pin_mux (
+module site_pin_mux #(
+    parameter bit ENABLE_SWD = 1'b1,
+    parameter bit ENABLE_UART = 1'b1,
+    parameter bit ENABLE_SPI = 1'b1,
+    parameter bit ENABLE_IIC = 1'b1
+) (
     input  logic clk,
     input  logic rst_n,
     input  logic permit,
@@ -28,6 +33,8 @@ module site_pin_mux (
     // Endpoint 0/1 SWD; 2..5 UART TX/RX/RTS/CTS; 6..9 SPI SCK/MOSI/MISO/CS;
     // 10/11 I2C SCL/SDA. Native engine OE is honored only for output endpoints.
     localparam logic [11:0] INPUT_ONLY = 12'b000100101000;
+    localparam logic [11:0] ENABLED_ENDPOINTS = {{2{ENABLE_IIC}}, {4{ENABLE_SPI}},
+                                                    {4{ENABLE_UART}}, {2{ENABLE_SWD}}};
     logic [47:0] pending_q;
     logic configured_q;
     logic legal;
@@ -46,7 +53,8 @@ module site_pin_mux (
             if (route_shadow[4*p +: 4] > 4'd13)
                 legal = 1'b0;
             else if (route_shadow[4*p +: 4] >= 4'd2) begin
-                if (seen[route_shadow[4*p +: 4]-4'd2])
+                if (!ENABLED_ENDPOINTS[route_shadow[4*p +: 4]-4'd2] ||
+                    seen[route_shadow[4*p +: 4]-4'd2])
                     legal = 1'b0;
                 seen[route_shadow[4*p +: 4]-4'd2] = 1'b1;
             end
@@ -131,11 +139,11 @@ module site_pin_mux (
                     pad_oe[p] = gpio_dir[p] && !(gpio_od[p] && gpio_out[p]);
                 end else if (selector >= 4'd2 && selector <= 4'd13) begin
                     endpoint = selector - 4'd2;
-                    engine_in[endpoint] = pad_in[p];
-                    if (endpoint >= 4'd10) begin
+                    if (ENABLED_ENDPOINTS[endpoint]) engine_in[endpoint] = pad_in[p];
+                    if (ENABLED_ENDPOINTS[endpoint] && endpoint >= 4'd10) begin
                         // Open-drain: engine requests drive-low or release.
                         pad_oe[p] = engine_oe[endpoint] && !engine_out[endpoint];
-                    end else if (!INPUT_ONLY[endpoint]) begin
+                    end else if (ENABLED_ENDPOINTS[endpoint] && !INPUT_ONLY[endpoint]) begin
                         pad_out[p] = engine_out[endpoint];
                         pad_oe[p] = engine_oe[endpoint];
                     end
