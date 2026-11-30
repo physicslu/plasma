@@ -421,7 +421,12 @@ def run_acceptance(msi: Path) -> None:
     if _service_state(MANAGER_SERVICE) is not None or _service_state(CONSOLE_SERVICE) is not None:
         raise InstallerAcceptanceError("uninstall left SCM services registered")
     if release.exists():
-        raise InstallerAcceptanceError(f"uninstall left immutable release directory: {release}")
+        remaining = sorted(str(path.relative_to(release)) for path in release.rglob("*"))
+        excerpt = "\n".join(remaining[:100])
+        raise InstallerAcceptanceError(
+            f"uninstall left immutable release directory: {release}; "
+            f"{len(remaining)} remaining entries\n{excerpt}\nMSI log: {uninstall_log}"
+        )
     if not (program_data / "config" / "manager.yaml").is_file():
         raise InstallerAcceptanceError("uninstall removed persistent Manager configuration")
     if (program_data / "config" / "manager.yaml").read_text(encoding="utf-8") != mutable_config:
@@ -438,6 +443,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         run_acceptance(args.msi)
     except InstallerAcceptanceError as exc:
         print(f"windows-control-station-installer-acceptance: {exc}", file=sys.stderr)
+        uninstall_log = args.msi.resolve().with_suffix(".uninstall.log")
+        if uninstall_log.is_file():
+            lines = uninstall_log.read_text(encoding="utf-16", errors="replace").splitlines()
+            relevant = [line for line in lines if any(key in line for key in (
+                "RemoveManagerVenv", "RestoreRemovedManagerVenv", "Return value 3", "RemoveFiles",
+            ))]
+            print("--- MSI uninstall actions ---", file=sys.stderr)
+            print("\n".join(relevant[-100:]), file=sys.stderr)
         log_root = Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "Plasma" / "logs"
         if log_root.is_dir():
             for path in sorted(log_root.glob("*")):

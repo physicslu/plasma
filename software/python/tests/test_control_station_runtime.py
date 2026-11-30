@@ -212,3 +212,31 @@ def test_failed_release_preparation_never_marks_existing_version_ready(tmp_path:
     with pytest.raises(FileExistsError, match="no matching installation evidence"):
         tool.prepare_release(tmp_path, target)
     assert not (target / ".plasma-wheel-lock").exists()
+
+
+def test_windows_smoke_cleanup_targets_spawned_process_tree(monkeypatch):
+    from unittest.mock import Mock
+
+    # The native Packaging acceptance exercises the real Windows redirector.
+    source = (ROOT / "scripts" / "control-station-wheelhouse.py").read_text(encoding="utf-8")
+    assert '["taskkill.exe", "/PID", str(process.pid), "/T", "/F"]' in source
+    smoke_path = ROOT / "scripts" / "control-station-runtime-smoke.py"
+    spec = importlib.util.spec_from_file_location("control_station_cleanup_test", smoke_path)
+    assert spec and spec.loader
+    smoke = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(smoke)
+    process = Mock(pid=1234)
+    process.poll.return_value = None
+    monkeypatch.setattr(smoke, "os", type("WindowsOS", (), {"name": "nt"})())
+    run = Mock(return_value=Mock(returncode=0))
+    monkeypatch.setattr(smoke.subprocess, "run", run)
+    smoke._terminate(process)
+    run.assert_called_once_with(
+        ["taskkill.exe", "/PID", "1234", "/T", "/F"],
+        capture_output=True, text=True, timeout=20,
+    )
+    process.wait.assert_called_once_with(timeout=20)
+    process.terminate.assert_not_called()
+    run.return_value = Mock(returncode=1, stdout="", stderr="cleanup failed")
+    with pytest.raises(smoke.SmokeError, match="cleanup failed"):
+        smoke._terminate(process)

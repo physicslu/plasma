@@ -33,7 +33,8 @@ def _run(args: Sequence[str], *, check: bool = True, timeout: float = 60) -> sub
     try:
         return subprocess.run(list(args), check=check, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError) as exc:
-        raise InstallerAcceptanceError(f"command failed: {' '.join(args)}: {exc}") from exc
+        output = getattr(exc, "stdout", None) or ""
+        raise InstallerAcceptanceError(f"command failed: {' '.join(args)}: {exc}\n{output}") from exc
 
 
 def _request_json(url: str, *, method: str = "GET", payload: dict[str, object] | None = None, timeout: float = 2) -> tuple[int, dict[str, object]]:

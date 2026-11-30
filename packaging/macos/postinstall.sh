@@ -181,15 +181,23 @@ PY
 
 stop_services() {
   for label in com.plasma.console com.plasma.manager; do
-    /bin/launchctl bootout "$DOMAIN/$label" >/dev/null 2>&1 || true
+    if /bin/launchctl print "$DOMAIN/$label" >/dev/null 2>&1; then
+      /bin/launchctl bootout "$DOMAIN/$label" || return 1
+      attempt=0
+      while /bin/launchctl print "$DOMAIN/$label" >/dev/null 2>&1; do
+        attempt=$((attempt + 1))
+        [ "$attempt" -lt 20 ] || { echo "LaunchAgent did not unload: $label" >&2; return 1; }
+        sleep 1
+      done
+    fi
   done
 }
 
 start_service() {
   label="$1"
+  /bin/launchctl enable "$DOMAIN/$label" &&
   /bin/launchctl bootstrap "$DOMAIN" "$USER_LAUNCH_ROOT/$label.plist" &&
-  /bin/launchctl enable "$DOMAIN/$label" >/dev/null 2>&1 &&
-  /bin/launchctl kickstart -k "$DOMAIN/$label"
+  /bin/launchctl print "$DOMAIN/$label" >/dev/null
 }
 
 wait_health() {
@@ -209,7 +217,10 @@ rollback_activation() {
   if [ "$rc" -ne 0 ]; then
     set +e
     echo "Plasma Control Station installer: activation failed; restoring previous release" >&2
-    stop_services
+    if ! stop_services; then
+      echo "Plasma Control Station installer: manual recovery required; unable to stop services; activation backup retained at $BACKUP" >&2
+      exit "$rc"
+    fi
     restored=1
     if [ -n "$PREVIOUS_RELEASE" ]; then
       set_current "$PREVIOUS_RELEASE" || restored=0
@@ -234,6 +245,12 @@ rollback_activation() {
         start_service "$label" || restored=0
       fi
     done
+    if [ "$restored" -eq 1 ] && [ -f "$BACKUP/com.plasma.manager.loaded" ]; then
+      wait_health "http://127.0.0.1:18180/api/health/live" || restored=0
+    fi
+    if [ "$restored" -eq 1 ] && [ -f "$BACKUP/com.plasma.console.loaded" ]; then
+      wait_health "http://127.0.0.1:18000/" || restored=0
+    fi
     if [ "$restored" -ne 1 ]; then
       echo "Plasma Control Station installer: manual recovery required; activation backup retained at $BACKUP" >&2
       exit "$rc"
@@ -245,7 +262,7 @@ rollback_activation() {
 }
 trap rollback_activation EXIT
 
-stop_services
+stop_services || fail "cannot stop existing LaunchAgents"
 printf '%s\n' "$PYTHON_PATH" > "$INSTALL_ROOT/python-path"
 printf '%s\n' "$NODE_PATH" > "$INSTALL_ROOT/node-path"
 printf '%s\n' "$INSTALL_USER" > "$INSTALL_ROOT/user"

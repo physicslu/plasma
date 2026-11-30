@@ -221,6 +221,8 @@ def test_stage_and_wix_source_keep_scm_mutable_config_and_bundled_runtime_bounda
     assert 'AllowSameVersionUpgrades="yes"' in text
     assert 'Action="RestoreRemovedManagerVenv" After="StopServices"' in text
     assert 'Action="RemoveManagerVenv" After="RestoreRemovedManagerVenv"' in text
+    assert 'NOT UPGRADINGPRODUCTCODE' not in text
+    assert ' -I -B &quot;' in text
     assert 'Remove="uninstall"' in text
     assert 'Permanent="yes"' in text
     assert 'NeverOverwrite="yes"' in text

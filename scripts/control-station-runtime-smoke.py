@@ -410,6 +410,16 @@ def _terminate(process: subprocess.Popen[bytes] | None) -> None:
     """Best-effort cleanup that must never hide the primary smoke result."""
     if process is None or process.poll() is not None:
         return
+    if os.name == "nt":
+        # Keep cleanup scoped to the process tree created by this smoke test.
+        result = subprocess.run(
+            ["taskkill.exe", "/PID", str(process.pid), "/T", "/F"],
+            capture_output=True, text=True, timeout=20,
+        )
+        if result.returncode != 0:
+            raise SmokeError(f"smoke process tree cleanup failed: {result.stdout} {result.stderr}")
+        process.wait(timeout=20)
+        return
     try:
         process.terminate()
     except OSError:
@@ -580,13 +590,17 @@ def run_smoke(runtime_dir: Path, *, node_executable: str = "node",
                 f"{exc}\n--- manager.log ---\n{manager_text}\n--- console.log ---\n{console_text}"
             ) from exc
         finally:
-            _terminate(console_process)
-            _terminate(manager_process)
-            manager_log.close()
-            console_log.close()
-            fake_ppu_server.shutdown()
-            fake_ppu_server.server_close()
-            fake_ppu_thread.join(timeout=2)
+            try:
+                try:
+                    _terminate(console_process)
+                finally:
+                    _terminate(manager_process)
+            finally:
+                manager_log.close()
+                console_log.close()
+                fake_ppu_server.shutdown()
+                fake_ppu_server.server_close()
+                fake_ppu_thread.join(timeout=2)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

@@ -129,19 +129,29 @@ def install(directory: Path, target: Path) -> None:
 
 
 def _install_verified(directory: Path, target: Path, lock: Path) -> None:
-    venv.EnvBuilder(with_pip=True, system_site_packages=False).create(target)
+    # EnvBuilder spawns ensurepip without our interpreter's -B flag.
+    # Never let it create untracked bytecode in the bundled base runtime.
+    previous = os.environ.get("PYTHONDONTWRITEBYTECODE")
+    os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
+    try:
+        venv.EnvBuilder(with_pip=True, system_site_packages=False).create(target)
+    finally:
+        if previous is None:
+            os.environ.pop("PYTHONDONTWRITEBYTECODE", None)
+        else:
+            os.environ["PYTHONDONTWRITEBYTECODE"] = previous
     python = target / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     env = {key: value for key, value in os.environ.items()
            if not key.upper().startswith("PIP_") and key not in {"PYTHONPATH", "PYTHONHOME"}}
     env["PIP_CONFIG_FILE"] = os.devnull
     subprocess.run([
-        str(python), "-I", "-m", "pip", "--disable-pip-version-check",
+        str(python), "-I", "-B", "-m", "pip", "--disable-pip-version-check",
         "--no-cache-dir", "install", "--no-index", "--only-binary=:all:",
         "--find-links", str(directory), "--require-hashes", "-r", str(lock),
     ], check=True, env=env)
-    subprocess.run([str(python), "-I", "-m", "pip", "check"], check=True, env=env)
+    subprocess.run([str(python), "-I", "-B", "-m", "pip", "check"], check=True, env=env)
     subprocess.run([
-        str(python), "-I", "-c",
+        str(python), "-I", "-B", "-c",
         "import fastapi, uvicorn, pydantic_core; "
         "from plasma_manager.asgi import create_app; "
         "from plasma_manager.bootstrap_server import BootstrapManagerRequest; "
@@ -166,16 +176,16 @@ def smoke(target: Path, launcher: Path | None = None) -> None:
         }, "ppus": []}), encoding="utf-8")
         env = {key: value for key, value in os.environ.items()
                if not key.upper().startswith("PLASMA_") and key.upper() not in {"PYTHONPATH", "PYTHONHOME"}}
-        command = ["-I", "-m", "plasma_manager.asgi"]
+        command = ["-I", "-B", "-m", "plasma_manager.asgi"]
         if launcher is not None:
             launcher = launcher.resolve()
             database = root / "provisioned-catalog.sqlite3"
             env["PLASMA_CATALOG_SQLITE_DB"] = str(database)
             # First install seeds the trusted Product v5 artifact; never import
             # engineering sources into a product runtime.
-            subprocess.run([str(python), "-I", str(launcher), "--seed-catalog",
+            subprocess.run([str(python), "-I", "-B", str(launcher), "--seed-catalog",
                             str(database)], cwd=root, env=env, check=True, timeout=180)
-            command = ["-I", str(launcher)]
+            command = ["-I", "-B", str(launcher)]
         log_path = root / "manager.log"
         with log_path.open("wb") as log:
             process = subprocess.Popen([
@@ -222,7 +232,17 @@ def smoke(target: Path, launcher: Path | None = None) -> None:
                 print(log_path.read_text(encoding="utf-8", errors="replace"), file=sys.stderr)
                 raise
             finally:
-                if process.poll() is None:
+                if process.poll() is None and os.name == "nt":
+                    # Windows venv python.exe can be a redirector. Terminating
+                    # only that PID leaves its child holding the log open.
+                    result = subprocess.run(
+                        ["taskkill.exe", "/PID", str(process.pid), "/T", "/F"],
+                        capture_output=True, text=True, timeout=20,
+                    )
+                    if result.returncode != 0:
+                        raise RuntimeError(f"Manager process tree cleanup failed: {result.stdout} {result.stderr}")
+                    process.wait(timeout=20)
+                elif process.poll() is None:
                     process.terminate()
                     try:
                         process.wait(timeout=20)
@@ -290,8 +310,8 @@ def prepare_release(runtime: Path, target: Path) -> None:
     if target.exists():
         if not marker.is_file() or marker.is_symlink() or marker.read_text(encoding="ascii").strip() != digest:
             raise FileExistsError("existing version directory has no matching installation evidence")
-        subprocess.run([str(python), "-I", "-m", "pip", "check"], check=True)
-        subprocess.run([str(python), "-I", "-c",
+        subprocess.run([str(python), "-I", "-B", "-m", "pip", "check"], check=True)
+        subprocess.run([str(python), "-I", "-B", "-c",
                         "import sys, fastapi, uvicorn, pydantic_core; "
                         "assert sys.prefix != sys.base_prefix"], check=True)
         return

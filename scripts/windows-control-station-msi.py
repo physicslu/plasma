@@ -300,22 +300,22 @@ def generate_wix_source(
     <Component Id="StateDirectoryComponent" Directory="PlasmaState" Guid="00834C43-DAA7-4EC5-8E57-29E5479E9EC0" Permanent="yes" KeyPath="yes"><CreateFolder /></Component>
     <Component Id="LogDirectoryComponent" Directory="PlasmaLogs" Guid="05D1C6F2-447C-4B91-9E2A-A399D9B7EB9C" Permanent="yes" KeyPath="yes"><CreateFolder /></Component>
     <CustomAction Id="PrepareManagerVenv" Directory="PlasmaVersion"
-                  ExeCommand="&quot;[PlasmaVersion]host-runtime\\python\\python.exe&quot; -I &quot;[PlasmaVersion]runtime\\manager\\prepare-venv.py&quot; prepare-release --runtime &quot;[PlasmaVersion]runtime&quot; --venv &quot;[PlasmaVersion]manager-venv&quot;"
+                  ExeCommand="&quot;[PlasmaVersion]host-runtime\\python\\python.exe&quot; -I -B &quot;[PlasmaVersion]runtime\\manager\\prepare-venv.py&quot; prepare-release --runtime &quot;[PlasmaVersion]runtime&quot; --venv &quot;[PlasmaVersion]manager-venv&quot;"
                   Execute="deferred" Impersonate="no" Return="check" />
     <CustomAction Id="RollbackManagerVenv" Directory="PlasmaVersion"
-                  ExeCommand="&quot;[PlasmaVersion]host-runtime\\python\\python.exe&quot; -I &quot;[PlasmaVersion]runtime\\manager\\prepare-venv.py&quot; remove-release-venv --runtime &quot;[PlasmaVersion]runtime&quot;"
+                  ExeCommand="&quot;[PlasmaVersion]host-runtime\\python\\python.exe&quot; -I -B &quot;[PlasmaVersion]runtime\\manager\\prepare-venv.py&quot; remove-release-venv --runtime &quot;[PlasmaVersion]runtime&quot;"
                   Execute="rollback" Impersonate="no" Return="ignore" />
     <CustomAction Id="RestoreRemovedManagerVenv" Directory="PlasmaVersion"
-                  ExeCommand="&quot;[PlasmaVersion]host-runtime\\python\\python.exe&quot; -I &quot;[PlasmaVersion]runtime\\manager\\prepare-venv.py&quot; prepare-release --runtime &quot;[PlasmaVersion]runtime&quot; --venv &quot;[PlasmaVersion]manager-venv&quot;"
+                  ExeCommand="&quot;[PlasmaVersion]host-runtime\\python\\python.exe&quot; -I -B &quot;[PlasmaVersion]runtime\\manager\\prepare-venv.py&quot; prepare-release --runtime &quot;[PlasmaVersion]runtime&quot; --venv &quot;[PlasmaVersion]manager-venv&quot;"
                   Execute="rollback" Impersonate="no" Return="check" />
     <CustomAction Id="RemoveManagerVenv" Directory="PlasmaVersion"
-                  ExeCommand="&quot;[PlasmaVersion]host-runtime\\python\\python.exe&quot; -I &quot;[PlasmaVersion]runtime\\manager\\prepare-venv.py&quot; remove-release-venv --runtime &quot;[PlasmaVersion]runtime&quot;"
+                  ExeCommand="&quot;[PlasmaVersion]host-runtime\\python\\python.exe&quot; -I -B &quot;[PlasmaVersion]runtime\\manager\\prepare-venv.py&quot; remove-release-venv --runtime &quot;[PlasmaVersion]runtime&quot;"
                   Execute="deferred" Impersonate="no" Return="check" />
     <InstallExecuteSequence>
       <Custom Action="RollbackManagerVenv" Before="PrepareManagerVenv" Condition="NOT Installed AND NOT REMOVE" />
       <Custom Action="PrepareManagerVenv" Before="StartServices" Condition="NOT REMOVE" />
-      <Custom Action="RestoreRemovedManagerVenv" After="StopServices" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
-      <Custom Action="RemoveManagerVenv" After="RestoreRemovedManagerVenv" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="RestoreRemovedManagerVenv" After="StopServices" Condition="REMOVE=&quot;ALL&quot;" />
+      <Custom Action="RemoveManagerVenv" After="RestoreRemovedManagerVenv" Condition="REMOVE=&quot;ALL&quot;" />
     </InstallExecuteSequence>
   </Package>
 </Wix>
@@ -351,10 +351,10 @@ def build_msi(
             python_runtime_dir=python_runtime_dir.resolve(), node_runtime_dir=node_runtime_dir.resolve(),
         )
         staged_python = release_root / "host-runtime" / "python" / "python.exe"
-        subprocess.run([str(staged_python), "-I", "-c",
+        subprocess.run([str(staged_python), "-I", "-B", "-c",
                         "import sys, venv, ensurepip; assert sys.version_info[:3] == (3, 12, 10); assert ensurepip.version()"],
                        check=True)
-        subprocess.run([str(staged_python), "-I", str(release_root / "runtime/manager/prepare-venv.py"),
+        subprocess.run([str(staged_python), "-I", "-B", str(release_root / "runtime/manager/prepare-venv.py"),
                         "probe-release", "--runtime", str(release_root / "runtime")], check=True)
         wxs = work / "installer.wxs"
         generate_wix_source(

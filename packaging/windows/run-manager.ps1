@@ -65,8 +65,8 @@ if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable('PLASMA_C
 
 $runtime = Join-Path $releaseRoot 'runtime\manager\run-manager.py'
 if (-not (Test-Path -LiteralPath $env:PLASMA_CATALOG_SQLITE_DB)) {
-    & $python -I $runtime --seed-catalog $env:PLASMA_CATALOG_SQLITE_DB
+    & $python -I -B $runtime --seed-catalog $env:PLASMA_CATALOG_SQLITE_DB
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
-& $python -I $runtime --config $configPath
+& $python -I -B $runtime --config $configPath
 exit $LASTEXITCODE

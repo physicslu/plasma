@@ -216,3 +216,23 @@ def test_pilot_uninstall_preserves_user_mutable_data_by_contract() -> None:
     assert "Application Support/Plasma/config" not in uninstall
     assert "Library/Logs/Plasma" not in uninstall
     assert "pkgutil --forget" in uninstall
+
+
+def test_service_control_uses_installed_owner_and_checked_lifecycle():
+    script = (REPO_ROOT / "packaging/macos/service-control.sh").read_text(encoding="utf-8")
+    assert 'INSTALL_USER_FILE="$PRODUCT_ROOT/install/user"' in script
+    assert '/bin/launchctl bootout "$DOMAIN/$label"' in script
+    assert 'while /bin/launchctl print "$DOMAIN/$label"' in script
+    assert 'kickstart -k' not in script
+    assert 'bootout "$DOMAIN/$label" >/dev/null 2>&1 || true' not in script
+
+
+def test_acceptance_reports_service_command_output(monkeypatch):
+    import subprocess
+    acceptance = _load(REPO_ROOT / "scripts/macos-control-station-installer-acceptance.py",
+                       "macos_acceptance_diagnostics")
+    def fail(*args, **kwargs):
+        raise subprocess.CalledProcessError(5, args[0], output="launchctl diagnostic")
+    monkeypatch.setattr(acceptance.subprocess, "run", fail)
+    with pytest.raises(acceptance.InstallerAcceptanceError, match="launchctl diagnostic"):
+        acceptance._run(["service-control.sh", "restart"])
