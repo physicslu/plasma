@@ -1,0 +1,23 @@
+{
+ "conversion_code_head": "0efefc01449f9b53e96d7788723bf34cb4a3a563",
+ "bit_build_run": 46276576435,
+ "bit_source_sha": "cd216fca35090b365b6f42bf39fa69a2729fb0d0",
+ "bit_sha256": "e2cd3523c6f1965f26c51588682347abae848057cba317fa50ab3286faa02609",
+ "hwh_sha256": "87ba0d113cea63e87e4664df323f21da587c7142e27acb6a683326c85dd269a8",
+ "bin_sha256": "c48624ec4eaa45efb8ea508d9a93d6481bbe7bddbf0e1a5d9d790d3e33ba60e0",
+ "bin_size": 4045568,
+ "every_payload_word_swapped": true,
+ "trailer_nop": "00000020",
+ "sync_offset": 48,
+ "manifest_sha256": "060abac302d77ae4b3355a7c17dce559c7672e5eb3762f0cfa67b70472e5b818",
+ "image_id": "z2-swd-opp-v1-cd216fca3509",
+ "firmware_name": "plasma-swd-opp-cd216fca3509.bin",
+ "firmware_sha256_matches": true,
+ "root_parse_hwh": "PASS",
+ "resources": [
+  "swd-v5-site1",
+  "swd-v5-site2",
+  "opp-common-v1",
+  "lt02-diag-v1"
+ ]
+}

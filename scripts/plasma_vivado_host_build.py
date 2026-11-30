@@ -432,7 +432,8 @@ def verify_paired_image_outputs(build: Path, verified: dict, source_sha: str) ->
     except (UnicodeError, json.JSONDecodeError) as exc:
         raise BuildDenied("BUILD_PAIRED_IMAGE_MANIFEST_INVALID") from exc
     require(type(manifest) is dict and
-            manifest.get("firmware_name") == bin_path.name and
+            type(manifest.get("firmware_name")) is str and
+            re.fullmatch(r"[A-Za-z0-9_.-]{1,120}\.bin", manifest["firmware_name"]) is not None and
             manifest.get("firmware_sha256") == verified["bin_sha256"] and
             manifest.get("image_id") == verified["image_id"] and
             verified["image_id"].endswith(source_sha[:12]) and

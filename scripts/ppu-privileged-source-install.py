@@ -162,9 +162,15 @@ def _held_image_fingerprint(uid: int) -> str:
         manager = FPGA_MANAGER.read_text().strip()
     except (OSError, ValueError) as exc:
         raise ProvisionDenied("PRIVILEGED_UPGRADE_IMAGE_UNVERIFIED") from exc
-    _need(type(state) is dict and state.get("status") == "IMAGE" and
-          state.get("boot_id") == boot and len(boot) >= 8 and
-          manager == "operating",
+    # The upgrade never touches PL; this fingerprint proves the held state is
+    # unchanged across it. A settled Golden RECOVERY, or an UNKNOWN left by a
+    # failed load whose FPGA Manager reports a terminal error, must still be
+    # upgradable: the guarded Root restore that resolves UNKNOWN ships in a
+    # Root upgrade (PR #1540). Busy Manager states stay denied.
+    status = state.get("status") if type(state) is dict else None
+    _need(type(state) is dict and state.get("boot_id") == boot and len(boot) >= 8 and
+          ((status in ("IMAGE", "RECOVERY") and manager == "operating") or
+           (status == "UNKNOWN" and (manager == "operating" or "error" in manager))),
           "PRIVILEGED_UPGRADE_IMAGE_UNVERIFIED")
     return hashlib.sha256(raw).hexdigest()
 

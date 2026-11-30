@@ -20,7 +20,8 @@ wait_on_run synth_1
 if {![string match "*Complete!*" [get_property STATUS [get_runs synth_1]]]} {
     error "SWD_VIVADO_SYNTHESIS_FAILED"
 }
-set_property STEPS.WRITE_BITSTREAM.ARGS.BIN_FILE true [get_runs impl_1]
+# The FPGA Manager BIN is the word byte-swapped BIT payload, produced and
+# verified by verify_hwh.pair_manifest; Vivado's raw -bin_file is NOT it.
 launch_runs impl_1 -to_step write_bitstream -jobs $jobs
 wait_on_run impl_1
 if {![string match "write_bitstream Complete!*" [get_property STATUS [get_runs impl_1]]]} {
@@ -58,16 +59,13 @@ set bitfiles [glob -nocomplain -types f \
     [file join $build_dir project z2_swd_independent.runs impl_1 *.bit]]
 set hwhfiles [glob -nocomplain -types f \
     [file join $build_dir project z2_swd_independent.gen sources_1 bd system hw_handoff *.hwh]]
-set binfiles [glob -nocomplain -types f \
-    [file join $build_dir project z2_swd_independent.runs impl_1 *.bin]]
-if {[llength $bitfiles] != 1 || [llength $hwhfiles] != 1 || [llength $binfiles] != 1} {
-    error "SWD_BIT_HWH_BIN_ARTIFACT_MISSING_OR_AMBIGUOUS"
+if {[llength $bitfiles] != 1 || [llength $hwhfiles] != 1} {
+    error "SWD_BIT_HWH_ARTIFACT_MISSING_OR_AMBIGUOUS"
 }
 set artifact_dir [file join $build_dir artifacts]
 file mkdir $artifact_dir
 file copy -force [lindex $bitfiles 0] [file join $artifact_dir system_wrapper.bit]
 file copy -force [lindex $hwhfiles 0] [file join $artifact_dir system.hwh]
-file copy -force [lindex $binfiles 0] [file join $artifact_dir system_wrapper.bin]
 # No blocking Methodology findings. Never waive design violations to force PASS.
 set blocking_methodology {}
 foreach issue [get_methodology_violations -quiet] {

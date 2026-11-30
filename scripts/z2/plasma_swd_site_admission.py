@@ -132,9 +132,10 @@ def admit(site: int) -> dict:
          PROTECTED_ROOT / "pl/hil/fpga_image_root.py", "ROOT_MODULE_NOT_PROTECTED")
     root.trusted_local()
     release = root.read_image_manifest()
-    need(release.abi_version == 0x00050001 and release.site_bitmap == 3 and
-         release.axi_base == 0x43C01000 and release.axi_bytes == 0x2000,
-         "RELEASE_NOT_ABI5_INDEPENDENT")
+    try:  # ABI-v5 two-Site resources from the protected Root policy.
+        guard.devmem_resources(release)
+    except guard.TargetSafetyDenied as exc:
+        raise SiteAdmissionDenied("RELEASE_NOT_ABI5_INDEPENDENT") from exc
     port = guard.RootZ2TargetPort(release=release)
     now = time.time()
     preflight_ns = time.monotonic_ns()

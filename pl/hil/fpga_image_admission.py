@@ -26,11 +26,21 @@ def check_exact(*, release, passive: dict, uio: dict,
                 previous_firmware: str | None = None,
                 runtime_program_session: bool = False,
                 require_mmio: bool = True,
-                require_manager_provenance: bool = True) -> dict:
+                require_manager_provenance: bool = True,
+                unknown_recovery: bool = False) -> dict:
+    # Only the protected Golden restore of an UNKNOWN Root journal may run
+    # while FPGA Manager reports a terminal error state; never a busy state.
+    need(type(unknown_recovery) is bool and
+         (not unknown_recovery or
+          (not require_mmio and not runtime_program_session)),
+         "UNKNOWN_RECOVERY_MODE_INVALID")
+    state = passive.get("manager_state") if type(passive) is dict else None
+    manager_ok = state == "operating" or (
+        unknown_recovery and type(state) is str and "error" in state)
     need(type(passive) is dict and
          passive.get("observation_kind") == "LIVE_ROOT_READ_ONLY" and
          passive.get("root") is True and bool(passive.get("boot_id")) and
-         passive.get("manager_state") == "operating" and
+         manager_ok and
          passive.get("recovery_sha256") == guard.GOLDEN_RECOVERY_SHA256 and
          passive.get("candidate_sha256") == release.firmware_sha256,
          "INCOMPLETE_ROOT_OR_PROCESS_FACTS")
@@ -87,11 +97,12 @@ def check_exact(*, release, passive: dict, uio: dict,
                 # SWD register provider. Root opens /dev/mem only after the
                 # paired Manifest, current-boot journal, identity readback and
                 # process-conflict-free admission.
-                need(release.axi_base == 0x43C01000 and
-                     release.axi_bytes == 0x2000 and
-                     release.abi_version == 0x00050001 and
-                     release.site_bitmap == 3 and
-                     passive["proc_conflicts"] == [],
+                # Geometry comes from the trusted Root resource policy.
+                try:
+                    guard.devmem_resources(release)
+                except guard.TargetSafetyDenied as exc:
+                    raise AdmissionDenied("DEVMEM_OWNER_NOT_ADMITTED") from exc
+                need(passive["proc_conflicts"] == [],
                      "DEVMEM_OWNER_NOT_ADMITTED")
         else:
             need(type(uio) is dict and uio == owner,
@@ -139,7 +150,8 @@ def collect_live(*, root_port: guard.RootZ2TargetPort, release,
                  expected_firmware: str, previous_firmware: str | None = None,
                  runtime_program_session: bool = False,
                  require_mmio: bool = True,
-                 require_manager_provenance: bool = True) -> dict:
+                 require_manager_provenance: bool = True,
+                 unknown_recovery: bool = False) -> dict:
     root_port._require_locked()
     need(os.geteuid() == 0, "Z2_ROOT_REQUIRED")
     need(root_port.release == release, "ROOT_RELEASE_BINDING_CHANGED")
@@ -206,7 +218,8 @@ def collect_live(*, root_port: guard.RootZ2TargetPort, release,
         previous_firmware=previous_firmware,
         runtime_program_session=runtime_program_session,
         require_mmio=require_mmio,
-        require_manager_provenance=require_manager_provenance)
+        require_manager_provenance=require_manager_provenance,
+        unknown_recovery=unknown_recovery)
     need((guard.PROC / "sys/kernel/random/boot_id").read_text().strip()
          == report["target_boot_id"], "BOOT_CHANGED_AFTER_RISK_SCAN")
     return report
