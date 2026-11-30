@@ -109,6 +109,7 @@ class Path2OperatorCLI(unittest.TestCase):
             ["status", "local-control-station"],
             ["verify", "local-control-station"],
             ["deploy", "local-control-station"],
+            ["deploy", "local-control-station", "--dev-fresh-state"],
             ["deploy", "z2-ps"],
             ["install", "local-control-station"],
             ["program", "submit", "--target", "z2:1,2", "--icpn",
@@ -137,13 +138,15 @@ class Path2OperatorCLI(unittest.TestCase):
                     success = subprocess.CompletedProcess(
                         args=[], returncode=0, stdout=b"mock\n", stderr=b"")
                     if owner_command:
-                        executor = Mock(side_effect=[
-                            subprocess.CompletedProcess(args=[], returncode=0,
-                                                        stdout=SHA.encode() + b"\n", stderr=b""),
-                            subprocess.CompletedProcess(args=[], returncode=0,
-                                                        stdout=b"", stderr=b""),
-                            success,
-                        ])
+                        def execute(args, **kwargs):
+                            if "rev-parse" in args:
+                                return subprocess.CompletedProcess(args, 0, SHA.encode(), b"")
+                            if "symbolic-ref" in args:
+                                return subprocess.CompletedProcess(args, 0, b"refs/heads/main", b"")
+                            if "status" in args and "git" in args:
+                                return subprocess.CompletedProcess(args, 0, b"", b"")
+                            return success
+                        executor = Mock(side_effect=execute)
                     else:
                         executor = Mock(return_value=success)
                     with patch.object(dispatch, "LOCAL_CS_OWNER_REPO", Path(td)):
@@ -152,7 +155,7 @@ class Path2OperatorCLI(unittest.TestCase):
                             executor=executor, sandbox=False)
                 args, kwargs = executor.call_args
                 if owner_command:
-                    self.assertEqual(len(executor.call_args_list), 3)
+                    self.assertEqual(len(executor.call_args_list), 7 if argv[0] == "deploy" else 3)
                     self.assertEqual(args[0], [
                         "sudo", "-n", "-u", "gordon",
                         "HOME=/home/gordon", "XDG_RUNTIME_DIR=/run/user/1000",
@@ -166,38 +169,119 @@ class Path2OperatorCLI(unittest.TestCase):
                                  "OPERATOR_CLI_EXIT_ZERO_EVIDENCE_REVIEW_REQUIRED")
 
     def test_local_station_owner_bridge_fails_closed_before_cli(self):
-        for mode in ("wrong_sha", "dirty", "sudo_denied", "pr", "dev_fresh"):
+        for mode, reason in (
+            ("dirty", "LOCAL_CS_OWNER_SOURCE_DIRTY"),
+            ("sudo_denied", "LOCAL_CS_OWNER_BRANCH_DENIED"),
+            ("branch", "LOCAL_CS_OWNER_BRANCH_DENIED"),
+            ("pr", "LOCAL_CS_OWNER_MAIN_ONLY"),
+            ("fresh_verify", "LOCAL_CS_OWNER_OPERATION_DENIED"),
+            ("fresh_extra", "LOCAL_CS_OWNER_OPERATION_DENIED"),
+        ):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as td:
                 source = Path(td) / "scripts/plasmactl"
                 source.parent.mkdir(parents=True)
                 source.write_text("#!/usr/bin/env bash\nexit 0\n")
                 args = ["deploy", "local-control-station"]
-                if mode == "dev_fresh":
-                    args.append("--dev-fresh-state")
+                if mode == "fresh_verify":
+                    args = ["verify", "local-control-station", "--dev-fresh-state"]
+                if mode == "fresh_extra":
+                    args += ["--dev-fresh-state", "--dev-fresh-state"]
                 task, approval = admitted(work_order(script="scripts/plasmactl", argv=args))
                 if mode == "pr":
                     approval = dict(approval, pr_number=1, pinned_sha="b" * 40,
                                     source_sha="b" * 40)
                 first = subprocess.CompletedProcess(
                     args=[], returncode=77 if mode == "sudo_denied" else 0,
-                    stdout=(b"b" * 40 if mode == "wrong_sha" else SHA.encode()) + b"\n",
+                    stdout=b"refs/heads/topic" if mode == "branch" else b"refs/heads/main",
                     stderr=b"")
                 second = subprocess.CompletedProcess(
                     args=[], returncode=0,
                     stdout=b"?? untracked\n" if mode == "dirty" else b"", stderr=b"")
                 executor = Mock(side_effect=[first, second])
-                reason = {
-                    "wrong_sha": "LOCAL_CS_OWNER_SOURCE_SHA_DENIED",
-                    "dirty": "LOCAL_CS_OWNER_SOURCE_DIRTY",
-                    "sudo_denied": "LOCAL_CS_OWNER_SOURCE_SHA_DENIED",
-                    "pr": "LOCAL_CS_OWNER_MAIN_ONLY",
-                    "dev_fresh": "LOCAL_CS_OWNER_OPERATION_DENIED",
-                }[mode]
                 with patch.object(dispatch, "LOCAL_CS_OWNER_REPO", Path(td)):
                     with self.assertRaisesRegex(dispatch.Denied, reason):
                         dispatch.run_task(task, workspace=Path(td), approval=approval,
                                           executor=executor, sandbox=False)
                 self.assertLessEqual(executor.call_count, 2)
+
+    def test_real_git_owner_sync_pinned_fast_forward_and_fail_closed(self):
+        # Real Git histories in disposable repositories; only owner identity
+        # and canonical remote URL are simulated. No SWPC or network access.
+        for mode in ("behind", "same", "ahead", "diverged", "dirty",
+                     "wrong_branch", "not_main", "fetch_denied", "remote_denied",
+                     "merge_denied", "observe"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                upstream, owner = root / "upstream", root / "owner"
+                def git(path, *args):
+                    return subprocess.check_output(
+                        ["git", "-C", str(path), *args], stderr=subprocess.PIPE).strip()
+                def commit(path, message):
+                    git(path, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
+                        "commit", "--allow-empty", "-m", message)
+                    return git(path, "rev-parse", "HEAD").decode()
+                upstream.mkdir()
+                git(upstream, "init", "-b", "main")
+                commit(upstream, "initial")
+                subprocess.run(["git", "clone", str(upstream), str(owner)],
+                               check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                pinned = commit(upstream, "approved")
+                latest = commit(upstream, "later main")
+                if mode == "same":
+                    git(owner, "fetch", "origin")
+                    git(owner, "merge", "--ff-only", pinned)
+                elif mode == "ahead":
+                    git(owner, "fetch", "origin")
+                    git(owner, "merge", "--ff-only", latest)
+                elif mode == "diverged":
+                    commit(owner, "local")
+                elif mode == "dirty":
+                    (owner / "untracked").write_text("keep me")
+                elif mode == "wrong_branch":
+                    git(owner, "checkout", "-b", "topic")
+                elif mode == "not_main":
+                    git(upstream, "checkout", "-b", "topic")
+                    pinned = commit(upstream, "not main")
+                    git(upstream, "checkout", "main")
+                before = git(owner, "rev-parse", "HEAD")
+                def execute(args, **kwargs):
+                    self.assertEqual(args[:6],
+                                     ["sudo", "-n", "-u", "gordon", "git", "-C"])
+                    self.assertEqual(args[6], str(owner))
+                    cmd = args[7:]
+                    if cmd == ["remote", "get-url", "origin"]:
+                        return subprocess.CompletedProcess(args, 0,
+                            b"https://github.com/other/repo" if mode == "remote_denied"
+                            else b"https://github.com/physicslu/plasma.git", b"")
+                    if (cmd[0] == "fetch" and mode == "fetch_denied"
+                            or "merge" in cmd and mode == "merge_denied"):
+                        return subprocess.CompletedProcess(args, 1, b"", b"denied")
+                    return subprocess.run(["git", "-C", str(owner), *cmd], **kwargs)
+                executor = Mock(side_effect=execute)
+                reason = {
+                    "ahead": "LOCAL_CS_OWNER_NON_FAST_FORWARD",
+                    "diverged": "LOCAL_CS_OWNER_NON_FAST_FORWARD",
+                    "dirty": "LOCAL_CS_OWNER_SOURCE_DIRTY",
+                    "wrong_branch": "LOCAL_CS_OWNER_BRANCH_DENIED",
+                    "not_main": "LOCAL_CS_OWNER_PIN_NOT_MAIN",
+                    "fetch_denied": "LOCAL_CS_OWNER_FETCH_DENIED",
+                    "remote_denied": "LOCAL_CS_OWNER_REMOTE_DENIED",
+                    "merge_denied": "LOCAL_CS_OWNER_FAST_FORWARD_DENIED",
+                    "observe": "LOCAL_CS_OWNER_SOURCE_SHA_DENIED",
+                }.get(mode)
+                kwargs = dict(deploy=mode != "observe", workspace_root=root,
+                              executor=executor)
+                if reason:
+                    with self.assertRaisesRegex(dispatch.Denied, reason):
+                        dispatch.sync_local_cs_owner_source(owner, pinned, **kwargs)
+                    self.assertEqual(git(owner, "rev-parse", "HEAD"), before)
+                else:
+                    dispatch.sync_local_cs_owner_source(owner, pinned, **kwargs)
+                    self.assertEqual(git(owner, "rev-parse", "HEAD"), pinned.encode())
+                    self.assertEqual(git(owner, "status", "--porcelain"), b"")
+                    self.assertNotEqual(pinned, latest)
+                if mode == "dirty":
+                    self.assertEqual((owner / "untracked").read_text(), "keep me")
 
     def test_plasmactl_never_bypasses_signature_or_sandbox_guards(self):
         task, approval = admitted(work_order(
