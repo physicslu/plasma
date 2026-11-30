@@ -105,7 +105,7 @@ Runtime state is separated from the Git worktree:
   releases/<git-sha-prefix>/
     venv/
     web/
-    catalog/          # committed data/ + release/ trees for the Manager Device Selector
+    catalog/          # approved Product Catalog seed + Programming Routes
 ```
 
 User units:
@@ -121,9 +121,7 @@ The Console and Manager bind to loopback only. Public/LAN exposure is not create
 
 The new profile Manager runs `python -I -m plasma_manager.asgi`, composing the existing Manager domain policy and PPU Bootstrap routes (`/api/registry/{alias}/bootstrap/...`) under one FastAPI/Uvicorn transport. The connected source-reference build resolves a local wheelhouse; the release venv installs only verified local wheels at its final version path. Older release directories and saved units are retained for rollback.
 
-The Manager owns the Catalog-only Device Selector (`GET /api/devices/search`, reached by the Console at `/api/manager/devices/search`). The release venv is a non-editable install and cannot locate repository data, so each immutable release ships the **committed** `data/` and `release/` trees (`git archive HEAD`, no EOL conversion) under `releases/<sha>/catalog/`. The Manager unit sets `PLASMA_DEVICE_CATALOG_MANIFEST`, `PLASMA_IC_SUPPORT_ROOT` and `PLASMA_RUNTIME_EVIDENCE_ROOT` to that release Catalog. A release build fails before activation unless the release's own venv answers a Selector self-test with HTTP 200 from those bytes.
-
-`manager.yaml` sets `manager.registry_state_path` to `~/.local/state/plasma/local-control-station/registry.json`. This is an explicit profile decision (owner-approved PR-L1) that makes the Manager runtime registry durable and mutable, which Validate & Enable, Bootstrap pairing and Static IPv4 commissioning require. The `ppus` list written to `manager.yaml` only **seeds the first start**; once `registry.json` exists it is the Manager-owned inventory, and later `--ppu-alias`/`--ppu-endpoint` changes do not rewrite it. Activation rollback never deletes `registry.json` or `bootstrap-credentials.json`.
+The Manager owns the Catalog-only Device Selector (`GET /api/devices/search`, reached through `/api/manager/devices/search`). The release ships the approved schema-v5 Product Catalog seed, trusted revision, and committed Programming Routes. The Manager enforces product-only mode and does not receive engineering Manifest or evidence roots. First install seeds only a missing persistent database; existing state is never silently overwritten. Incompatible prior-format data requires an explicitly authorized, evidence-preserving cutover.
 
 Releases built before this contract have no `catalog/` directory. Re-activating such a SHA with the current script is refused; roll back with the script from that older clean checkout.
 

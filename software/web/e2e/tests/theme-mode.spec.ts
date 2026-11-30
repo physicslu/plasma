@@ -121,7 +121,7 @@ test("IC Management retains independent CUSTOMER and OFFICIAL records with same 
     });
     if (request.method() === "GET" && action === "management") {
       return respond(200, {
-        ok: true, local: [local], linked_profiles: [], evidence: [],
+        ok: true, local: [local], linked_profiles: [], evidence: [], engineering_publication_available: true,
         history: { active_revision: "official-rev", revisions: [], audit: [] },
       });
     }
@@ -217,4 +217,32 @@ test("IC Management clearly labels Customer IC, Official IC and linked Customer 
   await page.getByRole("textbox", { name: "Search official ICs" }).fill("STM32F103C8T6");
   await page.getByRole("button", { name: "Search official" }).click();
   await expect(page.getByText(/OFFICIAL IC · CUSTOMER PROFILE · ST official/)).toBeVisible();
+});
+
+test("Product IC Management exposes official detail without engineering write controls", async ({ page }) => {
+  const writes: string[] = [];
+  await page.route("**/api/manager/catalog/management**", route => {
+    const request = route.request();
+    const action = new URL(request.url()).pathname.split("/").at(-1);
+    if (request.method() !== "GET") writes.push(action ?? "");
+    const body = action === "official"
+      ? { ok: true, record: { vendor: "STMicroelectronics", identifier: "STM32F103C8T6" },
+          qualification: { catalog_level: 3 }, revision: "product-rev" }
+      : { ok: true, local: [], linked_profiles: [], engineering_publication_available: false,
+          history: { active_revision: "product-rev", revisions: [], audit: [] } };
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+  });
+  await page.goto("/ic-management");
+  const official = page.locator(".icManagement section").filter({
+    has: page.getByRole("heading", { name: "Official Catalog · Read only" }),
+  });
+  await official.getByRole("textbox", { name: "Manufacturer" }).fill("STMicroelectronics");
+  await official.getByRole("textbox", { name: "Exact ICPN" }).fill("STM32F103C8T6");
+  await official.getByRole("button", { name: "Load official record" }).click();
+  await expect(official.getByText("Official product fields")).toBeVisible();
+  for (const name of ["Validate", "Stage", "Publish", "Acquire / reuse Source Evidence"]) {
+    await expect(official.getByRole("button", { name, exact: true })).toHaveCount(0);
+  }
+  await expect(page.getByRole("heading", { name: "Source Evidence", exact: true })).toHaveCount(0);
+  expect(writes).toEqual([]);
 });

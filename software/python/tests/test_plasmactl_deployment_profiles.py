@@ -451,44 +451,37 @@ def test_local_control_station_manager_is_bootstrap_capable_with_release_catalog
     assert "-m plasma_manager.bootstrap_server --config" not in units
     assert "-m plasma_manager.server --config" not in units
     assert "Environment=PLASMA_CATALOG_SQLITE_DB=$catalog_sqlite" in units
-    assert "Environment=PLASMA_DEVICE_CATALOG_MANIFEST=$current_link/$release_catalog_dir/$catalog_manifest_relative" in units
-    assert "Environment=PLASMA_IC_SUPPORT_ROOT=$current_link/$release_catalog_dir/data/ic-support" in units
-    assert "Environment=PLASMA_RUNTIME_EVIDENCE_ROOT=$current_link/$release_catalog_dir" in units
-    assert 'catalog_manifest_relative="data/device-catalog/production/icpn-v1-manifest.json"' in source
-    # Committed bytes only, exported from the clean HEAD being activated.
-    assert "archive --format=tar HEAD -- data release" in source
-    assert "-c core.autocrlf=false -c core.eol=lf" in source
-    # L3 HIL receipts referenced by the reviewed manifests ship with the Catalog.
-    export = source.split("export_release_catalog() {", 1)[1].split("prepare_release() {", 1)[0]
-    assert '"$destination/release/physical-compatibility"' in export
-    assert 'value.startswith("docs/evidence/")' in export
-    assert 'archive --format=tar HEAD -- "${evidence_paths[@]}"' in export
+    assert "Environment=PLASMA_CATALOG_PRODUCT_ONLY=1" in units
+    assert "Environment=PLASMA_PROGRAMMING_ROUTES_ROOT=$current_link/$release_catalog_dir/data/opf/programming-routes" in units
+    assert "Environment=PLASMA_RUNTIME_EVIDENCE_ROOT" not in units
+    assert "Environment=PLASMA_DEVICE_CATALOG_MANIFEST" not in units
+    assert 'catalog_artifact_file="product.sqlite3"' in source
+    assert "archive --format=tar HEAD -- data/opf/programming-routes" in source
+    assert "publish-catalog" in source
+    assert "seed_release_catalog" in source
 
 
-def test_local_control_station_release_catalog_ships_l3_evidence(tmp_path: Path) -> None:
-    """Execute export_release_catalog against this repository's HEAD."""
+def test_local_control_station_release_catalog_contains_only_product_data(tmp_path: Path) -> None:
+    """Execute the build-side publisher, preserving engineering evidence outside the release."""
     source = LOCAL_CONTROL_STATION.read_text(encoding="utf-8")
-    function = "export_release_catalog() {" + source.split("export_release_catalog() {", 1)[1].split("\nprepare_release() {", 1)[0]
-    repo_root = REPO_ROOT
+    function = "export_release_catalog() {" + source.split("export_release_catalog() {", 1)[1].split("\nseed_release_catalog() {", 1)[0]
     script = (
         "set -euo pipefail\n"
-        'die() { echo "$*" >&2; exit 1; }\n'
-        f"repo_root={shlex.quote(str(repo_root))}\n"
+        f"repo_root={shlex.quote(str(REPO_ROOT))}\n"
         f"base_python={shlex.quote(sys.executable)}\n"
         f"{function}\n"
         f"export_release_catalog {shlex.quote(str(tmp_path / 'catalog'))}\n"
     )
-    subprocess.run(["bash", "-c", script], check=True, timeout=300)
+    subprocess.run(["bash", "-c", script], check=True, timeout=900)
+    from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository
     catalog = tmp_path / "catalog"
-    manifest = json.loads((catalog / "release/physical-compatibility/l3-configurations-v1.json").read_text(encoding="utf-8"))
-    referenced = {manifest_path for record in manifest["configurations"]
-                  for manifest_path in [record["provenance"]["manager_journal"], record["provenance"]["bootstrap_status"],
-                                        *(receipt["path"] for receipt in record["evidence"])]}
-    assert referenced
-    for rel in referenced:
-        assert (catalog / rel).is_file(), rel
-    shipped = {str(p.relative_to(catalog)) for p in (catalog / "docs").rglob("*") if p.is_file()}
-    assert shipped == referenced
+    revision = json.loads((catalog / "product-revision.json").read_text(encoding="utf-8"))["revision_sha256"]
+    snapshot = CatalogSqliteShadowRepository(catalog / "product.sqlite3").read_product_snapshot(expected_revision=revision)
+    assert snapshot.size
+    assert not (catalog / "docs").exists()
+    assert not (catalog / "release").exists()
+    assert not (catalog / "data/device-catalog").exists()
+    assert (catalog / "data/opf/programming-routes").is_dir()
 
 
 def test_local_control_station_release_build_self_tests_manager_selector() -> None:
@@ -502,8 +495,9 @@ def test_local_control_station_release_build_self_tests_manager_selector() -> No
     # A reused release without a working Selector Catalog is refused.
     assert 'validate_release_selector "$release" ||' in prepare
     selector = source.split("validate_release_selector() {", 1)[1].split("export_release_catalog()", 1)[0]
-    assert 'PLASMA_CATALOG_SQLITE_DB="$catalog_sqlite"' in selector
-    assert '[[ -f "$catalog_sqlite" ]] || die' in selector
+    assert 'PLASMA_CATALOG_SQLITE_DB="$candidate"' in selector
+    assert "PLASMA_CATALOG_PRODUCT_ONLY=1" in selector
+    assert 'candidate="$catalog/$catalog_artifact_file"' in selector
     assert '"$release/venv/bin/python" -I -B' in selector
     assert "import plasma_manager.bootstrap_server" in selector
     assert "legacy_device_selector.search_response" in selector

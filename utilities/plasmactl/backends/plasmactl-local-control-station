@@ -36,7 +36,8 @@ dev_fresh_state=0
 # cannot locate repository data, so each immutable release ships the committed
 # data/release trees and the Manager unit points at them explicitly.
 release_catalog_dir="catalog"
-catalog_manifest_relative="data/device-catalog/production/icpn-v1-manifest.json"
+catalog_artifact_file="product.sqlite3"
+catalog_revision_file="product-revision.json"
 selector_probe_query="q=STM32F103&limit=1"
 prepared_release=""
 
@@ -213,17 +214,20 @@ PY
 # Build-time gate: the release's own venv must serve the Manager Device
 # Selector from the release's own Catalog bytes, with no repository fallback.
 validate_release_selector() {
-  local release="$1" catalog
+  local release="$1" catalog candidate
   catalog="$release/$release_catalog_dir"
-  [[ -f "$catalog/$catalog_manifest_relative" && -d "$catalog/data/ic-support" ]] || return 1
+  [[ -f "$catalog/$catalog_artifact_file" && -f "$catalog/$catalog_revision_file" && -d "$catalog/data/opf/programming-routes" ]] || return 1
   [[ -f "$release/venv/bin/python" ]] || return 1
-  [[ -f "$catalog_sqlite" ]] || die "Manager SQLite Catalog must be provisioned before Control Station deployment: $catalog_sqlite"
+  candidate="$catalog_sqlite"
+  # Read-only preparation of a new release must not replace an active DB.
+  if (( dev_fresh_state )) || [[ ! -e "$catalog_sqlite" ]]; then
+    candidate="$catalog/$catalog_artifact_file"
+  fi
   (
     cd "$catalog"
-    env PLASMA_CATALOG_SQLITE_DB="$catalog_sqlite" \
-      PLASMA_DEVICE_CATALOG_MANIFEST="$catalog/$catalog_manifest_relative" \
-      PLASMA_IC_SUPPORT_ROOT="$catalog/data/ic-support" \
-      PLASMA_RUNTIME_EVIDENCE_ROOT="$catalog" \
+    env -u PLASMA_DEVICE_CATALOG_MANIFEST -u PLASMA_IC_SUPPORT_ROOT -u PLASMA_RUNTIME_EVIDENCE_ROOT \
+      PLASMA_CATALOG_PRODUCT_ONLY=1 PLASMA_CATALOG_SQLITE_DB="$candidate" \
+      PLASMA_PROGRAMMING_ROUTES_ROOT="$catalog/data/opf/programming-routes" \
       "$release/venv/bin/python" -I -B - "$selector_probe_query" <<'PY'
 import sys
 
@@ -240,40 +244,22 @@ PY
 export_release_catalog() {
   local destination="$1"
   mkdir -p "$destination"
-  # Committed bytes only (Catalog loaders verify SHA-256 / Git blob identity).
+  # Independent data artifact; no source evidence in the installed release.
+  "$base_python" -I -B "$repo_root/scripts/control-station-runtime.py" publish-catalog \
+    --repo-root "$repo_root" --output "$destination/product.sqlite3" >"$destination/product-revision.json"
   git -C "$repo_root" -c core.autocrlf=false -c core.eol=lf \
-    archive --format=tar HEAD -- data release | tar -x -C "$destination"
-  # The L3 physical-compatibility loader replay-checks the HIL receipts its
-  # reviewed manifests reference under docs/evidence/. Ship exactly those.
-  local evidence
-  evidence="$("$base_python" -I -B - "$destination/release/physical-compatibility" <<'PY'
-import json, pathlib, sys
+    archive --format=tar HEAD -- data/opf/programming-routes | tar -x -C "$destination"
+}
 
-found = set()
-def walk(value):
-    if isinstance(value, dict):
-        for item in value.values():
-            walk(item)
-    elif isinstance(value, list):
-        for item in value:
-            walk(item)
-    elif isinstance(value, str) and value.startswith("docs/evidence/"):
-        parts = pathlib.PurePosixPath(value).parts
-        if ".." in parts or value.startswith("/"):
-            raise SystemExit(f"unsafe evidence path: {value}")
-        found.add(value)
-root = pathlib.Path(sys.argv[1])
-for manifest in sorted(root.glob("*.json")) if root.is_dir() else ():
-    walk(json.loads(manifest.read_text(encoding="utf-8")))
-print("\n".join(sorted(found)))
-PY
-)" || die "cannot resolve L3 physical-compatibility evidence paths"
-  if [[ -n "$evidence" ]]; then
-    local -a evidence_paths
-    mapfile -t evidence_paths <<<"$evidence"
-    git -C "$repo_root" -c core.autocrlf=false -c core.eol=lf \
-      archive --format=tar HEAD -- "${evidence_paths[@]}" | tar -x -C "$destination"
+seed_release_catalog() {
+  local release="$1" catalog revision
+  catalog="$release/$release_catalog_dir"
+  if [[ -e "$catalog_sqlite" ]]; then
+    return 0
   fi
+  revision="$("$base_python" -c 'import json,sys; print(json.load(open(sys.argv[1]))["revision_sha256"])' "$catalog/$catalog_revision_file")"
+  "$release/venv/bin/python" -I -B -m plasma_web.catalog_sqlite_repository --db "$catalog_sqlite" \
+    --seed-product "$catalog/$catalog_artifact_file" --expected-product-revision "$revision" --actor local-control-station-installer
 }
 
 require_release_control_plane() {
@@ -449,9 +435,8 @@ Type=simple
 WorkingDirectory=$state_dir
 Environment=PYTHONUNBUFFERED=1
 Environment=PLASMA_CATALOG_SQLITE_DB=$catalog_sqlite
-Environment=PLASMA_DEVICE_CATALOG_MANIFEST=$current_link/$release_catalog_dir/$catalog_manifest_relative
-Environment=PLASMA_IC_SUPPORT_ROOT=$current_link/$release_catalog_dir/data/ic-support
-Environment=PLASMA_RUNTIME_EVIDENCE_ROOT=$current_link/$release_catalog_dir
+Environment=PLASMA_CATALOG_PRODUCT_ONLY=1
+Environment=PLASMA_PROGRAMMING_ROUTES_ROOT=$current_link/$release_catalog_dir/data/opf/programming-routes
 ExecStart=$current_link/venv/bin/python -I -m plasma_manager.asgi --config $manager_config
 Restart=on-failure
 RestartSec=3
@@ -675,8 +660,8 @@ verify_profile() {
     grep -Fq "plasma_manager.bootstrap_server --config $manager_config" "$manager_unit" ||
       die "retained legacy release Manager unit mismatch"
   fi
-  grep -Fq "Environment=PLASMA_DEVICE_CATALOG_MANIFEST=$current_link/$release_catalog_dir/" "$manager_unit" || \
-    die "Manager unit does not point at the release Device Selector Catalog"
+  grep -Fxq 'Environment=PLASMA_CATALOG_PRODUCT_ONLY=1' "$manager_unit" || \
+    die "Manager unit does not enforce the Product Catalog schema"
   grep -Fxq "  registry_state_path: \"$registry_state\"" "$manager_config" || \
     die "Manager configuration lacks the profile runtime registry state path"
   wait_for_http "http://$manager_host:$manager_port/api/health/live" "Manager" || die "Manager liveness failed"
@@ -753,6 +738,7 @@ install_profile() {
   sha="$(current_sha)"
   prepare_release "$sha"
   release="$prepared_release"
+  seed_release_catalog "$release"
   write_profile_config
   write_manager_config
   mkdir -p "$(dirname "$current_link")"
@@ -828,6 +814,7 @@ deploy_profile() {
   require_clean_source
   require_owned_installation
   if (( dev_fresh_state )); then
+    [[ "$catalog_sqlite" == "$state_dir/catalog.sqlite3" ]] || die "dev-fresh cannot replace an external Catalog path"
     # Development uses the canonical new Manager schema in a fresh namespace.
     # Existing historical journals stay intact in their archived directory.
     systemctl --user is-active --quiet plasma-local-manager.service ||
@@ -932,7 +919,9 @@ deploy_profile() {
       fi
     done
     say "dev-fresh: archived previous state at $dev_archive_dir (no journal migration)"
+    seed_release_catalog "$release"
   fi
+  [[ -f "$catalog_sqlite" ]] || die "Product Catalog missing; explicit seed or recovery required"
 
   write_profile_config
   write_manager_config

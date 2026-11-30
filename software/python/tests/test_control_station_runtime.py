@@ -50,6 +50,13 @@ def test_build_runtime_creates_console_manager_manifest_and_license(tmp_path: Pa
         entrypoint = archive.read("__main__.py").decode("utf-8")
     assert "from plasma_manager.bootstrap_server import main" in entrypoint
     assert "from plasma_manager.server import main" not in entrypoint
+    assert "PLASMA_CATALOG_PRODUCT_ONLY" in entrypoint
+    assert "PLASMA_RUNTIME_EVIDENCE_ROOT" not in entrypoint
+    catalog = output / "manager" / "catalog"
+    assert (catalog / "product.sqlite3").is_file()
+    assert (catalog / "product-revision.json").is_file()
+    assert not (catalog / "data/device-catalog").exists()
+    assert not (catalog / "docs").exists()
 
     manifest = json.loads((output / "control-station-runtime.json").read_text(encoding="utf-8"))
     assert manifest["schema_version"] == 1

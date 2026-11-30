@@ -752,10 +752,19 @@ class ManagerRequest:
         repo = CatalogSqliteShadowRepository(Path(configured))
         action = path.removeprefix(CATALOG_MANAGEMENT_ROUTE).strip("/")
         try:
+            product = repo.is_product_database()
+            # Console/local-profile credentials must never grant official
+            # publication, engineering source acquisition or revision activation.
+            if product and write and action in ("stage", "validate-official", "evidence", "publish", "rollback"):
+                self._json(403, {"ok": False, "error": {"message": "official Catalog changes require the trusted engineering Publisher"}})
+                return
             body = self._read_json_object() if write else {}
             actor = "control-station-publisher"
             if self.command == "GET" and action == "":
-                result = {"local": repo.local_records(), "linked_profiles": repo.linked_customer_profiles(), "history": repo.history(), "evidence": repo.evidence_history()}
+                result = {"local": repo.local_records(), "linked_profiles": repo.linked_customer_profiles(),
+                          "history": repo.history(), "engineering_publication_available": not product}
+                if not product:
+                    result["evidence"] = repo.evidence_history()
             elif self.command == "GET" and action == "official":
                 params = parse_qs(raw_query)
                 vendor, icpn = params.get("vendor", [""])[0], params.get("icpn", [""])[0]

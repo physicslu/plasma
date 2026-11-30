@@ -1,4 +1,4 @@
-# ADR-0011: Controller API modernization with FastAPI and SSE
+# ADR-0012: Controller API modernization with FastAPI and SSE
 
 Status: Owner-approved Phase 1A production migration (PR #1580, 2026-11-30). Phase 1B SSE and Phase 1C React EventSource are separate follow-up PRs, excluded from this merge gate. Implementation and final qualification pending; not merged or deployed.
 

@@ -16,6 +16,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = REPO_ROOT / "scripts" / "openocd-runtime.py"
 METADATA = REPO_ROOT / "release" / "openocd.json"
 BUILD_SCRIPT = REPO_ROOT / "scripts" / "build-openocd-runtime.sh"
+BUILD_INPUTS_FILE = REPO_ROOT / "release" / "openocd-engine-build.json"
 Z2_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "z2-ps-release.yml"
 SPEC = importlib.util.spec_from_file_location("plasma_openocd_runtime", SCRIPT)
 assert SPEC is not None and SPEC.loader is not None
@@ -25,6 +26,9 @@ SPEC.loader.exec_module(MODULE)
 
 SOURCE_COMMIT = "9ea7f3d647c8ecf6b0f1424002dfc3f4504a162c"
 RUNTIME_ID = "0.12.0-9ea7f3d647c8"
+BUILD_INPUTS = {"source_commit": "9ea7f3d647c8ecf6b0f1424002dfc3f4504a162c",
+                "base_image": "docker.io/library/ubuntu@sha256:" + "0" * 64,
+                "toolchain_sha256": "1" * 64, "prefix": "/opt/openocd"}
 
 
 def _fake_elf(path: Path, machine: int = 62) -> None:
@@ -56,7 +60,8 @@ def test_openocd_builder_fetches_only_required_jimtcl_submodule() -> None:
     assert "jimtcl" in source
     assert "src/jtag/drivers/libjaylink" not in source
     assert "./bootstrap nosubmodule" in source
-    assert "--disable-internal-libjaylink" in source
+    environment = json.loads(BUILD_INPUTS_FILE.read_text(encoding="utf-8"))["build_environment"]
+    assert "--disable-internal-libjaylink" in environment["configure_flags"]
     assert "tools/git2cl" not in source
 
 
@@ -73,6 +78,13 @@ def test_release_metadata_pins_upstream_openocd_identity() -> None:
         "install_root": f"/opt/plasma/programming-engines/openocd/{RUNTIME_ID}",
         "hardware_runtime_ready": False,
     }
+    # release/openocd.json is a Git-blob-locked Catalog evidence input and stays
+    # unchanged; the relocatable engine's other build inputs are pinned separately.
+    environment = json.loads(BUILD_INPUTS_FILE.read_text(encoding="utf-8"))["build_environment"]
+    assert set(environment["images"]) == {"x86_64", "armv7l"}
+    assert all("@sha256:" in image for image in environment["images"].values())
+    assert environment["extra_scripts"] == {
+        "target/plasma_stm32f103xl.cfg": "data/ic-support/target/plasma_stm32f103xl.cfg"}
 
 
 def test_build_verify_install_round_trip_keeps_hardware_gate_closed(
@@ -97,6 +109,7 @@ def test_build_verify_install_round_trip_keeps_hardware_gate_closed(
         version="0.12.0",
         source_commit=SOURCE_COMMIT,
         architecture="x86_64",
+        build_inputs=BUILD_INPUTS,
     )
     artifact = Path(str(built["artifact"]))
     sidecar = Path(str(built["sidecar"]))
@@ -135,7 +148,7 @@ def test_build_verify_install_round_trip_keeps_hardware_gate_closed(
         product_root
         / "programming-engines"
         / "openocd"
-        / RUNTIME_ID
+        / str(built["engine_id"])
         / "bin"
         / "openocd"
     )
@@ -171,6 +184,7 @@ def test_build_is_reproducible_for_identical_payload_bytes_despite_mtime_drift(
         version="0.12.0",
         source_commit=SOURCE_COMMIT,
         architecture="x86_64",
+        build_inputs=BUILD_INPUTS,
     )
 
     os.utime(binary, (1_700_000_000, 1_700_000_000))
@@ -180,6 +194,7 @@ def test_build_is_reproducible_for_identical_payload_bytes_despite_mtime_drift(
         version="0.12.0",
         source_commit=SOURCE_COMMIT,
         architecture="x86_64",
+        build_inputs=BUILD_INPUTS,
     )
 
     first_artifact = Path(str(first["artifact"]))
@@ -217,6 +232,7 @@ def test_payload_identity_includes_directory_modes(
         version="0.12.0",
         source_commit=SOURCE_COMMIT,
         architecture="x86_64",
+        build_inputs=BUILD_INPUTS,
     )
     target_dir = prefix / "share" / "openocd" / "scripts" / "target"
     target_dir.chmod(0o750)
@@ -226,6 +242,7 @@ def test_payload_identity_includes_directory_modes(
         version="0.12.0",
         source_commit=SOURCE_COMMIT,
         architecture="x86_64",
+        build_inputs=BUILD_INPUTS,
     )
 
     assert first["payload_sha256"] != second["payload_sha256"]
@@ -238,6 +255,7 @@ def test_payload_identity_includes_directory_modes(
         version="0.12.0",
         source_commit=SOURCE_COMMIT,
         architecture="x86_64",
+        build_inputs=BUILD_INPUTS,
     )
     assert second["payload_sha256"] != third["payload_sha256"]
     assert second["artifact_sha256"] != third["artifact_sha256"]
@@ -262,6 +280,7 @@ def test_reinstall_rejects_tampered_existing_runtime(
         version="0.12.0",
         source_commit=SOURCE_COMMIT,
         architecture="x86_64",
+        build_inputs=BUILD_INPUTS,
     )
     artifact = Path(str(built["artifact"]))
     sidecar = Path(str(built["sidecar"]))
@@ -272,7 +291,7 @@ def test_reinstall_rejects_tampered_existing_runtime(
         product_root
         / "programming-engines"
         / "openocd"
-        / RUNTIME_ID
+        / str(built["engine_id"])
         / "share"
         / "openocd"
         / "scripts"
@@ -306,6 +325,7 @@ def test_detached_hash_detects_artifact_tampering(
         version="0.12.0",
         source_commit=SOURCE_COMMIT,
         architecture="x86_64",
+        build_inputs=BUILD_INPUTS,
     )
     artifact = Path(str(built["artifact"]))
     sidecar = Path(str(built["sidecar"]))
@@ -348,15 +368,17 @@ def test_build_recipe_uses_pinned_commit_and_minimal_control_plane_adapters() ->
     assert "release/openocd.json" in source
     assert 'git fetch --depth 1 origin "$OPENOCD_SOURCE_COMMIT"' in source
     assert 'test "$(git rev-parse HEAD)" = "$OPENOCD_SOURCE_COMMIT"' in source
-    assert "--enable-dummy" in source
-    assert "--enable-remote-bitbang" in source
-    assert "--enable-linuxgpiod" in source
-    assert "libgpiod-dev" in source
+    environment = json.loads(BUILD_INPUTS_FILE.read_text(encoding="utf-8"))["build_environment"]
+    for flag in ("--enable-dummy", "--enable-remote-bitbang", "--enable-linuxgpiod",
+                 "--disable-jlink"):
+        assert flag in environment["configure_flags"]
+    assert {"libgpiod-dev", "python3", "tcl"} <= set(environment["apt_packages"])
     assert "adapter list" in source
     assert 'grep -q "libgpiod.so"' in source
-    assert "--disable-jlink" in source
-    assert "python3 tcl" in source
     assert "adapter driver dummy" in source
+    # Reproducible: source-commit build date, constant build dir, recorded toolchain.
+    assert "SOURCE_DATE_EPOCH" in source and "date +%F-%R" in source
+    assert "src=/build/openocd" in source and "dpkg-query" in source
     assert "ldd" in source
     assert "not found" in source
 

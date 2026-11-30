@@ -735,3 +735,155 @@ def test_operator_recovery_refuses_any_inconsistency_without_writing(tmp_path: P
             os.close(holder)
     assert {p.name: p.read_bytes() for p in state.iterdir() if p.is_file()} == before
     assert not (state / "operator-recovery").exists() or not any((state / "operator-recovery").iterdir())
+
+
+OPENOCD_ERROR = ("deployment engine failed with exit 2: ppu-bootstrap-kit: kit deployment failed "
+                 "with exit 2: [plasmactl z2-ps] installing verified Plasma-owned ARMv7 OpenOCD "
+                 "runtime\nopenocd-runtime: existing OpenOCD runtime content does not match the "
+                 "verified artifact\n\n")
+
+
+def _openocd_lab(tmp_path: Path):
+    """Record window [old+10, old+20]; a later, separate deployment ran at old+100."""
+    import os
+    state, product, args = _recovery_lab(tmp_path, error=OPENOCD_ERROR)
+    later = 1_000_100.0
+    (product / "releases/0.2.1-dd767b51182d").mkdir()
+    for p in (product / "install/last-install.json", product / "releases/0.2.1-dd767b51182d"):
+        os.utime(p, (later, later))
+    return state, product, args
+
+
+def test_operator_recovery_closes_a_pre_coordinator_openocd_refusal(tmp_path: Path):
+    state, product, args = _openocd_lab(tmp_path)
+    original = (state / "deployment-api.json").read_bytes()
+    receipt = recovery.recover(args, state_root=state, product_root=product,
+                               is_active=lambda unit: False, now=lambda: 2_000_000.0)
+    record = json.loads((state / "deployment-api.json").read_text())
+    assert receipt["result"] == "RECOVERED" and receipt["install_executed"] is False
+    assert receipt["refusal_class"] == "openocd_runtime_mismatch_before_coordinator"
+    assert (record["state"], record["error_code"]) == ("failed", "kit_preinstall_refused")
+    assert record["result"] is None and record["error"] == OPENOCD_ERROR  # never "succeeded"
+    assert Path(record["operator_recovery"]["original_backup"]).read_bytes() == original
+    assert bootstrap._deployment_api_record(bootstrap.ServicePaths(state_root=state))["state"] == "failed"
+
+
+@pytest.mark.parametrize("case,code", [
+    ("install_in_window", "INSTALL_EVIDENCE_IN_TRANSACTION_WINDOW"),
+    ("install_names_tx", "INSTALL_EVIDENCE_IN_TRANSACTION_WINDOW"),
+    ("release_in_window", "RELEASE_CREATED_IN_TRANSACTION_WINDOW"),
+    ("no_end", "RECORD_END_INVALID"),
+    ("journal_names_tx", "COORDINATOR_NAMES_TRANSACTION"),
+    ("other_openocd_text", "ERROR_NOT_KIT_VERIFY_REFUSAL"),
+    ("service_running", "BOOTSTRAP_SERVICE_RUNNING"),
+])
+def test_openocd_refusal_recovery_refuses_without_writing(tmp_path: Path, case, code):
+    import os
+    state, product, args = _openocd_lab(tmp_path)
+    record = json.loads((state / "deployment-api.json").read_text())
+    if case == "install_in_window":
+        os.utime(product / "install/last-install.json", (1_000_015.0, 1_000_015.0))
+    if case == "install_names_tx":
+        (product / "install/last-install.json").write_text(json.dumps({"api": "b" * 32}))
+        os.utime(product / "install/last-install.json", (1_000_100.0, 1_000_100.0))
+    if case == "release_in_window":
+        (product / "releases/0.2.1-aaaaaaaaaaaa").mkdir()
+        os.utime(product / "releases/0.2.1-aaaaaaaaaaaa", (1_000_012.0, 1_000_012.0))
+    if case == "no_end":
+        record["updated_at_epoch_s"] = None
+    if case == "other_openocd_text":
+        record["error"] = OPENOCD_ERROR.replace("[plasmactl z2-ps] installing", "[plasmactl z2-ps] x")
+    if case in ("no_end", "other_openocd_text"):
+        (state / "deployment-api.json").write_text(json.dumps(record))
+    if case == "journal_names_tx":
+        (state / "deployment.json").write_text(json.dumps(
+            {"transaction_id": "coord", "api_transaction_id": "b" * 32, "state": "runtime_active"}))
+        (state / "deployment.json").chmod(0o600)
+        args.expected_coordinator_sha256 = hashlib.sha256(
+            (state / "deployment.json").read_bytes()).hexdigest()
+    before = {p.name: p.read_bytes() for p in state.iterdir() if p.is_file()}
+    with pytest.raises(recovery.Refused, match=code):
+        recovery.recover(args, state_root=state, product_root=product,
+                         is_active=lambda unit: case == "service_running")
+    assert {p.name: p.read_bytes() for p in state.iterdir() if p.is_file()} == before
+
+
+def test_kit_verify_refusal_keeps_the_strict_since_start_rule(tmp_path: Path):
+    import os
+    state, product, args = _recovery_lab(tmp_path)
+    os.utime(product / "install/last-install.json", (1_000_100.0, 1_000_100.0))  # after the window
+    with pytest.raises(recovery.Refused, match="INSTALL_EVIDENCE_AFTER_TRANSACTION"):
+        recovery.recover(args, state_root=state, product_root=product, is_active=lambda unit: False)
+
+
+def _fpga_fenced_lab(tmp_path: Path, *, root_status="UNKNOWN"):
+    """PR #1540: B3 FPGA download outcome uncertain; Root journal still UNKNOWN."""
+    state, product, args = _recovery_lab(tmp_path)
+    tx = "e" * 32
+    (state / "deployment-api.json").write_text(json.dumps({
+        "schema_version": 1, "transaction_id": tx, "state": "recovery_required",
+        "upload_id": "c" * 32, "started_at_epoch_s": 1.0, "updated_at_epoch_s": 2.0,
+        "error_code": "b3_install_outcome_unreconciled", "error": "BootstrapServiceError",
+        "result": None, "fpga_load": True, "mode": "activate"}))
+    (state / "deployment.json").write_text(json.dumps({
+        "schema_version": 1, "transaction_id": "coord-1", "state": "recovery_required",
+        "sequence": 7, "started_at_epoch_s": 1.0, "updated_at_epoch_s": 2.0,
+        "release_artifact": "/x.tar.gz", "kind": "bundle", "api_transaction_id": tx,
+        "error_code": "b3_fpga_download_outcome_uncertain", "error_message": "OSError",
+        "asset_activation_fpga": True,
+        "asset_activation_previous": {"asset_set_sha256": "a" * 64, "generation": 29}}))
+    root = tmp_path / "fpga-deployment-state.json"
+    root.write_text(json.dumps({"status": root_status}))
+    for path in (state / "deployment-api.json", state / "deployment.json", root):
+        path.chmod(0o600)
+    args.transaction_id = tx
+    args.expected_coordinator_sha256 = hashlib.sha256((state / "deployment.json").read_bytes()).hexdigest()
+    return state, product, args, root
+
+
+def test_fpga_fenced_recovery_closes_both_records_as_failure(tmp_path: Path):
+    state, product, args, root = _fpga_fenced_lab(tmp_path)
+    receipt = recovery.recover_fpga_download(
+        args, state_root=state, product_root=product, root_journal=root,
+        is_active=lambda unit: False, now=lambda: 3.0)
+    assert receipt["result"] == "RECOVERED" and receipt["fpga_recovery"] == "ROOT_RESTORE_REQUIRED"
+    api = json.loads((state / "deployment-api.json").read_text())
+    assert (api["state"], api["error_code"]) == ("failed", "fpga_download_failed_root_fenced")
+    assert api["result"] is None
+    journal = json.loads((state / "deployment.json").read_text())
+    assert (journal["state"], journal["sequence"]) == ("verify_failed", 8)
+    # The real Coordinator reader accepts it and no longer blocks new transactions.
+    deployment = _load("ppu_bootstrap_deployment_fpga_fenced", "ppu-bootstrap-deployment.py")
+    record = deployment.Journal(state / "deployment.json").read()
+    assert record.state in deployment.SAFE_RESTART_STATES
+    assert sorted(p.name for p in (state / "operator-recovery").iterdir()) == [
+        "e" * 32 + "-deployment-api.json.orig", "e" * 32 + "-deployment.json.orig"]
+    with pytest.raises(recovery.Refused, match="RECORD_STATE_NOT_ELIGIBLE"):
+        recovery.recover_fpga_download(args, state_root=state, product_root=product,
+                                       root_journal=root, is_active=lambda unit: False)
+
+
+@pytest.mark.parametrize("case,code", [
+    ("root_recovered", "ROOT_FENCE_NOT_UNKNOWN"),
+    ("active_changed", "ACTIVE_ASSET_SET_CHANGED"),
+    ("journal_changed", "COORDINATOR_JOURNAL_CHANGED"),
+    ("service_running", "BOOTSTRAP_SERVICE_RUNNING"),
+    ("preinstall_record", "RECORD_STATE_NOT_ELIGIBLE"),
+])
+def test_fpga_fenced_recovery_refuses_without_writing(tmp_path: Path, case, code):
+    state, product, args, root = _fpga_fenced_lab(
+        tmp_path, root_status="RECOVERY" if case == "root_recovered" else "UNKNOWN")
+    if case == "active_changed":
+        (product / "assets/active.json").write_text(json.dumps({"asset_set_sha256": "f" * 64}))
+    if case == "journal_changed":
+        args.expected_coordinator_sha256 = "0" * 64
+    if case == "preinstall_record":
+        record = json.loads((state / "deployment-api.json").read_text())
+        record.update(error_code="coordinator_result_unreconciled", fpga_load=False)
+        (state / "deployment-api.json").write_text(json.dumps(record))
+    before = {p.name: p.read_bytes() for p in state.iterdir() if p.is_file()}
+    with pytest.raises(recovery.Refused, match=code):
+        recovery.recover_fpga_download(
+            args, state_root=state, product_root=product, root_journal=root,
+            is_active=lambda unit: case == "service_running")
+    assert {p.name: p.read_bytes() for p in state.iterdir() if p.is_file()} == before

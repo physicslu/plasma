@@ -210,7 +210,7 @@ export type ManufacturerDeviceBasicProfile = {
   io_supply_v: { min: number; max: number } | null;
   vdda_v: { min: number; max: number } | null;
   operating_temperature_c: { min: number; max: number };
-  evidence: {
+  evidence?: {
     authority: "STMicroelectronics official";
     source_surface: "st_product_selector" | "st_estore";
     selector_url: string;
@@ -242,7 +242,7 @@ export type NXPManufacturerDeviceProfile = {
   operating_temperature_c: { min: number; max: number };
   unknown_fields: Array<"io_supply" | "vdda" | "operating_vdd">;
   manufacturer_device_full_profile_complete: false;
-  evidence: {
+  evidence?: {
     authority: "NXP official";
     source_surface: "nxp_exact_part_html";
     exact_url: string;
@@ -276,7 +276,7 @@ export type FamilyReadyEvidence = {
   evidence_origin: "FAMILY_DERIVED";
   group_id: string;
   anchor_configuration_id: string;
-  manufacturer_guide: {
+  manufacturer_guide?: {
     document: string;
     scope: string;
     uri: string;

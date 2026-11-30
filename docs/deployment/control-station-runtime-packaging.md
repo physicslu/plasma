@@ -93,11 +93,13 @@ manager/catalog/
 manager/THIRD_PARTY_LICENSES/
 ```
 
-The Manager owns the Catalog-only Device Selector and answers `GET /api/devices/search` from explicitly provisioned SQLite. The launcher sets the release-owned Catalog/evidence roots; the persistent database is outside immutable release payloads. Missing or unqualified Catalog data fails closed with 503. The shared Python distribution currently includes modules beyond the Controller's execution closure, but the Controller launches only Console/BFF and Manager; no PPU execution service is activated by this common runtime.
+The Manager owns the Catalog-only Device Selector and answers `GET /api/devices/search` from explicitly provisioned SQLite. The launcher enforces Product Catalog schema v5 and release-owned Programming Routes, without configuring engineering evidence roots; the persistent database is outside immutable release payloads. First install seeds from the approved product artifact and trusted revision only; existing databases are not overwritten or silently migrated. Missing or unqualified Catalog data fails closed with 503. The shared Python distribution currently includes modules beyond the Controller's execution closure, but the Controller launches only Console/BFF and Manager; no PPU execution service is activated by this common runtime.
 
 The installer runs the release's own `prepare-venv.py prepare-release` before activation. The new Manager is launched using that venv's interpreter with `-I` and `run-manager.py --config <persistent-manager-config>`. Swagger assets are pinned local Wheel contents. Python distribution license metadata and verbatim supplied license texts are recorded by wheel identity; embedded third-party asset notice completeness must be verified separately.
 
 Older schema v1 zipapps are historical rollback/test fixtures, not new public Publisher inputs. The source-tree fixture builder remains until the affected regression tests are fully migrated.
+
+The trusted engineering Publisher can produce an independent schema-v5 Product Catalog artifact and pass its trusted revision to the runtime builder with `--catalog-artifact` and `--catalog-revision`, in addition to `--wheelhouse`. Ordinary Catalog updates use the existing Publisher's `--install-product` operation with trusted expected revision and active parent; no Controller or PPU rebuild is required.
 
 ## 5. Runtime manifest
 
@@ -132,10 +134,10 @@ runtime/
     ├── run-manager.py
     ├── prepare-venv.py
     ├── wheelhouse/
-    ├── catalog/          # traced Device Selector Catalog data (PR-C2)
-    │   ├── data/device-catalog/...
-    │   ├── data/ic-support/...
-    │   └── release/openocd*.json ...
+    ├── catalog/          # approved product seed and execution data
+    │   ├── product.sqlite3
+    │   ├── product-revision.json
+    │   └── data/opf/programming-routes/...
     └── THIRD_PARTY_LICENSES/
         └── ... wheel-supplied license texts
 ```
@@ -235,3 +237,9 @@ Control Station runtime payload
 The adapters own filesystem placement, service definitions, privileges, install lifecycle and host-specific logging integration. They must not fork the Console/BFF or Manager application behavior by operating system.
 
 macOS requires compatible local Node.js and full CPython with ensurepip. Windows stages a full pinned CPython and Node.js with the MSI. Both prepare a version-specific offline venv and separate immutable payload from mutable configuration/state/logs. Final native installer, upgrade/rollback, and air-gapped evidence remain required before Gate 2. Signing/notarization is outside this migration.
+
+### Product Catalog authority and recovery
+
+The trusted engineering Publisher/build OS identity controls source qualification and approved artifact publication. The Controller installation/maintenance OS identity controls official SQLite activation and backup/restore; ordinary Console/BFF credentials can edit local records and Profiles but cannot invoke official publish, stage, source acquisition or rollback. These are existing local service/OS trust boundaries, not a new signing service. A caller with arbitrary write access as the trusted OS identity is outside this threat model. Keep approved artifacts, database directories and backups protected by OS ownership/ACLs; do not expose the CLI as a network endpoint.
+
+For current-format backups the existing repository CLI returns `backup_sha256`. Retain that complete-file digest in the trusted operator's records, independently of the backup. Recovery is an explicit, quiesced maintenance operation using `--restore BACKUP --expected-backup-sha256 TRUSTED_SHA256 --actor OPERATOR`. A valid SQLite structure or digest supplied by the backup itself is insufficient. Legacy engineering stores remain subject to their own evidence custody policy. Clean development cutover retains the full prior state archive (including adjacent evidence CAS); no engineering evidence deletion is authorized. Before any future disposal, inventory unique evidence into engineering custody.

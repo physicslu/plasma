@@ -33,7 +33,7 @@ EVIDENCE_FILES = (
     "release/openocd.json",
     "release/openocd-qualification/openocd-0.12.0-stm32f1-source-lock-v1.json",
     "release/openocd-qualification/stm32f103-xl-target-config-source-lock-v1.json",
-    "data/ic-support/target/stm32f103xl.cfg",
+    "data/ic-support/target/plasma_stm32f103xl.cfg",
     "release/openocd-qualification/openocd-0.12.0-stm32f103-v11.json",
     VFQFPN36_QUALIFICATION_REL,
     "release/openocd-qualification/openocd-0.12.0-stm32f102-13-v1.json",
@@ -763,7 +763,7 @@ class OpenOCDSoftwareQualificationV1Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             copy_evidence_tree(root)
-            cfg = root / "data/ic-support/target/stm32f103xl.cfg"
+            cfg = root / "data/ic-support/target/plasma_stm32f103xl.cfg"
             cfg.write_bytes(cfg.read_bytes() + b"# drift\n")
             with self.assertRaisesRegex(DeviceCatalogIntegrityError,
                                         "XL target configuration source lock drift"):

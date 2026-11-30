@@ -169,26 +169,12 @@ def smoke(target: Path, launcher: Path | None = None) -> None:
         command = ["-I", "-m", "plasma_manager.asgi"]
         if launcher is not None:
             launcher = launcher.resolve()
-            catalog = launcher.parent / "catalog"
-            manifest = catalog / "data/device-catalog/production/icpn-v1-manifest.json"
             database = root / "provisioned-catalog.sqlite3"
-            env.update({
-                "PLASMA_DEVICE_CATALOG_MANIFEST": str(manifest),
-                "PLASMA_IC_SUPPORT_ROOT": str(catalog / "data/ic-support"),
-                "PLASMA_RUNTIME_EVIDENCE_ROOT": str(catalog),
-                "PLASMA_CATALOG_SQLITE_DB": str(database),
-            })
-            # Provision the test database explicitly; the service must not
-            # synthesize it at runtime. Use only the clean-extracted Catalog.
-            subprocess.run([
-                str(python), "-I", "-c",
-                "import sys; "
-                "from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository; "
-                "from plasma_web.programming_qualification import get_default_programming_qualification_registry; "
-                "CatalogSqliteShadowRepository(sys.argv[1]).import_verified_manifest("
-                "sys.argv[2], qualification_registry=get_default_programming_qualification_registry())",
-                str(database), str(manifest),
-            ], cwd=root, env=env, check=True)
+            env["PLASMA_CATALOG_SQLITE_DB"] = str(database)
+            # First install seeds the trusted Product v5 artifact; never import
+            # engineering sources into a product runtime.
+            subprocess.run([str(python), "-I", str(launcher), "--seed-catalog",
+                            str(database)], cwd=root, env=env, check=True, timeout=180)
             command = ["-I", str(launcher)]
         log_path = root / "manager.log"
         with log_path.open("wb") as log:

@@ -20,6 +20,7 @@
 - **Plan** · `Gate 1` · `Draft PR #1472` · `Host-only` — [Root Site Admission parallelism and SHA dedup](development/root-site-admission-parallel-gate1-20261117.md)：在既有 PPU Reload Fence SH／EX 與 Site Lock EX 保護下，改為不同 Site 共享 supervisor SH；消除重複 Image SHA 並加入階段耗時計時。根據 2,234 LOC 基準回報淨增 +28 行（測量程式），尚未取得 Z2 HIL 或 Gate 2。
 - **Plan** · `Owner Gate 1 2026-11-15` · `Docs-only` — [Unified 8-Site Scheduler, Manual Repeat and Work Order Quantity v1](architecture/unified-8site-scheduler-repeat-work-order-v1.md)：EMode/PMode 共用 Scheduler／Site Lane；Manual 1～10000 Cycle 與換料確認；Automation 全域 PASS 工單配額、有限補量、每 Site 並行、UNKNOWN／SAFE_OFF 安全及 MES/PLC 交握。尚未實作或完成多 Site HIL。
 - **Plan** · `Issue #1424` · `Draft PR #1425` · `Gate 1` — [OPF Site-independent Programming Audit](development/issue-1424-site-independent-programming-audit.md)：逐層稽核並修復 ICPN 與固定 Site 綁定；PPU 回報 Site、Job 指定 ICPN、保留 Job Binding，Profile／Resource Set 升級 v2。Host-only 檢查與實機驗收分開，尚未 Gate 2。
+- **Plan** · `Gate 1` · `Draft PR #1540` · `Z2 HIL` — [OPP Common v1 Z2 Physical HIL](development/opp-common-z2-admission-gate1-20261123.md)：Root 信任 MMIO Resource Policy、Common+LT02 映像、Zynq byte-swapped BIN 修正與 UNKNOWN 受保護恢復；Z2 實機 Common/SCRATCH/LT02 Loopback 與 Site 1/2 E/P/V PASS（2026-11-29），TIMING-18 未驗證。
 - **Current** — [Shared Development Contract — shared clauses, execution zones, domain routing](development/plasma-development-common.md)
 - **Current** — [Path 2 SWPC CLI Contract — guarded-hardware operator-cli, CPU-only and Vivado host build](development/plasma-path2-cli.md)
 - **Current** — [Path 3 SWPC Codex Contract](development/plasma-path3-codex.md)
@@ -39,10 +40,10 @@
 
 ## Architecture Decision Records
 
-- **Plan** · `ADR-0011` · `2026-11-30` — [ADR-0011: Controller API modernization with FastAPI and SSE](adr/0011-controller-fastapi-rest-sse.md)：Controller-only migration，正式入口、封裝與 SSE 驗收尚未完成。
-
 - **Current** — [ADR Index](adr/README.md)：所有 ADR 與其 Proposed／Accepted／Superseded 狀態。
 - **Plan** · `ADR-0010` · `2026-11-15` — [ADR-0010：Unified 8-Site Scheduler / Repeat / Work Order](adr/0010-unified-site-scheduler-repeat-work-order.md)：已接受設計決策，程式、實機並行及 MES 交握仍待實作與驗收。
+- **Plan** · `ADR-0011` · `2026-11-30` — [ADR-0011：Unified PLASMA OpenOCD Engine](adr/0011-unified-plasma-openocd-engine.md)：Owner 決策採單一 Production OpenOCD Engine，Generic Engine 退出部署相依；實作待後續 Gate 1。
+- **Plan** · `ADR-0012` · `2026-11-30` — [ADR-0012: Controller API modernization with FastAPI and SSE](adr/0012-controller-fastapi-rest-sse.md)：Controller-only migration，正式入口、封裝與 SSE 驗收尚未完成。
 - **Current** — [ADR-0001: PYNQ System Python 與 Plasma PPU Runtime 分離](adr/0001-pynq-system-python-plasma-runtime-separation.md)：PYNQ owns System Python；Plasma owns an isolated, Plasma-qualified Python runtime。Bundled Python 是偏好的產品方向，但必須先完成 ARMv7/PYNQ 實機 qualification。
 - **Current** — [ADR-0002: IC Discovery、Catalog Level 與 Catalog 可見性統一政策](adr/0002-openocd-software-qualified-catalog-visibility.md)：所有 Manufacturer 使用 L0 `DISCOVERED` → L1 `PROGRAMMING_CANDIDATE` → L2 `PROGRAMMABLE` → L3 `PLASMA_VERIFIED`；L0 是 Internal Research Registry、一般 IC Selector 對客戶顯示 L1–L3 並提供 Level Filter、Job Picker 維持 L2/L3，L3 表示至少一組版本化 PLASMA configuration 已 HIL PASS。Active API/runtime 不保留 `phase1_*`／`phase2_*`／`phase3_*` 欄位。
 - **Historical** · `superseded by ADR-0004` — [ADR-0003: Runtime FPGA Driver 與固定映像候選責任邊界](adr/0003-runtime-fpga-driver-reconfiguration-boundary.md)：UIO-first Driver 選型候選、單一 PPU FPGA Configuration Owner、Linux 無須 Reboot 的 Bitstream 切換；尚待 Z2 Kernel／UIO／Bridge 證據，不是 Accepted Contract。
@@ -310,6 +311,7 @@ STM32F103 OpenOCD qualification: [v7](architecture/openocd-software-qualificatio
 - **Current** — [STM32H5 Host-only Readback Guard v1](architecture/st-h5-host-readback-guard-v1.md)：190 顆 H5 合成讀值的安全邊界測試；失敗／fallback／不匹配一律阻擋，不代表實機燒錄資格.
 - **Current** — [STM32C5 Host-only STLDR Source Guard v1](architecture/st-c5-host-loader-table-v1.md)：139 exact DFP／33 base-only 的離線 Loader 來源與 Tcl array 測試，不能執行燒錄.
 - **Current** — [Versioned OpenOCD Provider Registry v1](architecture/openocd-versioned-provider-registry-v1.md)：將 Upstream／ST 來源與 x86／ARMv7 Artifact SHA-256 分離，沒有實機安裝證據不宣稱可燒錄。
+- **Plan** · `Gate 1 Design-only` · `NOT_DEPLOYED` — [Unified PLASMA OpenOCD Engine & Generic Engine Retirement](architecture/plasma-unified-openocd-engine-gate1.md)：兩套 Engine 的 Source／Build／Caller Gap Audit、Unified Artifact v3、Install／Selection／Rollback 契約、Migration 與 Host-only／HIL Acceptance；未實作、HIL NOT_RUN。
 - **Current** — [ICPN Backend Candidate Registry v1](architecture/icpn-backend-candidate-registry-v1.md)：H5／C5 合計 362 顆來源鎖定的唯讀候選資訊，與 Production Backend Mapping、燒錄資格分離。
 - **Plan** · `proposed contract` — [Device Support and Validation](architecture/device-support-validation.md)
 - **Plan** — [Device Support / Hardware Execution / OpenOCD Architecture](architecture/device-support-hardware-openocd.md)：PoC 維持 PYNQ + Python；Production 將 Programmer Backend、stable Plasma HW API、UIO/MMIO/DMA/IRQ 與 PL protocol engine 分層，並避免 OpenOCD per-bit bit-banging。
@@ -394,3 +396,8 @@ The guard checks Markdown headings and local links, verifies that every `docs/**
 
 - **Current** — [z2like-demo QEMU Retirement Gate 1 Audit](development/z2like-demo-qemu-retirement-gate1.md)：紀錄程式退役範圍、保留的產品路徑、外部下線待辦與 PR #1476 整合。
 - **Current** — [Unified CLI Integration Gate 1](development/unified-cli-integration-gate1-20261118.md)：`plasmactl program` Manager Batch 燒錄、Profile Router 收斂、Path 2 負載量測與 P2HW Claim 退役、Before／After 數據。
+- **Current** — [PPU Bootstrap Upload Retention Gate 1](development/bootstrap-upload-retention-gate1-20261130.md)：Z2 `uploads/` 無清理機制（實測 4.05 GB），提案在建立新上傳時依引用與期限自動清除舊上傳。
+- **Current** — [Runtime 部署後自動重啟 plasma-bootstrap Gate 1](development/bootstrap-restart-on-deploy-gate1-20261130.md)：Full-Copy 部署只回報 `bootstrap_service_restart_required` 卻從不重啟；提案本機路徑同步重啟、HTTP 路徑延遲 15 s 經守門後重啟。
+- **Current** — [Bootstrap restart Z2 實機驗收 2026-11-30](evidence/bootstrap-restart-2026-11-30/README.md)：本機同步重啟、Coordinator rollback 和舊版本重新部署 PASS；HTTP 路徑被既有的 OpenOCD artifact 不可重現問題 BLOCKED。
+- **Current** — [#1582+#1583+#1584 整合部署 Z2 HIL 2026-11-30](evidence/deploy-731db3b95-hil-2026-11-30/README.md)：經 Manager HTTP 部署 `731db3b95` PASS（OpenOCD 不一致的 blocker 已解）、bootstrap 重啟 PASS、Site 2 E/P/V 與 2-Site ×5 PASS；Site Job 不使用 #1584 binary。
+- **Current** — [OpenOCD artifact 可重現性 Gate 1](development/openocd-artifact-reproducible-gate1-20261130.md)：同一 `runtime_id` 的 payload 因 recipe 變更與 build 時間而不同，造成 HTTP Runtime 部署失敗；提案新增 `build_revision`/`install_id`、payload 鎖定與可重現 build。

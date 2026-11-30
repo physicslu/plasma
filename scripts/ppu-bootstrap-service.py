@@ -137,6 +137,16 @@ class ServicePaths:
     def reconciliation_root(self) -> Path:
         return self.state_root / "deployment-reconciliations"
 
+    # Bootstrap restart after a Runtime deployment (Gate 1 #1582); the same
+    # names as DeploymentPaths in ppu-bootstrap-deployment.py.
+    @property
+    def restart_fence(self) -> Path:
+        return self.state_root / "bootstrap-restart.lock"
+
+    @property
+    def restart_receipt(self) -> Path:
+        return self.state_root / "bootstrap-restart-receipt.json"
+
 
 @dataclass(frozen=True)
 class UploadPaths:
@@ -144,6 +154,62 @@ class UploadPaths:
     partial: Path
     committed: Path
     sidecar: Path
+
+
+class BootstrapRestartInProgress(Exception):
+    """The restart guard holds the fence: no new Bootstrap mutation is admitted."""
+
+
+def _restart_fence_shared(paths: ServicePaths) -> int | None:
+    """Hold the restart fence shared (non-blocking) for one mutation or worker.
+
+    The restart guard takes it exclusive before restarting this service, so
+    no request or deployment worker can be admitted between its check and
+    the restart. Returns the fd to release, or None when the fence cannot be
+    opened at all (the guard then cannot take it either).
+    """
+    try:
+        paths.state_root.mkdir(parents=True, exist_ok=True)
+        fd = os.open(paths.restart_fence, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
+    except OSError as exc:
+        sys.stderr.write(f"plasma-bootstrap restart fence unavailable: {exc}\n")
+        return None
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(fd)
+        raise BootstrapRestartInProgress() from None
+    return fd
+
+
+def _release_restart_fence(fd: int | None) -> None:
+    if fd is not None:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
+
+
+def _restart_receipt(paths: ServicePaths) -> dict[str, Any] | None:
+    try:
+        receipt = json.loads(paths.restart_receipt.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        return {"state": "failed", "reason": "RECEIPT_UNREADABLE"}
+    return receipt if isinstance(receipt, dict) else {"state": "failed",
+                                                       "reason": "RECEIPT_UNREADABLE"}
+
+
+def _record_running_code(paths: ServicePaths) -> None:
+    """Evidence of the code this process loaded; never blocks startup."""
+    try:
+        engine = _load_script(Path(__file__).with_name("ppu-bootstrap-deployment.py"),
+                              "plasma_ppu_running_code_engine")
+        engine.write_running_code(paths.state_root, Path(__file__).resolve().parent,
+                                  pid=os.getpid())
+    except Exception as exc:  # noqa: BLE001
+        sys.stderr.write(f"plasma-bootstrap running-code evidence unavailable: {exc}\n")
 
 
 def _load_script(path: Path, module_name: str) -> ModuleType:
@@ -483,6 +549,84 @@ def commit_upload(paths: ServicePaths, upload_id: str) -> dict[str, Any]:
     meta["artifact"] = str(upload.committed)
     _atomic_json(upload.meta, meta)
     return meta
+
+
+UPLOAD_FILE_RE = re.compile(r"^([0-9a-f]{32})(\.json|\.part|\.tar\.gz|\.tar\.gz\.sha256)$")
+# Upload retention (Gate 1 #1581): an in-flight upload keeps 24 h of chunk
+# inactivity; a committed one keeps the B2 admission window so a client can
+# still submit it. Anything older and unreferenced is never read again.
+UPLOAD_RECEIVING_RETENTION_S = 24 * 3600
+UPLOAD_COMMITTED_GRACE_S = B2_ADMISSION_TTL_S
+
+
+def _referenced_upload_ids(paths: ServicePaths) -> set[str]:
+    """Uploads the Bootstrap records still name. Raises when a record is unreadable."""
+    referenced: set[str] = set()
+    record = _deployment_api_record(paths)
+    if record is not None:
+        referenced.add(record["upload_id"])
+    journal = _read_coordinator_journal(paths)
+    artifact = journal.get("release_artifact") if journal is not None else None
+    if isinstance(artifact, str):
+        candidate = Path(artifact)
+        match = UPLOAD_FILE_RE.fullmatch(candidate.name)
+        if candidate.parent == paths.uploads_root and match and match.group(2) == ".tar.gz":
+            referenced.add(match.group(1))
+    return referenced
+
+
+def prune_uploads(paths: ServicePaths, *, now: float | None = None) -> list[str]:
+    """Delete uploads that no record names and whose retention expired.
+
+    Fail-safe: an unreadable deployment record or journal deletes nothing.
+    Only regular files named like an upload are touched; a group containing
+    anything else (symlink, directory) is kept whole.
+    """
+    root = paths.uploads_root
+    if not root.is_dir() or root.is_symlink():
+        return []
+    referenced = _referenced_upload_ids(paths)
+    now = time.time() if now is None else now
+    groups: dict[str, dict[str, os.stat_result | None]] = {}
+    for entry in os.scandir(root):
+        match = UPLOAD_FILE_RE.fullmatch(entry.name)
+        if not match:
+            continue
+        info = entry.stat(follow_symlinks=False)
+        regular = stat.S_ISREG(info.st_mode)
+        groups.setdefault(match.group(1), {})[match.group(2)] = info if regular else None
+    pruned: list[str] = []
+    for upload_id, files in sorted(groups.items()):
+        if upload_id in referenced or any(info is None for info in files.values()):
+            continue
+        meta_info = files.get(".json")
+        state = None
+        if meta_info is not None:
+            try:
+                state = _read_json(root / f"{upload_id}.json").get("state")
+            except BootstrapServiceError:
+                state = None
+        newest = max(info.st_mtime for info in files.values() if info is not None)
+        age = now - (meta_info.st_mtime if state == "committed" else newest)
+        keep_for = UPLOAD_COMMITTED_GRACE_S if state == "committed" else UPLOAD_RECEIVING_RETENTION_S
+        if age < keep_for:
+            continue
+        sha256 = "-"
+        try:
+            sha256 = _read_json(root / f"{upload_id}.json").get("sha256") or "-"
+        except BootstrapServiceError:
+            pass
+        size = sum(info.st_size for info in files.values() if info is not None)
+        # Payload first, metadata last: an interrupted prune leaves an
+        # unreferenced group that the next prune removes.
+        for suffix in (".part", ".tar.gz", ".tar.gz.sha256", ".json"):
+            if suffix in files:
+                (root / f"{upload_id}{suffix}").unlink(missing_ok=True)
+        sys.stderr.write(
+            f"plasma-bootstrap upload pruned: upload_id={upload_id} state={state} "
+            f"bytes={size} sha256={sha256}\n")
+        pruned.append(upload_id)
+    return pruned
 
 
 def run_deployment_subprocess(
@@ -878,6 +1022,39 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
             return True
         return journal is not None and journal.get("state") not in COORDINATOR_SAFE_RESTART_STATES
 
+    def _start_worker(self, worker: Callable[[], None]) -> None:
+        """Run a deployment worker holding the restart fence shared until its
+        terminal record is written. The admitting request already holds it, so
+        the restart guard cannot slip in between admission and this hold."""
+        fence = _restart_fence_shared(self.bootstrap_paths)
+
+        def held() -> None:
+            try:
+                worker()
+            finally:
+                _release_restart_fence(fence)
+
+        self.deployment_thread = threading.Thread(target=held, name="plasma-bootstrap-deploy",
+                                                  daemon=True)
+        try:
+            self.deployment_thread.start()
+        except BaseException:
+            _release_restart_fence(fence)
+            raise
+
+    def prune_stale_uploads(self) -> list[str]:
+        """Upload retention before a new upload; never blocks the upload.
+
+        Caller holds ``mutation_lock``. A running deployment skips the prune.
+        """
+        if self.deployment_thread is not None and self.deployment_thread.is_alive():
+            return []
+        try:
+            return prune_uploads(self.bootstrap_paths)
+        except Exception as exc:  # retention must never fail an upload
+            sys.stderr.write(f"plasma-bootstrap upload prune skipped: {type(exc).__name__}: {exc}\n")
+            return []
+
     def start_controller_services(self) -> None:
         """Admission socket for the Gateway (G13) and, when the board profile
         enables it, the PS-GPIO enrollment button watcher."""
@@ -1151,10 +1328,7 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
                 record["updated_at_epoch_s"] = time.time()
                 _atomic_json(self.bootstrap_paths.deployment_record, record)
 
-            self.deployment_thread = threading.Thread(
-                target=worker, name="plasma-bootstrap-deploy", daemon=True,
-            )
-            self.deployment_thread.start()
+            self._start_worker(worker)
             return record
 
     def start_deployment(self, body: Mapping[str, Any]) -> dict[str, Any]:
@@ -1239,8 +1413,7 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
                 record["updated_at_epoch_s"] = time.time()
                 _atomic_json(self.bootstrap_paths.deployment_record, record)
 
-            self.deployment_thread = threading.Thread(target=worker, name="plasma-bootstrap-deploy", daemon=True)
-            self.deployment_thread.start()
+            self._start_worker(worker)
             return record
 
 
@@ -1822,6 +1995,7 @@ class BootstrapHandler(BaseHTTPRequestHandler):
                     "request_authentication": self.owner.request_auth.SCHEMA,
                 }
                 payload["deployment"] = _deployment_api_record(self.owner.bootstrap_paths)
+                payload["bootstrap_restart"] = _restart_receipt(self.owner.bootstrap_paths)
                 # Device-local target identity (root-provisioned, never sent by a
                 # client). An authenticated read is MACed, so the Manager can
                 # classify this PPU (Mock vs Physical) from it; null if absent.
@@ -1841,7 +2015,8 @@ class BootstrapHandler(BaseHTTPRequestHandler):
             try:
                 self._json(
                     HTTPStatus.OK,
-                    {"ok": True, "deployment": _deployment_api_record(self.owner.bootstrap_paths)},
+                    {"ok": True, "deployment": _deployment_api_record(self.owner.bootstrap_paths),
+                     "bootstrap_restart": _restart_receipt(self.owner.bootstrap_paths)},
                 )
             except BootstrapServiceError as exc:
                 self._json(
@@ -1854,13 +2029,24 @@ class BootstrapHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:  # noqa: N802
         self._auth_context = self._auth_credential = None
         path = urlparse(self.path).path
-        if path in {"/v1/enrollment/button-request", "/v1/enrollment/claim"} and self.path == path:
-            self._enrollment_post(path)
+        try:
+            # Every mutation holds the restart fence shared: the restart guard
+            # never restarts this service under an admitted request.
+            restart_fence = _restart_fence_shared(self.owner.bootstrap_paths)
+        except BootstrapRestartInProgress:
+            self._json(HTTPStatus.SERVICE_UNAVAILABLE,
+                       {"ok": False, "error": "bootstrap_restart_in_progress"})
             return
         try:
-            self._do_authenticated_post(path)
+            if path in {"/v1/enrollment/button-request", "/v1/enrollment/claim"} and self.path == path:
+                self._enrollment_post(path)
+                return
+            try:
+                self._do_authenticated_post(path)
+            finally:
+                self._release_fence()
         finally:
-            self._release_fence()
+            _release_restart_fence(restart_fence)
 
     def _do_authenticated_post(self, path: str) -> None:
         try:
@@ -1892,6 +2078,7 @@ class BootstrapHandler(BaseHTTPRequestHandler):
                 return
             with self.owner.mutation_lock:
                 if path == "/v1/uploads":
+                    self.owner.prune_stale_uploads()
                     upload = create_upload(
                         self.owner.bootstrap_paths,
                         size=body.get("size"),
@@ -2026,6 +2213,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         base = _load_script(paths.bootstrap_script, "plasma_ppu_bootstrap_base")
         server = BootstrapHTTPServer((args.host, args.port), paths=paths, base_module=base)
+        _record_running_code(paths)
         server.start_controller_services()
         if args.mock_enrollment_ticket_file is not None:
             arm_mock_enrollment_ticket(server, args.mock_enrollment_ticket_file)

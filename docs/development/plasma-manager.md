@@ -66,7 +66,7 @@ Implementation facts:
 - Manager still does not provide automatic PPU discovery, a general Fleet write API, or an independent central authentication/scheduling policy layer.
 - Mock programming success does not prove hardware programming.
 
-ADR-0011 authorizes FastAPI/Uvicorn for Controller Manager only. The PPU Gateway remains standard-library HTTP; SSE and React EventSource are separate follow-up PRs, and WebSocket is not part of Phase 1A.
+ADR-0012 authorizes FastAPI/Uvicorn for Controller Manager only. The PPU Gateway remains standard-library HTTP; SSE and React EventSource are separate follow-up PRs, and WebSocket is not part of Phase 1A.
 
 ## Runtime services and ports
 

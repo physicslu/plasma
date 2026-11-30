@@ -146,11 +146,12 @@ class OpenOCDEvidenceRootTests(unittest.TestCase):
                         "data/device-catalog/research/st-h5-c5-runtime-gap-v1.json",
                     ))
 
-    def test_render_start_declares_and_checks_full_metadata_before_public_start(self) -> None:
+    def test_render_start_uses_product_projection_and_checks_metadata_before_public_start(self) -> None:
         script = (REPO / "scripts/render-start.sh").read_text(encoding="utf-8")
-        self.assertIn('export PLASMA_RUNTIME_EVIDENCE_ROOT="${runtime_evidence_root}"', script)
-        self.assertIn("get_default_backend_candidate_registry().size != 362", script)
-        self.assertIn("get_default_openocd_provider_registry()", script)
+        self.assertIn('unset PLASMA_DEVICE_CATALOG_MANIFEST PLASMA_IC_SUPPORT_ROOT PLASMA_RUNTIME_EVIDENCE_ROOT', script)
+        self.assertIn('PLASMA_CATALOG_PRODUCT_ONLY=1', script)
+        self.assertNotIn("get_default_backend_candidate_registry()", script)
+        self.assertNotIn("get_default_openocd_provider_registry()", script)
         self.assertIn("STM32H503CBT6", script)
         self.assertIn("STM32C531CBT6", script)
         self.assertIn('if nxp_search.get("total_count", 0) < 1', script)

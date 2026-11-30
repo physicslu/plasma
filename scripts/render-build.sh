@@ -15,4 +15,13 @@ printf '[render-build] Building source-tree-independent Control Station Console/
 npm run build:product --prefix "${web_dir}"
 test -f "${web_dir}/dist/standalone/server.js"
 
+# Build-time trusted Publisher; runtime never imports engineering sources.
+catalog_dir="${web_dir}/dist/product-catalog"
+mkdir -p "${catalog_dir}"
+candidate="$(mktemp -d "${catalog_dir}/.publish.XXXXXX")"
+trap 'rm -rf -- "$candidate"' EXIT
+python "${repo_root}/scripts/control-station-runtime.py" publish-catalog \
+  --output "${candidate}/product.sqlite3" > "${candidate}/product-revision.json"
+mv -f "${candidate}/product.sqlite3" "${catalog_dir}/product.sqlite3"
+mv -f "${candidate}/product-revision.json" "${catalog_dir}/product-revision.json"
 printf '[render-build] Render Control Station runtime is ready\n'
