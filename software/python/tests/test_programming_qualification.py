@@ -132,7 +132,7 @@ class ProgrammingQualificationRegistryTests(unittest.TestCase):
         self.assertEqual(st["verified_configurations"], [])
         self.assertEqual(st["state"], "SUPPORTED")
         self.assertTrue(st["selector_visible"])
-        self.assertEqual(st["provider"]["provider_id"], "openocd-upstream")
+        self.assertEqual(st["provider"]["provider_id"], "plasma-openocd")
         self.assertFalse(st["execution_authorized"])
 
         packaged = registry.describe("STMicroelectronics", "STM32F103RCY6TR")
