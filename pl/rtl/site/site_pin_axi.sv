@@ -40,12 +40,12 @@ module site_pin_axi #(
    case (addr_q)
      16'h0010,16'h0014,16'h001c: write_valid = write_valid && !site_busy && !native_lock && !inflight_q && !route_busy && !fault && permit && data_q[31:12]==0;
      16'h0030,16'h0034,16'h0038,16'h003c: write_valid = write_valid && data_q[31:12]==0;
-     16'h0048: write_valid = write_valid && data_q==32'h1 && !site_busy && !inflight_q && !route_busy && !fault && permit;
+     16'h0048: write_valid = write_valid && data_q==32'h1 && !site_busy && !native_lock && !inflight_q && !route_busy && !fault && permit;
      16'h0050: write_valid = write_valid && data_q[31:1]==0 &&
          (!data_q[0] || ((ENABLE_UART || ENABLE_SPI || ENABLE_IIC) &&
           permit && !fault && !inflight_q && !route_busy && done_q && !error_q));
      16'h0100: write_valid = write_valid && !inflight_q && !route_busy && !site_busy && !native_lock;
-     16'h0104: write_valid = write_valid && !inflight_q && !route_busy && !site_busy && data_q[31:16]==0;
+     16'h0104: write_valid = write_valid && !inflight_q && !route_busy && !site_busy && !native_lock && data_q[31:16]==0;
      default: write_valid = 1'b0;
    endcase
  end
