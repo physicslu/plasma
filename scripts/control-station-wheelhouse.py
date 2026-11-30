@@ -160,6 +160,54 @@ def _install_verified(directory: Path, target: Path, lock: Path) -> None:
 
 
 
+def verify_installed_http_docs(port: int) -> None:
+    """Use the actual installed Uvicorn TCP transport, not ASGI TestClient."""
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    try:
+        def get(path: str, expected_status: int = 200) -> tuple[dict[str, str], bytes]:
+            connection.request("GET", path)
+            response = connection.getresponse()
+            headers = {key.lower(): value for key, value in response.getheaders()}
+            body = response.read()
+            if response.status != expected_status:
+                raise RuntimeError(f"installed docs HTTP {response.status}: {path}")
+            if "content-length" in headers and int(headers["content-length"]) != len(body):
+                raise RuntimeError(f"installed docs HTTP framing mismatch: {path}")
+            return headers, body
+
+        headers, page = get("/docs")
+        socket_identity = connection.sock
+        if (not page or b"https://" in page or b"http://" in page
+                or b'"validatorUrl": null' not in page
+                or b'"supportedSubmitMethods": []' not in page
+                or "connect-src 'self'" not in headers.get("content-security-policy", "")):
+            raise RuntimeError("installed Swagger page is not local and read-only")
+        headers, schema = get("/openapi.json")
+        if socket_identity is None or connection.sock is not socket_identity:
+            raise RuntimeError("installed Manager HTTP keep-alive was not preserved")
+        paths = json.loads(schema).get("paths", {})
+        if ("get" not in paths.get("/api/health/live", {})
+                or "post" not in paths.get("/api/programming/batches", {})
+                or "/{path}" in paths):
+            raise RuntimeError("installed OpenAPI contract mismatch")
+        for asset, media_type in (
+            ("swagger-ui-bundle.js", "application/javascript"),
+            ("swagger-ui.css", "text/css"),
+            ("favicon.png", "image/png"),
+        ):
+            local_path = "/docs/assets/" + asset
+            if local_path.encode("ascii") not in page:
+                raise RuntimeError(f"Swagger page is missing local asset reference: {asset}")
+            headers, body = get(local_path)
+            if not body or not headers.get("content-type", "").startswith(media_type):
+                raise RuntimeError(f"installed Swagger asset invalid: {asset}")
+            print(f"Installed Swagger asset: {asset} sha256={hashlib.sha256(body).hexdigest()}", flush=True)
+        get("/docs/assets/unknown.js", expected_status=404)
+    finally:
+        connection.close()
+    print("Installed Uvicorn HTTP keep-alive and local read-only Swagger: PASS", flush=True)
+
+
 def smoke(target: Path, launcher: Path | None = None) -> None:
     """Exercise an installed candidate over loopback (no PPU or DUT)."""
     python = target.resolve() / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
@@ -222,6 +270,7 @@ def smoke(target: Path, launcher: Path | None = None) -> None:
                 status, payload = request("POST", "/api/fleet")
                 if status != 405 or payload.get("ok") is not False:
                     raise RuntimeError("Manager mutation denial contract failed")
+                verify_installed_http_docs(port)
                 if launcher is not None:
                     status, payload = request("GET", "/api/devices/search?q=STM32F103C8T6&limit=1", timeout=60)
                     results = payload.get("results", [])
