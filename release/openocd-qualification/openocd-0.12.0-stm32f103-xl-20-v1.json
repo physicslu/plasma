@@ -14,11 +14,11 @@
   },
   "target_extension_source_lock": {
     "path": "release/openocd-qualification/stm32f103-xl-target-config-source-lock-v1.json",
-    "git_blob_sha1": "ad460d6e5888ec39fc8785ebb6d78a9d9e36b2dc"
+    "git_blob_sha1": "8cbe140a701c7b3db6f5b86b1d6d9d9e860cf8fc"
   },
   "manufacturer_source_lock": {
     "path": "release/openocd-qualification/stm32f103-xl-manufacturer-documentary-lock-v1.json",
-    "git_blob_sha1": "93a89ad6c2a52e4d4246b8c923dad96c01b57d8b"
+    "git_blob_sha1": "70959e93f7f46310ddc9c29879f85e76dc9fe221"
   },
   "catalog_source_lock": {
     "path": "data/device-catalog/research/stm32f1-commercial-icpn.csv",
@@ -64,8 +64,8 @@
     },
     "manufacturer_evidence": {
       "source_lock": {
-        "st_ds16554_documentary_review": "42ed7861df4d2d17832bfa59c9368f19513c62cefe25ae202be6e80f65756bb4",
-        "st_pm0068_documentary_review": "42ed7861df4d2d17832bfa59c9368f19513c62cefe25ae202be6e80f65756bb4"
+        "st_ds16554_documentary_review": "a66c3753ae7c51264c0a01bb97c4750b5d0454f9e6af7d5310c84e5762a8412c",
+        "st_pm0068_documentary_review": "a66c3753ae7c51264c0a01bb97c4750b5d0454f9e6af7d5310c84e5762a8412c"
       },
       "programming_profile_id": "stm32f1-xl-density-flash-v0",
       "programming_profile_path": "data/ic-support/profiles/programming/stm32f1-xl-density-flash-v0.json",
@@ -186,7 +186,7 @@
       },
       "package_route": {
         "path": "release/openocd-qualification/catalog-stm32f103-xl-lqfp64-route-v1.json",
-        "git_blob_sha1": "68502921317640d58bf7cc354316ae5bbc932967"
+        "git_blob_sha1": "a31412370600644cb2db08787506eba3ac1a8cc8"
       }
     },
     {
@@ -215,7 +215,7 @@
       },
       "package_route": {
         "path": "release/openocd-qualification/catalog-stm32f103-xl-lqfp64-route-v1.json",
-        "git_blob_sha1": "68502921317640d58bf7cc354316ae5bbc932967"
+        "git_blob_sha1": "a31412370600644cb2db08787506eba3ac1a8cc8"
       }
     },
     {
@@ -244,7 +244,7 @@
       },
       "package_route": {
         "path": "release/openocd-qualification/catalog-stm32f103-xl-lqfp64-route-v1.json",
-        "git_blob_sha1": "68502921317640d58bf7cc354316ae5bbc932967"
+        "git_blob_sha1": "a31412370600644cb2db08787506eba3ac1a8cc8"
       }
     },
     {
@@ -273,7 +273,7 @@
       },
       "package_route": {
         "path": "release/openocd-qualification/catalog-stm32f103-xl-lqfp64-route-v1.json",
-        "git_blob_sha1": "68502921317640d58bf7cc354316ae5bbc932967"
+        "git_blob_sha1": "a31412370600644cb2db08787506eba3ac1a8cc8"
       }
     },
     {
@@ -302,7 +302,7 @@
       },
       "package_route": {
         "path": "release/openocd-qualification/catalog-stm32f103-xl-lqfp64-route-v1.json",
-        "git_blob_sha1": "68502921317640d58bf7cc354316ae5bbc932967"
+        "git_blob_sha1": "a31412370600644cb2db08787506eba3ac1a8cc8"
       }
     },
     {
@@ -331,7 +331,7 @@
       },
       "package_route": {
         "path": "release/openocd-qualification/catalog-stm32f103-xl-lqfp100-route-v1.json",
-        "git_blob_sha1": "07ea13035ab7a1db89cbec35a1514ce60c3fb4d3"
+        "git_blob_sha1": "b43b8c0b36011846b915cb59514af9fc5305f98d"
       }
     },
     {
@@ -360,7 +360,7 @@
       },
       "package_route": {
         "path": "release/openocd-qualification/catalog-stm32f103-xl-lqfp100-route-v1.json",
-        "git_blob_sha1": "07ea13035ab7a1db89cbec35a1514ce60c3fb4d3"
+        "git_blob_sha1": "b43b8c0b36011846b915cb59514af9fc5305f98d"
       }
     },
     {
@@ -389,7 +389,7 @@
       },
       "package_route": {
         "path": "release/openocd-qualification/catalog-stm32f103-xl-lqfp100-route-v1.json",
-        "git_blob_sha1": "07ea13035ab7a1db89cbec35a1514ce60c3fb4d3"
+        "git_blob_sha1": "b43b8c0b36011846b915cb59514af9fc5305f98d"
       }
     },
     {
@@ -418,7 +418,7 @@
       },
       "package_route": {
         "path": "release/openocd-qualification/catalog-stm32f103-xl-lqfp100-route-v1.json",
-        "git_blob_sha1": "07ea13035ab7a1db89cbec35a1514ce60c3fb4d3"
+        "git_blob_sha1": "b43b8c0b36011846b915cb59514af9fc5305f98d"
       }
     },
     {
@@ -447,7 +447,7 @@
       },
       "package_route": {
         "path": "release/openocd-qualification/catalog-stm32f103-xl-lqfp100-route-v1.json",
-        "git_blob_sha1": "07ea13035ab7a1db89cbec35a1514ce60c3fb4d3"
+        "git_blob_sha1": "b43b8c0b36011846b915cb59514af9fc5305f98d"
       }
     },
     {
@@ -476,7 +476,7 @@
       },
       "package_route": {
         "path": "release/openocd-qualification/catalog-stm32f103-xl-lqfp100-route-v1.json",
-        "git_blob_sha1": "07ea13035ab7a1db89cbec35a1514ce60c3fb4d3"
+        "git_blob_sha1": "b43b8c0b36011846b915cb59514af9fc5305f98d"
       }
     },
     {
@@ -505,7 +505,7 @@
       },
       "package_route": {
         "path": "release/openocd-qualification/catalog-stm32f103-xl-lqfp100-route-v1.json",
-        "git_blob_sha1": "07ea13035ab7a1db89cbec35a1514ce60c3fb4d3"
+        "git_blob_sha1": "b43b8c0b36011846b915cb59514af9fc5305f98d"
       }
     },
     {
@@ -534,7 +534,7 @@
       },
       "package_route": {
         "path": "release/openocd-qualification/catalog-stm32f103-xl-lfbga144-route-v1.json",
-        "git_blob_sha1": "15d09a60f97c98d3a6e9614966c160c29dbd6a1d"
+        "git_blob_sha1": "353edc0d555103c08c2aa4b829407e4d1031ed4f"
       }
     },
     {
@@ -563,7 +563,7 @@
       },
       "package_route": {
         "path": "release/openocd-qualification/catalog-stm32f103-xl-lfbga144-route-v1.json",
-        "git_blob_sha1": "15d09a60f97c98d3a6e9614966c160c29dbd6a1d"
+        "git_blob_sha1": "353edc0d555103c08c2aa4b829407e4d1031ed4f"
       }
     },
     {
@@ -592,7 +592,7 @@
       },
       "package_route": {
         "path": "release/openocd-qualification/catalog-stm32f103-xl-lqfp144-route-v1.json",
-        "git_blob_sha1": "74c801268f49cd6d6949e6e78aee0623e2645016"
+        "git_blob_sha1": "738aa8ab6b5a194000f0b2e624c48f80af033afa"
       }
     },
     {
@@ -621,7 +621,7 @@
       },
       "package_route": {
         "path": "release/openocd-qualification/catalog-stm32f103-xl-lfbga144-route-v1.json",
-        "git_blob_sha1": "15d09a60f97c98d3a6e9614966c160c29dbd6a1d"
+        "git_blob_sha1": "353edc0d555103c08c2aa4b829407e4d1031ed4f"
       }
     },
     {
@@ -650,7 +650,7 @@
       },
       "package_route": {
         "path": "release/openocd-qualification/catalog-stm32f103-xl-lfbga144-route-v1.json",
-        "git_blob_sha1": "15d09a60f97c98d3a6e9614966c160c29dbd6a1d"
+        "git_blob_sha1": "353edc0d555103c08c2aa4b829407e4d1031ed4f"
       }
     },
     {
@@ -679,7 +679,7 @@
       },
       "package_route": {
         "path": "release/openocd-qualification/catalog-stm32f103-xl-lfbga144-route-v1.json",
-        "git_blob_sha1": "15d09a60f97c98d3a6e9614966c160c29dbd6a1d"
+        "git_blob_sha1": "353edc0d555103c08c2aa4b829407e4d1031ed4f"
       }
     },
     {
@@ -708,7 +708,7 @@
       },
       "package_route": {
         "path": "release/openocd-qualification/catalog-stm32f103-xl-lqfp144-route-v1.json",
-        "git_blob_sha1": "74c801268f49cd6d6949e6e78aee0623e2645016"
+        "git_blob_sha1": "738aa8ab6b5a194000f0b2e624c48f80af033afa"
       }
     },
     {
@@ -737,7 +737,7 @@
       },
       "package_route": {
         "path": "release/openocd-qualification/catalog-stm32f103-xl-lqfp144-route-v1.json",
-        "git_blob_sha1": "74c801268f49cd6d6949e6e78aee0623e2645016"
+        "git_blob_sha1": "738aa8ab6b5a194000f0b2e624c48f80af033afa"
       }
     }
   ],

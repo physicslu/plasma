@@ -932,6 +932,25 @@ def test_xl_flash_preamble_guards_raw_capacity_before_probing_both_banks(tmp_pat
         f"plasma_flash_capacity_guard {flash_kib}", "flash probe 0", "flash probe 1"]
 
 
+@pytest.mark.parametrize("profile_name,engine_file,used", [
+    # #1584: PLASMA extensions are plasma_-prefixed; both names keep working.
+    ("target/plasma_stm32f103xl.cfg", "plasma_stm32f103xl.cfg", "target/plasma_stm32f103xl.cfg"),
+    ("target/stm32f103xl.cfg", "plasma_stm32f103xl.cfg", "target/plasma_stm32f103xl.cfg"),
+    ("target/plasma_stm32f103xl.cfg", "stm32f103xl.cfg", "target/stm32f103xl.cfg"),
+    ("target/stm32f103xl.cfg", "stm32f103xl.cfg", "target/stm32f103xl.cfg"),
+])
+def test_xl_route_accepts_the_renamed_and_legacy_extension(tmp_path, profile_name,
+                                                           engine_file, used):
+    a, _, _ = make_abi5(tmp_path)
+    (a.scripts_root / "target" / engine_file).write_text("# fake two-bank config\n")
+    profile = worker.FlashProfile("STM32F103RFT6", profile_name, 0x08000000, 1024 * 1024, 2048)
+    argv = a._operation_argv(1, worker.FlashRange(profile, "read", 0x08080000, 2048), [])
+    assert [argv[i + 1] for i, part in enumerate(argv[:-1]) if part == "-f"] == [
+        "target/stm32f1x.cfg", used]
+    commands = [argv[i + 1] for i, part in enumerate(argv[:-1]) if part == "-c"]
+    assert "plasma_flash_capacity_guard 1024" in commands and "flash probe 1" in commands
+
+
 def test_xl_missing_bank_extension_denied_before_openocd_session(tmp_path):
     a, calls, _ = make_abi5(tmp_path)
     profile = worker.FlashProfile("STM32F103RFT6", "target/stm32f103xl.cfg",
@@ -1060,7 +1079,7 @@ def test_xl_capacity_mismatch_is_reported_as_admission_failure(tmp_path):
     (896, 896, 0x430, False, False),
 ])
 def test_xl_tcl_capacity_guard_fails_closed(tmp_path, expected, actual, device, read_error, ok):
-    cfg = ROOT / "data/ic-support/target/stm32f103xl.cfg"
+    cfg = ROOT / "data/ic-support/target/plasma_stm32f103xl.cfg"
     tcl = f"""
 rename source builtin_source
 proc source {{_}} {{}}

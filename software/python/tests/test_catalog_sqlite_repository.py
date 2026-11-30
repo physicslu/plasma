@@ -1834,3 +1834,29 @@ def test_current_product_update_rollback_and_profile_recovery(tmp_path: Path, mo
     with sqlite3.connect(product.path) as conn:
         assert conn.execute("PRAGMA user_version").fetchone()[0] == 5
         assert not conn.execute("SELECT 1 FROM sqlite_master WHERE name IN ('catalog_evidence','catalog_staging')").fetchall()
+
+def test_data_only_display_retains_exact_manufacturer_baseline_without_route_escalation() -> None:
+    # Exercise display preparation only: the synthetic changed qualification
+    # below is not an approved promotion or publication.
+    registry = get_default_programming_qualification_registry()
+    record = registry._catalog.resolve("STMicroelectronics", "STM32F103C8T6")
+    assert record is not None
+    canonical = registry.describe(record.vendor, record.identifier)
+    original = selector.prepare_product_display(record, canonical)
+    assert original["selected_profile"]["icpn"] == record.identifier
+    published = replace(record, catalog_revision_sha256="1" * 64)
+    q = dict(canonical, data_only_publication=True)
+    assert selector.prepare_product_display(
+        published, q, canonical_record=record, canonical_qualification=canonical) == original
+    changed = dict(q, catalog_level=2, ppu_ready=False, ppu_readiness_source=None)
+    display = selector.prepare_product_display(
+        published, changed, canonical_record=record, canonical_qualification=canonical)
+    for key in ("manufacturer_device_basic_profile", "nxp_manufacturer_device_profile", "selected_profile"):
+        assert display[key] == original[key]
+    assert display["backend_candidate"] is None
+    assert display["backend_source_reference"] is None
+    assert display["backend_providers"] == []
+    assert display["upstream_openocd_evidence"] is None
+    wrong = replace(published, package="WRONG_PACKAGE")
+    assert selector.prepare_product_display(
+        wrong, q, canonical_record=record, canonical_qualification=canonical)["selected_profile"] is None

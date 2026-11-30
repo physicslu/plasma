@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import os
 import re
+from dataclasses import replace
 from typing import Any
 from urllib.parse import parse_qs
 
@@ -186,13 +187,41 @@ def _microchip_ic_information(
     }
 
 
-def prepare_product_display(record: Any, qualification: dict[str, Any]) -> dict[str, Any]:
-    """Engineering-only resolution at artifact publication, never product search."""
+def prepare_product_display(
+    record: Any, qualification: dict[str, Any], *,
+    canonical_record: Any = None, canonical_qualification: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Engineering-only resolution at artifact publication, never product search.
+
+    A reviewed data-only update must not erase independently reviewed manufacturer
+    facts for an unchanged exact identity. Do not reuse source-only route claims
+    for a changed qualification, or attach any metadata to a different identity.
+    """
     basic = None
     nxp = None
     microchip = None
     candidate = reference = upstream = selected = None
     providers = []
+    if (qualification.get("catalog_level", 0) >= 1
+            and qualification.get("data_only_publication") is True
+            and canonical_record is not None
+            and canonical_qualification is not None
+            and not canonical_qualification.get("data_only_publication")
+            and replace(record, catalog_revision_sha256=canonical_record.catalog_revision_sha256) == canonical_record):
+        previous = prepare_product_display(canonical_record, canonical_qualification)
+        # These are manufacturer identity and electrical baseline facts, not
+        # the Provider/operation approval for the newly published revision.
+        independent = ("manufacturer_device_basic_profile",
+                       "nxp_manufacturer_device_profile", "selected_profile")
+        same_qualification = all(
+            qualification.get(key) == canonical_qualification.get(key)
+            for key in ("catalog_level", "state", "provider", "programming", "operations",
+                        "ppu_ready", "socket_ready", "ppu_readiness_source")
+        )
+        if same_qualification:
+            return previous
+        return {key: (value if key in independent else [] if key == "backend_providers" else None)
+                for key, value in previous.items()}
     if qualification.get("catalog_level", 0) >= 1 and not qualification.get("data_only_publication"):
         basic = get_default_manufacturer_device_basic_resolver().resolve_exact(
             record.identifier, manufacturer=record.vendor, family=record.family,

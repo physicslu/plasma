@@ -9,7 +9,7 @@
   "provider_source_lock_id": "openocd-0.12.0-stm32f1-source-lock-v1",
   "predecessor": {
     "path": "release/openocd-qualification/openocd-0.12.0-stm32f100-value-line-61-v1.json",
-    "git_blob_sha1": "61cdb177247082a34bf6d325c41ecf192a9bf125"
+    "git_blob_sha1": "d3913c413dcfe40d6ede0d959267de3464f928d3"
   },
   "authorities": {
     "production_catalog": {

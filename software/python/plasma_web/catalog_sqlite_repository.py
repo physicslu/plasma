@@ -36,7 +36,7 @@ SCHEMA_VERSION = 3
 # Profile v2 Phase 3). They are created additively on the first Profile write
 # only, so a Manager that never saves a Profile keeps a v3 database.
 PROFILE_SCHEMA_VERSION = 4
-# CQES product artifact; not yet accepted by the deployed Controller reader.
+# CQES product schema: engineering-only tables are excluded.
 PRODUCT_SCHEMA_VERSION = 5
 READABLE_SCHEMA_VERSIONS = (1, 2, SCHEMA_VERSION, PROFILE_SCHEMA_VERSION)
 MAX_PROGRAMMING_PROFILES = 1024
@@ -414,16 +414,18 @@ class CatalogSqliteShadowRepository:
             q = source.qualifications.get(key)
             if not isinstance(q, dict):
                 raise DeviceCatalogIntegrityError("engineering qualification missing")
+            canonical = registry._catalog.resolve(record.vendor, record.identifier)
+            canonical_q = registry.describe(record.vendor, record.identifier) if canonical is not None else None
             if q.get("data_only_publication") is True:
                 # Reuse full existing publication checks. Evidence remains in
                 # the engineering database/CAS, not in the resulting artifact.
                 self._validate_publication(record, q)
-            else:
-                canonical = registry._catalog.resolve(record.vendor, record.identifier)
-                if canonical != record or registry.describe(record.vendor, record.identifier) != q:
-                    raise DeviceCatalogIntegrityError("unapproved engineering qualification drift")
+            elif canonical != record or canonical_q != q:
+                raise DeviceCatalogIntegrityError("unapproved engineering qualification drift")
             projected = project_product_qualification(record, q)
-            projected["product_display"] = project_product_display(record, prepare_product_display(record, q))
+            display = prepare_product_display(
+                record, q, canonical_record=canonical, canonical_qualification=canonical_q)
+            projected["product_display"] = project_product_display(record, display)
             rows.append((*key, _encoded(asdict(project_product_record(record))), _encoded(projected)))
         metadata = self._metadata(source.catalog)
         return self._write_product_artifact(target, metadata, rows, actor=actor, action="PRODUCT_EXPORT")
@@ -478,6 +480,7 @@ class CatalogSqliteShadowRepository:
         try:
             with closing(sqlite3.connect(f"file:{self.path.resolve().as_posix()}?mode=ro", uri=True)) as conn:
                 conn.execute("PRAGMA query_only = ON")
+                conn.execute("BEGIN")
                 if conn.execute("PRAGMA user_version").fetchone()[0] != PRODUCT_SCHEMA_VERSION:
                     raise DeviceCatalogIntegrityError("unsupported product Catalog schema; clean replacement required")
                 if conn.execute("PRAGMA integrity_check").fetchone()[0] != "ok" or conn.execute("PRAGMA foreign_key_check").fetchall():
@@ -495,8 +498,9 @@ class CatalogSqliteShadowRepository:
         if not self.path.is_file():
             raise DeviceCatalogIntegrityError("SQLite Catalog shadow database missing")
         try:
-            with sqlite3.connect(f"file:{self.path.resolve().as_posix()}?mode=ro", uri=True) as conn:
+            with closing(sqlite3.connect(f"file:{self.path.resolve().as_posix()}?mode=ro", uri=True)) as conn:
                 conn.execute("PRAGMA query_only = ON")
+                conn.execute("BEGIN")
                 version = conn.execute("PRAGMA user_version").fetchone()[0]
                 if version == PRODUCT_SCHEMA_VERSION:
                     self._require_product_schema(conn)

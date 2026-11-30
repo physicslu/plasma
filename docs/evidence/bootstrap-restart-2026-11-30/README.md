@@ -35,8 +35,11 @@
 - **錯誤**：kit 的 `plasmactl z2-ps` 在 Coordinator **之前**的 `install_or_reuse_openocd` 步驟拒絕：
   `openocd-runtime: existing OpenOCD runtime content does not match the verified artifact`（exit 2）。
 - **原因**：Z2 上的 `0.12.0-9ea7f3d647c8` 是 2026-10-15 build 的；kit 內 `runtime_id` 相同的 artifact 是
-  2026-11-28 重新 build 的。`bin/openocd`（banner 內嵌 build 時間）和 6 個 `scripts/cpld/xilinx-*.cfg`
-  不同，diff 共 31 行。OpenOCD artifact 在不同 CI run 之間不可重現，但 `runtime_id` 相同；HTTP（kit）路徑
+  2026-11-28 重新 build 的。兩者差在 `bin/openocd`（banner 內嵌 build 時間，以及隨之改變的 GNU build-id），
+  以及 11/28 build 新增的 `target/stm32f103xl.cfg`。（**更正，#1584**：原本寫「6 個 `scripts/cpld/xilinx-*.cfg`
+  不同」是錯的，那是 pty SSH 擷取時 `xilinx` 被遮蔽造成路徑比對失敗的假象，這些檔案的 sha 完全相同；
+  詳見 [#1584 Gate 1](../../development/openocd-artifact-reproducible-gate1-20261130.md) §2。）
+  OpenOCD artifact 在不同 CI run 之間不可重現，但 `runtime_id` 相同；HTTP（kit）路徑
   一定會帶 `--openocd-artifact`，所以必定失敗。本機 `plasmactl deploy` 不帶這個參數，因此不受影響。
 - **證明沒有安裝任何東西**：
   - Coordinator journal 仍是之前的 Bundle transaction `c8220e64`（`asset_set_active`）。

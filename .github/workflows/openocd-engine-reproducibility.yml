@@ -1,0 +1,89 @@
+name: OpenOCD engine reproducibility
+
+# Builds every architecture twice on independent runners with no cache and
+# requires byte-identical artifacts equal to release/openocd-artifacts.json.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "release/openocd.json"
+      - "release/openocd-artifacts.json"
+      - "release/openocd-engine-build.json"
+      - "scripts/build-openocd-runtime.sh"
+      - "scripts/openocd-runtime.py"
+      - "data/ic-support/target/plasma_stm32f103xl.cfg"
+      - ".github/workflows/openocd-engine-reproducibility.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        architecture: [x86_64, armv7l]
+        replica: [a, b]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Set up QEMU for ARMv7
+        if: matrix.architecture == 'armv7l'
+        uses: docker/setup-qemu-action@v4
+        with:
+          image: docker.io/tonistiigi/binfmt@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+          platforms: arm
+      - name: Build without cache
+        env:
+          ARCH: ${{ matrix.architecture }}
+        run: bash scripts/build-openocd-runtime.sh "$RUNNER_TEMP/openocd" "$ARCH"
+      - name: Record identity
+        env:
+          ARCH: ${{ matrix.architecture }}
+        run: |
+          set -euo pipefail
+          artifact="$(ls "$RUNNER_TEMP"/openocd/plasma-openocd-*-linux-"$ARCH".tar.gz)"
+          python scripts/openocd-runtime.py verify "$artifact" --sidecar "$artifact.sha256" \
+            | tee "$RUNNER_TEMP/openocd/identity.json"
+          sha256sum "$artifact" | tee -a "$RUNNER_TEMP/openocd/identity.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openocd-repro-${{ matrix.architecture }}-${{ matrix.replica }}
+          path: |
+            ${{ runner.temp }}/openocd/*.tar.gz
+            ${{ runner.temp }}/openocd/*.sha256
+            ${{ runner.temp }}/openocd/identity.json
+            ${{ runner.temp }}/openocd/build-toolchain.txt
+
+  compare:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: openocd-repro-*
+          path: ${{ runner.temp }}/repro
+      - name: Require identical replicas and the pinned identity
+        run: |
+          set -euo pipefail
+          status=0
+          for arch in x86_64 armv7l; do
+            a="$(ls "$RUNNER_TEMP"/repro/openocd-repro-$arch-a/plasma-openocd-*.tar.gz)"
+            b="$(ls "$RUNNER_TEMP"/repro/openocd-repro-$arch-b/plasma-openocd-*.tar.gz)"
+            sha_a="$(sha256sum "$a" | cut -d' ' -f1)"; sha_b="$(sha256sum "$b" | cut -d' ' -f1)"
+            echo "$arch replica a=$sha_a b=$sha_b"
+            if [ "$sha_a" != "$sha_b" ]; then
+              echo "::error::$arch is not reproducible"
+              diff "$RUNNER_TEMP"/repro/openocd-repro-$arch-a/build-toolchain.txt \
+                   "$RUNNER_TEMP"/repro/openocd-repro-$arch-b/build-toolchain.txt || true
+              status=1
+            fi
+            python scripts/openocd-runtime.py check-pin "$a" --sidecar "$a.sha256" \
+              --pins release/openocd-artifacts.json || status=1
+          done
+          exit $status
