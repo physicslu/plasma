@@ -20,7 +20,7 @@ def test_bootstrap_handler_extends_current_manager_handler():
 def test_plasma_manager_entrypoint_uses_composition_layer_not_stale_server_copy():
     pyproject = (ROOT / "software" / "python" / "pyproject.toml").read_text(encoding="utf-8")
     source = (ROOT / "software" / "python" / "plasma_manager" / "bootstrap_server.py").read_text(encoding="utf-8")
-    assert 'plasma-manager = "plasma_manager.bootstrap_server:main"' in pyproject
+    assert 'plasma-manager = "plasma_manager.asgi:main"' in pyproject
     assert "from . import server as base_server" in source
     # Preserve the original composition invariant across the transport split.
     assert issubclass(bootstrap_server.BootstrapManagerRequest, server.ManagerRequest)

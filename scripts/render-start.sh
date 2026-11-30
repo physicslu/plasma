@@ -224,7 +224,7 @@ PY
 
 printf '[render-start] Starting immutable-registry Plasma Manager on 127.0.0.1:%s for %s\n' \
   "${manager_port}" "${ppu_alias}"
-python -m plasma_manager.server --config "${manager_config}" &
+python -m plasma_manager.asgi --config "${manager_config}" &
 manager_pid=$!
 
 python - "${manager_pid}" "${manager_port}" <<'PY'

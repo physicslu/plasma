@@ -119,7 +119,7 @@ The Console and Manager bind to loopback only. Public/LAN exposure is not create
 
 ## Manager runtime (OPF S5)
 
-The profile Manager runs `python -m plasma_manager.bootstrap_server`, the same Bootstrap-capable Manager entrypoint used by the packaged Control Station runtime. It composes the standard `plasma_manager.server` behavior with the PPU Bootstrap routes (`/api/registry/{alias}/bootstrap/...`) the Console uses for Platform Release Bundle admission and install.
+The new profile Manager runs `python -I -m plasma_manager.asgi`, composing the existing Manager domain policy and PPU Bootstrap routes (`/api/registry/{alias}/bootstrap/...`) under one FastAPI/Uvicorn transport. The connected source-reference build resolves a local wheelhouse; the release venv installs only verified local wheels at its final version path. Older release directories and saved units are retained for rollback.
 
 The Manager owns the Catalog-only Device Selector (`GET /api/devices/search`, reached by the Console at `/api/manager/devices/search`). The release venv is a non-editable install and cannot locate repository data, so each immutable release ships the **committed** `data/` and `release/` trees (`git archive HEAD`, no EOL conversion) under `releases/<sha>/catalog/`. The Manager unit sets `PLASMA_DEVICE_CATALOG_MANIFEST`, `PLASMA_IC_SUPPORT_ROOT` and `PLASMA_RUNTIME_EVIDENCE_ROOT` to that release Catalog. A release build fails before activation unless the release's own venv answers a Selector self-test with HTTP 200 from those bytes.
 
@@ -428,7 +428,7 @@ This verifies:
 - Console is in managed mode;
 - Console BFF points to the local Manager;
 - fixed PPU alias is injected into the BFF;
-- the Manager unit runs `plasma_manager.bootstrap_server` and points at the release Device Selector Catalog;
+- the new Manager unit runs `plasma_manager.asgi` and points at the release Device Selector Catalog;
 - `manager.yaml` declares the profile runtime registry state path;
 - Manager liveness passes on loopback;
 - Manager `GET /api/devices/search` returns HTTP 200 on loopback (Manager-owned Catalog, never relayed to a PPU);

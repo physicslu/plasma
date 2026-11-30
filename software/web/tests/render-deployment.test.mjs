@@ -17,7 +17,7 @@ test("public Render demo composes Console BFF -> Manager -> loopback Mock PPU Ga
   assert.match(start, /python -m plasma_server\.server/);
   assert.match(start, /-m plasma_web\.gateway/);
   assert.match(start, /--host 127\.0\.0\.1/);
-  assert.match(start, /python -m plasma_manager\.server/);
+  assert.match(start, /python -m plasma_manager\.asgi/);
   assert.match(start, /PLASMA_CONTROL_STATION_MODE="managed"/);
   assert.match(start, /PLASMA_MANAGER_API_URL="http:\/\/127\.0\.0\.1:/);
   assert.match(start, /PLASMA_MANAGER_PPU_ALIAS="\$\{ppu_alias\}"/);

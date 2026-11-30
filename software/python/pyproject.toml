@@ -21,7 +21,7 @@ dev = ["pytest>=8.0", "pytest-asyncio>=0.23", "pytest-cov>=5.0", "fastapi>=0.115
 plasma = "plasma_client.cli:main"
 plasma-server = "plasma_server.server:main"
 plasma-web = "plasma_web.gateway_phase2:main"
-plasma-manager = "plasma_manager.bootstrap_server:main"
+plasma-manager = "plasma_manager.asgi:main"
 
 [tool.setuptools]
 packages = [

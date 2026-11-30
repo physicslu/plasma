@@ -181,7 +181,7 @@ def create_app(request_type: type[ManagerRequest]) -> FastAPI:
 
 
 def serve(config: ManagerConfig) -> None:
-    """Run the ASGI candidate with the same Manager-owned services."""
+    """Run the Manager under one ASGI service process."""
     import uvicorn
     from .bootstrap_server import BootstrapManagerRequest
 
@@ -208,7 +208,7 @@ def serve(config: ManagerConfig) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description="Plasma Manager ASGI candidate")
+    parser = argparse.ArgumentParser(description="Plasma Manager (FastAPI/Uvicorn)")
     parser.add_argument("--config", type=Path, required=True)
     args = parser.parse_args(argv)
     serve(load_manager_config(args.config))

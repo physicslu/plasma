@@ -137,7 +137,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run Plasma Control Station runtime packaging acceptance")
     parser.add_argument("--repo-root", type=Path, default=REPO_ROOT)
     parser.add_argument("--work-dir", type=Path, required=True)
-    parser.add_argument("--wheelhouse", type=Path, help="qualify wheel runtime candidate; not product release")
+    parser.add_argument("--wheelhouse", type=Path, required=True,
+                        help="qualify the platform-specific wheel release; not product publication")
     args = parser.parse_args(argv)
     try:
         result = run_acceptance(repo_root=args.repo_root, work_dir=args.work_dir, wheelhouse=args.wheelhouse)

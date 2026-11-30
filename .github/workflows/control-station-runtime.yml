@@ -35,7 +35,7 @@ jobs:
           cache: npm
           cache-dependency-path: software/web/package-lock.json
       - name: Install build/test dependencies
-        run: python -m pip install ./software/python pytest
+        run: python -m pip install './software/python[controller]' pytest
       - name: Install Web build dependencies
         working-directory: software/web
         run: npm ci
@@ -58,22 +58,18 @@ jobs:
           python -m pytest -q
           software/python/tests/test_manager_device_selector.py::test_packaged_manager_serves_selector_from_its_own_catalog
           software/python/tests/test_manager_device_selector.py::test_catalog_export_is_raw_git_blob_bytes_even_with_autocrlf
-      - name: Build release, clean-extract, and run Console/BFF + Manager smoke
-        run: >-
-          python scripts/control-station-runtime-acceptance.py
-          --work-dir "${{ runner.temp }}/plasma-control-station-runtime"
-      - name: Build platform-specific Controller candidate wheels
+      - name: Build platform-specific Controller release wheels
         run: >-
           python scripts/control-station-wheelhouse.py build
           --project software/python --wheelhouse "${{ runner.temp }}/controller-wheelhouse"
-      - name: Build and clean-extract wheel runtime candidate (Linux isolated loopback)
+      - name: Build and clean-extract Controller wheel release (Linux isolated loopback)
         if: runner.os == 'Linux'
         run: |
           sudo unshare --net -- bash -c 'ip link set lo up; exec "$@"' _ \
             "$(command -v python)" scripts/control-station-runtime-acceptance.py \
             --work-dir "$RUNNER_TEMP/controller-wheel-candidate" \
             --wheelhouse "$RUNNER_TEMP/controller-wheelhouse"
-      - name: Build and clean-extract wheel runtime candidate (platform smoke only)
+      - name: Build and clean-extract Controller wheel release (platform smoke only)
         if: runner.os != 'Linux'
         run: >-
           python scripts/control-station-runtime-acceptance.py

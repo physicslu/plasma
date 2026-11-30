@@ -637,7 +637,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     build_parser.add_argument("--standalone-console", required=True, type=Path)
     build_parser.add_argument("--output-dir", required=True, type=Path)
     build_parser.add_argument("--repo-root", type=Path, default=REPO_ROOT)
-    build_parser.add_argument("--wheelhouse", type=Path, help="build unqualified wheel runtime candidate")
+    build_parser.add_argument("--wheelhouse", type=Path, required=True,
+                              help="verified platform-specific Controller wheelhouse")
 
     validate_parser = subparsers.add_parser("validate")
     validate_parser.add_argument("runtime_dir", type=Path)

@@ -110,6 +110,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                         help="build a local unqualified wheel release for installer acceptance only")
     args = parser.parse_args(argv)
     try:
+        runtime_tool = _load_script(args.repo_root / "scripts" / "control-station-runtime.py",
+                                    "plasma_controller_release_cli_validation")
+        if runtime_tool.validate_runtime(args.runtime_dir).get("schema_version") != 2:
+            raise ControlStationReleaseError("new Controller release CLI requires wheel runtime schema v2")
         artifact = build_control_station_release(
             repo_root=args.repo_root,
             runtime_dir=args.runtime_dir,
