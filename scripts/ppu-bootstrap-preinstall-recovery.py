@@ -9,6 +9,13 @@ operator-supplied expected values, and the journal never names this
 transaction. The original record is kept as a root-private backup with its
 SHA-256. Never writes ``succeeded`` and never restores an older record.
 
+The same closure also accepts the kit's pre-Coordinator OpenOCD refusal
+(``existing OpenOCD runtime content does not match the verified artifact``).
+Because separate deployments may have run since, that class proves "no
+install" over the transaction's own window (start .. the worker's terminal
+write) instead of "nothing since the start"; later install evidence must not
+name the transaction.
+
 Second, narrower mode ``--fpga-download-root-fenced`` (PR #1540): closes ONE B3
 FPGA-load transaction whose Root download outcome was uncertain, ONLY while the
 protected Root journal still says UNKNOWN (that fence keeps every Site Job and
@@ -45,6 +52,15 @@ VERIFY_REFUSALS = (
     "Z2 PS kit is missing required deployment tooling",
     "Z2 PS kit artifact and sidecar are required",
     "kit file set does not exactly match SHA256SUMS",
+)
+# The kit's ``plasmactl z2-ps`` refused before the Coordinator (and before any
+# Python/OpenOCD/release write): the device keeps an OpenOCD build of the same
+# runtime_id whose bytes differ from the kit's artifact. Its stdout tail ends
+# with this refusal, so the Coordinator never started.
+OPENOCD_PRE_COORDINATOR_REFUSAL = (
+    "kit deployment failed with exit 2: [plasmactl z2-ps] installing verified Plasma-owned "
+    "ARMv7 OpenOCD runtime\nopenocd-runtime: existing OpenOCD runtime content does not match "
+    "the verified artifact"
 )
 
 
@@ -117,11 +133,15 @@ def recover(args: argparse.Namespace, *, state_root: Path, product_root: Path,
              and record.get("error_code") == "coordinator_result_unreconciled"
              and record.get("result") is None, "RECORD_STATE_NOT_ELIGIBLE")
         error = record.get("error")
-        need(isinstance(error, str) and error.startswith(ENGINE_PREFIX)
-             and error[len(ENGINE_PREFIX):].strip() in VERIFY_REFUSALS,
-             "ERROR_NOT_KIT_VERIFY_REFUSAL")
+        refusal = (error[len(ENGINE_PREFIX):].strip()
+                   if isinstance(error, str) and error.startswith(ENGINE_PREFIX) else None)
+        openocd_refusal = refusal == OPENOCD_PRE_COORDINATOR_REFUSAL
+        need(refusal in VERIFY_REFUSALS or openocd_refusal, "ERROR_NOT_KIT_VERIFY_REFUSAL")
         started = record.get("started_at_epoch_s")
         need(type(started) in (int, float), "RECORD_START_INVALID")
+        ended = record.get("updated_at_epoch_s")
+        if openocd_refusal:
+            need(type(ended) in (int, float) and ended >= started, "RECORD_END_INVALID")
         # 2. The Coordinator never ran it: journal identical and not naming it.
         journal, journal_raw = private_json(journal_path)
         journal_sha = hashlib.sha256(journal_raw).hexdigest()
@@ -134,11 +154,24 @@ def recover(args: argparse.Namespace, *, state_root: Path, product_root: Path,
         need(current.is_symlink() and os.readlink(current) == args.expected_current_release,
              "CURRENT_RELEASE_CHANGED")
         last_install = product_root / "install" / "last-install.json"
-        need(last_install.is_file() and last_install.stat().st_mtime < started,
-             "INSTALL_EVIDENCE_AFTER_TRANSACTION")
         releases = product_root / "releases"
-        need(all(item.lstat().st_mtime < started for item in releases.iterdir()),
-             "RELEASE_CREATED_AFTER_TRANSACTION")
+        if openocd_refusal:
+            # Later, separate deployments may legitimately have run since the
+            # worker closed this record at ``ended``: nothing may have been
+            # installed inside this transaction's own window, and later
+            # install evidence must belong to another transaction.
+            def outside(moment: float) -> bool:
+                return moment < started or moment > ended
+            need(last_install.is_file() and outside(last_install.stat().st_mtime)
+                 and args.transaction_id not in last_install.read_text(encoding="utf-8"),
+                 "INSTALL_EVIDENCE_IN_TRANSACTION_WINDOW")
+            need(all(outside(item.lstat().st_mtime) for item in releases.iterdir()),
+                 "RELEASE_CREATED_IN_TRANSACTION_WINDOW")
+        else:
+            need(last_install.is_file() and last_install.stat().st_mtime < started,
+                 "INSTALL_EVIDENCE_AFTER_TRANSACTION")
+            need(all(item.lstat().st_mtime < started for item in releases.iterdir()),
+                 "RELEASE_CREATED_AFTER_TRANSACTION")
         active = product_root / "assets" / "active.json"
         active_value = json.loads(active.read_bytes())
         need(isinstance(active_value, dict)
@@ -153,6 +186,8 @@ def recover(args: argparse.Namespace, *, state_root: Path, product_root: Path,
         need(sha256(backup) == original_sha, "BACKUP_VERIFY_FAILED")
         evidence = {
             "schema": SCHEMA, "install_executed": False,
+            "refusal_class": ("openocd_runtime_mismatch_before_coordinator" if openocd_refusal
+                              else "kit_verify_refusal"),
             "original_record_sha256": original_sha, "original_backup": str(backup),
             "coordinator_journal_sha256": journal_sha,
             "coordinator_transaction_id": journal.get("transaction_id"),

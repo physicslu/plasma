@@ -17,6 +17,10 @@ source "$1" help >/dev/null
 root="$2"
 state_home="$root/statehome"
 state_dir="$state_home/plasma/local-control-station"
+catalog_sqlite="$state_dir/catalog.sqlite3"
+if [[ "${MODE:-success}" == "external" ]]; then
+  catalog_sqlite="$root/external.sqlite3"
+fi
 config_home="$root/config"
 config_dir="$config_home/plasma/local-control-station"
 config_file="$config_dir/profile.env"
@@ -29,6 +33,7 @@ release_root="$root/releases"
 current_link="$root/current"
 mkdir -p "$state_dir" "$config_dir" "$unit_dir" "$release_root/old" "$release_root/new"
 printf 'ORIGINAL_HISTORY\n' > "$state_dir/old-journal.json"
+printf 'ORIGINAL_CATALOG\n' > "$catalog_sqlite"
 printf 'OLD_INSTALL\n' > "$evidence"
 printf 'OLD_PROFILE\n' > "$config_file"
 printf 'OLD_MANAGER_CONFIG\n' > "$manager_config"
@@ -46,6 +51,15 @@ ln -s "$release_root/old" "$current_link"
 dev_fresh_state="${FRESH:-1}"
 current_sha() { printf '%040d\n' 0; }
 prepare_release() { prepared_release="$release_root/new"; }
+seed_release_catalog() {
+  printf 'SEED_CATALOG\n' >> "$root/events"
+  [[ ! -e "$catalog_sqlite" ]] || return 1
+  if [[ "${MODE:-success}" == "seed-failure" ]]; then
+    printf 'PARTIAL_CATALOG\n' > "$catalog_sqlite"
+    return 1
+  fi
+  printf 'NEW_PRODUCT_CATALOG\n' > "$catalog_sqlite"
+}
 require_linux_user_runtime() { :; }
 require_command() { :; }
 resolve_base_python() { :; }
@@ -105,6 +119,8 @@ def test_development_fresh_state_archives_and_activates_without_journal_migratio
     assert len(archive) == 1
     assert (archive[0] / "old-journal.json").read_text() == "ORIGINAL_HISTORY\n"
     assert (archive[0] / "install.json").read_text() == "OLD_INSTALL\n"
+    assert (archive[0] / "catalog.sqlite3").read_text() == "ORIGINAL_CATALOG\n"
+    assert (state / "catalog.sqlite3").read_text() == "NEW_PRODUCT_CATALOG\n"
     assert not (state / "registry.json").exists()
     assert not (state / "bootstrap-credentials.json").exists()
     assert (tmp_path / "current").resolve() == tmp_path / "releases/new"
@@ -148,6 +164,8 @@ def test_ordinary_deploy_keeps_existing_state_and_preflight(tmp_path: Path) -> N
     assert (state / "bootstrap-credentials.json").exists()
     assert not list(state.parent.glob("local-control-station.archive.*"))
     events = (tmp_path / "events").read_text()
+    assert (state / "catalog.sqlite3").read_text() == "ORIGINAL_CATALOG\n"
+    assert "SEED_CATALOG" not in events
     assert events.count("PREFLIGHT_CHECK") == 2
     assert "PPU_IDLE_CHECK" not in events
 
@@ -190,3 +208,30 @@ def test_busy_ppu_refuses_cutover_before_services_stop(tmp_path: Path) -> None:
     assert (tmp_path / "current").resolve() == tmp_path / "releases/old"
     assert not list(state.parent.glob("local-control-station.archive.*"))
     assert "SYSTEMCTL --user stop" not in (tmp_path / "events").read_text()
+
+def test_failed_catalog_seed_restores_original_state_and_release(tmp_path: Path) -> None:
+    result = invoke(tmp_path, "seed-failure", paired=True)
+    assert result.returncode != 0
+    assert "activation failed" in result.stdout
+    state = tmp_path / "statehome/plasma/local-control-station"
+    assert (state / "catalog.sqlite3").read_text() == "ORIGINAL_CATALOG\n"
+    assert (state / "old-journal.json").read_text() == "ORIGINAL_HISTORY\n"
+    assert (state / "registry.json").exists()
+    assert (state / "bootstrap-credentials.json").exists()
+    assert (tmp_path / "current").resolve() == tmp_path / "releases/old"
+    failed = list(state.parent.glob("local-control-station.failed.*"))
+    assert len(failed) == 1
+    assert (failed[0] / "catalog.sqlite3").read_text() == "PARTIAL_CATALOG\n"
+    assert not list(state.parent.glob("local-control-station.archive.*"))
+
+
+def test_dev_fresh_rejects_external_catalog_before_service_changes(tmp_path: Path) -> None:
+    result = invoke(tmp_path, "external")
+    assert result.returncode != 0
+    assert "dev-fresh cannot replace an external Catalog path" in result.stderr
+    assert (tmp_path / "external.sqlite3").read_text() == "ORIGINAL_CATALOG\n"
+    state = tmp_path / "statehome/plasma/local-control-station"
+    assert (state / "old-journal.json").read_text() == "ORIGINAL_HISTORY\n"
+    assert (tmp_path / "current").resolve() == tmp_path / "releases/old"
+    assert not list(state.parent.glob("local-control-station.archive.*"))
+    assert not (tmp_path / "events").exists()

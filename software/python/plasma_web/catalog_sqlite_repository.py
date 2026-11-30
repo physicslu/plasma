@@ -130,8 +130,11 @@ class CatalogSqliteShadowRepository:
 
     def _require_engineering_database(self) -> None:
         with closing(self._ro()) as conn:
-            if conn.execute("PRAGMA user_version").fetchone()[0] not in READABLE_SCHEMA_VERSIONS:
+            version = conn.execute("PRAGMA user_version").fetchone()[0]
+            if version == PRODUCT_SCHEMA_VERSION:
                 raise DeviceCatalogIntegrityError("engineering Catalog operation requires engineering database")
+            if version not in READABLE_SCHEMA_VERSIONS:
+                raise DeviceCatalogIntegrityError("unsupported SQLite Catalog schema")
 
     @staticmethod
     def _init_catalog_tables(conn: sqlite3.Connection, *, engineering: bool) -> None:
