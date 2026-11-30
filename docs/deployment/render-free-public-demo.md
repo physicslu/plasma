@@ -67,11 +67,11 @@ npm run build:product
 software/web/dist/standalone/server.js
 ```
 
-The legacy `dist-render` static SPA build is no longer part of the deployed public-demo path.
+The legacy `dist-render` static SPA build is no longer part of the deployed public-demo path. The trusted build also publishes the independent Product Catalog seed and revision into `software/web/dist/product-catalog`. Engineering source locks are validated during publication, not at runtime.
 
 `scripts/render-start.sh` performs the following sequence:
 
-1. validates the production Device Catalog before opening the public listener;
+1. verifies the approved Product Catalog artifact and seeds a fresh schema-v5 SQLite database before opening the public listener; existing state is not silently replaced, and unsupported legacy databases require explicit clean replacement. Runtime source/evidence roots are unset;
 2. starts the Protocol v3.3 Server on loopback;
 3. starts the Mock PPU Plasma Gateway on loopback and waits for execution readiness;
 4. generates an immutable one-PPU Manager registry for `render-demo-ppu`;

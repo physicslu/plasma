@@ -12,6 +12,7 @@ import sqlite3
 import os
 import tempfile
 import secrets
+import shutil
 from contextlib import closing
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
@@ -105,8 +106,14 @@ class CatalogSqliteShadowRepository:
     def _require_product_schema(conn: sqlite3.Connection) -> None:
         if conn.execute("PRAGMA user_version").fetchone()[0] != PRODUCT_SCHEMA_VERSION:
             raise DeviceCatalogIntegrityError("unsupported product Catalog schema; clean replacement required")
-        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name IN ('catalog_evidence','catalog_staging')").fetchone():
-            raise DeviceCatalogIntegrityError("engineering tables in product Catalog")
+        tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        expected = {"catalog_revisions", "catalog_records", "active_catalog_revision",
+                    "catalog_audit_events", "controller_overlays", "sqlite_sequence",
+                    "programming_profiles", "programming_profile_revisions"}
+        if tables != expected:
+            raise DeviceCatalogIntegrityError("unexpected or missing product Catalog tables")
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type IN ('trigger','view')").fetchone():
+            raise DeviceCatalogIntegrityError("unexpected product Catalog schema objects")
 
     @classmethod
     def _init_local_schema(cls, conn: sqlite3.Connection) -> None:
@@ -325,6 +332,19 @@ class CatalogSqliteShadowRepository:
                 qualifications[key] = value
             elif product:
                 raise DeviceCatalogIntegrityError("product Catalog qualification missing")
+        if product:
+            # A family-derived assertion must refer to a real direct PPU
+            # configuration in the same approved immutable revision.
+            anchors = {
+                cfg["configuration_id"]
+                for q in qualifications.values()
+                for cfg in q["verified_configurations"]
+                if cfg.get("verification_type") == "PPU_SITE"
+            }
+            for q in qualifications.values():
+                family = q.get("family_ready")
+                if family is not None and family["anchor_configuration_id"] not in anchors:
+                    raise DeviceCatalogIntegrityError("product Family Ready anchor missing")
         if metadata.get("source_revision_sha256") != row[2]:
             raise DeviceCatalogIntegrityError("SQLite source revision drift")
         catalog = DeviceCatalog(
@@ -485,8 +505,7 @@ class CatalogSqliteShadowRepository:
                     raise DeviceCatalogIntegrityError("unsupported product Catalog schema; clean replacement required")
                 if conn.execute("PRAGMA integrity_check").fetchone()[0] != "ok" or conn.execute("PRAGMA foreign_key_check").fetchall():
                     raise DeviceCatalogIntegrityError("product Catalog database integrity failure")
-                if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name IN ('catalog_evidence','catalog_staging')").fetchone():
-                    raise DeviceCatalogIntegrityError("engineering tables in product Catalog")
+                self._require_product_schema(conn)
                 row = conn.execute("SELECT revision_sha256 FROM active_catalog_revision WHERE singleton=1").fetchone()
                 if row is None or row[0] != expected_revision:
                     raise DeviceCatalogIntegrityError("product Catalog expected revision mismatch")
@@ -1980,39 +1999,81 @@ class CatalogSqliteShadowRepository:
             for (revision,) in conn.execute("SELECT revision_sha256 FROM catalog_revisions"):
                 CatalogSqliteShadowRepository._read_revision(conn, revision)
 
-    def backup_to(self, target: Path) -> None:
-        """Consistent online snapshot (WAL-safe) of the whole database:
-        Official revisions, Local overlays, Evidence metadata and every
-        Programming Profile revision. Refuses to overwrite an existing file."""
+    def backup_to(self, target: Path) -> str:
+        """Consistent offline backup artifact, no overwrite, with complete file digest.
+
+        Retain the returned digest in trusted operator custody, independently of
+        the backup being restored. The digest does not authenticate its author.
+        """
         target = Path(target)
         if target.exists():
             raise DeviceCatalogIntegrityError("backup target already exists")
-        with closing(self._ro()) as source, closing(sqlite3.connect(target)) as copy:
-            source.backup(copy)
-            self._verify_database(copy)
+        with tempfile.TemporaryDirectory(prefix=".catalog-backup-", dir=target.parent) as directory:
+            candidate = Path(directory) / "backup.sqlite3"
+            with closing(self._ro()) as source, closing(sqlite3.connect(candidate)) as copy:
+                source.backup(copy)
+                self._verify_database(copy)
+                # The complete file, not a WAL sidecar, is the recovery artifact.
+                copy.execute("PRAGMA journal_mode=DELETE")
+            with candidate.open("rb") as stream:
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            try:
+                os.link(candidate, target)
+            except FileExistsError as exc:
+                raise DeviceCatalogIntegrityError("backup target already exists") from exc
+        return digest
 
-    def restore_from(self, source: Path, *, actor: str) -> None:
-        """Replace this database's contents with a verified backup, atomically."""
+    def restore_from(self, source: Path, *, actor: str, expected_backup_sha256: str | None = None) -> None:
+        """Restore a trusted backup. Product recovery is a local OS/operator action.
+
+        The expected complete-file digest must be obtained from the trusted
+        backup operation, not calculated from an untrusted file on receipt.
+        A private copy prevents path replacement and WAL sidecar substitution
+        after validation. The caller must quiesce conflicting writers.
+        """
         if not isinstance(actor, str) or not actor.strip():
             raise DeviceCatalogIntegrityError("restore actor required")
-        with closing(sqlite3.connect(f"file:{Path(source).resolve().as_posix()}?mode=ro",
-                                     uri=True)) as backup:
-            self._verify_database(backup)
-            if backup.execute("SELECT revision_sha256 FROM active_catalog_revision "
-                              "WHERE singleton=1").fetchone() is None:
-                raise DeviceCatalogIntegrityError("backup has no active Catalog revision")
-            with closing(sqlite3.connect(self.path, timeout=10)) as target:
+        source = Path(source)
+        if source.resolve() == self.path.resolve():
+            raise DeviceCatalogIntegrityError("backup source must differ from target")
+        if expected_backup_sha256 is not None and (
+                not isinstance(expected_backup_sha256, str) or not _SHA256.fullmatch(expected_backup_sha256)):
+            raise DeviceCatalogIntegrityError("trusted backup SHA-256 required")
+        with tempfile.TemporaryDirectory(prefix="catalog-restore-") as directory:
+            candidate = Path(directory) / "backup.sqlite3"
+            shutil.copyfile(source, candidate)
+            with candidate.open("rb") as stream:
+                actual_digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            if expected_backup_sha256 is not None and actual_digest != expected_backup_sha256:
+                raise DeviceCatalogIntegrityError("trusted backup SHA-256 mismatch")
+            with closing(sqlite3.connect(candidate.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)) as backup:
+                self._verify_database(backup)
+                active = backup.execute("SELECT revision_sha256 FROM active_catalog_revision WHERE singleton=1").fetchone()
+                if active is None:
+                    raise DeviceCatalogIntegrityError("backup has no active Catalog revision")
                 source_version = backup.execute("PRAGMA user_version").fetchone()[0]
-                target_version = target.execute("PRAGMA user_version").fetchone()[0]
-                if ((source_version == PRODUCT_SCHEMA_VERSION or target_version == PRODUCT_SCHEMA_VERSION)
-                        and target_version not in (0, source_version)):
-                    raise DeviceCatalogIntegrityError("product restore requires current-format backup")
-                backup.backup(target)
-                self._verify_database(target)
-                target.execute("INSERT INTO catalog_audit_events(action,actor,predecessor,"
-                               "revision_sha256,detail) VALUES (?,?,?,?,?)",
-                               ("RESTORE", actor, None, None, "verified backup"))
-                target.commit()
+                target_version = 0
+                if self.path.exists():
+                    with closing(self._ro()) as existing:
+                        target_version = existing.execute("PRAGMA user_version").fetchone()[0]
+                        if target_version == 0 and existing.execute(
+                                "SELECT 1 FROM sqlite_master WHERE type='table'").fetchone():
+                            raise DeviceCatalogIntegrityError("refusing to replace unknown SQLite schema")
+                product = (source_version == PRODUCT_SCHEMA_VERSION or target_version == PRODUCT_SCHEMA_VERSION
+                           or os.environ.get("PLASMA_CATALOG_PRODUCT_ONLY") == "1")
+                if product:
+                    if source_version != PRODUCT_SCHEMA_VERSION or target_version not in (0, PRODUCT_SCHEMA_VERSION):
+                        raise DeviceCatalogIntegrityError("product restore requires current-format backup")
+                    if expected_backup_sha256 is None:
+                        raise DeviceCatalogIntegrityError("trusted backup SHA-256 required")
+                    self._read_revision(backup, active[0])
+                with closing(sqlite3.connect(self.path, timeout=10)) as target:
+                    backup.backup(target)
+                    self._verify_database(target)
+                    target.execute("INSERT INTO catalog_audit_events(action,actor,predecessor,"
+                                   "revision_sha256,detail) VALUES (?,?,?,?,?)",
+                                   ("RESTORE", actor, None, active[0], "trusted verified backup" if product else "verified backup"))
+                    target.commit()
 
     def history(self) -> dict[str, Any]:
         with sqlite3.connect(self.path) as conn:
@@ -2080,6 +2141,7 @@ def main() -> int:
     parser.add_argument("--expected-product-revision", help="trusted revision for product installation")
     parser.add_argument("--expected-parent", help="expected active product revision")
     parser.add_argument("--expected-source-revision", help="trusted engineering revision required for product export")
+    parser.add_argument("--expected-backup-sha256", help="trusted complete backup digest required for product restore")
     action.add_argument("--backup", type=Path,
                         help="consistent snapshot of the whole database (incl. Programming Profiles)")
     action.add_argument("--restore", type=Path, help="verified backup to restore over --db")
@@ -2105,13 +2167,13 @@ def main() -> int:
         print(_encoded({"result": "PRODUCT_EXPORTED", "revision_sha256": revision, "runtime_cutover": False}))
         return 0
     if args.backup:
-        repository.backup_to(args.backup)
-        print(_encoded({"result": "BACKUP_VERIFIED", "backup": str(args.backup)}))
+        digest = repository.backup_to(args.backup)
+        print(_encoded({"result": "BACKUP_VERIFIED", "backup": str(args.backup), "backup_sha256": digest}))
         return 0
     if args.restore:
         if not args.actor:
             parser.error("--actor is required for restore")
-        repository.restore_from(args.restore, actor=args.actor)
+        repository.restore_from(args.restore, actor=args.actor, expected_backup_sha256=args.expected_backup_sha256)
         print(_encoded({"result": "RESTORED", "db": str(args.db)}))
         return 0
     if args.stage_file or args.publish_stage or args.rollback or args.local_file or args.acquire_evidence:

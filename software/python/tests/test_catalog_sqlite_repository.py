@@ -1711,6 +1711,65 @@ def test_product_export_is_fresh_complete_and_revision_bound(tmp_path: Path, mon
     with pytest.raises(DeviceCatalogIntegrityError, match="expected revision mismatch"):
         artifact.read_product_snapshot(expected_revision="0" * 64)
     assert artifact.read_active().revision_sha256 == revision
+    # Independently compare both real Selector consumers, not the projection
+    # function against itself. Cache each verified snapshot only in this test.
+    source_view = read_selector_view(str(repo.path))
+    product_view = read_selector_view(str(target))
+    from urllib.parse import urlencode
+    def collect(path, view):
+        with monkeypatch.context() as patcher:
+            patcher.setenv(selector.SQLITE_SELECTOR_DB_ENV, str(path))
+            patcher.setattr(selector, "read_selector_view", lambda _: view)
+            items = {}
+            for vendor in sorted({r.vendor for r in view[0].records}):
+                offset = 0
+                while True:
+                    status, payload = selector.search_response(urlencode(
+                        {"q": vendor, "limit": 100, "offset": offset}))
+                    assert status == 200, payload
+                    for item in payload["results"]:
+                        key = (item["vendor"], item["icpn"])
+                        items[key] = item
+                    offset += 100
+                    if offset >= payload["total_count"]:
+                        break
+            return items
+    source_items = collect(repo.path, source_view)
+    product_items = collect(target, product_view)
+    assert source_items.keys() == product_items.keys()
+    assert len(product_items) == sum(product_view[2][str(level)] for level in (1, 2, 3))
+    def retained_fields(actual, expected):
+        if isinstance(actual, dict):
+            assert isinstance(expected, dict)
+            for field, value in actual.items():
+                if field in ("software_build_evidence", "qualified_hardware_operations"):
+                    assert value == []
+                elif field == "source" and value == {}:
+                    continue
+                else:
+                    assert field in expected, field
+                    retained_fields(value, expected[field])
+        elif isinstance(actual, list):
+            assert isinstance(expected, list) and len(actual) == len(expected)
+            for left, right in zip(actual, expected):
+                retained_fields(left, right)
+        else:
+            assert actual == expected
+    for key, actual in product_items.items():
+        previous = source_items[key]
+        for field in ("vendor", "icpn", "identifier", "family", "subfamily", "plasma_series",
+                      "package", "pin_count", "flash_size", "temperature_grade", "base_device",
+                      "option_suffix", "identity", "cpu_architectures", "backend", "physical_validation",
+                      "catalog_level", "catalog_level_state", "job_selectable"):
+            assert actual[field] == previous[field], (key, field)
+        q = dict(actual["programming_qualification"])
+        q.pop("product_display")
+        retained_fields(q, previous["programming_qualification"])
+        for field in ("manufacturer_device_basic_profile", "nxp_manufacturer_device_profile",
+                      "microchip_ic_information", "backend_candidate", "backend_source_reference",
+                      "backend_providers", "upstream_openocd_evidence", "selected_profile"):
+            assert (actual[field] is None) == (previous[field] is None), (key, field)
+            retained_fields(actual[field], previous[field])
     # Reject engineering import into a product DB before opening sources.
     with pytest.raises(DeviceCatalogIntegrityError, match="engineering Catalog operation"):
         artifact.import_verified_manifest(tmp_path / "missing-manifest.json")
@@ -1822,12 +1881,26 @@ def test_current_product_update_rollback_and_profile_recovery(tmp_path: Path, mo
     assert product.get_local_profile("controller-a", record.vendor, record.identifier) == profile
     assert product.programming_profile(saved["profile_id"]) == saved
     backup = tmp_path / "backup.sqlite3"
-    product.backup_to(backup)
+    trusted_backup_sha256 = product.backup_to(backup)
+    assert trusted_backup_sha256 == hashlib.sha256(backup.read_bytes()).hexdigest()
     with pytest.raises(DeviceCatalogIntegrityError, match="current-format backup"):
         product.restore_from(engineering.path, actor="owner")
     assert product.read_active().revision_sha256 == old
     product.delete_programming_profile(saved["profile_id"], expected_revision=1, actor="owner")
-    product.restore_from(backup, actor="owner")
+    with pytest.raises(DeviceCatalogIntegrityError, match="trusted backup SHA-256 required"):
+        product.restore_from(backup, actor="owner")
+    with pytest.raises(DeviceCatalogIntegrityError, match="trusted backup SHA-256 mismatch"):
+        product.restore_from(backup, actor="owner", expected_backup_sha256="0" * 64)
+    # A structurally valid backup with modified local data is not trusted.
+    modified = tmp_path / "modified.sqlite3"
+    modified.write_bytes(backup.read_bytes())
+    with sqlite3.connect(modified) as conn:
+        conn.execute("UPDATE controller_overlays SET profile_json='{}'")
+    with pytest.raises(DeviceCatalogIntegrityError, match="trusted backup SHA-256 mismatch"):
+        product.restore_from(modified, actor="owner", expected_backup_sha256=trusted_backup_sha256)
+    assert product.programming_profiles() == []
+    assert product.read_active().revision_sha256 == old
+    product.restore_from(backup, actor="owner", expected_backup_sha256=trusted_backup_sha256)
     assert product.programming_profile(saved["profile_id"]) == saved
     assert product.read_active().revision_sha256 == old
     assert len(product.history()["revisions"]) == 2
