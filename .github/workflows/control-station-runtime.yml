@@ -1,35 +1,8 @@
 name: Control Station runtime packaging acceptance
 
-# Owner-approved narrow Controller packaging trigger; retain manual entry.
+# Explicit packaging acceptance: opt in through Actions > Run workflow.
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - ".github/workflows/control-station-runtime.yml"
-      - "scripts/control-station-*.py"
-      - "scripts/product-release.py"
-      - "software/python/pyproject.toml"
-      - "software/python/plasma_manager/asgi.py"
-      - "software/python/tests/test_control_station_*.py"
-      - "software/python/tests/test_manager_asgi.py"
-      - "software/web/package.json"
-      - "software/web/package-lock.json"
-      - "software/web/next.config.ts"
-      - "release/product.json"
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/control-station-runtime.yml"
-      - "scripts/control-station-*.py"
-      - "scripts/product-release.py"
-      - "software/python/pyproject.toml"
-      - "software/python/plasma_manager/asgi.py"
-      - "software/python/tests/test_control_station_*.py"
-      - "software/python/tests/test_manager_asgi.py"
-      - "software/web/package.json"
-      - "software/web/package-lock.json"
-      - "software/web/next.config.ts"
-      - "release/product.json"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}

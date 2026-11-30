@@ -30,9 +30,9 @@ Zero Internet Dependency is a mandatory product property for Controller and PPU.
 
 Install into a new version directory without altering the active runtime. Verify before switching the active service; maintain the previous version and compatible durable-data/schema rollback contract. Retire manager.pyz only after product packaging, install, upgrade and rollback acceptance. Do not enable a permanent alternate production transport.
 
-## CI trigger governance (owner approved 2026-11-30)
+## CI trigger governance (owner decision 2026-11-30)
 
-Controller runtime packaging acceptance runs on GitHub-hosted Linux, Windows and macOS for pull requests and main pushes affecting the exact packaging path allowlist, and remains manually dispatchable. Do not trigger the matrix for ordinary Catalog, PPU, FPGA, or unrelated Web changes. Keep native MSI/pkg installer workflows manual; this change authorizes no deployment, publishing or hardware activity. Repository CI domain-boundary tests enforce the narrow exception.
+The full three-platform Controller runtime packaging acceptance remains workflow_dispatch only. This supersedes the briefly approved automatic packaging trigger because its repeated cost during PR iteration is excessive. The normal Python host-only CI continues to exercise Linux offline wheelhouse installation and isolated Uvicorn loopback smoke automatically. Run full packaging acceptance manually against the final candidate HEAD before Gate 2; select the PR branch rather than main and record the exact source SHA. Native MSI/pkg acceptance remains manual. No deployment, publishing or hardware authorization follows from these tests.
 
 ## Air-gapped acceptance (required before Gate 2)
 
