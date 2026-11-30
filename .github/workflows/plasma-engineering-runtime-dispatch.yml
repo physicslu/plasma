@@ -21,6 +21,7 @@ on:
       - ".github/workflows/plasma-engineering-runtime-dispatch.yml"
       - "scripts/plasma_engineering_runtime_v1.py"
       - "scripts/plasma_development_dispatch.py"
+      - "scripts/plasma_dispatch_run_tracking.cjs"
       - "scripts/plasma_host_observe.py"
       - "scripts/plasma_engineering_monitor.py"
       - "scripts/plasma_engineering_activity.py"
@@ -52,6 +53,7 @@ on:
       - ".github/workflows/plasma-engineering-runtime-dispatch.yml"
       - "scripts/plasma_engineering_runtime_v1.py"
       - "scripts/plasma_development_dispatch.py"
+      - "scripts/plasma_dispatch_run_tracking.cjs"
       - "scripts/plasma_engineering_monitor.py"
       - "scripts/plasma_engineering_activity.py"
       - "scripts/tests/test_plasma_engineering_monitor.py"
@@ -162,6 +164,81 @@ jobs:
           test "$(git -C trusted rev-parse HEAD)" = "$BASE_SHA"
           test "$(git -C candidate rev-parse HEAD)" = "$PLASMA_CANDIDATE_SHA"
           python3 candidate/scripts/tests/test_plasma_candidate_dispatcher_premerge.py
+
+  development-track-register:
+    # Observability only: never a prerequisite of Path 2 or Path 3 execution.
+    needs: development-authorize
+    if: >-
+      github.event_name == 'issue_comment' &&
+      needs.development-authorize.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout trusted main tracking helper
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.development-authorize.outputs.trusted_sha }}
+          persist-credentials: false
+      - name: Register authenticated Work Order Run
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        env:
+          TRACK_PHASE: AUTHORIZED
+          TRACK_ORDER_ID: ${{ needs.development-authorize.outputs.comment_id }}
+          TRACK_TRUSTED_SHA: ${{ needs.development-authorize.outputs.trusted_sha }}
+          TRACK_PINNED_SHA: ${{ needs.development-authorize.outputs.pinned_sha }}
+          TRACK_PATH: ${{ needs.development-authorize.outputs.execution_path }}
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            try {
+              const {track} = require('./scripts/plasma_dispatch_run_tracking.cjs');
+              await track({github, context, core, env: process.env});
+            } catch (_) {
+              core.setFailed('PLASMA_RUN_TRACKING_FAILED');
+            }
+
+  development-track-finalize:
+    # Observability only: never a prerequisite of Path 2 or Path 3 execution.
+    needs: [development-authorize, development-track-register, development-execute, development-codex]
+    if: >-
+      always() &&
+      github.event_name == 'issue_comment' &&
+      needs.development-authorize.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout trusted main tracking helper
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.development-authorize.outputs.trusted_sha }}
+          persist-credentials: false
+      - name: Finalize authenticated Work Order Run
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        env:
+          TRACK_PHASE: FINAL
+          TRACK_ORDER_ID: ${{ needs.development-authorize.outputs.comment_id }}
+          TRACK_TRUSTED_SHA: ${{ needs.development-authorize.outputs.trusted_sha }}
+          TRACK_PINNED_SHA: ${{ needs.development-authorize.outputs.pinned_sha }}
+          TRACK_PATH: ${{ needs.development-authorize.outputs.execution_path }}
+          TRACK_PATH2_RESULT: ${{ needs.development-execute.result }}
+          TRACK_PATH3_RESULT: ${{ needs.development-codex.result }}
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            try {
+              const {track} = require('./scripts/plasma_dispatch_run_tracking.cjs');
+              await track({github, context, core, env: process.env});
+            } catch (_) {
+              core.setFailed('PLASMA_RUN_TRACKING_FAILED');
+            }
 
   development-authorize:
     # Trusted main adapter; PR candidate fetched only after owner request.

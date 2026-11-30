@@ -1,6 +1,6 @@
 # ADR-0011 — Unified PLASMA OpenOCD Engine; Generic Engine Deployment Retirement
 
-- **Status:** Accepted architecture decision (Owner, 2026-11-30); rulings Q1–Q6 accepted 2026-11-30 (baseline `5088db4c`); U1 build implemented Host-only, U2 deployment pending
+- **Status:** Accepted architecture decision (Owner, 2026-11-30); rulings Q1–Q6 accepted 2026-11-30 (baseline `5088db4c`); U1 build merged (#1588); U2 Kit/selection/Generic deploy retirement implemented (deployment + HIL per U2 PR evidence)
 - **Owner scope:** Gate 1 design only. No production code, Engine rebuild or publication, Engine selection change, deployment, FPGA/DUT operation or HIL authorisation.
 - **Normative design details:** [Unified OpenOCD Engine — Gate 1 design](../architecture/plasma-unified-openocd-engine-gate1.md)
 

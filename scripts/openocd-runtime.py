@@ -687,6 +687,7 @@ def install_artifact(
     *,
     sidecar: Path | None = None,
     product_root: Path = Path("/opt/plasma"),
+    require_unified: bool = False,
 ) -> dict[str, object]:
     """Install (or reuse) one engine; a v2 engine lives in its own
     content-addressed directory, so a different build is never refused as a
@@ -694,6 +695,10 @@ def install_artifact(
 
     Any refusal raised before the first write is an ``OpenOCDPreinstallRefused``
     (the target is unchanged); later failures stay ordinary errors.
+
+    ``require_unified`` (PPU Install/Deploy, ADR-0011 / U2): only a v3 Unified
+    PLASMA engine is accepted; a Generic (v1/v2) artifact is refused before
+    any write. The retired Generic receipt is never written for v3.
     """
     product_root = product_root.resolve()
     state = {"mutated": False}
@@ -703,7 +708,8 @@ def install_artifact(
 
     try:
         with tempfile.TemporaryDirectory(prefix="plasma-openocd-verify-") as temporary:
-            return _install_steps(artifact, sidecar, product_root, Path(temporary), mutate)
+            return _install_steps(artifact, sidecar, product_root, Path(temporary), mutate,
+                                  require_unified=require_unified)
     except OpenOCDPreinstallRefused:
         raise
     except (OSError, subprocess.SubprocessError, OpenOCDRuntimeArtifactError) as exc:
@@ -714,7 +720,7 @@ def install_artifact(
 
 
 def _install_steps(artifact: Path, sidecar: Path | None, product_root: Path,
-                   temporary: Path, mutate) -> dict[str, object]:
+                   temporary: Path, mutate, *, require_unified: bool = False) -> dict[str, object]:
     if True:
         verified = verify_artifact(
             artifact,
@@ -725,6 +731,11 @@ def _install_steps(artifact: Path, sidecar: Path | None, product_root: Path,
         assert isinstance(manifest, dict)
         if manifest.get("schema_version") == SCHEMA_VERSION_V3:
             return _install_v3(verified, product_root, mutate)
+        if require_unified:
+            raise OpenOCDRuntimeArtifactError(
+                "PPU deployment requires the Unified PLASMA OpenOCD engine (schema v3); "
+                f"got schema_version {manifest.get('schema_version')!r}",
+                code="OPENOCD_ENGINE_NOT_UNIFIED")
         architecture = _normalize_architecture(str(manifest["architecture"]))
         _require_install_target(architecture)
         runtime_id = str(manifest["runtime_id"])
@@ -1458,6 +1469,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     install.add_argument("artifact", type=Path)
     install.add_argument("--sidecar", type=Path)
     install.add_argument("--product-root", type=Path, default=Path("/opt/plasma"))
+    install.add_argument("--require-unified", action="store_true",
+                         help="refuse (exit 3, no write) anything but a v3 Unified engine")
 
     args = parser.parse_args(argv)
     try:
@@ -1534,6 +1547,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 args.artifact,
                 sidecar=args.sidecar,
                 product_root=args.product_root,
+                require_unified=args.require_unified,
             )
         print(json.dumps(result, indent=2, sort_keys=True))
         return 0

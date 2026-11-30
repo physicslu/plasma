@@ -13,7 +13,7 @@ The Z2 PS deployment path turns a clean PYNQ-Z2 image into a Plasma PPU PS node 
 ```text
 GitHub Actions
   -> build qualified ARMv7 Plasma Python candidate
-  -> build pinned OpenOCD 0.12.0 runtime candidates (x86_64 + ARMv7)
+  -> reuse (or rebuild only on changed compile inputs) the pinned Unified ARMv7 OpenOCD engine
   -> build canonical ppu/linux/armv7l release
   -> assemble source-tree-independent Z2 PS kit
   -> Actions artifact
@@ -63,67 +63,57 @@ The Plasma Python artifact has a separate runtime identity and lives only below:
 /opt/plasma/python/<version>/
 ```
 
-OpenOCD is also packaged as an independent, versioned Programming Engine runtime:
+OpenOCD is the **Unified PLASMA OpenOCD Engine** (ADR-0011): upstream
+`5088db4c` (`0.12.0+dev`) + the `plasma_swd` ABI 5 Native Adapter Driver +
+`plasma_*` extension CFG + the Site Admission script, one immutable,
+content-addressed directory per engine:
 
 ```text
-/opt/plasma/programming-engines/openocd/<openocd-runtime-id>/
+/opt/plasma/programming-engines/openocd/<engine_id>/   (plasma-runtime.json = v3 manifest)
 ```
 
-The current pinned runtime is OpenOCD 0.12.0 at upstream commit
-`9ea7f3d647c8ecf6b0f1424002dfc3f4504a162c`. Its artifact carries the OpenOCD
-binary, the matching `share/openocd/scripts` tree, internal/detached SHA-256
-evidence, ELF architecture identity and shared-library dependency evidence. The development
-build explicitly enables the OpenOCD `linuxgpiod` bit-bang adapter using
-Ubuntu 22.04 `libgpiod-dev` (libgpiod 1.x API). The installed binary depends
-on the OS-provided `libgpiod2` shared library; the **Z2 host must provide it**
-before Console deployment. CI runs `adapter list` on both x86_64 and ARMv7
-packages and refuses a candidate without `linuxgpiod`.
+The Kit carries exactly the engine pinned in
+`release/plasma-openocd-engine-artifacts.json` (ARMv7). Install and deploy
+(`plasmactl install|deploy z2-ps`, and therefore the Manager HTTP deployment)
+run `openocd-runtime.py install --require-unified` (the single engine
+installer: sidecar, internal hashes, payload digest, ELF arch, safe members;
+an identical installed engine is reused, a Generic artifact or a tampered
+install is a structured pre-install refusal, exit 3, `mutation=false`). The
+deployment transaction then selects the Kit engine for the Site Worker in
+`/etc/plasma/site-worker-engine.json` (root-owned; `ppu_site_engine.py` is its
+only writer). The previous selection record (full bytes + SHA-256) is kept in
+`/var/lib/plasma-bootstrap/deployment-engine-selection.json` under the same
+lock and transaction id, and is restored when activation rolls back, fails or
+was interrupted. An unchanged engine (Runtime-only upgrade, same-release
+redeploy) is neither reinstalled nor reselected. The SWCLK in the record is
+kept across an engine switch (first selection: 2000 kHz).
 
-For the single-Z2 development baseline, refresh the factory Bootstrap once
-using the procedure in
-[PPU Bootstrap Factory Provisioning and Z2 HIL](ppu-bootstrap-factory-and-hil.md).
-Then use the existing Console update path; no legacy Bootstrap compatibility
-shim is maintained. This adapter availability is **software-only evidence**,
-not proof that the EMIO GPIO routing, SWDIO turnaround, reset, voltages or
-physical target programming work.
+The engine links `libgpiod.so.2`, `libusb-1.0` and `libudev` from the OS. The
+retired Generic engine (`0.12.0-9ea7f3d647c8-*`) is no longer built, shipped
+or required, and `install/openocd-runtime.json` is no longer written or read;
+existing directories are kept for explicit rollback/evidence only and are
+never selected automatically. `plasmactl status z2-ps` shows the selected
+engine identity, version, binary digest and driver ABI; `plasmactl verify
+z2-ps` fails when the selection is not loadable.
 
-This packaging milestone does **not** start an OpenOCD service and does not enable
-the production programming route. The runtime manifest and install evidence keep
-`hardware_runtime_ready=false`. Tcl RPC lifecycle, Site workers, SWD/JTAG,
-target power/reset and real-IC qualification remain later gates.
+The Gateway diagnostic `POST /api/engineering/diagnostics/openocd-control-plane`
+runs the selected engine with the fixed dummy adapter and Tcl `version` only
+(no SWD/JTAG, PL, target power or flash).
 
 PYNQ continues to own System Python. Bootstrap tooling remains Python-3.10-compatible; Plasma Server, Gateway and helper use the isolated Plasma interpreter and never replace `/usr/bin/python3` or the PYNQ venv.
 
-## Verified OpenOCD build cache (CI only)
+## Unified OpenOCD engine reuse in CI
 
-The Z2 PS release workflow caches the *build archive and detached SHA-256 sidecar*
-for both `x86_64` and `armv7l` independently. The exact cache key is derived
-from `release/openocd.json` (fixed OpenOCD source/commit), the build recipe
-`scripts/build-openocd-runtime.sh`, the artifact implementation
-`scripts/openocd-runtime.py`, the architecture, Ubuntu 22.04 baseline and
-the explicit `OPENOCD_TOOLCHAIN_EPOCH`. No loose `restore-keys` are used.
-
-The cache is a **build optimization**, not a new trust or deployment boundary:
-
-- Every hit and miss must pass the existing independent archive and detached
-  SHA-256 verifier; the Host real-Tcl-RPC test and the fresh matching
-  Ubuntu 22.04 install/runtime smoke also run unconditionally.
-- Only a successful `main` push or manual `main` workflow can write a cache,
-  after complete verification and runtime smoke. PRs can restore but do not
-  publish cache entries.
-- Every workflow run still uploads its own verified OpenOCD runtime artifact,
-  and the PPU kit still consumes that run's artifact by GitHub Actions identity,
-  **not directly from a shared cache**.
-- `OPENOCD_TOOLCHAIN_EPOCH` is an **explicit invalidation control**, not
-  automatic detection of external apt/image updates. Ubuntu 22.04 base tags and
-  `apt-get` dependencies are not hermetically pinned at present. Maintainers
-  MUST bump this epoch after toolchain, package, image or dependency-policy
-  changes; for cryptographic reproducibility, a later improvement should pin
-  the image digest and package snapshot. Do not infer that a cache hit
-  reproduces a newer floating toolchain.
-- Cache hit still proves only software build/package/runtime smoke. It never
-  grants FPGA SWD, target power/reset, actual MCU programming or
-  `hardware_runtime_ready=true`.
+The `plasma-openocd-engine` job of the Z2 PS release workflow never recompiles
+an unchanged engine. It first requires the engine's compile identity
+(`build_inputs_sha256` of `release/plasma-openocd-engine.json`) to equal the
+pin, then reuses, in order: the pinned artifact itself (cache key = pinned
+`artifact_sha256`; no compile, no repackage), the sealed compile of the same
+`build_inputs_sha256` (repackage only, in the digest-pinned image), and only
+when neither exists compiles. Every path is verified and must pass `check-pin`
+against `release/plasma-openocd-engine-artifacts.json`; the Kit job checks the
+pin again and requires exactly one engine. Only `main` pushes (or manual `main`
+runs) write caches. A cache hit is software evidence only.
 
 ## GitHub-built Z2 PS kit
 
@@ -190,12 +180,11 @@ P3 packaging separately verifies the wrapper/core bootstrap pair instead of assu
 ```text
 /opt/plasma/
 ├── python/<python-version>/
-├── programming-engines/openocd/<openocd-runtime-id>/
+├── programming-engines/openocd/<engine_id>/
 ├── releases/<release-id>/
 ├── current -> releases/<release-id>/
 └── install/
     ├── python-runtime.json
-    ├── openocd-runtime.json
     └── last-install.json
 
 /etc/plasma/ppu.yaml
@@ -363,8 +352,8 @@ After extracting the kit:
 sudo bash scripts/plasmactl install z2-ps \
   --python-artifact artifacts/plasma-python-<version>-linux-armv7l.tar.gz \
   --python-sidecar artifacts/plasma-python-<version>-linux-armv7l.tar.gz.sha256 \
-  --openocd-artifact artifacts/plasma-openocd-<runtime-id>-linux-armv7l.tar.gz \
-  --openocd-sidecar artifacts/plasma-openocd-<runtime-id>-linux-armv7l.tar.gz.sha256 \
+  --openocd-artifact artifacts/plasma-openocd-<engine_id>-linux-armv7l.tar.gz \
+  --openocd-sidecar artifacts/plasma-openocd-<engine_id>-linux-armv7l.tar.gz.sha256 \
   --release-artifact artifacts/plasma-ppu-<release-id>-linux-armv7l.tar.gz \
   --release-sidecar artifacts/plasma-ppu-<release-id>-linux-armv7l.tar.gz.sha256 \
   --gateway-host <Z2-IP> \
@@ -372,7 +361,7 @@ sudo bash scripts/plasmactl install z2-ps \
   --facility-id lab
 ```
 
-A later release uses `deploy z2-ps`. If no new Python artifact/path is supplied, the profile reuses `/opt/plasma/install/python-runtime.json` rather than guessing among interpreters. If no replacement OpenOCD artifact is supplied, it likewise requires and reuses `/opt/plasma/install/openocd-runtime.json`. Installing the Programming Engine does not start an OpenOCD service and does not change `hardware_runtime_ready=false`.
+A later release uses `deploy z2-ps`. If no new Python artifact/path is supplied, the profile reuses `/opt/plasma/install/python-runtime.json` rather than guessing among interpreters. If no OpenOCD artifact is supplied, the current engine selection is kept unchanged; a first install requires the Unified engine artifact. Installing the engine never starts an OpenOCD service.
 
 ## Local Z2 verification
 
@@ -381,7 +370,7 @@ bash scripts/plasmactl verify z2-ps
 bash scripts/plasmactl status z2-ps
 ```
 
-The current verifier proves a real ARMv7 host, active Server/Gateway/runtime-activation helper services, canonical Site Desired ownership, P3 installer evidence, the bounded Server/helper Unix-socket DAC contract, Gateway readiness, the G13 controller challenge served through the Bootstrap admission socket for the same device (GET only; since LOM-P2A-2 P0 the installer sends no write and never reads the controller credential — the signed PS loopback is the Manager's controller-authorized acceptance), and the closed hardware boundary. OpenOCD packaging is qualified separately: CI builds both x86_64 and ARMv7 artifacts, executes the ARMv7 runtime under QEMU, checks the bundled script tree and shared-library closure, and runs a software-only dummy-adapter smoke. That evidence is Programming Engine packaging/runtime evidence only. It does **not** issue the controlled restart transaction merely to make verification pass.
+The current verifier proves a real ARMv7 host, active Server/Gateway/runtime-activation helper services, canonical Site Desired ownership, P3 installer evidence, the bounded Server/helper Unix-socket DAC contract, Gateway readiness, the G13 controller challenge served through the Bootstrap admission socket for the same device (GET only; since LOM-P2A-2 P0 the installer sends no write and never reads the controller credential — the signed PS loopback is the Manager's controller-authorized acceptance), and the closed hardware boundary. It also requires the Site Worker's engine selection to be loadable (and equal to the Kit engine when this run installed one). The Unified engine is qualified separately (`plasma-openocd-engine.yml`: two-replica reproducibility, air-gapped install, registry parity, `plasma_swd` Host denials); that is software evidence only. It does **not** issue the controlled restart transaction merely to make verification pass.
 
 A real P3 activation acceptance should additionally prove on the exact deployed identity:
 

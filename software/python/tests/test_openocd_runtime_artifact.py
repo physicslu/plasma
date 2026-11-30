@@ -383,18 +383,12 @@ def test_build_recipe_uses_pinned_commit_and_minimal_control_plane_adapters() ->
     assert "not found" in source
 
 
-def test_z2_release_builds_both_openocd_architectures_and_packages_armv7() -> None:
+def test_z2_release_kit_carries_the_pinned_unified_armv7_engine() -> None:
+    """ADR-0011 / U2: the Kit no longer builds or ships the Generic engine."""
     source = Z2_WORKFLOW.read_text(encoding="utf-8")
-    assert "openocd-runtime:" in source
-    assert "- x86_64" in source
-    assert "- armv7l" in source
-    assert "bash scripts/build-openocd-runtime.sh" in source
-    assert "Install and execute on fresh matching Ubuntu 22.04 userspace" in source
-    assert "libgpiod2" in source
-    assert "openocd-jammy-libgpiod-x86_64" in source
-    assert "LD_LIBRARY_PATH" in source
-    assert 'grep -q "libgpiod.so.2"' in source
-    assert 'grep -Eq "(^|[[:space:]])linuxgpiod([[:space:]]|$)"' in source
+    assert "plasma-openocd-engine:" in source and "openocd-runtime:\n" not in source
+    assert "bash scripts/build-openocd-runtime.sh" not in source
     assert "plasma-openocd-*-linux-armv7l-" in source
     assert 'python "$root/scripts/openocd-runtime.py" verify' in source
-    assert "hardware_runtime_ready" in source
+    assert "release/plasma-openocd-engine-artifacts.json" in source
+    assert "hardware_runtime_ready" not in source
