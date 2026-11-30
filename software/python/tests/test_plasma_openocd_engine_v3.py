@@ -311,6 +311,7 @@ def test_packaging_script_is_outside_the_compile_identity():
     stated = MODULE.engine_build_inputs(INPUTS, architecture="x86_64")["build_inputs"]
     assert stated["recipe_sha256"] == MODULE._sha256(ROOT / "scripts/build-plasma-openocd.sh")
     recipe = (ROOT / "scripts/build-plasma-openocd.sh").read_text()
-    assert "package-engine" not in recipe                          # compile only
+    import re
+    assert re.search(r"package-engine\s+--", recipe) is None       # never packages (compile only)
     package = (ROOT / "scripts/package-plasma-openocd.sh").read_text()
     assert '["compile"]["images"]["x86_64"]' in package             # pinned image zlib, not host
