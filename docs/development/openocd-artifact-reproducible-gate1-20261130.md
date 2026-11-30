@@ -1,156 +1,174 @@
-# OpenOCD runtime artifact 可重現性與 build 身分 — Gate 1
+# OpenOCD engine artifact：可重現、可搬移、內容導向身分 — Gate 1
 
-- 狀態：**Gate 1 提案，等待 owner 核准**；本 PR 目前只有文件，沒有實作。
-- 日期：2026-11-30
-- 基準：`main` `266ed0c79`
+- 狀態：**Gate 1 已核准（owner 2026-11-30，含三次修訂）**；已實作，進入 Gate 2 前的 CI 驗證。
+- 範圍：可重現 build、artifact identity、artifact 重用、relocatability、安全部署契約，以及上游完整性與擴充
+  命名。**不**做 IC Support 架構重構，**不**合併、部署或操作 SWPC、Z2、FPGA、DUT。
+- 基準：`main` `266ed0c79`；PR #1584
 
 ## 1. 問題
 
-PR #1582 的 Z2 實機驗收中，經 Manager 的 HTTP Runtime 部署在 Coordinator **之前**就失敗了：kit 的
-`plasmactl z2-ps` 執行 `install_or_reuse_openocd` 時拒絕，訊息為
-`existing OpenOCD runtime content does not match the verified artifact`。
+經 Manager 的 HTTP Runtime 部署會在 Coordinator 之前失敗，訊息為
+`existing OpenOCD runtime content does not match the verified artifact`。原因是同一個 `runtime_id`
+`0.12.0-9ea7f3d647c8` 對應到不同的 payload。kit 的 OpenOCD 拒絕回傳 exit 2，worker 無法證明部署沒有執行，
+只好記成 `recovery_required`，Manager 隨之擋住 z2 的所有維護和 Batch；當時要靠 #1583 的 operator
+recovery 才能解開。
 
-這個失敗會讓 API 紀錄卡在 `recovery_required`，Manager 隨之擋住 z2 的所有維護和 Batch；當時要靠 #1583
-的 operator recovery 才能解開。
+## 2. 調查（不預設來源）
 
-只要條件沒有改變，**每一次** HTTP Runtime 部署都會重現同樣的失敗。本機 `plasmactl deploy` 不帶 OpenOCD
-artifact，所以不受影響。
+### 2.1 樣本
 
-## 2. 事實（2026-11-30 實測與程式碼）
+兩份 armv7l artifact 都直接從 CI 下載原檔比對，**不**經由 Z2：
 
-### 2.1 Z2 和 kit 的 OpenOCD payload 差異
+- **10/15 build**：當天的 artifact 已過期。11/16 的 artifact（run 43804797883）在 11/16–11/28 間 recipe
+  不變、命中快取，內容就是 10/15 那一份 build：`bin/openocd` sha `70d638eb…`、banner `2026-10-15-00:32`，
+  和 Z2 上安裝的相同。
+- **11/28 build**：kit run 46346687577 內的 artifact。
 
-兩邊的 `runtime_id` 都是 `0.12.0-9ea7f3d647c8`：
+### 2.2 結果
 
-| 檔案 | Z2（2026-10-15 build） | Kit（2026-11-28 build，run 46346687577） |
-|---|---|---|
-| `bin/openocd` | `70d638eb…`，banner `(2026-10-15-00:32)` | `7d1243f0…`，banner `(2026-11-28-15:36)` |
-| `share/openocd/scripts/target/stm32f103xl.cfg` | **不存在** | 存在（`d6adb59a…`） |
-| 其他 893 個檔案 | 相同 | 相同 |
+| 項目 | 結果 |
+|---|---|
+| Payload 檔案 | 10/15 有 894 個，11/28 有 895 個 |
+| 6 個 `cpld/xilinx-*.cfg`，以及 `fpga/xilinx-dna.cfg`、`fpga/xilinx-xadc.cfg`、`target/xilinx_zynqmp.cfg` | **全部相同** |
+| 新增檔案 | `target/stm32f103xl.cfg`：commit `8ddefc3b0` 改了 build recipe 加入此檔，`runtime_id` 卻沒改 |
+| `bin/openocd` | 大小相同（2506028 bytes），**只有 32 個 byte 不同**，見下 |
 
-更正：#1582 的 evidence 和 PR 描述曾寫「6 個 xilinx cfg 不同」，這是錯的。Z2 那一側的路徑在 pty SSH
-擷取時被遮蔽成 `***`，sha 其實完全相同，只是路徑比對不上。本 PR 會一併更正 #1582 的 evidence。
+`bin/openocd` 的 32 個不同 byte：
 
-### 2.2 根本原因
+- **offset 384–403（20 byte）**：`.note.gnu.build-id`（SHA-1）。它由 binary 內容推算，因為下面的日期不同才跟著不同。
+- **offset 1660157–1660166 與 1660389–1660398**：`PKGBLDDATE` 寫入的兩處 build 日期。OpenOCD
+  `src/Makefile.am` 用 `-DPKGBLDDATE="`date +%F-%R`"` 把**編譯當下的時間**寫進 binary，而且不理會
+  `SOURCE_DATE_EPOCH`。
+- **其他都相同**：GCC `11.4.0-1ubuntu1~22.04.3`、`NEEDED` 動態連結庫，以及 build 路徑和 prefix。
 
-1. **Build recipe 改了，身分沒有改**。commit `8ddefc3b0`（2026-11-28）讓 build 腳本把
-   `stm32f103xl.cfg` 裝進 payload，但 `release/openocd.json` 的 `runtime_id` 只由 OpenOCD 版本加原始碼
-   commit 組成，沒有跟著改。結果是同一個 `runtime_id`，payload 卻不同。
-2. **Binary 不可重現**，原因有三：
-   - OpenOCD `src/Makefile.am` 以 `-DPKGBLDDATE="`date +%F-%R`"` 把 build 時間寫進 binary，而且不理會
-     `SOURCE_DATE_EPOCH`。
-   - Docker base image `ubuntu:22.04` / `arm32v7/ubuntu:22.04` 只用 tag，沒有鎖 digest。
-   - `apt-get install` 沒有鎖定套件版本。
-3. **CI 快取讓問題時有時無**。快取 key 包含 recipe 檔案的 hash；recipe 改變或快取被 GitHub 清掉（7 天沒用）
-   時就會重新 build，產生不同的 bytes，`runtime_id` 卻不變。
-4. **安裝端是正確的 fail-closed**。`openocd-runtime.py install` 發現目標目錄已存在但內容不同時拒絕，避免
-   覆寫可能正在使用中的 engine。這個行為應該保留。
+**「6 個 xilinx cfg 不同」的真正原因**：#1582 的比對是用 pty SSH 從 Z2 擷取檔案 hash，Z2 那一側路徑中的
+`xilinx` 被遮蔽成 `***`。兩邊的 sha 完全相同，但路徑字串對不上，diff 就把它們列成了「不同」。這是擷取方式
+造成的假象，不是檔案內容的差異。#1582 evidence 中的這段描述已在本 PR 更正（§7）。
 
-### 2.3 影響範圍
+原始比對資料：`payload-diff.txt`、`xilinx-check.txt`、`binary-diff-analysis.txt`，保存在 owner 本機 evidence
+目錄，不提交。
 
-- **`runtime_id` 不能改**：它被 Catalog 的 provenance、software qualification、provider registry 和許多研究
-  驗證器使用（`openocd_provider_registry.py`、`openocd_software_qualification.py`、
-  `backend_provenance.py`、`validate_stm32f103_openocd_real_binary.py` 等），而且多數是當作「OpenOCD
-  原始碼身分」。改了它會牽動整套 Catalog 證據。
-- **安裝目錄等於 build prefix**：build 時 `--prefix` 就是安裝目錄，script 的預設搜尋路徑會編進 binary。
-  所以安裝目錄必須在 build **之前**就確定，不能用 build 之後才算得出來的 payload hash 命名。
-- **Runtime 依 evidence 找 binary**：Runtime 和 `plasmactl` 透過 `/opt/plasma/install/openocd-runtime.json`
-  的 `binary` / `scripts_root` 找到 OpenOCD，不是寫死的目錄名稱。
-- **Site engine 不受影響**：Site engine（`plasma_swd` 的 `0.12.0-5088db4c9154-plasma-swd-…`）是另一個
-  engine，這次不會動到。
-- **Bundle 不受影響**：Active Set 的 `openocd-platform-reference` package 不鎖定 OpenOCD binary。
+## 3. 設計
 
-## 3. 提案
+### 3.1 Engine 內容與上游完整性
 
-### 3.1 Build 身分：`build_revision` 和 `install_id`（`runtime_id` 不變）
+- **上游內容保持完整**：engine 保留完整的上游 binary、driver、target / interface / board CFG 和 Tcl scripts，
+  一律與 pinned commit `9ea7f3d647c8` 完全一致，不得修改或覆寫。
+- **PLASMA 擴充命名**：擴充一律以 `plasma_` 開頭。`stm32f103xl.cfg` 更名為 `plasma_stm32f103xl.cfg`，
+  內容不變（blob `d082f3e4…`、sha256 `d6adb59a…`），Dual-bank Flash 和 Capacity Guard 功能都不變。
+- **Build 時的完整性檢查**（`UPSTREAM_INTEGRITY_FAILED`）。以下任一情況都會讓 build 失敗：
+  - 安裝後的 scripts 和 source `tcl/` 逐 byte 比對有任何不同。
+  - 缺少任何一個上游檔案。
+  - 出現既不是上游、也不在宣告清單中的檔案。
+  - 擴充名稱沒有 `plasma_` 前綴，或與上游檔案撞名。
 
-在 `release/openocd.json` 新增兩個欄位：
+  上游 scripts 的整體 digest 會寫進 build inputs。
 
-- `build_revision`：整數，從 2 開始。因為 `8ddefc3b0` 已經改變了 payload，所以這次直接用 2。
-- `install_id`：`build_revision` 為 1 時等於 `runtime_id`（legacy）；大於 1 時為
-  `<runtime_id>-b<build_revision>`。這次是 `0.12.0-9ea7f3d647c8-b2`。
+### 3.2 Build inputs 與可重現 build
 
-以下全部改用 `install_id`：
+`release/openocd.json` 被 Catalog（NXP KL25 等）用 Git blob 鎖定為 evidence，**保持不變**，仍是原始碼身分的
+來源。其他 engine build inputs 放在新檔 `release/openocd-engine-build.json`：
 
-- `install_root`：`/opt/plasma/programming-engines/openocd/<install_id>`
-- Build 的 `--prefix`
-- Artifact 檔名：`plasma-openocd-<install_id>-linux-<arch>.tar.gz`
-- `openocd-runtime.py install` 的目標目錄
+- base image 以平台 manifest digest 鎖定：amd64 `ubuntu@sha256:b682e313…`、armv7 `arm32v7/ubuntu@sha256:546e0b28…`
+- apt 套件清單
+- prefix `/opt/openocd`（固定值，與安裝目錄無關）
+- configure flags
+- `CFLAGS="-g -O2 -ffile-prefix-map=/build/openocd=."`
+- PLASMA 擴充清單
 
-`runtime_id`、`source_commit`、`version` 都不變，Catalog 不受影響。
+`scripts/build-openocd-runtime.sh` 的可重現措施：
 
-不同 build 會安裝到不同的目錄。新 payload 安裝在舊目錄**旁邊**，絕不覆寫，舊目錄保留以便 rollback。
-evidence 改指向新的 binary。
+- **Build 日期**：`SOURCE_DATE_EPOCH` 設為 OpenOCD 原始碼 commit 的時間。`PKGBLDDATE` 只在 configure 產生、
+  不受 git 追蹤的 `Makefile` 中改成這個日期，並在 build 中驗證原始碼樹乾淨，所以版本字串不會出現 `-dirty`。
+- **固定環境**：build 目錄固定為 `/build/openocd`，並設定 `TZ=UTC` 和 `LC_ALL=C`。
+- **記錄 toolchain**：把完整的 `dpkg-query` 清單記為 toolchain，`toolchain_sha256` 寫入 build inputs。
+  armhf 沒有可用的 `snapshot.ubuntu.com`（`ubuntu-ports` 回 401），所以 toolchain 改變時不會悄悄 drift，
+  而是讓 build inputs 和產出的 artifact 一起改變，再由 pin 檢查攔下。
+- **Build provenance**：寫在 manifest 外部欄位 `build_inputs`，並以 `build_inputs_sha256` 綁定。內容包括
+  source commit 與日期、image、套件、toolchain、prefix、flags、recipe 與 build-inputs 檔案的 hash、擴充 hash，
+  以及上游 scripts digest。
+- **ldd evidence**：去掉每個 process 都不同的載入位址。
 
-### 3.2 Payload 鎖定與 CI drift 檢查
+### 3.3 Artifact identity（內容導向）
 
-- **鎖定**：`release/openocd.json` 新增 `payload_sha256: {"armv7l": "…", "x86_64": "…"}`，記錄這個
-  `install_id` 的預期 payload。
-- **CI 檢查**：`z2-ps-release.yml` 的 OpenOCD job，不論快取是否命中，都比對 artifact 的
-  `payload_sha256` 和鎖定值。不一致時明確失敗，並提示「recipe、toolchain 或來源改變了 payload，請調高
-  `build_revision` 並更新鎖定值」。
-- **新增 contract test**：`install_id` 的組成規則、build prefix 與 `install_root` 一致、artifact 名稱、
-  鎖定值格式。
+| 欄位 | 意義 |
+|---|---|
+| `openocd_version`、`source_commit` | 上游原始碼 |
+| `runtime_id` | `0.12.0-9ea7f3d647c8`，原始碼身分，Catalog 繼續使用，**不再**作為唯一識別 |
+| `architecture` | 目標架構 |
+| `build_inputs_sha256` | build 身分（provenance） |
+| `payload_sha256` | binary、driver、CFG、scripts 的完整內容 |
+| `engine_id` | `<runtime_id>-<payload_sha256 前 16 hex>`，**內容導向**，不需要人工維護 b2、b3 之類的流水號 |
+| artifact sha256 | detached sidecar |
 
-這是一個**新的 blocking CI 檢查**，見 D2。
+- **相同 `engine_id` 不會對應不同內容**：安裝時會比對完整 payload。
+- **驗證**：manifest v2 的 verify 會檢查 `engine_id` 等於由 payload 推算出的值、`relocatable` 為 true、
+  沒有 `install_root`、`build_inputs` 和它的 hash 一致。
+- **不放寬既有檢查**：sidecar、內部 hash、payload hash、ELF 架構、安全解壓、qualification boundary 都保留；
+  v1 legacy 仍照原規則驗證。
 
-### 3.3 可重現 build
+### 3.4 Relocatable
 
-- **固定 build 日期**：設定 `SOURCE_DATE_EPOCH` 為 OpenOCD 原始碼 commit 的時間。build 前用 `sed` 把
-  `src/Makefile.am` 的 `date +%F-%R` 換成依 `SOURCE_DATE_EPOCH` 產生的固定日期；這只改 build 腳本，不
-  fork OpenOCD。
-- **鎖定 base image**：兩個架構的 base image 都改用 `@sha256:` digest。
-- **鎖定套件**：apt 改用 `snapshot.ubuntu.com` 某個固定時間點的 snapshot（x86_64 用 `ubuntu`，armhf 用
-  `ubuntu-ports`）。如果實作時確認 armhf 沒有 snapshot 可用，就記為殘留風險，只做前兩項。
-- **快取 key**：`OPENOCD_TOOLCHAIN_EPOCH` 改成包含 image digest 和 snapshot 時間點。
-- **驗證可重現**：`workflow_dispatch` 新增「略過快取、build 兩次並比對 payload」的選項，在本 Gate 內跑一次，
-  兩個架構都要符合。
+- **找 scripts 的方式**：OpenOCD 0.12.0 依「執行檔路徑加上 BINDIR 到 PKGDATADIR 的相對路徑」找 scripts，
+  不依賴絕對安裝目錄。呼叫端仍會用 `-s` 明確指定。
+- **安裝目錄**：`programming-engines/openocd/<engine_id>`。不同內容裝在不同目錄，絕不覆寫，舊目錄（包括
+  legacy `0.12.0-9ea7f3d647c8`）保留。
+- **Runtime 與 `plasmactl`**：都透過 `install/openocd-runtime.json` 的 `binary` 和 `scripts_root` 找到 engine。
 
-### 3.4 其他
+### 3.5 Artifact 重用與獨立生命週期
 
-- 安裝端的 fail-closed 行為保持不變。
-- 更正 #1582 evidence 和 `bootstrap-restart-on-deploy-gate1-20261130.md` §8 中「xilinx cfg 不同」的誤判。
-- 不在範圍內：清理 Z2 上舊的 OpenOCD 目錄、`plasma_swd` Site engine、Catalog 研究資料。
+- **快取 key**：只由 engine build inputs 組成，一般的 Runtime、Control Station、Catalog 修改都不會觸發
+  重新 build。
+- **Pin 檢查**：`release/openocd-artifacts.json` 鎖定每個架構的 `engine_id`、`payload_sha256`、
+  `build_inputs_sha256` 和 artifact sha256。`z2-ps-release` 不論快取是否命中，都會執行
+  `openocd-runtime.py check-pin`；不一致或沒有 pin 都會讓 CI 失敗。所以 kit 只會帶上已驗證、不可變的 engine。
+- **Engine 改變時**：任何 driver、CFG、scripts 或其他 build input 改變，都會產生新的 `engine_id` 和新的 pin。
+- **獨立驗證 workflow**：`openocd-engine-reproducibility.yml` 在兩個獨立 runner 上、不用快取，對每個架構各
+  build 一次，要求 artifact sha256 完全相同，且等於 pin。
+- **Air-gapped 驗證**：在 `--network none` 的容器內，分別安裝到 `/opt/plasma` 和另一個 product root，再把
+  engine 複製到任意目錄。三種情況下 `find target/plasma_stm32f103xl.cfg` 都必須找到 scripts。
+- **不變的部分**：Full-Copy 部署和 Managed Lifecycle 契約不變。
+
+### 3.6 Pre-install rejection contract（補齊 #1583）
+
+| 層 | 行為 |
+|---|---|
+| `openocd-runtime.py install` | 在**第一次寫入之前**拒絕（驗證失敗、既有 engine 身分或內容不符）時，回傳 **exit 3**，並在 stderr 輸出 `PLASMA_PREINSTALL_REFUSAL={"component","code","mutation":false,"message"}`。寫入之後才失敗則回傳 exit 2 |
+| `plasmactl-z2-ps` | 只有在本次啟用流程**沒有任何先前 mutation**（例如首次安裝時的 Python 安裝）時，才把 exit 3 往上傳；否則改成 2 |
+| kit tool | 只接受結構化、`mutation:false`、component 在允許清單內的拒絕，並以 `KitPreinstallRefused` 回傳 exit 3；其他情況一律是 exit 2 |
+| Service（不變） | exit 3 轉成 `DeploymentNotExecuted`，worker 證明 journal 和 current release 都沒變後，記成 `failed` / `kit_preinstall_refused`；**無法證明時仍維持 `recovery_required`** |
+
+### 3.7 向下相容
+
+- **Site adapter**：`target/plasma_stm32f103xl.cfg` 和舊名 `target/stm32f103xl.cfg` 都視為 XL route，並解析到
+  engine 實際提供的那一個。所以舊 Profile 搭新 engine、新 Profile 搭舊 engine 都能執行。
+- **Catalog**：production 資料沒有直接引用這個 cfg 名稱。
+- **Qualification**：`openocd_software_qualification` 改為檢查新路徑；source lock 以及被 blob 鎖定的
+  qualification 記錄（`release/openocd-qualification/*`、XL gap-audit 文件）只更新了路徑和 blob 引用，
+  **所有 L2/L3 主張不變**。
 
 ## 4. 驗收
 
-### 4.1 Host-only 與 CI
+| 項目 | 狀態 |
+|---|---|
+| Host-only：identity、篡改拒絕、並存安裝與重用、exit 3 契約（openocd-runtime、plasmactl、kit）、pin、命名與完整性、XL 新舊名稱相容 | PASS（見 PR） |
+| 既有 Catalog、qualification、Site worker、部署相關 regression | PASS（見 PR） |
+| CI：`z2-ps-release`（pin、air-gapped、XL qualification）與可重現性 workflow | 見 PR 最新 HEAD |
+| Z2、HTTP 部署、硬體 | NOT_RUN：本 Gate 不授權 |
 
-1. `openocd-runtime.py`：
-   - 相同 `install_id` 和 payload：直接重用。
-   - 不同 `install_id`：安裝在新目錄，舊目錄完全不動，evidence 指向新的 binary。
-   - 相同 `install_id` 但 payload 不同：仍然拒絕。
-   - legacy 的 revision 1 維持原本的路徑。
-2. Contract test 涵蓋 `install_id`、prefix、artifact 名稱和 payload 鎖定。
-3. 現有 OpenOCD、`plasmactl` 和 Catalog provenance 相關測試全部通過。
-4. CI 可重現性驗證：兩個架構各 build 兩次，payload sha 相同，並等於 `release/openocd.json` 的鎖定值。
+## 5. 殘留風險
 
-### 4.2 Z2 實機（本 Gate 1 核准後即授權執行）
+- **toolchain 隨時間改變**：armhf 沒有 apt snapshot，jammy-updates 有更新時 toolchain 可能不同，產出的 artifact
+  就會和 pin 不符，CI 會明確失敗。這時需要更新 pin，產生新的 `engine_id`；不會悄悄 drift。
+- **Z2 上的舊 engine**：legacy `0.12.0-9ea7f3d647c8` 目錄仍是 10/15 build，裡面還是舊名的 XL cfg。下一次部署
+  新 kit 時，新 engine 會裝在旁邊；Site adapter 兩種名稱都接受。
+- **Site engine 不在本 PR 範圍**：Site engine（`plasma_swd` / 5088）本來就沒有 XL cfg，XL route 在 Site
+  engine 上仍會 `TARGET_CONFIG_NOT_FOUND`。
+- **獨立發佈尚未啟用**：把 engine 發佈為獨立的 GitHub Release 需要 owner 另外授權。目前改由 pin、可重現
+  build 和快取保證重用。
 
-1. 事前確認：沒有進行中的 Batch、Reservation 或 OpenOCD。
-2. **經 Manager 以 HTTP 部署**本分支的 kit。預期結果：
-   - 新增 `0.12.0-9ea7f3d647c8-b2` 目錄，舊的 `0.12.0-9ea7f3d647c8` 不動。
-   - evidence 指向新 binary，新目錄中有 `stm32f103xl.cfg`。
-   - 部署結果為 `succeeded`。
-   - 這同時是 #1582 的 HTTP 延遲重啟驗收：receipt 為 `scheduled`，約 15 秒後變成 `restarted`；用戶端
-     沒有誤判，也沒有重送 POST。
-3. Site 2 B1→B3（`fpga_load=false`），以及 Site 2 E/P/V 一次，確認 Runtime 和 Site engine 正常。
-4. Post-check：Root、FPGA、Active Set 和 Controller 都不變。
-5. Rollback：用本機 `plasmactl deploy z2-ps` 部署回 `0.2.1-7b473ff370b5`。evidence 會指回舊目錄，兩個目錄
-   都保留。
+## 6. 對既有紀錄的更正
 
-## 5. 估計
-
-- 正式碼約 +100 行：`scripts/openocd-runtime.py`、`scripts/build-openocd-runtime.sh`、
-  `release/openocd.json`、`z2-ps-release.yml`。
-- 測試約 +150 行。
-- 文件：本文件，加上 #1582 evidence 的更正。
-
-## 6. 請 owner 決定
-
-| # | 問題 | 建議 |
-|---|---|---|
-| D1 | build 身分做法 | `build_revision` 加上 `install_id = <runtime_id>-b<N>`，`runtime_id` 不變，這次為 b2 |
-| D2 | CI payload drift 檢查要不要 blocking | 要：只在 `z2-ps-release` 的 OpenOCD job 檢查；不一致時失敗並提示調高 revision |
-| D3 | 可重現 build 做到哪 | `SOURCE_DATE_EPOCH` 加鎖 image digest 加 apt snapshot；armhf 沒有 snapshot 時記為殘留 |
-| D4 | Z2 實機驗收 | 包含：HTTP 部署（同時完成 #1582 的 HTTP 驗收）、Site 2 B1→B3 和 E/P/V 各一次、rollback |
+#1582 的 evidence（`docs/evidence/bootstrap-restart-2026-11-30/README.md`）和
+`bootstrap-restart-on-deploy-gate1-20261130.md` §8 曾寫「6 個 xilinx cfg 不同」。正確結論是只有 `bin/openocd`
+（build 日期加上 build-id）和新增的 `stm32f103xl.cfg` 不同，見 §2。
