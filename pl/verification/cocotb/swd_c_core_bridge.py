@@ -174,7 +174,7 @@ class Bench:
 
     async def _target_driver(self):
         d = self.d
-        site = d.u_site
+        site = d.u_site.u_core
         last = 0
         while True:
             await RisingEdge(d.clk)
