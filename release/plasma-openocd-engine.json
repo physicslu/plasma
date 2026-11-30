@@ -1,0 +1,72 @@
+{
+  "schema": "plasma.openocd.unified-engine-inputs.v1",
+  "comment": "Unified PLASMA OpenOCD Engine (ADR-0011, Owner Q1-Q4 2026-11-30): OpenOCD upstream + plasma_swd + plasma_ extension CFG. 'compile' feeds build_inputs_sha256 (binary rebuild); 'packaging' changes only repackage. release/openocd.json stays the frozen Catalog/Qualification source authority.",
+  "upstream": {
+    "repository": "https://github.com/openocd-org/openocd.git",
+    "commit": "5088db4c9154ca833c6d558381074b33672e127a",
+    "version": "0.12.0+dev",
+    "submodules": {
+      "jimtcl": "d5243a25c488dfe751ef218828f13516e04ea2ba"
+    }
+  },
+  "native_driver": {
+    "adapter_driver": "plasma_swd",
+    "driver_abi": 5,
+    "source_dir": "software/native/swd",
+    "inject_script": "scripts/ci/inject-plasma-openocd5088-native.py"
+  },
+  "compile": {
+    "images": {
+      "x86_64": "docker.io/library/ubuntu@sha256:b682e31336cc8e0a73ed91ab32b7a95e32591c5ff09994490a20accf9b3600f9",
+      "armv7l": "docker.io/arm32v7/ubuntu@sha256:546e0b280e2c877565361c877263710921978f31fd0769d9a99d0af1792d4f82"
+    },
+    "apt_packages": [
+      "build-essential",
+      "ca-certificates",
+      "git",
+      "autoconf",
+      "automake",
+      "libtool",
+      "pkg-config",
+      "python3",
+      "tcl",
+      "libgpiod-dev",
+      "libusb-1.0-0-dev"
+    ],
+    "prefix": "/opt/openocd",
+    "configure_flags": [
+      "--disable-werror",
+      "--disable-doxygen-html",
+      "--enable-internal-jimtcl",
+      "--enable-dummy",
+      "--enable-remote-bitbang",
+      "--enable-linuxgpiod",
+      "--disable-internal-libjaylink",
+      "--disable-jlink"
+    ],
+    "cflags": "-g -O2 -ffile-prefix-map=/build/openocd=."
+  },
+  "packaging": {
+    "extra_scripts": {
+      "target/plasma_stm32f103xl.cfg": "data/ic-support/target/plasma_stm32f103xl.cfg"
+    },
+    "admission": "scripts/z2/plasma_swd_site_admission.py"
+  },
+  "qualification": {
+    "xl_target_source_lock": "release/openocd-qualification/stm32f103-xl-target-config-source-lock-v2.json",
+    "required_adapter_drivers": ["dummy", "remote_bitbang", "linuxgpiod", "plasma_swd"],
+    "armv7l_shared_library_allowlist": [
+      "linux-vdso", "ld-linux-armhf", "libc", "libm", "libpthread", "libdl", "librt",
+      "libgcc_s", "libudev", "libusb-1.0", "libgpiod"
+    ],
+    "reviewed_upstream_removals": {
+      "adapter_drivers": {"aice": "Andes AICE adapter and nds32 support removed upstream between v0.12.0 and 5088db4c; no PLASMA caller"},
+      "target_types": {
+        "nds32_v2": "nds32 targets removed upstream; no PLASMA caller",
+        "nds32_v3": "nds32 targets removed upstream; no PLASMA caller",
+        "nds32_v3m": "nds32 targets removed upstream; no PLASMA caller"
+      },
+      "flash_drivers": {"rp2040": "renamed upstream to rp2xxx (rp2xxx.c); no PLASMA caller"}
+    }
+  }
+}

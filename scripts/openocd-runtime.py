@@ -36,7 +36,8 @@ PREINSTALL_REFUSAL_PREFIX = "PLASMA_PREINSTALL_REFUSAL="
 SUPPORTED_ARCHITECTURES = {"x86_64": 62, "armv7l": 40}
 MAX_ARCHIVE_FILES = 50000
 MAX_UNCOMPRESSED_BYTES = 2 * 1024 * 1024 * 1024
-VERSION_PATTERN = re.compile(r"Open On-Chip Debugger\s+([0-9]+\.[0-9]+\.[0-9]+)")
+VERSION_PATTERN = re.compile(r"Open On-Chip Debugger\s+([0-9]+\.[0-9]+\.[0-9]+(?:\+dev)?)")
+VERSION_RE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:\+dev)?")
 
 
 class OpenOCDRuntimeArtifactError(RuntimeError):
@@ -274,7 +275,7 @@ def _validate_source_commit(value: str) -> str:
 
 def _validate_version(value: str) -> str:
     version = value.strip()
-    if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version) is None:
+    if VERSION_RE.fullmatch(version) is None:
         raise OpenOCDRuntimeArtifactError(f"invalid OpenOCD version: {value!r}")
     return version
 
@@ -555,6 +556,24 @@ def verify_artifact(
     _verify_hashes(root)
     manifest = _read_json(root / "runtime.json")
     schema = manifest.get("schema_version")
+    if schema == SCHEMA_VERSION_V3:
+        architecture, binary_path = _verify_v3(manifest, root)
+        binary = Path(binary_path)
+        if not os.access(binary, os.X_OK) or _elf_architecture(binary) != architecture:
+            raise OpenOCDRuntimeArtifactError("unified engine binary is not an executable "
+                                              f"{architecture} ELF")
+        scripts = root / _engine_relative(manifest.get("scripts_root"), field="scripts_root")
+        for required_dir in (scripts / "target", scripts / "interface"):
+            if not required_dir.is_dir():
+                raise OpenOCDRuntimeArtifactError(
+                    f"OpenOCD artifact is missing required scripts: {required_dir}")
+        probe = manifest.get("build_probe")
+        dependencies = probe.get("shared_library_dependencies") if isinstance(probe, dict) else None
+        if (not isinstance(dependencies, list) or not dependencies
+                or any(not isinstance(d, str) or "not found" in d for d in dependencies)):
+            raise OpenOCDRuntimeArtifactError("unified engine dependency evidence is invalid")
+        return {"result": "PASS", "archive_sha256": archive_sha256, "manifest": manifest,
+                "root": str(root), "binary": str(binary)}
     if schema not in (SCHEMA_VERSION, SCHEMA_VERSION_V2):
         raise OpenOCDRuntimeArtifactError(
             f"runtime manifest mismatch for schema_version: got {schema!r}")
@@ -704,6 +723,8 @@ def _install_steps(artifact: Path, sidecar: Path | None, product_root: Path,
         )
         manifest = verified["manifest"]
         assert isinstance(manifest, dict)
+        if manifest.get("schema_version") == SCHEMA_VERSION_V3:
+            return _install_v3(verified, product_root, mutate)
         architecture = _normalize_architecture(str(manifest["architecture"]))
         _require_install_target(architecture)
         runtime_id = str(manifest["runtime_id"])
@@ -786,6 +807,568 @@ def _install_steps(artifact: Path, sidecar: Path | None, product_root: Path,
         return evidence
 
 
+# --- Unified PLASMA OpenOCD Engine (schema v3, ADR-0011) -------------------------------
+#
+# The build has two stages. The compile stage (scripts/build-plasma-openocd.sh)
+# produces the binary and the untouched upstream scripts. Its identity is
+# ``build_inputs_sha256``, which can be computed before the build and therefore
+# doubles as the cache key. The packaging stage adds the plasma_ extension CFG
+# and the Site Admission script. ``engine_id`` is derived from the complete
+# payload, so a change to Admission or CFG yields a new engine that reuses the
+# same verified binary.
+
+SCHEMA_VERSION_V3 = 3
+ENGINE_ROLE_V3 = "plasma-openocd-engine"
+ENGINE_INPUTS_SCHEMA = "plasma.openocd.unified-engine-inputs.v1"
+COMPILE_INPUTS_SCHEMA = "plasma.openocd.compile-inputs.v1"
+COMPILE_SCHEMA = "plasma.openocd.compile.v1"
+ENGINE_BUILD_RECIPE = "scripts/build-plasma-openocd.sh"
+ADMISSION_PAYLOAD = "libexec/plasma_swd_site_admission.py"
+SCRIPTS_PAYLOAD = "share/openocd/scripts"
+EXTENSION_PREFIX = "plasma_"
+IMAGE_RE = re.compile(r"docker\.io/[a-z0-9./_-]+@sha256:[0-9a-f]{64}")
+# 0.12 prints "1: ftdi"; 0.12.0+dev prints "ftdi           { jtag swd }".
+ADAPTER_LINE = re.compile(
+    r"^\s*(?:[0-9]+:\s*([A-Za-z0-9_.-]+)|([A-Za-z0-9_.-]+)\s+\{[a-z ]*\})\s*$", re.MULTILINE)
+FLASH_DRIVER_SYMBOL = re.compile(r"&([a-z0-9_]+)_flash\b")
+V3_BOUNDARY = {
+    "starts_openocd_service": False,
+    "qualifies_real_ic": False,
+    "hardware_execution_requires": "root-owned site-worker-engine selection, Site admission and HIL",
+}
+
+
+def _engine_relative(value: object, *, field: str) -> str:
+    pure = _safe_relative(value, field=field)
+    return pure.as_posix()
+
+
+def _load_inject_module(path: Path):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("plasma_inject_native", path)
+    if spec is None or spec.loader is None:
+        raise OpenOCDRuntimeArtifactError(f"cannot load native integration script: {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def engine_build_inputs(inputs_path: Path, *, architecture: str,
+                        repo_root: Path | None = None) -> dict[str, object]:
+    """Canonical *compile* inputs. Packaging inputs are deliberately left out."""
+    repo_root = (repo_root or Path(__file__).resolve().parents[1]).resolve()
+    architecture = _normalize_architecture(architecture)
+    spec = _read_json(inputs_path)
+    if spec.get("schema") != ENGINE_INPUTS_SCHEMA:
+        raise OpenOCDRuntimeArtifactError("unsupported unified engine inputs schema")
+    upstream = spec.get("upstream")
+    native = spec.get("native_driver")
+    compile_spec = spec.get("compile")
+    if not all(isinstance(item, dict) for item in (upstream, native, compile_spec)):
+        raise OpenOCDRuntimeArtifactError("unified engine inputs are incomplete")
+    commit = _validate_source_commit(str(upstream.get("commit", "")))
+    version = _validate_version(str(upstream.get("version", "")))
+    submodules = upstream.get("submodules")
+    if not isinstance(submodules, dict) or set(submodules) != {"jimtcl"}:
+        raise OpenOCDRuntimeArtifactError("upstream submodules must pin exactly jimtcl")
+    submodules = {name: _validate_source_commit(str(sha)) for name, sha in submodules.items()}
+    image = (compile_spec.get("images") or {}).get(architecture)
+    if not isinstance(image, str) or IMAGE_RE.fullmatch(image) is None:
+        raise OpenOCDRuntimeArtifactError(f"build image for {architecture} must be digest-pinned")
+    driver, abi = native.get("adapter_driver"), native.get("driver_abi")
+    if driver != "plasma_swd" or type(abi) is not int:
+        raise OpenOCDRuntimeArtifactError("native driver must be plasma_swd with an integer ABI")
+    source_dir = repo_root / _engine_relative(native.get("source_dir"), field="source_dir")
+    inject_rel = _engine_relative(native.get("inject_script"), field="inject_script")
+    inject = _load_inject_module(repo_root / inject_rel)
+    if getattr(inject, "OPENOCD_SHA", None) != commit:
+        raise OpenOCDRuntimeArtifactError(
+            "native integration script is not source-locked to the upstream commit")
+    files = {name: _sha256(source_dir / name) for name in sorted(inject.COPIES)}
+    inject_sha = _sha256(repo_root / inject_rel)
+    source_identity = _canonical_sha256({"files": files, "inject_script_sha256": inject_sha})
+    for field in ("apt_packages", "configure_flags"):
+        value = compile_spec.get(field)
+        if not isinstance(value, list) or not all(isinstance(x, str) and x for x in value):
+            raise OpenOCDRuntimeArtifactError(f"compile.{field} must be a list of strings")
+    build_inputs = {
+        "schema": COMPILE_INPUTS_SCHEMA,
+        "architecture": architecture,
+        "upstream": {"repository": str(upstream.get("repository")), "commit": commit,
+                     "version": version, "submodules": submodules},
+        "native_driver": {"adapter_driver": driver, "driver_abi": abi,
+                          "source_dir": source_dir.relative_to(repo_root).as_posix(),
+                          "files": files, "inject_script": inject_rel,
+                          "inject_script_sha256": inject_sha,
+                          "source_identity": source_identity},
+        "image": image,
+        "apt_packages": list(compile_spec["apt_packages"]),
+        "prefix": str(compile_spec.get("prefix")),
+        "configure_flags": list(compile_spec["configure_flags"]),
+        "cflags": str(compile_spec.get("cflags")),
+        "recipe_sha256": _sha256(repo_root / ENGINE_BUILD_RECIPE),
+    }
+    return {"build_inputs": build_inputs, "build_inputs_sha256": _canonical_sha256(build_inputs)}
+
+
+def _packaging_spec(inputs_path: Path, repo_root: Path,
+                    admission: Path | None, extra_overrides: Mapping[str, Path]
+                    ) -> tuple[dict[str, Path], Path]:
+    spec = _read_json(inputs_path)
+    packaging = spec.get("packaging")
+    if not isinstance(packaging, dict) or not isinstance(packaging.get("extra_scripts"), dict):
+        raise OpenOCDRuntimeArtifactError("unified engine packaging inputs are incomplete")
+    extras: dict[str, Path] = {}
+    for rel, source in sorted(packaging["extra_scripts"].items()):
+        extras[_engine_relative(rel, field="extra_scripts")] = (
+            repo_root / _engine_relative(source, field="extra_scripts"))
+    for rel, source in extra_overrides.items():
+        rel = _engine_relative(rel, field="extra_scripts")
+        if rel not in extras:
+            raise OpenOCDRuntimeArtifactError(f"override names an undeclared extension: {rel}")
+        extras[rel] = source
+    for rel in extras:
+        if not PurePosixPath(rel).name.startswith(EXTENSION_PREFIX):
+            raise OpenOCDRuntimeArtifactError(f"extension without {EXTENSION_PREFIX} prefix: {rel}")
+    admission_path = admission or repo_root / _engine_relative(
+        packaging.get("admission"), field="admission")
+    return extras, admission_path
+
+
+def _upstream_scripts_digest(scripts: Path, *, exclude: set[str]) -> tuple[int, str]:
+    """Same algorithm as the compile-stage integrity check (paths + bytes)."""
+    names = sorted(path.relative_to(scripts).as_posix() for path in _iter_regular_files(scripts)
+                   if path.relative_to(scripts).as_posix() not in exclude)
+    digest = hashlib.sha256()
+    for rel in names:
+        digest.update(rel.encode() + b"\0" + (scripts / rel).read_bytes())
+    return len(names), digest.hexdigest()
+
+
+def _parse_adapters(text: str) -> list[str]:
+    return sorted({a or b for a, b in ADAPTER_LINE.findall(text)})
+
+
+def _parse_target_types(text: str) -> list[str]:
+    """``target types`` prints one name per line (0.12.0+dev) or one line (0.12)."""
+    _, marker, rest = text.partition("PLASMA_TARGET_TYPES=")
+    if not marker:
+        raise OpenOCDRuntimeArtifactError("target types probe produced no list")
+    names = rest.split("shutdown command invoked", 1)[0].split()
+    if not names:
+        raise OpenOCDRuntimeArtifactError("target types probe produced an empty list")
+    return sorted(set(names))
+
+
+def flash_driver_registry(drivers_c: str) -> list[str]:
+    """OpenOCD's NOR flash registry is one unconditional array in drivers.c."""
+    body = drivers_c.split("flash_drivers[]", 1)
+    if len(body) != 2:
+        raise OpenOCDRuntimeArtifactError("flash driver registry not found")
+    return sorted(set(FLASH_DRIVER_SYMBOL.findall(body[1].split("};", 1)[0])))
+
+
+def seal_compile(directory: Path, *, architecture: str) -> dict[str, object]:
+    """Record the compile-stage identity and its host-side evidence as compile.json."""
+    directory = directory.resolve()
+    architecture = _normalize_architecture(architecture)
+    stated = _read_json(directory / "build-inputs.json")
+    build_inputs = stated.get("build_inputs")
+    if (not isinstance(build_inputs, dict)
+            or stated.get("build_inputs_sha256") != _canonical_sha256(build_inputs)
+            or build_inputs.get("architecture") != architecture):
+        raise OpenOCDRuntimeArtifactError("compile build inputs are not hash-bound")
+    binary = directory / "prefix" / "bin" / "openocd"
+    if _elf_architecture(binary) != architecture:
+        raise OpenOCDRuntimeArtifactError("compiled binary architecture mismatch")
+    banner = next((line.strip() for line in
+                   (directory / "version.txt").read_text(encoding="utf-8").splitlines()
+                   if "Open On-Chip Debugger" in line), "")
+    match = VERSION_PATTERN.search(banner)
+    upstream_version = build_inputs["upstream"]["version"]
+    if match is None or match.group(1) != upstream_version:
+        raise OpenOCDRuntimeArtifactError(
+            f"compiled OpenOCD banner does not report {upstream_version}: {banner!r}")
+    adapters = _parse_adapters((directory / "adapter-list.txt").read_text(encoding="utf-8"))
+    driver = build_inputs["native_driver"]["adapter_driver"]
+    if driver not in adapters:
+        raise OpenOCDRuntimeArtifactError(f"compiled binary does not register {driver}")
+    integrity = _read_json(directory / "upstream-integrity.json")
+    dependencies = [line.strip() for line in
+                    (directory / "ldd.txt").read_text(encoding="utf-8").splitlines() if line.strip()]
+    if not dependencies or any("not found" in line for line in dependencies):
+        raise OpenOCDRuntimeArtifactError("compiled binary shared-library evidence is invalid")
+    compiled = {
+        "schema": COMPILE_SCHEMA,
+        "architecture": architecture,
+        "build_inputs": build_inputs,
+        "build_inputs_sha256": stated["build_inputs_sha256"],
+        "binary_sha256": _sha256(binary),
+        "version_banner": banner,
+        "adapter_drivers": adapters,
+        "target_types": _parse_target_types(
+            (directory / "target-types.txt").read_text(encoding="utf-8")),
+        "flash_drivers": flash_driver_registry(
+            (directory / "flash-drivers.c").read_text(encoding="utf-8")),
+        "upstream_scripts": integrity["upstream_scripts"],
+        "upstream_scripts_sha256": integrity["upstream_scripts_sha256"],
+        "integration_patch_sha256": _sha256(directory / "integration.patch"),
+        "toolchain_sha256": _sha256(directory / "toolchain.txt"),
+        "shared_library_dependencies": dependencies,
+        "host_denials": {
+            "unowned_init": "PS_OWNER_SITE_NOT_SELECTED",
+            "site1_init": re.search(
+                r"PS_OWNER_[A-Z_]+",
+                (directory / "plasma-swd-site1-init.txt").read_text(encoding="utf-8")).group(0),
+        },
+    }
+    (directory / "compile.json").write_text(
+        json.dumps(compiled, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return compiled
+
+
+def _normalize_payload_modes(payload: Path) -> None:
+    for path in [payload, *payload.rglob("*")]:
+        if path.is_symlink():
+            raise OpenOCDRuntimeArtifactError(f"engine payload contains a symlink: {path}")
+        executable = path.is_dir() or path == payload / "bin" / "openocd"
+        path.chmod(0o755 if executable else 0o644)
+
+
+def package_engine(*, compile_dir: Path, inputs_path: Path, output_dir: Path,
+                   repo_root: Path | None = None, admission: Path | None = None,
+                   extra_overrides: Mapping[str, Path] | None = None) -> dict[str, object]:
+    """Repackage a sealed compile into an immutable, content-addressed v3 engine."""
+    repo_root = (repo_root or Path(__file__).resolve().parents[1]).resolve()
+    compile_dir, output_dir = compile_dir.resolve(), output_dir.resolve()
+    compiled = _read_json(compile_dir / "compile.json")
+    if compiled.get("schema") != COMPILE_SCHEMA:
+        raise OpenOCDRuntimeArtifactError("not a sealed unified engine compile")
+    architecture = _normalize_architecture(str(compiled.get("architecture")))
+    expected = engine_build_inputs(inputs_path, architecture=architecture, repo_root=repo_root)
+    if (compiled.get("build_inputs") != expected["build_inputs"]
+            or compiled.get("build_inputs_sha256") != expected["build_inputs_sha256"]):
+        raise OpenOCDRuntimeArtifactError(
+            "compiled binary was built from different compile inputs (stale cache)",
+            code="OPENOCD_COMPILE_INPUTS_MISMATCH")
+    prefix = compile_dir / "prefix"
+    binary = prefix / "bin" / "openocd"
+    if _sha256(binary) != compiled.get("binary_sha256") or _elf_architecture(binary) != architecture:
+        raise OpenOCDRuntimeArtifactError("compiled binary differs from its sealed identity")
+    extras, admission_path = _packaging_spec(inputs_path, repo_root, admission,
+                                             dict(extra_overrides or {}))
+    build_inputs = expected["build_inputs"]
+    upstream = build_inputs["upstream"]
+    native = build_inputs["native_driver"]
+    runtime_id = f"{upstream['version']}-{upstream['commit'][:12]}"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="plasma-openocd-engine-") as temporary:
+        root = Path(temporary) / ROOT_NAME
+        payload = root / "payload"
+        root.mkdir()
+        shutil.copytree(prefix, payload, symlinks=False)
+        scripts = payload / SCRIPTS_PAYLOAD
+        count, upstream_digest = _upstream_scripts_digest(scripts, exclude=set())
+        if (count, upstream_digest) != (compiled.get("upstream_scripts"),
+                                        compiled.get("upstream_scripts_sha256")):
+            raise OpenOCDRuntimeArtifactError("compiled upstream scripts changed after sealing")
+        extensions: dict[str, str] = {}
+        for rel, source in extras.items():
+            destination = scripts / rel
+            if destination.exists():
+                raise OpenOCDRuntimeArtifactError(f"extension shadows upstream script: {rel}")
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, destination)
+            extensions[rel] = _sha256(destination)
+        (payload / ADMISSION_PAYLOAD).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(admission_path, payload / ADMISSION_PAYLOAD)
+        _normalize_payload_modes(payload)
+        payload_sha256 = _payload_sha256(payload)
+        engine_id = engine_id_for(runtime_id, payload_sha256)
+        manifest = {
+            "schema_version": SCHEMA_VERSION_V3,
+            "role": ENGINE_ROLE_V3,
+            "platform": "linux",
+            "target_arch": architecture,
+            "upstream_repository": upstream["repository"],
+            "upstream_version": upstream["version"],
+            "upstream_commit": upstream["commit"],
+            "upstream_submodules": upstream["submodules"],
+            "runtime_id": runtime_id,
+            "engine_id": engine_id,
+            "plasma_driver_source_identity": native["source_identity"],
+            "integration_patch_sha256": compiled["integration_patch_sha256"],
+            "build_inputs": build_inputs,
+            "build_inputs_sha256": expected["build_inputs_sha256"],
+            "toolchain_sha256": compiled["toolchain_sha256"],
+            "binary": "payload/bin/openocd",
+            "binary_sha256": compiled["binary_sha256"],
+            "scripts_root": f"payload/{SCRIPTS_PAYLOAD}",
+            "scripts_sha256": _payload_sha256(scripts),
+            "upstream_scripts": count,
+            "upstream_scripts_sha256": upstream_digest,
+            "plasma_extensions": extensions,
+            "admission": f"payload/{ADMISSION_PAYLOAD}",
+            "admission_sha256": _sha256(payload / ADMISSION_PAYLOAD),
+            "payload_sha256": payload_sha256,
+            "adapter_driver": native["adapter_driver"],
+            "driver_abi": native["driver_abi"],
+            "adapter_drivers": compiled["adapter_drivers"],
+            "target_types": compiled["target_types"],
+            "flash_drivers": compiled["flash_drivers"],
+            "relocatable": True,
+            "build_probe": {"version_banner": compiled["version_banner"],
+                            "shared_library_dependencies": compiled["shared_library_dependencies"],
+                            "host_denials": compiled["host_denials"]},
+            "qualification_boundary": dict(V3_BOUNDARY),
+        }
+        (root / "runtime.json").write_text(
+            json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        _write_internal_hashes(root)
+        artifact = output_dir / f"plasma-openocd-{engine_id}-linux-{architecture}.tar.gz"
+        for path in (artifact, Path(str(artifact) + ".sha256"),
+                     Path(str(artifact) + ".manifest.json")):
+            if path.exists():
+                raise OpenOCDRuntimeArtifactError(f"refusing to overwrite existing artifact: {path}")
+        _write_reproducible_archive(root, artifact)
+    _write_sidecar(artifact)
+    # The archive digest cannot live inside the archive: detached manifest.
+    detached = {**manifest, "artifact": artifact.name, "artifact_sha256": _sha256(artifact)}
+    Path(str(artifact) + ".manifest.json").write_text(
+        json.dumps(detached, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return {"result": "PASS", "artifact": str(artifact), **_identity_v3(detached)}
+
+
+def _identity_v3(manifest: Mapping[str, object]) -> dict[str, object]:
+    keys = ("engine_id", "target_arch", "upstream_version", "upstream_commit",
+            "plasma_driver_source_identity", "build_inputs_sha256", "binary_sha256",
+            "scripts_sha256", "admission_sha256", "payload_sha256", "artifact_sha256",
+            "adapter_driver", "driver_abi")
+    return {key: manifest.get(key) for key in keys if key in manifest}
+
+
+def _verify_v3(manifest: Mapping[str, object], root: Path) -> tuple[str, str]:
+    if manifest.get("role") != ENGINE_ROLE_V3 or manifest.get("platform") != "linux":
+        raise OpenOCDRuntimeArtifactError("unified engine manifest role/platform mismatch")
+    if "install_root" in manifest or manifest.get("relocatable") is not True:
+        raise OpenOCDRuntimeArtifactError("unified engine must be relocatable")
+    architecture = _normalize_architecture(str(manifest.get("target_arch", "")))
+    version = _validate_version(str(manifest.get("upstream_version", "")))
+    commit = _validate_source_commit(str(manifest.get("upstream_commit", "")))
+    runtime_id = f"{version}-{commit[:12]}"
+    payload_sha256 = str(manifest.get("payload_sha256"))
+    if (manifest.get("runtime_id") != runtime_id
+            or manifest.get("engine_id") != engine_id_for(runtime_id, payload_sha256)):
+        raise OpenOCDRuntimeArtifactError("engine_id does not match upstream identity and payload")
+    inputs = manifest.get("build_inputs")
+    if (not isinstance(inputs, dict) or manifest.get("build_inputs_sha256") != _canonical_sha256(inputs)
+            or inputs.get("architecture") != architecture
+            or inputs.get("upstream", {}).get("commit") != commit
+            or inputs.get("native_driver", {}).get("source_identity")
+            != manifest.get("plasma_driver_source_identity")):
+        raise OpenOCDRuntimeArtifactError("unified engine build inputs are not hash-bound")
+    payload = root / "payload"
+    if _payload_sha256(payload) != payload_sha256:
+        raise OpenOCDRuntimeArtifactError("OpenOCD payload identity mismatch")
+    binary = root / _engine_relative(manifest.get("binary"), field="binary")
+    scripts = root / _engine_relative(manifest.get("scripts_root"), field="scripts_root")
+    admission = root / _engine_relative(manifest.get("admission"), field="admission")
+    if (_sha256(binary) != manifest.get("binary_sha256")
+            or _payload_sha256(scripts) != manifest.get("scripts_sha256")
+            or _sha256(admission) != manifest.get("admission_sha256")):
+        raise OpenOCDRuntimeArtifactError("unified engine component digest mismatch")
+    extensions = manifest.get("plasma_extensions")
+    if not isinstance(extensions, dict):
+        raise OpenOCDRuntimeArtifactError("plasma_extensions must be an object")
+    for rel, digest in extensions.items():
+        rel = _engine_relative(rel, field="plasma_extensions")
+        if not PurePosixPath(rel).name.startswith(EXTENSION_PREFIX) or _sha256(scripts / rel) != digest:
+            raise OpenOCDRuntimeArtifactError(f"PLASMA extension invalid: {rel}")
+    if _upstream_scripts_digest(scripts, exclude=set(extensions)) != (
+            manifest.get("upstream_scripts"), manifest.get("upstream_scripts_sha256")):
+        raise OpenOCDRuntimeArtifactError("official OpenOCD scripts were modified, added or removed")
+    drivers = manifest.get("adapter_drivers")
+    if (not isinstance(drivers, list) or manifest.get("adapter_driver") not in drivers
+            or manifest.get("adapter_driver") != inputs["native_driver"]["adapter_driver"]
+            or manifest.get("driver_abi") != inputs["native_driver"]["driver_abi"]):
+        raise OpenOCDRuntimeArtifactError("unified engine driver/ABI evidence is invalid")
+    if manifest.get("qualification_boundary") != V3_BOUNDARY:
+        raise OpenOCDRuntimeArtifactError("unified engine qualification boundary is invalid")
+    return architecture, str(binary)
+
+
+def _run_openocd(binary: Path, scripts: Path, *commands: str) -> tuple[int, str]:
+    argv = [str(binary)] + ([] if scripts == Path(".") else ["-s", str(scripts)])
+    for command in commands:
+        argv += ["-c", command]
+    completed = subprocess.run(argv, check=False, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, text=True, timeout=60)
+    return completed.returncode, completed.stdout
+
+
+def qualify_engine(artifact: Path, *, sidecar: Path | None, inputs_path: Path,
+                   product_root: Path, generic_binary: Path | None = None,
+                   generic_scripts: Path | None = None,
+                   generic_flash_drivers_c: Path | None = None) -> dict[str, object]:
+    """Host-only acceptance of one installed v3 engine (dummy/noinit; never a Site).
+
+    It installs the engine (relocated below ``product_root``) and checks that a
+    reinstall reuses it. It then compares the adapter, target and flash
+    registries against the Generic engine, minus the reviewed upstream removals,
+    checks that plasma_swd refuses to initialize, and validates the STM32F103 C8
+    geometry and the XL extension's two banks.
+    """
+    spec = _read_json(inputs_path).get("qualification")
+    if not isinstance(spec, dict):
+        raise OpenOCDRuntimeArtifactError("unified engine qualification inputs are missing")
+    removals = spec.get("reviewed_upstream_removals") or {}
+    checks: dict[str, object] = {}
+    first = install_artifact(artifact, sidecar=sidecar, product_root=product_root)
+    again = install_artifact(artifact, sidecar=sidecar, product_root=product_root)
+    if first.get("reused") is not False or again.get("reused") is not True:
+        raise OpenOCDRuntimeArtifactError("engine install/reuse contract failed")
+    root = Path(str(first["engine_root"]))
+    binary, scripts = root / "bin" / "openocd", root / SCRIPTS_PAYLOAD
+    checks["install_reuse"] = "PASS"
+    other = install_artifact(artifact, sidecar=sidecar, product_root=product_root / "relocated")
+    for engine_root in (root, Path(str(other["engine_root"]))):
+        # Relocatable: without -s, the binary finds the scripts of its own install.
+        rc, out = _run_openocd(engine_root / "bin" / "openocd", Path("."),
+                               "puts [find target/plasma_stm32f103xl.cfg]", "shutdown")
+        found = [Path(line.strip()).resolve() for line in out.splitlines()
+                 if line.strip().endswith("plasma_stm32f103xl.cfg")]
+        if rc != 0 or found != [(engine_root / SCRIPTS_PAYLOAD / "target"
+                                 / "plasma_stm32f103xl.cfg").resolve()]:
+            raise OpenOCDRuntimeArtifactError(f"engine is not relocatable: {out[-300:]}")
+    checks["relocatable_install"] = "PASS"
+
+    def need(name: str, ok: bool, detail: object = None) -> None:
+        checks[name] = "PASS" if ok else {"result": "FAIL", "detail": detail}
+
+    rc, out = _run_openocd(binary, scripts, "adapter list", "shutdown")
+    adapters = set(_parse_adapters(out))
+    required = set(spec.get("required_adapter_drivers") or [])
+    need("required_adapter_drivers", rc == 0 and required <= adapters, sorted(required - adapters))
+    rc, out = _run_openocd(binary, scripts, 'echo "PLASMA_TARGET_TYPES=[target types]"', "shutdown")
+    targets = set(_parse_target_types(out))
+    manifest = _read_json(root / "plasma-runtime.json")
+    flash = set(manifest.get("flash_drivers") or [])
+    registry: dict[str, object] = {"adapter_drivers": sorted(adapters),
+                                   "target_types": sorted(targets), "flash_drivers": sorted(flash)}
+    if generic_binary is not None and generic_scripts is not None:
+        rc, out = _run_openocd(generic_binary, generic_scripts, "adapter list", "shutdown")
+        g_adapters = set(_parse_adapters(out))
+        rc2, out2 = _run_openocd(generic_binary, generic_scripts,
+                                 'echo "PLASMA_TARGET_TYPES=[target types]"', "shutdown")
+        g_targets = set(_parse_target_types(out2))
+        lost_adapters = g_adapters - adapters - set(removals.get("adapter_drivers") or {})
+        lost_targets = g_targets - targets - set(removals.get("target_types") or {})
+        need("generic_adapter_registry_superset", rc == 0 and not lost_adapters, sorted(lost_adapters))
+        need("generic_target_types_superset", rc2 == 0 and not lost_targets, sorted(lost_targets))
+        registry["generic_adapter_drivers"] = sorted(g_adapters)
+        registry["added_adapter_drivers"] = sorted(adapters - g_adapters)
+        registry["added_target_types"] = sorted(targets - g_targets)
+    if generic_flash_drivers_c is not None:
+        g_flash = set(flash_driver_registry(generic_flash_drivers_c.read_text(encoding="utf-8")))
+        renamed = {name for name in removals.get("flash_drivers") or {}}
+        lost_flash = {name for name in g_flash - flash if name not in renamed}
+        need("generic_flash_registry_superset", not lost_flash, sorted(lost_flash))
+        registry["added_flash_drivers"] = sorted(flash - g_flash)
+    rc, out = _run_openocd(binary, scripts, "adapter driver dummy", "shutdown")
+    need("dummy_adapter", rc == 0, out[-300:])
+    rc, out = _run_openocd(binary, scripts, "adapter driver plasma_swd", "transport select swd",
+                           "init", "shutdown")
+    need("plasma_swd_unowned_init_denied", rc != 0 and "PS_OWNER_SITE_NOT_SELECTED" in out, out[-300:])
+    rc, out = _run_openocd(binary, scripts, "adapter driver plasma_swd", "plasma_swd site 1",
+                           "transport select swd", "init", "shutdown")
+    need("plasma_swd_site1_init_denied",
+         rc != 0 and re.search(r"PS_OWNER_(SITE_LOCK_UNAVAILABLE|PL_IMAGE_NOT_LOADED|ROOT_REQUIRED|"
+                               r"DEVMEM_OPEN_FAILED)", out) is not None, out[-300:])
+    rc, out = _run_openocd(
+        binary, scripts, "noinit", "adapter driver dummy", "transport select jtag",
+        "set FLASH_SIZE 0x10000", "source [find target/stm32f1x.cfg]",
+        "set __b [lindex [flash list] 0]", "array set __p $__b",
+        'echo "PLASMA_C8=$__p(driver):$__p(base):$__p(size)"', "shutdown")
+    c8 = re.search(r"PLASMA_C8=(\w+):(\w+):(\w+)", out)
+    need("stm32f103c8_geometry", rc == 0 and c8 is not None and c8.group(1) == "stm32f1x"
+         and (int(c8.group(2), 0), int(c8.group(3), 0)) == (0x08000000, 0x10000), out[-300:])
+    rc, out = _run_openocd(
+        binary, scripts, "noinit", "adapter driver dummy", "transport select jtag",
+        "source [find target/stm32f1x.cfg]", "source [find target/plasma_stm32f103xl.cfg]",
+        "flash banks", "shutdown")
+    lock = _read_json(inputs_path.resolve().parents[1] / _engine_relative(
+        spec.get("xl_target_source_lock"), field="xl_target_source_lock"))
+
+    def git_blob(path: Path) -> str:
+        data = path.read_bytes()
+        return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+    need("stm32f103xl_source_lock",
+         git_blob(scripts / "target/stm32f1x.cfg") == lock["base_target_config"]["git_blob_sha1"]
+         and _sha256(scripts / "target/plasma_stm32f103xl.cfg") == lock["extension"]["sha256"]
+         and manifest.get("upstream_commit") == lock["source_commit"],
+         lock.get("source_lock_id"))
+    need("stm32f103xl_extension_two_banks",
+         rc == 0 and re.search(r"#0 .*0x08000000", out) is not None
+         and re.search(r"#1 .*0x08080000", out) is not None, out[-400:])
+    if _normalize_architecture(platform.machine()) == "armv7l":
+        allowed = tuple(spec.get("armv7l_shared_library_allowlist") or ())
+        deps = _ldd_dependencies(binary)
+        unexpected = [d for d in deps
+                      if not any(re.search(rf"(^|/|\s){re.escape(a)}(\.so|\b)", d) for a in allowed)]
+        need("armv7l_shared_library_allowlist", not unexpected, unexpected)
+    failed = {k: v for k, v in checks.items() if v != "PASS"}
+    return {"result": "FAIL" if failed else "PASS", "engine_id": manifest.get("engine_id"),
+            "target_arch": manifest.get("target_arch"), "checks": checks, "registry": registry,
+            "qualification_scope": "Host-only software acceptance; no Site, FPGA, DUT or IC "
+                                   "qualification; existing L2/L3 evidence is not transferred"}
+
+
+def _install_v3(verified: Mapping[str, object], product_root: Path, mutate) -> dict[str, object]:
+    """Immutable, relocatable install of one unified engine (engine_id directory).
+
+    Deliberately writes no ``install/openocd-runtime.json``: that receipt is the
+    Generic deployment contract, and Engine selection is the root-owned
+    ``site-worker-engine.json`` (U2). This only installs; it never selects.
+    """
+    manifest = verified["manifest"]
+    assert isinstance(manifest, dict)
+    _require_install_target(_normalize_architecture(str(manifest["target_arch"])))
+    engine_id = str(manifest["engine_id"])
+    source_root = Path(str(verified["root"])) / "payload"
+    engines_root = product_root / "programming-engines" / "openocd"
+    target = engines_root / engine_id
+    reused = target.exists()
+    if reused:
+        retained = _read_json(target / "plasma-runtime.json")
+        for field in ("engine_id", "payload_sha256", "binary_sha256", "admission_sha256",
+                      "scripts_sha256", "build_inputs_sha256"):
+            if retained.get(field) != manifest.get(field):
+                raise OpenOCDRuntimeArtifactError(
+                    f"existing OpenOCD engine identity mismatch for {field}",
+                    code="OPENOCD_INSTALLED_IDENTITY_MISMATCH")
+        _verify_installed_payload(source_root, target)
+    else:
+        mutate()
+        engines_root.mkdir(parents=True, exist_ok=True)
+        staging = engines_root / f".{engine_id}.tmp-{os.getpid()}"
+        if staging.exists():
+            shutil.rmtree(staging)
+        shutil.copytree(source_root, staging, symlinks=False)
+        (staging / "plasma-runtime.json").write_text(
+            json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        os.replace(staging, target)
+    installed_version, banner = _probe_openocd(target / "bin" / "openocd")
+    if installed_version != manifest["upstream_version"]:
+        raise OpenOCDRuntimeArtifactError(
+            f"installed OpenOCD version mismatch: expected {manifest['upstream_version']}, "
+            f"got {installed_version}")
+    return {"result": "PASS", "engine_root": str(target), "reused": reused,
+            "version_banner": banner, "shared_library_dependencies": _ldd_dependencies(
+                target / "bin" / "openocd"),
+            **_identity_v3({**manifest, "artifact_sha256": verified["archive_sha256"]})}
+
+
 def check_pin(artifact: Path, *, sidecar: Path | None, pins_path: Path) -> dict[str, object]:
     """The built (or cached) artifact must be exactly the pinned immutable one."""
     pins = _read_json(pins_path)
@@ -799,7 +1382,11 @@ def check_pin(artifact: Path, *, sidecar: Path | None, pins_path: Path) -> dict[
         "build_inputs_sha256": manifest.get("build_inputs_sha256"),
         "artifact_sha256": verified["archive_sha256"],
     }
-    architecture = str(manifest["architecture"])
+    if manifest.get("schema_version") == SCHEMA_VERSION_V3:
+        actual["binary_sha256"] = manifest.get("binary_sha256")
+        architecture = str(manifest["target_arch"])
+    else:
+        architecture = str(manifest["architecture"])
     pinned = (pins.get("artifacts") or {}).get(architecture)
     if not isinstance(pinned, dict):
         raise OpenOCDRuntimeArtifactError(
@@ -839,6 +1426,34 @@ def main(argv: Sequence[str] | None = None) -> int:
     pin.add_argument("--sidecar", type=Path)
     pin.add_argument("--pins", type=Path, required=True)
 
+    inputs = sub.add_parser("engine-inputs", help="unified engine compile inputs + cache key")
+    inputs.add_argument("--inputs", type=Path, required=True)
+    inputs.add_argument("--architecture", required=True)
+    inputs.add_argument("--output", type=Path)
+
+    seal = sub.add_parser("seal-compile")
+    seal.add_argument("--directory", type=Path, required=True)
+    seal.add_argument("--architecture", required=True)
+
+    package = sub.add_parser("package-engine")
+    package.add_argument("--compile", type=Path, required=True, dest="compile_dir")
+    package.add_argument("--inputs", type=Path, required=True)
+    package.add_argument("--output-dir", type=Path, required=True)
+    package.add_argument("--admission", type=Path,
+                         help="override Admission source (repack acceptance only)")
+    package.add_argument("--extra-script", action="append", default=[], metavar="REL=PATH",
+                         help="override a declared extension source (repack acceptance only)")
+
+    qualify = sub.add_parser("qualify")
+    qualify.add_argument("artifact", type=Path)
+    qualify.add_argument("--sidecar", type=Path)
+    qualify.add_argument("--inputs", type=Path, required=True)
+    qualify.add_argument("--product-root", type=Path, required=True)
+    qualify.add_argument("--generic-openocd", type=Path)
+    qualify.add_argument("--generic-scripts", type=Path)
+    qualify.add_argument("--generic-flash-drivers-c", type=Path)
+    qualify.add_argument("--output", type=Path)
+
     install = sub.add_parser("install")
     install.add_argument("artifact", type=Path)
     install.add_argument("--sidecar", type=Path)
@@ -864,6 +1479,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 )
                 manifest = result["manifest"]
                 assert isinstance(manifest, dict)
+                if manifest.get("schema_version") == SCHEMA_VERSION_V3:
+                    print(json.dumps({"result": "PASS", **_identity_v3(
+                        {**manifest, "artifact_sha256": result["archive_sha256"]})},
+                        indent=2, sort_keys=True))
+                    return 0
                 result = {
                     "result": "PASS",
                     "archive_sha256": result["archive_sha256"],
@@ -878,6 +1498,37 @@ def main(argv: Sequence[str] | None = None) -> int:
                 }
         elif args.command == "check-pin":
             result = check_pin(args.artifact, sidecar=args.sidecar, pins_path=args.pins)
+        elif args.command == "engine-inputs":
+            result = engine_build_inputs(args.inputs, architecture=args.architecture)
+            if args.output is not None:
+                args.output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n",
+                                       encoding="utf-8")
+        elif args.command == "seal-compile":
+            compiled = seal_compile(args.directory, architecture=args.architecture)
+            result = {"result": "PASS", **{k: compiled[k] for k in (
+                "architecture", "build_inputs_sha256", "binary_sha256", "version_banner")}}
+        elif args.command == "package-engine":
+            overrides = {}
+            for item in args.extra_script:
+                rel, sep, path = item.partition("=")
+                if not sep:
+                    raise OpenOCDRuntimeArtifactError("--extra-script expects REL=PATH")
+                overrides[rel] = Path(path)
+            result = package_engine(compile_dir=args.compile_dir, inputs_path=args.inputs,
+                                    output_dir=args.output_dir, admission=args.admission,
+                                    extra_overrides=overrides)
+        elif args.command == "qualify":
+            result = qualify_engine(
+                args.artifact, sidecar=args.sidecar, inputs_path=args.inputs,
+                product_root=args.product_root, generic_binary=args.generic_openocd,
+                generic_scripts=args.generic_scripts,
+                generic_flash_drivers_c=args.generic_flash_drivers_c)
+            if args.output is not None:
+                args.output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n",
+                                       encoding="utf-8")
+            if result["result"] != "PASS":
+                print(json.dumps(result, indent=2, sort_keys=True))
+                return 1
         else:
             result = install_artifact(
                 args.artifact,
