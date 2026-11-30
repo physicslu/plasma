@@ -9,6 +9,7 @@ immutable release staging, systemd activation, readiness and rollback.
 from __future__ import annotations
 
 import argparse
+import base64
 import fcntl
 import hashlib
 import re
@@ -60,6 +61,14 @@ CONTROL_PLANE_SNAPSHOT_SCHEMA = "plasma.ppu.control-plane-snapshot.v1"
 RETIRED_CONTROL_PLANE_FILES = ("ppu-z2-installer-core.py",)
 CONTROL_PLANE_SERVICES = ("plasma-package-control.service", "plasma-site-worker.service")
 ENGINE_SELECTION_NAME = "site-worker-engine.json"
+# ADR-0011 / U2: the Runtime deployment selects the Kit-pinned Unified OpenOCD
+# engine in the SAME transaction. The previous selection record (full bytes +
+# SHA-256) is kept durably next to the journal, under the same lock and keyed by
+# the same transaction id, so rollback, failure and interruption restore it.
+# It is a separate file because pre-U2 coordinators reject unknown journal
+# fields, and a later rollback to such a Runtime must still read the journal.
+ENGINE_SELECTION_JOURNAL_NAME = "deployment-engine-selection.json"
+ENGINE_SELECTION_JOURNAL_SCHEMA = "plasma.ppu.deployment-engine-selection.v1"
 
 
 class DeploymentError(RuntimeError):
@@ -113,6 +122,10 @@ class DeploymentPaths:
     def running_code(self) -> Path:
         return self.bootstrap_state_root / "bootstrap-running-code.json"
 
+    @property
+    def engine_selection_journal(self) -> Path:
+        return self.bootstrap_state_root / ENGINE_SELECTION_JOURNAL_NAME
+
 
 @dataclass(frozen=True)
 class DeploymentRequest:
@@ -126,6 +139,9 @@ class DeploymentRequest:
     site_count: int = 8  # Fresh-install topology; existing canonical config wins.
     qualification_fail_health_check: bool = False
     api_transaction_id: str | None = None
+    # Kit-pinned Unified OpenOCD engine (already installed by openocd-runtime.py).
+    # None = this deployment does not manage the engine selection.
+    openocd_engine_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -258,6 +274,10 @@ class _ControlPlaneNotMutated(DeploymentError):
     """Control-plane snapshot could not be taken; nothing was replaced."""
 
 
+class _EngineSelectionFailed(DeploymentError):
+    """Writing or checking the Kit-pinned engine selection failed before activation."""
+
+
 class _ControlPlaneInstallFailed(DeploymentError):
     """Control-plane files may be partially replaced; restore the snapshot."""
 
@@ -268,6 +288,14 @@ def _file_sha256(path: Path) -> str:
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def _fsync_directory(path: Path) -> None:
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def _write_private_atomic(path: Path, payload: bytes, mode: int) -> None:
@@ -353,8 +381,12 @@ class DeploymentCoordinator:
         quiescence_lease: Callable[[], Any] | None = None,
         runtime_restart_quiesce: Callable[[], Any] | None = None,
         runtime_control_socket: Path | None = None,
+        engine_require_root: bool = True,
     ) -> None:
         self.paths = paths
+        # Root ownership of engine files is part of the Worker's own check;
+        # only Host-only tests running unprivileged turn it off.
+        self.engine_require_root = engine_require_root
         self.installer = installer
         self.clock = clock
         self.transaction_id_factory = transaction_id_factory
@@ -504,9 +536,23 @@ class DeploymentCoordinator:
                 and self.paths.bootstrap_state_root.resolve().is_relative_to(
                     Path(tempfile.gettempdir()).resolve())):
             return
+        # A Runtime deployment that did not reach runtime_active never keeps
+        # the engine it selected: the journaled previous selection is put back
+        # (idempotent; the deployment itself stays fenced for recovery).
+        engine_note = ""
+        if previous.kind == "ppu-runtime":
+            try:
+                restored = self._restore_engine_selection(previous.transaction_id,
+                                                          "interrupted_transaction")
+            except DeploymentError as exc:
+                engine_note = f"; engine selection restore FAILED: {exc}"
+            else:
+                if restored is not None:
+                    engine_note = "; previous engine selection restored"
         if previous.state == "recovery_required":
             raise DeploymentError(
                 "previous deployment requires recovery before another transaction may start"
+                + engine_note
             )
         interrupted_state = previous.state
         self.journal.write(
@@ -516,6 +562,7 @@ class DeploymentCoordinator:
             error_message=(
                 "previous deployment ended without a terminal result while in state "
                 f"{interrupted_state}; inspect active release/service state before recovery"
+                + engine_note
             ),
         )
         raise DeploymentError(
@@ -1355,14 +1402,25 @@ class DeploymentCoordinator:
 
     # --- PR-B Full-Copy control plane -------------------------------------------------
 
-    def _verify_control_plane(self, verified: Any) -> Any:
-        """Release control plane + Adapter ABI against the selected engine."""
+    def _verify_control_plane(self, verified: Any,
+                              engine_id: str | None = None) -> tuple[Any, dict[str, Any] | None]:
+        """Release control plane + Adapter ABI against the engine the Worker
+        will run after this deployment (the Kit-pinned one, else the current)."""
         verify = getattr(self.installer, "verify_control_plane", None)
         if verify is None:
             raise DeploymentError("RELEASE_CONTROL_PLANE_UNSUPPORTED_INSTALLER")
         plane = verify(verified)
+        engine_plan = self._plan_engine_selection(plane, engine_id)
         record = self.paths.config_root / ENGINE_SELECTION_NAME
-        if record.exists() or record.is_symlink():
+        if engine_plan is not None:
+            selection = engine_plan["record"]
+            driver, abi = selection["adapter_driver"], selection["driver_abi"]
+            supported = plane.manifest["site_adapter"]["driver_abi"]
+            if type(driver) is not str or type(abi) is not int or abi not in supported.get(driver, ()):
+                raise DeploymentError(
+                    f"SITE_ADAPTER_ABI_INCOMPATIBLE: Kit engine {driver!r} ABI {abi!r}; "
+                    f"release supports {supported}")
+        elif record.exists() or record.is_symlink():
             # The new Worker pins this selection at startup; an unsupported
             # driver ABI would leave every Site ENGINE_NOT_READY after restart.
             try:
@@ -1377,7 +1435,160 @@ class DeploymentCoordinator:
                 raise DeploymentError(
                     f"SITE_ADAPTER_ABI_INCOMPATIBLE: selected {driver!r} ABI {abi!r}; "
                     f"release supports {supported}")
-        return plane
+        return plane, engine_plan
+
+    # --- Unified OpenOCD engine selection (ADR-0011 / U2) -------------------------------
+
+    @property
+    def _engine_record(self) -> Path:
+        return self.paths.config_root / ENGINE_SELECTION_NAME
+
+    def _release_site_engine(self, plane: Any) -> ModuleType:
+        """The release's own (same-commit) selection authority, from verified bytes."""
+        source = plane.root / "ppu_site_engine.py"
+        name = "plasma_ppu_release_site_engine"
+        module = ModuleType(name)
+        module.__file__ = str(source)
+        sys.modules[name] = module
+        try:
+            exec(compile(source.read_bytes(), str(source), "exec"), module.__dict__)
+        finally:
+            sys.modules.pop(name, None)
+        return module
+
+    def _plan_engine_selection(self, plane: Any, engine_id: str | None) -> dict[str, Any] | None:
+        """Verified selection of the Kit-pinned engine; never mutates.
+
+        Only the one ``engine_id`` the Kit pins (and ``openocd-runtime.py``
+        installed) is considered: no directory guess and no fallback.
+        """
+        if engine_id is None:
+            return None
+        engine = self._release_site_engine(plane)
+        record = self._engine_record
+        try:
+            new = engine.selection_for_engine(
+                engine_id, record=record,
+                base=self.paths.product_root / "programming-engines" / "openocd",
+                require_root=self.engine_require_root)
+        except engine.EngineNotReady as exc:
+            raise DeploymentError(f"ENGINE_SELECTION_REFUSED:{exc.code}") from exc
+        if record.is_symlink():
+            raise DeploymentError("ENGINE_SELECTION_UNREADABLE")
+        previous = record.read_bytes() if record.exists() else None
+        try:
+            current = json.loads(previous) if previous is not None else None
+        except ValueError:
+            current = None
+        payload = (json.dumps(new, indent=2, sort_keys=True) + "\n").encode()
+        return {"engine_id": engine_id, "record": new, "bytes": payload,
+                "previous": previous, "changed": current != new, "module": engine}
+
+    def _write_engine_journal(self, entry: Mapping[str, Any]) -> None:
+        path = self.paths.engine_selection_journal
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _write_private_atomic(path, (json.dumps(entry, indent=2, sort_keys=True) + "\n").encode(),
+                              0o600)
+        _fsync_directory(path.parent)
+
+    def _read_engine_journal(self) -> dict[str, Any] | None:
+        path = self.paths.engine_selection_journal
+        if not path.exists():
+            return None
+        try:
+            entry = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise DeploymentError(f"ENGINE_SELECTION_JOURNAL_UNREADABLE: {exc}") from exc
+        if not isinstance(entry, dict) or entry.get("schema") != ENGINE_SELECTION_JOURNAL_SCHEMA:
+            raise DeploymentError("ENGINE_SELECTION_JOURNAL_INVALID")
+        return entry
+
+    def _apply_engine_selection(self, transaction_id: str, plan: Mapping[str, Any]) -> dict[str, Any]:
+        """Journal the previous record (full bytes + SHA-256), then switch."""
+        previous = plan["previous"]
+        entry: dict[str, Any] = {
+            "schema": ENGINE_SELECTION_JOURNAL_SCHEMA,
+            "transaction_id": transaction_id,
+            "state": "applying",
+            "record_path": str(self._engine_record),
+            "engine_id": plan["engine_id"],
+            "previous": {
+                "existed": previous is not None,
+                "content_b64": base64.b64encode(previous).decode() if previous is not None else None,
+                "sha256": hashlib.sha256(previous).hexdigest() if previous is not None else None,
+            },
+            "selected": {"content_b64": base64.b64encode(plan["bytes"]).decode(),
+                         "sha256": hashlib.sha256(plan["bytes"]).hexdigest()},
+        }
+        self._write_engine_journal(entry)
+        record = self._engine_record
+        record.parent.mkdir(parents=True, exist_ok=True)
+        _write_private_atomic(record, plan["bytes"], 0o644)
+        _fsync_directory(record.parent)
+        engine = plan["module"]
+        try:  # the Worker's own startup check, on exactly what was written
+            selected = engine.load_engine(
+                record, base=self.paths.product_root / "programming-engines" / "openocd",
+                require_root=self.engine_require_root)
+        except engine.EngineNotReady as exc:
+            raise _EngineSelectionFailed(f"ENGINE_SELECTION_NOT_LOADABLE:{exc.code}") from exc
+        if selected.record_sha256 != entry["selected"]["sha256"]:
+            raise _EngineSelectionFailed("ENGINE_SELECTION_WRITE_UNVERIFIED")
+        entry["state"] = "applied"
+        self._write_engine_journal(entry)
+        return entry
+
+    def _restore_engine_selection(self, transaction_id: str, reason: str) -> dict[str, Any] | None:
+        """Put back exactly the journaled previous record (idempotent)."""
+        entry = self._read_engine_journal()
+        if (entry is None or entry.get("transaction_id") != transaction_id
+                or entry.get("state") not in {"applying", "applied"}):
+            return None
+        previous = entry.get("previous") or {}
+        record = Path(str(entry.get("record_path")))
+        if record != self._engine_record:
+            raise DeploymentError("ENGINE_SELECTION_JOURNAL_RECORD_MISMATCH")
+        if previous.get("existed") is True:
+            payload = base64.b64decode(str(previous.get("content_b64")), validate=True)
+            if hashlib.sha256(payload).hexdigest() != previous.get("sha256"):
+                raise DeploymentError("ENGINE_SELECTION_PREVIOUS_DIGEST_MISMATCH")
+            _write_private_atomic(record, payload, 0o644)
+            if _file_sha256(record) != previous.get("sha256"):
+                raise DeploymentError("ENGINE_SELECTION_RESTORE_UNVERIFIED")
+        elif record.exists() or record.is_symlink():
+            record.unlink()
+        _fsync_directory(record.parent)
+        entry["state"] = "restored"
+        entry["restored_reason"] = reason
+        self._write_engine_journal(entry)
+        return entry
+
+    def _finish_engine_selection(self, transaction_id: str) -> None:
+        entry = self._read_engine_journal()
+        if entry is not None and entry.get("transaction_id") == transaction_id \
+                and entry.get("state") == "applied":
+            entry["state"] = "committed"
+            self._write_engine_journal(entry)
+
+    def _engine_result(self, plan: Mapping[str, Any] | None, applied: bool) -> dict[str, Any]:
+        if plan is None:
+            return {"managed": False}
+        previous = plan["previous"]
+        return {
+            "managed": True,
+            "engine_id": plan["engine_id"],
+            "changed": bool(plan["changed"]),
+            "switched": applied,
+            "record": str(self._engine_record),
+            "previous_record_sha256": hashlib.sha256(previous).hexdigest() if previous is not None else None,
+            "current_record_sha256": hashlib.sha256(plan["bytes"]).hexdigest()
+            if plan["changed"] else (hashlib.sha256(previous).hexdigest() if previous is not None else None),
+            "binary_sha256": plan["record"]["openocd_sha256"],
+            "admission_sha256": plan["record"]["admission_sha256"],
+            "adapter_driver": plan["record"]["adapter_driver"],
+            "driver_abi": plan["record"]["driver_abi"],
+            "adapter_khz": plan["record"]["adapter_khz"],
+        }
 
     def _snapshot_control_plane(self, transaction_id: str, plane: Any) -> Path:
         """Durable full copy of every file the release will replace."""
@@ -1538,7 +1749,8 @@ class DeploymentCoordinator:
                     request.plasma_python,
                     product_root=self.paths.product_root,
                 )
-                plane = self._verify_control_plane(verified)
+                plane, engine_plan = self._verify_control_plane(
+                    verified, request.openocd_engine_id)
             except Exception as exc:
                 self.journal.write(
                     record,
@@ -1557,6 +1769,20 @@ class DeploymentCoordinator:
             )
             installer_paths = self._installer_paths()
             snapshot: Path | None = None
+            engine_applied = False
+            engine_rollback: dict[str, Any] = {}
+
+            def restore_engine(reason: str) -> None:
+                if engine_applied and "entry" not in engine_rollback:
+                    engine_rollback["entry"] = self._restore_engine_selection(
+                        record.transaction_id, reason)
+
+            def rollback_hooks(restore: Path) -> None:
+                # The previous selection is back BEFORE the control plane
+                # rollback restarts the Worker on the previous files.
+                restore_engine("activation_rolled_back")
+                self._rollback_control_plane(restore)
+
             try:
                 self.installer._require_target_baseline()
                 previous = self.installer._previous_current(installer_paths.current)
@@ -1594,6 +1820,14 @@ class DeploymentCoordinator:
                     raise _ControlPlaneInstallFailed(str(exc)) from exc
                 changed = self._changed_files(snapshot, plane)
                 restore = snapshot
+                if engine_plan is not None and engine_plan["changed"]:
+                    # Same transaction, before the Runtime/Worker restart: the
+                    # Kit-pinned engine becomes the Worker's selection.
+                    engine_applied = True
+                    try:
+                        self._apply_engine_selection(record.transaction_id, engine_plan)
+                    except Exception as exc:
+                        raise _EngineSelectionFailed(str(exc)) from exc
                 self.journal.write(record, "activating")
                 evidence = self.installer.install_release(
                     verified,
@@ -1607,7 +1841,7 @@ class DeploymentCoordinator:
                     health_check=health_check,
                     # Restore the previous control plane and restart the Worker
                     # on it BEFORE the previous Runtime is restarted.
-                    on_rollback=lambda: self._rollback_control_plane(restore),
+                    on_rollback=lambda: rollback_hooks(restore),
                 )
             except _RuntimeQuiesceDenied as exc:
                 self.journal.write(
@@ -1619,10 +1853,12 @@ class DeploymentCoordinator:
                     record, "verify_failed", error_code="control_plane_snapshot_failed", error_message=str(exc),
                 )
                 raise DeploymentError(f"control plane snapshot failed: {exc}") from exc
-            except _ControlPlaneInstallFailed as exc:
+            except (_ControlPlaneInstallFailed, _EngineSelectionFailed) as exc:
                 # The Runtime and running Worker were never restarted: putting
-                # the previous files back restores the previous consistent set.
+                # the previous files (and engine selection) back restores the
+                # previous consistent set.
                 try:
+                    restore_engine("engine_selection_failed")
                     self._restore_control_plane(snapshot)
                 except Exception as restore_exc:
                     self.journal.write(
@@ -1638,6 +1874,17 @@ class DeploymentCoordinator:
                 raise DeploymentError(f"control plane install failed; previous restored: {exc}") from exc
             except Exception as exc:
                 message = str(exc)
+                # Runtime and engine selection move together: whatever the
+                # Runtime outcome, a non-active deployment never leaves the
+                # Kit engine selected without its Runtime.
+                try:
+                    restore_engine("deployment_failed")
+                except Exception as restore_exc:
+                    self.journal.write(
+                        record, "recovery_required", error_code="engine_selection_restore_failed",
+                        error_message=f"{message}; {restore_exc}")
+                    raise DeploymentError(
+                        f"deployment failed and engine selection restore failed: {restore_exc}") from exc
                 if "rollback also failed" in message:
                     state = "recovery_required"
                     code = "rollback_failed"
@@ -1650,6 +1897,7 @@ class DeploymentCoordinator:
                 self.journal.write(record, state, error_code=code, error_message=message)
                 raise DeploymentError(f"deployment failed: {message}") from exc
 
+        self._finish_engine_selection(record.transaction_id)
         self.journal.write(record, "runtime_active")
         return {
             "schema_version": SCHEMA_VERSION,
@@ -1664,6 +1912,7 @@ class DeploymentCoordinator:
                 # its own (operator) restart; this transaction never restarts it.
                 "bootstrap_service_restart_required": bool(changed),
             },
+            "engine_selection": self._engine_result(engine_plan, engine_applied),
             "capabilities": {"fpga_update": False},
             "not_claimed": [
                 "FPGA bitstream deployment",
@@ -2167,6 +2416,10 @@ def _parser() -> argparse.ArgumentParser:
     deploy.add_argument("--site-count", type=int, default=8,
                         help="Site count for fresh PPU configuration (1..8); upgrades preserve existing YAML")
     deploy.add_argument("--api-transaction-id", help="optional Bootstrap API correlation ID; not authority")
+    deploy.add_argument(
+        "--openocd-engine-id",
+        help=("Kit-pinned Unified OpenOCD engine (installed by openocd-runtime.py) that this "
+              "transaction selects for the Site Worker; omitted = selection unchanged"))
     b3 = sub.add_parser("install-bundle", help="B3 canonical v3 Install/Activate or explicit stage_only")
     b3.add_argument("--release-artifact", type=Path, required=True)
     b3.add_argument("--artifact-sha256", required=True)
@@ -2249,6 +2502,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         site_count=args.site_count,
         qualification_fail_health_check=bool(args.qualification_fail_health_check),
         api_transaction_id=args.api_transaction_id,
+        openocd_engine_id=args.openocd_engine_id,
     )
     try:
         result = DeploymentCoordinator(

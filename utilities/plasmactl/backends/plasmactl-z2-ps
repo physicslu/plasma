@@ -16,8 +16,11 @@ product_root="${PLASMA_Z2_PRODUCT_ROOT:-/opt/plasma}"
 install_root="$product_root/install"
 install_evidence="$install_root/last-install.json"
 python_evidence="$install_root/python-runtime.json"
-openocd_evidence="$install_root/openocd-runtime.json"
 config_root="/etc/plasma"
+# ADR-0011 / U2: the Site Worker's root-owned engine selection is the only
+# authority for the engine in use. It is read through the installed control
+# plane's own selection tool (same commit as the running Runtime).
+site_engine_tool="${PLASMA_Z2_SITE_ENGINE_TOOL:-$product_root/bootstrap/ppu_site_engine.py}"
 ppu_config="$config_root/ppu.yaml"
 server_unit="/etc/systemd/system/plasma-server.service"
 gateway_unit="/etc/systemd/system/plasma-web.service"
@@ -95,17 +98,21 @@ Install/deploy options:
   --python-artifact PATH    Optional prebuilt Plasma ARMv7 Python runtime artifact
   --python-sidecar PATH     Detached Python runtime SHA-256 sidecar
   --plasma-python PATH      Existing qualified Plasma Python under /opt/plasma/python
-  --openocd-artifact PATH   Qualified plasma-openocd-*-linux-armv7l.tar.gz
-  --openocd-sidecar PATH    Detached OpenOCD runtime SHA-256 sidecar
+  --openocd-artifact PATH   Kit-pinned Unified PLASMA OpenOCD engine
+                            (plasma-openocd-<engine_id>-linux-armv7l.tar.gz, schema v3)
+  --openocd-sidecar PATH    Detached OpenOCD engine SHA-256 sidecar
   --gateway-host IPv4       Explicit non-loopback Z2 IPv4 address
   --ppu-id ID               PPU identity (default z2-dev-01)
   --facility-id ID          Facility identity (default lab)
   --display-name NAME       Human display name (default Plasma Z2 PS)
   --site-count N            Fresh-install Site topology count (1..8, default 8)
 
-A first install requires either --python-artifact or --plasma-python and a qualified
---openocd-artifact. Deploy reuses /opt/plasma/install/python-runtime.json and
-/opt/plasma/install/openocd-runtime.json when replacement runtime artifacts are omitted.
+A first install requires either --python-artifact or --plasma-python and the Unified
+--openocd-artifact. The engine is installed (or reused, if already installed
+byte-identical) by openocd-runtime.py and selected for the Site Worker inside the
+same deployment transaction; a failed or interrupted deployment restores the
+previous selection. Deploy reuses /opt/plasma/install/python-runtime.json and keeps
+the current engine selection when --openocd-artifact is omitted.
 
 Activation always passes through the durable Bootstrap deployment coordinator so
 CLI and Console deployment share the same transaction journal and restart policy.
@@ -172,8 +179,8 @@ parse_activation_args() {
     if [[ -n "$openocd_sidecar" ]]; then
       require_file "$openocd_sidecar" "OpenOCD runtime sidecar"
     fi
-  elif [[ ! -f "$openocd_evidence" ]]; then
-    die "no qualified OpenOCD runtime evidence; provide --openocd-artifact"
+  elif [[ "$command" == "install" ]]; then
+    die "a first install requires the Unified OpenOCD engine; provide --openocd-artifact"
   fi
   require_file "$ppu_installer" "Z2 PPU installer"
   require_file "$deployment_tool" "Bootstrap deployment coordinator"
@@ -197,37 +204,55 @@ install_or_reuse_python() {
 }
 
 install_or_reuse_openocd() {
-  if [[ -n "${openocd_artifact:-}" ]]; then
-    local -a args=(install "$openocd_artifact" --product-root "$product_root")
-    [[ -n "${openocd_sidecar:-}" ]] && args+=(--sidecar "$openocd_sidecar")
-    say "installing verified Plasma-owned ARMv7 OpenOCD runtime"
-    local rc=0
-    python3 "$openocd_runtime_tool" "${args[@]}" || rc=$?
-    if ((rc != 0)); then
-      if ((rc == EXIT_PREINSTALL_REFUSED && preinstall_mutated == 0)); then
-        printf '[plasmactl z2-ps] ERROR: OpenOCD runtime refused before any target change\n' >&2
-        exit "$EXIT_PREINSTALL_REFUSED"
-      fi
-      # A refusal after an earlier mutation is never reported as exit 3.
-      ((rc == EXIT_PREINSTALL_REFUSED)) && rc=2
-      exit "$rc"
+  # Installs (or reuses, when the same engine_id is already installed
+  # byte-identical) the Kit-pinned engine. Selection happens in the
+  # deployment transaction, never here.
+  openocd_engine_id=""
+  [[ -n "${openocd_artifact:-}" ]] || return 0
+  local -a args=(install "$openocd_artifact" --product-root "$product_root" --require-unified)
+  [[ -n "${openocd_sidecar:-}" ]] && args+=(--sidecar "$openocd_sidecar")
+  say "installing verified Plasma-owned ARMv7 OpenOCD runtime"
+  local rc=0 output
+  output="$(python3 "$openocd_runtime_tool" "${args[@]}")" || rc=$?
+  if ((rc != 0)); then
+    if ((rc == EXIT_PREINSTALL_REFUSED && preinstall_mutated == 0)); then
+      printf '[plasmactl z2-ps] ERROR: OpenOCD runtime refused before any target change\n' >&2
+      exit "$EXIT_PREINSTALL_REFUSED"
     fi
+    # A refusal after an earlier mutation is never reported as exit 3.
+    ((rc == EXIT_PREINSTALL_REFUSED)) && rc=2
+    exit "$rc"
   fi
-  require_file "$openocd_evidence" "OpenOCD runtime evidence"
-  [[ "$(json_field "$openocd_evidence" hardware_runtime_ready 2>/dev/null || true)" == "false" ]] || \
-    die "OpenOCD runtime evidence must keep hardware_runtime_ready=false"
-  [[ "$(json_field "$openocd_evidence" starts_openocd_service 2>/dev/null || true)" == "false" ]] || \
-    die "OpenOCD runtime packaging must not start an OpenOCD service"
-  local binary scripts_root
-  binary="$(json_field "$openocd_evidence" binary)" || die "OpenOCD evidence is missing binary path"
-  scripts_root="$(json_field "$openocd_evidence" scripts_root)" || die "OpenOCD evidence is missing scripts root"
-  [[ "$binary" == "$product_root"/programming-engines/openocd/*/bin/openocd ]] || \
-    die "OpenOCD binary must remain below $product_root/programming-engines/openocd: $binary"
-  [[ "$scripts_root" == "$product_root"/programming-engines/openocd/*/share/openocd/scripts ]] || \
-    die "OpenOCD scripts must remain below the versioned Programming Engine root: $scripts_root"
-  [[ -x "$binary" ]] || die "OpenOCD binary is not executable: $binary"
-  [[ -d "$scripts_root/target" && -d "$scripts_root/interface" ]] || \
-    die "OpenOCD target/interface scripts are incomplete: $scripts_root"
+  printf '%s\n' "$output"
+  openocd_engine_id="$(python3 -c '
+import json, sys
+result = json.loads(sys.stdin.read())
+engine_id = result.get("engine_id")
+if result.get("result") != "PASS" or not isinstance(engine_id, str) or not engine_id:
+    raise SystemExit(1)
+if result.get("adapter_driver") != "plasma_swd" or not isinstance(result.get("driver_abi"), int):
+    raise SystemExit(1)
+print(engine_id)' <<<"$output")" || die "OpenOCD engine install did not report a Unified Site engine identity"
+}
+
+engine_status_json() {
+  python3 "$site_engine_tool" status
+}
+
+verify_selected_engine() {
+  require_file "$site_engine_tool" "installed Site engine selection tool"
+  local status
+  status="$(engine_status_json)" || die "Site engine selection is not ready: $status"
+  python3 -c '
+import json, sys
+status = json.loads(sys.stdin.read())
+expected = sys.argv[1]
+if status.get("selection") != "READY" or status.get("adapter_driver") != "plasma_swd":
+    raise SystemExit(1)
+if expected and status.get("engine_id") != expected:
+    raise SystemExit(1)' "${openocd_engine_id:-}" <<<"$status" || \
+    die "Site engine selection does not match the deployed Kit engine: $status"
+  printf '%s\n' "$status"
 }
 
 activate_release() {
@@ -249,6 +274,7 @@ activate_release() {
   )
   [[ -n "$release_sidecar" ]] && args+=(--sidecar "$release_sidecar")
   [[ -n "$api_transaction_id" ]] && args+=(--api-transaction-id "$api_transaction_id")
+  [[ -n "${openocd_engine_id:-}" ]] && args+=(--openocd-engine-id "$openocd_engine_id")
   say "activating verified Z2 PS-only PPU release through durable deployment coordinator"
   python3 "$deployment_tool" "${args[@]}"
 }
@@ -406,7 +432,7 @@ if machine not in {"armv7", "armv7l"}:
     raise SystemExit(f"runtime host is not ARMv7: {machine}")
 PY
 
-  install_or_reuse_openocd
+  verify_selected_engine
   verify_site_desired_operational_contract
 
   local base readiness gateway_host local_readiness
@@ -440,13 +466,24 @@ PY
 
 show_status() {
   require_file "$install_evidence" "Z2 PS install evidence"
-  local release_id git_sha gateway_host python_path openocd_runtime_id openocd_version server_state web_state activation_state
+  local release_id git_sha gateway_host python_path engine server_state web_state activation_state
   release_id="$(json_field "$install_evidence" release_id)"
   git_sha="$(json_field "$install_evidence" git_sha)"
   gateway_host="$(json_field "$install_evidence" gateway_host)"
   python_path="$(json_field "$install_evidence" plasma_python.path)"
-  openocd_runtime_id="$(json_field "$openocd_evidence" runtime_id 2>/dev/null || printf 'not-installed')"
-  openocd_version="$(json_field "$openocd_evidence" openocd_version 2>/dev/null || printf 'unknown')"
+  engine="$(engine_status_json 2>/dev/null | python3 -c '
+import json, sys
+try:
+    s = json.loads(sys.stdin.read())
+except ValueError:
+    print("NOT_READY (selection tool unavailable)")
+    raise SystemExit(0)
+if s.get("selection") != "READY":
+    print("NOT_READY " + str(s.get("code")))
+else:
+    print("{} ({}; binary {}; {} ABI {}; {} kHz)".format(
+        s["engine_id"], s.get("openocd_version"), s["binary_sha256"][:12],
+        s["adapter_driver"], s["driver_abi"], s["adapter_khz"]))')"
   server_state="$(systemctl is-active plasma-server.service 2>/dev/null || true)"
   web_state="$(systemctl is-active plasma-web.service 2>/dev/null || true)"
   activation_state="$(systemctl is-active plasma-runtime-activation.service 2>/dev/null || true)"
@@ -454,7 +491,7 @@ show_status() {
   printf 'Release:       %s\n' "$release_id"
   printf 'Git SHA:       %s\n' "$git_sha"
   printf 'Plasma Python: %s\n' "$python_path"
-  printf 'OpenOCD:       %s (%s; packaged only, hardware disabled)\n' "$openocd_version" "$openocd_runtime_id"
+  printf 'OpenOCD:       %s\n' "$engine"
   printf 'Gateway:       http://%s:18080\n' "$gateway_host"
   printf 'Server svc:    %s\n' "${server_state:-unknown}"
   printf 'Gateway svc:   %s\n' "${web_state:-unknown}"
