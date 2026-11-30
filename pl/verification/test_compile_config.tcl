@@ -1,0 +1,65 @@
+# Exercise the production planner and native cell creation with BD spies.
+source [lindex $argv 0]
+proc check {condition} {
+    if {![uplevel 1 [list expr $condition]]} {error "CONFIG_ASSERT:$condition"}
+}
+proc create_bd_cell {args} {lappend ::cells [lindex $args end]}
+proc set_property {args} {}
+proc get_bd_cells {args} {return [lindex $args end]}
+proc get_bd_pins {args} {return [lindex $args end]}
+proc get_bd_intf_pins {args} {return [lindex $args end]}
+proc connect_bd_net {args} {}
+proc connect_bd_intf_net {args} {lappend ::links $args}
+proc get_bd_addr_segs {args} {return [lindex $args end]}
+proc assign_bd_address {args} {lappend ::mapped [lindex $args 1]}
+foreach n {1 2 4} {
+    for {set mask 1} {$mask < 16} {incr mask} {
+        set flags {}
+        for {set b 0} {$b < 4} {incr b} {lappend flags [expr {($mask >> $b)&1}]}
+        set cfg [plasma_native::config $n {*}$flags]
+        set plan [plasma_native::plan $cfg]
+        check {[dict get $plan capabilities] == $mask}
+        check {[dict get $plan site_present] == (1 << $n)-1}
+        check {[dict get $plan site_ready] == 0}
+        set windows [dict get $plan windows]
+        set count 0
+        foreach flag $flags {incr count $flag}
+        check {[llength $windows] == 2+$n*(1+$count)}
+        check {[dict get $plan num_mi] == [llength $windows]}
+        set names {}
+        set ranges {}
+        foreach window $windows {
+            lassign $window name addr size
+            lappend names $name
+            check {$addr % $size == 0}
+            foreach range $ranges {
+                lassign $range base length
+                check {$addr+$size <= $base || $base+$length <= $addr}
+            }
+            lappend ranges [list $addr $size]
+        }
+        check {[lsearch -all -exact $names common] eq "0"}
+        check {[lsearch -all -exact $names lt02] eq "1"}
+        set ::cells {}; set ::links {}; set ::mapped {}
+        for {set site 1} {$site <= $n} {incr site} {
+            set masters {}
+            foreach kind {swd uart spi iic} {
+                set expected [plasma_native::enabled $cfg $kind]
+                set present [expr {"${kind}_site$site" in $names}]
+                check {$expected == $present}
+                if {$expected && $kind ne "swd"} {dict set masters $kind master_${kind}_$site}
+            }
+            set native [plasma_native::create $cfg $site clk reset uartclk spiclk $masters ps]
+            check {[llength [dict get $native irq]] == [dict size $masters]}
+        }
+        set expected {}
+        foreach name $names {if {[regexp {^(uart|spi|iic)_site} $name]} {lappend expected $name}}
+        check {[lsort $::cells] eq [lsort $expected]}
+        check {[llength $::links] == [llength $expected]}
+        check {[llength [lsort -unique $::mapped]] == [llength $expected]}
+    }
+}
+foreach bad {{8 1 1 1 1} {3 1 0 0 0} {0 1 0 0 0} {4 2 0 0 0} {4 0 0 0 0}} {
+    check {[catch {plasma_native::config {*}$bad}]}
+}
+puts "45 compile configurations: Tcl plan and native cell-spy checks PASS"
