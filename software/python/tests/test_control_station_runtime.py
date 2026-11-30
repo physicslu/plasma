@@ -126,3 +126,19 @@ def test_windows_arm64_fails_closed(monkeypatch) -> None:
     monkeypatch.setattr(runtime.platform, "machine", lambda: "ARM64")
     with pytest.raises(runtime.RuntimePackagingError, match="Windows ARM64"):
         runtime.host_target()
+
+
+def test_wheel_runtime_identity_rejects_modified_lock(tmp_path: Path):
+    wheelhouse = tmp_path / "wheelhouse"
+    wheelhouse.mkdir()
+    for name in ("plasma_multichannel", "fastapi", "uvicorn", "pydantic_core"):
+        wheel = wheelhouse / f"{name}-1.0-py3-none-any.whl"
+        with zipfile.ZipFile(wheel, "w") as archive:
+            archive.writestr(f"{name}-1.0.dist-info/METADATA",
+                             f"Name: {name}\nVersion: 1.0\n")
+    lock = wheelhouse / "requirements.lock"
+    lock.write_bytes(runtime._wheelhouse_tool().lock_bytes(wheelhouse))
+    assert runtime._wheelhouse_identity(wheelhouse)["wheel_count"] == 4
+    lock.write_bytes(b"invalid")
+    with pytest.raises(runtime.RuntimePackagingError, match="lock mismatch"):
+        runtime._wheelhouse_identity(wheelhouse)

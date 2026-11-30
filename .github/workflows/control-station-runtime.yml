@@ -62,3 +62,20 @@ jobs:
         run: >-
           python scripts/control-station-runtime-acceptance.py
           --work-dir "${{ runner.temp }}/plasma-control-station-runtime"
+      - name: Build platform-specific Controller candidate wheels
+        run: >-
+          python scripts/control-station-wheelhouse.py build
+          --project software/python --wheelhouse "${{ runner.temp }}/controller-wheelhouse"
+      - name: Build and clean-extract wheel runtime candidate (Linux isolated loopback)
+        if: runner.os == 'Linux'
+        run: |
+          sudo unshare --net -- bash -c 'ip link set lo up; exec "$@"' _ \
+            "$(command -v python)" scripts/control-station-runtime-acceptance.py \
+            --work-dir "$RUNNER_TEMP/controller-wheel-candidate" \
+            --wheelhouse "$RUNNER_TEMP/controller-wheelhouse"
+      - name: Build and clean-extract wheel runtime candidate (platform smoke only)
+        if: runner.os != 'Linux'
+        run: >-
+          python scripts/control-station-runtime-acceptance.py
+          --work-dir "${{ runner.temp }}/controller-wheel-candidate"
+          --wheelhouse "${{ runner.temp }}/controller-wheelhouse"

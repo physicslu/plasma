@@ -55,6 +55,7 @@ def build_control_station_release(
     architecture: str,
     git_sha: str | None = None,
     build_timestamp: str | None = None,
+    allow_candidate: bool = False,
 ) -> Path:
     repo_root = repo_root.resolve()
     runtime_dir = runtime_dir.resolve()
@@ -67,7 +68,13 @@ def build_control_station_release(
         "plasma_product_release",
     )
 
-    runtime_tool.validate_runtime(runtime_dir)
+    runtime_manifest = runtime_tool.validate_runtime(runtime_dir)
+    if runtime_manifest.get("qualification") == "candidate":
+        if not allow_candidate:
+            raise ControlStationReleaseError("unqualified Controller wheel runtime cannot be published")
+        target = runtime_manifest["processes"]["manager"]["target"]
+        if (target["platform"], target["architecture"]) != (platform_name, architecture):
+            raise ControlStationReleaseError("Controller wheel target does not match release target")
     _validate_runtime_node_modules(runtime_dir)
 
     original_forbidden = set(release_tool.FORBIDDEN_PATH_SEGMENTS)
