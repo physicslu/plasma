@@ -274,5 +274,157 @@ class RuntimeContracts(unittest.TestCase):
         self.assertIn("runs-on: [self-hosted, linux, x64, plasma-dispatch-isolated]", yml)
 
 
+    def test_tracking_jobs_are_hosted_observation_only(self):
+        workflow = WORKFLOW.read_text()
+        reg = workflow.split("  development-track-register:\n", 1)[1].split(
+            "  development-track-finalize:\n", 1)[0]
+        final = workflow.split("  development-track-finalize:\n", 1)[1].split(
+            "  development-authorize:\n", 1)[0]
+        for job in (reg, final):
+            self.assertIn("runs-on: ubuntu-24.04", job)
+            self.assertIn("continue-on-error: true", job)
+            self.assertIn("needs.development-authorize.result == 'success'", job)
+            self.assertIn("github.event_name == 'issue_comment'", job)
+            self.assertIn("issues: write", job)
+            self.assertIn("contents: read", job)
+            self.assertNotIn("contents: write", job)
+            self.assertNotIn("self-hosted", job)
+            self.assertIn("ref: " + "$" + "{{ needs.development-authorize.outputs.trusted_sha }}", job)
+            self.assertIn("persist-credentials: false", job)
+            self.assertIn("require('./scripts/plasma_dispatch_run_tracking.cjs')", job)
+        self.assertEqual(workflow.count("issues: write"), 2)
+        self.assertIn("always() &&", final)
+        self.assertIn("needs.development-execute.result", final)
+        self.assertIn("needs.development-codex.result", final)
+        self.assertIn("needs: [development-authorize, development-track-register, development-execute, development-codex]", final)
+        for name, end in (("development-execute", "development-codex"),
+                          ("development-codex", "authorize")):
+            job = workflow.split("  " + name + ":\n", 1)[1].split(
+                "  " + end + ":\n", 1)[0]
+            self.assertNotIn("development-track-", job)
+            self.assertNotIn("issues: write", job)
+
+    def test_run_tracking_actual_js_with_fake_issue_api(self):
+        # Execute the same trusted JS used by the hosted jobs; never contact
+        # GitHub or change a real Issue. Node is present on hosted CI.
+        source = r'''
+const assert = require("node:assert/strict");
+const {track} = require(process.argv[1]);
+const sha = "a".repeat(40);
+const pinned = "b".repeat(40);
+const context = {
+  repo: {owner:"physicslu", repo:"plasma"}, eventName:"issue_comment",
+  actor:"physicslu", sha, runId:40001, runNumber:1914,
+  payload:{action:"created", issue:{number:981}, sender:{login:"physicslu"},
+    comment:{id:90001, user:{login:"physicslu"}, created_at:"2026-11-30T11:00:00Z",
+      body:"DO_NOT_LEAK_THIS_OWNER_PROMPT"}}
+};
+const env = {GITHUB_RUN_ATTEMPT:"1", TRACK_ORDER_ID:"90001", TRACK_TRUSTED_SHA:sha,
+  TRACK_PINNED_SHA:pinned, TRACK_PATH:"path2-cli", TRACK_PHASE:"AUTHORIZED"};
+let writes = [], comments = [], calls = 0;
+const core = {info:()=>{}};
+const github = {rest:{issues:{
+  listComments:async()=>{throw Error("must paginate")},
+  createComment:async args=>{
+    assert.equal(args.issue_number,981);
+    assert.equal(args.owner,"physicslu");
+    assert.equal(args.repo,"plasma");
+    writes.push(["create",args]);
+    const c={id:80000+comments.length,body:args.body,
+      user:{login:"github-actions[bot]",type:"Bot"}};
+    comments.push(c);
+    return {data:c};
+  },
+  updateComment:async args=>{
+    writes.push(["update",args]);
+    const c=comments.find(c=>c.id===args.comment_id);
+    assert.ok(c);
+    assert.equal(c.user.login,"github-actions[bot]");
+    c.body=args.body;
+    return {data:c};
+  }
+}}, paginate:async (fn,args)=>{
+  calls++;
+  assert.equal(fn,github.rest.issues.listComments);
+  assert.equal(args.since,"2026-11-30T11:00:00Z");
+  assert.equal(args.issue_number,981);
+  return comments;
+}};
+const invoke=(e={},c=context)=>track({github,context:c,core,env:{...env,...e}});
+const data=c=>JSON.parse(c.body.split("\x60\x60\x60json\n")[1].split("\n\x60\x60\x60")[0]);
+(async()=>{
+  await invoke();
+  assert.equal(writes.length,1);
+  const first=comments[0];
+  assert.equal(data(first).status,"AUTHORIZED");
+  assert.equal(data(first).source_sha,pinned);
+  assert.equal(data(first).trusted_sha,sha);
+  assert.equal(data(first).run_id,"40001");
+  assert.equal(data(first).work_order_comment_id,"90001");
+  assert.equal(data(first).execution_job,"development-execute");
+  assert.ok(!first.body.includes("DO_NOT_LEAK_THIS_OWNER_PROMPT"));
+  await invoke();
+  assert.equal(writes.length,1);
+  await invoke({TRACK_PHASE:"FINAL",TRACK_PATH2_RESULT:"success",TRACK_PATH3_RESULT:"skipped"});
+  assert.equal(writes[1][0],"update");
+  assert.equal(data(first).status,"COMPLETED");
+  assert.equal(data(first).evidence,"WORKFLOW_JOB_STATUS_ONLY");
+  await invoke();
+  assert.equal(data(first).status,"COMPLETED");
+  assert.equal(writes.length,2);
+  // A failed-jobs-only rerun can finalize without a registration for its attempt.
+  await invoke({GITHUB_RUN_ATTEMPT:"2",TRACK_PHASE:"FINAL",TRACK_PATH:"path3-codex",
+    TRACK_PATH2_RESULT:"skipped",TRACK_PATH3_RESULT:"failure"});
+  assert.equal(comments.length,2);
+  assert.equal(data(comments[1]).run_attempt,"2");
+  assert.equal(data(comments[1]).execution_job,"development-codex");
+  assert.equal(data(comments[1]).status,"FAILED");
+  await invoke({GITHUB_RUN_ATTEMPT:"2",TRACK_PHASE:"FINAL",TRACK_PATH:"path3-codex",
+    TRACK_PATH3_RESULT:"cancelled"});
+  assert.equal(comments.length,2);
+  assert.equal(data(comments[1]).status,"CANCELLED");
+  await invoke({GITHUB_RUN_ATTEMPT:"3",TRACK_PHASE:"FINAL",TRACK_PATH2_RESULT:"skipped"});
+  assert.equal(data(comments[2]).status,"NOT_RUN");
+  // An owner or arbitrary user cannot impersonate the bot tracker.
+  const forged={id:90001,body:first.body,user:{login:"physicslu",type:"User"}};
+  comments.unshift(forged);
+  await invoke({TRACK_PHASE:"FINAL",TRACK_PATH2_RESULT:"failure"});
+  assert.equal(data(first).status,"FAILED");
+  assert.equal(data(forged).status,"COMPLETED");
+  // Duplicate bot records are ambiguous; never mutate either.
+  comments.push({...first,id:88888});
+  const before=writes.length;
+  await assert.rejects(invoke({TRACK_PHASE:"FINAL",TRACK_PATH2_RESULT:"success"}),/DUPLICATE/);
+  assert.equal(writes.length,before);
+  comments.pop();
+  const reads=calls;
+  for(const e of [{TRACK_ORDER_ID:"999"},{TRACK_PATH:"__proto__"},
+    {TRACK_PINNED_SHA:"invalid"},{TRACK_TRUSTED_SHA:pinned},{GITHUB_RUN_ATTEMPT:"0"},
+    {TRACK_PHASE:"FINAL",TRACK_PATH2_RESULT:"unknown"}]) {
+    await assert.rejects(invoke(e),/DENIED/);
+  }
+  for(const c of [{...context,actor:"github-actions[bot]"},
+    {...context,eventName:"pull_request"},
+    {...context,payload:{...context.payload,action:"edited"}},
+    {...context,payload:{...context.payload,issue:{number:982}}},
+    {...context,payload:{...context.payload,issue:{number:981,pull_request:{}}}},
+    {...context,payload:{...context.payload,comment:{...context.payload.comment,
+      user:{login:"github-actions[bot]"}}}}]) {
+    await assert.rejects(invoke({},c),/DENIED/);
+  }
+  assert.equal(calls,reads);
+  github.rest.issues.createComment=async()=>{throw Error("simulated API failure")};
+  await assert.rejects(invoke({GITHUB_RUN_ATTEMPT:"4"}),/simulated API failure/);
+  assert.equal(writes.length,before);
+  console.log("RUN_TRACKING_CONTRACT_PASS");
+})().catch(e=>{console.error(e);process.exitCode=1});
+'''
+        result = subprocess.run(
+            ["node", "-e", source, str(ROOT / "scripts/plasma_dispatch_run_tracking.cjs")],
+            text=True, capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("RUN_TRACKING_CONTRACT_PASS", result.stdout)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
