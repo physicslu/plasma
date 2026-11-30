@@ -302,17 +302,13 @@ jobs:
             --work-dir "$RUNNER_TEMP/plasma-ppu-network-phase2" \
             --report "$RUNNER_TEMP/plasma-ppu-network-phase2.json"
 
-      # Only the host-side Controller needs ASGI dependencies. The PPU artifact
-      # and its installation continue to use the base distribution.
-      - name: Install host Controller transport for network acceptance
-        if: needs.route-ppu-network.outputs.network_changed == 'true'
-        run: python -m pip install './software/python[controller]'
-
       - name: Run Virtual PPU Network Lab with production Manager
         if: needs.route-ppu-network.outputs.network_changed == 'true'
         shell: bash
         run: |
           set -euo pipefail
+          # Host-side Controller only; the PPU artifact has already been built.
+          python -m pip install './software/python[controller]'
           python scripts/virtual-ppu-network-lab.py \
             --runtime-dir "$RUNNER_TEMP/plasma-ppu-verify/plasma-release/runtime" \
             --work-dir "$RUNNER_TEMP/plasma-virtual-ppu-network-lab" \
