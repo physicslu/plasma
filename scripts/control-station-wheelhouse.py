@@ -102,7 +102,7 @@ def _install_verified(directory: Path, target: Path, lock: Path) -> None:
 
 
 
-def smoke(target: Path) -> None:
+def smoke(target: Path, launcher: Path | None = None) -> None:
     """Exercise an installed candidate over loopback (no PPU or DUT)."""
     python = target.resolve() / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     with tempfile.TemporaryDirectory(prefix="plasma-asgi-smoke-") as temporary:
@@ -116,14 +116,39 @@ def smoke(target: Path) -> None:
             "registry_state_path": str(root / "registry.json"),
             "observation_db_path": str(root / "observations.sqlite3"),
         }, "ppus": []}), encoding="utf-8")
+        env = {key: value for key, value in os.environ.items()
+               if not key.upper().startswith("PLASMA_") and key.upper() not in {"PYTHONPATH", "PYTHONHOME"}}
+        command = ["-I", "-m", "plasma_manager.asgi"]
+        if launcher is not None:
+            launcher = launcher.resolve()
+            catalog = launcher.parent / "catalog"
+            manifest = catalog / "data/device-catalog/production/icpn-v1-manifest.json"
+            database = root / "provisioned-catalog.sqlite3"
+            env.update({
+                "PLASMA_DEVICE_CATALOG_MANIFEST": str(manifest),
+                "PLASMA_IC_SUPPORT_ROOT": str(catalog / "data/ic-support"),
+                "PLASMA_RUNTIME_EVIDENCE_ROOT": str(catalog),
+                "PLASMA_CATALOG_SQLITE_DB": str(database),
+            })
+            # Provision the test database explicitly; the service must not
+            # synthesize it at runtime. Use only the clean-extracted Catalog.
+            subprocess.run([
+                str(python), "-I", "-c",
+                "import sys; "
+                "from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository; "
+                "from plasma_web.programming_qualification import get_default_programming_qualification_registry; "
+                "CatalogSqliteShadowRepository(sys.argv[1]).import_verified_manifest("
+                "sys.argv[2], qualification_registry=get_default_programming_qualification_registry())",
+                str(database), str(manifest),
+            ], cwd=root, env=env, check=True)
+            command = ["-I", str(launcher)]
         log_path = root / "manager.log"
         with log_path.open("wb") as log:
             process = subprocess.Popen([
-                str(python), "-I", "-m", "plasma_manager.asgi",
-                "--config", str(config),
-            ], cwd=root, stdout=log, stderr=subprocess.STDOUT)
-            def request(method: str, path: str):
-                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+                str(python), *command, "--config", str(config),
+            ], cwd=root, env=env, stdout=log, stderr=subprocess.STDOUT)
+            def request(method: str, path: str, timeout: float = 2):
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
                 try:
                     conn.request(method, path)
                     response = conn.getresponse()
@@ -153,6 +178,12 @@ def smoke(target: Path) -> None:
                 status, payload = request("POST", "/api/fleet")
                 if status != 405 or payload.get("ok") is not False:
                     raise RuntimeError("Manager mutation denial contract failed")
+                if launcher is not None:
+                    status, payload = request("GET", "/api/devices/search?q=STM32F103C8T6&limit=1", timeout=60)
+                    results = payload.get("results", [])
+                    if status != 200 or not results or results[0].get("icpn") != "STM32F103C8T6":
+                        raise RuntimeError("clean-extracted Manager Catalog contract failed")
+                    print("Clean-extracted Manager launcher and Catalog smoke: PASS")
             except BaseException:
                 print(log_path.read_text(encoding="utf-8", errors="replace"), file=sys.stderr)
                 raise
@@ -181,13 +212,14 @@ def main() -> None:
     installer.add_argument("--venv", type=Path, required=True)
     smoke_parser = commands.add_parser("smoke")
     smoke_parser.add_argument("--venv", type=Path, required=True)
+    smoke_parser.add_argument("--launcher", type=Path)
     args = parser.parse_args()
     if args.command == "build":
         build(args.project, args.wheelhouse)
     elif args.command == "install":
         install(args.wheelhouse, args.venv)
     else:
-        smoke(args.venv)
+        smoke(args.venv, args.launcher)
 
 
 if __name__ == "__main__":

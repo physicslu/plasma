@@ -246,10 +246,16 @@ def validate_p1_path_filter_contracts() -> None:
         "plasma-codex-z2-readiness.yml",
         "plasma-hil-a15-armv7-qemu.yml",
     ):
+        # Count only event path entries; the independent router may also
+        # reference a workflow when selecting its CI contract owner.
         require_count(
-            repository_contracts, f'".github/workflows/{name}"', 2,
+            repository_contracts.split("\nconcurrency:", 1)[0],
+            f'".github/workflows/{name}"', 2,
             owner=f"P1 CI trigger governance: {name}",
         )
+    router = repository_contracts.split("ci_boundary_exact = {", 1)[1].split("}", 1)[0]
+    require(router, '".github/workflows/control-station-runtime.yml"',
+            owner="Controller packaging contract router")
     require(repository_contracts, '"**/*.md"', owner="REPO docs contract")
     require(
         read("openocd-software-qualification.yml"),

@@ -98,16 +98,21 @@ def run_acceptance(*, repo_root: Path, work_dir: Path, wheelhouse: Path | None =
         expect_architecture=architecture,
     )
     extracted_runtime = extract_root / "plasma-release" / "runtime"
-    runtime_tool.validate_runtime(extracted_runtime)
+    extracted_manifest = runtime_tool.validate_runtime(extracted_runtime)
     if wheelhouse is None:
         smoke.run_smoke(extracted_runtime)
     else:
+        target = extracted_manifest["processes"]["manager"]["target"]
+        if target != {"platform": platform_name, "architecture": architecture,
+                      "python_abi": sys.implementation.cache_tag}:
+            raise AcceptanceError("wheel runtime target does not match installer interpreter")
         manager = extracted_runtime / "manager"
         subprocess.run([sys.executable, str(manager / "prepare-venv.py"), "install",
                         "--wheelhouse", str(manager / "wheelhouse"),
                         "--venv", str(work_dir / "candidate-venv")], check=True)
         subprocess.run([sys.executable, str(manager / "prepare-venv.py"), "smoke",
-                        "--venv", str(work_dir / "candidate-venv")], check=True)
+                        "--venv", str(work_dir / "candidate-venv"),
+                        "--launcher", str(manager / "run-manager.py")], check=True)
 
     return {
         "ok": True,
