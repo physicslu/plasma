@@ -24,7 +24,8 @@ def test_cache_key_is_architecture_source_and_recipe_bound() -> None:
     assert "env.Z2_PYTHON_SOURCE_SHA256" in text
     assert "hashFiles('scripts/build-z2-python-runtime.sh', 'scripts/z2-python-runtime.py')" in text
     assert "hashFiles('.github/workflows/z2-ps-release.yml'" not in text
-    assert "restore-keys:" not in text
+    python_job = text.split("\n  z2-python-runtime:\n", 1)[1].split("\n  plasma-openocd-engine:\n", 1)[0]
+    assert "restore-keys:" not in python_job
 
 
 def test_build_recipe_is_an_explicit_cache_dependency() -> None:
