@@ -142,3 +142,24 @@ def test_wheel_runtime_identity_rejects_modified_lock(tmp_path: Path):
     lock.write_bytes(b"invalid")
     with pytest.raises(runtime.RuntimePackagingError, match="lock mismatch"):
         runtime._wheelhouse_identity(wheelhouse)
+
+
+def test_packaged_smoke_requires_matching_manager_interpreter(tmp_path: Path):
+    smoke_path = ROOT / "scripts" / "control-station-runtime-smoke.py"
+    spec = importlib.util.spec_from_file_location("control_station_smoke_test", smoke_path)
+    assert spec and spec.loader
+    smoke = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(smoke)
+    manifest = tmp_path / "control-station-runtime.json"
+    manifest.write_text(json.dumps({"schema_version": 2, "processes": {
+        "manager": {"entrypoint": "manager/run-manager.py"}}}), encoding="utf-8")
+    with pytest.raises(smoke.SmokeError, match="requires its installed venv"):
+        smoke._manager_launch_command(tmp_path, None)
+    python = tmp_path / "python"
+    python.touch()
+    assert smoke._manager_launch_command(tmp_path, python) == [
+        str(python.resolve()), "-I", str(tmp_path / "manager/run-manager.py")]
+    manifest.write_text(json.dumps({"schema_version": 1, "processes": {
+        "manager": {"entrypoint": "manager/manager.pyz"}}}), encoding="utf-8")
+    with pytest.raises(smoke.SmokeError, match="must not use a wheel candidate"):
+        smoke._manager_launch_command(tmp_path, python)

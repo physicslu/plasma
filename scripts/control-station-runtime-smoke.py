@@ -429,13 +429,34 @@ def _terminate(process: subprocess.Popen[bytes] | None) -> None:
         return
 
 
-def run_smoke(runtime_dir: Path, *, node_executable: str = "node") -> None:
+def _manager_launch_command(runtime_dir: Path, manager_python: Path | None) -> list[str]:
+    """Choose the interpreter and entrypoint from the extracted manifest."""
+    manifest = json.loads((runtime_dir / "control-station-runtime.json").read_text(encoding="utf-8"))
+    manager = manifest["processes"]["manager"]
+    entry = manager["entrypoint"]
+    if manifest["schema_version"] == 1 and entry == "manager/manager.pyz":
+        if manager_python is not None:
+            raise SmokeError("legacy runtime must not use a wheel candidate interpreter")
+        return [sys.executable, str(runtime_dir / entry)]
+    if manifest["schema_version"] == 2 and entry == "manager/run-manager.py":
+        if manager_python is None or not manager_python.is_file():
+            raise SmokeError("wheel runtime requires its installed venv interpreter")
+        return [str(manager_python.resolve()), "-I", str(runtime_dir / entry)]
+    raise SmokeError("unsupported Manager runtime entrypoint")
+
+
+def run_smoke(runtime_dir: Path, *, node_executable: str = "node",
+              manager_python: Path | None = None) -> None:
     runtime_dir = runtime_dir.resolve()
     console_dir = runtime_dir / "console"
     console_entry = console_dir / "server.js"
-    manager_entry = runtime_dir / "manager" / "manager.pyz"
     runtime_manifest = runtime_dir / "control-station-runtime.json"
-    for required in (console_entry, manager_entry, runtime_manifest):
+    for required in (console_entry, runtime_manifest):
+        if not required.is_file():
+            raise SmokeError(f"runtime payload is missing required file: {required}")
+    manager_command = _manager_launch_command(runtime_dir, manager_python)
+    manager_entry = Path(manager_command[-1])
+    for required in (manager_entry,):
         if not required.is_file():
             raise SmokeError(f"runtime payload is missing required file: {required}")
 
@@ -481,14 +502,28 @@ def run_smoke(runtime_dir: Path, *, node_executable: str = "node") -> None:
         clean_env["no_proxy"] = "127.0.0.1,localhost"
         clean_env["PYTHONUNBUFFERED"] = "1"
         try:
-            _probe_manager_bootstrap(
-                manager_entry,
-                manager_config,
-                temp_root=temp_root,
-                env=clean_env,
-            )
+            if manager_python is None:
+                _probe_manager_bootstrap(
+                    manager_entry,
+                    manager_config,
+                    temp_root=temp_root,
+                    env=clean_env,
+                )
+            else:
+                _run_probe(
+                    [*manager_command, "--help"],
+                    cwd=temp_root, env=clean_env,
+                    label="Control Station packaged ASGI Manager import/argparse probe",
+                )
+                _run_probe(
+                    [str(manager_python), "-I", "-c",
+                     "import sys; from plasma_manager.config import load_manager_config; "
+                     "load_manager_config(sys.argv[1])", str(manager_config)],
+                    cwd=temp_root, env=clean_env,
+                    label="Control Station packaged ASGI Manager config probe",
+                )
             manager_process = subprocess.Popen(
-                [sys.executable, str(manager_entry), "--config", str(manager_config)],
+                [*manager_command, "--config", str(manager_config)],
                 cwd=temp_root,
                 env=clean_env,
                 stdout=manager_log,

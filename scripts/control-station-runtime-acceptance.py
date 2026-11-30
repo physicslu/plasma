@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -107,12 +108,17 @@ def run_acceptance(*, repo_root: Path, work_dir: Path, wheelhouse: Path | None =
                       "python_abi": sys.implementation.cache_tag}:
             raise AcceptanceError("wheel runtime target does not match installer interpreter")
         manager = extracted_runtime / "manager"
+        # Install at the final version-specific path; never relocate a venv.
+        version_root = work_dir / "installed" / verified["artifact_sha256"]
+        candidate_venv = version_root / "manager-venv"
         subprocess.run([sys.executable, str(manager / "prepare-venv.py"), "install",
                         "--wheelhouse", str(manager / "wheelhouse"),
-                        "--venv", str(work_dir / "candidate-venv")], check=True)
+                        "--venv", str(candidate_venv)], check=True)
         subprocess.run([sys.executable, str(manager / "prepare-venv.py"), "smoke",
-                        "--venv", str(work_dir / "candidate-venv"),
+                        "--venv", str(candidate_venv),
                         "--launcher", str(manager / "run-manager.py")], check=True)
+        manager_python = candidate_venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+        smoke.run_smoke(extracted_runtime, manager_python=manager_python)
 
     return {
         "ok": True,
