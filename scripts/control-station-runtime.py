@@ -454,9 +454,16 @@ def _build_wheel_runtime(repo_root: Path, output_dir: Path, wheelhouse: Path,
                    "python_abi": sys.implementation.cache_tag},
         **identity,
     })
-    # Wheel archives retain upstream distribution metadata; separate license
-    # inventory and full installer qualification are required before release.
-    manifest["third_party"] = {}
+    records, notices = _wheelhouse_tool().wheel_license_inventory(wheelhouse)
+    license_root = manager / "THIRD_PARTY_LICENSES"
+    license_root.mkdir()
+    for name, content in notices.items():
+        target = license_root / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
+    manifest["third_party"] = records
+    # The inventory includes exact texts distributed in each wheel; separately
+    # bundled Swagger asset provenance/notice completeness remains a release gate.
     return manifest
 
 
@@ -471,6 +478,8 @@ def _validate_wheel_runtime(runtime_dir: Path, manifest: Mapping[str, object],
     target = _require_mapping(manager.get("target"), "manager.target")
     if target.get("platform") not in {"linux", "macos", "windows"} or target.get("architecture") not in {"x86_64", "arm64"}:
         raise RuntimePackagingError("Controller wheel target is invalid")
+    if target["platform"] == "windows" and target["architecture"] != "x86_64":
+        raise RuntimePackagingError("Windows ARM64 is not a supported Controller target")
     if not isinstance(target.get("python_abi"), str) or not target["python_abi"].startswith("cpython-"):
         raise RuntimePackagingError("Controller wheel Python ABI is invalid")
     root = runtime_dir / "manager"
@@ -484,6 +493,13 @@ def _validate_wheel_runtime(runtime_dir: Path, manifest: Mapping[str, object],
     identity = _wheelhouse_identity(root / "wheelhouse")
     if any(manager.get(key) != value for key, value in identity.items()):
         raise RuntimePackagingError("Controller wheel runtime identity mismatch")
+    records, notices = _wheelhouse_tool().wheel_license_inventory(root / "wheelhouse")
+    if manifest.get("third_party") != records:
+        raise RuntimePackagingError("Controller wheel license inventory mismatch")
+    license_root = root / "THIRD_PARTY_LICENSES"
+    actual = {p.relative_to(license_root).as_posix() for p in license_root.rglob("*") if p.is_file()}
+    if actual != set(notices) or any((license_root / path).read_bytes() != data for path, data in notices.items()):
+        raise RuntimePackagingError("Controller wheel license payload mismatch")
 
 
 def build_runtime(*, repo_root: Path, standalone_console: Path, output_dir: Path,

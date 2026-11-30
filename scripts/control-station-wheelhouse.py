@@ -58,6 +58,48 @@ def lock_bytes(directory: Path) -> bytes:
     return ("\n".join(records[name] for name in sorted(records)) + "\n").encode("ascii")
 
 
+def wheel_license_inventory(directory: Path) -> tuple[dict, dict[str, bytes]]:
+    """Retain distributed license texts verbatim and bind them to wheel identity.
+
+    Metadata is an inventory, not a legal conclusion about bundled assets.
+    """
+    records, notices = {}, {}
+    for wheel in sorted(directory.glob("*.whl")):
+        with zipfile.ZipFile(wheel) as archive:
+            members = [name for name in archive.namelist() if name.endswith(".dist-info/METADATA")]
+            if len(members) != 1:
+                raise ValueError(f"invalid wheel metadata: {wheel.name}")
+            metadata = BytesParser().parsebytes(archive.read(members[0]))
+            name = re.sub(r"[-_.]+", "-", metadata["Name"]).lower()
+            if name == "plasma-multichannel":
+                continue
+            dist_root = members[0].rsplit("/", 1)[0] + "/"
+            license_paths = []
+            for member in sorted(archive.namelist()):
+                if not member.startswith(dist_root) or member.endswith("/"):
+                    continue
+                relative = member[len(dist_root):]
+                parts = relative.split("/")
+                if any(part in ("", ".", "..") or "\\" in part or ":" in part for part in parts):
+                    raise ValueError(f"unsafe wheel metadata path: {member}")
+                if parts[0].lower() != "licenses" and not parts[-1].lower().startswith(("license", "copying", "notice")):
+                    continue
+                path = name + "/" + relative
+                data = archive.read(member)
+                if data:
+                    notices[path] = data
+                    license_paths.append({"path": path, "sha256": hashlib.sha256(data).hexdigest()})
+            records[name] = {
+                "version": metadata["Version"],
+                "wheel": wheel.name,
+                "wheel_sha256": hashlib.sha256(wheel.read_bytes()).hexdigest(),
+                "license_expression": metadata.get("License-Expression"),
+                "license_metadata": metadata.get("License"),
+                "license_files": license_paths,
+            }
+    return records, notices
+
+
 def build(project: Path, directory: Path) -> None:
     directory.mkdir(parents=True, exist_ok=False)
     subprocess.run([

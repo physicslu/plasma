@@ -182,3 +182,26 @@ def test_release_preparation_rejects_wrong_interpreter_before_install(tmp_path: 
     with pytest.raises(ValueError, match="does not match installer interpreter"):
         tool.prepare_release(tmp_path, target)
     assert not target.exists()
+
+
+def test_wheel_license_inventory_preserves_notice_bytes(tmp_path: Path):
+    tool = runtime._wheelhouse_tool()
+    wheel = tmp_path / "demo-1.0-py3-none-any.whl"
+    with zipfile.ZipFile(wheel, "w") as archive:
+        archive.writestr("demo-1.0.dist-info/METADATA", "Name: demo\nVersion: 1.0\nLicense-Expression: MIT\n")
+        archive.writestr("demo-1.0.dist-info/licenses/LICENSE", b"example notice\n")
+    records, notices = tool.wheel_license_inventory(tmp_path)
+    assert records["demo"]["version"] == "1.0"
+    assert records["demo"]["license_expression"] == "MIT"
+    assert notices == {"demo/licenses/LICENSE": b"example notice\n"}
+    assert records["demo"]["license_files"][0]["path"] == "demo/licenses/LICENSE"
+
+
+def test_failed_release_preparation_never_marks_existing_version_ready(tmp_path: Path, monkeypatch):
+    tool = runtime._wheelhouse_tool()
+    target = tmp_path / "manager-venv"
+    monkeypatch.setattr(tool, "release_wheelhouse", lambda root: (root, "a" * 64))
+    target.mkdir()
+    with pytest.raises(FileExistsError, match="no matching installation evidence"):
+        tool.prepare_release(tmp_path, target)
+    assert not (target / ".plasma-wheel-lock").exists()
