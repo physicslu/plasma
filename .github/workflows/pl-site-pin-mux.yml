@@ -3,6 +3,12 @@ on:
   pull_request:
     paths:
       - 'pl/rtl/site/site_pin_mux.sv'
+      - 'pl/rtl/swd/plasma_swd_site_axi_lite.sv'
+      - 'pl/rtl/swd/plasma_swd_transaction_engine.sv'
+      - 'pl/sim/swd_four_site_mux_tb.sv'
+      - 'pl/verification/test_swd_four_site_mux_rtl.py'
+      - 'pl/verification/cocotb/test_swd_four_site_mux.py'
+      - 'pl/verification/cocotb/test_swd_independent_axi.py'
       - 'pl/rtl/site/site_native_signals.sv'
       - 'pl/projects/multi-protocol-native/**'
       - 'pl/verification/test_site_native_signals_rtl.py'
@@ -17,6 +23,12 @@ on:
     branches: [main]
     paths:
       - 'pl/rtl/site/site_pin_mux.sv'
+      - 'pl/rtl/swd/plasma_swd_site_axi_lite.sv'
+      - 'pl/rtl/swd/plasma_swd_transaction_engine.sv'
+      - 'pl/sim/swd_four_site_mux_tb.sv'
+      - 'pl/verification/test_swd_four_site_mux_rtl.py'
+      - 'pl/verification/cocotb/test_swd_four_site_mux.py'
+      - 'pl/verification/cocotb/test_swd_independent_axi.py'
       - 'pl/rtl/site/site_native_signals.sv'
       - 'pl/projects/multi-protocol-native/**'
       - 'pl/verification/test_site_native_signals_rtl.py'
@@ -48,4 +60,4 @@ jobs:
           verilator --lint-only -Wall pl/rtl/site/site_pin_mux.sv
           verilator --lint-only -Wall --top-module site_pin_axi pl/rtl/site/site_pin_mux.sv pl/rtl/site/site_pin_axi.sv
           verilator --lint-only -Wall pl/rtl/site/site_native_signals.sv
-          python -m pytest -vv -s pl/verification/test_site_pin_mux_rtl.py pl/verification/test_site_pin_axi_rtl.py pl/verification/test_site_native_signals_rtl.py
+          python -m pytest -vv -s pl/verification/test_site_pin_mux_rtl.py pl/verification/test_site_pin_axi_rtl.py pl/verification/test_site_native_signals_rtl.py pl/verification/test_swd_four_site_mux_rtl.py
