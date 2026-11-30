@@ -4,11 +4,13 @@ import json
 import threading
 import unittest
 from http import HTTPStatus
-from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from plasma_manager.config import ManagerConfig, PPURegistryEntry
-from plasma_manager.server import PlasmaManagerHandler
+from fastapi.testclient import TestClient
+
+from plasma_manager.asgi import create_app
+from plasma_manager.server import ManagerRequest
 
 
 class FakeManagedPPUGatewayHandler(BaseHTTPRequestHandler):
@@ -115,8 +117,14 @@ class ManagerManagedPPURelayTests(unittest.TestCase):
         cls.ppu_thread = threading.Thread(target=cls.ppu_server.serve_forever, daemon=True)
         cls.ppu_thread.start()
 
-        cls.original_config = PlasmaManagerHandler.config
-        PlasmaManagerHandler.config = ManagerConfig(
+        cls.addClassCleanup(cls.ppu_thread.join)
+        cls.addClassCleanup(cls.ppu_server.server_close)
+        cls.addClassCleanup(cls.ppu_server.shutdown)
+
+        class RelayRequest(ManagerRequest):
+            registry_store = None
+
+        RelayRequest.config = ManagerConfig(
             request_timeout_s=1.0,
             ppus=(
                 PPURegistryEntry(
@@ -125,31 +133,13 @@ class ManagerManagedPPURelayTests(unittest.TestCase):
                 ),
             ),
         )
-        cls.manager_server = ThreadingHTTPServer(("127.0.0.1", 0), PlasmaManagerHandler)
-        cls.manager_thread = threading.Thread(target=cls.manager_server.serve_legacy_fixture_forever, daemon=True)
-        cls.manager_thread.start()
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.manager_server.shutdown()
-        cls.manager_server.serve_legacy_fixturer_close()
-        cls.manager_thread.join()
-        cls.ppu_server.shutdown()
-        cls.ppu_server.server_close()
-        cls.ppu_thread.join()
-        PlasmaManagerHandler.config = cls.original_config
+        cls.client = cls.enterClassContext(TestClient(create_app(RelayRequest)))
 
     def relay(self, method: str, target: str, *, body: bytes | None = None, headers: dict | None = None):
-        conn = HTTPConnection("127.0.0.1", self.manager_server.serve_legacy_fixturer_port, timeout=3)
-        request_headers = dict(headers or {})
-        if body is not None:
-            request_headers.setdefault("Content-Length", str(len(body)))
-        conn.request(method, f"/api/ppus/ppu-a/gateway{target}", body=body, headers=request_headers)
-        response = conn.getresponse()
-        data = response.read()
-        result = (response.status, dict(response.getheaders()), data)
-        conn.close()
-        return result
+        response = self.client.request(
+            method, f"/api/ppus/ppu-a/gateway{target}", content=body, headers=headers,
+        )
+        return response.status_code, response.headers, response.content
 
     def test_catalog_failure_is_isolated_from_managed_programming(self):
         """PR-C2: a Manager Catalog fault is confined to the Device Selector.
@@ -164,12 +154,9 @@ class ManagerManagedPPURelayTests(unittest.TestCase):
 
         before = len(FakeManagedPPUGatewayHandler.requests)
         with patch.dict(sys.modules, {manager_server.DEVICE_SELECTOR_MODULE: None}):
-            conn = HTTPConnection("127.0.0.1", self.manager_server.serve_legacy_fixturer_port, timeout=3)
-            conn.request("GET", "/api/devices/search?q=STM32")
-            response = conn.getresponse()
-            selector = json.loads(response.read())
-            conn.close()
-            self.assertEqual(response.status, 503)
+            response = self.client.get("/api/devices/search?q=STM32")
+            selector = response.json()
+            self.assertEqual(response.status_code, 503)
             self.assertEqual(selector["error"]["error_type"], "DEVICE_SELECTOR_UNAVAILABLE")
             self.assertNotIn("results", selector)
 
@@ -242,14 +229,22 @@ class ManagerManagedPPURelayTests(unittest.TestCase):
                 self.assertEqual(json.loads(data)["error"]["code"], "managed_route_not_allowed")
                 self.assertEqual(len(FakeManagedPPUGatewayHandler.requests), before)
 
-    def test_manager_declares_one_exchange_per_connection(self):
-        # HTTP/1.0 Manager: every response says Connection: close, so a pooling
-        # client (the Console BFF runtime) never reuses a closed connection for
-        # its next request (U10: intermittent "Network connection lost" on the
-        # BFF Batch stop relay, which reads the Batch and then POSTs stop).
-        status, headers, _ = self.relay("GET", "/api/status")
-        self.assertEqual(status, 200)
-        self.assertEqual({k.lower(): v for k, v in headers.items()}.get("connection"), "close")
+    def test_manager_frames_sequential_responses_without_hop_by_hop_headers(self):
+        # ASGI/Uvicorn owns connection reuse and response framing, not the
+        # retired HTTP/1.0 adapter. The same ASGI client can read then write.
+        for method, path, body in (
+            ("GET", "/api/status", None),
+            ("POST", "/api/mock/runtime", b"{}"),
+        ):
+            status, headers, data = self.relay(
+                method, path, body=body,
+                headers={"Content-Type": "application/json"} if body is not None else None,
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(int(headers["content-length"]), len(data))
+            self.assertNotIn("connection", headers)
+            self.assertNotIn("transfer-encoding", headers)
+            self.assertTrue(json.loads(data)["ok"])
 
     def test_managed_workspace_settings_routes_preserve_security_headers(self):
         for path in ("/api/settings/gateway", "/api/settings/ppu-network", "/api/mock/runtime"):
