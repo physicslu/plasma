@@ -82,7 +82,7 @@ namespace eval plasma_native {
                     set_property -dict [list CONFIG.C_SPI_MODE 0 CONFIG.C_XIP_MODE 0 \
                         CONFIG.C_TYPE_OF_AXI4_INTERFACE 0 CONFIG.C_NUM_TRANSFER_BITS 8 \
                         CONFIG.C_NUM_SS_BITS 1 CONFIG.C_USE_STARTUP 0 \
-                        CONFIG.C_SCK_RATIO 32 CONFIG.C_FIFO_DEPTH 256] [get_bd_cells $cell]
+                        CONFIG.C_SCK_RATIO 16 CONFIG.C_FIFO_DEPTH 256] [get_bd_cells $cell]
                     connect_bd_net $spi_clk [require_one [get_bd_pins -quiet $cell/ext_spi_clk] $cell/ext_spi_clk]
                     set irq ip2intc_irpt
                 }

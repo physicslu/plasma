@@ -62,10 +62,10 @@ if {[plasma_native::enabled $cfg uart] || [plasma_native::enabled $cfg spi]} {
         lappend props CONFIG.CLKOUT1_REQUESTED_OUT_FREQ 96
         set uart_clk [pin ref_clocks/clk_out1]
         if {[plasma_native::enabled $cfg spi]} {
-            lappend props CONFIG.CLKOUT2_USED true CONFIG.CLKOUT2_REQUESTED_OUT_FREQ 32
+            lappend props CONFIG.CLKOUT2_USED true CONFIG.CLKOUT2_REQUESTED_OUT_FREQ 16
         }
     } else {
-        lappend props CONFIG.CLKOUT1_REQUESTED_OUT_FREQ 32
+        lappend props CONFIG.CLKOUT1_REQUESTED_OUT_FREQ 16
     }
     set_property -dict $props [get_bd_cells ref_clocks]
     if {[plasma_native::enabled $cfg spi]} {
