@@ -1,6 +1,6 @@
 # ADR-0011: Controller API modernization with FastAPI and SSE
 
-Status: Proposed implementation under owner-approved Phase 1 Gate 1 (2026-11-30); not merged or deployed.
+Status: Owner-approved Phase 1 Gate 1 architecture and offline packaging decision (2026-11-30); implementation pending; not merged or deployed.
 
 ## Context
 
@@ -22,8 +22,20 @@ Preserve applicable existing test assertions, including DNS-independent bind, ma
 
 OpenAPI documentation and typed schemas can reduce hand-maintained HTTP infrastructure. Framework defaults must not silently change validation or error semantics. New dependencies and streaming lifecycle introduce regression risk. No claim of measured latency, CPU, RAM or programming throughput improvement until measured.
 
-## Packaging migration gap
+## Controller packaging decision (owner approved 2026-11-30)
 
-The current product runtime is a Python zipapp with vendored PyYAML, built by scripts/control-station-runtime.py. It is required to run without installing packages on the target. A Python extra alone does not satisfy that product contract. The production entrypoint must not switch until the Controller artifact supplies the full ASGI dependency closure, including platform/interpreter-compatible native extensions (for example pydantic-core when used), licenses, and isolated import paths. Keep the existing entrypoint until the same artifact passes offline smoke tests for supported Controller targets. Do not expand PPU dependencies or rely on an ambient site-packages installation.
+Replace the Controller Manager zipapp with a platform/CPython-ABI-specific Wheelhouse and versioned venv. Publisher resolves dependencies and builds the first-party wheel in the connected build environment, records every resolved version and SHA-256, ships the dependency closure, third-party licenses and required data/assets. Installer creates the venv at its final path and installs exclusively from the verified local wheelhouse using pip --no-index --only-binary=:all: --require-hashes. No target source builds, external URLs, package indexes or ambient site-packages. The compatible interpreter, venv and pip prerequisites must be locally available; installation cannot bootstrap them from the Internet. Never relocate a venv between machines.
+
+Zero Internet Dependency is a mandatory product property for Controller and PPU. Factory LAN remains available for local REST/SSE and programming. All Swagger UI JS/CSS/favicon and other required browser assets must be shipped locally; no CDN, account, licensing or cloud dependency for local operation. Preserve local Catalog and evidence roots. Existing PPU runtime/package/ABI are unchanged.
+
+Install into a new version directory without altering the active runtime. Verify before switching the active service; maintain the previous version and compatible durable-data/schema rollback contract. Retire manager.pyz only after product packaging, install, upgrade and rollback acceptance. Do not enable a permanent alternate production transport.
+
+## Air-gapped acceptance (required before Gate 2)
+
+- Produce the platform-specific locked wheelhouse in Publisher and verify dependency closure and hashes.
+- Clean target environment, external network denied by OS-level isolation, install using local wheels only; pip check, imports, native extensions and service entrypoint must pass. Reject missing/corrupt wheels and external URL requirements.
+- Qualify supported Controller OS/architecture/Python ABI combinations; no claim that a Linux namespace test certifies Windows or macOS.
+- Verify packaged Console/BFF, Manager REST and local Swagger assets, SSE reconnect/snapshot, Catalog, Mock PPU programming, upgrade and rollback under denied Internet access while allowing required local communication.
+- Preserve existing tests and PPU release contract; do not equate a candidate wheelhouse smoke test with product installer acceptance.
 
 This ADR is a decision record, not evidence that implementation or acceptance is complete. Update the affected development contracts alongside implementation.

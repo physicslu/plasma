@@ -25,7 +25,7 @@ def create_app(request_type: type[ManagerRequest]) -> FastAPI:
             self.command = request.method
             raw_path = request.scope.get("raw_path")
             path = (raw_path.decode("ascii") if raw_path is not None
-                    else quote(request.scope["path"], safe="/:@!path = request.scope["raw_path"].decode("ascii")'()*+,;=-._~"))
+                    else quote(request.scope["path"], safe="/:@!$&'()*+,;=-._~"))
             query = request.scope["query_string"].decode("ascii")
             self.path = path + ("?" + query if query else "")
             self.headers = request.headers
