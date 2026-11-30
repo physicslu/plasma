@@ -24,8 +24,11 @@ foreach n {1 2 4} {
         set windows [dict get $plan windows]
         set count 0
         foreach flag $flags {incr count $flag}
-        check {[llength $windows] == 2+$n*(1+$count)}
+        check {[llength $windows] == 3+$n*(1+$count)}
         check {[dict get $plan num_mi] == [llength $windows]}
+        check {[dict get $plan root_mi] == $n+3}
+        check {[dict get $plan site_mi] == $count+1}
+        check {[dict get $plan root_mi] <= 16 && [dict get $plan site_mi] <= 16}
         set names {}
         set ranges {}
         foreach window $windows {

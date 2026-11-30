@@ -14,7 +14,8 @@ module site_pin_axi #(
  output logic [31:0] rdata, output logic [1:0] rresp, output logic rvalid, input logic rready,
  input logic [11:0] engine_out, engine_oe, pad_in,
  output logic [11:0] pad_out, pad_oe, engine_in,
- output logic irq
+ output logic irq,
+ output logic native_lock
 );
  logic aw_pending, w_pending;
  logic [15:0] addr_q;
@@ -37,9 +38,12 @@ module site_pin_axi #(
  always_comb begin
    write_valid = strb_q == 4'hf;
    case (addr_q)
-     16'h0010,16'h0014,16'h001c: write_valid = write_valid && !site_busy && !inflight_q && !route_busy && !fault && permit && data_q[31:12]==0;
+     16'h0010,16'h0014,16'h001c: write_valid = write_valid && !site_busy && !native_lock && !inflight_q && !route_busy && !fault && permit && data_q[31:12]==0;
      16'h0030,16'h0034,16'h0038,16'h003c: write_valid = write_valid && data_q[31:12]==0;
      16'h0048: write_valid = write_valid && data_q==32'h1 && !site_busy && !inflight_q && !route_busy && !fault && permit;
+     16'h0050: write_valid = write_valid && data_q[31:1]==0 &&
+         (!data_q[0] || ((ENABLE_UART || ENABLE_SPI || ENABLE_IIC) &&
+          permit && !fault && !inflight_q && !route_busy && done_q && !error_q));
      16'h0100: write_valid = write_valid && !inflight_q && !route_busy && !site_busy;
      16'h0104: write_valid = write_valid && !inflight_q && !route_busy && !site_busy && data_q[31:16]==0;
      default: write_valid = 1'b0;
@@ -62,6 +66,7 @@ module site_pin_axi #(
      16'h0038: read_data={20'h0,irq_fall};
      16'h003c: read_data={20'h0,irq_status};
      16'h004c: read_data={29'h0,error_q,done_q,inflight_q};
+     16'h0050: read_data={31'h0,native_lock};
      16'h0100: read_data=shadow_q[31:0];
      16'h0104: read_data={16'h0,shadow_q[47:32]};
      16'h0140: read_data=active_route[31:0];
@@ -75,7 +80,7 @@ module site_pin_axi #(
      bvalid<=0; bresp<=0; rvalid<=0; rresp<=0; rdata<=0;
      shadow_q<=0; gpio_dir<=0; gpio_out<=0; gpio_od<=0;
      irq_mask<=0; irq_rise<=0; irq_fall<=0; irq_status<=0; gpio_prev<=0;
-     commit<=0; done_q<=0; error_q<=0; inflight_q<=0;
+     commit<=0; done_q<=0; error_q<=0; inflight_q<=0; native_lock<=0;
    end else begin
      commit<=0;
      gpio_prev<=gpio_in;
@@ -94,6 +99,7 @@ module site_pin_axi #(
          16'h0034: irq_rise<=data_q[11:0];
          16'h0038: irq_fall<=data_q[11:0];
          16'h0048: begin commit<=1; done_q<=0; error_q<=0; inflight_q<=1; end
+         16'h0050: native_lock<=data_q[0];
          16'h0100: shadow_q[31:0]<=data_q;
          16'h0104: shadow_q[47:32]<=data_q[15:0];
          default: ;
@@ -104,11 +110,11 @@ module site_pin_axi #(
        rvalid<=1; rdata<=read_data; rresp<=read_valid ? 2'b00 : 2'b10;
      end
      if (rvalid && rready) rvalid<=0;
-     if (!permit || fault) begin gpio_dir<=0; gpio_out<=0; gpio_od<=0; end
+     if (!permit || fault) begin gpio_dir<=0; gpio_out<=0; gpio_od<=0; native_lock<=0; done_q<=0; end
    end
  end
  site_pin_mux #(.ENABLE_SWD(ENABLE_SWD), .ENABLE_UART(ENABLE_UART),
- .ENABLE_SPI(ENABLE_SPI), .ENABLE_IIC(ENABLE_IIC)) mux (.clk(clk),.rst_n(rst_n),.permit(permit),.fault(fault),.site_busy(site_busy),
+ .ENABLE_SPI(ENABLE_SPI), .ENABLE_IIC(ENABLE_IIC)) mux (.clk(clk),.rst_n(rst_n),.permit(permit),.fault(fault),.site_busy(site_busy | native_lock),
  .commit(commit),.route_shadow(shadow_q),.gpio_out(gpio_out),.gpio_dir(gpio_dir),.gpio_od(gpio_od),
  .engine_out(engine_out),.engine_oe(engine_oe),.pad_in(pad_in),.pad_out(pad_out),.pad_oe(pad_oe),
  .engine_in(engine_in),.gpio_in(gpio_in),.route_active(active_route),.commit_ok(commit_ok),

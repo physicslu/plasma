@@ -33,7 +33,7 @@ namespace eval plasma_native {
     }
     proc plan {cfg} {
         set cfg [validate $cfg]
-        set windows [list [list common 0x43C03000 4096] [list lt02 0x43C0F000 4096]]
+        set windows [list [list common 0x43C03000 4096] [list lt02 0x43C0F000 4096] [list irq 0x43500000 65536]]
         set caps 0
         foreach kind {swd uart spi iic} bit {0 1 2 3} {
             if {[enabled $cfg $kind]} {set caps [expr {$caps | (1 << $bit)}]}
@@ -48,7 +48,7 @@ namespace eval plasma_native {
                 }
             }
         }
-        return [dict create windows $windows capabilities $caps site_present [expr {(1 << $n)-1}] site_ready 0 num_mi [llength $windows]]
+        return [dict create windows $windows capabilities $caps site_present [expr {(1 << $n)-1}] site_ready 0 num_mi [llength $windows] root_mi [expr {3+$n}] site_mi [expr {1+([llength $windows]-3-$n)/$n}]]
     }
     proc require_one {objects label} {
         if {[llength $objects] != 1} {error "NATIVE_BD_OBJECT_REQUIRED:$label"}
