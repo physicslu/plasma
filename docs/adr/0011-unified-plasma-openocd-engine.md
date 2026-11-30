@@ -53,4 +53,3 @@ PLASMA is in development, so no backward compatibility with the Generic engine o
   - KL25 stays L1 CANDIDATE. Its Host-only parse uses the real SWD-capable `remote_bitbang` adapter under `noinit`, and the JTAG-only dummy adapter is kept as a negative control. The official CFG is unchanged.
   - Rollback to a pre-Unified Runtime restores that Runtime's own control plane and the previous selection-record bytes.
 - **Deferred:** U5 (independent engine release); #1585 is separate.
-

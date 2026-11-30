@@ -569,7 +569,7 @@ Owner 決策：研發階段不保留 Generic 與 Legacy Native Engine 的向下�
 L3 v1 綁定的是 `openocd-upstream 0.12.0`，以及已退役的 `flash_cycle` Job 形狀，因此原樣保留為歷史。新的 `l3-configurations-v2.json`（schema v2）把 STM32F103C8T6 Site 2 direct-wire 的設定綁定到下列證據：
 
 - U2 H2 job `job-20261130-120026-6c72fc61`（batch `125bbef8`）：Manager run record 與 receipt v3。檢查 E/P/V、`readback == image`、attempts 1、`safe_off_state=VERIFIED`。
-- 12:00:04Z 的 `plasmactl verify`：Selection READY、`engine_id …34adfdc96611923b`、binary `d7321624…`、Runtime `ce48e5955950`、G13 `device_id`。萃取出的 JSON 與原始 CRLF capture 都以 SHA256 鎖定。
+- 12:00:04Z 的 `plasmactl verify`：Selection READY、`engine_id …34adfdc96611923b`、binary `d7321624…`、Runtime `ce48e5955950`、G13 `device_id`。萃取出的 JSON 與 capture（SSH pty 的 CRLF 正規化為 LF，原始 digest 一併記錄）都以 SHA256 鎖定。
 
 `physical_compatibility.py` 改用 receipt v3 契約。Socket route 必須有 receipt 綁定的 fixture identity。`l3-family-ready-v2.json` 以新的 anchor 與 Provider 重新綁定同樣的 76 個 Family Ready ICPN（另加 1 個 anchor，合計 L3 77）。Product projection 的 engine 欄位改為 `engine_id`／`runtime_release`。
 
@@ -582,4 +582,3 @@ L3 v1 綁定的是 `openocd-upstream 0.12.0`，以及已退役的 `flash_cycle` 
   - `openocd_software_qualification`、`nxp_kl25_qualification`：已處理。
   - Microchip：保留為歷史。
 - **被刪除或改名的 CFG**（例如 gd32vf103、gd32e23x、stellaris、nrf51/52、hilscher、stm32mp1x、ti/*）只出現在 `data/device-catalog/research/*` 的研究資料中，沒有 Production Route 或 L2/L3 引用。日後若把這些研究清單提升為產品，需要先對照 5088 重新映射。
-

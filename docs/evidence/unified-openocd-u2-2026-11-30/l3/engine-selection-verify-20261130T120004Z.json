@@ -18,8 +18,10 @@
   },
   "extracted_from": {
     "method": "verbatim JSON objects printed by 'plasmactl verify z2-ps'; Release/Git SHA from 'plasmactl status z2-ps'",
+    "normalization": "SSH pty capture: CRLF -> LF and trailing whitespace stripped; content otherwise byte-identical to the SWPC capture plasma-evidence/unified-openocd-u2-20261130/h0-status-verify.txt",
+    "original_capture_sha256": "f8a3923b1d90c1231fdba0a0986fb2444af7b92dce27bac829c8493c63b447a8",
     "path": "docs/evidence/unified-openocd-u2-2026-11-30/l3/plasmactl-status-verify-20261130T120004Z.txt",
-    "sha256": "f8a3923b1d90c1231fdba0a0986fb2444af7b92dce27bac829c8493c63b447a8"
+    "sha256": "62b57447941a8d40236cbd8777e3aa76c9a9e7483ffb9520a21a557abea9d6e8"
   },
   "runtime": {
     "git_sha": "ce48e5955950a8f65814f7185571051459c8d058",

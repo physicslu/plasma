@@ -44,7 +44,7 @@
    "provenance": {
     "manager_alias": "z2",
     "engine_selection": "docs/evidence/unified-openocd-u2-2026-11-30/l3/engine-selection-verify-20261130T120004Z.json",
-    "engine_selection_sha256": "35f4e00d8fd2dd7ce1cea9158a26cf8087bb6397e0a5d3c491b149e33f244b19",
+    "engine_selection_sha256": "3f2a3c7a8c53e7ecf10fb2797de5381d76a491f2a8814b845333e73cf24d9b6f",
     "batch": "docs/evidence/unified-openocd-u2-2026-11-30/l3/program-batch-125bbef8cc2d7a4a294f8b0845c8edf0.json",
     "batch_sha256": "db80080f64b6de7fa7bb15e9753b7797e4c20632d3a9d1af5bd8f539de709fc8",
     "hil_report": "docs/evidence/unified-openocd-u2-2026-11-30/README.md"
