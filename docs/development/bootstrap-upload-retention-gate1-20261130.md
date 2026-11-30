@@ -1,6 +1,6 @@
 # PPU Bootstrap Upload Retention — Gate 1
 
-- 狀態：**Gate 1 提案，等待 owner 核准**；本 PR 目前只有文件，沒有實作。
+- 狀態：**Gate 1 已核准**（2026-11-30，D1–D4 照建議）；實作見 §7。
 - 日期：2026-11-30
 - 基準：`main` `72ec99d2e`
 
@@ -115,3 +115,21 @@ owner 指示下，已用人工方式清除另外 69 組，並在刪除期間持�
 | D2 | 傳輸中（receiving）上傳的保留期 | 24 h |
 | D3 | 觸發點 | 只在建立新上傳時，不加背景排程 |
 | D4 | §4.2 Z2 實機驗收與部署 | 包含在本 Gate 1 |
+
+## 7. 實作
+
+owner 裁決：D1 = 1 h、D2 = 24 h、D3 = 只在建立新上傳時清理、D4 = 包含 Z2 實機驗收。
+
+- `scripts/ppu-bootstrap-service.py`
+  - `prune_uploads(paths, now=None)`：實作 §3.1 的 R1–R4 與 §3.2 的安全規則。
+  - `_referenced_upload_ids(paths)`：讀出 R1、R2 引用的上傳；任一紀錄無法解析就拋出例外。
+  - `BootstrapHTTPServer.prune_stale_uploads()`：在 `POST /v1/uploads` 處理程式中、`create_upload`
+    之前呼叫，此時已持有 `mutation_lock`。有部署執行緒正在跑時跳過；任何例外只寫 log，不影響上傳。
+  - 常數 `UPLOAD_RECEIVING_RETENTION_S` = 24 h、`UPLOAD_COMMITTED_GRACE_S` =
+    `B2_ADMISSION_TTL_S`。
+- 實作時補上的細節：
+  - **沒有 `.json` 的殘留檔案**：例如上次清理中途中斷。這類檔案適用 24 h 規則，以最新的 mtime 計算。
+  - **刪除順序**：先刪 payload，最後刪 `.json`，所以中斷後留下的殘組會在下一次清理時處理掉。
+  - **meta 無法解析**：只影響那一組上傳（改用 24 h 規則），不會讓整次清理停下。
+- 測試：`software/python/tests/test_ppu_bootstrap_upload_retention.py`，共 16 項。HTTP 整合測試沿用
+  `test_ppu_bootstrap_request_auth.py` 已驗證身分的真實服務 fixture。
