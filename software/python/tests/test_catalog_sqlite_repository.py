@@ -1722,8 +1722,25 @@ def test_product_export_is_fresh_complete_and_revision_bound(tmp_path: Path, mon
     assert len(snapshot.qualifications) == snapshot.size
     for record in snapshot.catalog.records:
         key = (record.vendor.casefold(), record.identifier.casefold())
-        assert snapshot.qualifications[key] == project_product_qualification(
+        actual = dict(snapshot.qualifications[key])
+        assert "product_display" in actual
+        actual.pop("product_display")
+        assert actual == project_product_qualification(
             record, registry.describe(record.vendor, record.identifier))
+    monkeypatch.setenv(selector.SQLITE_SELECTOR_DB_ENV, str(target))
+    for name in ("get_default_backend_candidate_registry", "default_pinned_upstream",
+                 "get_default_openocd_provider_registry", "get_default_ic_support_resolver",
+                 "get_default_manufacturer_device_basic_resolver", "get_default_nxp_manufacturer_device_evidence",
+                 "_microchip_ic_information", "microchip_upstream_openocd_evidence"):
+        monkeypatch.setattr(selector, name, unexpected)
+    for query in ("STM32F103C8T6", "MCX", "ATSAML", "PIC32MX"):
+        status, payload = selector.search_response(f"q={query}&limit=3")
+        assert status == 200, payload
+        assert payload["results"]
+        for item in payload["results"]:
+            key = (item["vendor"].casefold(), item["identifier"].casefold())
+            display = snapshot.qualifications[key]["product_display"]
+            assert all(item[name] == value for name, value in display.items())
     with sqlite3.connect(target) as conn:
         conn.execute("UPDATE catalog_records SET qualification_json='{}' WHERE ordinal=0")
     with pytest.raises(DeviceCatalogIntegrityError, match="digest/row count mismatch"):

@@ -313,6 +313,8 @@ class CatalogSqliteShadowRepository:
                 if product:
                     from .catalog_product_projection import validate_product_qualification
                     validate_product_qualification(record, value)
+                    if "product_display" not in value:
+                        raise DeviceCatalogIntegrityError("product Catalog display metadata missing")
                 qualifications[key] = value
             elif product:
                 raise DeviceCatalogIntegrityError("product Catalog qualification missing")
@@ -380,7 +382,8 @@ class CatalogSqliteShadowRepository:
         The caller must be the trusted Publisher OS identity. No HTTP input,
         arbitrary qualification registry, live replacement or migration is accepted.
         """
-        from .catalog_product_projection import project_product_qualification
+        from .catalog_product_projection import project_product_display, project_product_qualification
+        from .legacy_device_selector import prepare_product_display
         from .programming_qualification import get_default_programming_qualification_registry
 
         if not isinstance(actor, str) or not actor.strip():
@@ -409,6 +412,7 @@ class CatalogSqliteShadowRepository:
                 if canonical != record or registry.describe(record.vendor, record.identifier) != q:
                     raise DeviceCatalogIntegrityError("unapproved engineering qualification drift")
             projected = project_product_qualification(record, q)
+            projected["product_display"] = project_product_display(record, prepare_product_display(record, q))
             rows.append((*key, _encoded(asdict(record)), _encoded(projected)))
         metadata = self._metadata(source.catalog)
         revision = self._fingerprint(metadata, rows)

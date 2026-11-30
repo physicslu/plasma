@@ -100,6 +100,62 @@ def _family(value: Any) -> dict[str, Any] | None:
     return result
 
 
+def project_product_display(record: DeviceCatalogRecord, display: dict[str, Any]) -> dict[str, Any]:
+    """Only reviewed product facts, never raw manufacturer/source locks."""
+    _require(isinstance(display, dict), "invalid product display")
+    result = {}
+    for key in ("manufacturer_device_basic_profile", "nxp_manufacturer_device_profile"):
+        value = display.get(key)
+        if value is None:
+            result[key] = None
+            continue
+        basic = _fields(value, ("schema_version", "status", "profile_id", "icpn", "manufacturer",
+                                "family", "series", "base_device", "base_device_evidence_state",
+                                "package", "pin_count", "flash_size", "ram_size",
+                                "manufacturer_device_full_profile_complete",
+                                "programming_profile_authority", "hardware_runtime_ready",
+                                "physical_programming_qualified"))
+        _require(basic.get("icpn") == record.identifier and basic.get("manufacturer") == record.vendor,
+                 "display exact identity mismatch")
+        for flag in ("programming_profile_authority", "hardware_runtime_ready", "physical_programming_qualified"):
+            _require(basic.get(flag) is False, "display cannot grant authority")
+        for name in ("operating_vdd_v", "io_supply_v", "vdda_v", "operating_temperature_c"):
+            bounds = value.get(name)
+            basic[name] = None if bounds is None else _fields(bounds, ("min", "max"))
+            if bounds is not None:
+                _require(set(basic[name]) == {"min", "max"}
+                         and all(type(v) in (int, float) for v in basic[name].values())
+                         and basic[name]["min"] <= basic[name]["max"], "invalid display range")
+        if "unknown_fields" in value:
+            basic["unknown_fields"] = _strings(value["unknown_fields"])
+        # Authority is a product-facing attribution; document URL, hash,
+        # observation timestamp and evidence files are engineering-only.
+        result[key] = basic
+    value = display.get("microchip_ic_information")
+    if value is None:
+        result["microchip_ic_information"] = None
+    else:
+        info = _fields(value, ("status", "manufacturer", "icpn", "identity_state",
+                               "information_complete", "ram_size", "core_model",
+                               "catalog_level", "catalog_level_state", "programming_state",
+                               "compatibility_state", "software_supported",
+                               "programming_profile_authority", "hardware_runtime_ready"))
+        _require(info.get("manufacturer") == record.vendor and info.get("icpn") == record.identifier,
+                 "display exact identity mismatch")
+        for flag in ("software_supported", "programming_profile_authority", "hardware_runtime_ready"):
+            _require(info.get(flag) is False, "display cannot grant authority")
+        for key in ("working_vdd_v", "io_supply_v", "vdda_v"):
+            bounds = value.get(key)
+            info[key] = None if bounds is None else _fields(bounds, ("min", "max"))
+        info["field_states"] = _fields(value.get("field_states"), (
+            "manufacturer", "icpn", "base_device", "package", "pin_count", "flash",
+            "ram", "temperature", "core_model", "working_vdd", "io_supply", "vdda", "core_architecture"))
+        # Keep a non-documentary empty object for the transitional REST shape.
+        info["source"] = {}
+        result["microchip_ic_information"] = info
+    return result
+
+
 def project_product_qualification(
     record: DeviceCatalogRecord, qualification: dict[str, Any]
 ) -> dict[str, Any]:
@@ -207,6 +263,14 @@ def project_product_qualification(
              and result.get("ppu_readiness_source") ==
              ("DIRECT_HIL" if direct else "FAMILY_DERIVED" if family is not None else None),
              "configuration/readiness mismatch")
+    if "product_display" in q:
+        result["product_display"] = project_product_display(record, q["product_display"])
+        info = result["product_display"]["microchip_ic_information"]
+        if info is not None:
+            _require(info.get("catalog_level") == level
+                     and info.get("catalog_level_state") == result.get("catalog_level_state")
+                     and info.get("programming_state") == result.get("state"),
+                     "display qualification mismatch")
     # A source-only evidence field (publication_evidence, route_evidence,
     # qualification_gaps, raw receipts, provenance, source locks) is not copied.
     return deepcopy(result)

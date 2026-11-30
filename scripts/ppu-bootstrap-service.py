@@ -485,6 +485,84 @@ def commit_upload(paths: ServicePaths, upload_id: str) -> dict[str, Any]:
     return meta
 
 
+UPLOAD_FILE_RE = re.compile(r"^([0-9a-f]{32})(\.json|\.part|\.tar\.gz|\.tar\.gz\.sha256)$")
+# Upload retention (Gate 1 #1581): an in-flight upload keeps 24 h of chunk
+# inactivity; a committed one keeps the B2 admission window so a client can
+# still submit it. Anything older and unreferenced is never read again.
+UPLOAD_RECEIVING_RETENTION_S = 24 * 3600
+UPLOAD_COMMITTED_GRACE_S = B2_ADMISSION_TTL_S
+
+
+def _referenced_upload_ids(paths: ServicePaths) -> set[str]:
+    """Uploads the Bootstrap records still name. Raises when a record is unreadable."""
+    referenced: set[str] = set()
+    record = _deployment_api_record(paths)
+    if record is not None:
+        referenced.add(record["upload_id"])
+    journal = _read_coordinator_journal(paths)
+    artifact = journal.get("release_artifact") if journal is not None else None
+    if isinstance(artifact, str):
+        candidate = Path(artifact)
+        match = UPLOAD_FILE_RE.fullmatch(candidate.name)
+        if candidate.parent == paths.uploads_root and match and match.group(2) == ".tar.gz":
+            referenced.add(match.group(1))
+    return referenced
+
+
+def prune_uploads(paths: ServicePaths, *, now: float | None = None) -> list[str]:
+    """Delete uploads that no record names and whose retention expired.
+
+    Fail-safe: an unreadable deployment record or journal deletes nothing.
+    Only regular files named like an upload are touched; a group containing
+    anything else (symlink, directory) is kept whole.
+    """
+    root = paths.uploads_root
+    if not root.is_dir() or root.is_symlink():
+        return []
+    referenced = _referenced_upload_ids(paths)
+    now = time.time() if now is None else now
+    groups: dict[str, dict[str, os.stat_result | None]] = {}
+    for entry in os.scandir(root):
+        match = UPLOAD_FILE_RE.fullmatch(entry.name)
+        if not match:
+            continue
+        info = entry.stat(follow_symlinks=False)
+        regular = stat.S_ISREG(info.st_mode)
+        groups.setdefault(match.group(1), {})[match.group(2)] = info if regular else None
+    pruned: list[str] = []
+    for upload_id, files in sorted(groups.items()):
+        if upload_id in referenced or any(info is None for info in files.values()):
+            continue
+        meta_info = files.get(".json")
+        state = None
+        if meta_info is not None:
+            try:
+                state = _read_json(root / f"{upload_id}.json").get("state")
+            except BootstrapServiceError:
+                state = None
+        newest = max(info.st_mtime for info in files.values() if info is not None)
+        age = now - (meta_info.st_mtime if state == "committed" else newest)
+        keep_for = UPLOAD_COMMITTED_GRACE_S if state == "committed" else UPLOAD_RECEIVING_RETENTION_S
+        if age < keep_for:
+            continue
+        sha256 = "-"
+        try:
+            sha256 = _read_json(root / f"{upload_id}.json").get("sha256") or "-"
+        except BootstrapServiceError:
+            pass
+        size = sum(info.st_size for info in files.values() if info is not None)
+        # Payload first, metadata last: an interrupted prune leaves an
+        # unreferenced group that the next prune removes.
+        for suffix in (".part", ".tar.gz", ".tar.gz.sha256", ".json"):
+            if suffix in files:
+                (root / f"{upload_id}{suffix}").unlink(missing_ok=True)
+        sys.stderr.write(
+            f"plasma-bootstrap upload pruned: upload_id={upload_id} state={state} "
+            f"bytes={size} sha256={sha256}\n")
+        pruned.append(upload_id)
+    return pruned
+
+
 def run_deployment_subprocess(
     paths: ServicePaths,
     upload_id: str,
@@ -877,6 +955,19 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
         except BootstrapServiceError:
             return True
         return journal is not None and journal.get("state") not in COORDINATOR_SAFE_RESTART_STATES
+
+    def prune_stale_uploads(self) -> list[str]:
+        """Upload retention before a new upload; never blocks the upload.
+
+        Caller holds ``mutation_lock``. A running deployment skips the prune.
+        """
+        if self.deployment_thread is not None and self.deployment_thread.is_alive():
+            return []
+        try:
+            return prune_uploads(self.bootstrap_paths)
+        except Exception as exc:  # retention must never fail an upload
+            sys.stderr.write(f"plasma-bootstrap upload prune skipped: {type(exc).__name__}: {exc}\n")
+            return []
 
     def start_controller_services(self) -> None:
         """Admission socket for the Gateway (G13) and, when the board profile
@@ -1892,6 +1983,7 @@ class BootstrapHandler(BaseHTTPRequestHandler):
                 return
             with self.owner.mutation_lock:
                 if path == "/v1/uploads":
+                    self.owner.prune_stale_uploads()
                     upload = create_upload(
                         self.owner.bootstrap_paths,
                         size=body.get("size"),

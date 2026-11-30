@@ -186,6 +186,23 @@ def _microchip_ic_information(
     }
 
 
+def prepare_product_display(record: Any, qualification: dict[str, Any]) -> dict[str, Any]:
+    """Engineering-only resolution at artifact publication, never product search."""
+    basic = None
+    nxp = None
+    microchip = None
+    if qualification.get("catalog_level", 0) >= 1 and not qualification.get("data_only_publication"):
+        basic = get_default_manufacturer_device_basic_resolver().resolve_exact(
+            record.identifier, manufacturer=record.vendor, family=record.family,
+            series=record.subfamily, base_device=record.base_device, package=record.package,
+            pin_count=record.pin_count, flash_size=record.flash_size, temperature_grade=record.temperature_grade)
+        if record.vendor == "NXP" and record.family in {"MCX", "K32L2"}:
+            nxp = get_default_nxp_manufacturer_device_evidence().resolve_exact(record)
+        microchip = _microchip_ic_information(record, qualification)
+    return {"manufacturer_device_basic_profile": basic.to_payload() if basic is not None else None,
+            "nxp_manufacturer_device_profile": nxp, "microchip_ic_information": microchip}
+
+
 def _parse_public_catalog_levels(raw: str | None) -> tuple[int, ...]:
     """Parse the customer-facing IC Selector level filter.
 
@@ -245,7 +262,8 @@ def _device_search_payload(
     # Candidate evidence is an independent, read-only display projection.
     # It never modifies authoritative backend routing or Job admission.
     needs_legacy_enrichment = any(
-        not qualification_for(record).get("data_only_publication") for record in matches
+        not qualification_for(record).get("data_only_publication")
+        and "product_display" not in qualification_for(record) for record in matches
     )
     candidates = get_default_backend_candidate_registry() if needs_legacy_enrichment else None
     upstream = default_pinned_upstream() if needs_legacy_enrichment else None
@@ -275,7 +293,8 @@ def _device_search_payload(
             } if attached is not None else None
         )
         qualification = qualification_for(record)
-        published_only = bool(qualification.get("data_only_publication"))
+        product_display = qualification.get("product_display")
+        published_only = product_display is not None or bool(qualification.get("data_only_publication"))
         item["catalog_level"] = qualification["catalog_level"]
         item["catalog_level_state"] = qualification["catalog_level_state"]
         item["job_selectable"] = bool(qualification.get("job_selectable", False))
@@ -327,6 +346,8 @@ def _device_search_payload(
             if support is not None
             else None
         )
+        if product_display is not None:
+            item.update(product_display)
         item["programming_qualification"] = qualification
         results.append(item)
 
