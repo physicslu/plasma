@@ -218,6 +218,9 @@ def test_stage_and_wix_source_keep_scm_mutable_config_and_bundled_runtime_bounda
     assert 'Action="PrepareManagerVenv" Before="StartServices"' in text
     assert 'Execute="rollback"' in text
     assert 'Schedule="afterInstallInitialize"' in text
+    assert 'AllowSameVersionUpgrades="yes"' in text
+    assert 'Action="RestoreRemovedManagerVenv" After="StopServices"' in text
+    assert 'Action="RemoveManagerVenv" After="RestoreRemovedManagerVenv"' in text
     assert 'Remove="uninstall"' in text
     assert 'Permanent="yes"' in text
     assert 'NeverOverwrite="yes"' in text

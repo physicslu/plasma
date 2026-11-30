@@ -255,7 +255,7 @@ def generate_wix_source(
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Package Name="Plasma Control Station" Manufacturer="Plasma" Version="{_msi_version(version)}"
            UpgradeCode="{UPGRADE_CODE}" Language="1033" Scope="perMachine" InstallerVersion="500">
-    <MajorUpgrade Schedule="afterInstallInitialize" DowngradeErrorMessage="A newer Plasma Control Station is already installed." />
+    <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer Plasma Control Station is already installed." />
     <MediaTemplate EmbedCab="yes" />
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="PlasmaProgramFiles" Name="Plasma">
@@ -305,13 +305,17 @@ def generate_wix_source(
     <CustomAction Id="RollbackManagerVenv" Directory="PlasmaVersion"
                   ExeCommand="&quot;[PlasmaVersion]host-runtime\\python\\python.exe&quot; -I &quot;[PlasmaVersion]runtime\\manager\\prepare-venv.py&quot; remove-release-venv --runtime &quot;[PlasmaVersion]runtime&quot;"
                   Execute="rollback" Impersonate="no" Return="ignore" />
+    <CustomAction Id="RestoreRemovedManagerVenv" Directory="PlasmaVersion"
+                  ExeCommand="&quot;[PlasmaVersion]host-runtime\\python\\python.exe&quot; -I &quot;[PlasmaVersion]runtime\\manager\\prepare-venv.py&quot; prepare-release --runtime &quot;[PlasmaVersion]runtime&quot; --venv &quot;[PlasmaVersion]manager-venv&quot;"
+                  Execute="rollback" Impersonate="no" Return="check" />
     <CustomAction Id="RemoveManagerVenv" Directory="PlasmaVersion"
                   ExeCommand="&quot;[PlasmaVersion]host-runtime\\python\\python.exe&quot; -I &quot;[PlasmaVersion]runtime\\manager\\prepare-venv.py&quot; remove-release-venv --runtime &quot;[PlasmaVersion]runtime&quot;"
                   Execute="deferred" Impersonate="no" Return="check" />
     <InstallExecuteSequence>
       <Custom Action="RollbackManagerVenv" Before="PrepareManagerVenv" Condition="NOT Installed AND NOT REMOVE" />
       <Custom Action="PrepareManagerVenv" Before="StartServices" Condition="NOT REMOVE" />
-      <Custom Action="RemoveManagerVenv" After="StopServices" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="RestoreRemovedManagerVenv" After="StopServices" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="RemoveManagerVenv" After="RestoreRemovedManagerVenv" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
     </InstallExecuteSequence>
   </Package>
 </Wix>

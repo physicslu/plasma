@@ -109,14 +109,6 @@ NODE_PATH="$(resolve_node "$INSTALL_HOME" || true)"
 "$PYTHON_PATH" -I "$RELEASE_ROOT/runtime/manager/prepare-venv.py" prepare-release \
   --runtime "$RELEASE_ROOT/runtime" --venv "$RELEASE_ROOT/manager-venv" || fail "offline Manager preparation failed; active release unchanged"
 
-mkdir -p "$INSTALL_ROOT"
-printf '%s\n' "$PYTHON_PATH" > "$INSTALL_ROOT/python-path"
-printf '%s\n' "$NODE_PATH" > "$INSTALL_ROOT/node-path"
-printf '%s\n' "$INSTALL_USER" > "$INSTALL_ROOT/user"
-chmod 0644 "$INSTALL_ROOT/python-path" "$INSTALL_ROOT/node-path" "$INSTALL_ROOT/user"
-
-ln -sfn "$RELEASE_ROOT" "$PRODUCT_ROOT/current"
-
 USER_DATA_ROOT="$INSTALL_HOME/Library/Application Support/Plasma"
 USER_CONFIG_ROOT="$USER_DATA_ROOT/config"
 USER_STATE_ROOT="$USER_DATA_ROOT/state"
@@ -149,25 +141,126 @@ if [ ! -e "$ALIAS_FILE" ]; then
   chmod 0644 "$ALIAS_FILE"
 fi
 
-for plist in com.plasma.manager.plist com.plasma.console.plist; do
-  cp "$RELEASE_ROOT/launchd/$plist" "$USER_LAUNCH_ROOT/$plist"
-  chown "$INSTALL_USER:$INSTALL_GROUP" "$USER_LAUNCH_ROOT/$plist"
-  chmod 0644 "$USER_LAUNCH_ROOT/$plist"
-  /usr/bin/plutil -lint "$USER_LAUNCH_ROOT/$plist" >/dev/null || fail "invalid LaunchAgent $plist"
-done
-
+# Save the old immutable release pointer, path records and service definitions
+# before touching activation. Durable user state is not replaced.
+mkdir -p "$INSTALL_ROOT"
 DOMAIN="gui/$INSTALL_UID"
-for label in com.plasma.console com.plasma.manager; do
-  /bin/launchctl bootout "$DOMAIN/$label" >/dev/null 2>&1 || true
+PREVIOUS_RELEASE=""
+if [ -L "$PRODUCT_ROOT/current" ]; then
+  PREVIOUS_RELEASE="$(readlink "$PRODUCT_ROOT/current")"
+  [ -d "$PREVIOUS_RELEASE" ] || fail "previous release pointer is broken"
+elif [ -e "$PRODUCT_ROOT/current" ]; then
+  fail "current activation path is not a symlink"
+fi
+BACKUP="$(mktemp -d "$PRODUCT_ROOT/.activation.XXXXXX")"
+for name in python-path node-path user; do
+  [ ! -f "$INSTALL_ROOT/$name" ] || cp -p "$INSTALL_ROOT/$name" "$BACKUP/$name"
+done
+for label in com.plasma.manager com.plasma.console; do
+  [ ! -f "$USER_LAUNCH_ROOT/$label.plist" ] || cp -p "$USER_LAUNCH_ROOT/$label.plist" "$BACKUP/$label.plist"
+  if /bin/launchctl print "$DOMAIN/$label" >/dev/null 2>&1; then
+    : > "$BACKUP/$label.loaded"
+  fi
+  /usr/bin/plutil -lint "$RELEASE_ROOT/launchd/$label.plist" >/dev/null || fail "invalid new LaunchAgent $label"
 done
 
-/bin/launchctl bootstrap "$DOMAIN" "$USER_LAUNCH_ROOT/com.plasma.manager.plist" || fail "cannot bootstrap Manager LaunchAgent"
-/bin/launchctl enable "$DOMAIN/com.plasma.manager" >/dev/null 2>&1 || true
-/bin/launchctl kickstart -k "$DOMAIN/com.plasma.manager" || fail "cannot start Manager LaunchAgent"
+set_current() {
+  "$PYTHON_PATH" -I - "$PRODUCT_ROOT" "$1" <<'PY'
+import os
+import sys
+from pathlib import Path
+root, target = Path(sys.argv[1]), sys.argv[2]
+link = root / (".current-" + str(os.getpid()))
+try:
+    link.symlink_to(target)
+    os.replace(link, root / "current")
+finally:
+    link.unlink(missing_ok=True)
+PY
+}
 
-/bin/launchctl bootstrap "$DOMAIN" "$USER_LAUNCH_ROOT/com.plasma.console.plist" || fail "cannot bootstrap Console LaunchAgent"
-/bin/launchctl enable "$DOMAIN/com.plasma.console" >/dev/null 2>&1 || true
-/bin/launchctl kickstart -k "$DOMAIN/com.plasma.console" || fail "cannot start Console LaunchAgent"
+stop_services() {
+  for label in com.plasma.console com.plasma.manager; do
+    /bin/launchctl bootout "$DOMAIN/$label" >/dev/null 2>&1 || true
+  done
+}
+
+start_service() {
+  label="$1"
+  /bin/launchctl bootstrap "$DOMAIN" "$USER_LAUNCH_ROOT/$label.plist" &&
+  /bin/launchctl enable "$DOMAIN/$label" >/dev/null 2>&1 &&
+  /bin/launchctl kickstart -k "$DOMAIN/$label"
+}
+
+wait_health() {
+  url="$1"
+  attempt=0
+  while [ "$attempt" -lt 30 ]; do
+    /usr/bin/curl --noproxy '*' -fsS --max-time 2 "$url" >/dev/null 2>&1 && return 0
+    attempt=$((attempt + 1))
+    sleep 1
+  done
+  return 1
+}
+
+rollback_activation() {
+  rc=$?
+  trap - EXIT
+  if [ "$rc" -ne 0 ]; then
+    set +e
+    echo "Plasma Control Station installer: activation failed; restoring previous release" >&2
+    stop_services
+    restored=1
+    if [ -n "$PREVIOUS_RELEASE" ]; then
+      set_current "$PREVIOUS_RELEASE" || restored=0
+    else
+      rm -f "$PRODUCT_ROOT/current" || restored=0
+    fi
+    for name in python-path node-path user; do
+      if [ -f "$BACKUP/$name" ]; then
+        cp -p "$BACKUP/$name" "$INSTALL_ROOT/$name" || restored=0
+      else
+        rm -f "$INSTALL_ROOT/$name" || restored=0
+      fi
+    done
+    for label in com.plasma.manager com.plasma.console; do
+      if [ -f "$BACKUP/$label.plist" ]; then
+        cp -p "$BACKUP/$label.plist" "$USER_LAUNCH_ROOT/$label.plist" &&
+        chown "$INSTALL_USER:$INSTALL_GROUP" "$USER_LAUNCH_ROOT/$label.plist" || restored=0
+      else
+        rm -f "$USER_LAUNCH_ROOT/$label.plist" || restored=0
+      fi
+      if [ -f "$BACKUP/$label.loaded" ] && [ "$restored" -eq 1 ]; then
+        start_service "$label" || restored=0
+      fi
+    done
+    if [ "$restored" -ne 1 ]; then
+      echo "Plasma Control Station installer: manual recovery required; activation backup retained at $BACKUP" >&2
+      exit "$rc"
+    fi
+    echo "Plasma Control Station installer: previous activation restored" >&2
+  fi
+  rm -rf "$BACKUP"
+  exit "$rc"
+}
+trap rollback_activation EXIT
+
+stop_services
+printf '%s\n' "$PYTHON_PATH" > "$INSTALL_ROOT/python-path"
+printf '%s\n' "$NODE_PATH" > "$INSTALL_ROOT/node-path"
+printf '%s\n' "$INSTALL_USER" > "$INSTALL_ROOT/user"
+chmod 0644 "$INSTALL_ROOT/python-path" "$INSTALL_ROOT/node-path" "$INSTALL_ROOT/user"
+for label in com.plasma.manager com.plasma.console; do
+  cp "$RELEASE_ROOT/launchd/$label.plist" "$USER_LAUNCH_ROOT/$label.plist"
+  chown "$INSTALL_USER:$INSTALL_GROUP" "$USER_LAUNCH_ROOT/$label.plist"
+  chmod 0644 "$USER_LAUNCH_ROOT/$label.plist"
+done
+
+set_current "$RELEASE_ROOT"
+start_service com.plasma.manager || fail "cannot start Manager LaunchAgent"
+wait_health "http://127.0.0.1:18180/api/health/live" || fail "Manager health verification failed"
+start_service com.plasma.console || fail "cannot start Console LaunchAgent"
+wait_health "http://127.0.0.1:18000/" || fail "Console health verification failed"
 
 echo "Plasma Control Station $VERSION ($RELEASE_ID) installed for $INSTALL_USER"
 echo "Python: $PYTHON_PATH"

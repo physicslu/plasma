@@ -177,7 +177,11 @@ def test_launch_wrappers_use_recorded_absolute_runtime_paths_not_shell_path() ->
     assert 'PYTHON_PATH="$RELEASE_ROOT/manager-venv/bin/python"' in manager
     assert 'MANAGER_ENTRY="$RELEASE_ROOT/runtime/manager/run-manager.py"' in manager
     assert "manager.pyz" not in manager
-    assert postinstall.index("prepare-release") < postinstall.index('ln -sfn "$RELEASE_ROOT"')
+    assert postinstall.index("prepare-release") < postinstall.index('set_current "$RELEASE_ROOT"')
+    assert "trap rollback_activation EXIT" in postinstall
+    assert 'set_current "$PREVIOUS_RELEASE"' in postinstall
+    assert "os.replace(link, root / " in postinstall
+    assert 'wait_health "http://127.0.0.1:18180/api/health/live"' in postinstall
     assert 'NODE_PATH_FILE="$INSTALL_ROOT/node-path"' in console
     assert 'exec "$PYTHON_PATH"' in manager
     assert 'exec "$NODE_PATH"' in console
