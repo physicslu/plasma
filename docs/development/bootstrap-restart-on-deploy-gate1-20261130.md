@@ -1,6 +1,6 @@
 # Runtime 部署後自動重啟 plasma-bootstrap — Gate 1
 
-- 狀態：**修訂版 Gate 1 已核准**（2026-11-30）；已實作，Z2 實機驗收結果見 §8。
+- 狀態：**修訂版 Gate 1 已核准**（2026-11-30）；已實作；Z2 實機驗收見 §8（HTTP 路徑 BLOCKED）。
 - 基準：`main` `97d6a7e89`
 - PR：#1582
 
@@ -146,7 +146,7 @@ Manager、Controller 和 Console（本次不升級 SWPC Controller）、Root tre
 
 ## 6. Z2 實機驗收
 
-依 owner 指定的順序執行，結果見 §8：
+依 owner 指定的順序執行，結果見 §8 與 [evidence](../evidence/bootstrap-restart-2026-11-30/README.md)：
 
 1. Exact-source kit。
 2. HTTP 部署。
@@ -166,3 +166,20 @@ Manager、Controller 和 Console（本次不升級 SWPC Controller）、Root tre
 - **Console 和 Manager 不在本次範圍**：Console 在重啟的 2–3 秒內，可能顯示一次狀態讀取錯誤，之後輪詢就會
   恢復。Console 和 Manager 沒有改動。
 - **舊版 kit 沒有這個功能**：部署回舊版 kit 時，因為舊 kit 沒有自動重啟，仍需手動重啟 `plasma-bootstrap`。
+
+## 8. Z2 實機驗收結果（2026-11-30，source `dd767b51`）
+
+| 項目 | 結果 |
+|---|---|
+| Exact-source kit | PASS：run 46346687577，kit sha256 `50727746…` |
+| HTTP 部署 | **BLOCKED（既有缺陷）**：kit 的 `install_or_reuse_openocd` 在 Coordinator 之前拒絕，訊息為 `existing OpenOCD runtime content does not match the verified artifact`。原因是同一個 OpenOCD `runtime_id` 在不同 CI run 之間 build 出不同的 bytes。過程中沒有安裝任何東西，也沒有繞過檢查 |
+| 本機部署新版 | **PASS**：PID 15453 → 29070，CLI 結束前已重啟；health 200；running code 一致；receipt 為 `restarted` |
+| Site 2 B1→B3 | **BLOCKED**：HTTP 嘗試留下 `recovery_required` API 紀錄，Manager 回 `409 ppu_recovery_required` |
+| Coordinator transaction rollback | **PASS**：`rolled_back`，沒有重啟，receipt 沒有被改寫 |
+| 舊版本重新部署 | **PASS**：舊 kit 沒有自動重啟，照原契約手動重啟 |
+| 最終狀態 | Z2 為 `0.2.1-7b473ff370b5`（等同 main）；FPGA、Active Set、Controller 不變；API 紀錄 `f1283b0c` 為 `recovery_required`（需 owner 決定恢復方式） |
+
+完整紀錄見 [evidence](../evidence/bootstrap-restart-2026-11-30/README.md)。
+
+另外，`test_ppu_user_bundle_v3.py::test_fpga_requires_explicit_load_and_separate_owner_privilege` 和其他
+Bootstrap 測試一起跑時會失敗，main 上也一樣；單獨跑時會通過，與本 PR 無關。
