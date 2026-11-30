@@ -158,8 +158,20 @@ def test_packaged_smoke_requires_matching_manager_interpreter(tmp_path: Path):
     python = tmp_path / "python"
     python.touch()
     assert smoke._manager_launch_command(tmp_path, python) == [
-        str(python.resolve()), "-I", str(tmp_path / "manager/run-manager.py")]
+        str(python.absolute()), "-I", str(tmp_path / "manager/run-manager.py")]
     manifest.write_text(json.dumps({"schema_version": 1, "processes": {
         "manager": {"entrypoint": "manager/manager.pyz"}}}), encoding="utf-8")
     with pytest.raises(smoke.SmokeError, match="must not use a wheel candidate"):
         smoke._manager_launch_command(tmp_path, python)
+
+
+def test_release_preparation_rejects_wrong_interpreter_before_install(tmp_path: Path):
+    tool = runtime._wheelhouse_tool()
+    (tmp_path / "control-station-runtime.json").write_text(json.dumps({
+        "schema_version": 2, "role": "control-station",
+        "processes": {"manager": {"target": {"platform": "not-this-host"}}},
+    }), encoding="utf-8")
+    target = tmp_path / "manager-venv"
+    with pytest.raises(ValueError, match="does not match installer interpreter"):
+        tool.prepare_release(tmp_path, target)
+    assert not target.exists()

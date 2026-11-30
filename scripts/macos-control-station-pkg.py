@@ -222,6 +222,9 @@ def build_pkg(
             extract_to=verified,
             architecture=architecture,
         )
+        runtime_manifest = _runtime_tool(repo_root).validate_runtime(canonical_release_root / "runtime")
+        if runtime_manifest.get("schema_version") != 2:
+            raise MacOSInstallerError("new macOS installers require wheel-based runtime schema v2")
         version = str(manifest["product_version"])
         source_git_sha = str(manifest["git_sha"])
         identity = _release_tool(repo_root).release_id(version, source_git_sha)

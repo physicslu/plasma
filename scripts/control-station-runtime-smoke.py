@@ -441,7 +441,7 @@ def _manager_launch_command(runtime_dir: Path, manager_python: Path | None) -> l
     if manifest["schema_version"] == 2 and entry == "manager/run-manager.py":
         if manager_python is None or not manager_python.is_file():
             raise SmokeError("wheel runtime requires its installed venv interpreter")
-        return [str(manager_python.resolve()), "-I", str(runtime_dir / entry)]
+        return [str(manager_python.absolute()), "-I", str(runtime_dir / entry)]
     raise SmokeError("unsupported Manager runtime entrypoint")
 
 

@@ -174,7 +174,10 @@ def test_launch_wrappers_use_recorded_absolute_runtime_paths_not_shell_path() ->
     manager = (REPO_ROOT / "packaging" / "macos" / "run-manager.sh").read_text(encoding="utf-8")
     console = (REPO_ROOT / "packaging" / "macos" / "run-console.sh").read_text(encoding="utf-8")
     postinstall = (REPO_ROOT / "packaging" / "macos" / "postinstall.sh").read_text(encoding="utf-8")
-    assert 'PYTHON_PATH_FILE="$INSTALL_ROOT/python-path"' in manager
+    assert 'PYTHON_PATH="$RELEASE_ROOT/manager-venv/bin/python"' in manager
+    assert 'MANAGER_ENTRY="$RELEASE_ROOT/runtime/manager/run-manager.py"' in manager
+    assert "manager.pyz" not in manager
+    assert postinstall.index("prepare-release") < postinstall.index('ln -sfn "$RELEASE_ROOT"')
     assert 'NODE_PATH_FILE="$INSTALL_ROOT/node-path"' in console
     assert 'exec "$PYTHON_PATH"' in manager
     assert 'exec "$NODE_PATH"' in console

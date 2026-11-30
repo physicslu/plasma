@@ -11,6 +11,7 @@ import hashlib
 import http.client
 import json
 import os
+import platform
 from pathlib import Path
 import re
 import shutil
@@ -201,6 +202,74 @@ def smoke(target: Path, launcher: Path | None = None) -> None:
     print("Installed Manager ASGI loopback smoke: PASS")
 
 
+
+def release_target() -> dict[str, str]:
+    os_name = {"Linux": "linux", "Darwin": "macos", "Windows": "windows"}.get(platform.system())
+    arch = {"amd64": "x86_64", "x64": "x86_64", "x86_64": "x86_64",
+            "arm64": "arm64", "aarch64": "arm64"}.get(platform.machine().lower())
+    if not os_name or not arch or (os_name == "windows" and arch != "x86_64"):
+        raise ValueError("unsupported Controller installer host")
+    if sys.implementation.name != "cpython":
+        raise ValueError("Controller installer requires CPython")
+    return {"platform": os_name, "architecture": arch, "python_abi": sys.implementation.cache_tag}
+
+
+def release_wheelhouse(runtime: Path) -> tuple[Path, str]:
+    runtime = runtime.resolve()
+    manifest = json.loads((runtime / "control-station-runtime.json").read_text(encoding="utf-8"))
+    manager = manifest["processes"]["manager"]
+    if manifest.get("schema_version") != 2 or manifest.get("role") != "control-station":
+        raise ValueError("expected wheel-based Control Station runtime schema v2")
+    if manager.get("target") != release_target():
+        raise ValueError("wheel runtime target does not match installer interpreter")
+    if (manager.get("entrypoint"), manager.get("installer"), manager.get("wheelhouse")) != (
+        "manager/run-manager.py", "manager/prepare-venv.py", "manager/wheelhouse"
+    ):
+        raise ValueError("invalid Manager runtime layout")
+    if (runtime / "manager" / "manager.pyz").exists():
+        raise ValueError("parallel Manager zipapp is not permitted")
+    directory = runtime / "manager" / "wheelhouse"
+    lock = directory / "requirements.lock"
+    expected = lock_bytes(directory)
+    digest = hashlib.sha256(expected).hexdigest()
+    if (lock.is_symlink() or lock.read_bytes() != expected
+            or manager.get("lock_sha256") != digest
+            or manager.get("wheel_count") != len(list(directory.glob("*.whl")))):
+        raise ValueError("wheel runtime manifest / lock identity mismatch")
+    import ensurepip
+    if not ensurepip.version():
+        raise ValueError("offline ensurepip prerequisite unavailable")
+    return directory, digest
+
+
+def prepare_release(runtime: Path, target: Path) -> None:
+    """Prepare a version-specific venv before the installer activates services.
+
+    The caller must first verify the release artifact and own the target path.
+    This command never changes active service pointers or mutable product data.
+    """
+    directory, digest = release_wheelhouse(runtime)
+    if target.is_symlink():
+        raise ValueError("venv path must not be a symlink")
+    target = target.absolute()
+    marker = target / ".plasma-wheel-lock"
+    python = target / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    if target.exists():
+        if not marker.is_file() or marker.is_symlink() or marker.read_text(encoding="ascii").strip() != digest:
+            raise FileExistsError("existing version directory has no matching installation evidence")
+        subprocess.run([str(python), "-I", "-m", "pip", "check"], check=True)
+        subprocess.run([str(python), "-I", "-c",
+                        "import sys, fastapi, uvicorn, pydantic_core; "
+                        "assert sys.prefix != sys.base_prefix"], check=True)
+        return
+    install(directory, target)
+    try:
+        marker.write_text(digest + "\n", encoding="ascii")
+    except BaseException:
+        shutil.rmtree(target, ignore_errors=True)
+        raise
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -210,6 +279,11 @@ def main() -> None:
     installer = commands.add_parser("install")
     installer.add_argument("--wheelhouse", type=Path, required=True)
     installer.add_argument("--venv", type=Path, required=True)
+    release_parser = commands.add_parser("prepare-release")
+    release_parser.add_argument("--runtime", type=Path, required=True)
+    release_parser.add_argument("--venv", type=Path, required=True)
+    probe_parser = commands.add_parser("probe-release")
+    probe_parser.add_argument("--runtime", type=Path, required=True)
     smoke_parser = commands.add_parser("smoke")
     smoke_parser.add_argument("--venv", type=Path, required=True)
     smoke_parser.add_argument("--launcher", type=Path)
@@ -218,6 +292,10 @@ def main() -> None:
         build(args.project, args.wheelhouse)
     elif args.command == "install":
         install(args.wheelhouse, args.venv)
+    elif args.command == "prepare-release":
+        prepare_release(args.runtime, args.venv)
+    elif args.command == "probe-release":
+        release_wheelhouse(args.runtime)
     else:
         smoke(args.venv, args.launcher)
 

@@ -193,7 +193,9 @@ def run_acceptance(pkg: Path) -> None:
         raise InstallerAcceptanceError("installer did not create the current release symlink")
     immutable_paths = (
         current / "runtime" / "console" / "server.js",
-        current / "runtime" / "manager" / "manager.pyz",
+        current / "runtime" / "manager" / "run-manager.py",
+        current / "manager-venv" / ".plasma-wheel-lock",
+        current / "manager-venv" / "pyvenv.cfg",
         PRODUCT_ROOT / "install" / "node-path",
         PRODUCT_ROOT / "install" / "python-path",
     )
@@ -221,6 +223,12 @@ def run_acceptance(pkg: Path) -> None:
         raise InstallerAcceptanceError(f"recorded Node.js path is invalid: {node_path}")
     if not python_path.is_absolute() or not python_path.is_file():
         raise InstallerAcceptanceError(f"recorded Python path is invalid: {python_path}")
+
+    venv_python = current / "manager-venv" / "bin" / "python"
+    _run([str(venv_python), "-I", "-c",
+          "import sys, fastapi, uvicorn, pydantic_core; assert sys.prefix != sys.base_prefix"])
+    if (current / "runtime" / "manager" / "manager.pyz").exists():
+        raise InstallerAcceptanceError("legacy Manager zipapp shipped in new installer")
 
     _assert_launchagent(user_id, "com.plasma.manager")
     _assert_launchagent(user_id, "com.plasma.console")

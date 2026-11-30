@@ -111,8 +111,8 @@ def run_acceptance(*, repo_root: Path, work_dir: Path, wheelhouse: Path | None =
         # Install at the final version-specific path; never relocate a venv.
         version_root = work_dir / "installed" / verified["artifact_sha256"]
         candidate_venv = version_root / "manager-venv"
-        subprocess.run([sys.executable, str(manager / "prepare-venv.py"), "install",
-                        "--wheelhouse", str(manager / "wheelhouse"),
+        subprocess.run([sys.executable, str(manager / "prepare-venv.py"), "prepare-release",
+                        "--runtime", str(extracted_runtime),
                         "--venv", str(candidate_venv)], check=True)
         subprocess.run([sys.executable, str(manager / "prepare-venv.py"), "smoke",
                         "--venv", str(candidate_venv),

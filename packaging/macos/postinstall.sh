@@ -61,7 +61,7 @@ resolve_python() {
     [ -x "$candidate" ] || continue
     version="$("$candidate" -c 'import sys; print(".".join(str(v) for v in sys.version_info[:3]))' 2>/dev/null || true)"
     [ -n "$version" ] || continue
-    if version_ge "$version" 3 11 0; then
+    if version_ge "$version" 3 11 0 && "$candidate" -I "$RELEASE_ROOT/runtime/manager/prepare-venv.py" probe-release --runtime "$RELEASE_ROOT/runtime" >/dev/null 2>&1; then
       printf '%s\n' "$candidate"
       return 0
     fi
@@ -101,9 +101,13 @@ INSTALL_HOME="$(user_home "$INSTALL_USER")"
 [ -n "$INSTALL_HOME" ] && [ -d "$INSTALL_HOME" ] || fail "cannot determine home for $INSTALL_USER"
 
 PYTHON_PATH="$(resolve_python "$INSTALL_HOME" || true)"
-[ -n "$PYTHON_PATH" ] || fail "Python >= 3.11 not found in stable Homebrew/system/pyenv locations"
+[ -n "$PYTHON_PATH" ] || fail "Python >= 3.11 with matching wheel ABI and offline ensurepip not found in stable local locations"
 NODE_PATH="$(resolve_node "$INSTALL_HOME" || true)"
 [ -n "$NODE_PATH" ] || fail "Node.js >= 22.13 not found in stable Homebrew/system/nvm locations"
+
+[ -f "$RELEASE_ROOT/runtime/manager/run-manager.py" ] || fail "wheel-based Manager launcher missing"
+"$PYTHON_PATH" -I "$RELEASE_ROOT/runtime/manager/prepare-venv.py" prepare-release \
+  --runtime "$RELEASE_ROOT/runtime" --venv "$RELEASE_ROOT/manager-venv" || fail "offline Manager preparation failed; active release unchanged"
 
 mkdir -p "$INSTALL_ROOT"
 printf '%s\n' "$PYTHON_PATH" > "$INSTALL_ROOT/python-path"

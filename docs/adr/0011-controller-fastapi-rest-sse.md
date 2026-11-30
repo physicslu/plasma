@@ -1,6 +1,6 @@
 # ADR-0011: Controller API modernization with FastAPI and SSE
 
-Status: Owner-approved Phase 1 Gate 1 architecture and offline packaging decision (2026-11-30); implementation pending; not merged or deployed.
+Status: Owner-approved Phase 1A production migration (PR #1580, 2026-11-30). Phase 1B SSE and Phase 1C React EventSource are separate follow-up PRs, excluded from this merge gate. Implementation and final qualification pending; not merged or deployed.
 
 ## Context
 
@@ -16,7 +16,7 @@ The inspected baseline is d3679f42c0bc4b5e79e5050035691e52e3da3fd5. The installe
 
 ## Acceptance
 
-Preserve applicable existing test assertions, including DNS-independent bind, managed relay denial, binary output, persistence and lifecycle safety. Adapt transport-specific fixtures only as necessary. Verify existing REST behavior before adding SSE. Test SSE reconnect, authorization, bounded subscriber resources and snapshot recovery before removing corresponding UI polling. Run affected host-only CI and Mock PPU integration; report exact-head evidence and any unrun checks. No physical HIL claim. Gate 2 governs merge.
+Preserve applicable existing test assertions, including DNS-independent bind, managed relay denial, binary output, persistence and lifecycle safety. Adapt transport-specific fixtures only as necessary. Verify existing REST behavior in Phase 1A. Subsequent Phase 1B/1C PRs own SSE reconnect, authorization, bounded subscriber resources and snapshot recovery before removing corresponding UI polling. Run affected host-only CI and Mock PPU integration; report exact-head evidence and any unrun checks. No physical HIL claim. Gate 2 governs merge.
 
 ## Consequences
 
@@ -39,7 +39,7 @@ The full three-platform Controller runtime packaging acceptance remains workflow
 - Produce the platform-specific locked wheelhouse in Publisher and verify dependency closure and hashes.
 - Clean target environment, external network denied by OS-level isolation, install using local wheels only; pip check, imports, native extensions and service entrypoint must pass. Reject missing/corrupt wheels and external URL requirements.
 - Qualify supported Controller OS/architecture/Python ABI combinations; no claim that a Linux namespace test certifies Windows or macOS.
-- Verify packaged Console/BFF, Manager REST and local Swagger assets, SSE reconnect/snapshot, Catalog, Mock PPU programming, upgrade and rollback under denied Internet access while allowing required local communication.
+- Verify packaged Console/BFF, Manager REST and local Swagger assets, Catalog, Mock PPU programming, upgrade and rollback under denied Internet access while allowing required local communication.
 - Preserve existing tests and PPU release contract; do not equate a candidate wheelhouse smoke test with product installer acceptance.
 
 This ADR is a decision record, not evidence that implementation or acceptance is complete. Update the affected development contracts alongside implementation.

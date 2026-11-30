@@ -42,10 +42,15 @@ jobs:
       - name: Build standalone Control Station Console
         working-directory: software/web
         run: npm run build:product
+      - name: Build platform-specific offline Controller wheels
+        run: >-
+          python scripts/control-station-wheelhouse.py build
+          --project software/python --wheelhouse "${{ runner.temp }}/controller-wheelhouse"
       - name: Build Control Station runtime
         run: >-
           python scripts/control-station-runtime.py build
           --standalone-console software/web/dist/standalone
+          --wheelhouse "${{ runner.temp }}/controller-wheelhouse"
           --output-dir "${{ runner.temp }}/plasma-control-station-runtime"
       - name: Run installer packaging regression tests
         run: >-
@@ -57,6 +62,7 @@ jobs:
           ARCH="$(uname -m)"
           python scripts/control-station-release.py \
             --runtime-dir "${{ runner.temp }}/plasma-control-station-runtime" \
+            --qualification-build \
             --output-dir "${{ runner.temp }}/plasma-control-station-release" \
             --platform macos \
             --architecture "$ARCH" \

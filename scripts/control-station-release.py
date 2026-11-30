@@ -106,6 +106,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--git-sha")
     parser.add_argument("--build-timestamp")
     parser.add_argument("--repo-root", type=Path, default=REPO_ROOT)
+    parser.add_argument("--qualification-build", action="store_true",
+                        help="build a local unqualified wheel release for installer acceptance only")
     args = parser.parse_args(argv)
     try:
         artifact = build_control_station_release(
@@ -116,6 +118,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             architecture=args.architecture,
             git_sha=args.git_sha,
             build_timestamp=args.build_timestamp,
+            allow_candidate=args.qualification_build,
         )
     except (ControlStationReleaseError, OSError, ValueError) as exc:
         print(f"control-station-release: {exc}", file=sys.stderr)
