@@ -47,6 +47,40 @@ def _production_manifest_expectations() -> tuple[int, int, set[str], list[dict[s
     return catalog_size, len(sources), families, taxonomy
 
 
+def test_stm32f1_vfqfpn36_identity_correction_preserves_historical_source() -> None:
+    root = PRODUCTION_MANIFEST_PATH.parents[3]
+    manifest = json.loads(PRODUCTION_MANIFEST_PATH.read_text(encoding="utf-8"))
+    source = next(item for item in manifest["sources"] if item["family"] == "STM32F1")
+    assert source["path"] == "../research/stm32f1-commercial-icpn-v2.csv"
+    historical = root / "data/device-catalog/research/stm32f1-commercial-icpn.csv"
+    corrected = root / "data/device-catalog/research/stm32f1-commercial-icpn-v2.csv"
+    assert DeviceCatalog.from_csv(historical).size == 280
+    with historical.open(newline="", encoding="utf-8") as old_file, corrected.open(newline="", encoding="utf-8") as new_file:
+        old_rows = list(csv.DictReader(old_file))
+        new_rows = list(csv.DictReader(new_file))
+    assert len(old_rows) == len(new_rows) == 280
+    for old_row, new_row in zip(old_rows, new_rows):
+        assert {key: value for key, value in old_row.items() if key != "package"} == {
+            key: value for key, value in new_row.items() if key != "package"
+        }
+    old = {row.identifier: row for row in DeviceCatalog.from_csv(historical).records}
+    new = {row.identifier: row for row in get_default_device_catalog().records if row.family == "STM32F1"}
+    changed = {icpn for icpn in old if old[icpn].package != new[icpn].package}
+    assert changed == {
+        "STM32F103T4U6A", "STM32F103T6U6A", "STM32F103T6U7A",
+        "STM32F103T8U6", "STM32F103T8U6TR", "STM32F103T8U7",
+        "STM32F103T8U7TR", "STM32F103TBU6", "STM32F103TBU6TR",
+        "STM32F103TBU7",
+    }
+    for icpn in changed:
+        assert old[icpn].package == "UFQFPN"
+        assert new[icpn].package == "VFQFPN"
+        assert new[icpn].pin_count == "36"
+    assert {icpn: row.identifier for icpn, row in old.items()} == {
+        icpn: row.identifier for icpn, row in new.items()
+    }
+
+
 (
     EXPECTED_PRODUCTION_CATALOG_SIZE,
     EXPECTED_PRODUCTION_SOURCE_COUNT,

@@ -142,7 +142,10 @@ def test_packaged_manager_serves_selector_from_its_own_catalog(tmp_path: Path):
     try:
         packager.build_runtime(repo_root=ROOT, standalone_console=_standalone(tmp_path), output_dir=output)
     except packager.RuntimePackagingError as exc:
-        if "standalone" in str(exc).lower() or "console" in str(exc).lower():
+        # Only the fake Console fixture being rejected may skip. Match the
+        # message prefix, never a substring: a Selector trace failure echoes
+        # its whole trace script (which mentions "console") and must FAIL.
+        if str(exc).startswith("standalone Console "):
             pytest.skip(f"fake standalone Console not accepted: {exc}")
         raise
     app = output / "manager" / "manager.pyz"

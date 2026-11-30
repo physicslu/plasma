@@ -1,0 +1,37 @@
+{
+ "programming_profile": {
+  "activation_r1": "ACTIVATED",
+  "batch_r1": "c6d3cd4038bafcf75819bc9a955cc33b",
+  "batch_r2": "9915f1a05114722ed98c1a7c0c03ca45",
+  "profile_id": "80b81147a2d7438f8f9f9088ef669f07",
+  "revision_1_sha256": "641b47997602b6d860c784b00784bb9423a17f7b4d47ab272d1762a5d264eef1",
+  "revision_2_sha256": "aae647e462c18802bf9d4d8ea2864c7baa819a53053a8924ca77fe6108232363"
+ },
+ "programming_profile_fleet": {
+  "batch_id": "0d1cb02aaab28b9642ecf203489fe7d6",
+  "cycles": 24,
+  "profile_id": "80dd93cae85da7fae12a2e3e2ea037b5",
+  "resource_set_sha256": {
+   "ppu-a": "62815e1a1abd6f010dd97ba4ed5cde39e08608617e2131787ea1c47d4d3b201b",
+   "ppu-b": "62815e1a1abd6f010dd97ba4ed5cde39e08608617e2131787ea1c47d4d3b201b"
+  },
+  "sites": 12,
+  "snapshot_sha256": "b2b602867172ffa9630f0015a8f82344def0fd492d0a1b1d0bee6cd24daac069"
+ },
+ "result": "PASS",
+ "scenarios": {
+  "browser_contract_sanitization": "PASS",
+  "local_product_routing": "PASS",
+  "managed_batch_epv_activation_then_reuse": "PASS",
+  "managed_batch_one_mib_image": "PASS",
+  "managed_ppu_enrollment": "PASS",
+  "managed_read_download": "PASS",
+  "managed_reservation_released_after_read": "PASS",
+  "mock_route_site_interface_boundary": "PASS",
+  "ppu_runtime_ready": "PASS",
+  "programming_profile_8site_multi_ppu_frozen_revision": "PASS",
+  "programming_profile_save_select_execute_restart": "PASS",
+  "two_ppu_heterogeneous_topology": "PASS",
+  "worker_binding": "PASS"
+ }
+}

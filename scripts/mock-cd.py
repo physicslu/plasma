@@ -734,6 +734,106 @@ def run_profile_editor_flow(work: Path, processes: list[tuple[str, subprocess.Po
             "activation_r1": activation_kind(first, alias)}
 
 
+def run_profile_fleet_batch(work: Path) -> dict[str, Any]:
+    """Profile v2 Phase 4: one frozen Profile revision across every Site of
+    both Mock PPUs (8 + 4) and two Cycles, while the Profile is edited and
+    then deleted under the running Batch. RESET_RUN is a Mock-Route permission
+    only (profile_fixture_routes)."""
+    manager = f"http://127.0.0.1:{MANAGER_PORT}"
+    profiles = f"{manager}/api/programming/profiles"
+    a, b = (str(item["name"]) for item in PPUS)
+    listed = http_json(f"{profiles}?icpn={MOCK_ROUTE_ICPN}&ppu_alias={a}", timeout=10.0)
+    template = next(item for item in listed.get("builtin") or [] if item.get("kind") == "builtin")
+    document = json.loads(json.dumps(template["profile"]))
+    region = document["memory"]["regions"][0]
+    region["address"], region["size"] = MOCK_FLASH_BASE, 128 * 1024
+    document["provider"]["settings"] = {"swd_clock_hz": 1_000_000}
+    document["completion"]["permitted"] = ["NO_RESET", "RESET_HALT", "RESET_RUN"]
+    status, created = http_call("POST", profiles, {
+        "display_name": "Mock CD fleet", "base_route_id": template["base_route_id"],
+        "profile": document})
+    if status != 201 or created["profile"]["status"] != "VALID":
+        raise MockCDError(f"fleet Profile save refused: HTTP {status} {created}")
+    pid, sha = created["profile"]["profile_id"], created["profile"]["snapshot_sha256"]
+    targets = [{"ppu_alias": a, "site_ids": list(range(1, int(PPUS[0]["sites"]) + 1))},
+               {"ppu_alias": b, "site_ids": list(range(1, int(PPUS[1]["sites"]) + 1))}]
+    sites = sum(len(t["site_ids"]) for t in targets)
+    image = mock_image(4096, 21)
+    status, issued = http_post_json(f"{manager}/api/programming/starts", {"kind": "batch"})
+    status, accepted = http_post_json(f"{manager}/api/programming/batches", {
+        "icpn": MOCK_ROUTE_ICPN, "targets": targets, "operations": ["erase", "program", "verify"],
+        "image_base64": base64.b64encode(image).decode("ascii"), "image_filename": "fleet.bin",
+        "profile": {"profile_id": pid, "revision": 1, "snapshot_sha256": sha},
+        "target_finalization": "RESET_RUN", "repeat": 2, "replace_ic_before_next_cycle": False,
+        "start_id": issued["start"]["start_id"]}, timeout=120.0)
+    batch = accepted.get("batch") or {}
+    if status != 202 or (batch.get("profile") or {}).get("snapshot_sha256") != sha:
+        raise MockCDError(f"fleet Batch not accepted with Profile r1: HTTP {status} {accepted}")
+    # Edit, then delete, the Profile while the Batch runs.
+    document["provider"]["settings"] = {"swd_clock_hz": 3_000_000}
+    status, updated = http_call("PUT", f"{profiles}/{pid}", {
+        "revision": 1, "display_name": "Mock CD fleet", "base_route_id": template["base_route_id"],
+        "profile": document})
+    if status != 200 or updated["profile"]["revision"] != 2:
+        raise MockCDError(f"Profile edit under a running Batch refused: HTTP {status} {updated}")
+    status, deleted = http_call("DELETE", f"{profiles}/{pid}?revision=2")
+    if status != 200:
+        raise MockCDError(f"Profile delete under a running Batch refused: HTTP {status} {deleted}")
+    running = http_json(f"{manager}/api/programming/batches/{batch['batch_id']}",
+                        timeout=10.0)["batch"]
+    if running.get("state") == "finished":
+        raise MockCDError("fleet Batch finished before the Profile edit/delete: not a mid-Batch check")
+    deadline = time.monotonic() + BATCH_TIMEOUT_S
+    while True:
+        current = http_json(f"{manager}/api/programming/batches/{batch['batch_id']}",
+                            timeout=10.0)["batch"]
+        if current.get("state") == "finished":
+            break
+        if time.monotonic() > deadline:
+            raise MockCDError("fleet Batch did not finish")
+        time.sleep(0.25)
+    if (current.get("outcome") != "PASS"
+            or [u.get("outcome") for u in current["units"]] != ["PASS"] * sites
+            or (current.get("profile") or {}).get("snapshot_sha256") != sha
+            or (current.get("profile") or {}).get("revision") != 1):
+        raise MockCDError(f"fleet Batch {json.dumps(current)[:4000]}")
+    records = http_json(f"{manager}/api/programming/batches/{batch['batch_id']}/cycles"
+                        f"?offset=0&limit=1000", timeout=10.0)["records"]
+    settled = [r for r in records if isinstance(r.get("receipt"), dict)]
+    if (len(settled) != 2 * sites
+            or {r["receipt"]["profile_snapshot_sha256"] for r in settled} != {sha}
+            or not all(r["receipt"]["job_binding_confirmed"] and r["receipt"]["safe_off"] is True
+                       and r["outcome"] == "PASS" for r in settled)):
+        raise MockCDError(f"Cycle History is not one Profile revision: {json.dumps(records)[:4000]}")
+    resource = {}
+    for target in targets:
+        alias = target["ppu_alias"]
+        for site in target["site_ids"]:
+            receipt = profile_receipt(current, alias, site)
+            resource.setdefault(alias, set()).add(receipt.get("observed_resource_set_sha256"))
+            if ((receipt.get("programming_profile") or {}).get("revision") != 1
+                    or receipt.get("observed_profile_snapshot_sha256") != sha
+                    or receipt.get("observed_execution_plan_sha256")
+                    != receipt.get("expected_execution_plan_sha256")
+                    or receipt.get("expected_execution_plan_sha256") is None
+                    or (receipt.get("provider_settings") or {}).get("reported")
+                    != {"swd_clock_hz": 1_000_000}
+                    or (receipt.get("finalization") or {}).get("requested") != "RESET_RUN"
+                    or (receipt.get("finalization") or {}).get("execution") != "SUCCEEDED"):
+                raise MockCDError(f"{alias}[{site}] Receipt is not Profile r1 / RESET_RUN: "
+                                  f"{json.dumps(receipt)[:3000]}")
+    if any(len(values) != 1 or None in values for values in resource.values()):
+        raise MockCDError(f"one PPU ran more than one Resource Set: {resource}")
+    status, gone = http_call("GET", f"{profiles}/{pid}")
+    if status != 404:
+        raise MockCDError(f"deleted Profile still selectable: HTTP {status} {gone}")
+    log(f"PASS one Profile revision across {sites} Sites x 2 Cycles on 2 PPUs, "
+        "edited and deleted mid-Batch, RESET_RUN")
+    return {"profile_id": pid, "snapshot_sha256": sha, "batch_id": current["batch_id"],
+            "sites": sites, "cycles": len(settled),
+            "resource_set_sha256": {alias: sorted(values)[0] for alias, values in resource.items()}}
+
+
 def write_acceptance(result: str, scenarios: dict[str, str], *, error: str | None = None,
                      evidence: dict[str, Any] | None = None) -> None:
     ARTIFACT_DIR.mkdir(parents=True, exist_ok=True)
@@ -802,6 +902,7 @@ def run() -> None:
         "managed_batch_one_mib_image": "PENDING",
         "mock_route_site_interface_boundary": "PENDING",
         "programming_profile_save_select_execute_restart": "PENDING",
+        "programming_profile_8site_multi_ppu_frozen_revision": "PENDING",
         "worker_binding": "PENDING",
         "browser_contract_sanitization": "PENDING",
         "local_product_routing": "PENDING",
@@ -828,6 +929,8 @@ def run() -> None:
         scenarios["mock_route_site_interface_boundary"] = "PASS"
         evidence["programming_profile"] = run_profile_editor_flow(work, processes, manager_extra)
         scenarios["programming_profile_save_select_execute_restart"] = "PASS"
+        evidence["programming_profile_fleet"] = run_profile_fleet_batch(work)
+        scenarios["programming_profile_8site_multi_ppu_frozen_revision"] = "PASS"
 
         web = start_process(
             "web",

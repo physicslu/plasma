@@ -24,6 +24,7 @@ from pl.hil import fpga_image_admission as admission
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST_FILE = guard.FIRMWARE / "plasma-image-manifest.json"
+ZYNQ_SWAPPED_SYNC = bytes.fromhex("665599aa")
 STATE = Path("/var/lib/plasma-privileged/fpga-deployment-state.json")
 #: U11: the PPU Runtime's durable Batch Resource Reservation (installer state
 #: root /var/lib/plasma, Runtime output_root). Read only to REFUSE an operator
@@ -72,6 +73,8 @@ class ImageManifest:
     owner_bytes: int
     uio_name: str
     expected_uio: dict
+    # Names selected from guard.MMIO_RESOURCES (devmem only); () = legacy.
+    mmio_resources: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         # Recovery is a device fact, not a Manifest claim: every Manifest
@@ -130,7 +133,8 @@ def parse_image_manifest_bytes(raw: bytes) -> ImageManifest:
               "abi_offset", "identity_words", "site_bitmap",
               "site_bitmap_offset", "axi_base", "axi_bytes", "owner_base",
               "owner_bytes", "uio_name", "expected_uio"}
-    need(type(data) is dict and set(data) in (fields, fields - {"uio_name"}) and
+    need(type(data) is dict and
+         set(data) - {"mmio_resources"} in (fields, fields - {"uio_name"}) and
          data["schema"] == "plasma.fpga.image.v1",
          "IMAGE_MANIFEST_SCHEMA_DENIED")
     # This is the Z2 prototype Root. Manifest claims cannot change its board.
@@ -215,7 +219,38 @@ def parse_image_manifest_bytes(raw: bytes) -> ImageManifest:
            len(uio["irq_counts"]) == 2 and
            all(type(n) is int and 0 <= n <= 0xFFFFFFFF
                for n in uio["irq_counts"]))), "IMAGE_RELEASE_UIO_DENIED")
-    if devmem:
+    resources = data.get("mmio_resources")
+    # A UIO Manifest never carries devmem resource grants.
+    need(resources is None or devmem, "IMAGE_RESOURCES_REQUIRE_DEVMEM")
+    if devmem and resources is not None:
+        # Declared resources: names only, each a trusted Root policy entry.
+        need(type(resources) is list and 2 <= len(resources) <= 8 and
+             all(type(n) is str and n in guard.MMIO_RESOURCES for n in resources) and
+             len(set(resources)) == len(resources) and
+             set(guard.LEGACY_DEVMEM_RESOURCES) <= set(resources),
+             "IMAGE_RESOURCE_UNKNOWN_OR_DUPLICATE")
+        policy = [guard.MMIO_RESOURCES[n] for n in resources]
+        low = min(item[2] for item in policy)
+        span = max(item[2] + item[3] for item in policy) - low
+        required = {(item[2] - low + off, word, 0xFFFFFFFF)
+                    for item in policy for off, word in item[4]}
+        sitemap = None
+        if data["site_bitmap_offset"] is not None:
+            # Only Common SITE_PRESENT may prove the hardware Site bitmap.
+            need("opp-common-v1" in resources and
+                 data["site_bitmap_offset"] ==
+                 guard.MMIO_RESOURCES["opp-common-v1"][2] - low + 0x30,
+                 "IMAGE_RESOURCE_SITE_BITMAP_DENIED")
+            sitemap = (data["site_bitmap_offset"], 3, 0xFFFFFFFF)
+        need(data["axi_base"] == low and data["axi_bytes"] == span and
+             data["abi_version"] == 0x00050001 and data["abi_offset"] == 0 and
+             len(words) == len(required) + (sitemap is not None) and
+             {tuple(w) for w in words} == required | ({sitemap} - {None}) and
+             data["site_bitmap"] == 3 and
+             uio["driver"] == "uio_pdrv_genirq" and
+             uio["runtime"] == "suspended",
+             "DEVMEM_RESOURCE_IMAGE_CONTRACT_DENIED")
+    elif devmem:
         # /dev/mem remains limited to the ABI-v5 two-Site geometry. Image
         # identity and bytes are bound by the Bundle, Root journal and live
         # readback; no factory Image ID is an authority.
@@ -242,7 +277,8 @@ def parse_image_manifest_bytes(raw: bytes) -> ImageManifest:
         site_bitmap_offset=data["site_bitmap_offset"],
         axi_base=data["axi_base"], axi_bytes=data["axi_bytes"],
         owner_base=data["owner_base"], owner_bytes=data["owner_bytes"],
-        uio_name=data.get("uio_name", ""), expected_uio=uio)
+        uio_name=data.get("uio_name", ""), expected_uio=uio,
+        mmio_resources=tuple(resources or ()))
 
 
 def validate_hwh_bytes(raw: bytes, manifest: ImageManifest) -> None:
@@ -282,6 +318,13 @@ def validate_hwh_bytes(raw: bytes, manifest: ImageManifest) -> None:
          system.get("PACKAGE", "") +
          system.get("SPEEDGRADE", "") == manifest.fpga_part,
          "IMAGE_HWH_TARGET_MISMATCH")
+    if manifest.mmio_resources:
+        # Declared resources: HWH must map exactly these windows, no more.
+        need(sorted(ranges) == sorted(
+            (guard.MMIO_RESOURCES[n][2],
+             guard.MMIO_RESOURCES[n][2] + guard.MMIO_RESOURCES[n][3] - 1)
+            for n in manifest.mmio_resources),
+            "IMAGE_HWH_RESOURCE_MAP_MISMATCH")
     addresses = [manifest.axi_base + offset for offset, _, _ in
                  manifest.identity_words]
     need(all(sum(lo <= address and address + 3 <= hi
@@ -332,6 +375,10 @@ def validate_bundle_fpga_handoff(
     need(type(bin_bytes) is bytes and 0 < len(bin_bytes) <= 16_000_000 and
          type(hwh_bytes) is bytes and 0 < len(hwh_bytes) <= 4_000_000,
          "ROOT_HANDOFF_IMAGE_SIZE_INVALID")
+    # Linux zynq-fpga accepts only the 32-bit word byte-swapped payload; its
+    # sync word then reads 66 55 99 AA. An unswapped BIT body (AA 99 55 66)
+    # fails inside FPGA Manager and leaves the Root journal UNKNOWN (#1540).
+    need(ZYNQ_SWAPPED_SYNC in bin_bytes[:256], "ROOT_HANDOFF_BIN_NOT_ZYNQ_BYTE_SWAPPED")
     manifest = parse_image_manifest_bytes(manifest_bytes)
     validate_hwh_bytes(hwh_bytes, manifest)
     prefix = "payload/packages/" + package_id + "/fpga/"
@@ -644,14 +691,15 @@ def _digest(data: object) -> str:
 
 def live_report(port: guard.RootZ2TargetPort, release: ImageManifest,
                 image: str, *, previous_image: str | None = None,
-                require_mmio: bool = True) -> dict:
+                require_mmio: bool = True, unknown_recovery: bool = False) -> dict:
     need(image in (release.recovery_name, release.firmware_name) or
          (previous_image is not None and image == previous_image),
          "IMAGE_NOT_IN_MANIFEST")
     report = admission.collect_live(root_port=port, release=release,
                                     expected_firmware=image,
                                     previous_firmware=previous_image,
-                                    require_mmio=require_mmio)
+                                    require_mmio=require_mmio,
+                                    unknown_recovery=unknown_recovery)
     need(report["expected_manager_firmware"] == image and
          port.image_sha256("candidate") == release.firmware_sha256 and
          port.image_sha256("recovery") == guard.GOLDEN_RECOVERY_SHA256,
@@ -715,6 +763,26 @@ def _confirm_current(port, release: ImageManifest, record: dict | None,
                  (record.get("manifest_sha256") != current_manifest or
                   record["image_id"] != release.image_id or
                   record.get("firmware_sha256") != release.firmware_sha256))
+    # PR #1540: an UNKNOWN journal (failed/uncertain Download or Restore)
+    # may only be resolved by the protected Golden restore, on the same boot,
+    # for the same promoted Manifest, after the full census. Everything else
+    # on UNKNOWN still requires manual recovery.
+    unknown_restore = (record is not None and operation == "restore" and
+                       record["status"] == "UNKNOWN")
+    if unknown_restore:
+        need(record["schema"] == SCHEMA and
+             record["boot_id"] ==
+             (guard.PROC / "sys/kernel/random/boot_id").read_text().strip() and
+             not different, "UNKNOWN_RECOVERY_CONTEXT_CHANGED")
+        # The last current-boot FPGA Manager write names what was attempted.
+        last = guard.manager_last_load()
+        attempted = next((name for name in (release.firmware_name,
+                                            release.recovery_name)
+                          if ": writing " + name + " to " in last), None)
+        need(attempted is not None, "UNKNOWN_RECOVERY_LAST_LOAD_UNRELATED")
+        report = live_report(port, release, attempted, require_mmio=False,
+                             unknown_recovery=True)
+        return record, report
     if record is not None:
         need(record["status"] in ("RECOVERY", "IMAGE"),
              "UNCERTAIN_PRIOR_OPERATION_MANUAL_RECOVERY")

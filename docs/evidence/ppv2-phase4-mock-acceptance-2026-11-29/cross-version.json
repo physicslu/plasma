@@ -1,0 +1,230 @@
+{
+ "A0_pre_deploy_backup": {
+  "rc": 0,
+  "stderr": "",
+  "stdout": "{\"backup\":\"<isolated-work>/pre-deploy-backup.sqlite3\",\"result\":\"BACKUP_VERIFIED\"}"
+ },
+ "A1_new_new_plain_epv": {
+  "activation": {
+   "ppu-a": "PASS",
+   "ppu-b": "PASS"
+  },
+  "batch_id": "d29d3db2571d0feb421e74f633c6c0ac",
+  "http": 202,
+  "label": "A1",
+  "outcome": "PASS",
+  "profile": null,
+  "reason": null,
+  "units": [
+   [
+    "ppu-a",
+    1,
+    "PASS",
+    null
+   ],
+   [
+    "ppu-b",
+    1,
+    "PASS",
+    null
+   ]
+  ]
+ },
+ "A2_new_new_profile_epv": {
+  "activation": {
+   "ppu-a": "PASS",
+   "ppu-b": "PASS"
+  },
+  "batch_id": "8e7cde274ba30a92764ac76397c85149",
+  "db_user_version": 4,
+  "http": 202,
+  "label": "A2",
+  "outcome": "PASS",
+  "profile": 1,
+  "reason": null,
+  "units": [
+   [
+    "ppu-a",
+    1,
+    "PASS",
+    null
+   ],
+   [
+    "ppu-b",
+    1,
+    "PASS",
+    null
+   ]
+  ]
+ },
+ "B0_sidecars_after_new_manager_stop": [
+  "catalog.sqlite3-shm",
+  "catalog.sqlite3-wal"
+ ],
+ "B1_old_cs_reads_new_profile_batch_journal": {
+  "error": null,
+  "http": 200,
+  "outcome": "PASS"
+ },
+ "B2_old_cs_v4_db_plain_epv_on_new_ppu": {
+  "activation": {
+   "ppu-a": "PASS",
+   "ppu-b": "PASS"
+  },
+  "batch_id": "d3213afd8ed9f0b9081be657d9a79806",
+  "http": 202,
+  "label": "B2",
+  "outcome": "FAIL",
+  "profile": null,
+  "reason": "JOB_SUBMISSION_REJECTED_HTTP_400",
+  "units": [
+   [
+    "ppu-a",
+    1,
+    "FAIL",
+    "JOB_SUBMISSION_REJECTED_HTTP_400"
+   ],
+   [
+    "ppu-b",
+    1,
+    "FAIL",
+    "JOB_SUBMISSION_REJECTED_HTTP_400"
+   ]
+  ]
+ },
+ "B3_old_cs_restored_v3_plain_epv_on_new_ppu": {
+  "activation": {},
+  "batch_id": "cf58114ca25f41b0cccead957f00d68c",
+  "db_user_version": 3,
+  "http": 202,
+  "label": "B3",
+  "outcome": "FAIL",
+  "profile": null,
+  "reason": "JOB_SUBMISSION_REJECTED_HTTP_400",
+  "units": [
+   [
+    "ppu-a",
+    1,
+    "FAIL",
+    "JOB_SUBMISSION_REJECTED_HTTP_400"
+   ],
+   [
+    "ppu-b",
+    1,
+    "FAIL",
+    "JOB_SUBMISSION_REJECTED_HTTP_400"
+   ]
+  ]
+ },
+ "B3_restore": {
+  "rc": 0,
+  "stderr": "",
+  "stdout": "{\"db\":\"<isolated-work>/catalog.sqlite3\",\"result\":\"RESTORED\"}"
+ },
+ "B3_sidecars_before_restore": [
+  "catalog.sqlite3-shm",
+  "catalog.sqlite3-wal"
+ ],
+ "B3_user_version_after_restore": 3,
+ "C1_old_cs_old_ppu_plain_epv_after_new_activation": {
+  "activation": {},
+  "batch_id": "d455a9b872bffe9bc48790c3b3725eed",
+  "http": 202,
+  "label": "C1",
+  "outcome": "PASS",
+  "profile": null,
+  "reason": null,
+  "units": [
+   [
+    "ppu-a",
+    1,
+    "PASS",
+    null
+   ],
+   [
+    "ppu-b",
+    1,
+    "PASS",
+    null
+   ]
+  ]
+ },
+ "D1_new_cs_old_ppu_plain_epv": {
+  "activation": {
+   "ppu-a": "PASS",
+   "ppu-b": "PASS"
+  },
+  "batch_id": "88dd1856979467b5b859a826ceb18f59",
+  "http": 202,
+  "label": "D1",
+  "outcome": "BLOCKED",
+  "profile": null,
+  "reason": "execution_plan_denied",
+  "units": [
+   [
+    "ppu-a",
+    1,
+    "BLOCKED",
+    "execution_plan_denied"
+   ],
+   [
+    "ppu-b",
+    1,
+    "BLOCKED",
+    "execution_plan_denied"
+   ]
+  ]
+ },
+ "D2_new_cs_old_ppu_profile_epv": {
+  "activation": {
+   "ppu-a": "PASS",
+   "ppu-b": "PASS"
+  },
+  "batch_id": "afca14cc3b6bd8d7921ba6ce29798307",
+  "http": 202,
+  "label": "D2",
+  "outcome": "BLOCKED",
+  "profile": 1,
+  "reason": "ADMISSION_RESOURCE_RESERVATION_REQUIRES_ACTIVE_SET",
+  "units": [
+   [
+    "ppu-a",
+    1,
+    "BLOCKED",
+    "ADMISSION_RESOURCE_RESERVATION_REQUIRES_ACTIVE_SET"
+   ],
+   [
+    "ppu-b",
+    1,
+    "BLOCKED",
+    "ADMISSION_RESOURCE_RESERVATION_REQUIRES_ACTIVE_SET"
+   ]
+  ]
+ },
+ "E1_new_new_after_old_ppu_plain_epv": {
+  "activation": {
+   "ppu-a": "PASS",
+   "ppu-b": "PASS"
+  },
+  "batch_id": "9f11af7d31fad93d022046101c944a4b",
+  "http": 202,
+  "label": "E1",
+  "outcome": "PASS",
+  "profile": null,
+  "reason": null,
+  "units": [
+   [
+    "ppu-a",
+    1,
+    "PASS",
+    null
+   ],
+   [
+    "ppu-b",
+    1,
+    "PASS",
+    null
+   ]
+  ]
+ }
+}

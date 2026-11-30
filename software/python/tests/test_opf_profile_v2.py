@@ -671,10 +671,23 @@ from plasma_opf import profile_v2 as _pv2  # noqa: E402
 
 
 def _route_doc(completion=None):
+    """The shipped Route, with its Completion Policy replaced (None: absent)."""
     data = json.loads(ROUTE.read_text())
+    data["profile"].pop("completion", None)
     if completion is not None:
         data["profile"]["completion"] = completion
     return data
+
+
+def test_shipped_c8t6_route_permits_every_finalization_with_no_reset_default():
+    """Owner Gate 1 2026-11-29 (R-1 = a): the physical C8T6 Route permits
+    NO_RESET, RESET_HALT and RESET_RUN; a Job still defaults to NO_RESET."""
+    route = bundle_v3.parse_route(json.loads(ROUTE.read_text()))
+    resource = bundle_v3.resource_set_descriptor(route)
+    assert resource["constraints"]["completion_permitted"] == [
+        "NO_RESET", "RESET_HALT", "RESET_RUN"]
+    assert _pv2.profile_from_resource_set(resource).data["completion"] == {
+        "permitted": ["NO_RESET", "RESET_HALT", "RESET_RUN"]}
 
 
 def test_route_without_completion_keeps_its_resource_digest_and_permits_no_reset_only():

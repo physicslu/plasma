@@ -13,7 +13,7 @@ An item leaves this register only when its backend invariant, recovery semantics
 
 ### Programming Profile v2 Phase 2 — Managed Runtime Integration (Gate 1 approved 2026-11-29)
 
-**Status:** implemented Host-only in a Draft PR (Manager → PPU admission → C-3 Worker → ABI-v5 adapter → Receipt; default `NO_RESET`, explicit `RESET_HALT` / `RESET_RUN`). Contract: [Programming Profile v2 — Phase 2](../architecture/opf-programming-profile-v2-provider-neutral.md). **Open:** Gate 2 merge; deployment (the live Z2 Runtime still ends with `reset run`); Site HIL for NO_RESET / RESET_HALT / RESET_RUN (real OpenOCD chain abort, `verify_image` on STM32F1, post-`shutdown` target state NOT_VERIFIED); Route `profile.completion` for the shipped STM32F103C8T6 Route is an owner choice (today NO_RESET only); `PROGRAMMING_REQUIRED_RUN_ONCE`, `TEST_RUN`, Power Control and hardware actions remain out of scope.
+**Status:** implemented Host-only in a Draft PR (Manager → PPU admission → C-3 Worker → ABI-v5 adapter → Receipt; default `NO_RESET`, explicit `RESET_HALT` / `RESET_RUN`). Contract: [Programming Profile v2 — Phase 2](../architecture/opf-programming-profile-v2-provider-neutral.md). **Open:** Gate 2 merge; deployment (the live Z2 Runtime still ends with `reset run`); Site HIL for NO_RESET / RESET_HALT / RESET_RUN (real OpenOCD chain abort, `verify_image` on STM32F1, post-`shutdown` target state NOT_VERIFIED); the shipped STM32F103C8T6 Route permits NO_RESET / RESET_HALT / RESET_RUN (owner Gate 1 2026-11-29; default NO_RESET); `PROGRAMMING_REQUIRED_RUN_ONCE`, `TEST_RUN`, Power Control and hardware actions remain out of scope.
 
 ### Legacy `flash_cycle` Retirement — Path 3 implementation Gate 1
 

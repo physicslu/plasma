@@ -222,7 +222,7 @@ def test_l3_exact_family_allowlist_77_once_and_separate_hil_from_inference():
     registry = get_default_programming_qualification_registry()
     families = get_default_family_ready_registry()
     assert len(families.exact_keys) == 76
-    assert registry.summary["catalog_level_counts"] == {"0": 204, "1": 5505, "2": 99, "3": 77}
+    assert registry.summary["catalog_level_counts"] == {"0": 204, "1": 5407, "2": 197, "3": 77}
 
     blue_pill = registry.describe("STMicroelectronics", "STM32F103C8T6")
     assert blue_pill["ppu_readiness_source"] == "DIRECT_HIL"
@@ -246,7 +246,7 @@ def test_l3_exact_family_allowlist_77_once_and_separate_hil_from_inference():
 
     assert registry.describe("STMicroelectronics", "STM32F103C8T6TR")["family_ready"]["erase_unit_bytes"] == 1024
     assert registry.describe("STMicroelectronics", "STM32F103ZCT6")["family_ready"]["erase_unit_bytes"] == 2048
-    unknown = registry.describe("STMicroelectronics", "STM32F103T8U6")
+    unknown = registry.describe("STMicroelectronics", "STM32F103RBH6R")
     assert unknown["catalog_level"] == 1
     assert not unknown["ppu_ready"]
     assert unknown["family_ready"] is None
@@ -254,7 +254,7 @@ def test_l3_exact_family_allowlist_77_once_and_separate_hil_from_inference():
 
 def test_family_ready_fails_closed_on_unreviewed_exact_icpn_and_wrong_geometry():
     groups = _family_groups()
-    groups[0]["profiles"][0]["exact_icpns"].append("STM32F103T8U6")
+    groups[0]["profiles"][0]["exact_icpns"].append("STM32F103RBH6R")
     with pytest.raises(DeviceCatalogIntegrityError, match="requires one reviewed L2 Provider"):
         _real_family_registry(groups)
 

@@ -1,0 +1,5 @@
+a1-profile-r1 batch afc366d1e23ed576c97c7650671f0217 outcome PASS None activation PASS
+ job job-20261129-135053-6d59e69d run_outcome PASS None safe_off True
+ finalization {"requested": "NO_RESET", "reported_requested": "NO_RESET", "execution": "NOT_REQUESTED", "observed_target_state": "NOT_OBSERVED", "verified": false} observed NO_RESET
+ plan_ok True readback e691ab23b835bfe0 adapter_khz 1000 resource fdabc9011d5d9783
+ profile {"profile_id": "7de34845a7e3334a3502c8abb4f748d4", "revision": 1, "display_name": "H2 Site 2 SWD 1 MHz", "base_route_id": "z2-site2-stm32f103c8t6-operations", "snapshot_sha256": "952824efd30c2ee3e282a1a1129f4d8cc9c18e90efb7370414b8917d29ebffad"} observed_snapshot 952824efd30c2ee3 provider_settings {"planned": {"swd_clock_hz": 1000000}, "reported": null, "adapter_khz": 1000}

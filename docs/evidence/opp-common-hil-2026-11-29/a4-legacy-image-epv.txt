@@ -1,0 +1,24 @@
+a4-site1 site 1 batch cc4883fd55965c593e15e748dfa2fe6b outcome PASS None attempts 1
+ job job-20261129-151412-1226a47b run_outcome PASS None site_id 1
+ binding_ok True plan_ok True resource_ok True profile_ok True
+ image_sha e691ab23b835bfe0 readback e691ab23b835bfe0 bytes_verified 62800 ops ['erase', 'program', 'verify']
+ safe_off True job_details VERIFIED finalization {"requested": "NO_RESET", "reported_requested": "NO_RESET", "execution": "NOT_REQUESTED", "observed_target_state": "NOT_OBSERVED", "verified": false} adapter_khz 2000
+ active 05b3e967e2fea8ea gen 29 elapsed_ms 8842
+a4-site2 site 2 batch 15434a238dd3da50f904ea33169d63bf outcome PASS None attempts 1
+ job job-20261129-151427-46b636dc run_outcome PASS None site_id 2
+ binding_ok True plan_ok True resource_ok True profile_ok True
+ image_sha e691ab23b835bfe0 readback e691ab23b835bfe0 bytes_verified 62800 ops ['erase', 'program', 'verify']
+ safe_off True job_details VERIFIED finalization {"requested": "NO_RESET", "reported_requested": "NO_RESET", "execution": "NOT_REQUESTED", "observed_target_state": "NOT_OBSERVED", "verified": false} adapter_khz 2000
+ active 05b3e967e2fea8ea gen 29 elapsed_ms 8283
+a4b-site1 site 1 batch 71af604e62b90478e09954c0cbb488c7 outcome PASS None attempts 1
+ job job-20261129-153756-a4276732 run_outcome PASS None site_id 1
+ binding_ok True plan_ok True resource_ok True profile_ok True
+ image_sha e691ab23b835bfe0 readback e691ab23b835bfe0 bytes_verified 62800 ops ['erase', 'program', 'verify']
+ safe_off True job_details VERIFIED finalization {"requested": "NO_RESET", "reported_requested": "NO_RESET", "execution": "NOT_REQUESTED", "observed_target_state": "NOT_OBSERVED", "verified": false} adapter_khz 2000
+ active 05b3e967e2fea8ea gen 29 elapsed_ms 8871
+a4b-site2 site 2 batch 47a2323274c6311895aef6946eec48f4 outcome PASS None attempts 1
+ job job-20261129-153807-4a317537 run_outcome PASS None site_id 2
+ binding_ok True plan_ok True resource_ok True profile_ok True
+ image_sha e691ab23b835bfe0 readback e691ab23b835bfe0 bytes_verified 62800 ops ['erase', 'program', 'verify']
+ safe_off True job_details VERIFIED finalization {"requested": "NO_RESET", "reported_requested": "NO_RESET", "execution": "NOT_REQUESTED", "observed_target_state": "NOT_OBSERVED", "verified": false} adapter_khz 2000
+ active 05b3e967e2fea8ea gen 29 elapsed_ms 8252

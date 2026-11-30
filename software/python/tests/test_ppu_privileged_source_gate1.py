@@ -214,6 +214,33 @@ def test_root_upgrade_rejects_changed_boot_or_manager(tmp_path, monkeypatch):
     assert not destination.with_name(destination.name + ".previous").exists()
 
 
+@pytest.mark.parametrize("status,manager,allowed", [
+    ("RECOVERY", "operating", True),
+    ("UNKNOWN", "write init error: 0xffffffea", True),
+    ("UNKNOWN", "operating", True),
+    ("UNKNOWN", "write init", False),
+    ("DOWNLOAD_IN_FLIGHT", "operating", False),
+    ("RECOVERY", "write init error: 0xffffffea", False),
+])
+def test_root_upgrade_held_state_fingerprint_policy(tmp_path, monkeypatch, status, manager, allowed):
+    installer, factory, destination, journal, old_sha = _offline_upgrade_fixture(
+        tmp_path, monkeypatch)
+    state = json.loads(journal.read_text())
+    journal.write_text(json.dumps({**state, "status": status}))
+    installer.FPGA_MANAGER.write_text(manager + "\n")
+    if allowed:
+        result = installer.upgrade(factory, destination,
+                                   expected_current_manifest_sha256=old_sha,
+                                   _test_uid=os.getuid())
+        assert result["fpga_reloaded"] is False
+    else:
+        with pytest.raises(installer.ProvisionDenied, match="IMAGE_UNVERIFIED"):
+            installer.upgrade(factory, destination,
+                              expected_current_manifest_sha256=old_sha,
+                              _test_uid=os.getuid())
+        assert not destination.with_name(destination.name + ".previous").exists()
+
+
 def test_root_upgrade_requires_quiescence(tmp_path, monkeypatch):
     from types import SimpleNamespace
     installer, factory, destination, journal, old_sha = _offline_upgrade_fixture(

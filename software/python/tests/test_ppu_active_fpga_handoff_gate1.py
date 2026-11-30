@@ -24,7 +24,8 @@ def fixture(tmp_path: Path):
     data = json.loads(
         (ROOT / "pl/projects/z2-bluepill-rbb/image-manifest.json").read_text()
     )
-    bitstream = b"synthetic-no-hardware-fpga-bin-v2"
+    # Zynq FPGA Manager form: 32-bit word byte-swapped, sync 66 55 99 AA.
+    bitstream = bytes.fromhex("ffffffff665599aa") + b"synthetic-no-hardware-fpga-bin-v2"
     data["image_id"] = IMAGE_ID
     data["firmware_name"] = TARGET_BIN
     data["firmware_sha256"] = hashlib.sha256(bitstream).hexdigest()

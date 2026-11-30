@@ -92,3 +92,69 @@ test("PMode selects and views a Profile but offers no Editor", async ({ page }) 
   }
   await expect(job.getByRole("region", { name: "Programming Profile Editor" })).toHaveCount(0);
 });
+
+test("EMode Edit / Duplicate / Delete, then PMode runs the saved revision", async ({ page }) => {
+  // Phase 4: one mock Manager store across EMode and PMode (same Browser).
+  const counters = await mockManager(page, { ppus: [Z2] });
+  const { job } = await openEMode(page);
+  const select = job.getByLabel("Engineering Programming Profile");
+  const summary = job.locator("[data-programming-profile-summary]");
+  const notice = job.locator("[data-programming-profile-notice]");
+  const editor = job.getByRole("region", { name: "Programming Profile Editor" });
+  const save = editor.locator('[data-profile-action="save"]');
+  const clock = async (khz: string) => {
+    await editor.getByRole("tab", { name: /Provider (Settings|設定)/ }).click();
+    await editor.getByLabel("SWD clock kHz").fill(khz);
+  };
+
+  await job.getByRole("button", { name: /^(New|新增)$/ }).click();
+  await editor.getByLabel("Profile display name").fill("Fast SWD");
+  await clock("2000");
+  await save.click();
+  await expect(notice).toContainText(/revision 1/);
+  const savedId = (await select.inputValue()).slice("user:".length);
+
+  await job.getByRole("button", { name: /^(Edit|編輯)$/ }).click();
+  await expect(editor).toContainText(/revision 1/);
+  await clock("3000");
+  await save.click();
+  await expect(notice).toContainText(/revision 2/);
+  await expect(summary).toContainText("Fast SWD · r2");
+  await expect(summary).toContainText("SWD 3000 kHz");
+
+  await job.getByRole("button", { name: /^(Duplicate|複製)$/ }).click();
+  await editor.getByRole("tab").first().click();          // General / IC Identity
+  await expect(editor.getByLabel("Profile display name")).toHaveValue("Fast SWD (copy)");
+  await save.click();
+  await expect(notice).toContainText(/revision 1/);
+  await expect(summary).toContainText("Fast SWD (copy) · r1");
+  await expect(summary).toContainText("SWD 3000 kHz");
+  const copyId = (await select.inputValue()).slice("user:".length);
+  expect(copyId).not.toBe(savedId);
+  await expect(select.locator('option[value^="user:"]')).toHaveCount(2);
+
+  await job.getByRole("button", { name: /^(Delete|刪除)$/ }).click();
+  await expect(notice).toContainText(/Deleted|已刪除/);
+  await expect(select).toHaveValue("builtin:z2-site2-stm32f103c8t6-operations");
+  await expect(select.locator('option[value^="user:"]')).toHaveCount(1);
+  await expect(select.locator(`option[value="user:${copyId}"]`)).toHaveCount(0);
+
+  // PMode selects the Profile EMode saved (selector only) and sends revision 2.
+  await page.goto("/fleet");
+  await expect(page.locator('main[data-programming-backend="manager"]')).toBeVisible();
+  await expect(page.locator(".productionTreeFacility").first()).toBeVisible();
+  await page.evaluate(() => document.querySelectorAll("details").forEach(item => { item.open = true; }));
+  await page.getByLabel("Production Set lab z2 SITE-02").check();
+  await page.getByRole("button", { name: "SET PRODUCTION SITES" }).click();
+  const production = page.getByRole("region", { name: "Production Programming Job" });
+  await production.getByLabel("Target IC").fill("STM32F103");
+  await page.getByRole("option", { name: /STM32F103C8T6/ }).click();
+  const pmode = production.getByLabel("Production Programming Profile");
+  await pmode.selectOption(`user:${savedId}`);
+  await expect(production.locator("[data-programming-profile-summary]")).toContainText("Fast SWD · r2");
+  await production.getByLabel("Production Programming Image file").setInputFiles(firmwareFile);
+  await production.getByRole("button", { name: /START PROGRAMMING/ }).click();
+  await expect.poll(() => counters.batches.length).toBe(1);
+  expect(counters.batches[0].body.profile).toEqual({ profile_id: savedId, revision: 2,
+    snapshot_sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
+});

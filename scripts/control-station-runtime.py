@@ -214,7 +214,14 @@ def _pyyaml_license() -> tuple[str, str]:
 # (e.g. CRLF on Windows runners).
 # docs/evidence is exported only so the L3 physical-compatibility loader can
 # replay-check its referenced receipts; the trace still ships only files read.
-CATALOG_TREES = ("data", "release", "docs/evidence")
+# Individual docs/architecture files are exported when a Catalog source lock
+# makes a loader read them (STM32F103 XL documentary review, #1551).
+CATALOG_TREES = (
+    "data",
+    "release",
+    "docs/evidence",
+    "docs/architecture/stm32f103-high-xl-l2-data-only-gap-audit-20261127.md",
+)
 
 
 def _export_canonical_catalog(repo_root: Path, destination: Path) -> None:

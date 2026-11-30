@@ -36,7 +36,7 @@ class FakePort:
         return 123
 
     def report(self, port, release, image, *, previous_image=None,
-               require_mmio=False):
+               require_mmio=False, unknown_recovery=False):
         if image != self.image:
             raise stage.ImageDeploymentDenied("MANAGER_PROVENANCE_MISMATCH")
         return {"target_boot_id": self.boot, "image_id": release.image_id,
@@ -330,15 +330,68 @@ class GenericImageRootTests(unittest.TestCase):
                 stage.run(verb)
         self.assertEqual(self.port.writes, [])
 
-    def test_failed_load_denies_uncontrolled_retry_or_restore(self):
+    def unknown_after_failed_download(self):
         self.port.fail = True
         with self.assertRaises(RuntimeError):
             stage.run("download")
         self.assertEqual(stage.read_state(self.release)["status"], "UNKNOWN")
         self.port.fail = False
-        for verb in ("download", "test", "restore"):
-            with self.assertRaises(stage.ImageDeploymentDenied):
-                stage.run(verb)
+        (self.folder / "sys/kernel/random").mkdir(parents=True, exist_ok=True)
+        (self.folder / "sys/kernel/random/boot_id").write_text(self.port.boot)
+        self.stack.enter_context(patch.object(guard, "PROC", self.folder))
+
+    def last_load(self, name):
+        return patch.object(guard, "manager_last_load", return_value=(
+            "fpga_manager fpga0: writing " + name + " to Xilinx Zynq FPGA Manager"))
+
+    def test_failed_load_denies_uncontrolled_retry_or_restore(self):
+        self.unknown_after_failed_download()
+        with self.last_load(self.release.firmware_name):
+            for verb in ("download", "test"):
+                with self.assertRaisesRegex(stage.ImageDeploymentDenied,
+                                            "UNCERTAIN_PRIOR_OPERATION_MANUAL_RECOVERY"):
+                    stage.run(verb)
+        self.assertEqual(len(self.port.writes), 1)
+
+    def test_unknown_is_resolved_only_by_protected_golden_restore(self):
+        self.unknown_after_failed_download()
+        seen = []
+        original = self.port.report
+        def report(port, release, image, **kwargs):
+            seen.append((image, kwargs.get("unknown_recovery", False)))
+            return original(port, release, image, **kwargs)
+        with self.last_load(self.release.firmware_name), \
+                patch.object(stage, "live_report", side_effect=report):
+            # The failed attempt is the expected Manager image for the census.
+            self.port.image = self.release.firmware_name
+            result = stage.run("restore")
+        self.assertEqual(result["result"], "RESTORED_VERIFIED")
+        self.assertEqual(self.port.writes, [self.release.firmware_name,
+                                            self.release.recovery_name])
+        self.assertEqual(seen[0], (self.release.firmware_name, True))
+        self.assertEqual(seen[-1], (self.release.recovery_name, False))
+        state = stage.read_state(self.release)
+        self.assertEqual((state["status"], state["image"]), ("RECOVERY", "base.bin"))
+        # RECOVERY is the ordinary state from which a new Download may run.
+        self.assertEqual(stage.run("download")["result"], "LOADED_AND_HELD")
+
+    def test_unknown_restore_denied_on_unrelated_load_boot_change_or_reservation(self):
+        self.unknown_after_failed_download()
+        with self.last_load("someone-else.bin"):
+            with self.assertRaisesRegex(stage.ImageDeploymentDenied,
+                                        "UNKNOWN_RECOVERY_LAST_LOAD_UNRELATED"):
+                stage.run("restore")
+        self.reservation.write_text(json.dumps({"state": "ACTIVE"}))
+        with self.last_load(self.release.firmware_name):
+            with self.assertRaisesRegex(stage.ImageDeploymentDenied,
+                                        "RUNTIME_RESOURCE_RESERVATION_ACTIVE"):
+                stage.run("restore")
+        self.reservation.unlink()
+        (self.folder / "sys/kernel/random/boot_id").write_text("another-boot-000000")
+        with self.last_load(self.release.firmware_name):
+            with self.assertRaisesRegex(stage.ImageDeploymentDenied,
+                                        "UNKNOWN_RECOVERY_CONTEXT_CHANGED"):
+                stage.run("restore")
         self.assertEqual(len(self.port.writes), 1)
 
     def test_post_load_report_failure_stays_unknown(self):
@@ -1595,6 +1648,254 @@ class RootStateAncestorTests(unittest.TestCase):
             with self.assertRaisesRegex(stage.ImageDeploymentDenied,
                                         "STATE_ANCESTOR_NOT_ROOT_PROTECTED"):
                 stage._state_file_trusted(require_file=False)
+
+
+
+class MMIOResourceAdmissionTests(unittest.TestCase):
+    """PR #1540 A2: Root-policy MMIO resources; legacy devmem unchanged."""
+
+    LEGACY = ROOT / "pl/hil/releases/swd-independent-d0add58c/plasma-image-manifest.json"
+    WINDOWS = {"swd-v5-site1": 0x43C01000, "swd-v5-site2": 0x43C02000,
+               "opp-common-v1": 0x43C03000, "lt02-diag-v1": 0x43C0F000}
+
+    def legacy(self):
+        return json.loads(self.LEGACY.read_text())
+
+    def candidate(self):
+        data = self.legacy()
+        data.update({
+            "image_id": "z2-swd-opp-v1-aaaaaaaaaaaa",
+            "identity_words": [[0, 0x00050001, 0xFFFFFFFF],
+                               [0x1000, 0x00050002, 0xFFFFFFFF],
+                               [0x2000, 0x4D534C50, 0xFFFFFFFF],
+                               [0x2004, 0x00010000, 0xFFFFFFFF],
+                               [0x2030, 3, 0xFFFFFFFF],
+                               [0xE000, 0x4C543032, 0xFFFFFFFF],
+                               [0xE004, 0x00010000, 0xFFFFFFFF]],
+            "site_bitmap_offset": 0x2030, "axi_bytes": 0xF000,
+            "mmio_resources": list(self.WINDOWS)})
+        return data
+
+    def parse(self, data):
+        return stage.parse_image_manifest_bytes(json.dumps(data).encode())
+
+    def denied(self, data, code):
+        with self.assertRaisesRegex(stage.ImageDeploymentDenied, code):
+            self.parse(data)
+
+    @staticmethod
+    def hwh(bases):
+        ranges = "".join(
+            f"<MEMRANGE MASTERBUSINTERFACE='M_AXI_GP0' BASEVALUE='0x{b:08x}' "
+            f"HIGHVALUE='0x{b + 0xfff:08x}'/>" for b in bases)
+        return (f"<ROOT><SYSTEMINFO BOARD='tul.com.tw:pynq-z2:part0:1.0' "
+                f"DEVICE='7z020' PACKAGE='clg400' SPEEDGRADE='-1'/>{ranges}"
+                f"</ROOT>").encode()
+
+    def test_legacy_manifest_admission_unchanged(self):
+        release = self.parse(self.legacy())
+        self.assertEqual(release.mmio_resources, ())
+        self.assertEqual(set(guard.devmem_resources(release)),
+                         set(guard.LEGACY_DEVMEM_RESOURCES))
+        self.assertEqual(guard.site_page(release, 2), (0x43C02000, 0x43C03000))
+        stage.validate_hwh_bytes(self.hwh([0x43C01000, 0x43C02000]), release)
+        # Legacy HWH may still not map Common outside its 0x2000 aperture.
+        with self.assertRaisesRegex(stage.ImageDeploymentDenied,
+                                    "IMAGE_HWH_RANGE_INVALID"):
+            stage.validate_hwh_bytes(self.hwh([0x43C01000, 0x43C02000,
+                                               0x43C03000]), release)
+
+    def test_common_lt02_image_admission(self):
+        release = self.parse(self.candidate())
+        resources = guard.devmem_resources(release)
+        self.assertEqual(list(resources), list(self.WINDOWS))
+        self.assertEqual(resources["opp-common-v1"][5], "identity-ro-scratch-rw")
+        self.assertEqual(resources["lt02-diag-v1"][0], "diagnostic")
+        self.assertEqual(guard.site_page(release, 1), (0x43C01000, 0x43C02000))
+        self.assertEqual(guard.site_page(release, 2), (0x43C02000, 0x43C03000))
+        stage.validate_hwh_bytes(self.hwh(self.WINDOWS.values()), release)
+
+    def test_hwh_must_equal_declared_resource_map(self):
+        release = self.parse(self.candidate())
+        for bases in ([0x43C01000, 0x43C02000, 0x43C03000],          # missing LT02
+                      [*self.WINDOWS.values(), 0x43C04000],          # extra slave
+                      [0x43C01000, 0x43C02000, 0x43C03000, 0x43C04000]):  # moved
+            with self.assertRaisesRegex(stage.ImageDeploymentDenied,
+                                        "IMAGE_HWH_RESOURCE_MAP_MISMATCH"):
+                stage.validate_hwh_bytes(self.hwh(bases), release)
+
+    def test_untrusted_or_malformed_resource_declarations_rejected(self):
+        cases = {
+            "unknown": ["swd-v5-site1", "swd-v5-site2", "swd-v5-site3"],
+            "duplicate": ["swd-v5-site1", "swd-v5-site2", "swd-v5-site2"],
+            "no_site2": ["swd-v5-site1", "opp-common-v1"],
+            "not_list": "swd-v5-site1",
+            "non_string": ["swd-v5-site1", "swd-v5-site2", 0x43C03000],
+        }
+        for name, value in cases.items():
+            with self.subTest(name):
+                data = self.candidate()
+                data["mmio_resources"] = value
+                self.denied(data, "IMAGE_RESOURCE_UNKNOWN_OR_DUPLICATE")
+
+    def test_manifest_cannot_expand_geometry_or_identity(self):
+        mutations = {
+            "overflow_aperture": ("axi_bytes", 0x10000),
+            "shifted_base": ("axi_base", 0x43C00000),
+            "wrong_abi": ("abi_version", 0x00010000),
+            "abi_offset": ("abi_offset", 0x2004),
+            "site_bitmap": ("site_bitmap", 1),
+        }
+        for name, (key, value) in mutations.items():
+            with self.subTest(name):
+                data = self.candidate()
+                data[key] = value
+                with self.assertRaises(stage.ImageDeploymentDenied):
+                    self.parse(data)
+        data = self.candidate()
+        data["identity_words"] = data["identity_words"][:-1]  # drop LT02 ABI
+        self.denied(data, "DEVMEM_RESOURCE_IMAGE_CONTRACT_DENIED")
+        data = self.candidate()
+        data["identity_words"][2] = [0x2000, 0x12345678, 0xFFFFFFFF]  # wrong MAGIC
+        self.denied(data, "DEVMEM_RESOURCE_IMAGE_CONTRACT_DENIED")
+        data = self.candidate()
+        data["identity_words"][2] = [0x2002, 0x4D534C50, 0xFFFFFFFF]  # misaligned
+        with self.assertRaises(stage.ImageDeploymentDenied):
+            self.parse(data)
+
+    def test_site_bitmap_only_from_common_site_present(self):
+        data = self.candidate()
+        data["site_bitmap_offset"] = 0x1000
+        data["identity_words"][4] = [0x1000, 3, 0xFFFFFFFF]
+        with self.assertRaises(stage.ImageDeploymentDenied):
+            self.parse(data)
+        data = self.candidate()
+        data["mmio_resources"].remove("opp-common-v1")
+        self.denied(data, "IMAGE_RESOURCE_SITE_BITMAP_DENIED")
+
+    def test_uio_backend_cannot_carry_resource_grants(self):
+        data = self.candidate()
+        del data["expected_uio"]["backend"]
+        self.denied(data, "IMAGE_RESOURCES_REQUIRE_DEVMEM")
+
+    def test_resource_release_without_devmem_backend_not_admitted(self):
+        release = replace(self.parse(self.candidate()),
+                          expected_uio={**self.candidate()["expected_uio"],
+                                        "backend": "uio"})
+        with self.assertRaisesRegex(guard.TargetSafetyDenied,
+                                    "DEVMEM_RESOURCES_NOT_ADMITTED"):
+            guard.devmem_resources(release)
+        with self.assertRaisesRegex(guard.TargetSafetyDenied, "SITE_PAGE_DENIED"):
+            guard.site_page(release, 1)
+
+    def test_other_site_owner_may_not_map_common_or_lt02(self):
+        release = self.parse(self.candidate())
+        owners = {"1000": 2}
+        self.assertIsNone(guard._devmem_unproven(
+            "1000", [(0x43C02000, 0x1000)], owners, release))
+        for page in (0x43C01000, 0x43C03000, 0x43C0F000):
+            self.assertEqual(guard._devmem_unproven(
+                "1000", [(page, 0x1000)], owners, release),
+                ("MAPPING_OUTSIDE_SITE_PAGE", "MAPS"))
+
+    def test_site_lease_cannot_open_common_or_lt02_window(self):
+        # Load linux_mmio (+ its sibling swd_site) without the runtime-wide
+        # package __init__, which needs yaml/StrEnum absent in bootstrap CI.
+        import importlib
+        import types
+        package = types.ModuleType("root_mmio_pkg")
+        package.__path__ = [str(ROOT / "software/python/plasma_interfaces")]
+        sys.modules.setdefault("root_mmio_pkg", package)
+        mmio = importlib.import_module("root_mmio_pkg.linux_mmio")
+        LinuxMMIO, MMIOAperture, MMIOError = mmio.LinuxMMIO, mmio.MMIOAperture, mmio.MMIOError
+        for base in (0x43C03000, 0x43C0F000):
+            with self.subTest(hex(base)), self.assertRaises(MMIOError):
+                LinuxMMIO((MMIOAperture(base, frozenset({0}), frozenset()),),
+                          site_owner=2)
+
+    def test_policy_has_no_overlap_and_stays_in_owner(self):
+        spans = sorted((v[2], v[2] + v[3]) for v in guard.MMIO_RESOURCES.values())
+        self.assertTrue(all(a[1] <= b[0] for a, b in zip(spans, spans[1:])))
+        self.assertTrue(all(0x43C00000 <= lo and hi <= 0x43C10000 for lo, hi in spans))
+        # Future SWD Site pages (#1569) are not allocated.
+        self.assertFalse(any(lo <= 0x43C04000 < hi or lo <= 0x43C05000 < hi
+                             for lo, hi in spans))
+
+
+
+class ManagerLoadProvenanceTests(unittest.TestCase):
+    """dmesg ring first; this boot's kernel journal only when the ring lost it."""
+
+    BOOT = "4cefdc0c-f586-4d19-b126-1d8e1108c8f1"
+    LINE = "fpga_manager fpga0: writing plasma-swd-independent-d0add58c.bin to Xilinx Zynq FPGA Manager"
+
+    def run_with(self, dmesg, journal=None, journal_error=None):
+        calls = []
+
+        def fake(argv, **kwargs):
+            calls.append(argv)
+            if argv[0] == "dmesg":
+                return type("R", (), {"stdout": dmesg})()
+            if journal_error is not None:
+                raise journal_error
+            return type("R", (), {"stdout": journal})()
+        with tempfile.TemporaryDirectory() as td:
+            proc = Path(td)
+            (proc / "sys/kernel/random").mkdir(parents=True)
+            (proc / "sys/kernel/random/boot_id").write_text(self.BOOT + "\n")
+            with patch.object(guard, "PROC", proc), \
+                 patch.object(guard.subprocess, "run", side_effect=fake):
+                return guard.manager_last_load(), calls
+
+    def test_ring_record_wins_and_journal_is_not_read(self):
+        line, calls = self.run_with("[1.0] " + self.LINE + "\n")
+        self.assertIn("d0add58c", line)
+        self.assertEqual([c[0] for c in calls], ["dmesg"])
+
+    def test_overwritten_ring_uses_current_boot_kernel_journal(self):
+        line, calls = self.run_with("[9.0] oom-kill\n", "noise\n" + self.LINE + "\n")
+        self.assertEqual(line, self.LINE)
+        self.assertEqual(calls[1], ["journalctl", "-k", "-b", self.BOOT.replace("-", ""),
+                                    "-o", "cat", "--no-pager"])
+
+    def test_no_record_anywhere_or_journal_failure_is_denied(self):
+        for kwargs in ({"journal": "noise\n"},
+                       {"journal_error": OSError("no journalctl")},
+                       {"journal": "user: " + self.LINE + "\n"}):
+            with self.subTest(kwargs), self.assertRaisesRegex(
+                    guard.TargetSafetyDenied, "No current-boot FPGA Manager"):
+                self.run_with("", **kwargs)
+
+
+
+class UnknownRecoveryAdmissionTests(unittest.TestCase):
+    """FPGA Manager error state is admissible only for UNKNOWN Golden restore."""
+
+    def facts(self, state):
+        return {"observation_kind": "LIVE_ROOT_READ_ONLY", "root": True,
+                "boot_id": "b", "manager_state": state,
+                "recovery_sha256": guard.GOLDEN_RECOVERY_SHA256,
+                "candidate_sha256": "c" * 64}
+
+    def test_error_state_needs_recovery_mode_and_busy_state_is_never_ok(self):
+        release = type("R", (), {"firmware_sha256": "c" * 64})()
+        for state, recovery in (("write init error: 0xffffffea", False),
+                                ("write init", True), ("write", True)):
+            with self.subTest(state=state, recovery=recovery), \
+                    self.assertRaisesRegex(admission.AdmissionDenied,
+                                           "INCOMPLETE_ROOT_OR_PROCESS_FACTS"):
+                admission.check_exact(
+                    release=release, passive=self.facts(state), uio=None,
+                    original_manager_load=None, expected_firmware="base.bin",
+                    require_mmio=False, unknown_recovery=recovery)
+
+    def test_recovery_mode_cannot_be_combined_with_mmio_or_program_session(self):
+        with self.assertRaisesRegex(admission.AdmissionDenied,
+                                    "UNKNOWN_RECOVERY_MODE_INVALID"):
+            admission.check_exact(
+                release=None, passive=self.facts("operating"), uio=None,
+                original_manager_load=None, expected_firmware="base.bin",
+                require_mmio=True, unknown_recovery=True)
 
 
 if __name__ == "__main__":

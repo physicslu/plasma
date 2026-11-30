@@ -19,6 +19,7 @@ import json
 import re
 import ssl
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Mapping
@@ -35,6 +36,16 @@ _HEX32 = re.compile(r"[a-f0-9]{32}\Z")
 _HEX64 = re.compile(r"[a-f0-9]{64}\Z")
 _TERMINAL = frozenset({"succeeded", "admitted", "failed", "recovery_required", "reconciled"})
 _INFLIGHT = frozenset({"queued", "running"})
+# Bounded read-only status retry (Gate 1 #1582): a successful Runtime
+# deployment may restart plasma-bootstrap ~15 s after its terminal record.
+# Only transport-level failures and 502/503 of a GET are retried, for the SAME
+# transaction; a POST is never re-sent and a wrong identity is never retried.
+STATUS_RETRY_ATTEMPTS = 8
+STATUS_RETRY_INTERVAL_S = 2.5
+STATUS_RETRY_BUDGET_S = 45.0
+_TRANSIENT_READ_ERRORS = ("API_TRANSPORT_OUTCOME_UNKNOWN:", "API_CHALLENGE_TRANSPORT_FAILED",
+                          "API_CHALLENGE_REJECTED:502", "API_CHALLENGE_REJECTED:503",
+                          "API_HTTP_REJECTED:502", "API_HTTP_REJECTED:503")
 
 
 class DeploymentAPIError(RuntimeError):
@@ -508,11 +519,38 @@ class BootstrapAPIClient:
             admitted.archive_sha256,
         )
 
-    def deployment_state(self, transaction_id: str) -> dict[str, Any]:
-        """One read, no implicit retries, polling loop or automatic resubmit."""
+    def deployment_state(
+        self, transaction_id: str, *,
+        retry_attempts: int = STATUS_RETRY_ATTEMPTS,
+        retry_interval_s: float = STATUS_RETRY_INTERVAL_S,
+        retry_budget_s: float = STATUS_RETRY_BUDGET_S,
+        sleep: Callable[[float], None] = time.sleep,
+        monotonic: Callable[[], float] = time.monotonic,
+    ) -> dict[str, Any]:
+        """Read one transaction's state; never resubmits or loops on progress.
+
+        A transient transport failure (for example the Bootstrap restart that
+        follows a successful Runtime deployment) is retried as the SAME
+        read-only GET, at most ``retry_attempts`` times within
+        ``retry_budget_s``. Exhausting the bound is OUTCOME_UNKNOWN.
+        """
         if not isinstance(transaction_id, str) or not _HEX32.fullmatch(transaction_id):
             raise DeploymentAPIError("API_TRANSACTION_ID_DENIED")
-        receipt = self._call("GET", "/v1/deployment", None).get("deployment")
+        end = monotonic() + retry_budget_s
+        attempt = 0
+        while True:
+            attempt += 1
+            try:
+                document = self._call("GET", "/v1/deployment", None)
+                break
+            except DeploymentAPIError as exc:
+                if not str(exc).startswith(_TRANSIENT_READ_ERRORS):
+                    raise
+                if attempt >= max(1, retry_attempts) or monotonic() + retry_interval_s > end:
+                    raise DeploymentOutcomeUnknown(
+                        f"API_TRANSACTION_STATE_UNKNOWN_AFTER_BOUNDED_RETRY:{attempt}") from None
+            sleep(retry_interval_s)
+        receipt = document.get("deployment")
         if (
             not isinstance(receipt, dict)
             or receipt.get("transaction_id") != transaction_id

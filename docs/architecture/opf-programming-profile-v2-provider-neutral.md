@@ -266,7 +266,16 @@ Batch freeze + Receipt, REST → C-3 Worker → `adapter speed 2000` recorder), 
 tests, Mock CD (real Manager + Mock PPUs: save → reread → Batch with `RESET_HALT` on a Mock
 fixture Route → Receipt → edit → stale revision 409 → READ reset 422 → Manager restart → Batch
 r2). Physical HIL: NOT_RUN; a Mock RESET_* permission is never a Physical Route permission
-(the shipped C8T6 Route still permits `NO_RESET` only).
+(at Phase 3 the shipped C8T6 Route permitted `NO_RESET` only; since the owner Gate 1 of
+2026-11-29 it permits `NO_RESET`, `RESET_HALT` and `RESET_RUN`, default `NO_RESET`).
+
+## Phase 4 — Mock System Acceptance and Deployment Readiness
+
+Acceptance evidence, cross-version (live Controller / PPU code) results and the
+lockstep deploy / `--backup` / `--restore` rollback procedure:
+[ppv2-phase4-mock-acceptance-2026-11-29](../evidence/ppv2-phase4-mock-acceptance-2026-11-29/README.md).
+Controller Side and PPU Side move in lockstep; restore the Catalog database only
+with `--restore` (WAL mode), never by copying the file.
 
 ## Hardware actions (reserved for a later real Hardware Adapter)
 

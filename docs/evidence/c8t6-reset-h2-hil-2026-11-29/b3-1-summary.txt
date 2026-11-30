@@ -1,0 +1,4 @@
+b3-1-reset-halt batch dd6c5db7b600e33e275fe1afc83204cd outcome PASS None activation PASS
+ job job-20261129-134859-8133bfd8 run_outcome PASS None safe_off True
+ finalization {"requested": "RESET_HALT", "reported_requested": "RESET_HALT", "execution": "SUCCEEDED", "observed_target_state": "NOT_OBSERVED", "verified": false} observed RESET_HALT
+ plan_ok True readback e691ab23b835bfe0 adapter_khz 2000 resource 861f9edaff7a78e6
