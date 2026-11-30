@@ -115,6 +115,17 @@ class CatalogSqliteShadowRepository:
             return
         cls._init_schema(conn)
 
+    def is_product_database(self) -> bool:
+        """Identify the configured database role without reading engineering data."""
+        with closing(self._ro()) as conn:
+            version = conn.execute("PRAGMA user_version").fetchone()[0]
+            if version == PRODUCT_SCHEMA_VERSION:
+                self._require_product_schema(conn)
+                return True
+            if version not in READABLE_SCHEMA_VERSIONS:
+                raise DeviceCatalogIntegrityError("unsupported SQLite Catalog schema")
+            return False
+
     def _require_engineering_database(self) -> None:
         with closing(self._ro()) as conn:
             if conn.execute("PRAGMA user_version").fetchone()[0] not in READABLE_SCHEMA_VERSIONS:
