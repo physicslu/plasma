@@ -82,17 +82,22 @@ CatalogSqliteShadowRepository(database).seed_product_snapshot(Path(artifact), ex
 os.environ["PLASMA_CATALOG_SQLITE_DB"] = str(database)
 selector = importlib.import_module("plasma_web.legacy_device_selector")
 counts = selector.warm()
+from urllib.parse import urlencode
+snapshot = CatalogSqliteShadowRepository(database).read_product_snapshot(expected_revision=revision)
+expected = {(r.vendor, r.identifier) for r in snapshot.catalog.records
+            if snapshot.qualifications[(r.vendor.casefold(), r.identifier.casefold())]["catalog_level"] >= 1}
 records = set()
-offset = 0
-while True:
-    status, page = selector.search_response(f"q=&limit=100&offset={offset}")
-    if status != 200:
-        raise SystemExit(f"selector sweep failed: HTTP {status} {page}")
-    records.update((row["vendor"], row["identifier"]) for row in page["results"])
-    offset += 100
-    if offset >= page["total_count"]:
-        break
-if len(records) != sum(counts[str(level)] for level in (1, 2, 3)):
+for vendor in sorted({vendor for vendor, _ in expected}):
+    offset = 0
+    while True:
+        status, page = selector.search_response(urlencode({"q": vendor, "limit": 100, "offset": offset}))
+        if status != 200:
+            raise SystemExit(f"selector sweep failed: HTTP {status} {page}")
+        records.update((row["vendor"], row["identifier"]) for row in page["results"])
+        offset += 100
+        if offset >= page["total_count"]:
+            break
+if records != expected or len(records) != sum(counts[str(level)] for level in (1, 2, 3)):
     raise SystemExit("incomplete product Selector sweep")
 routes_root = Path(root) / "data/opf/programming-routes"
 os.environ["PLASMA_PROGRAMMING_ROUTES_ROOT"] = str(routes_root)

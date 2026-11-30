@@ -1711,7 +1711,15 @@ def test_product_export_is_fresh_complete_and_revision_bound(tmp_path: Path, mon
     with pytest.raises(DeviceCatalogIntegrityError, match="expected revision mismatch"):
         artifact.read_product_snapshot(expected_revision="0" * 64)
     assert artifact.read_active().revision_sha256 == revision
+    # Reject engineering import into a product DB before opening sources.
+    with pytest.raises(DeviceCatalogIntegrityError, match="engineering Catalog operation"):
+        artifact.import_verified_manifest(tmp_path / "missing-manifest.json")
+    assert target.read_bytes() == original
     monkeypatch.setenv("PLASMA_CATALOG_PRODUCT_ONLY", "1")
+    with pytest.raises(DeviceCatalogIntegrityError, match="engineering Catalog import forbidden"):
+        CatalogSqliteShadowRepository(tmp_path / "forbidden.sqlite3").import_verified_manifest(
+            tmp_path / "missing-manifest.json")
+    assert not (tmp_path / "forbidden.sqlite3").exists()
     with pytest.raises(DeviceCatalogIntegrityError, match="clean replacement required"):
         repo.read_active()
     seeded = CatalogSqliteShadowRepository(tmp_path / "first-install.sqlite3")

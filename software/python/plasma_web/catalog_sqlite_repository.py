@@ -341,6 +341,10 @@ class CatalogSqliteShadowRepository:
         qualification_registry: ProgrammingQualificationRegistry | None = None,
     ) -> str:
         """Atomic, idempotent *shadow-only* import of verified manifest bytes."""
+        if os.environ.get("PLASMA_CATALOG_PRODUCT_ONLY") == "1":
+            raise DeviceCatalogIntegrityError("engineering Catalog import forbidden in product runtime")
+        if self.path.exists():
+            self._require_engineering_database()
         catalog = DeviceCatalog.from_manifest(Path(manifest_path))
         metadata = self._metadata(catalog)
         rows = self._prepared_rows(catalog, qualification_registry)
@@ -1410,8 +1414,12 @@ class CatalogSqliteShadowRepository:
                     self._validate_l2_applicability(record, q, reviewed)
                 key = _identity(record)
                 old = qualifications.get(key)
-                if old and old.get("catalog_level") == 3 and q != old:
-                    raise DeviceCatalogIntegrityError("L3 revision requires separately authorized revocation")
+                if old and old.get("catalog_level") == 3:
+                    if q != old or records.get(key) != record:
+                        raise DeviceCatalogIntegrityError("L3 revision requires separately authorized revocation")
+                    # An unchanged L3 is not a new promotion. Preserve its
+                    # approved identity, readiness, and qualification bytes.
+                    continue
                 # This marker prevents legacy display enrichers from claiming authority
                 # over data they have never reviewed.
                 if q["catalog_level"] >= 2:
