@@ -1,0 +1,34 @@
+# ADR-0011 — Unified PLASMA OpenOCD Engine; Generic Engine Deployment Retirement
+
+- **Status:** Accepted architecture decision (Owner, 2026-11-30); implementation pending
+- **Owner scope:** Gate 1 design only. No production code, Engine rebuild or publication, Engine selection change, deployment, FPGA/DUT operation or HIL authorisation.
+- **Normative design details:** [Unified OpenOCD Engine — Gate 1 design](../architecture/plasma-unified-openocd-engine-gate1.md)
+
+## Context
+
+PLASMA currently maintains two OpenOCD Engines:
+
+- **Generic engine.** OpenOCD `v0.12.0` (`9ea7f3d6`). It is reproducible and content-addressed (#1584), and the Runtime Kit and `plasmactl install/deploy` require it. On a PPU, the only thing that executes it is a Gateway dummy-adapter diagnostic.
+- **Native engine.** OpenOCD `0.12.0+dev` (`5088db4c`) plus the `plasma_swd` adapter. Every real Site Job runs on it, and it holds all physical HIL evidence. However:
+  - its build is not reproducible;
+  - it is not shipped in the Kit, so it has to be installed by hand from a short-lived CI candidate;
+  - it lacks the `plasma_stm32f103xl.cfg` extension.
+
+## Decision
+
+1. **One Production Engine.** PLASMA OpenOCD = OpenOCD upstream + PLASMA Native Adapter Driver + `plasma_*` extension CFG, and it is a functional superset of the Generic engine.
+2. **One build contract.** There is one upstream baseline, one source tree, one build pipeline and one artifact contract. These produce per-architecture binaries: x86_64 for Host-only work and ARMv7 for PPU production.
+3. **Lifecycle.** The #1584 lifecycle applies to the Unified engine: reproducible, content-addressed, fully pinned, immutable, relocatable and air-gapped install, with a structured pre-install refusal.
+4. **Rebuild triggers.** A rebuild is triggered only by real Engine build inputs. A change to the Admission script repackages the engine (giving a new `engine_id`) but never recompiles it.
+5. **Selection.** Root-owned Engine selection stays the only selection authority. There is no automatic fallback and no guessing from directory names.
+6. **Generic engine retirement.** The Generic engine stops being a PPU deployment dependency. Historical immutable artifacts may remain, but only for explicit rollback or evidence use.
+7. **Software qualification.** Software qualification moves to the Unified engine (dummy adapter + `noinit`). Existing L2 and L3 evidence keeps its original scope and is never promoted automatically.
+
+## Consequences and migration gaps
+
+- The baseline choice (`5088db4c` is recommended), deploy-time selection, the `release/openocd.json` freeze, Admission packaging and the diagnostic endpoint all await owner rulings Q1–Q6 in the design document.
+- Until PR-U1 and PR-U2 merge and deploy, the current state is unchanged:
+  - the Kit still carries the Generic engine;
+  - Site Jobs still use the hand-installed Native engine;
+  - a fresh PPU install cannot program a Site without a manual engine install.
+- The Unified binary will not be byte-identical to the HIL-qualified Native binary. Physical HIL must therefore be repeated before anyone claims Unified-engine programming qualification.

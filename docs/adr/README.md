@@ -29,6 +29,8 @@
 
 | [ADR-0010](0010-unified-site-scheduler-repeat-work-order.md) | **Accepted (implementation pending)** | EMode/PMode 共用單一 Scheduler／Repeat Engine；Manual 1～10000、Automation 以全域 PASS Target Quantity 計數，per-Site 並行、安全對帳與有限補量。僅架構凍結，未實作／未 HIL。 |
 
+| [ADR-0011](0011-unified-plasma-openocd-engine.md) | **Accepted (Owner decision 2026-11-30; implementation pending)** | 單一 PLASMA OpenOCD Engine（Upstream + `plasma_swd` + `plasma_*` CFG），套用 #1584 Artifact Lifecycle；Generic Engine 退出 PPU 部署相依。僅設計，未實作／未部署／HIL NOT_RUN。 |
+
 ## Maintenance rule
 
 新增或取代架構決策時：
