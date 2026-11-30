@@ -652,6 +652,73 @@ def reviewed_host_build_driver(*, workspace: Path, approval: dict):
     spec.loader.exec_module(build)
     return build
 
+def sync_local_cs_owner_source(owner_repo: Path, pinned_sha: str, *,
+                               deploy: bool, workspace_root: Path, executor) -> None:
+    """Only authenticated main deploy may advance the owner's clean main."""
+    owner_git = ["sudo", "-n", "-u", "gordon", "git", "-C", str(owner_repo)]
+    require(SHA40.fullmatch(pinned_sha) is not None, "LOCAL_CS_OWNER_SOURCE_SHA_DENIED")
+    pinned = pinned_sha.encode("ascii")
+
+    def git(args, reason, expected=None, timeout=15):
+        try:
+            checked = executor([*owner_git, *args], cwd=workspace_root,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               timeout=timeout, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            raise Denied(reason) from None
+        value = checked.stdout.strip()
+        require(checked.returncode == 0 and
+                (expected is None or value == expected), reason)
+        return value
+
+    def clean():
+        git(["status", "--porcelain", "--untracked-files=normal"],
+            "LOCAL_CS_OWNER_SOURCE_DIRTY", b"")
+
+    def main_branch():
+        git(["symbolic-ref", "--quiet", "HEAD"],
+            "LOCAL_CS_OWNER_BRANCH_DENIED", b"refs/heads/main")
+
+    def head():
+        return git(["rev-parse", "HEAD"], "LOCAL_CS_OWNER_SOURCE_SHA_DENIED")
+
+    if not deploy:
+        require(head() == pinned, "LOCAL_CS_OWNER_SOURCE_SHA_DENIED")
+        clean()
+        return
+
+    main_branch()
+    clean()
+    previous = head()
+    require(re.fullmatch(rb"[a-f0-9]{40}", previous) is not None,
+            "LOCAL_CS_OWNER_SOURCE_SHA_DENIED")
+    if previous != pinned:
+        remote = git(["remote", "get-url", "origin"], "LOCAL_CS_OWNER_REMOTE_DENIED")
+        require(remote in {
+            b"https://github.com/physicslu/plasma",
+            b"https://github.com/physicslu/plasma.git",
+            b"git@github.com:physicslu/plasma",
+            b"git@github.com:physicslu/plasma.git",
+            b"ssh://git@github.com/physicslu/plasma",
+            b"ssh://git@github.com/physicslu/plasma.git",
+        }, "LOCAL_CS_OWNER_REMOTE_DENIED")
+        git(["fetch", "--no-tags", "--no-recurse-submodules", "origin",
+             "refs/heads/main:refs/remotes/origin/main"],
+            "LOCAL_CS_OWNER_FETCH_DENIED", timeout=120)
+        git(["merge-base", "--is-ancestor", pinned_sha, "refs/remotes/origin/main"],
+            "LOCAL_CS_OWNER_PIN_NOT_MAIN")
+        git(["merge-base", "--is-ancestor", previous.decode("ascii"), pinned_sha],
+            "LOCAL_CS_OWNER_NON_FAST_FORWARD")
+        main_branch()
+        clean()
+        require(head() == previous, "LOCAL_CS_OWNER_SOURCE_CHANGED")
+        git(["-c", "core.hooksPath=/dev/null", "merge", "--ff-only", "--no-edit",
+             "--no-autostash", pinned_sha], "LOCAL_CS_OWNER_FAST_FORWARD_DENIED", timeout=120)
+    main_branch()
+    clean()
+    require(head() == pinned, "LOCAL_CS_OWNER_SOURCE_SHA_DENIED")
+
+
 def run_task(task: dict, *, workspace: Path = ROOT,
              executor=subprocess.run, evidence_dir: Path | None = None,
              approval: dict | None = None, sandbox: bool = False) -> dict:
@@ -779,24 +846,18 @@ def run_task(task: dict, *, workspace: Path = ROOT,
             # Never execute a PR candidate or the Runner's private checkout as
             # gordon; neither arbitrary scripts nor general CLI commands inherit
             # this identity.
-            require(argv[0] in ("status", "verify", "deploy", "logs", "restart")
-                    and "--dev-fresh-state" not in argv[2:],
+            require(argv[0] in ("status", "verify", "deploy", "logs", "restart"),
                     "LOCAL_CS_OWNER_OPERATION_DENIED")
+            if "--dev-fresh-state" in argv[2:]:
+                # Exact authenticated argv is the explicit opt-in. Never retry
+                # an ordinary deploy as a state-replacing operation.
+                require(argv == ["deploy", "local-control-station", "--dev-fresh-state"],
+                        "LOCAL_CS_OWNER_OPERATION_DENIED")
             require(approval["pr_number"] == 0, "LOCAL_CS_OWNER_MAIN_ONLY")
             owner_repo = LOCAL_CS_OWNER_REPO
-            owner_git = ["sudo", "-n", "-u", "gordon",
-                         "git", "-C", str(owner_repo)]
-            for args, expected, reason in (
-                (["rev-parse", "HEAD"], approval["pinned_sha"].encode(),
-                 "LOCAL_CS_OWNER_SOURCE_SHA_DENIED"),
-                (["status", "--porcelain", "--untracked-files=normal"], b"",
-                 "LOCAL_CS_OWNER_SOURCE_DIRTY"),
-            ):
-                checked = executor([*owner_git, *args], cwd=workspace_root,
-                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                   timeout=15, check=False)
-                require(checked.returncode == 0 and checked.stdout.strip() == expected,
-                        reason)
+            sync_local_cs_owner_source(owner_repo, approval["pinned_sha"],
+                                       deploy=argv[0] == "deploy",
+                                       workspace_root=workspace_root, executor=executor)
             command = ["sudo", "-n", "-u", "gordon",
                        "HOME=/home/gordon", "XDG_RUNTIME_DIR=/run/user/1000",
                        "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus",
