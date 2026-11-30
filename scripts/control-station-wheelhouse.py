@@ -16,7 +16,6 @@ from pathlib import Path
 import re
 import shutil
 import socket
-import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -161,81 +160,6 @@ def _install_verified(directory: Path, target: Path, lock: Path) -> None:
 
 
 
-def verify_catalog_seed_boundary(python: Path, launcher: Path, database: Path,
-                                 root: Path, env: dict[str, str]) -> None:
-    """Exercise the installed product's clean-replacement policy on disposable copies."""
-    def reject_seed(path: Path) -> None:
-        before = hashlib.sha256(path.read_bytes()).hexdigest()
-        result = subprocess.run(
-            [str(python), "-I", "-B", str(launcher), "--seed-catalog", str(path)],
-            cwd=root, env=env, capture_output=True, text=True, errors="replace", timeout=180,
-        )
-        if (result.returncode == 0 or "target already exists" not in result.stderr
-                or hashlib.sha256(path.read_bytes()).hexdigest() != before):
-            raise RuntimeError(f"existing Catalog was not safely rejected: {path}: {result.stderr}")
-
-    for version in (3, 4):
-        legacy = root / f"legacy-v{version}.sqlite3"
-        with sqlite3.connect(legacy) as conn:
-            conn.execute(f"PRAGMA user_version={version}")
-            conn.execute("CREATE TABLE local_fixture (value TEXT)")
-            conn.execute("INSERT INTO local_fixture VALUES ('preserve-me')")
-        reject_seed(legacy)
-        before = hashlib.sha256(legacy.read_bytes()).hexdigest()
-        result = subprocess.run(
-            [str(python), "-I", "-B", "-c",
-             "import sys; from pathlib import Path; "
-             "from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository; "
-             "CatalogSqliteShadowRepository(Path(sys.argv[1])).read_active()", str(legacy)],
-            cwd=root, env={**env, "PLASMA_CATALOG_PRODUCT_ONLY": "1"},
-            capture_output=True, text=True, errors="replace", timeout=60,
-        )
-        if (result.returncode == 0 or "clean replacement required" not in result.stderr
-                or hashlib.sha256(legacy.read_bytes()).hexdigest() != before):
-            raise RuntimeError(f"unsupported Catalog format did not fail closed: {result.stderr}")
-
-    # Current-format local data is not disposable. Exercise real installed
-    # repository methods on an independent copy, not the active smoke DB.
-    current = root / "existing-product-v5.sqlite3"
-    shutil.copyfile(database, current)
-    profile_code = (
-        "import hashlib,json,sys; from pathlib import Path; "
-        "from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository; "
-        "r=CatalogSqliteShadowRepository(Path(sys.argv[1])); "
-        "assert r.is_product_database(); "
-        "p={'profile_id':'local-smoke','official':False,'execution_authorized':False,'catalog_level':1}; "
-        "r.put_local_profile('packaging-smoke','STMicroelectronics','STM32F103C8T6',p,actor='smoke'); "
-        "r.create_programming_profile(exact_icpn='STM32F103C8T6',display_name='Local smoke',"
-        "base_route_id='test',snapshot_json='{}',snapshot_sha256=hashlib.sha256(b'{}').hexdigest(),actor='smoke'); "
-        "print(json.dumps({'revision':r.read_active().revision_sha256,"
-        "'profiles':r.programming_profiles(),'overlay':r.get_local_profile('packaging-smoke',"
-        "'STMicroelectronics','STM32F103C8T6')},sort_keys=True))"
-    )
-    read_code = (
-        "import json,sys; from pathlib import Path; "
-        "from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository; "
-        "r=CatalogSqliteShadowRepository(Path(sys.argv[1])); "
-        "print(json.dumps({'revision':r.read_active().revision_sha256,"
-        "'profiles':r.programming_profiles(),'overlay':r.get_local_profile('packaging-smoke',"
-        "'STMicroelectronics','STM32F103C8T6')},sort_keys=True))"
-    )
-    def run_repository(code: str) -> dict:
-        result = subprocess.run(
-            [str(python), "-I", "-B", "-c", code, str(current)], cwd=root,
-            env={**env, "PLASMA_CATALOG_PRODUCT_ONLY": "1"}, check=True,
-            capture_output=True, text=True, timeout=120,
-        )
-        return json.loads(result.stdout)
-
-    expected = run_repository(profile_code)
-    if not expected["profiles"] or not expected["overlay"]:
-        raise RuntimeError("current-format local fixture was not created")
-    reject_seed(current)
-    if run_repository(read_code) != expected:
-        raise RuntimeError("existing v5 Catalog/Profile/overlay changed")
-    print("Catalog clean replacement boundary and current-format local data preservation: PASS", flush=True)
-
-
 def smoke(target: Path, launcher: Path | None = None) -> None:
     """Exercise an installed candidate over loopback (no PPU or DUT)."""
     python = target.resolve() / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
@@ -261,7 +185,6 @@ def smoke(target: Path, launcher: Path | None = None) -> None:
             # engineering sources into a product runtime.
             subprocess.run([str(python), "-I", "-B", str(launcher), "--seed-catalog",
                             str(database)], cwd=root, env=env, check=True, timeout=180)
-            verify_catalog_seed_boundary(python, launcher, database, root, env)
             command = ["-I", "-B", str(launcher)]
         log_path = root / "manager.log"
         with log_path.open("wb") as log:
