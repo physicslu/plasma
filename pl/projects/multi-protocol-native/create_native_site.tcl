@@ -73,7 +73,7 @@ namespace eval plasma_native {
             switch $kind {
                 uart {
                     create_bd_cell -type ip -vlnv xilinx.com:ip:axi_uart16550:2.0 $cell
-                    set_property -dict [list CONFIG.C_HAS_EXTERNAL_XIN 1] [get_bd_cells $cell]
+                    set_property -dict [list CONFIG.C_HAS_EXTERNAL_XIN 1 CONFIG.C_EXTERNAL_XIN_CLK_HZ_d 96 CONFIG.C_HAS_EXTERNAL_RCLK 0] [get_bd_cells $cell]
                     connect_bd_net $uart_clk [require_one [get_bd_pins -quiet $cell/xin] $cell/xin]
                     set irq ip2intc_irpt
                 }

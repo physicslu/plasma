@@ -44,7 +44,7 @@ module site_pin_axi #(
      16'h0050: write_valid = write_valid && data_q[31:1]==0 &&
          (!data_q[0] || ((ENABLE_UART || ENABLE_SPI || ENABLE_IIC) &&
           permit && !fault && !inflight_q && !route_busy && done_q && !error_q));
-     16'h0100: write_valid = write_valid && !inflight_q && !route_busy && !site_busy;
+     16'h0100: write_valid = write_valid && !inflight_q && !route_busy && !site_busy && !native_lock;
      16'h0104: write_valid = write_valid && !inflight_q && !route_busy && !site_busy && data_q[31:16]==0;
      default: write_valid = 1'b0;
    endcase
