@@ -50,7 +50,10 @@ test("IC Selector separates hardware-test status from OpenOCD and manufacturer-p
   assert.match(selector, /Authority/);
   assert.match(selector, /icSelectorStatusStack/);
   assert.match(selector, /icSelectorStatusPhysical[\s\S]*physicalValidationLabel\("PPU"[\s\S]*physicalValidationLabel\("Socket"/);
-  assert.match(selector, /icSelectorStatusEvidence[\s\S]*softwareQualificationLabel[\s\S]*openOcdConfigLabel[\s\S]*manufacturerPartLabel/);
+  const resultCard = selector.split("{results.map(device => {")[1].split("{totalCount > SEARCH_PAGE_SIZE")[0];
+  assert.match(resultCard, /icSelectorStatusEvidence[\s\S]*catalogLevelLabel/);
+  assert.match(resultCard, /官方 IC · Exact ICPN/);
+  assert.doesNotMatch(resultCard, /softwareQualificationLabel|openOcdConfigLabel|manufacturerPartLabel/);
   assert.match(selector, /PLASMA CFG · 已綁定/);
   assert.match(selector, /原廠料號 · 已確認/);
   assert.match(selector, /未實機測試/);
@@ -98,7 +101,7 @@ test("Programming qualification derives Catalog Level 2 independently from CFG m
   assert.doesNotMatch(api, /phase3_/);
 
   assert.match(selector, /catalogLevelLabel\(device\.catalog_level, zh\)/);
-  assert.match(selector, /softwareQualificationLabel\(device\.programming_qualification\?\.state, zh\)/);
+  assert.match(selector, /softwareQualificationLabel\(selected\.programming_qualification\.state, zh\)/);
   assert.match(selector, /state === "CANDIDATE" \|\| state === "BLOCKED"/);
   assert.match(selector, /軟體資格 ·/);
   assert.match(selector, /Software Qualification/);
@@ -200,7 +203,7 @@ test("IC Information uses the independent Manufacturer Device Basic Profile", as
   assert.match(api, /source_surface:\s*"st_product_selector"\s*\|\s*"st_estore"/);
   assert.match(api, /evidence_strength:\s*"official_product_selector_observation"\s*\|\s*"official_estore_observation"/);
   assert.match(selector, /selected\.manufacturer_device_basic_profile/);
-  assert.match(selector, /<dt>ICPN<\/dt>/);
+  assert.match(selector, /<h2>\{selected\.icpn \?\? selected\.identifier\}<\/h2>/);
   assert.match(selector, /<dt>Base Device<\/dt>/);
   assert.match(selector, /<dt>Package<\/dt>/);
   assert.match(selector, /<dt>Pin Count<\/dt>/);
@@ -246,4 +249,55 @@ test("selected IC profile presents device, programming, and Plasma compatibility
   assert.doesNotMatch(selector, /selected\.selected_profile\?\.plasma_compatibility\.physical_programming_qualified/);
   assert.match(styles, /\.icSelectorProfileSection\s*\{/);
   assert.match(styles, /\.icSelectorEvidenceDetails\s*\{/);
+});
+
+test("recent search history only displays for blank queries and confirms without admission changes", async () => {
+  const selector = await source("../app/devices/ic-selector.tsx");
+  const styles = await source("../app/devices/devices.css");
+  assert.match(selector, /historyOpen && !query\.trim\(\)/);
+  assert.match(selector, /confirmSearch\(device\.icpn \?\? device\.identifier\)/);
+  assert.match(selector, /if \(query\.trim\(\)\) confirmSearch\(query\)/);
+  assert.match(selector, /event\.key === "ArrowDown"/);
+  assert.match(selector, /event\.key === "ArrowUp"/);
+  assert.match(selector, /event\.key === "Escape"/);
+  assert.match(selector, /event\.key === "Enter"/);
+  assert.match(selector, /event\.nativeEvent\.isComposing/);
+  assert.match(selector, /persistHistory\(\[\]\)/);
+  assert.match(selector, /removeSearch\(readSearchHistory\(history\), item\)/);
+  const update = selector.split("function updateQuery")[1].split("function updateLevelFilter")[0];
+  assert.doesNotMatch(update, /confirmSearch|saveSearchHistory|onSelect/);
+  assert.match(update, /setLocalResults\(\[\]\)/);
+  assert.match(styles, /\.icSelectorHistory/);
+});
+
+test("search-history MRU helpers handle duplicate, malformed and unavailable storage", async () => {
+  const ts = (await import("typescript")).default;
+  const input = await source("../app/devices/search-history.ts");
+  const output = ts.transpileModule(input, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext }
+  }).outputText;
+  const history = await import("data:text/javascript;base64," + Buffer.from(output).toString("base64"));
+  const terms = Array.from({ length: 12 }, (_, i) => "IC" + i);
+  assert.deepEqual(history.normalizeSearchHistory([null, 4, " ", " IC0 ", "ic0", ...terms]), terms.slice(0, 10));
+  assert.deepEqual(history.rememberSearch(["IC0", "IC1"], " ic1 "), ["ic1", "IC0"]);
+  assert.deepEqual(history.removeSearch(["IC0", "IC1"], "ic0"), ["IC1"]);
+  assert.deepEqual(history.readSearchHistory(["IC0"]), ["IC0"]);
+  assert.doesNotThrow(() => history.saveSearchHistory(["IC0"]));
+  const storage = new Map();
+  const original = Object.getOwnPropertyDescriptor(globalThis, "window");
+  try {
+    Object.defineProperty(globalThis, "window", { configurable: true, value: { localStorage: {
+      getItem: key => storage.get(key) ?? null,
+      setItem: (key, value) => storage.set(key, value),
+    } } });
+    history.saveSearchHistory(terms);
+    assert.deepEqual(history.readSearchHistory(), terms.slice(0, 10));
+    storage.set(history.SEARCH_HISTORY_KEY, "{broken json");
+    assert.deepEqual(history.readSearchHistory(), []);
+    history.saveSearchHistory([]);
+    assert.deepEqual(history.readSearchHistory(), []);
+  } finally {
+    if (original) Object.defineProperty(globalThis, "window", original);
+    else delete globalThis.window;
+  }
 });
