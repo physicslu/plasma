@@ -209,7 +209,7 @@ install_or_reuse_openocd() {
   # deployment transaction, never here.
   openocd_engine_id=""
   [[ -n "${openocd_artifact:-}" ]] || return 0
-  local -a args=(install "$openocd_artifact" --product-root "$product_root" --require-unified)
+  local -a args=(install "$openocd_artifact" --product-root "$product_root")
   [[ -n "${openocd_sidecar:-}" ]] && args+=(--sidecar "$openocd_sidecar")
   say "installing verified Plasma-owned ARMv7 OpenOCD runtime"
   local rc=0 output

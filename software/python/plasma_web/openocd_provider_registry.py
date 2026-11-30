@@ -18,6 +18,7 @@ from typing import Any
 from .backend_candidate_registry import BackendCandidateRegistry
 from .runtime_evidence_root import default_runtime_evidence_root, source_files_available
 from .backend_provenance import load_source_authorities
+from .backend_source_reference import PROVIDER_ID
 from .microchip_phase1_admission_guard import admitted_microchip_phase1_count
 from .device_catalog import (
     DeviceCatalog, DeviceCatalogIntegrityError, DeviceCatalogRecord,
@@ -28,7 +29,6 @@ ROOT = default_runtime_evidence_root()
 EVIDENCE_REL = "data/device-catalog/research/st-h5-offline-runtime-evidence-v1.json"
 EVIDENCE_GIT_BLOB = "ba332b1209eb6d1202759500558fa777f8baf0a5"
 ST_COMMIT = "c8d973bdad9a6fddb51459eda109b3b95d23b57a"
-UPSTREAM_COMMIT = "9ea7f3d647c8ecf6b0f1424002dfc3f4504a162c"
 H5_BUILD_EXPECTED = {
     "x86_64": (
         "1758f03aef0a9ce6bbd212343622b174a85f0bda446bb2e26763113f460a64db",
@@ -170,9 +170,7 @@ class OpenOCDProviderRegistry:
                  "canonical ST 4629 + NXP 241 (KL25 12; MCX 196; K32L2 16; LPC11U6X 8; LPC81X 8; LPC11U2X 1) required")
         upstream, gap = load_source_authorities(root)
         fork = gap["candidate_st_fork"]
-        _require(fork["commit"] == ST_COMMIT and upstream["source_commit"] == UPSTREAM_COMMIT
-                 and upstream["runtime_id"] == "0.12.0-9ea7f3d647c8",
-                 "openocd source authority changed")
+        _require(fork["commit"] == ST_COMMIT, "ST research fork source authority changed")
         h5 = _h5_build_evidence(root, fork)
         candidates = BackendCandidateRegistry(catalog, root)
         _require(candidates.size == 362, "expected 362 separately guarded source candidates")
@@ -184,7 +182,7 @@ class OpenOCDProviderRegistry:
             entries = []
             if row.mapping_status == "mapped":
                 entries.append(_base_provider(
-                    row, provider_id="openocd-upstream",
+                    row, provider_id=PROVIDER_ID,
                     distribution="openocd-org/openocd",
                     source_repository=upstream["source_repository"],
                     commit=upstream["source_commit"],
@@ -285,7 +283,7 @@ def get_default_openocd_provider_registry() -> OpenOCDProviderRegistry | None:
     Present but modified source files still fail the pinned-hash/source review.
     """
     required = (
-        "release/openocd.json",
+        "release/plasma-openocd-engine.json",
         "data/device-catalog/research/st-h5-c5-runtime-gap-v1.json",
         "data/device-catalog/research/st-h5-offline-flash-matrix-v1.json",
         "data/device-catalog/research/st-c5-dfp-commercial-loader-crosswalk-v0.9.csv",

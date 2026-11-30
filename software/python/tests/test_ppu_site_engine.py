@@ -18,6 +18,7 @@ import pytest
 from .test_ppu_bundle_v3_packages_contract import ROOT
 from .unified_engine_fixture import (  # noqa: F401  (pytest fixture)
     fake_engine_host, install_generic, install_legacy_native, install_unified,
+    write_legacy_selection,
 )
 
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -77,7 +78,7 @@ def test_selection_for_engine_names_one_engine_and_keeps_the_current_clock(tmp_p
     legacy = install_legacy_native(_base(product), adapter_khz=4000)
     a = install_unified(tmp_path, product, "a")
     base = _base(product)
-    engine.select(legacy["engine_id"], record=record, base=base, require_root=False)
+    write_legacy_selection(record, legacy, engine.ENGINE_SCHEMA)
     before = record.read_bytes()
     plan = engine.selection_for_engine(a["engine_id"], record=record, base=base,
                                        require_root=False)
@@ -86,13 +87,18 @@ def test_selection_for_engine_names_one_engine_and_keeps_the_current_clock(tmp_p
     assert plan["openocd_sha256"] == a["binary_sha256"]
 
 
-def test_pre_u2_native_engine_stays_selectable_for_rollback(tmp_path):
+def test_pre_unified_native_engine_is_never_selected_but_a_restored_record_still_loads(tmp_path):
+    """ADR-0011 consolidation: no v1 engine selection. A rollback restores the
+    previous record bytes (and its Runtime's own control plane); the Worker's
+    record-only load_engine still accepts them, so rollback is not blocked."""
     base, record = tmp_path / "openocd", tmp_path / "engine.json"
     legacy = install_legacy_native(base, adapter_khz=500)
-    engine.select(legacy["engine_id"], record=record, base=base, require_root=False)
-    status = engine.selected_identity(record=record, base=base, require_root=False)
-    assert status["selection"] == "READY" and status["manifest_schema"] == 1
-    assert status["adapter_khz"] == 500 and status["openocd_version"] == "0.12.0"
+    with pytest.raises(engine.EngineNotReady, match="ENGINE_NOT_INSTALLED_BY_TOOL"):
+        engine.select(legacy["engine_id"], record=record, base=base, require_root=False)
+    assert not record.exists()
+    write_legacy_selection(record, legacy, engine.ENGINE_SCHEMA)
+    loaded = engine.load_engine(record, base=base, require_root=False)
+    assert loaded.openocd_root == legacy["root"] and loaded.adapter_khz == 500
 
 
 def test_generic_engine_and_unmanaged_dirs_are_never_selected(tmp_path, fake_engine_host):

@@ -5,7 +5,7 @@ on:
     branches:
       - main
     paths:
-      - "release/openocd.json"
+      - "release/plasma-openocd-engine.json"
       - "release/openocd-qualification/**"
       - "data/ic-support/target/plasma_stm32f103xl.cfg"
       - "data/ic-support/profiles/programming/stm32f1-xl-density-flash-v0.json"
@@ -47,7 +47,7 @@ on:
       - ".github/workflows/openocd-software-qualification.yml"
   pull_request:
     paths:
-      - "release/openocd.json"
+      - "release/plasma-openocd-engine.json"
       - "release/openocd-qualification/**"
       - "data/ic-support/target/plasma_stm32f103xl.cfg"
       - "data/ic-support/profiles/programming/stm32f1-xl-density-flash-v0.json"

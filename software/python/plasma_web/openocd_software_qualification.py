@@ -49,7 +49,19 @@ HIGH_EQUIVALENCE_REL = "release/openocd-qualification/stm32f103-high-density-rvz
 MEDIUM_NONLQFP_APPLICABILITY_REL = "release/openocd-qualification/stm32f103-medium-nonlqfp-exact-12-applicability-v1.json"
 MEDIUM_NONLQFP_QUALIFICATION_REL = "release/openocd-qualification/openocd-0.12.0-stm32f103-medium-nonlqfp-12-v1.json"
 QUALIFICATION_V9_REL = "release/openocd-qualification/openocd-0.12.0-stm32f103-v9.json"
-RELEASE_REL = "release/openocd.json"
+# ADR-0011: the Unified PLASMA OpenOCD Engine is the current provider. Its lock
+# reviews the delta from the historical v1 lock and re-binds that cohort.
+UNIFIED_SOURCE_LOCK_REL = (
+    "release/openocd-qualification/plasma-openocd-5088db4c9154-stm32f1-source-lock-v2.json")
+ENGINE_INPUTS_REL = "release/plasma-openocd-engine.json"
+# Identity of the frozen 0.12.0 evidence (historical packets), not a runtime.
+HISTORICAL_PROVIDER = {
+    "provider_id": "openocd-upstream",
+    "source_repository": "https://github.com/openocd-org/openocd.git",
+    "source_tag": "v0.12.0",
+    "source_commit": "9ea7f3d647c8ecf6b0f1424002dfc3f4504a162c",
+    "runtime_id": "0.12.0-9ea7f3d647c8",
+}
 SOFTWARE_STATES = frozenset({"UNKNOWN", "CANDIDATE", "SUPPORTED", "UNSUPPORTED"})
 REQUIRED_OPERATIONS = ("probe", "erase", "program", "read", "verify")
 
@@ -83,7 +95,6 @@ class OpenOCDSoftwareQualificationRegistry:
         self._catalog = catalog
         self._root = root
 
-        release = _read_json(root / RELEASE_REL)
         source_lock = _read_json(root / SOURCE_LOCK_REL)
         xl_target_lock = _read_json(root / XL_TARGET_SOURCE_LOCK_REL)
         qualification_manifest = _read_json(root / QUALIFICATION_REL)
@@ -97,21 +108,10 @@ class OpenOCDSoftwareQualificationRegistry:
         package_qualification = _read_json(root / MEDIUM_NONLQFP_QUALIFICATION_REL)
         qualification_v9 = _read_json(root / QUALIFICATION_V9_REL)
 
-        provider = source_lock.get("provider", {})
-        _require(
-            release.get("engine") == "openocd"
-            and release.get("version") == "0.12.0"
-            and release.get("source_tag") == "v0.12.0"
-            and release.get("source_commit") == "9ea7f3d647c8ecf6b0f1424002dfc3f4504a162c"
-            and release.get("runtime_id") == "0.12.0-9ea7f3d647c8",
-            "pinned release identity drift",
-        )
-        _require(
-            provider.get("source_commit") == release["source_commit"]
-            and provider.get("source_tag") == release["source_tag"]
-            and provider.get("runtime_id") == release["runtime_id"],
-            "source-lock provider does not match packaged release authority",
-        )
+        _require(source_lock.get("provider") == HISTORICAL_PROVIDER,
+                 "historical v1 source-lock provider identity drift")
+        # Historical packets are validated against their own frozen identity.
+        release = {"version": "0.12.0", **HISTORICAL_PROVIDER}
         _require(
             qualification.get("provider_source_lock_id") == source_lock.get("source_lock_id"),
             "qualification/source-lock identity mismatch",
@@ -1547,12 +1547,66 @@ class OpenOCDSoftwareQualificationRegistry:
                                                source_lock["source_lock_id"])
         self._admit_vfqfpn36_qualification(root, catalog_by_key, q_provider,
                                            source_lock["source_lock_id"])
+        self._rebind_to_unified_provider(root, source_lock, q_provider)
         self.qualification_id = "adr0002-phase2-openocd-012-stm32f103-vfqfpn36-10-v1"
         self.acceptance_boundary = deepcopy(boundary)
         self.default_unreviewed_state = qualification_manifest.get(
             "default_unreviewed_software_state"
         )
         _require(self.default_unreviewed_state == "UNKNOWN", "unreviewed exact ICPNs must remain UNKNOWN")
+
+    def _rebind_to_unified_provider(self, root: Path, source_lock: dict[str, Any],
+                                    historical: dict[str, Any]) -> None:
+        """Re-bind the reviewed L2 cohort to the Unified engine (ADR-0011).
+
+        The Unified source lock must name the engine's upstream commit, review
+        each v1-locked upstream source by its old and new Git blob, and re-bind
+        exactly the v1 lock. Historical packets keep their own provider fields.
+        """
+        lock = _read_json(root / UNIFIED_SOURCE_LOCK_REL)
+        upstream = _read_json(root / ENGINE_INPUTS_REL).get("upstream", {})
+        provider = lock.get("provider", {})
+        version, commit = upstream.get("version"), upstream.get("commit")
+        _require(
+            provider.get("provider_id") == "plasma-openocd"
+            and provider.get("version") == version
+            and provider.get("source_commit") == commit
+            and provider.get("runtime_id") == f"{version}-{str(commit)[:12]}"
+            and provider.get("source_repository") == upstream.get("repository")
+            and provider.get("target_config") == historical["target_config"]
+            and provider.get("flash_driver") == historical["flash_driver"],
+            "Unified provider identity drift",
+        )
+        _require(lock.get("rebinds") == {"source_lock_id": source_lock["source_lock_id"],
+                                         "historical_provider": HISTORICAL_PROVIDER},
+                 "Unified source lock must re-bind exactly the historical v1 lock")
+        files, v1_files = lock.get("files", {}), source_lock.get("files", {})
+        for key in ("target_config", "flash_driver", "flash_framework"):
+            item = files.get(key, {})
+            _require(
+                item.get("path") == v1_files[key]["path"]
+                and item.get("v1_git_blob_sha1") == v1_files[key]["git_blob_sha1"]
+                and isinstance(item.get("git_blob_sha1"), str)
+                and len(item["git_blob_sha1"]) == 40
+                and item.get("reviewed_delta") and item.get("v1_contract_holds") is True,
+                f"Unified upstream source delta review missing: {key}",
+            )
+        xl = _read_json(root / lock.get("xl_target_source_lock", ""))
+        _require(
+            xl.get("source_commit") == commit
+            and xl.get("base_target_config", {}).get("git_blob_sha1")
+            == files["target_config"]["git_blob_sha1"]
+            and xl.get("non_claims", {}).get("catalog_level_promoted") is False,
+            "Unified XL target configuration lock drift",
+        )
+        _require(all(value is False for value in lock.get("non_claims", {}).values())
+                 and lock.get("non_claims"), "Unified source lock must not claim hardware evidence")
+        self.historical_source_lock_id = source_lock["source_lock_id"]
+        self.historical_provider = deepcopy(historical)
+        self.source_lock_id = lock["source_lock_id"]
+        self.provider = {key: provider[key] for key in (
+            "provider_id", "version", "source_commit", "runtime_id", "target_config",
+            "flash_driver")}
 
     def _admit_xl_documentary_qualification(self, root: Path,
                                              catalog_by_key: dict[tuple[str, str], Any],
@@ -2838,7 +2892,8 @@ class OpenOCDSoftwareQualificationRegistry:
 @lru_cache(maxsize=1)
 def get_default_openocd_software_qualification_registry() -> OpenOCDSoftwareQualificationRegistry | None:
     required = (
-        RELEASE_REL,
+        UNIFIED_SOURCE_LOCK_REL,
+        ENGINE_INPUTS_REL,
         SOURCE_LOCK_REL,
         XL_TARGET_SOURCE_LOCK_REL,
         XL_QUALIFICATION_REL,

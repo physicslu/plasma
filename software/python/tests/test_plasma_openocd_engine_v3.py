@@ -3,20 +3,34 @@ Manifest v3, repack without recompiling, verification and pins.
 Host-only; no Docker, network, Z2, FPGA or hardware."""
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import shutil
+import struct
+import sys
 import tarfile
 from pathlib import Path
 
 import pytest
 
-from .test_openocd_runtime_artifact import MODULE, _fake_elf
-
 ROOT = Path(__file__).resolve().parents[3]
+_SPEC = importlib.util.spec_from_file_location("plasma_openocd_runtime", ROOT / "scripts/openocd-runtime.py")
+MODULE = importlib.util.module_from_spec(_SPEC)
+sys.modules[_SPEC.name] = MODULE
+_SPEC.loader.exec_module(MODULE)
 INPUTS = ROOT / "release/plasma-openocd-engine.json"
 PINS = ROOT / "release/plasma-openocd-engine-artifacts.json"
 UPSTREAM = "5088db4c9154ca833c6d558381074b33672e127a"
+
+
+def _fake_elf(path: Path, machine: int = 62) -> None:
+    header = bytearray(64)
+    header[:4], header[4], header[5] = b"\x7fELF", 2, 1
+    struct.pack_into("<H", header, 18, machine)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(header + b"fixture")
+    path.chmod(0o755)
 
 
 def _inject():
@@ -70,20 +84,24 @@ def _package(tmp_path: Path, name: str, compile_dir: Path, **kwargs) -> dict:
                                  **kwargs)
 
 
-def test_inputs_pin_one_upstream_baseline_and_keep_generic_frozen():
+def test_inputs_pin_one_upstream_baseline_and_no_generic_engine_remains():
     spec = json.loads(INPUTS.read_text())
     assert spec["upstream"]["commit"] == UPSTREAM == _inject().OPENOCD_SHA
     assert spec["upstream"]["version"] == "0.12.0+dev"            # never labelled v0.12.0
     assert set(spec["upstream"]["submodules"]) == {"jimtcl"}
-    generic_env = json.loads((ROOT / "release/openocd-engine-build.json").read_text())
-    assert spec["compile"]["images"] == generic_env["build_environment"]["images"]
     flags = spec["compile"]["configure_flags"]
     for flag in ("--enable-dummy", "--enable-remote-bitbang", "--enable-linuxgpiod"):
-        assert flag in flags and flag in generic_env["build_environment"]["configure_flags"]
-    assert spec["packaging"]["extra_scripts"] == generic_env["build_environment"]["extra_scripts"]
+        assert flag in flags
+    assert spec["packaging"]["extra_scripts"] == {
+        "target/plasma_stm32f103xl.cfg": "data/ic-support/target/plasma_stm32f103xl.cfg"}
     assert (ROOT / spec["packaging"]["admission"]).is_file()
-    frozen = json.loads((ROOT / "release/openocd.json").read_text())
-    assert frozen["runtime_id"] == "0.12.0-9ea7f3d647c8"           # Catalog authority untouched
+    # ADR-0011 consolidation: one engine; the Generic build/pins/workflow are gone.
+    for retired in ("scripts/build-openocd-runtime.sh", "release/openocd-engine-build.json",
+                    "release/openocd-artifacts.json",
+                    ".github/workflows/openocd-engine-reproducibility.yml",
+                    ".github/workflows/swd-openocd5088-armv7-candidate.yml"):
+        assert not (ROOT / retired).exists(), retired
+    assert not hasattr(MODULE, "build_artifact")
 
 
 def test_compile_identity_excludes_packaging_and_tracks_driver_source(tmp_path):
@@ -315,3 +333,65 @@ def test_packaging_script_is_outside_the_compile_identity():
     assert re.search(r"package-engine\s+--", recipe) is None       # never packages (compile only)
     package = (ROOT / "scripts/package-plasma-openocd.sh").read_text()
     assert '["compile"]["images"]["x86_64"]' in package             # pinned image zlib, not host
+
+
+def test_archive_rejects_symlink_members(tmp_path: Path) -> None:
+    artifact = tmp_path / "bad.tar.gz"
+    with tarfile.open(artifact, "w:gz") as archive:
+        root = tarfile.TarInfo("plasma-openocd")
+        root.type, root.mode = tarfile.DIRTYPE, 0o755
+        archive.addfile(root)
+        link = tarfile.TarInfo("plasma-openocd/payload/bin/openocd")
+        link.type, link.linkname, link.mode = tarfile.SYMTYPE, "/usr/bin/openocd", 0o755
+        archive.addfile(link)
+    Path(str(artifact) + ".sha256").write_text(
+        f"{hashlib.sha256(artifact.read_bytes()).hexdigest()}  {artifact.name}\n")
+    with pytest.raises(MODULE.OpenOCDRuntimeArtifactError, match="non-regular archive member"):
+        MODULE.verify_artifact(artifact, extract_to=tmp_path / "verify")
+
+
+def test_non_unified_artifact_is_refused_before_any_write(tmp_path, fake_host):
+    """A retired Generic (schema 1/2) artifact is never installed: exit 3, no write."""
+    built = _package(tmp_path, "a", _compile_dir(tmp_path))
+    extracted = tmp_path / "x"
+    with tarfile.open(built["artifact"]) as archive:
+        archive.extractall(extracted)
+    root = extracted / "plasma-openocd"
+    manifest = json.loads((root / "runtime.json").read_text())
+    manifest["schema_version"] = 2
+    (root / "runtime.json").write_text(json.dumps(manifest))
+    MODULE._write_internal_hashes(root)
+    generic = tmp_path / "generic.tar.gz"
+    MODULE._write_reproducible_archive(root, generic)
+    MODULE._write_sidecar(generic)
+    product = tmp_path / "product"
+    with pytest.raises(MODULE.OpenOCDPreinstallRefused) as refused:
+        MODULE.install_artifact(generic, product_root=product)
+    assert refused.value.code == "OPENOCD_ENGINE_NOT_UNIFIED"
+    assert not product.exists()
+
+
+def test_z2_release_kit_carries_the_pinned_unified_armv7_engine() -> None:
+    source = (ROOT / ".github/workflows/z2-ps-release.yml").read_text(encoding="utf-8")
+    assert "plasma-openocd-engine:" in source and "openocd-runtime:\n" not in source
+    assert "build-openocd-runtime.sh" not in source
+    assert "plasma-openocd-*-linux-armv7l-" in source
+    assert 'python "$root/scripts/openocd-runtime.py" verify' in source
+    assert "release/plasma-openocd-engine-artifacts.json" in source
+
+
+def test_product_code_never_reads_the_historical_generic_release_file() -> None:
+    """ADR-0011 consolidation: release/openocd.json is frozen 0.12.0 research and
+    historical-evidence identity only. Product, deployment and Catalog-provider
+    code must take the OpenOCD identity from the Unified engine inputs."""
+    offenders = []
+    for base in ("software/python/plasma_web", "software/python/plasma_server",
+                 "software/python/plasma_core", "utilities/plasmactl", "pl"):
+        for path in (ROOT / base).rglob("*"):
+            if path.is_file() and path.suffix in ("", ".py", ".sh"):
+                if "release/openocd.json" in path.read_text(encoding="utf-8", errors="ignore"):
+                    offenders.append(str(path.relative_to(ROOT)))
+    for path in (ROOT / "scripts").glob("*.py"):
+        if "release/openocd.json" in path.read_text(encoding="utf-8"):
+            offenders.append(str(path.relative_to(ROOT)))
+    assert offenders == []

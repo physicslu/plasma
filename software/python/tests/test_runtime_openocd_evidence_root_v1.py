@@ -35,7 +35,7 @@ from plasma_web.runtime_evidence_root import (
 
 REPO = Path(__file__).resolve().parents[3]
 EXPECTED_PROVIDERS = {
-    "openocd-upstream": 4193,
+    "plasma-openocd": 4193,
     "openocd-st-h5-research": 190,
     "openocd-st-c5-stldr-research": 172,
 }
@@ -70,7 +70,7 @@ class OpenOCDEvidenceRootTests(unittest.TestCase):
         assert providers is not None
         self.assertEqual(providers.inventory, EXPECTED_PROVIDERS)
         self.assertIsNotNone(upstream)
-        self.assertEqual(upstream["source_commit"], "9ea7f3d647c8ecf6b0f1424002dfc3f4504a162c")
+        self.assertEqual(upstream["source_commit"], "5088db4c9154ca833c6d558381074b33672e127a")
         for exact, provider_id in (
             ("STM32H503CBT6", "openocd-st-h5-research"),
             ("STM32C531CBT6", "openocd-st-c5-stldr-research"),
@@ -107,13 +107,13 @@ class OpenOCDEvidenceRootTests(unittest.TestCase):
             with patch.dict(os.environ, {RUNTIME_EVIDENCE_ROOT_ENV: str(root)}):
                 self.assertEqual(default_runtime_evidence_root(), root)
                 with self.assertRaisesRegex(DeviceCatalogIntegrityError, "incomplete OpenOCD"):
-                    source_files_available(root, ("release/openocd.json",))
-                release = root / "release/openocd.json"
+                    source_files_available(root, ("release/plasma-openocd-engine.json",))
+                release = root / "release/plasma-openocd-engine.json"
                 release.parent.mkdir()
                 release.write_text("{}", encoding="utf-8")
                 with self.assertRaisesRegex(DeviceCatalogIntegrityError, "incomplete OpenOCD"):
                     source_files_available(root, (
-                        "release/openocd.json",
+                        "release/plasma-openocd-engine.json",
                         "data/device-catalog/research/st-h5-offline-flash-matrix-v1.json",
                     ))
 
@@ -126,23 +126,23 @@ class OpenOCDEvidenceRootTests(unittest.TestCase):
         ):
             with patch.dict(os.environ, {RUNTIME_EVIDENCE_ROOT_ENV: ""}):
                 self.assertIsNone(default_runtime_evidence_root())
-                self.assertFalse(source_files_available(None, ("release/openocd.json",)))
+                self.assertFalse(source_files_available(None, ("release/plasma-openocd-engine.json",)))
 
     def test_legitimate_slim_bundle_has_no_fake_research_information(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             with patch.dict(os.environ, {RUNTIME_EVIDENCE_ROOT_ENV: ""}):
                 self.assertFalse(source_files_available(root, (
-                    "release/openocd.json",
+                    "release/plasma-openocd-engine.json",
                     "data/device-catalog/research/st-h5-c5-runtime-gap-v1.json",
                 )))
-            f = root / "release/openocd.json"
+            f = root / "release/plasma-openocd-engine.json"
             f.parent.mkdir()
             f.write_text("{}", encoding="utf-8")
             with patch.dict(os.environ, {RUNTIME_EVIDENCE_ROOT_ENV: ""}):
                 with self.assertRaisesRegex(DeviceCatalogIntegrityError, "incomplete OpenOCD"):
                     source_files_available(root, (
-                        "release/openocd.json",
+                        "release/plasma-openocd-engine.json",
                         "data/device-catalog/research/st-h5-c5-runtime-gap-v1.json",
                     ))
 

@@ -49,7 +49,7 @@ on:
       - "software/python/tests/ppu_control_plane_fixture.py"
       - "software/python/tests/test_ppu_full_copy_deployment.py"
       - "software/python/tests/test_z2_python_runtime_artifact.py"
-      - "software/python/tests/test_openocd_runtime_artifact.py"
+      - "software/python/tests/test_plasma_openocd_engine_v3.py"
       - "software/python/tests/test_openocd_release_cache_contract.py"
       - "software/python/tests/test_z2_ps_release_cache_contract.py"
       - "software/python/tests/test_plasmactl_deployment_profiles.py"
@@ -100,7 +100,7 @@ on:
       - "software/python/tests/ppu_control_plane_fixture.py"
       - "software/python/tests/test_ppu_full_copy_deployment.py"
       - "software/python/tests/test_z2_python_runtime_artifact.py"
-      - "software/python/tests/test_openocd_runtime_artifact.py"
+      - "software/python/tests/test_plasma_openocd_engine_v3.py"
       - "software/python/tests/test_openocd_release_cache_contract.py"
       - "software/python/tests/test_z2_ps_release_cache_contract.py"
       - "software/python/tests/test_plasmactl_deployment_profiles.py"
@@ -372,7 +372,7 @@ jobs:
           software/python/tests/test_z2_bootstrap_deployment_call_graph.py
           software/python/tests/test_ppu_full_copy_deployment.py
           software/python/tests/test_z2_python_runtime_artifact.py
-          software/python/tests/test_openocd_runtime_artifact.py
+          software/python/tests/test_plasma_openocd_engine_v3.py
           software/python/tests/test_z2_ps_release_cache_contract.py
           software/python/tests/test_plasmactl_deployment_profiles.py
           software/python/tests/test_ppu_site_engine.py

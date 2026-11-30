@@ -49,7 +49,7 @@ class VersionedProviderRegistryTests(unittest.TestCase):
         self.assertEqual(sum(row.vendor == "NXP" and row.family == "MCX" and row.mapping_status == "no_mapping" for row in self.catalog.records),196)
         self.assertEqual(sum(row.vendor == "NXP" and row.family == "K32L2" and row.mapping_status == "no_mapping" for row in self.catalog.records),16)
         self.assertEqual(self.provider.inventory, {
-            "openocd-upstream": 4193,
+            "plasma-openocd": 4193,
             "openocd-st-h5-research": 190,
             "openocd-st-c5-stldr-research": 172,
         })
@@ -78,11 +78,11 @@ class VersionedProviderRegistryTests(unittest.TestCase):
 
     def test_upstream_mapped_source_version_not_real_flash_qualification(self):
         record = self.describe("STM32F103C8T6")[0]
-        self.assertEqual(record["provider_id"], "openocd-upstream")
+        self.assertEqual(record["provider_id"], "plasma-openocd")
         self.assertEqual(record["mapping_status"], "mapped")
-        self.assertEqual(record["source_version"], "0.12.0")
-        self.assertEqual(record["source_commit"], "9ea7f3d647c8ecf6b0f1424002dfc3f4504a162c")
-        self.assertEqual(record["declared_release_runtime_id"], "0.12.0-9ea7f3d647c8")
+        self.assertEqual(record["source_version"], "0.12.0+dev")
+        self.assertEqual(record["source_commit"], "5088db4c9154ca833c6d558381074b33672e127a")
+        self.assertEqual(record["declared_release_runtime_id"], "0.12.0+dev-5088db4c9154")
         self.assertEqual(record["target_config"], "tcl/target/stm32f1x.cfg")
         self.assertIsNone(record["flash_driver"])
         self.assertEqual(record["software_build_evidence"], [])
@@ -185,7 +185,7 @@ class VersionedProviderRegistryTests(unittest.TestCase):
             patch("plasma_web.legacy_device_selector.get_default_openocd_provider_registry", return_value=self.provider),
         ):
             for part, expected in (
-                ("STM32F103C8T6", "openocd-upstream"),
+                ("STM32F103C8T6", "plasma-openocd"),
                 ("STM32H503CBT6", "openocd-st-h5-research"),
                 ("STM32C531CBT6", "openocd-st-c5-stldr-research"),
             ):

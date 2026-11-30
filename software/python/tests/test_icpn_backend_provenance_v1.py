@@ -133,15 +133,14 @@ class BackendProvenanceAuditV1Tests(unittest.TestCase):
         self.assertEqual(len(self.jsonl.splitlines()), 5885)
         self.assertEqual(json.loads(self.jsonl.splitlines()[0]), self.rows[0])
 
-    def test_source_commit_mismatch_must_fail_closed(self) -> None:
+    def test_malformed_unified_engine_commit_must_fail_closed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "release").mkdir()
             (root / "data/device-catalog/research").mkdir(parents=True)
-            changed = dict(self.upstream)
-            changed["source_commit"] = "0" * 40
-            changed["runtime_id"] = "0.12.0-000000000000"
-            (root / "release/openocd.json").write_text(json.dumps(changed), encoding="utf-8")
+            inputs = json.loads((ROOT / "release/plasma-openocd-engine.json").read_text())
+            inputs["upstream"]["commit"] = "not-a-commit"
+            (root / "release/plasma-openocd-engine.json").write_text(json.dumps(inputs), encoding="utf-8")
             (root / "data/device-catalog/research/st-h5-c5-runtime-gap-v1.json").write_text(
                 json.dumps(self.gap), encoding="utf-8")
             with self.assertRaises(DeviceCatalogIntegrityError):

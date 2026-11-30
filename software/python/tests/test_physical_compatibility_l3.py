@@ -164,18 +164,31 @@ def test_default_l3_receipts_are_hashed_and_replay_checked():
     assert record["ppu_site"]["site_id"] == 2
     assert record["electrical_measurement"] == "NOT_TESTED"
     assert record["physical_wiring_revision"] == "NOT_RECORDED"
-    assert len(record["evidence"]) == 2
+    assert len(record["evidence"]) == 1
+    # ADR-0011: the L3 configuration is bound to the Unified engine it ran on.
+    assert record["engine"]["provider_id"] == "plasma-openocd"
+    assert record["engine"]["engine_id"] == "0.12.0+dev-5088db4c9154-34adfdc96611923b"
 
     repo = Path(__file__).resolve().parents[3]
     damaged = deepcopy(record)
     damaged["evidence"][0]["sha256"] = "0" * 64
-    with pytest.raises(DeviceCatalogIntegrityError, match="receipt identity, readback"):
+    with pytest.raises(DeviceCatalogIntegrityError, match="evidence SHA256 mismatch"):
         PhysicalCompatibilityRegistry([damaged], root=repo)
 
-    wrong_device = deepcopy(record)
-    wrong_device["ppu_site"]["device_id"] = "ppu-device-incorrect"
-    with pytest.raises(DeviceCatalogIntegrityError, match="PPU Bootstrap identity/runtime"):
-        PhysicalCompatibilityRegistry([wrong_device], root=repo)
+    for field, value in (("device_id", "ppu-device-incorrect"),):
+        wrong = deepcopy(record)
+        wrong["ppu_site"][field] = value
+        with pytest.raises(DeviceCatalogIntegrityError, match="engine selection/runtime/device"):
+            PhysicalCompatibilityRegistry([wrong], root=repo)
+    for field in ("openocd_binary_sha256", "engine_id", "runtime_sha"):
+        wrong = deepcopy(record)
+        wrong["engine"][field] = "0" * 40
+        with pytest.raises(DeviceCatalogIntegrityError, match="engine selection/runtime/device"):
+            PhysicalCompatibilityRegistry([wrong], root=repo)
+    wrong = deepcopy(record)
+    wrong["engine"]["target_config"] = "target/stm32f4x.cfg"
+    with pytest.raises(DeviceCatalogIntegrityError, match="receipt identity, readback"):
+        PhysicalCompatibilityRegistry([wrong], root=repo)
 
 
 def test_l3_rejects_readback_or_safe_off_spoof_even_with_matching_digest(tmp_path):
@@ -184,25 +197,32 @@ def test_l3_rejects_readback_or_safe_off_spoof_even_with_matching_digest(tmp_pat
         "STMicroelectronics", "STM32F103C8T6"
     )[0])
     source = repo / record["evidence"][0]["path"]
-    payload = json.loads(source.read_text(encoding="utf-8"))
-    payload["job"]["result"]["details"]["flash_cycle"]["safe_off"] = False
-    destination = tmp_path / "docs" / "evidence" / "modified.json"
-    destination.parent.mkdir(parents=True)
-    raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    destination.write_bytes(raw)
-    for prefix in ("manager_journal", "bootstrap_status"):
-        rel = record["provenance"][prefix]
+    selection = json.loads((repo / record["provenance"]["engine_selection"]).read_text())
+    for rel in (record["provenance"]["engine_selection"], record["provenance"]["batch"],
+                selection["extracted_from"]["path"]):
         copy_to = tmp_path / rel
         copy_to.parent.mkdir(parents=True, exist_ok=True)
         copy_to.write_bytes((repo / rel).read_bytes())
-    record["evidence"] = [{"path": "docs/evidence/modified.json", "sha256": hashlib.sha256(raw).hexdigest()}]
-    with pytest.raises(DeviceCatalogIntegrityError, match="receipt identity, readback"):
-        PhysicalCompatibilityRegistry([record], root=tmp_path)
+    for mutate in (lambda r: r.update(safe_off=False),
+                   lambda r: r.update(safe_off_state="UNVERIFIED"),
+                   lambda r: r.update(readback_sha256="0" * 64),
+                   lambda r: r.update(attempts=2)):
+        payload = json.loads(source.read_text(encoding="utf-8"))
+        mutate(payload["receipt"])
+        destination = tmp_path / "docs" / "evidence" / "modified.json"
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        destination.write_bytes(raw)
+        spoofed = deepcopy(record)
+        spoofed["evidence"] = [{"path": "docs/evidence/modified.json",
+                                "sha256": hashlib.sha256(raw).hexdigest()}]
+        with pytest.raises(DeviceCatalogIntegrityError, match="receipt identity, readback"):
+            PhysicalCompatibilityRegistry([spoofed], root=tmp_path)
 
 
 def _family_groups() -> list[dict]:
     root = Path(__file__).resolve().parents[3]
-    payload = json.loads((root / "release/physical-compatibility/l3-family-ready-v1.json")
+    payload = json.loads((root / "release/physical-compatibility/l3-family-ready-v2.json")
                          .read_text(encoding="utf-8"))
     assert payload["schema"] == "plasma.catalog.l3-family-ready.v1"
     return payload["family_groups"]

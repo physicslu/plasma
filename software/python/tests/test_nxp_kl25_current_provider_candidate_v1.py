@@ -28,8 +28,9 @@ class NxpKl25CurrentProviderCandidateTests(unittest.TestCase):
         raw = provider.describe("NXP", ICPN)
         self.assertTrue(raw["reviewed"])
         self.assertEqual(raw["software_state"], "CANDIDATE")
+        self.assertEqual(raw["provider"]["provider_id"], "plasma-openocd")
         self.assertEqual(raw["provider"]["source_commit"],
-                         "9ea7f3d647c8ecf6b0f1424002dfc3f4504a162c")
+                         "5088db4c9154ca833c6d558381074b33672e127a")
         self.assertIsNone(raw["programming"])
         self.assertEqual(tuple(raw["qualification_gaps"]), BLOCKERS)
         self.assertEqual(set(raw["operations"]), {"READ", "VERIFY", "PROGRAM", "ERASE"})
@@ -95,8 +96,13 @@ class NxpKl25CurrentProviderCandidateTests(unittest.TestCase):
                 NxpKl25QualificationProvider(get_default_device_catalog(), ROOT)
 
         with patch.object(module, "BLOBS", {**module.BLOBS,
-                          "release/openocd.json": "0" * 40}):
+                          "data/device-catalog/research/nxp-kl25-current-source-review-v2.json": "0" * 40}):
             with self.assertRaisesRegex(DeviceCatalogIntegrityError, "Git blob mismatch"):
+                NxpKl25QualificationProvider(get_default_device_catalog(), ROOT)
+
+        with patch.object(module, "UNIFIED_CFG_LOCK",
+                          "release/openocd-qualification/stm32f103-xl-target-config-source-lock-v2.json"):
+            with self.assertRaisesRegex(DeviceCatalogIntegrityError, "Unified engine KL25 CFG lock"):
                 NxpKl25QualificationProvider(get_default_device_catalog(), ROOT)
 
     def test_no_implicit_support_from_other_11_kl25_variants(self) -> None:

@@ -923,11 +923,14 @@ class CatalogSqliteShadowRepository:
         admitted_provider = get_default_openocd_software_qualification_registry()
         provider_keys = ("provider_id", "version", "source_commit", "runtime_id",
                          "target_config", "flash_driver")
+        # The packet is historical evidence re-bound by the current (Unified)
+        # provider's source lock; it is checked against that historical lock.
         if (admitted_provider is None
-                or qualification.get("provider_source_lock_id") != admitted_provider.source_lock_id
+                or qualification.get("provider_source_lock_id")
+                != admitted_provider.historical_source_lock_id
                 or not isinstance(qualification.get("provider"), dict)
-                or any(qualification["provider"].get(key) != admitted_provider.provider.get(key)
-                       for key in provider_keys)):
+                or any(qualification["provider"].get(key)
+                       != admitted_provider.historical_provider.get(key) for key in provider_keys)):
             raise DeviceCatalogIntegrityError("L2 Provider release is not qualified")
         if (qualification.get("status") != "reviewed_source_only"
                 or source.get("status") != "REVIEWED_DOCUMENTARY_EVIDENCE"
@@ -994,9 +997,7 @@ class CatalogSqliteShadowRepository:
         if (metadata[:3] != (f"{record.vendor} production identity lock", identity_lock["path"],
                             identity_lock["git_blob_sha1"]) or saved != identity_bytes):
             raise DeviceCatalogIntegrityError("L2 official Exact identity lock mismatch")
-        expected_provider = {k: qualification["provider"][k] for k in
-                             ("provider_id", "version", "source_commit", "runtime_id",
-                              "target_config", "flash_driver")}
+        expected_provider = {k: admitted_provider.provider[k] for k in provider_keys}
         expected_operations = {op: {"state": item["state"], "scope": item.get("scope")}
                                for op, item in group["operation_qualification"].items()}
         expected_programming = {
@@ -1024,7 +1025,7 @@ class CatalogSqliteShadowRepository:
         }
         expected_references = {
             "identity": f"{identity_lock['path']}#{record.identifier}",
-            "route": f"{qualification['provider_source_lock_id']}#{record.target_config}",
+            "route": f"{admitted_provider.source_lock_id}#{record.target_config}",
             "geometry": f"{geometry_lock['path']}#{geometry_lock['git_blob_sha1']}",
             "operations": f"{qualification['qualification_id']}#{group['group_id']}",
         }
@@ -1132,7 +1133,7 @@ class CatalogSqliteShadowRepository:
                 or route_authority.get("manufacturer") != record.vendor
                 or route_authority.get("series") != record.subfamily
                 or route_authority.get("density_class") != group["density_class"]
-                or route_authority.get("provider_source_lock_id") != provider.source_lock_id
+                or route_authority.get("provider_source_lock_id") != provider.historical_source_lock_id
                 or route_authority.get("catalog_package") != record.package
                 or route_authority.get("pin_count") != record.pin_count
                 or not isinstance(route_authority.get("exact_icpns"), list)
@@ -1222,7 +1223,7 @@ class CatalogSqliteShadowRepository:
             "density_class": band["name"],
             "ordering_authority_id": authority["authority_id"],
             "ordering_source_blob": ordering_blob,
-            "provider_source_lock_id": provider.source_lock_id,
+            "provider_source_lock_id": provider.historical_source_lock_id,
             "programming_group_id": group["group_id"],
             "geometry_id": geometry_id,
             "package_route_source": route_lock,

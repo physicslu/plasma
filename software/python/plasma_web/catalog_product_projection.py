@@ -107,7 +107,7 @@ def _configuration(value: Any) -> dict[str, Any]:
     ))
     result["engine"] = _fields(value.get("engine"), (
         "provider_id", "provider_version", "target_config", "runtime_sha",
-        "fpga_image_id", "abi", "adapter", "openocd_binary_sha256",
+        "fpga_image_id", "abi", "engine_id", "runtime_release", "openocd_binary_sha256",
     ))
     socket = value.get("socket")
     result["socket"] = None if socket is None else _fields(socket, ("model", "revision"))
