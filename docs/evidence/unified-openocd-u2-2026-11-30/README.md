@@ -24,7 +24,7 @@
 | H5 | Native SWD 效能 | **無 Engine 退化**；見「效能」 |
 | H6 | 交易 Rollback 後燒錄回歸 | **PASS** 見下 |
 | H7 | Engine-only（Local plasmactl、同 Release 重部署）後回歸 | **PASS** 見下 |
-| H7 | Runtime-only（HTTP）後回歸 | 見文末「Runtime-only Upgrade」 |
+| H7 | Runtime-only（HTTP）後回歸 | **PASS** 見「Runtime-only Upgrade」 |
 | G | Gateway `openocd-control-plane` 診斷 | **PASS** Site 1／2 經 Manager relay：Selected Engine `…34adfdc96611923b`、binary `d7321624…`、Tcl RPC `version`、dummy、行程已停止 |
 
 ## H0 Engine Selection
@@ -86,6 +86,19 @@ Z2 Site Worker 逐 Job 計時（平均）：
 **判定：** Engine 本身（OpenOCD 時間、CPU、行程壽命）沒有差異，不判定為 Native SWD 效能退化。2-Site batch 平均差 1.6 s（約 3%）
 落在 run-to-run 變異範圍內（兩組範圍重疊），差異出現在 Worker 之外（Runtime 前置 phase 與 Manager Repeat 排程），
 沒有證據歸因到 Engine；列為殘餘觀察（NOT_ATTRIBUTED）。H3 的 66.4 s 是同時執行 SSH `sudo` 掃描造成的負載（各 phase 同步變慢）。
+
+## Runtime-only Upgrade（HTTP，Engine 不變）
+
+- Kit：`3fb0d5a89e9b`（本 PR docs commit；run `46418421186`，Kit sha256 `d92231ed913cc561d1b6e0aee1d5947855b14fa2937252dcf6b3a0d2e505c687`）。
+  CI 同樣未編譯（sealed compile → repackage → `check-pin`），Engine artifact `1cbcf85c…` 不變。
+- Manager HTTP 部署 tx `504545d752fc4361b3dee599ff7b4edc`（coordinator `09bc9ea5…`），135.3 s `succeeded`，單次 deployments POST。
+- Runtime `0.2.1-ce48e5955950` → `0.2.1-3fb0d5a89e9b`；Engine 已安裝 → reuse；selection record `007e7553…` 位元組與 mtime 都未變，
+  Engine 交易紀錄仍是前一個交易（沒有寫入、沒有切換）。
+- 回歸：Site 2 `761e4ddc` 10.4 s PASS；2-Site×5 `f6acc172` 10/10 50.4 s PASS。事後 z2 ready、0 Job、Reservation NONE、Site 1/2 idle。
+- 這個 Kit 相對於前一個 Release 只有文件變更（功能上為 no-op），只用於驗收 Runtime-only 路徑。
+
+**Z2 目前狀態：** Runtime `0.2.1-3fb0d5a89e9b`、Selected Engine Unified `0.12.0+dev-5088db4c9154-34adfdc96611923b`（record `007e7553…`）。
+Rollback：Runtime `0.2.1-731db3b95c19` + Native selection record `752d4d16…`（舊 Native 目錄保留，可由交易或 `ppu_site_engine.py select` 明確選回）。
 
 ## 範圍與限制
 
