@@ -1,0 +1,214 @@
+{
+ "schema": "plasma.opp-common.physical-diagnostic.v1",
+ "image_id": "z2-swd-opp-v1-cd216fca3509",
+ "firmware_sha256": "c48624ec4eaa45efb8ea508d9a93d6481bbe7bddbf0e1a5d9d790d3e33ba60e0",
+ "root_session_id": "fpga-5546f3099f784c0fa1f00b99a7517f44",
+ "boot_id": "4cefdc0c-f586-4d19-b126-1d8e1108c8f1",
+ "privileged_code_manifest_sha256": "f8369ba8542c5bc33c5e7b8bd1bcb80f18cd56132c9e91c750b9897f3109abeb",
+ "lease": "LinuxMMIO /run/lock/plasma-mmio.lock LOCK_EX",
+ "started_utc": "2026-11-29T16:26:43Z",
+ "common": {
+  "base": "0x43C03000",
+  "image_id": "0x7a322d7377642d6f70702d76352d3031",
+  "build_id": "0xcd216fca35090b365b6f42bf39fa69a2",
+  "capabilities": 0,
+  "site_present": 3,
+  "site_ready": 0,
+  "ppu_status": 0,
+  "hw_revision": 0,
+  "checks": {
+   "image_id": true,
+   "build_id": true,
+   "site_present": true,
+   "site_ready": true
+  }
+ },
+ "scratch": {
+  "address": "0x43C03040",
+  "error": null,
+  "accesses": [
+   [
+    "R",
+    "0x43C03040",
+    "0x00000000"
+   ],
+   [
+    "W",
+    "0x43C03040",
+    "0x00000000"
+   ],
+   [
+    "R",
+    "0x43C03040",
+    "0x00000000"
+   ],
+   [
+    "W",
+    "0x43C03040",
+    "0xFFFFFFFF"
+   ],
+   [
+    "R",
+    "0x43C03040",
+    "0xFFFFFFFF"
+   ],
+   [
+    "W",
+    "0x43C03040",
+    "0xAAAAAAAA"
+   ],
+   [
+    "R",
+    "0x43C03040",
+    "0xAAAAAAAA"
+   ],
+   [
+    "W",
+    "0x43C03040",
+    "0x55555555"
+   ],
+   [
+    "R",
+    "0x43C03040",
+    "0x55555555"
+   ],
+   [
+    "W",
+    "0x43C03040",
+    "0x12345678"
+   ],
+   [
+    "R",
+    "0x43C03040",
+    "0x12345678"
+   ],
+   [
+    "W",
+    "0x43C03040",
+    "0x00000000"
+   ],
+   [
+    "R",
+    "0x43C03040",
+    "0x00000000"
+   ]
+  ]
+ },
+ "lt02": {
+  "base": "0x43C0F000",
+  "cases": [
+   {
+    "length": 1,
+    "pattern": 0,
+    "match": true,
+    "chunks": 1,
+    "word_writes": 1,
+    "word_reads": 1,
+    "tx_crc32": "d202ef8d",
+    "rx_crc32": "d202ef8d",
+    "elapsed_ns": 685408
+   },
+   {
+    "length": 4,
+    "pattern": 1,
+    "match": true,
+    "chunks": 1,
+    "word_writes": 1,
+    "word_reads": 1,
+    "tx_crc32": "ffffffff",
+    "rx_crc32": "ffffffff",
+    "elapsed_ns": 646221
+   },
+   {
+    "length": 5,
+    "pattern": 2,
+    "match": true,
+    "chunks": 1,
+    "word_writes": 2,
+    "word_reads": 2,
+    "tx_crc32": "68674f68",
+    "rx_crc32": "68674f68",
+    "elapsed_ns": 778424
+   },
+   {
+    "length": 1023,
+    "pattern": 3,
+    "match": true,
+    "chunks": 1,
+    "word_writes": 256,
+    "word_reads": 256,
+    "tx_crc32": "84592323",
+    "rx_crc32": "84592323",
+    "elapsed_ns": 51871362
+   },
+   {
+    "length": 1024,
+    "pattern": 4,
+    "match": true,
+    "chunks": 1,
+    "word_writes": 256,
+    "word_reads": 256,
+    "tx_crc32": "c62e22f2",
+    "rx_crc32": "c62e22f2",
+    "elapsed_ns": 50878180
+   },
+   {
+    "length": 1025,
+    "pattern": 5,
+    "match": true,
+    "chunks": 1,
+    "word_writes": 257,
+    "word_reads": 257,
+    "tx_crc32": "4a607258",
+    "rx_crc32": "4a607258",
+    "elapsed_ns": 57918274
+   },
+   {
+    "length": 2048,
+    "pattern": 6,
+    "match": true,
+    "chunks": 1,
+    "word_writes": 512,
+    "word_reads": 512,
+    "tx_crc32": "4906df12",
+    "rx_crc32": "4906df12",
+    "elapsed_ns": 103431326
+   },
+   {
+    "length": 2049,
+    "pattern": 7,
+    "match": true,
+    "chunks": 2,
+    "word_writes": 513,
+    "word_reads": 513,
+    "tx_crc32": "4537cbdc",
+    "rx_crc32": "4537cbdc",
+    "elapsed_ns": 103323916
+   },
+   {
+    "length": 4097,
+    "pattern": 8,
+    "match": true,
+    "chunks": 3,
+    "word_writes": 1025,
+    "word_reads": 1025,
+    "tx_crc32": "f3669856",
+    "rx_crc32": "f3669856",
+    "elapsed_ns": 219811460
+   },
+   {
+    "length": 8193,
+    "pattern": 9,
+    "match": true,
+    "chunks": 5,
+    "word_writes": 2049,
+    "word_reads": 2049,
+    "tx_crc32": "657a874e",
+    "rx_crc32": "657a874e",
+    "elapsed_ns": 419844869
+   }
+  ]
+ },
+ "finished_utc": "2026-11-29T16:26:44Z",
+ "result": "PASS"
+}

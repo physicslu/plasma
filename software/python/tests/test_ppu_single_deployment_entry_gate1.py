@@ -735,3 +735,76 @@ def test_operator_recovery_refuses_any_inconsistency_without_writing(tmp_path: P
             os.close(holder)
     assert {p.name: p.read_bytes() for p in state.iterdir() if p.is_file()} == before
     assert not (state / "operator-recovery").exists() or not any((state / "operator-recovery").iterdir())
+
+
+def _fpga_fenced_lab(tmp_path: Path, *, root_status="UNKNOWN"):
+    """PR #1540: B3 FPGA download outcome uncertain; Root journal still UNKNOWN."""
+    state, product, args = _recovery_lab(tmp_path)
+    tx = "e" * 32
+    (state / "deployment-api.json").write_text(json.dumps({
+        "schema_version": 1, "transaction_id": tx, "state": "recovery_required",
+        "upload_id": "c" * 32, "started_at_epoch_s": 1.0, "updated_at_epoch_s": 2.0,
+        "error_code": "b3_install_outcome_unreconciled", "error": "BootstrapServiceError",
+        "result": None, "fpga_load": True, "mode": "activate"}))
+    (state / "deployment.json").write_text(json.dumps({
+        "schema_version": 1, "transaction_id": "coord-1", "state": "recovery_required",
+        "sequence": 7, "started_at_epoch_s": 1.0, "updated_at_epoch_s": 2.0,
+        "release_artifact": "/x.tar.gz", "kind": "bundle", "api_transaction_id": tx,
+        "error_code": "b3_fpga_download_outcome_uncertain", "error_message": "OSError",
+        "asset_activation_fpga": True,
+        "asset_activation_previous": {"asset_set_sha256": "a" * 64, "generation": 29}}))
+    root = tmp_path / "fpga-deployment-state.json"
+    root.write_text(json.dumps({"status": root_status}))
+    for path in (state / "deployment-api.json", state / "deployment.json", root):
+        path.chmod(0o600)
+    args.transaction_id = tx
+    args.expected_coordinator_sha256 = hashlib.sha256((state / "deployment.json").read_bytes()).hexdigest()
+    return state, product, args, root
+
+
+def test_fpga_fenced_recovery_closes_both_records_as_failure(tmp_path: Path):
+    state, product, args, root = _fpga_fenced_lab(tmp_path)
+    receipt = recovery.recover_fpga_download(
+        args, state_root=state, product_root=product, root_journal=root,
+        is_active=lambda unit: False, now=lambda: 3.0)
+    assert receipt["result"] == "RECOVERED" and receipt["fpga_recovery"] == "ROOT_RESTORE_REQUIRED"
+    api = json.loads((state / "deployment-api.json").read_text())
+    assert (api["state"], api["error_code"]) == ("failed", "fpga_download_failed_root_fenced")
+    assert api["result"] is None
+    journal = json.loads((state / "deployment.json").read_text())
+    assert (journal["state"], journal["sequence"]) == ("verify_failed", 8)
+    # The real Coordinator reader accepts it and no longer blocks new transactions.
+    deployment = _load("ppu_bootstrap_deployment_fpga_fenced", "ppu-bootstrap-deployment.py")
+    record = deployment.Journal(state / "deployment.json").read()
+    assert record.state in deployment.SAFE_RESTART_STATES
+    assert sorted(p.name for p in (state / "operator-recovery").iterdir()) == [
+        "e" * 32 + "-deployment-api.json.orig", "e" * 32 + "-deployment.json.orig"]
+    with pytest.raises(recovery.Refused, match="RECORD_STATE_NOT_ELIGIBLE"):
+        recovery.recover_fpga_download(args, state_root=state, product_root=product,
+                                       root_journal=root, is_active=lambda unit: False)
+
+
+@pytest.mark.parametrize("case,code", [
+    ("root_recovered", "ROOT_FENCE_NOT_UNKNOWN"),
+    ("active_changed", "ACTIVE_ASSET_SET_CHANGED"),
+    ("journal_changed", "COORDINATOR_JOURNAL_CHANGED"),
+    ("service_running", "BOOTSTRAP_SERVICE_RUNNING"),
+    ("preinstall_record", "RECORD_STATE_NOT_ELIGIBLE"),
+])
+def test_fpga_fenced_recovery_refuses_without_writing(tmp_path: Path, case, code):
+    state, product, args, root = _fpga_fenced_lab(
+        tmp_path, root_status="RECOVERY" if case == "root_recovered" else "UNKNOWN")
+    if case == "active_changed":
+        (product / "assets/active.json").write_text(json.dumps({"asset_set_sha256": "f" * 64}))
+    if case == "journal_changed":
+        args.expected_coordinator_sha256 = "0" * 64
+    if case == "preinstall_record":
+        record = json.loads((state / "deployment-api.json").read_text())
+        record.update(error_code="coordinator_result_unreconciled", fpga_load=False)
+        (state / "deployment-api.json").write_text(json.dumps(record))
+    before = {p.name: p.read_bytes() for p in state.iterdir() if p.is_file()}
+    with pytest.raises(recovery.Refused, match=code):
+        recovery.recover_fpga_download(
+            args, state_root=state, product_root=product, root_journal=root,
+            is_active=lambda unit: case == "service_running")
+    assert {p.name: p.read_bytes() for p in state.iterdir() if p.is_file()} == before
