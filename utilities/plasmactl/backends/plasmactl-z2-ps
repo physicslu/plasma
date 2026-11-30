@@ -29,6 +29,11 @@ say() {
   printf '[plasmactl z2-ps] %s\n' "$*"
 }
 
+# Pre-install rejection contract (Gate 1 #1584): exit 3 only for a refusal
+# proven to precede every target mutation of this activation.
+EXIT_PREINSTALL_REFUSED=3
+preinstall_mutated=0
+
 die() {
   printf '[plasmactl z2-ps] ERROR: %s\n' "$*" >&2
   exit 1
@@ -179,6 +184,7 @@ install_or_reuse_python() {
     local -a args=(install "$python_artifact" --product-root "$product_root")
     [[ -n "$python_sidecar" ]] && args+=(--sidecar "$python_sidecar")
     say "installing verified Plasma-owned ARMv7 Python runtime"
+    preinstall_mutated=1
     python3 "$python_runtime_tool" "${args[@]}"
     plasma_python="$(python_from_evidence)" || die "Python runtime installation did not create evidence"
   elif [[ -z "$plasma_python" ]]; then
@@ -195,7 +201,17 @@ install_or_reuse_openocd() {
     local -a args=(install "$openocd_artifact" --product-root "$product_root")
     [[ -n "${openocd_sidecar:-}" ]] && args+=(--sidecar "$openocd_sidecar")
     say "installing verified Plasma-owned ARMv7 OpenOCD runtime"
-    python3 "$openocd_runtime_tool" "${args[@]}"
+    local rc=0
+    python3 "$openocd_runtime_tool" "${args[@]}" || rc=$?
+    if ((rc != 0)); then
+      if ((rc == EXIT_PREINSTALL_REFUSED && preinstall_mutated == 0)); then
+        printf '[plasmactl z2-ps] ERROR: OpenOCD runtime refused before any target change\n' >&2
+        exit "$EXIT_PREINSTALL_REFUSED"
+      fi
+      # A refusal after an earlier mutation is never reported as exit 3.
+      ((rc == EXIT_PREINSTALL_REFUSED)) && rc=2
+      exit "$rc"
+    fi
   fi
   require_file "$openocd_evidence" "OpenOCD runtime evidence"
   [[ "$(json_field "$openocd_evidence" hardware_runtime_ready 2>/dev/null || true)" == "false" ]] || \

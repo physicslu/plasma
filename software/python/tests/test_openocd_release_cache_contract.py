@@ -16,8 +16,8 @@ CACHE_KEY = (
     "openocd-${{ env.OPENOCD_CACHE_SCHEMA }}-${{ runner.os }}-"
     "${{ matrix.architecture }}-ubuntu22.04-"
     "${{ env.OPENOCD_TOOLCHAIN_EPOCH }}-"
-    "${{ hashFiles('release/openocd.json', "
-    "'scripts/build-openocd-runtime.sh', 'scripts/openocd-runtime.py', 'data/ic-support/target/stm32f103xl.cfg') }}"
+    "${{ hashFiles('release/openocd.json', 'release/openocd-engine-build.json', "
+    "'scripts/build-openocd-runtime.sh', 'scripts/openocd-runtime.py', 'data/ic-support/target/plasma_stm32f103xl.cfg') }}"
 )
 
 
@@ -35,8 +35,8 @@ def step(job_text: str, name: str) -> str:
 def test_cache_key_is_separate_per_architecture_source_recipe_and_toolchain_epoch() -> None:
     workflow = WORKFLOW.read_text(encoding="utf-8")
     body = job()
-    assert 'OPENOCD_CACHE_SCHEMA: "v1"' in workflow
-    assert 'OPENOCD_TOOLCHAIN_EPOCH: "jammy-build-deps-2026-10-v2-gpiod"' in workflow
+    assert 'OPENOCD_CACHE_SCHEMA: "v2"' in workflow
+    assert 'OPENOCD_TOOLCHAIN_EPOCH: "digest-pinned-2026-11-30"' in workflow
     assert "          - x86_64\n          - armv7l" in body
     assert body.count("key: " + CACHE_KEY) == 2
     assert "restore-keys:" not in body
@@ -66,8 +66,11 @@ def test_cache_restore_skips_only_compile_and_never_skips_sha_or_runtime_smoke()
     assert 'bash scripts/build-openocd-runtime.sh "$RUNNER_TEMP/openocd-$ARCH" "$ARCH"' in compile_step
     verify_step = step(body, "Verify OpenOCD runtime on cache hit and cache miss")
     assert "if: steps.openocd-cache.outputs" not in verify_step
-    assert "test -f \"$artifact\"" in verify_step
+    assert 'artifacts=("$out"/plasma-openocd-*-linux-"$ARCH".tar.gz)' in verify_step
+    assert 'test "${#artifacts[@]}" -eq 1' in verify_step
     assert "test -f \"$artifact.sha256\"" in verify_step
+    # Cached or rebuilt, the artifact must be the pinned immutable engine.
+    assert "check-pin" in verify_step and "release/openocd-artifacts.json" in verify_step
     assert 'python scripts/openocd-runtime.py verify "$artifact" --sidecar "$artifact.sha256"' in verify_step
     assert "id: runtime" in verify_step
 
@@ -97,7 +100,7 @@ def test_only_main_push_or_manual_main_can_write_cache_after_full_runtime_checks
 def test_openocd_cache_does_not_replace_release_and_kit_artifact_boundaries() -> None:
     workflow = WORKFLOW.read_text(encoding="utf-8")
     body = job()
-    assert 'plasma-openocd-${{ steps.runtime.outputs.runtime_id }}-linux-${{ matrix.architecture }}-${{ github.sha }}' in body
+    assert 'plasma-openocd-${{ steps.runtime.outputs.engine_id }}-linux-${{ matrix.architecture }}-${{ github.sha }}' in body
     assert 'steps.runtime.outputs.artifact' in body
     assert 'steps.build.outputs.artifact' not in body
     assert 'steps.build.outputs.runtime_id' not in body
@@ -107,6 +110,6 @@ def test_openocd_cache_does_not_replace_release_and_kit_artifact_boundaries() ->
     assert "actions/download-artifact@v4" in workflow
     script = SCRIPT.read_text(encoding="utf-8")
     assert "OPENOCD_SOURCE_COMMIT" in script
-    assert "OPENOCD_RUNTIME_ID" in script
+    assert "OPENOCD_IMAGE" in script and "SOURCE_DATE_EPOCH" in script
     assert "--architecture" in script
     assert METADATA.is_file()

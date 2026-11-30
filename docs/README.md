@@ -396,3 +396,4 @@ The guard checks Markdown headings and local links, verifies that every `docs/**
 - **Current** — [PPU Bootstrap Upload Retention Gate 1](development/bootstrap-upload-retention-gate1-20261130.md)：Z2 `uploads/` 無清理機制（實測 4.05 GB），提案在建立新上傳時依引用與期限自動清除舊上傳。
 - **Current** — [Runtime 部署後自動重啟 plasma-bootstrap Gate 1](development/bootstrap-restart-on-deploy-gate1-20261130.md)：Full-Copy 部署只回報 `bootstrap_service_restart_required` 卻從不重啟；提案本機路徑同步重啟、HTTP 路徑延遲 15 s 經守門後重啟。
 - **Current** — [Bootstrap restart Z2 實機驗收 2026-11-30](evidence/bootstrap-restart-2026-11-30/README.md)：本機同步重啟、Coordinator rollback 和舊版本重新部署 PASS；HTTP 路徑被既有的 OpenOCD artifact 不可重現問題 BLOCKED。
+- **Current** — [OpenOCD artifact 可重現性 Gate 1](development/openocd-artifact-reproducible-gate1-20261130.md)：同一 `runtime_id` 的 payload 因 recipe 變更與 build 時間而不同，造成 HTTP Runtime 部署失敗；提案新增 `build_revision`/`install_id`、payload 鎖定與可重現 build。

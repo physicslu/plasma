@@ -9,8 +9,8 @@
     "git_blob_sha1": "53e81a59f6b479cb503e7b73ba32bfbe9c685313"
   },
   "extension": {
-    "repository_path": "data/ic-support/target/stm32f103xl.cfg",
-    "installed_path": "tcl/target/stm32f103xl.cfg",
+    "repository_path": "data/ic-support/target/plasma_stm32f103xl.cfg",
+    "installed_path": "tcl/target/plasma_stm32f103xl.cfg",
     "git_blob_sha1": "d082f3e444b36aba89f8c6a10fc0beb483fb2aa6",
     "sha256": "d6adb59ac0e4b7ff17dd27fe963ca8d5f4d77ffbd9709748a9842a12cbf31373"
   },
