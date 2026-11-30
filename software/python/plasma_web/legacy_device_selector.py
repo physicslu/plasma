@@ -279,7 +279,7 @@ def _device_search_payload(
     # Runtime authority is the active, qualified SQLite revision alone.
     # Missing configuration must never silently select the legacy Manifest.
     database_path = os.environ.get(SQLITE_SELECTOR_DB_ENV, "").strip()
-    catalog, qualification_cache, level_counts = read_selector_view(database_path)
+    catalog, qualification_cache, level_counts, active_revision = read_selector_view(database_path, True)
 
     def qualification_for(record: Any) -> dict[str, Any]:
         exact_icpn = record.icpn or record.identifier
@@ -321,6 +321,9 @@ def _device_search_payload(
     results = []
     for record in matches:
         item = record.to_payload()
+        # Source identity and the verified active SQLite snapshot are distinct.
+        # Bind both to this same read; never re-query the active pointer.
+        item["catalog"]["active_revision_sha256"] = active_revision
         # Explicitly separate immutable Official IC identity from a customer-
         # owned Profile link. Profile metadata never changes Job admission.
         item["ic_origin"] = "OFFICIAL"

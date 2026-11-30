@@ -436,7 +436,8 @@ export type DeviceSearchResult = {
   catalog: {
     scope: string;
     version: string | null;
-    revision_sha256: string | null;
+    revision_sha256: string | null; // Source Catalog identity (legacy field)
+    active_revision_sha256?: string; // Verified active SQLite snapshot
   };
   catalog_origin: string;
   ic_origin?: "OFFICIAL";

@@ -9,8 +9,10 @@ from .device_catalog import DeviceCatalog, DeviceCatalogIntegrityError
 
 
 def read_selector_view(
-    database_path: str,
-) -> tuple[DeviceCatalog, dict[tuple[str, str], dict[str, Any]], dict[str, int]]:
+    database_path: str, include_active_revision: bool = False,
+) -> (tuple[DeviceCatalog, dict[tuple[str, str], dict[str, Any]], dict[str, int]]
+      | tuple[DeviceCatalog, dict[tuple[str, str], dict[str, Any]], dict[str, int], str]):
+    """Read one validated snapshot; optionally return its exact active digest."""
     if not isinstance(database_path, str) or not database_path.strip():
         raise DeviceCatalogIntegrityError("SQLite Selector database path is not configured")
     snapshot = CatalogSqliteShadowRepository(Path(database_path).expanduser()).read_active()
@@ -36,4 +38,5 @@ def read_selector_view(
               or (level == 3 and not (projection.get("ppu_ready") or projection.get("socket_ready")))):
             raise DeviceCatalogIntegrityError("SQLite Selector qualification invariant mismatch")
         counts[str(level)] += 1
-    return snapshot.catalog, qualifications, counts
+    view = (snapshot.catalog, qualifications, counts)
+    return (*view, snapshot.revision_sha256) if include_active_revision else view

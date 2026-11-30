@@ -653,7 +653,7 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
                 <>
                   <div><dt>{zh ? "Software Qualification" : "Software Qualification"}</dt><dd><strong>{selected.programming_qualification.state}</strong></dd></div>
                   {selected.programming_qualification.registry_id && (
-                    <div><dt>{zh ? "Qualification Registry" : "Qualification Registry"}</dt><dd><code>{selected.programming_qualification.registry_id}</code></dd></div>
+                    <div><dt>{zh ? "軟體資格 Registry 版本（非 IC 封裝）" : "Software qualification registry revision (not IC package)"}</dt><dd><code>{selected.programming_qualification.registry_id}</code><div>{zh ? "累積資格登錄識別；可能以最近新增的資格批次命名，不代表本 IC 的封裝或單獨驗證批次。" : "Registry identity may be named after its latest increment; it does not identify this IC’s package or individual qualification packet."}</div></dd></div>
                   )}
                   {selected.programming_qualification.provider && (
                     <>
@@ -723,7 +723,8 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
                   )}
                 </>
               )}
-              <div><dt>Catalog Revision</dt><dd><code>{shortRevision(selected.catalog.revision_sha256)}</code></dd></div>
+              <div><dt>Product Catalog Revision</dt><dd><code>{selected.catalog.active_revision_sha256 ? shortRevision(selected.catalog.active_revision_sha256) : (zh ? "未提供" : "Not provided")}</code></dd></div>
+              <div><dt>Source Catalog Revision</dt><dd><code>{shortRevision(selected.catalog.revision_sha256)}</code></dd></div>
               <div><dt>Authority</dt><dd>{selected.catalog_verification.source_authority ?? "—"}</dd></div>
               <div><dt>ICPN Evidence</dt><dd>{humanizeStatus(selected.catalog_verification.status)}</dd></div>
               <div><dt>PPU</dt><dd>{physicalValidationDetail(selected.physical_validation.ppu_status, zh)}</dd></div>
