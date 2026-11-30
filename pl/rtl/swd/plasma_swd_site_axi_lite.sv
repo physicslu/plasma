@@ -26,7 +26,7 @@
 // Extended SWJ snapshots all 256 bits on CMD_PUSH and disarms staging.
 // All writes full word WSTRB=F; invalid/forbidden reads/writes -> SLVERR.
 // No live DUT/HIL or Vivado results asserted by synthesizable source.
-module plasma_swd_site_axi_lite #(
+module plasma_swd_site_axi_core #(
     parameter integer SITE_ID = 1,
     parameter logic [31:0] SITE_BASE_ADDRESS = 32'h43C01000
 ) (
@@ -75,8 +75,12 @@ module plasma_swd_site_axi_lite #(
     output logic [1:0] s_axi_rresp,
     (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 S_AXI RVALID" *)
     output logic s_axi_rvalid,
-    output wire swclk_io,
-    inout wire swdio_io,
+    output wire swclk_o,
+    output wire swclk_oe,
+    output wire swdio_o,
+    output wire swdio_oe,
+    input logic swdio_i,
+    output wire site_owned,
     output wire site_irq
 );
     localparam logic [1:0] OKAY=2'b00, SLVERR=2'b10;
@@ -175,9 +179,13 @@ module plasma_swd_site_axi_lite #(
     wire drive_out = engine_out;
     wire drive_clk = normal_pad && engine_clk;
 
-    OBUF u_swclk (.I(drive_clk), .O(swclk_io));
-    IOBUF u_swdio (.I(drive_out), .T(!drive_oe), .O(swdio_in),
-                    .IO(swdio_io));
+    assign swclk_o = drive_clk;
+    assign swclk_oe = normal_pad;
+    assign swdio_o = drive_out;
+    assign swdio_oe = drive_oe;
+    assign swdio_in = swdio_i;
+    // Block route changes while the SWD mode is owned, not only on busy clocks.
+    assign site_owned = (mode_q != MODE_OFF) || busy || !cmd_empty || !resp_empty || resp_valid;
     assign site_irq = (mode_q == MODE_NORMAL) && irq_enable_q && irq_pending_q;
 
     plasma_swd_transaction_engine u_transaction (
@@ -456,4 +464,91 @@ module plasma_swd_site_axi_lite #(
             end
         end
     end
+endmodule
+
+// Legacy physical wrapper: unchanged external interface and pad primitives.
+module plasma_swd_site_axi_lite #(
+    parameter integer SITE_ID = 1,
+    parameter logic [31:0] SITE_BASE_ADDRESS = 32'h43C01000
+) (
+    (* X_INTERFACE_INFO = "xilinx.com:signal:clock:1.0 s_axi_aclk CLK" *)
+    (* X_INTERFACE_PARAMETER = "XIL_INTERFACENAME s_axi_aclk, ASSOCIATED_BUSIF S_AXI, ASSOCIATED_RESET s_axi_aresetn, FREQ_HZ 100000000" *)
+    input logic s_axi_aclk,
+    (* X_INTERFACE_INFO = "xilinx.com:signal:reset:1.0 s_axi_aresetn RST" *)
+    (* X_INTERFACE_PARAMETER = "XIL_INTERFACENAME s_axi_aresetn, POLARITY ACTIVE_LOW" *)
+    input logic s_axi_aresetn,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 S_AXI AWADDR" *)
+    (* X_INTERFACE_PARAMETER = "XIL_INTERFACENAME S_AXI, PROTOCOL AXI4LITE, DATA_WIDTH 32, ADDR_WIDTH 32, FREQ_HZ 100000000" *)
+    input logic [31:0] s_axi_awaddr,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 S_AXI AWPROT" *)
+    input logic [2:0] s_axi_awprot,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 S_AXI AWVALID" *)
+    input logic s_axi_awvalid,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 S_AXI WDATA" *)
+    input logic [31:0] s_axi_wdata,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 S_AXI WSTRB" *)
+    input logic [3:0] s_axi_wstrb,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 S_AXI WVALID" *)
+    input logic s_axi_wvalid,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 S_AXI BREADY" *)
+    input logic s_axi_bready,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 S_AXI ARADDR" *)
+    input logic [31:0] s_axi_araddr,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 S_AXI ARPROT" *)
+    input logic [2:0] s_axi_arprot,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 S_AXI ARVALID" *)
+    input logic s_axi_arvalid,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 S_AXI RREADY" *)
+    input logic s_axi_rready,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 S_AXI AWREADY" *)
+    output wire s_axi_awready,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 S_AXI WREADY" *)
+    output wire s_axi_wready,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 S_AXI BRESP" *)
+    output logic [1:0] s_axi_bresp,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 S_AXI BVALID" *)
+    output logic s_axi_bvalid,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 S_AXI ARREADY" *)
+    output wire s_axi_arready,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 S_AXI RDATA" *)
+    output logic [31:0] s_axi_rdata,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 S_AXI RRESP" *)
+    output logic [1:0] s_axi_rresp,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 S_AXI RVALID" *)
+    output logic s_axi_rvalid,
+    output wire swclk_io,
+    inout wire swdio_io,
+    output wire site_irq
+);
+    wire drive_clk, drive_out, drive_oe, swdio_in;
+    // Keep the legacy board-facing port list and pad behavior unchanged.
+    plasma_swd_site_axi_core #(.SITE_ID(SITE_ID), .SITE_BASE_ADDRESS(SITE_BASE_ADDRESS)) u_core (
+        .s_axi_aclk(s_axi_aclk),
+        .s_axi_aresetn(s_axi_aresetn),
+        .s_axi_awaddr(s_axi_awaddr),
+        .s_axi_awprot(s_axi_awprot),
+        .s_axi_awvalid(s_axi_awvalid),
+        .s_axi_wdata(s_axi_wdata),
+        .s_axi_wstrb(s_axi_wstrb),
+        .s_axi_wvalid(s_axi_wvalid),
+        .s_axi_bready(s_axi_bready),
+        .s_axi_araddr(s_axi_araddr),
+        .s_axi_arprot(s_axi_arprot),
+        .s_axi_arvalid(s_axi_arvalid),
+        .s_axi_rready(s_axi_rready),
+        .s_axi_awready(s_axi_awready),
+        .s_axi_wready(s_axi_wready),
+        .s_axi_bresp(s_axi_bresp),
+        .s_axi_bvalid(s_axi_bvalid),
+        .s_axi_arready(s_axi_arready),
+        .s_axi_rdata(s_axi_rdata),
+        .s_axi_rresp(s_axi_rresp),
+        .s_axi_rvalid(s_axi_rvalid),
+        .swclk_o(drive_clk), .swclk_oe(),
+        .swdio_o(drive_out), .swdio_oe(drive_oe), .swdio_i(swdio_in),
+        .site_owned(), .site_irq(site_irq)
+    );
+    OBUF u_swclk (.I(drive_clk), .O(swclk_io));
+    IOBUF u_swdio (.I(drive_out), .T(!drive_oe), .O(swdio_in),
+                    .IO(swdio_io));
 endmodule
