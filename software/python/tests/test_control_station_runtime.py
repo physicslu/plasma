@@ -264,3 +264,41 @@ def test_offline_ensurepip_bootstrap_preserves_base_runtime(monkeypatch, tmp_pat
     assert "PIP_INDEX_URL" not in env
     assert "--no-index" in run.call_args_list[1].args[0]
     assert "--require-hashes" in run.call_args_list[1].args[0]
+
+
+def test_native_rollback_fixture_targets_only_activation_boundary():
+    from xml.etree import ElementTree
+
+    path = ROOT / "scripts/control-station-installer-rollback-fixture.py"
+    spec = importlib.util.spec_from_file_location("controller_rollback_fixture_test", path)
+    assert spec and spec.loader
+    fixture = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fixture)
+    template = (ROOT / "packaging/macos/postinstall.sh").read_text(encoding="utf-8")
+    injected = fixture.inject_pkg_failure(template)
+    point = 'set_current "$RELEASE_ROOT"\n'
+    assert injected == template.replace(point, point + f'fail "{fixture.FAULT}"\n', 1)
+    assert injected.index(f'fail "{fixture.FAULT}"') < injected.index("start_service com.plasma.manager ||")
+    with pytest.raises(RuntimeError, match="injection point changed"):
+        fixture.inject_pkg_failure("unrelated shell")
+    wix = (
+        '<Wix><Package>\n'
+        '    <InstallExecuteSequence>\n'
+        '      <Custom Action="PrepareManagerVenv" Before="StartServices" Condition="NOT REMOVE" />\n'
+        '    </InstallExecuteSequence>\n'
+        '</Package></Wix>'
+    )
+    document = ElementTree.fromstring(fixture.inject_msi_failure(wix))
+    action = document.find("./Package/CustomAction")
+    assert action is not None
+    assert action.attrib["Execute"] == "deferred"
+    assert action.attrib["Return"] == "check"
+    assert fixture.FAULT in action.attrib["ExeCommand"]
+    sequence = document.find("./Package/InstallExecuteSequence")
+    assert sequence is not None
+    assert [(entry.attrib["Action"], entry.attrib["Before"]) for entry in sequence] == [
+        ("PrepareManagerVenv", "InjectAcceptanceFailure"),
+        ("InjectAcceptanceFailure", "StartServices"),
+    ]
+    with pytest.raises(RuntimeError, match="injection point changed"):
+        fixture.inject_msi_failure("<Wix/>")

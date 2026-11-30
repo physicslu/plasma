@@ -332,7 +332,7 @@ def _verify_upgrade_state(root: Path, expected: dict[str, bytes]) -> None:
     _assert_upgrade_registry()
 
 
-def run_upgrade_acceptance(pkg: Path, previous: Path, candidate_sha: str) -> None:
+def run_upgrade_acceptance(pkg: Path, previous: Path, candidate_sha: str, failure_pkg: Path | None = None) -> None:
     """Real legacy PKG -> wheel PKG transition on a clean, disposable CI host."""
     if sys.platform != "darwin" or getpass.getuser() == "root":
         raise InstallerAcceptanceError("upgrade acceptance requires a non-root macOS login user")
@@ -360,6 +360,30 @@ def run_upgrade_acceptance(pkg: Path, previous: Path, candidate_sha: str) -> Non
     _wait_console()
     _assert_upgrade_registry()
     preserved = _snapshot_mutable_state(mutable)
+    if failure_pkg is not None:
+        failure_pkg = failure_pkg.resolve()
+        if failure_pkg in (pkg, previous) or failure_pkg.parent.name != "controller-rollback-fixture":
+            raise InstallerAcceptanceError("rollback fixture must be distinct and non-publishable")
+        _verify_installer_digest(failure_pkg)
+        result = _run(["sudo", "installer", "-verboseR", "-pkg", str(failure_pkg), "-target", "/"],
+                      check=False, timeout=240)
+        if result.returncode == 0:
+            raise InstallerAcceptanceError("rollback fault package unexpectedly installed")
+        logs = _run(["sudo", "/usr/bin/tail", "-n", "500", "/var/log/install.log"], check=False)
+        evidence = result.stdout + "\n" + logs.stdout
+        if ("PLASMA_ROLLBACK_TEST_AFTER_PREPARE" not in evidence
+                or "previous activation restored" not in evidence):
+            raise InstallerAcceptanceError(f"rollback fault/restore evidence missing:\n{evidence}")
+        if current.resolve(strict=True) != old:
+            raise InstallerAcceptanceError("activation rollback did not restore legacy release")
+        _assert_release_source(old, "macos-installer.json", LEGACY_BASELINE_SHA)
+        _assert_launchagent(os.getuid(), "com.plasma.manager")
+        _assert_launchagent(os.getuid(), "com.plasma.console")
+        _wait_manager()
+        _wait_console()
+        _verify_upgrade_state(mutable, preserved)
+        _browser_fetch(Path((PRODUCT_ROOT / "install/node-path").read_text(encoding="utf-8").strip()))
+        print("macOS injected activation failure -> automatic legacy rollback: PASS", flush=True)
     _run(["sudo", "installer", "-pkg", str(pkg), "-target", "/"], timeout=180)
     new = current.resolve(strict=True)
     _assert_release_source(new, "macos-installer.json", candidate_sha)
@@ -386,12 +410,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--pkg", required=True, type=Path)
     parser.add_argument("--previous-pkg", type=Path)
     parser.add_argument("--candidate-sha")
+    parser.add_argument("--failure-pkg", type=Path)
     args = parser.parse_args(argv)
     if bool(args.previous_pkg) != bool(args.candidate_sha):
         parser.error("--previous-pkg and --candidate-sha must be supplied together")
+    if args.failure_pkg and not args.previous_pkg:
+        parser.error("--failure-pkg requires a previous release")
     try:
         if args.previous_pkg:
-            run_upgrade_acceptance(args.pkg, args.previous_pkg, args.candidate_sha)
+            run_upgrade_acceptance(args.pkg, args.previous_pkg, args.candidate_sha, args.failure_pkg)
         else:
             run_acceptance(args.pkg)
     except InstallerAcceptanceError as exc:

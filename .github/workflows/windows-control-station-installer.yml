@@ -161,14 +161,26 @@ jobs:
               --output-dir "$env:RUNNER_TEMP/controller-legacy-installer"
             if ($LASTEXITCODE -ne 0) { throw 'legacy MSI build failed' }
           } finally { Pop-Location }
+      - name: Build non-publishable rollback failure fixture
+        shell: pwsh
+        run: |
+          $release = Get-ChildItem "$env:RUNNER_TEMP/plasma-control-station-release" -Filter *.zip | Select-Object -First 1
+          if (-not $release) { throw 'candidate release missing' }
+          python scripts/control-station-installer-rollback-fixture.py `
+            --release-artifact $release.FullName `
+            --winsw-exe "$env:RUNNER_TEMP/WinSW-x64.exe" `
+            --python-runtime-dir "$env:PLASMA_BUNDLED_PYTHON_RUNTIME" `
+            --node-runtime-dir "$env:PLASMA_BUNDLED_NODE_RUNTIME" `
+            --output-dir "$env:RUNNER_TEMP/controller-rollback-fixture"
       - name: Upgrade legacy MSI to current wheel MSI and verify durable state
         shell: pwsh
         run: |
           $previous = Get-ChildItem "$env:RUNNER_TEMP/controller-legacy-installer" -Filter *.msi | Select-Object -First 1
           $candidate = Get-ChildItem "$env:RUNNER_TEMP/plasma-windows-installer" -Filter *.msi | Select-Object -First 1
-          if (-not $previous -or -not $candidate) { throw 'upgrade artifacts missing' }
+          $failure = Get-ChildItem "$env:RUNNER_TEMP/controller-rollback-fixture" -Filter *.msi | Select-Object -First 1
+          if (-not $previous -or -not $candidate -or -not $failure) { throw 'upgrade artifacts missing' }
           python scripts/windows-control-station-installer-acceptance.py --msi $candidate.FullName `
-            --previous-msi $previous.FullName --candidate-sha "${{ github.sha }}"
+            --previous-msi $previous.FullName --failure-msi $failure.FullName --candidate-sha "${{ github.sha }}"
       - name: Upload unsigned Windows installer pilot
         uses: actions/upload-artifact@v4
         with:

@@ -107,14 +107,22 @@ jobs:
           test -f "$release"
           python scripts/macos-control-station-pkg.py --release-artifact "$release" \
             --output-dir "$RUNNER_TEMP/controller-legacy-installer"
+      - name: Build non-publishable rollback failure fixture
+        run: |
+          set -euo pipefail
+          release="$(find "$RUNNER_TEMP/plasma-control-station-release" -maxdepth 1 -name '*.tar.gz' -print -quit)"
+          test -f "$release"
+          python scripts/control-station-installer-rollback-fixture.py --release-artifact "$release" \
+            --output-dir "$RUNNER_TEMP/controller-rollback-fixture"
       - name: Upgrade legacy PKG to current wheel PKG and verify durable state
         run: |
           set -euo pipefail
           previous="$(find "$RUNNER_TEMP/controller-legacy-installer" -maxdepth 1 -name '*.pkg' -print -quit)"
           candidate="$(find "$RUNNER_TEMP/plasma-macos-installer" -maxdepth 1 -name '*.pkg' -print -quit)"
-          test -f "$previous" && test -f "$candidate"
+          failure="$(find "$RUNNER_TEMP/controller-rollback-fixture" -maxdepth 1 -name '*.pkg' -print -quit)"
+          test -f "$previous" && test -f "$candidate" && test -f "$failure"
           python scripts/macos-control-station-installer-acceptance.py --pkg "$candidate" \
-            --previous-pkg "$previous" --candidate-sha "$(git rev-parse HEAD)"
+            --previous-pkg "$previous" --failure-pkg "$failure" --candidate-sha "$(git rev-parse HEAD)"
       - name: Upload unsigned macOS installer pilot
         uses: actions/upload-artifact@v4
         with:

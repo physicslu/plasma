@@ -486,7 +486,7 @@ def _verify_upgrade_state(root: Path, expected: dict[str, bytes]) -> None:
     _assert_upgrade_registry()
 
 
-def run_upgrade_acceptance(msi: Path, previous: Path, candidate_sha: str) -> None:
+def run_upgrade_acceptance(msi: Path, previous: Path, candidate_sha: str, failure_msi: Path | None = None) -> None:
     """Real legacy MSI -> wheel MSI major upgrade on a disposable CI host."""
     if sys.platform != "win32":
         raise InstallerAcceptanceError("upgrade acceptance requires Windows")
@@ -515,6 +515,32 @@ def run_upgrade_acceptance(msi: Path, previous: Path, candidate_sha: str) -> Non
     _wait_console()
     _assert_upgrade_registry()
     preserved = _snapshot_mutable_state(mutable)
+    if failure_msi is not None:
+        failure_msi = failure_msi.resolve()
+        if failure_msi in (msi, previous) or failure_msi.parent.name != "controller-rollback-fixture":
+            raise InstallerAcceptanceError("rollback fixture must be distinct and non-publishable")
+        _verify_installer_digest(failure_msi)
+        log = failure_msi.with_suffix(".rollback-test.log")
+        result = _run(["msiexec.exe", "/i", str(failure_msi), "/qn", "/norestart", "/l*v", str(log)],
+                      check=False, timeout=240)
+        if result.returncode != 1603 or not log.is_file():
+            raise InstallerAcceptanceError(f"rollback fault did not fail as expected: {result.returncode}; log={log}")
+        evidence = log.read_text(encoding="utf-16", errors="replace")
+        if ("Action start" not in evidence or "InjectAcceptanceFailure" not in evidence
+                or "PLASMA_ROLLBACK_TEST_AFTER_PREPARE" not in evidence):
+            raise InstallerAcceptanceError(f"rollback fault action evidence missing; log={log}")
+        restored = _find_release(program_files)
+        if restored != old:
+            raise InstallerAcceptanceError("MSI rollback did not restore legacy release")
+        _assert_release_source(restored, "windows-installer.json", LEGACY_BASELINE_SHA)
+        if any(_service_state(name) != "Running" for name in (MANAGER_SERVICE, CONSOLE_SERVICE)):
+            raise InstallerAcceptanceError("MSI rollback did not restore running legacy services")
+        _wait_manager()
+        _wait_console()
+        _verify_upgrade_state(mutable, preserved)
+        _, node = _assert_bundled_runtime_contract(restored)
+        _browser_fetch(node)
+        print("Windows injected deferred action failure -> automatic legacy rollback: PASS", flush=True)
     install(msi)
     new = _find_release(program_files)
     _assert_release_source(new, "windows-installer.json", candidate_sha)
@@ -546,12 +572,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--msi", required=True, type=Path)
     parser.add_argument("--previous-msi", type=Path)
     parser.add_argument("--candidate-sha")
+    parser.add_argument("--failure-msi", type=Path)
     args = parser.parse_args(argv)
     if bool(args.previous_msi) != bool(args.candidate_sha):
         parser.error("--previous-msi and --candidate-sha must be supplied together")
+    if args.failure_msi and not args.previous_msi:
+        parser.error("--failure-msi requires a previous release")
     try:
         if args.previous_msi:
-            run_upgrade_acceptance(args.msi, args.previous_msi, args.candidate_sha)
+            run_upgrade_acceptance(args.msi, args.previous_msi, args.candidate_sha, args.failure_msi)
         else:
             run_acceptance(args.msi)
     except InstallerAcceptanceError as exc:
