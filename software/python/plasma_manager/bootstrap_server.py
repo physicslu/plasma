@@ -67,7 +67,7 @@ RETIRED_PROGRAMMING_ACTIONS = (
 )
 
 
-class BootstrapPlasmaManagerHandler(base_server.PlasmaManagerHandler):
+class BootstrapManagerRequest(base_server.ManagerRequest):
     """Current Manager handler plus the independent PPU Bootstrap policy surface.
 
     This subclasses the current Manager rather than copying it. Registry, fleet,
@@ -876,6 +876,10 @@ class BootstrapPlasmaManagerHandler(base_server.PlasmaManagerHandler):
             self._bootstrap_post(alias, action)
             return
         super().do_POST()
+
+
+class BootstrapPlasmaManagerHandler(BootstrapManagerRequest, base_server.PlasmaManagerHandler):
+    """Legacy socket adapter retained during the Controller transport migration."""
 
 
 def main(argv: list[str] | None = None) -> None:

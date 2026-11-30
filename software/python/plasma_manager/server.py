@@ -171,7 +171,8 @@ class PlasmaManagerHTTPServer(ThreadingHTTPServer):
         self.server_port = int(port)
 
 
-class PlasmaManagerHandler(BaseHTTPRequestHandler):
+class ManagerRequest:
+    """Shared Manager request policy, independent of the HTTP socket transport."""
     aggregator: FleetAggregator | None = None
     poller: FleetPoller | None = None
     config: ManagerConfig | None = None
@@ -179,33 +180,15 @@ class PlasmaManagerHandler(BaseHTTPRequestHandler):
     network_commissioning: NetworkCommissioningCoordinator | None = None
     operation_gate: PPUOperationGate = PPUOperationGate()
 
-    def log_message(self, format: str, *args: Any) -> None:
-        return
-
-    def end_headers(self) -> None:
-        # HTTP/1.0: every connection carries exactly one exchange. Say so
-        # explicitly, so a pooling client never reuses a closed connection.
-        self.send_header("Connection", "close")
-        super().end_headers()
-
     def _json(self, status: int, payload: dict[str, Any]) -> None:
-        data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        self.wfile.write(data)
+        self._raw_response(
+            status,
+            {"Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store"},
+            json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        )
 
     def _raw_response(self, status: int, headers: dict[str, str], body: bytes) -> None:
-        self.send_response(status)
-        for key, value in headers.items():
-            self.send_header(key, value)
-        if not any(key.lower() == "cache-control" for key in headers):
-            self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        raise NotImplementedError("Manager HTTP transport must implement response emission")
 
     def _aggregator(self) -> FleetAggregator:
         if self.aggregator is None:
@@ -1132,6 +1115,29 @@ class PlasmaManagerHandler(BaseHTTPRequestHandler):
             self._handle_registry_remove(alias)
             return
         self._read_only()
+
+
+class PlasmaManagerHandler(ManagerRequest, BaseHTTPRequestHandler):
+    """Legacy socket adapter retained on the draft branch during migration."""
+
+    def log_message(self, format: str, *args: Any) -> None:
+        return
+
+    def end_headers(self) -> None:
+        # HTTP/1.0: every connection carries exactly one exchange. Say so
+        # explicitly, so a pooling client never reuses a closed connection.
+        self.send_header("Connection", "close")
+        super().end_headers()
+
+    def _raw_response(self, status: int, headers: dict[str, str], body: bytes) -> None:
+        self.send_response(status)
+        for key, value in headers.items():
+            self.send_header(key, value)
+        if not any(key.lower() == "cache-control" for key in headers):
+            self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
 
 def _build_observation_store(
