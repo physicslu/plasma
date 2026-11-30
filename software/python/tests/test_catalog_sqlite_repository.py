@@ -713,8 +713,12 @@ def test_l1_to_l2_requires_evidence_and_known_provider_profile(tmp_path: Path, m
 def test_l1_to_l2_uses_existing_exact_provider_applicability(tmp_path: Path, monkeypatch) -> None:
     registry = get_default_programming_qualification_registry()
     catalog = get_default_device_catalog()
-    record = next(row for row in catalog.records if row.identifier == "STM32F103C8T6")
+    # Use an approved L2 exact ICPN, not the direct HIL anchor on which
+    # existing Family Ready L3 rows depend.
+    record = next(row for row in catalog.records if row.identifier == "STM32F103T8U6")
     supported = registry.describe(record.vendor, record.identifier)
+    assert supported["catalog_level"] == 2
+    assert not supported["verified_configurations"]
     l1 = json.loads(json.dumps(supported))
     l1.update(catalog_level=1, catalog_level_state="PROGRAMMING_CANDIDATE", state="CANDIDATE",
               reviewed=False, job_selectable=False, provider=None, programming=None,
@@ -770,7 +774,7 @@ def test_l1_to_l2_uses_existing_exact_provider_applicability(tmp_path: Path, mon
     assert qualifications[(record.vendor.casefold(), record.identifier.casefold())]["publication_evidence"]["reviewer"] == "test-reviewer"
     assert set(qualifications[(record.vendor.casefold(), record.identifier.casefold())]["publication_evidence"]["fact_references"]) == {"identity", "route", "geometry", "operations"}
     monkeypatch.setenv(selector.SQLITE_SELECTOR_DB_ENV, str(repo.path))
-    status, body = selector.search_response("q=STM32F103C8T6&levels=2,3")
+    status, body = selector.search_response(f"q={record.identifier}&levels=2,3")
     assert status == 200 and body["total_count"] >= 1
     matching = next(item for item in body["results"] if item["icpn"] == record.identifier)
     assert matching["programming_qualification"]["provider"]["provider_id"] == "openocd-upstream"
