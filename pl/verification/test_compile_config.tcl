@@ -4,11 +4,11 @@ proc check {condition} {
     if {![uplevel 1 [list expr $condition]]} {error "CONFIG_ASSERT:$condition"}
 }
 proc create_bd_cell {args} {lappend ::cells [lindex $args end]}
-proc set_property {args} {}
+proc set_property {args} {lappend ::props $args}
 proc get_bd_cells {args} {return [lindex $args end]}
 proc get_bd_pins {args} {return [lindex $args end]}
 proc get_bd_intf_pins {args} {return [lindex $args end]}
-proc connect_bd_net {args} {}
+proc connect_bd_net {args} {lappend ::nets $args}
 proc connect_bd_intf_net {args} {lappend ::links $args}
 proc get_bd_addr_segs {args} {return [lindex $args end]}
 proc assign_bd_address {args} {lappend ::mapped [lindex $args 1]}
@@ -43,7 +43,8 @@ foreach n {1 2 4} {
         }
         check {[lsearch -all -exact $names common] eq "0"}
         check {[lsearch -all -exact $names lt02] eq "1"}
-        set ::cells {}; set ::links {}; set ::mapped {}
+        set ::cells {}; set ::links {}; set ::mapped {}; set ::props {}; set ::nets {}
+        check {[plasma_native::spi_mi $cfg] == (($mask&4) ? (1+($mask&1)+(($mask>>1)&1)) : -1)}
         for {set site 1} {$site <= $n} {incr site} {
             set masters {}
             foreach kind {swd uart spi iic} {
@@ -52,7 +53,17 @@ foreach n {1 2 4} {
                 check {$expected == $present}
                 if {$expected && $kind ne "swd"} {dict set masters $kind master_${kind}_$site}
             }
-            set native [plasma_native::create $cfg $site clk reset uartclk spiclk $masters ps]
+            set native [plasma_native::create $cfg $site clk reset uartclk spiclk spireset $masters ps]
+            if {$mask&4} {
+                check {[list spiclk spi_site$site/ext_spi_clk] in $::nets}
+                check {[list spiclk spi_site$site/s_axi_aclk] in $::nets}
+                check {[list spireset spi_site$site/s_axi_aresetn] in $::nets}
+                check {[list clk spi_site$site/s_axi_aclk] ni $::nets}
+                set spi_props [lindex [lsearch -inline -index 2 $::props spi_site$site] 1]
+                check {[dict get $spi_props CONFIG.C_SCK_RATIO] == 16}
+                check {[dict get $spi_props CONFIG.Multiples16] == 4}
+                check {[dict get $spi_props CONFIG.Async_Clk] == 0}
+            }
             check {[llength [dict get $native irq]] == [dict size $masters]}
         }
         set expected {}

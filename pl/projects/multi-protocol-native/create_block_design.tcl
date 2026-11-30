@@ -9,7 +9,7 @@ proc net {source args} {
 proc optional_net {source sink} {
     if {[llength [get_bd_pins -quiet $sink]] == 1} {net $source $sink}
 }
-proc fabric {name mi upstream} {
+proc fabric {name mi upstream {spi_m -1} {spi_clock {}} {spi_reset {}}} {
     if {$mi < 1 || $mi > 16} {error "FABRIC_MI_LIMIT"}
     create_bd_cell -type ip -vlnv xilinx.com:ip:axi_interconnect:2.1 $name
     set props [list CONFIG.NUM_SI 1 CONFIG.NUM_MI $mi]
@@ -27,8 +27,14 @@ proc fabric {name mi upstream} {
     net reset_100m/peripheral_aresetn $name/ARESETN $name/S00_ARESETN
     for {set m 0} {$m < $mi} {incr m} {
         set p [format M%02d $m]
-        net ps7_0/FCLK_CLK0 $name/${p}_ACLK
-        net reset_100m/peripheral_aresetn $name/${p}_ARESETN
+        if {$m == $spi_m} {
+            # AXI Interconnect supplies the native SPI clock-domain conversion.
+            connect_bd_net $spi_clock [pin $name/${p}_ACLK]
+            connect_bd_net $spi_reset [pin $name/${p}_ARESETN]
+        } else {
+            net ps7_0/FCLK_CLK0 $name/${p}_ACLK
+            net reset_100m/peripheral_aresetn $name/${p}_ARESETN
+        }
     }
 }
 proc bind_slave {cell upstream offset size} {
@@ -64,6 +70,7 @@ net ps7_0/FCLK_RESET0_N reset_100m/ext_reset_in
 net zero/dout reset_100m/aux_reset_in reset_100m/mb_debug_sys_rst
 set uart_clk {}
 set spi_clk {}
+set spi_resetn {}
 if {[plasma_native::enabled $cfg uart] || [plasma_native::enabled $cfg spi]} {
     create_bd_cell -type ip -vlnv xilinx.com:ip:clk_wiz:6.0 ref_clocks
     set props [list CONFIG.PRIM_IN_FREQ 100 CONFIG.PRIM_SOURCE No_buffer CONFIG.USE_RESET false]
@@ -71,10 +78,10 @@ if {[plasma_native::enabled $cfg uart] || [plasma_native::enabled $cfg spi]} {
         lappend props CONFIG.CLKOUT1_REQUESTED_OUT_FREQ 48
         set uart_clk [pin ref_clocks/clk_out1]
         if {[plasma_native::enabled $cfg spi]} {
-            lappend props CONFIG.CLKOUT2_USED true CONFIG.CLKOUT2_REQUESTED_OUT_FREQ 16
+            lappend props CONFIG.CLKOUT2_USED true CONFIG.CLKOUT2_REQUESTED_OUT_FREQ 50
         }
     } else {
-        lappend props CONFIG.CLKOUT1_REQUESTED_OUT_FREQ 16
+        lappend props CONFIG.CLKOUT1_REQUESTED_OUT_FREQ 50
     }
     set_property -dict $props [get_bd_cells ref_clocks]
     if {[plasma_native::enabled $cfg spi]} {
@@ -82,6 +89,16 @@ if {[plasma_native::enabled $cfg uart] || [plasma_native::enabled $cfg spi]} {
     }
     net ps7_0/FCLK_CLK0 ref_clocks/clk_in1
     net ref_clocks/locked reset_100m/dcm_locked
+    if {[plasma_native::enabled $cfg spi]} {
+        # Same phase-related 50 MHz clock for SPI AXI and serial reference.
+        # No blanket false paths; the 100/50 MHz boundary remains timed.
+        create_bd_cell -type ip -vlnv xilinx.com:ip:proc_sys_reset:5.0 reset_spi
+        connect_bd_net $spi_clk [pin reset_spi/slowest_sync_clk]
+        net ps7_0/FCLK_RESET0_N reset_spi/ext_reset_in
+        net zero/dout reset_spi/aux_reset_in reset_spi/mb_debug_sys_rst
+        net ref_clocks/locked reset_spi/dcm_locked
+        set spi_resetn [pin reset_spi/peripheral_aresetn]
+    }
 } else {
     net one/dout reset_100m/dcm_locked
 }
@@ -104,7 +121,8 @@ set irqs {}
 for {set s 1} {$s <= $n} {incr s} {
     set a [plasma_native::addresses $s]
     set fab site${s}_axi
-    fabric $fab [dict get $layout site_mi] root_axi/[format M%02d_AXI [expr {$s+2}]]
+    set spi_m [plasma_native::spi_mi $cfg]
+    fabric $fab [dict get $layout site_mi] root_axi/[format M%02d_AXI [expr {$s+2}]] $spi_m $spi_clk $spi_resetn
     set mux gpio_site$s
     set adapt adapter_site$s
     set pads pad_site$s
@@ -156,7 +174,7 @@ for {set s 1} {$s <= $n} {incr s} {
     }
     if {$m != [dict get $layout site_mi]} {error "SITE_FABRIC_COUNT_MISMATCH"}
     set native [plasma_native::create $cfg $s [pin ps7_0/FCLK_CLK0] [pin reset_100m/peripheral_aresetn] \
-        $uart_clk $spi_clk $masters [get_bd_addr_spaces ps7_0/Data]]
+        $uart_clk $spi_clk $spi_resetn $masters [get_bd_addr_spaces ps7_0/Data]]
     foreach i [dict get $native irq] {lappend irqs $i}
     if {[dict exists $native uart]} {
         set uart [dict get $native uart]

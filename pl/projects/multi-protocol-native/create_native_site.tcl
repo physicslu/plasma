@@ -54,8 +54,13 @@ namespace eval plasma_native {
         if {[llength $objects] != 1} {error "NATIVE_BD_OBJECT_REQUIRED:$label"}
         return [lindex $objects 0]
     }
+    # GPIO M00, then enabled SWD/UART/SPI/IIC in stable order.
+    proc spi_mi {cfg} {
+        if {![enabled $cfg spi]} {return -1}
+        return [expr {1+[enabled $cfg swd]+[enabled $cfg uart]}]
+    }
     # masters is a dict keyed by enabled native protocol; no dummy IPs.
-    proc create {cfg site axi_clk axi_resetn uart_clk spi_clk masters ps_space} {
+    proc create {cfg site axi_clk axi_resetn uart_clk spi_clk spi_resetn masters ps_space} {
         set cfg [validate $cfg]
         set offsets [addresses $site]
         if {$site > [dict get $cfg SITE_COUNT]} {error "SITE_NOT_COMPILED"}
@@ -82,7 +87,7 @@ namespace eval plasma_native {
                     set_property -dict [list CONFIG.C_SPI_MODE 0 CONFIG.C_XIP_MODE 0 \
                         CONFIG.C_TYPE_OF_AXI4_INTERFACE 0 CONFIG.C_NUM_TRANSFER_BITS 8 \
                         CONFIG.C_NUM_SS_BITS 1 CONFIG.C_USE_STARTUP 0 \
-                        CONFIG.C_SCK_RATIO 16 CONFIG.C_FIFO_DEPTH 256] [get_bd_cells $cell]
+                        CONFIG.C_SCK_RATIO 16 CONFIG.Multiples16 4 CONFIG.Async_Clk 0 CONFIG.C_FIFO_DEPTH 256] [get_bd_cells $cell]
                     connect_bd_net $spi_clk [require_one [get_bd_pins -quiet $cell/ext_spi_clk] $cell/ext_spi_clk]
                     set irq ip2intc_irpt
                 }
@@ -95,8 +100,15 @@ namespace eval plasma_native {
             set bus [expr {$kind eq "spi" ? "AXI_LITE" : "S_AXI"}]
             set intf [require_one [get_bd_intf_pins -quiet $cell/$bus] $cell/$bus]
             connect_bd_intf_net [dict get $masters $kind] $intf
-            connect_bd_net $axi_clk [require_one [get_bd_pins -quiet $cell/s_axi_aclk] $cell/clock]
-            connect_bd_net $axi_resetn [require_one [get_bd_pins -quiet $cell/s_axi_aresetn] $cell/reset]
+            set bus_clk $axi_clk
+            set bus_reset $axi_resetn
+            if {$kind eq "spi"} {
+                if {$spi_clk eq "" || $spi_resetn eq ""} {error "SPI_CLOCK_RESET_MISSING"}
+                set bus_clk $spi_clk
+                set bus_reset $spi_resetn
+            }
+            connect_bd_net $bus_clk [require_one [get_bd_pins -quiet $cell/s_axi_aclk] $cell/clock]
+            connect_bd_net $bus_reset [require_one [get_bd_pins -quiet $cell/s_axi_aresetn] $cell/reset]
             set seg [require_one [get_bd_addr_segs -of_objects $intf] $cell/segment]
             assign_bd_address -offset [dict get $offsets $kind] -range 64K -target_address_space $ps_space $seg
             dict set result $kind $cell
