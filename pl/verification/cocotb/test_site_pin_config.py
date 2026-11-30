@@ -49,10 +49,21 @@ async def configuration_contract(d):
         await write(d,0x100,1)
         await write(d,0x48,1)
         assert int(d.pad_oe.value) == 1
+    if mask & 14:
+        await write(d,0x50,1)
+        assert await read(d,0x50) == 1
+        await write(d,0x100,0,expected=2)
+        await write(d,0x48,1,expected=2)
+        await write(d,0x50,0)
+        assert await read(d,0x50) == 0
+        await write(d,0x50,1)
+    else:
+        await write(d,0x50,1,expected=2)
     d.fault.value = 1
     await Timer(1,units="ns")
     assert int(d.pad_oe.value) == 0
     await tick(d)
     d.fault.value = 0
+    assert await read(d,0x50) == 0
     assert await read(d,0x140) == 0
     assert int(d.pad_oe.value) == 0
