@@ -92,7 +92,8 @@ namespace eval plasma_native {
                     set irq iic2intc_irpt
                 }
             }
-            set intf [require_one [get_bd_intf_pins -quiet $cell/S_AXI] $cell/S_AXI]
+            set bus [expr {$kind eq "spi" ? "AXI_LITE" : "S_AXI"}]
+            set intf [require_one [get_bd_intf_pins -quiet $cell/$bus] $cell/$bus]
             connect_bd_intf_net [dict get $masters $kind] $intf
             connect_bd_net $axi_clk [require_one [get_bd_pins -quiet $cell/s_axi_aclk] $cell/clock]
             connect_bd_net $axi_resetn [require_one [get_bd_pins -quiet $cell/s_axi_aresetn] $cell/reset]
