@@ -1711,6 +1711,17 @@ def test_product_export_is_fresh_complete_and_revision_bound(tmp_path: Path, mon
     with pytest.raises(DeviceCatalogIntegrityError, match="expected revision mismatch"):
         artifact.read_product_snapshot(expected_revision="0" * 64)
     assert artifact.read_active().revision_sha256 == revision
+    monkeypatch.setenv("PLASMA_CATALOG_PRODUCT_ONLY", "1")
+    with pytest.raises(DeviceCatalogIntegrityError, match="clean replacement required"):
+        repo.read_active()
+    seeded = CatalogSqliteShadowRepository(tmp_path / "first-install.sqlite3")
+    with pytest.raises(DeviceCatalogIntegrityError, match="expected revision mismatch"):
+        seeded.seed_product_snapshot(target, expected_revision="0" * 64, actor="owner")
+    assert not seeded.path.exists()
+    assert seeded.seed_product_snapshot(target, expected_revision=revision, actor="owner") == revision
+    assert seeded.read_active().revision_sha256 == revision
+    with pytest.raises(DeviceCatalogIntegrityError, match="target already exists"):
+        seeded.seed_product_snapshot(target, expected_revision=revision, actor="owner")
     # An artifact read must not use the source registry, manifest or CAS.
     def unexpected(*args, **kwargs):
         raise AssertionError("engineering source accessed")

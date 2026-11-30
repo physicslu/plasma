@@ -150,7 +150,11 @@ def test_packaged_manager_serves_selector_from_its_own_catalog(tmp_path: Path):
         raise
     app = output / "manager" / "manager.pyz"
     catalog = output / "manager" / "catalog"
-    assert (catalog / packager.CATALOG_MANIFEST_RELATIVE).is_file()
+    assert (catalog / packager.PRODUCT_CATALOG_FILE).is_file()
+    assert (catalog / packager.PRODUCT_CATALOG_REVISION_FILE).is_file()
+    assert not (catalog / packager.CATALOG_MANIFEST_RELATIVE).exists()
+    assert not (catalog / "docs").exists()
+    assert not (catalog / "data/ic-support").exists()
     shipped = [p for p in catalog.rglob("*") if p.is_file()]
     assert 0 < len(shipped) < 400 and not [p for p in shipped if p.suffix == ".py"]
     import zipfile
@@ -172,10 +176,9 @@ def test_packaged_manager_serves_selector_from_its_own_catalog(tmp_path: Path):
     # Packaged Manager must be explicitly given a pre-provisioned, qualified SQLite
     # database; the runtime must never create one by reading a bundled Manifest.
     database = tmp_path / "provisioned-catalog.sqlite3"
-    CatalogSqliteShadowRepository(database).import_verified_manifest(
-        catalog / packager.CATALOG_MANIFEST_RELATIVE,
-        qualification_registry=get_default_programming_qualification_registry(),
-    )
+    subprocess.run([sys.executable, "-I", "-S", str(app), "--seed-catalog", str(database)],
+                   cwd=tmp_path, check=True, timeout=180)
+    assert CatalogSqliteShadowRepository(database).is_product_database()
     env = {
         "PATH": "/usr/bin:/bin", "PYTHONUNBUFFERED": "1",
         "PLASMA_CATALOG_SQLITE_DB": str(database),

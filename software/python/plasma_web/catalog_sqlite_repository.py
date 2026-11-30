@@ -122,8 +122,8 @@ class CatalogSqliteShadowRepository:
             if version == PRODUCT_SCHEMA_VERSION:
                 self._require_product_schema(conn)
                 return True
-            if version not in READABLE_SCHEMA_VERSIONS:
-                raise DeviceCatalogIntegrityError("unsupported SQLite Catalog schema")
+            if version not in READABLE_SCHEMA_VERSIONS or os.environ.get("PLASMA_CATALOG_PRODUCT_ONLY") == "1":
+                raise DeviceCatalogIntegrityError("unsupported product Catalog schema; clean replacement required")
             return False
 
     def _require_engineering_database(self) -> None:
@@ -415,31 +415,50 @@ class CatalogSqliteShadowRepository:
             projected["product_display"] = project_product_display(record, prepare_product_display(record, q))
             rows.append((*key, _encoded(asdict(record)), _encoded(projected)))
         metadata = self._metadata(source.catalog)
-        revision = self._fingerprint(metadata, rows)
+        return self._write_product_artifact(target, metadata, rows, actor=actor, action="PRODUCT_EXPORT")
 
+    @classmethod
+    def _write_product_artifact(cls, target: Path, metadata: dict[str, Any],
+                                rows: list[tuple[str, str, str, str]], *, actor: str, action: str) -> str:
+        revision = cls._fingerprint(metadata, rows)
         # Build and verify privately on the destination filesystem. A hard link
         # publishes the completed file without replacing an existing destination.
         target.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix=".catalog-product-", dir=target.parent) as directory:
             candidate = Path(directory) / "catalog.sqlite3"
             with closing(sqlite3.connect(candidate)) as conn:
-                self._init_catalog_tables(conn, engineering=False)
-                self._init_profile_tables(conn)
+                cls._init_catalog_tables(conn, engineering=False)
+                cls._init_profile_tables(conn)
                 conn.execute(f"PRAGMA user_version = {PRODUCT_SCHEMA_VERSION}")
                 conn.execute("INSERT INTO catalog_revisions VALUES (?,?,?,?)",
-                             (revision, source.catalog.revision_sha256, _encoded(metadata), len(rows)))
+                             (revision, metadata["source_revision_sha256"], _encoded(metadata), len(rows)))
                 conn.executemany("INSERT INTO catalog_records VALUES (?,?,?,?,?,?)",
                                  ((revision, index, *row) for index, row in enumerate(rows)))
                 conn.execute("INSERT INTO active_catalog_revision VALUES (1,?)", (revision,))
                 conn.execute("INSERT INTO catalog_audit_events(action,actor,predecessor,revision_sha256,detail) VALUES (?,?,?,?,?)",
-                             ("PRODUCT_EXPORT", actor, None, revision, "validated engineering projection"))
+                             (action, actor, None, revision, "validated product projection"))
                 conn.commit()
-            self.__class__(candidate).read_product_snapshot(expected_revision=revision)
+            cls(candidate).read_product_snapshot(expected_revision=revision)
             try:
                 os.link(candidate, target)
             except FileExistsError as exc:
                 raise DeviceCatalogIntegrityError("product artifact target already exists") from exc
         return revision
+
+
+    def seed_product_snapshot(self, artifact: Path, *, expected_revision: str, actor: str) -> str:
+        """First install from a trusted artifact. Never overwrite any existing DB."""
+        if not isinstance(actor, str) or not actor.strip():
+            raise DeviceCatalogIntegrityError("publisher actor required")
+        if self.path.exists():
+            raise DeviceCatalogIntegrityError("product seed target already exists; clean replacement requires explicit authorization")
+        source = self.__class__(artifact).read_product_snapshot(expected_revision=expected_revision)
+        rows = [(*_identity(record), _encoded(asdict(record)), _encoded(source.qualifications[_identity(record)]))
+                for record in source.catalog.records]
+        metadata = self._metadata(source.catalog)
+        if self._fingerprint(metadata, rows) != expected_revision:
+            raise DeviceCatalogIntegrityError("product artifact canonical rows mismatch")
+        return self._write_product_artifact(self.path, metadata, rows, actor=actor, action="PRODUCT_SEED")
 
     def read_product_snapshot(self, *, expected_revision: str) -> CatalogShadowSnapshot:
         """Verify an artifact against a revision supplied by trusted publication."""
@@ -470,8 +489,8 @@ class CatalogSqliteShadowRepository:
                 version = conn.execute("PRAGMA user_version").fetchone()[0]
                 if version == PRODUCT_SCHEMA_VERSION:
                     self._require_product_schema(conn)
-                elif version not in READABLE_SCHEMA_VERSIONS:
-                    raise DeviceCatalogIntegrityError("unsupported SQLite Catalog schema")
+                elif version not in READABLE_SCHEMA_VERSIONS or os.environ.get("PLASMA_CATALOG_PRODUCT_ONLY") == "1":
+                    raise DeviceCatalogIntegrityError("unsupported SQLite Catalog schema; clean replacement required")
                 row = conn.execute(
                     "SELECT revision_sha256 FROM active_catalog_revision WHERE singleton = 1"
                 ).fetchone()
@@ -2038,6 +2057,7 @@ def main() -> int:
     action.add_argument("--local-file", type=Path, help="JSON local Profile with namespace/manufacturer/icpn/profile")
     action.add_argument("--export-product", type=Path, help="export an approved engineering revision to a fresh product artifact")
     action.add_argument("--install-product", type=Path, help="install a trusted product artifact into an existing v5 Catalog")
+    action.add_argument("--seed-product", type=Path, help="first install a trusted product artifact; never overwrite")
     parser.add_argument("--expected-product-revision", help="trusted revision for product installation")
     parser.add_argument("--expected-parent", help="expected active product revision")
     parser.add_argument("--expected-source-revision", help="trusted engineering revision required for product export")
@@ -2047,6 +2067,12 @@ def main() -> int:
     parser.add_argument("--actor", help="authorized publisher identity (required for writes)")
     args = parser.parse_args()
     repository = CatalogSqliteShadowRepository(args.db)
+    if args.seed_product:
+        if not args.actor or not args.expected_product_revision:
+            parser.error("--actor and --expected-product-revision are required")
+        revision = repository.seed_product_snapshot(args.seed_product, expected_revision=args.expected_product_revision, actor=args.actor)
+        print(_encoded({"result": "PRODUCT_SEEDED", "revision_sha256": revision}))
+        return 0
     if args.install_product:
         if not args.actor or not args.expected_product_revision or not args.expected_parent:
             parser.error("--actor, --expected-product-revision and --expected-parent are required")

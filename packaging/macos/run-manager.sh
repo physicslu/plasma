@@ -34,5 +34,8 @@ mkdir -p "$USER_DATA_ROOT/state" "$LOG_ROOT"
 # Missing/unqualified data produces Selector HTTP 503; no Manifest fallback.
 : "${PLASMA_CATALOG_SQLITE_DB:=$USER_DATA_ROOT/state/catalog.sqlite3}"
 export PLASMA_CATALOG_SQLITE_DB
+if [ ! -e "$PLASMA_CATALOG_SQLITE_DB" ]; then
+  "$PYTHON_PATH" "$CURRENT_ROOT/runtime/manager/manager.pyz" --seed-catalog "$PLASMA_CATALOG_SQLITE_DB" >>"$LOG_PATH" 2>&1
+fi
 exec "$PYTHON_PATH" "$CURRENT_ROOT/runtime/manager/manager.pyz" \
   --config "$CONFIG_PATH" >>"$LOG_PATH" 2>&1

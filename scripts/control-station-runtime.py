@@ -41,80 +41,71 @@ FORBIDDEN_RUNTIME_BASENAMES = {
 }
 
 
-# OPF S5 / PR-C2: Plasma Manager owns the Catalog-only Device Selector. The
-# Manager zipapp ships the Selector's Python closure plus exactly the Catalog
-# data files it reads, determined at build time by tracing a warm-up and a full
-# sweep of every public (L1-L3) record. The PPU runtime ships none of this.
+# Engineering publication is build-side only. The runtime consumes a verified
+# Product SQLite seed plus the independent executable Programming Routes.
 DEVICE_SELECTOR_MODULE = "plasma_web.legacy_device_selector"
 MANAGER_CATALOG_DIR = "catalog"
 CATALOG_MANIFEST_RELATIVE = "data/device-catalog/production/icpn-v1-manifest.json"
-_SELECTOR_TRACE = r"""
-import json, os, string, sys
-root, python_root = sys.argv[1], sys.argv[2]
-sys.path.insert(0, python_root)
-os.environ["PLASMA_DEVICE_CATALOG_MANIFEST"] = os.path.join(root, "data", "device-catalog", "production", "icpn-v1-manifest.json")
-os.environ["PLASMA_IC_SUPPORT_ROOT"] = os.path.join(root, "data", "ic-support")
-os.environ.pop("PLASMA_RUNTIME_EVIDENCE_ROOT", None)
-root_prefix = os.path.abspath(root) + os.sep
-code_prefix = os.path.abspath(python_root) + os.sep
-files = set()
-def record(path):
-    path = os.path.abspath(path)
-    if path.startswith(root_prefix) and not path.startswith(code_prefix) and os.path.isfile(path):
-        files.add(os.path.relpath(path, root).replace(os.sep, "/"))
-def hook(event, args):
-    if event == "open" and isinstance(args[0], str):
-        record(args[0])
-sys.addaudithook(hook)
-import importlib
-# Evidence sets are checked for completeness with is_file() (no open event);
-# record every required set so the shipped Catalog is never partial.
-evidence = importlib.import_module("plasma_web.runtime_evidence_root")
-_available = evidence.source_files_available
-def _recording(evidence_root, required):
-    required = tuple(required)
-    if evidence_root is not None:
-        for rel in required:
-            record(os.path.join(str(evidence_root), rel))
-    return _available(evidence_root, required)
-evidence.source_files_available = _recording
-# Build-time source tracing is an explicit offline import, never a runtime
-# Selector fallback. Only the qualified SQLite snapshot is searched.
-import tempfile
+PRODUCT_CATALOG_FILE = "product.sqlite3"
+PRODUCT_CATALOG_REVISION_FILE = "product-revision.json"
+ROUTES_RELATIVE = "data/opf/programming-routes"
+_PUBLISH_CATALOG = r"""
+import json, os, sys, tempfile
 from pathlib import Path
+root, python_root, target = sys.argv[1:]
+sys.path.insert(0, python_root)
+os.environ["PLASMA_DEVICE_CATALOG_MANIFEST"] = str(Path(root) / "data/device-catalog/production/icpn-v1-manifest.json")
+os.environ["PLASMA_IC_SUPPORT_ROOT"] = str(Path(root) / "data/ic-support")
+os.environ["PLASMA_RUNTIME_EVIDENCE_ROOT"] = root
+os.environ.pop("PLASMA_CATALOG_PRODUCT_ONLY", None)
 from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository
 from plasma_web.programming_qualification import get_default_programming_qualification_registry
-_database_temporary = tempfile.TemporaryDirectory(prefix="plasma-selector-trace-")
-_database = Path(_database_temporary.name) / "catalog.sqlite3"
-CatalogSqliteShadowRepository(_database).import_verified_manifest(
-    Path(os.environ["PLASMA_DEVICE_CATALOG_MANIFEST"]),
-    qualification_registry=get_default_programming_qualification_registry(),
-)
-os.environ["PLASMA_CATALOG_SQLITE_DB"] = str(_database)
+with tempfile.TemporaryDirectory(prefix="plasma-engineering-catalog-") as temporary:
+    engineering = CatalogSqliteShadowRepository(Path(temporary) / "engineering.sqlite3")
+    source = engineering.import_verified_manifest(Path(os.environ["PLASMA_DEVICE_CATALOG_MANIFEST"]),
+                                                   qualification_registry=get_default_programming_qualification_registry())
+    revision = engineering.export_product_snapshot(Path(target), expected_source_revision=source, actor="engineering-publisher")
+print(json.dumps({"revision_sha256": revision}))
+"""
+_SELECTOR_TRACE = r"""
+import importlib, json, os, sys
+from pathlib import Path
+root, python_root, artifact, revision = sys.argv[1:]
+sys.path.insert(0, python_root)
+for name in ("PLASMA_DEVICE_CATALOG_MANIFEST", "PLASMA_IC_SUPPORT_ROOT", "PLASMA_RUNTIME_EVIDENCE_ROOT"):
+    os.environ.pop(name, None)
+os.environ["PLASMA_CATALOG_PRODUCT_ONLY"] = "1"
+from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository
+database = Path(root) / "product.sqlite3"
+CatalogSqliteShadowRepository(database).seed_product_snapshot(Path(artifact), expected_revision=revision, actor="release-packager")
+(Path(root) / "product-revision.json").write_text(json.dumps({"revision_sha256": revision}) + "\n", encoding="utf-8")
+os.environ["PLASMA_CATALOG_SQLITE_DB"] = str(database)
 selector = importlib.import_module("plasma_web.legacy_device_selector")
-selector.warm()
+counts = selector.warm()
 records = set()
-for token in string.ascii_uppercase + string.digits:
-    offset = 0
-    while True:
-        status, page = selector.search_response(f"q={token}&limit=100&offset={offset}")
-        if status != 200:
-            raise SystemExit(f"selector sweep failed: HTTP {status} {page}")
-        records.update(row["identifier"] for row in page["results"])
-        offset += 100
-        if offset >= page["total_count"]:
-            break
-# Console-driven Bundle programming (Gate 1, 2026-11-09): ship the shared
-# Bundle v3 writer and the committed Programming Routes with the Manager.
-from pathlib import Path as _Path
-routes_root = os.path.join(root, "data", "opf", "programming-routes")
-os.environ["PLASMA_PROGRAMMING_ROUTES_ROOT"] = routes_root
+offset = 0
+while True:
+    status, page = selector.search_response(f"q=&limit=100&offset={offset}")
+    if status != 200:
+        raise SystemExit(f"selector sweep failed: HTTP {status} {page}")
+    records.update((row["vendor"], row["identifier"]) for row in page["results"])
+    offset += 100
+    if offset >= page["total_count"]:
+        break
+if len(records) != sum(counts[str(level)] for level in (1, 2, 3)):
+    raise SystemExit("incomplete product Selector sweep")
+routes_root = Path(root) / "data/opf/programming-routes"
+os.environ["PLASMA_PROGRAMMING_ROUTES_ROOT"] = str(routes_root)
 importlib.import_module("plasma_manager.programming")
+importlib.import_module("plasma_manager.programming_profiles")
 bundle_v3 = importlib.import_module("plasma_opf.bundle_v3")
-if not bundle_v3.load_routes(_Path(routes_root)):
+if not bundle_v3.load_routes(routes_root):
     raise SystemExit("no Programming Routes found")
+files = ["product.sqlite3", "product-revision.json"] + [
+    p.relative_to(root).as_posix() for p in routes_root.rglob("*") if p.is_file()
+]
 modules = sorted(m for m in sys.modules if m.split(".")[0] in ("plasma_core", "plasma_web", "plasma_opf"))
-print(json.dumps({"files": sorted(files), "modules": modules, "records": len(records)}))
+print(json.dumps({"files": sorted(files), "modules": modules, "records": len(records), "revision_sha256": revision}))
 """
 
 
@@ -225,11 +216,16 @@ CATALOG_TREES = (
 
 
 def _export_canonical_catalog(repo_root: Path, destination: Path) -> None:
+    """Engineering source export only; never copied into the product payload."""
+    _export_committed_trees(repo_root, destination, CATALOG_TREES)
+
+
+def _export_committed_trees(repo_root: Path, destination: Path, trees: Sequence[str]) -> None:
     try:
         archive = subprocess.run(
             # No EOL conversion: archive output must be the raw committed blobs.
             ["git", "-C", str(repo_root), "-c", "core.autocrlf=false", "-c", "core.eol=lf",
-             "archive", "--format=tar", "HEAD", "--", *CATALOG_TREES],
+             "archive", "--format=tar", "HEAD", "--", *trees],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, timeout=300,
         ).stdout
     except (OSError, subprocess.SubprocessError) as exc:
@@ -243,46 +239,73 @@ def _export_canonical_catalog(repo_root: Path, destination: Path) -> None:
             bundle.extractall(destination)
 
 
+def publish_catalog(repo_root: Path, target: Path) -> str:
+    """Produce an independent approved Catalog artifact from committed engineering input."""
+    repo_root, target = repo_root.resolve(), target.resolve()
+    if target.exists():
+        raise RuntimePackagingError("refusing to overwrite Catalog artifact")
+    with tempfile.TemporaryDirectory(prefix="plasma-catalog-publish-") as temporary:
+        canonical = Path(temporary)
+        _export_canonical_catalog(repo_root, canonical)
+        try:
+            completed = subprocess.run(
+                [sys.executable, "-I", "-B", "-c", _PUBLISH_CATALOG,
+                 str(canonical), str(repo_root / "software" / "python"), str(target)],
+                cwd=canonical, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                text=True, timeout=900, check=True,
+            )
+            return json.loads(completed.stdout.strip().splitlines()[-1])["revision_sha256"]
+        except (OSError, subprocess.SubprocessError, ValueError, IndexError, KeyError) as exc:
+            detail = getattr(exc, "stderr", "") or ""
+            raise RuntimePackagingError(f"Catalog publication failed: {detail[-1500:]}") from exc
+
+
 @functools.lru_cache(maxsize=4)
-def _trace_device_selector(repo_root: Path) -> dict[str, object]:
-    canonical = Path(tempfile.mkdtemp(prefix="plasma-manager-catalog-"))
+def _initial_catalog_artifact(repo_root: Path) -> tuple[Path, str]:
+    directory = Path(tempfile.mkdtemp(prefix="plasma-approved-catalog-"))
+    atexit.register(shutil.rmtree, directory, True)
+    artifact = directory / PRODUCT_CATALOG_FILE
+    return artifact, publish_catalog(repo_root, artifact)
+
+
+@functools.lru_cache(maxsize=4)
+def _trace_device_selector(repo_root: Path, artifact: Path, revision: str) -> dict[str, object]:
+    canonical = Path(tempfile.mkdtemp(prefix="plasma-manager-product-"))
     atexit.register(shutil.rmtree, canonical, True)
-    _export_canonical_catalog(repo_root, canonical)
+    _export_committed_trees(repo_root, canonical, (ROUTES_RELATIVE,))
     try:
         completed = subprocess.run(
             [sys.executable, "-I", "-B", "-c", _SELECTOR_TRACE,
-             str(canonical), str(repo_root / "software" / "python")],
+             str(canonical), str(repo_root / "software" / "python"), str(artifact), revision],
             cwd=canonical, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             text=True, timeout=900, check=True,
         )
         trace = json.loads(completed.stdout.strip().splitlines()[-1])
     except (OSError, subprocess.SubprocessError, ValueError, IndexError) as exc:
         detail = getattr(exc, "stderr", "") or ""
-        raise RuntimePackagingError(
-            f"Manager Device Selector Catalog cannot be traced: {exc} {detail[-400:]}"
-        ) from exc
+        raise RuntimePackagingError(f"Manager Product Catalog trace failed: {detail[-1500:]}") from exc
     files = trace.get("files")
-    if not isinstance(files, list) or CATALOG_MANIFEST_RELATIVE not in files or not trace.get("records"):
-        raise RuntimePackagingError("Manager Device Selector trace found no public Catalog records")
+    if not isinstance(files, list) or PRODUCT_CATALOG_FILE not in files or not trace.get("records"):
+        raise RuntimePackagingError("Manager Product Catalog trace found no public records")
     trace["canonical_root"] = str(canonical)
     return trace
 
 
 def _manager_entrypoint() -> str:
     return (
+        "import json\n"
         "import os\n"
         "import sys\n"
         "from pathlib import Path\n"
-        "\n"
-        "# Packaged Device Selector Catalog (PR-C2); explicit settings win.\n"
         f"_catalog = Path(sys.argv[0]).resolve().parent / {MANAGER_CATALOG_DIR!r}\n"
-        f"if (_catalog / {CATALOG_MANIFEST_RELATIVE!r}).is_file():\n"
-        f"    os.environ.setdefault('PLASMA_DEVICE_CATALOG_MANIFEST', str(_catalog / {CATALOG_MANIFEST_RELATIVE!r}))\n"
-        "    os.environ.setdefault('PLASMA_IC_SUPPORT_ROOT', str(_catalog / 'data' / 'ic-support'))\n"
-        "    os.environ.setdefault('PLASMA_RUNTIME_EVIDENCE_ROOT', str(_catalog))\n"
-        "\n"
+        "os.environ['PLASMA_CATALOG_PRODUCT_ONLY'] = '1'\n"
+        f"os.environ.setdefault('PLASMA_PROGRAMMING_ROUTES_ROOT', str(_catalog / {ROUTES_RELATIVE!r}))\n"
+        "if len(sys.argv) == 3 and sys.argv[1] == '--seed-catalog':\n"
+        "    from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository\n"
+        f"    _revision = json.loads((_catalog / {PRODUCT_CATALOG_REVISION_FILE!r}).read_text(encoding='utf-8'))['revision_sha256']\n"
+        f"    CatalogSqliteShadowRepository(Path(sys.argv[2])).seed_product_snapshot(_catalog / {PRODUCT_CATALOG_FILE!r}, expected_revision=_revision, actor='control-station-installer')\n"
+        "    sys.exit(0)\n"
         "from plasma_manager.bootstrap_server import main\n"
-        "\n"
         "main()\n"
     )
 
@@ -297,7 +320,7 @@ def _copy_device_selector_catalog(repo_root: Path, files: Sequence[str], destina
         shutil.copyfile(source, target)
 
 
-def _build_manager_zipapp(repo_root: Path, destination: Path) -> tuple[str, str]:
+def _build_manager_zipapp(repo_root: Path, destination: Path, artifact: Path, revision: str) -> tuple[str, str]:
     manager_source = repo_root / "software" / "python" / "plasma_manager"
     if not manager_source.is_dir():
         raise RuntimePackagingError(f"Manager source package is missing: {manager_source}")
@@ -308,7 +331,7 @@ def _build_manager_zipapp(repo_root: Path, destination: Path) -> tuple[str, str]
     with tempfile.TemporaryDirectory(prefix="plasma-manager-zipapp-") as temporary:
         app_root = Path(temporary)
         shutil.copytree(manager_source, app_root / "plasma_manager")
-        trace = _trace_device_selector(repo_root)
+        trace = _trace_device_selector(repo_root, artifact, revision)
         python_root = repo_root / "software" / "python"
         for module in trace["modules"]:
             relative = Path(*str(module).split("."))
@@ -389,7 +412,8 @@ def _runtime_manifest(
     }
 
 
-def build_runtime(*, repo_root: Path, standalone_console: Path, output_dir: Path) -> Path:
+def build_runtime(*, repo_root: Path, standalone_console: Path, output_dir: Path,
+                  catalog_artifact: Path | None = None, catalog_revision: str | None = None) -> Path:
     repo_root = repo_root.resolve()
     standalone_console = standalone_console.resolve()
     output_dir = output_dir.resolve()
@@ -399,11 +423,17 @@ def build_runtime(*, repo_root: Path, standalone_console: Path, output_dir: Path
     _validate_standalone_console(standalone_console)
     node_requirement, python_requirement = _runtime_versions(repo_root)
 
+    if (catalog_artifact is None) != (catalog_revision is None):
+        raise RuntimePackagingError("Catalog artifact and trusted revision must be supplied together")
+    if catalog_artifact is None:
+        catalog_artifact, catalog_revision = _initial_catalog_artifact(repo_root)
+    else:
+        catalog_artifact = catalog_artifact.resolve()
     output_dir.mkdir(parents=True)
     try:
         shutil.copytree(standalone_console, output_dir / "console")
         pyyaml_version, license_text = _build_manager_zipapp(
-            repo_root, output_dir / "manager" / "manager.pyz"
+            repo_root, output_dir / "manager" / "manager.pyz", catalog_artifact, catalog_revision
         )
         license_dir = output_dir / "manager" / "THIRD_PARTY_LICENSES"
         license_dir.mkdir(parents=True, exist_ok=True)
@@ -474,6 +504,13 @@ def validate_runtime(runtime_dir: Path) -> dict[str, object]:
     if "from plasma_manager.bootstrap_server import main" not in entrypoint:
         raise RuntimePackagingError("Manager zipapp entrypoint does not expose Bootstrap routes")
 
+    catalog = runtime_dir / "manager" / MANAGER_CATALOG_DIR
+    if not (catalog / PRODUCT_CATALOG_FILE).is_file() or not (catalog / PRODUCT_CATALOG_REVISION_FILE).is_file():
+        raise RuntimePackagingError("Manager Product Catalog seed is missing")
+    if any(p.is_file() and p.relative_to(catalog).as_posix() not in (PRODUCT_CATALOG_FILE, PRODUCT_CATALOG_REVISION_FILE)
+           and not p.relative_to(catalog).as_posix().startswith(ROUTES_RELATIVE + "/") for p in catalog.rglob("*")):
+        raise RuntimePackagingError("engineering files in Manager Product Catalog payload")
+
     third_party = _require_mapping(manifest.get("third_party"), "third_party")
     pyyaml = _require_mapping(third_party.get("PyYAML"), "third_party.PyYAML")
     license_path = pyyaml.get("license")
@@ -530,6 +567,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     build_parser.add_argument("--standalone-console", required=True, type=Path)
     build_parser.add_argument("--output-dir", required=True, type=Path)
     build_parser.add_argument("--repo-root", type=Path, default=REPO_ROOT)
+    build_parser.add_argument("--catalog-artifact", type=Path)
+    build_parser.add_argument("--catalog-revision")
+    publish_parser = subparsers.add_parser("publish-catalog")
+    publish_parser.add_argument("--repo-root", type=Path, default=REPO_ROOT)
+    publish_parser.add_argument("--output", type=Path, required=True)
 
     validate_parser = subparsers.add_parser("validate")
     validate_parser.add_argument("runtime_dir", type=Path)
@@ -543,8 +585,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                 repo_root=args.repo_root,
                 standalone_console=args.standalone_console,
                 output_dir=args.output_dir,
+                catalog_artifact=args.catalog_artifact, catalog_revision=args.catalog_revision,
             )
             print(runtime)
+            return 0
+        if args.command == "publish-catalog":
+            print(json.dumps({"revision_sha256": publish_catalog(args.repo_root, args.output)}))
             return 0
         if args.command == "validate":
             print(json.dumps(validate_runtime(args.runtime_dir), indent=2, sort_keys=True))
