@@ -3,6 +3,10 @@ on:
   pull_request:
     paths:
       - 'pl/rtl/site/site_pin_mux.sv'
+      - 'pl/rtl/site/site_native_signals.sv'
+      - 'pl/projects/multi-protocol-native/**'
+      - 'pl/verification/test_site_native_signals_rtl.py'
+      - 'pl/verification/cocotb/test_site_native_signals.py'
       - 'pl/rtl/site/site_pin_axi.sv'
       - 'pl/verification/test_site_pin_axi_rtl.py'
       - 'pl/verification/cocotb/test_site_pin_axi.py'
@@ -13,6 +17,10 @@ on:
     branches: [main]
     paths:
       - 'pl/rtl/site/site_pin_mux.sv'
+      - 'pl/rtl/site/site_native_signals.sv'
+      - 'pl/projects/multi-protocol-native/**'
+      - 'pl/verification/test_site_native_signals_rtl.py'
+      - 'pl/verification/cocotb/test_site_native_signals.py'
       - 'pl/rtl/site/site_pin_axi.sv'
       - 'pl/verification/test_site_pin_axi_rtl.py'
       - 'pl/verification/cocotb/test_site_pin_axi.py'
@@ -34,9 +42,10 @@ jobs:
           python-version: '3.12'
       - run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends iverilog verilator
+          sudo apt-get install -y --no-install-recommends iverilog verilator tcl
           python -m pip install 'pytest==8.4.2' 'cocotb==1.9.2' 'cocotb-test==0.2.6'
       - run: |
           verilator --lint-only -Wall pl/rtl/site/site_pin_mux.sv
           verilator --lint-only -Wall --top-module site_pin_axi pl/rtl/site/site_pin_mux.sv pl/rtl/site/site_pin_axi.sv
-          python -m pytest -vv -s pl/verification/test_site_pin_mux_rtl.py pl/verification/test_site_pin_axi_rtl.py
+          verilator --lint-only -Wall pl/rtl/site/site_native_signals.sv
+          python -m pytest -vv -s pl/verification/test_site_pin_mux_rtl.py pl/verification/test_site_pin_axi_rtl.py pl/verification/test_site_native_signals_rtl.py
