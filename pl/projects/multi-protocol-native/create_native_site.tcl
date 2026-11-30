@@ -31,6 +31,34 @@ namespace eval plasma_native {
         addresses $site
         return [lindex {0x43C01000 0x43C02000 0x43C04000 0x43C05000} [expr {$site-1}]]
     }
+    # Stable PS-visible interrupt ABI. Disabled engines and absent Sites
+    # retain their slot, driven by a real constant-zero net.
+    proc irq_sources {cfg} {
+        set cfg [validate $cfg]
+        set sources {}
+        for {set site 1} {$site <= 4} {incr site} {
+            foreach kind {gpio swd uart spi iic} irq {irq site_irq ip2intc_irpt ip2intc_irpt iic2intc_irpt} {
+                if {$site <= [dict get $cfg SITE_COUNT] && ($kind eq "gpio" || [enabled $cfg $kind])} {
+                    lappend sources ${kind}_site$site/$irq
+                } else {
+                    lappend sources zero/dout
+                }
+            }
+        }
+        return $sources
+    }
+    proc wire_fixed_irqs {cfg} {
+        set sources [irq_sources $cfg]
+        create_bd_cell -type ip -vlnv xilinx.com:ip:xlconcat:2.1 irq_concat
+        set_property CONFIG.NUM_PORTS [llength $sources] [get_bd_cells irq_concat]
+        set k 0
+        foreach source $sources {
+            set sink irq_concat/In$k
+            connect_bd_net [require_one [get_bd_pins -quiet $source] $source] \
+                [require_one [get_bd_pins -quiet $sink] $sink]
+            incr k
+        }
+    }
     proc plan {cfg} {
         set cfg [validate $cfg]
         set windows [list [list common 0x43C03000 4096] [list lt02 0x43C0F000 4096] [list irq 0x43500000 65536]]
@@ -48,7 +76,7 @@ namespace eval plasma_native {
                 }
             }
         }
-        return [dict create windows $windows capabilities $caps site_present [expr {(1 << $n)-1}] site_ready 0 num_mi [llength $windows] root_mi [expr {3+$n}] site_mi [expr {1+([llength $windows]-3-$n)/$n}]]
+        return [dict create irq_sources [irq_sources $cfg] windows $windows capabilities $caps site_present [expr {(1 << $n)-1}] site_ready 0 num_mi [llength $windows] root_mi [expr {3+$n}] site_mi [expr {1+([llength $windows]-3-$n)/$n}]]
     }
     proc require_one {objects label} {
         if {[llength $objects] != 1} {error "NATIVE_BD_OBJECT_REQUIRED:$label"}

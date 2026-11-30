@@ -21,6 +21,28 @@ foreach n {1 2 4} {
         check {[dict get $plan capabilities] == $mask}
         check {[dict get $plan site_present] == (1 << $n)-1}
         check {[dict get $plan site_ready] == 0}
+        # Independent expected layout and production wiring spy, all 45 configs.
+        set expected_irq {}
+        for {set slot 0} {$slot < 20} {incr slot} {
+            set site [expr {$slot/5+1}]
+            set offset [expr {$slot%5}]
+            set kind [lindex {gpio swd uart spi iic} $offset]
+            set port [lindex {irq site_irq ip2intc_irpt ip2intc_irpt iic2intc_irpt} $offset]
+            if {$site <= $n && ($offset == 0 || ($mask & (1 << ($offset-1))))} {
+                lappend expected_irq ${kind}_site$site/$port
+            } else {
+                lappend expected_irq zero/dout
+            }
+        }
+        check {[dict get $plan irq_sources] eq $expected_irq}
+        set ::cells {}; set ::props {}; set ::nets {}
+        plasma_native::wire_fixed_irqs $cfg
+        check {$::cells eq {irq_concat}}
+        check {$::props eq {{CONFIG.NUM_PORTS 20 irq_concat}}}
+        check {[llength $::nets] == 20}
+        for {set slot 0} {$slot < 20} {incr slot} {
+            check {[lindex $::nets $slot] eq [list [lindex $expected_irq $slot] irq_concat/In$slot]}
+        }
         set windows [dict get $plan windows]
         set count 0
         foreach flag $flags {incr count $flag}
@@ -76,4 +98,4 @@ foreach n {1 2 4} {
 foreach bad {{8 1 1 1 1} {3 1 0 0 0} {0 1 0 0 0} {4 2 0 0 0} {4 0 0 0 0}} {
     check {[catch {plasma_native::config {*}$bad}]}
 }
-puts "45 compile configurations: Tcl plan and native cell-spy checks PASS"
+puts "45 compile configurations: Tcl plan, fixed 20-slot IRQ wiring and native cell-spy checks PASS"

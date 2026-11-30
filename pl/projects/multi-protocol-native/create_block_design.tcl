@@ -117,7 +117,6 @@ set_property CONFIG.AXI_BASE_ADDRESS 0x43C0F000 [get_bd_cells lt02_diag]
 bind_slave lt02_diag root_axi/M01_AXI 0x43C0F000 4K
 create_bd_cell -type ip -vlnv xilinx.com:ip:axi_intc:4.1 irq_ctrl
 bind_slave irq_ctrl root_axi/M02_AXI 0x43500000 64K
-set irqs {}
 for {set s 1} {$s <= $n} {incr s} {
     set a [plasma_native::addresses $s]
     set fab site${s}_axi
@@ -148,7 +147,6 @@ for {set s 1} {$s <= $n} {incr s} {
     foreach {signal ext} [list pads site${s}_pads permit_i site${s}_permit fault_i site${s}_fault] {
         make_bd_pins_external -name $ext [pin $pads/$signal]
     }
-    lappend irqs [pin $mux/irq]
     set m 1
     if {[plasma_native::enabled $cfg swd]} {
         set swd swd_site$s
@@ -161,7 +159,6 @@ for {set s 1} {$s <= $n} {incr s} {
         }
         net $adapt/swdio_i $swd/swdio_i
         net $swd/site_owned $mux/swd_owned
-        lappend irqs [pin $swd/site_irq]
     } else {
         net zero/dout $mux/swd_owned $adapt/swclk $adapt/swclk_oe $adapt/swdio_o $adapt/swdio_oe
     }
@@ -175,7 +172,6 @@ for {set s 1} {$s <= $n} {incr s} {
     if {$m != [dict get $layout site_mi]} {error "SITE_FABRIC_COUNT_MISMATCH"}
     set native [plasma_native::create $cfg $s [pin ps7_0/FCLK_CLK0] [pin reset_100m/peripheral_aresetn] \
         $uart_clk $spi_clk $spi_resetn $masters [get_bd_addr_spaces ps7_0/Data]]
-    foreach i [dict get $native irq] {lappend irqs $i}
     if {[dict exists $native uart]} {
         set uart [dict get $native uart]
         net $uart/sout $adapt/uart_tx
@@ -210,13 +206,8 @@ for {set s 1} {$s <= $n} {incr s} {
         net one/dout $adapt/iic_scl_t $adapt/iic_sda_t
     }
 }
-create_bd_cell -type ip -vlnv xilinx.com:ip:xlconcat:2.1 irq_concat
-set_property CONFIG.NUM_PORTS [llength $irqs] [get_bd_cells irq_concat]
-set k 0
-foreach irq $irqs {
-    connect_bd_net $irq [pin irq_concat/In$k]
-    incr k
-}
+# Fixed hardware IRQ indices, independent of compiled Site count or mask.
+plasma_native::wire_fixed_irqs $cfg
 set_property -dict [list CONFIG.C_KIND_OF_INTR 0x00000000 CONFIG.C_KIND_OF_LVL 0xFFFFFFFF \
     CONFIG.C_IRQ_IS_LEVEL 1] [get_bd_cells irq_ctrl]
 net irq_concat/dout irq_ctrl/intr
@@ -235,6 +226,30 @@ foreach item [dict get $layout windows] {
     }
 }
 validate_bd_design
+# Check actual Vivado BD nets, not just the source plan, before generation.
+if {[get_property CONFIG.NUM_PORTS [get_bd_cells irq_concat]] != 20 ||
+    [get_property CONFIG.C_NUM_INTR_INPUTS [get_bd_cells irq_ctrl]] != 20} {
+    error "FIXED_IRQ_WIDTH_MISMATCH"
+}
+set irq_report {}
+set k 0
+foreach source [dict get $layout irq_sources] {
+    set sink irq_concat/In$k
+    set source_net [plasma_native::require_one [get_bd_nets -of_objects [pin $source]] $source]
+    set sink_net [plasma_native::require_one [get_bd_nets -of_objects [pin $sink]] $sink]
+    if {$source_net ne $sink_net} {error "FIXED_IRQ_NET_MISMATCH:$k"}
+    lappend irq_report "$k $source"
+    incr k
+}
+foreach {source sink} {irq_concat/dout irq_ctrl/intr irq_ctrl/irq ps7_0/IRQ_F2P} {
+    set source_net [plasma_native::require_one [get_bd_nets -of_objects [pin $source]] $source]
+    set sink_net [plasma_native::require_one [get_bd_nets -of_objects [pin $sink]] $sink]
+    if {$source_net ne $sink_net} {error "FIXED_IRQ_PARENT_NET_MISMATCH:$source"}
+}
+file mkdir [file join $build_dir reports]
+set irq_file [open [file join $build_dir reports irq_map.rpt] w]
+puts $irq_file [join $irq_report "\n"]
+close $irq_file
 save_bd_design
 set bd [get_files */system.bd]
 generate_target all $bd
