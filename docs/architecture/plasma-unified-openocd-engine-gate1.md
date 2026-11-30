@@ -1,6 +1,6 @@
 # PLASMA Unified OpenOCD Engine & Generic Engine Deployment Retirement — Gate 1 設計
 
-- **狀態：** Owner 決策 Q1–Q6 已批准（2026-11-30）· **U1 Build 已實作（Host-only，見 §19）** · U2 部署／Selection 未實作 · 未部署 · HIL NOT_RUN
+- **狀態：** Owner 決策 Q1–Q6 已批准（2026-11-30）· **U1 Build 已合併（#1588，§19）** · **U2 Kit／Selection／Generic 部署退役已實作（#1590，§20）**，Z2 已部署並完成 H0–H7 Physical HIL
 - **基準：** `origin/main` `8e6e2ff4a`（2026-11-30，含 #1582／#1583／#1584／#1586）
 - **Owner 決策：** [ADR-0011](../adr/0011-unified-plasma-openocd-engine.md)
 - **範圍：** 唯讀 Gap Audit、架構提案、Migration／Acceptance Plan。不修改 Production Code、不重建或發行 Engine、不改 Engine Selection、不操作 SWPC／Z2／FPGA／DUT。
@@ -473,3 +473,27 @@ Reproducibility 證據：
    - 實體：在 U2 的 HIL 中執行。
 2. KL25：依 `klx.cfg` 的 SWD-only 變更，重新設計 Host readiness（例如不在 dummy 上選 transport，只解析設定），之後另外出具證據。
 3. Catalog provider 切換到 Unified identity（另開 Gate，即 U6），不得自動提升任何 level。
+
+---
+
+## 20. U2 實作：Kit、Install／Deploy Selection、Rollback、Generic 部署退役（2026-11-30）
+
+### 20.1 契約
+
+| 項目 | 實作 |
+|---|---|
+| Kit | `z2-ps-release.yml` 的 `plasma-openocd-engine` job 只產出 pinned Unified ARMv7 Engine。重用順序：pinned artifact 本身（cache key = pin 的 `artifact_sha256`，不編譯、不封裝）→ 同 `build_inputs_sha256` 的 sealed compile（只重新封裝）→ 兩者都沒有才編譯。每條路徑都必須 `check-pin`；Kit job 再 `check-pin` 一次並要求剛好一個 Engine。Generic job 已移除。 |
+| Installer | 只有 `openocd-runtime.py install`。PPU 端使用 `--require-unified`：Generic（v1/v2）artifact 在任何寫入前拒絕（exit 3、`mutation=false`、`OPENOCD_ENGINE_NOT_UNIFIED`）。相同 `engine_id` 已安裝且位元組相同 → reuse。v3 不寫 `install/openocd-runtime.json`。 |
+| Selection authority | `ppu_site_engine.py`（`install`／`install-selected-admission` 已移除）：讀 v3 `plasma-runtime.json`（`engine_id == 目錄名`、`binary_sha256`、`admission_sha256`、driver／ABI），pre-U2 v1 `plasma-engine.json` 只為明確 rollback 保留可選，Generic（schema 2）回 `ENGINE_NOT_SITE_CAPABLE`。`selection_for_engine(engine_id)` 只處理 Kit 指名的一個 Engine，不猜目錄、不 fallback；SWCLK 沿用現有 record（首次 2000 kHz）。新增 `status`。 |
+| Deploy 交易 | `plasmactl-z2-ps` 安裝後把 `engine_id` 傳給 coordinator（`--openocd-engine-id`）。coordinator 從**已驗證 Release 的 control plane**（同 commit）載入 `ppu_site_engine.py`，在 verify 階段檢查 Engine 與 Release `site_adapter` ABI（失敗 = `verify_failed`，零變更）。control plane 安裝後、Runtime activation 前，若 selection 會改變：先把 previous record 完整 bytes＋SHA-256 寫入 `deployment-engine-selection.json`（0600、同 lock、同 transaction id），再原子寫入新 record，並以 Worker 自己的 `load_engine` 驗證。Selection 不變（Runtime-only、同 Release 重部署）→ 不寫、不切換。 |
+| Rollback／失敗／中斷 | Activation rollback（`on_rollback`）先還原 selection，再還原 control plane 並重啟 Worker；任何非 `runtime_active` 結局（含 installer 自身 rollback 前的例外）都還原 previous selection；中斷的交易在下一次 admission 時還原（冪等），交易仍維持 `recovery_required`，不盲目重送。 |
+| 為何不寫進 `deployment.json` | pre-U2 coordinator 以 `DeploymentRecord(**journal)` 讀 journal，未知欄位即判定 unreadable；之後 rollback 到舊 Runtime 時仍需讀得懂 journal，所以 Engine 交易紀錄是同目錄的獨立檔。 |
+| status／verify | `plasmactl status z2-ps` 顯示 Selected `engine_id`、版本、binary digest、driver ABI、SWCLK；`verify` 要求 selection READY（本次有安裝時要等於 Kit Engine）。 |
+| Gateway 診斷 | `openocd-control-plane` 讀 `site-worker-engine.json`，重新檢查 binary digest，以 dummy＋Tcl `version` 執行 Selected Engine；沒有 selection = `INTERFACE_NOT_CONFIGURED`（不 fallback 到 receipt）。 |
+| 保留 | #1584 exit 3／`mutation=false`／preinstall-recovery 分類（plasmactl 的安裝訊息字串不變）、Batch、Site Ownership、FPGA Binding、Managed Lifecycle、Root Guard。Z2 歷史 Engine 目錄不刪除。 |
+| 移除 | `scripts/plasma_site2_engine_maintenance_path2.py`（一次性工具，已 pin 到退役的 Admission `c6dd05e6`，且依賴已移除的 `install-selected-admission`）。 |
+
+### 20.2 證據
+
+- Host-only：`test_unified_engine_deployment_transaction.py`（Fresh install、Engine-only／Runtime-only、同 Release 重部署、Artifact reuse、無效 digest／ABI／Generic／id 拒絕、selection 寫入失敗、activation rollback、control plane rollback 失敗、非預期失敗、中斷復原、journal 相容性、Generic artifact exit 3）、`test_ppu_site_engine.py`、`test_openocd_control_plane_diagnostic.py`、workflow 契約測試。
+- Physical：[U2 deploy + HIL evidence](../evidence/unified-openocd-u2-2026-11-30/README.md)。
