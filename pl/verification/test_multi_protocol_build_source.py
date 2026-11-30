@@ -64,3 +64,29 @@ def test_hwh_verifier_negative_control(tmp_path):
     ET.ElementTree(root).write(path)
     with pytest.raises(ValueError,match="HWH_DISABLED_OR_MISSING_IP"):
         v.verify(path,n,mask,image_id,source)
+
+@pytest.mark.parametrize("n",[1,2,4])
+def test_z7_lite_r11_symmetric_pin_contract(tmp_path,n):
+    # Independent R11 vendor header reference in physical contact order.
+    # "-" represents a supply or ground; last eight are not allocated.
+    headers={
+        "JP1":"N17 P18 R16 R17 T16 U17 W18 W19 Y18 Y19 - - Y16 Y17 V17 V18 W14 Y14 V16 W16 T17 R18 V12 W13 T14 T15 T11 T10 - - V15 W15 P14 R14 U14 U15 U13 V13 T12 U12".split(),
+        "JP2":"L16 L17 H15 G15 F16 F17 E18 E19 B19 A20 - - D19 D20 E17 D18 H16 H17 G19 G20 J18 H18 K16 J16 C20 B20 G17 G18 - - L19 L20 F19 F20 M19 M20 K19 J19 J20 H20".split(),
+    }
+    xdc=tmp_path/"board.xdc"
+    script=f'source {{{PROJECT/"board_profiles.tcl"}}}\nplasma_board::write_xdc z7-lite {n} {{{xdc}}}\n'
+    out=subprocess.run(["tclsh"],input=script,text=True,capture_output=True,check=True)
+    assert not out.stderr
+    lines=xdc.read_text().splitlines()
+    assert len(lines)==14*n
+    for s in range(1,n+1):
+        contacts=list(range(1,11))+list(range(13,17)) if s%2 else list(range(17,29))+[31,32]
+        header=headers["JP1" if s<=2 else "JP2"]
+        for idx,contact in enumerate(contacts):
+            port=f"site{s}_pads[{idx}]" if idx<12 else f"site{s}_"+("permit" if idx==12 else "fault")
+            pull="" if idx<12 else (" PULLDOWN TRUE" if idx==12 else " PULLUP TRUE")
+            expected=f"set_property -dict {{PACKAGE_PIN {header[contact-1]} IOSTANDARD LVCMOS33{pull}}} [get_ports {{{port}}}]"
+            assert lines[(s-1)*14+idx]==expected
+    pins=re.findall(r"PACKAGE_PIN\s+([A-Z]+\d+)",xdc.read_text())
+    assert len(set(pins))==14*n
+    assert not {"T12","U12"}.intersection(pins)

@@ -109,10 +109,12 @@ def main():
         # and runtime admission remain unchanged and out of Phase 1 scope.
         receipt["schema"]="plasma.fpga.multi_protocol.host_build.v1"
         receipt["status"]="HOST_BUILD_OUTPUT_REVIEW_REQUIRED"
-        manifest=d/"manifest.json";manifest.write_text(json.dumps(receipt,indent=2,sort_keys=True)+"\n")
+        manifest=d/"plasma-image-manifest.json";manifest.write_text(json.dumps(receipt,indent=2,sort_keys=True)+"\n")
         receipt["manifest_sha256"]=v.sha(manifest)
         (d/"SHA256SUMS").write_text("".join(f"{v.sha(x)}  {x.name}\n" for x in (bit,hwh,binary,manifest)))
         receipt["sha256sums_sha256"]=v.sha(d/"SHA256SUMS")
+        # Trusted Path 2 already uploads *.rpt; exact hash-index bytes, not a signoff claim.
+        (out/"reports"/"artifact_sha256.rpt").write_bytes((d/"SHA256SUMS").read_bytes())
     except (OSError,ValueError,IndexError,KeyError) as exc:
         emit(dict(receipt,status="FAIL",error=str(exc)[:500]));return 2
     emit(receipt);return 0

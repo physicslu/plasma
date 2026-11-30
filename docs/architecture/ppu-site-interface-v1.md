@@ -43,3 +43,7 @@ Counts exclude power and optional SWO/flow control. A group assignment does not 
 - First implementation four Sites (48 DUT digital signals); future eight (96). Internal controls and independent management wiring are additional; board/package/bank availability, voltage standards, cable return path and low-voltage drop remain to be checked. Four Sites do not imply eight or a single-image fit.
 
 See [protocol specification](programming-interface-spec-v1.md), [integration](fpga-ip-integration-spec-v1.md) and [verification](fpga-ip-verification-plan-v1.md). No RTL, PCB, hardware or deployment authorization in this document.
+
+## Board-to-DIB mapping (Phase 1)
+
+The owner-approved Z7-LITE R11 symmetric 56-PL-pin mapping is recorded in [board pin mapping](../../pl/projects/multi-protocol-native/board-pin-mapping.md). These are development-board contacts, NOT the standard IDC contacts. PERMIT/FAULT are separate DIB-to-FPGA safety inputs, not additional IDC pins. The final numbered IDC 1–20 assignment and DIB electrical sign-off remain separate, pending hardware design. Existing PYNQ-Z2 SWD pair locations unchanged.

@@ -14,13 +14,15 @@ namespace eval plasma_board {
                       {V6 Y6 B19 U7 C20 Y8 A20 Y9 U8 W6 Y7 F20 W9 Y11}]]
             }
             z7-lite {
-                # R11 header table, omit JP1 shared PL LED/key pins T12/U12.
+                # Owner-approved R11 symmetric: Sites 1/2 JP1, Sites 3/4 JP2.
+                # Each header uses pins 1..10,13..28,31..32; power/GND excluded.
+                # JP1 39/40 (T12/U12) excluded; see board-pin-mapping.md.
                 return [dict create part xc7z010clg400-1 crystal 33.333333 board_part {} \
                     pins [list \
                       {N17 P18 R16 R17 T16 U17 W18 W19 Y18 Y19 Y16 Y17 V17 V18} \
                       {W14 Y14 V16 W16 T17 R18 V12 W13 T14 T15 T11 T10 V15 W15} \
-                      {P14 R14 U14 U15 U13 V13 L16 L17 H15 G15 F16 F17 E18 E19} \
-                      {B19 A20 D19 D20 E17 D18 H16 H17 G19 G20 J18 H18 K16 J16}]]
+                      {L16 L17 H15 G15 F16 F17 E18 E19 B19 A20 D19 D20 E17 D18} \
+                      {H16 H17 G19 G20 J18 H18 K16 J16 C20 B20 G17 G18 L19 L20}]]
             }
             default {error "BOARD_TARGET_UNSUPPORTED"}
         }

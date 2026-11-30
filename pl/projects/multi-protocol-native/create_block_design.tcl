@@ -12,7 +12,16 @@ proc optional_net {source sink} {
 proc fabric {name mi upstream} {
     if {$mi < 1 || $mi > 16} {error "FABRIC_MI_LIMIT"}
     create_bd_cell -type ip -vlnv xilinx.com:ip:axi_interconnect:2.1 $name
-    set_property -dict [list CONFIG.NUM_SI 1 CONFIG.NUM_MI $mi] [get_bd_cells $name]
+    set props [list CONFIG.NUM_SI 1 CONFIG.NUM_MI $mi]
+    # Fourth build showed PS7 GP0 -> SWD FIFO write-enable as critical.
+    # Insert AMD register slices only at root ingress and per-Site egress.
+    if {$name eq "root_axi"} {
+        lappend props CONFIG.S00_HAS_REGSLICE 1
+        for {set k 3} {$k < $mi} {incr k} {
+            lappend props [format CONFIG.M%02d_HAS_REGSLICE $k] 1
+        }
+    }
+    set_property -dict $props [get_bd_cells $name]
     connect_bd_intf_net [intf $upstream] [intf $name/S00_AXI]
     net ps7_0/FCLK_CLK0 $name/ACLK $name/S00_ACLK
     net reset_100m/peripheral_aresetn $name/ARESETN $name/S00_ARESETN
@@ -57,7 +66,7 @@ set uart_clk {}
 set spi_clk {}
 if {[plasma_native::enabled $cfg uart] || [plasma_native::enabled $cfg spi]} {
     create_bd_cell -type ip -vlnv xilinx.com:ip:clk_wiz:6.0 ref_clocks
-    set props [list CONFIG.PRIM_IN_FREQ 100 CONFIG.USE_RESET false]
+    set props [list CONFIG.PRIM_IN_FREQ 100 CONFIG.PRIM_SOURCE No_buffer CONFIG.USE_RESET false]
     if {[plasma_native::enabled $cfg uart]} {
         lappend props CONFIG.CLKOUT1_REQUESTED_OUT_FREQ 48
         set uart_clk [pin ref_clocks/clk_out1]
