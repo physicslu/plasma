@@ -206,11 +206,39 @@ def validate_p1_path_filter_contracts() -> None:
     ):
         forbid(read(name), "docs/README.md", owner=f"P1 docs trigger: {name}")
 
-    # Packaging acceptance must be explicit, never transitively triggered by
-    # ordinary Web/Manager/ICPN changes. Product release format stays gated on
-    # the narrow release manifest/source contract.
+    # Owner-approved ADR-0011 exception: only Controller packaging inputs
+    # trigger the three-platform runtime gate. Ordinary Web/Manager/ICPN
+    # changes must not transitively trigger this expensive matrix.
+    source = read("control-station-runtime.yml")
+    require(source, "  workflow_dispatch:", owner="Controller packaging manual entry")
+    require(source, "  pull_request:", owner="Controller packaging PR entry")
+    require(source, "  push:", owner="Controller packaging main entry")
+    require(source, "    branches: [main]", owner="Controller packaging main only")
+    expected_packaging_paths = {
+        '.github/workflows/control-station-runtime.yml',
+        'scripts/control-station-*.py',
+        'scripts/product-release.py',
+        'software/python/pyproject.toml',
+        'software/python/plasma_manager/asgi.py',
+        'software/python/tests/test_control_station_*.py',
+        'software/python/tests/test_manager_asgi.py',
+        'software/web/package.json',
+        'software/web/package-lock.json',
+        'software/web/next.config.ts',
+        'release/product.json',
+    }
+    actual_packaging_paths = [
+        line.strip()[3:-1]
+        for line in source.splitlines()
+        if line.startswith('      - "') and line.endswith('"')
+    ]
+    if set(actual_packaging_paths) != expected_packaging_paths or any(
+        actual_packaging_paths.count(path) != 2 for path in expected_packaging_paths
+    ):
+        raise SystemExit("Controller packaging: exact PR/main path-filter contract changed")
+
+    # Native platform installers remain explicit, never triggered by routine PRs.
     for name in (
-        "control-station-runtime.yml",
         "macos-control-station-installer.yml",
         "windows-control-station-installer.yml",
     ):

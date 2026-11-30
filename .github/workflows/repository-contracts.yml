@@ -165,6 +165,7 @@ jobs:
               "scripts/tests/test-ci-domain-boundaries.py",
               "scripts/ci/device-catalog-trigger-governance.py",
               "scripts/ci/ppu-network-trigger.py",
+              ".github/workflows/control-station-runtime.yml",
               ".github/workflows/python-tests.yml",
               ".github/workflows/ic-support-validation.yml",
               ".github/workflows/ppu-release.yml",
