@@ -19,7 +19,7 @@ module site_pin_axi (
  logic [11:0] gpio_dir, gpio_out, gpio_od, gpio_in;
  logic [11:0] irq_mask, irq_rise, irq_fall, irq_status, gpio_prev;
  logic commit, commit_ok, commit_error, route_busy;
- logic done_q, error_q;
+ logic done_q, error_q, inflight_q;
  logic [31:0] read_data;
  logic read_valid, write_valid;
  logic [11:0] irq_clear;
@@ -27,15 +27,16 @@ module site_pin_axi (
  assign wready = rst_n && !w_pending && !bvalid;
  assign arready = rst_n && !rvalid;
  assign irq = |(irq_status & irq_mask);
- wire write_fire = aw_pending && w_pending && !bvalid;
+ logic write_fire;
+ assign write_fire = aw_pending && w_pending && !bvalid;
  always_comb begin
    write_valid = strb_q == 4'hf;
    case (addr_q)
-     16'h0010,16'h0014,16'h001c: write_valid = write_valid && !site_busy && !route_busy && !fault && permit && data_q[31:12]==0;
+     16'h0010,16'h0014,16'h001c: write_valid = write_valid && !site_busy && !inflight_q && !route_busy && !fault && permit && data_q[31:12]==0;
      16'h0030,16'h0034,16'h0038,16'h003c: write_valid = write_valid && data_q[31:12]==0;
-     16'h0048: write_valid = write_valid && data_q==32'h1 && !site_busy && !route_busy && !fault && permit;
-     16'h0100: write_valid = write_valid && !route_busy && !site_busy;
-     16'h0104: write_valid = write_valid && !route_busy && !site_busy && data_q[31:16]==0;
+     16'h0048: write_valid = write_valid && data_q==32'h1 && !site_busy && !inflight_q && !route_busy && !fault && permit;
+     16'h0100: write_valid = write_valid && !inflight_q && !route_busy && !site_busy;
+     16'h0104: write_valid = write_valid && !inflight_q && !route_busy && !site_busy && data_q[31:16]==0;
      default: write_valid = 1'b0;
    endcase
  end
@@ -54,7 +55,7 @@ module site_pin_axi (
      16'h0034: read_data={20'h0,irq_rise};
      16'h0038: read_data={20'h0,irq_fall};
      16'h003c: read_data={20'h0,irq_status};
-     16'h004c: read_data={29'h0,error_q,done_q,route_busy | commit};
+     16'h004c: read_data={29'h0,error_q,done_q,inflight_q};
      16'h0100: read_data=shadow_q[31:0];
      16'h0104: read_data={16'h0,shadow_q[47:32]};
      16'h0140: read_data=active_route[31:0];
@@ -68,13 +69,13 @@ module site_pin_axi (
      bvalid<=0; bresp<=0; rvalid<=0; rresp<=0; rdata<=0;
      shadow_q<=0; gpio_dir<=0; gpio_out<=0; gpio_od<=0;
      irq_mask<=0; irq_rise<=0; irq_fall<=0; irq_status<=0; gpio_prev<=0;
-     commit<=0; done_q<=0; error_q<=0;
+     commit<=0; done_q<=0; error_q<=0; inflight_q<=0;
    end else begin
      commit<=0;
      gpio_prev<=gpio_in;
      irq_status<=(irq_status & ~irq_clear) | ((gpio_in & ~gpio_prev)&irq_rise) | ((~gpio_in & gpio_prev)&irq_fall);
-     if (commit_ok) done_q<=1;
-     if (commit_error) error_q<=1;
+     if (commit_ok) begin done_q<=1; inflight_q<=0; end
+     if (commit_error) begin error_q<=1; inflight_q<=0; end
      if (awready && awvalid) begin aw_pending<=1; addr_q<=awaddr; end
      if (wready && wvalid) begin w_pending<=1; data_q<=wdata; strb_q<=wstrb; end
      if (write_fire) begin
@@ -86,7 +87,7 @@ module site_pin_axi (
          16'h0030: irq_mask<=data_q[11:0];
          16'h0034: irq_rise<=data_q[11:0];
          16'h0038: irq_fall<=data_q[11:0];
-         16'h0048: begin commit<=1; done_q<=0; error_q<=0; end
+         16'h0048: begin commit<=1; done_q<=0; error_q<=0; inflight_q<=1; end
          16'h0100: shadow_q[31:0]<=data_q;
          16'h0104: shadow_q[47:32]<=data_q[15:0];
          default: ;
