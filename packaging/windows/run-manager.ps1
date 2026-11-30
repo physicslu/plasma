@@ -56,5 +56,9 @@ if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable('PLASMA_C
 }
 
 $runtime = Join-Path $PSScriptRoot '..\runtime\manager\manager.pyz'
+if (-not (Test-Path -LiteralPath $env:PLASMA_CATALOG_SQLITE_DB)) {
+    & $python $runtime --seed-catalog $env:PLASMA_CATALOG_SQLITE_DB
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
 & $python $runtime --config $configPath
 exit $LASTEXITCODE

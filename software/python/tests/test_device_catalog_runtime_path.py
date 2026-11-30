@@ -123,13 +123,14 @@ class DeviceCatalogRuntimePathTests(unittest.TestCase):
             with self.assertRaisesRegex(DeviceCatalogIntegrityError, "invalid sha256"):
                 DeviceCatalog.from_manifest(manifest)
 
-    def test_render_start_exports_checkout_production_manifest(self) -> None:
+    def test_render_start_uses_approved_product_artifact(self) -> None:
         script = (REPOSITORY_ROOT / "scripts/render-start.sh").read_text(encoding="utf-8")
-        self.assertIn("PLASMA_DEVICE_CATALOG_MANIFEST", script)
-        self.assertIn("data/device-catalog/production/icpn-v1-manifest.json", script)
-        self.assertIn('export PLASMA_DEVICE_CATALOG_MANIFEST="${catalog_manifest}"', script)
-        self.assertIn("Missing production Device Catalog manifest", script)
-        self.assertIn("python -m plasma_web.device_catalog --manifest", script)
+        self.assertIn("Missing approved Product Catalog artifact", script)
+        self.assertIn("product-revision.json", script)
+        self.assertIn("seed_product_snapshot(", script)
+        self.assertIn("PLASMA_CATALOG_PRODUCT_ONLY=1", script)
+        self.assertNotIn("data/device-catalog/production/icpn-v1-manifest.json", script)
+        self.assertNotIn("import_verified_manifest(", script)
         self.assertNotIn("openocd-parts-canonical.csv", script)
 
 

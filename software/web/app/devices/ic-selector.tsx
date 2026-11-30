@@ -643,7 +643,7 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
               {selected.manufacturer_device_basic_profile && (
                 <>
                   <div><dt>Device Basic Profile</dt><dd>{selected.manufacturer_device_basic_profile.profile_id}</dd></div>
-                  <div><dt>{zh ? "Device Basic 來源" : "Device Basic source"}</dt><dd>ST official · {selected.manufacturer_device_basic_profile.evidence.observed_at_utc}</dd></div>
+                  <div><dt>{zh ? "Device Basic 來源" : "Device Basic source"}</dt><dd>ST official · {selected.manufacturer_device_basic_profile.evidence?.observed_at_utc ?? (zh ? "產品目錄已發布" : "Published product Catalog")}</dd></div>
                 </>
               )}
               <div><dt>OpenOCD</dt><dd>{backendLabel(selected.backend.mapping_status)}</dd></div>
@@ -731,7 +731,7 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
               {selected.programming_qualification?.family_ready && (
                 <div><dt>PPU Ready · Family Ready</dt><dd>
                   {selected.programming_qualification.family_ready.group_id}
-                  {" · "}<a href={selected.programming_qualification.family_ready.manufacturer_guide.uri} target="_blank" rel="noopener noreferrer">{selected.programming_qualification.family_ready.manufacturer_guide.document}</a>
+                  {selected.programming_qualification.family_ready.manufacturer_guide && <>{" · "}<a href={selected.programming_qualification.family_ready.manufacturer_guide.uri} target="_blank" rel="noopener noreferrer">{selected.programming_qualification.family_ready.manufacturer_guide.document}</a></>}
                   {` · OpenOCD ${selected.programming_qualification.family_ready.provider.target_config}`}
                   {` · ${selected.programming_qualification.family_ready.erase_unit_bytes} bytes/page`}
                   {` · ${zh ? "直接 HIL 參考配置" : "Direct HIL anchor"}: ${selected.programming_qualification.family_ready.anchor_configuration_id}`}

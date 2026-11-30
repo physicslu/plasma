@@ -5,16 +5,14 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 python_dir="${repo_root}/software/python"
 config_path="${python_dir}/config/render-demo.yaml"
 console_root="${repo_root}/software/web/dist/standalone"
-state_root="/tmp/plasma-render"
+state_root="${PLASMA_RENDER_STATE_ROOT:-/tmp/plasma-render}"
 public_port="${PORT:-10000}"
 gateway_port="${PLASMA_RENDER_GATEWAY_PORT:-18080}"
 manager_port="${PLASMA_RENDER_MANAGER_PORT:-18180}"
 ppu_alias="${PLASMA_RENDER_PPU_ALIAS:-render-demo-ppu}"
 flash_bytes="${PLASMA_RENDER_FLASH_BYTES:-1048576}"
 engineering_enabled="${PLASMA_RENDER_ENGINEERING_MOCK:-1}"
-catalog_manifest="${PLASMA_DEVICE_CATALOG_MANIFEST:-${repo_root}/data/device-catalog/production/icpn-v1-manifest.json}"
-ic_support_root="${PLASMA_IC_SUPPORT_ROOT:-${repo_root}/data/ic-support}"
-runtime_evidence_root="${PLASMA_RUNTIME_EVIDENCE_ROOT:-${repo_root}}"
+catalog_dir="${PLASMA_RENDER_PRODUCT_CATALOG_DIR:-${repo_root}/software/web/dist/product-catalog}"
 server_pid=""
 gateway_pid=""
 manager_pid=""
@@ -43,63 +41,14 @@ if [[ ! -f "${console_root}/server.js" ]]; then
   printf '[render-start] Missing built Control Station runtime: %s/server.js\n' "${console_root}" >&2
   exit 69
 fi
-if [[ ! -f "${catalog_manifest}" ]]; then
-  printf '[render-start] Missing production Device Catalog manifest: %s\n' "${catalog_manifest}" >&2
+if [[ ! -f "${catalog_dir}/product.sqlite3" || ! -f "${catalog_dir}/product-revision.json" ]]; then
+  printf '[render-start] Missing approved Product Catalog artifact: %s\n' "${catalog_dir}" >&2
   exit 69
 fi
-if [[ ! -d "${ic_support_root}/profiles" || ! -d "${ic_support_root}/bindings" ]]; then
-  printf '[render-start] Missing repository-owned IC Support data root: %s\n' "${ic_support_root}" >&2
-  exit 69
-fi
-export PLASMA_DEVICE_CATALOG_MANIFEST="${catalog_manifest}"
-if [[ ! -d "${runtime_evidence_root}" ]]; then
-  printf '[render-start] Missing full source-evidence root: %s\n' "${runtime_evidence_root}" >&2
-  exit 69
-fi
-export PLASMA_RUNTIME_EVIDENCE_ROOT="${runtime_evidence_root}"
-export PLASMA_IC_SUPPORT_ROOT="${ic_support_root}"
-
-# Fail closed before binding a public socket. These checks validate the two
-# repository-owned data roots used by the public Device Selector runtime.
-python -m plasma_web.device_catalog --manifest "${catalog_manifest}" >/dev/null
-python -m plasma_core.ic_support --summary >/dev/null
-
-# A complete Render checkout must never silently omit H5/C5 candidate metadata.
-# All records are source-only; preflight does not activate execution routes.
-python - <<'PY'
-from plasma_web.runtime_evidence_root import default_runtime_evidence_root
-from plasma_web.backend_candidate_registry import get_default_backend_candidate_registry
-from plasma_web.backend_source_reference import default_pinned_upstream
-from plasma_web.openocd_provider_registry import get_default_openocd_provider_registry
-from plasma_web.device_catalog import get_default_device_catalog
-from plasma_web.nxp_manufacturer_device_evidence import get_default_nxp_manufacturer_device_evidence
-
-root = default_runtime_evidence_root()
-if root is None or not root.is_dir():
-    raise SystemExit("[render-start] explicit OpenOCD source-evidence root unavailable")
-if get_default_backend_candidate_registry().size != 362:
-    raise SystemExit("[render-start] H5/C5 research candidates not fully present")
-provider = get_default_openocd_provider_registry()
-if provider is None or provider.inventory != {
-    "openocd-upstream": 4193,
-    "openocd-st-h5-research": 190,
-    "openocd-st-c5-stldr-research": 172,
-}:
-    raise SystemExit("[render-start] source-only OpenOCD provider inventory missing")
-if default_pinned_upstream() is None:
-    raise SystemExit("[render-start] pinned OpenOCD source reference missing")
-
-# L0 manufacturer evidence is internal-only. Use an exact MCXA185 device,
-# which the pinned NXP SEC 26.06 MCX A route evidence keeps at Level 0.
-# MCXA132 is now Level 1 and must not be used for this negative control.
-catalog = get_default_device_catalog()
-mcx_record = catalog.resolve("NXP", "MCXA185VLH")
-if mcx_record is None:
-    raise SystemExit("[render-start] NXP Level 0 identity missing from internal catalog")
-mcx_evidence = get_default_nxp_manufacturer_device_evidence().resolve_exact(mcx_record)
-if not isinstance(mcx_evidence, dict) or mcx_evidence.get("icpn") != "MCXA185VLH":
-    raise SystemExit("[render-start] installed NXP Level 0 evidence path is broken")
-PY
+# Build-time source qualification is independent of runtime.
+unset PLASMA_DEVICE_CATALOG_MANIFEST PLASMA_IC_SUPPORT_ROOT PLASMA_RUNTIME_EVIDENCE_ROOT
+export PLASMA_CATALOG_PRODUCT_ONLY=1
+export PLASMA_PROGRAMMING_ROUTES_ROOT="${repo_root}/data/opf/programming-routes"
 
 
 cleanup() {
@@ -117,23 +66,29 @@ trap 'exit 0' INT TERM
 mkdir -p "${state_root}/output" "${state_root}/logs" "${state_root}/engineering"
 manager_config="${state_root}/manager.yaml"
 observation_db="${state_root}/manager-observations.sqlite3"
-# The disposable Mock CD demo provisions its SQLite Catalog before launching
-# Manager; live Selector reads never import the source Manifest on demand.
+# A missing database can be seeded only from the trusted build artifact.
+# Existing state is never silently replaced or migrated.
 export PLASMA_CATALOG_SQLITE_DB="${state_root}/catalog.sqlite3"
-python - <<'PY'
+python - "${catalog_dir}" <<'PY'
+import json
 import os
+import sys
 from pathlib import Path
 from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository
 from plasma_web.catalog_sqlite_selector import read_selector_view
-from plasma_web.programming_qualification import get_default_programming_qualification_registry
 
+artifact_root = Path(sys.argv[1])
+revision = json.loads((artifact_root / "product-revision.json").read_text(encoding="utf-8"))["revision_sha256"]
+artifact = artifact_root / "product.sqlite3"
+CatalogSqliteShadowRepository(artifact).read_product_snapshot(expected_revision=revision)
 db = Path(os.environ["PLASMA_CATALOG_SQLITE_DB"])
 if not db.exists():
-    CatalogSqliteShadowRepository(db).import_verified_manifest(
-        Path(os.environ["PLASMA_DEVICE_CATALOG_MANIFEST"]),
-        qualification_registry=get_default_programming_qualification_registry(),
-    )
-read_selector_view(str(db))  # reject stale, incomplete or corrupt DB; no fallback
+    CatalogSqliteShadowRepository(db).seed_product_snapshot(
+        artifact, expected_revision=revision, actor="render-build-publisher")
+catalog, qualifications, _ = read_selector_view(str(db))
+record = catalog.resolve("NXP", "MCXA185VLH")
+if record is None or qualifications[("nxp", "mcxa185vlh")]["catalog_level"] != 0:
+    raise SystemExit("[render-start] internal Level 0 identity missing")
 PY
 
 printf '[render-start] Starting localhost-only Plasma Protocol v3.3 Server\n'
@@ -288,7 +243,7 @@ if selected_profile.get("icpn") != "STM32F103C8T6":
 
 # Public readiness checks the exact KL25 commercial identity, not a broad NXP
 # search whose first result changes as other NXP L1 cohorts are admitted.
-# Level 0 MCX evidence was checked internally above.
+# Level 0 MCX product identity was checked internally above.
 with urlopen(
     f"http://127.0.0.1:{port}/api/devices/search?q=MKL25Z128VLK4&limit=1",
     timeout=3,

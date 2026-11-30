@@ -397,3 +397,54 @@ def test_manager_customer_official_link_api_preserves_both_provenances(
     assert search["results"][0]["linked_customer_profile"]["verification"] == "UNVERIFIED"
     assert post("link-test-publisher", True, 1)[0] == 400
     assert [event["action"] for event in repo.history()["audit"]].count("LOCAL_LINK_OFFICIAL") == 1
+
+def test_product_management_separates_local_and_engineering_authority(
+    source_qualified_database: Path, tmp_path: Path, manager_port: int, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engineering = CatalogSqliteShadowRepository(source_qualified_database)
+    db = tmp_path / "product.db"
+    revision = engineering.export_product_snapshot(
+        db, expected_source_revision=engineering.read_active().revision_sha256, actor="owner",
+    )
+    product = CatalogSqliteShadowRepository(db)
+    monkeypatch.setenv(selector.SQLITE_SELECTOR_DB_ENV, str(db))
+    monkeypatch.setenv("PLASMA_CATALOG_PUBLISH_TOKEN", "local-token")
+    def unexpected(*args, **kwargs):
+        raise AssertionError("engineering source accessed")
+    for name in ("evidence_history", "_verify_snapshot_evidence", "stage_revision", "validate_changes",
+                 "acquire_exact_evidence", "publish_staged", "rollback"):
+        monkeypatch.setattr(CatalogSqliteShadowRepository, name, unexpected)
+
+    status, summary = _get(manager_port, "/api/catalog/management")
+    assert status == 200
+    assert summary["engineering_publication_available"] is False
+    assert "evidence" not in summary
+    assert summary["history"]["active_revision"] == revision
+    status, official = _get(manager_port, "/api/catalog/management/official?vendor=STMicroelectronics&icpn=STM32F103C8T6")
+    assert status == 200 and official["qualification"]["catalog_level"] == 3
+    assert "publication_evidence" not in official["qualification"]
+
+    def post(action, body):
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{manager_port}/api/catalog/management/{action}",
+            data=json.dumps(body).encode(), method="POST",
+            headers={"Content-Type": "application/json", "X-Plasma-Catalog-Publisher": "local-token"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                return response.status, json.loads(response.read())
+        except urllib.error.HTTPError as exc:
+            return exc.code, json.loads(exc.read())
+
+    for action in ("stage", "validate-official", "evidence", "publish", "rollback"):
+        status, response = post(action, {})
+        assert status == 403
+        assert "trusted engineering Publisher" in response["error"]["message"]
+    entry = {"record": {"vendor": "LocalVendor", "identifier": "LOCAL123", "family": "Demo",
+                        "package": "QFN", "flash_size": "64 KB"},
+             "profile": {"profile_id": "local-v1", "provider_id": "example", "operations": ["erase"]}}
+    assert post("local", {"entries": [entry]})[0] == 200
+    assert product.local_records()[0]["verification"] == "UNVERIFIED"
+    assert product.read_active().revision_sha256 == revision
+    with sqlite3.connect(db) as conn:
+        assert not conn.execute("SELECT 1 FROM sqlite_master WHERE name IN ('catalog_evidence','catalog_staging')").fetchall()
