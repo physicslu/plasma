@@ -1,122 +1,168 @@
 # Runtime 部署後自動重啟 plasma-bootstrap — Gate 1
 
-- 狀態：**Gate 1 提案，等待 owner 核准**；本 PR 目前只有文件，沒有實作。
-- 日期：2026-11-30
+- 狀態：**修訂版 Gate 1 已核准**（2026-11-30）；已實作，Z2 實機驗收結果見 §8。
 - 基準：`main` `97d6a7e89`
+- PR：#1582
 
 ## 1. 問題
 
 Runtime 部署（Full-Copy）會把 release 的 control plane 複製到 `/opt/plasma/bootstrap/`，也會重啟
-`plasma-package-control` 和 `plasma-site-worker`（`CONTROL_PLANE_SERVICES`）。但它**從不重啟**
-`plasma-bootstrap.service`。部署結果只回報 `control_plane.bootstrap_service_restart_required`，
-沒有任何元件依這個旗標做事；`docs/deployment/z2-ps-installer.md` 也明寫了這個行為。
-
-後果：Bootstrap 程式碼的修改要等到有人手動重啟才會生效，部署成功不代表新程式在跑。
-
-- PR #1581 實測：部署後 `plasma-bootstrap` 仍是舊 PID（00:25 啟動），手動重啟後才生效。
-- 過去的 evidence（#1386 Full-Copy、PPV2 3786d44f0、#1557）都是人工判斷後手動重啟。
+`plasma-package-control` 和 `plasma-site-worker`。但它**從不重啟** `plasma-bootstrap.service`，只回報
+`control_plane.bootstrap_service_restart_required`。所以 Bootstrap 程式碼的修改要等到有人手動重啟才會
+生效：PR #1581 實測，部署後仍是舊 PID，手動重啟後才生效。
 
 ## 2. 現行事實（`main` 97d6a7e89）
 
 | 項目 | 事實 |
 |---|---|
-| 兩條部署路徑 | **本機**：`plasmactl deploy z2-ps` → `plasmactl-z2-ps` → `ppu-bootstrap-deployment.py deploy`，不帶 `--api-transaction-id`。**HTTP**：Manager → `plasma-bootstrap` worker → kit tool → 同一支 `plasmactl-z2-ps` 和 deployment tool，帶 `--api-transaction-id` |
-| HTTP 路徑的程序歸屬 | deployment tool 是 `plasma-bootstrap` 的子程序，位在同一個 cgroup。直接 `systemctl restart plasma-bootstrap` 會連自己和 worker 一起殺掉，最終紀錄就寫不進去 |
-| 最終紀錄 | HTTP 路徑下，worker 在子程序結束**之後**才把 `deployment-api.json` 寫成 `succeeded`，`result` 內含 `control_plane.bootstrap_service_restart_required` |
-| 用戶端輪詢 | `scripts/ppu_deploy_api.py`：單次讀取、不重試；讀取時連線失敗會回報 `DeploymentOutcomeUnknown` |
-| Unit 相依 | Z2 上沒有任何 unit 對 `plasma-bootstrap` 設 `Requires`、`BindsTo` 或 `PartOf`，所以重啟它不會連帶重啟其他服務。它以 root 執行，`ProtectSystem=no` |
-| 重啟期間的影響 | 約 2–3 秒內 Bootstrap HTTP 無回應，Gateway G13 admission socket 暫時不可用，寫入會 fail closed 回 503 |
+| 兩條部署路徑 | **本機**：`plasmactl deploy z2-ps` → `plasmactl-z2-ps` → `ppu-bootstrap-deployment.py deploy`。**HTTP**：Manager → Bootstrap worker → kit tool → 同一支 `plasmactl-z2-ps` 和 deployment tool，帶 `--api-transaction-id` |
+| HTTP 路徑的程序歸屬 | deployment tool 是 `plasma-bootstrap` 的子程序，位在同一個 cgroup。worker 在子程序結束**之後**才寫入最終紀錄 `deployment-api.json` |
+| 重啟時紀錄仍在進行中 | 新的 Bootstrap 啟動時（`_recover_interrupted_api_deployment`）會把紀錄改成 `recovery_required`，所以必須先確認紀錄已寫成 `succeeded` |
+| 常駐程式 | 啟動時只載入一次：`ppu-bootstrap-service.py`、`ppu-bootstrap.py`、`ppu_controller.py`、`ppu_local_enrollment.py`、`ppu_bootstrap_request_auth.py`。其他檔案（包括 deployment tool 本身）每次請求都重新載入 |
+| 用戶端 | `ppu_deploy_api.deployment_state` 原本只讀一次；連線失敗就回報 `DeploymentOutcomeUnknown` |
+| 既有 fence | `ppu_controller.TransitionFence` 只在同一個程序內有效，Restart Guard 是另一個程序，無法使用 |
+| Unit 相依 | 沒有任何 unit 依賴 `plasma-bootstrap`；它以 root 執行 |
 
-## 3. 提案
+## 3. Owner 裁決（修訂版 Gate 1）
 
-在 `scripts/ppu-bootstrap-deployment.py` 新增：
+| # | 裁決 |
+|---|---|
+| D1 | HTTP 路徑延遲 15 秒，但**固定延遲不是安全保證**。用戶端加入同一 transaction ID 的有限唯讀 GET 重試，禁止重送部署 POST |
+| D2 | 重啟失敗或守門條件不符時，不改變原始部署結果；必須留下可查詢的持久化 Activation Receipt |
+| D3 | 本機部署成功後同步重啟，並驗證 PID、服務 active、API health 和實際執行的程式碼 |
+| D4 | 包含 host-only 測試，以及 Z2 HTTP、本機、rollback 三項實機驗收 |
 
-### 3.1 `restart-bootstrap` 子命令（重啟守門）
+## 4. 設計
 
-用法：`ppu-bootstrap-deployment.py restart-bootstrap [--api-transaction-id ID] [--wait-s 60]`
+### 4.1 Restart fence（修正 TOCTOU）
 
-1. 取得 Coordinator 的 `deployment.lock`，最多等 `--wait-s` 秒；拿不到就跳過。
-2. 帶 `--api-transaction-id` 時，等到 `deployment-api.json` 中該 transaction 的 state 變成 terminal
-   （`succeeded`、`failed`、`recovery_required`、`reconciled`），最多等 `--wait-s` 秒；
-   如果紀錄已換成**另一個**仍在進行中的 transaction，就跳過。
-3. 條件都符合時，執行 `systemctl restart plasma-bootstrap.service`，然後確認服務 `active` 且 PID 已改變。
-4. 每個結果都寫一行 journal log：`restarted`、`skipped:<原因>` 或 `failed:<原因>`。
+新增跨程序 flock `/var/lib/plasma-bootstrap/bootstrap-restart.lock`：
 
-### 3.2 部署成功後觸發
+- **Bootstrap 的每個 POST**：在 `do_POST` 一開始以 `LOCK_SH|LOCK_NB` 持有，直到請求結束。拿不到就回
+  `503 bootstrap_restart_in_progress`。此時還沒做任何驗證，也沒有任何副作用。
+- **部署 worker**：`_start_worker` 在發起請求仍持有 fence 時，另外取得一份 shared hold，一直保留到 worker
+  寫完最終紀錄。所以從受理請求到 worker 結束，中間沒有空檔。
+- **Restart Guard**：同時以 non-blocking 方式取得 fence（`LOCK_EX`）和 Coordinator 的 `deployment.lock`
+  （`LOCK_EX`）。任一把拿不到就兩把都放掉，等 1 秒再試，直到 deadline。Guard **不會在持鎖時等待**任何
+  需要同一把鎖才能完成的交易。重啟期間 Guard 持有兩把鎖，新的 POST 會收到 503，新的本機部署會被
+  Coordinator 拒絕。
 
-只在 `runtime_active` 且 `bootstrap_service_restart_required = true` 時觸發：
+### 4.2 重啟判斷：只在實際執行的程式碼不同時重啟
+
+- Bootstrap 啟動時寫入 `bootstrap-running-code.json`，內容是 pid 和 5 個常駐檔的 sha256。
+  這份清單只定義在 `ppu-bootstrap-deployment.py` 的 `BOOTSTRAP_RESIDENT_FILES`。
+- `decide()` 的判斷方式：
+  - 檔案中的 pid 等於目前 `MainPID` 時，比對常駐檔 sha 和已安裝的檔案，不同才重啟。
+  - 舊版服務沒有這份紀錄，改看本次 `changed_files` 是否包含常駐檔。
+- `bootstrap_service_restart_required` 欄位維持原有語意，保持相容。
+
+### 4.3 觸發（`deploy` 成功之後，在 deployment tool CLI）
+
+只有 Coordinator 回傳 `PASS` 且 state 為 `runtime_active` 時才會觸發。失敗時 Coordinator 會丟出例外，
+CLI 回傳 2，不會走到觸發點。`after_deploy` 也會拒絕任何非成功的結果。
 
 | 路徑 | 做法 |
 |---|---|
-| 本機（沒有 `--api-transaction-id`） | deployment tool 在 transaction 結束、釋放 lock 之後，**同步**呼叫 `restart-bootstrap`。這時不在 Bootstrap 的 cgroup 內，可以直接重啟 |
-| HTTP（有 `--api-transaction-id`） | 用 `systemd-run --collect --unit plasma-bootstrap-restart-<tx> --on-active=15s` 排一個 transient timer，執行**新安裝**的 `/opt/plasma/bootstrap/ppu-bootstrap-deployment.py restart-bootstrap --api-transaction-id <tx>`。Transient unit 不在 Bootstrap 的 cgroup 內；15 秒延遲讓 worker 寫完最終紀錄，也讓用戶端（每 2 秒輪詢一次）先讀到 `succeeded` |
+| 本機（無 `--api-transaction-id`） | 同步呼叫 Guard；`plasmactl` 結束前重啟已完成並驗證 |
+| HTTP | 先寫入 receipt `scheduled`，再執行 `systemd-run --unit plasma-bootstrap-restart-<tx> --collect --on-active=15s`，呼叫**新安裝**的 `ppu-bootstrap-deployment.py restart-bootstrap`。transient unit 在 Bootstrap 的 cgroup 之外 |
 
-部署結果新增 `control_plane.bootstrap_service_restart`，值為 `"restarted"`、`"scheduled"`、
-`"not_required"` 或 `"failed:<原因>"`。
+同一個 transaction 的 receipt 已經是 `scheduled` 或 `restarted` 時，不會再排程第二個 timer。
 
-### 3.3 安全規則
+### 4.4 Restart Guard（`restart-bootstrap`）
 
-- **不新增阻擋點**：重啟排程或執行失敗，都不會改變部署結果；舊的 `bootstrap_service_restart_required`
-  旗標保留，維持現狀。
-- **不打斷新部署**：有新的 transaction 正在進行時一律跳過。
-- **失敗路徑不重啟**：`rolled_back`、`verify_failed`、`recovery_required` 都不觸發重啟。
-- **不重複**：同一個 transaction 只排程一次，unit 名稱帶 tx id，重複執行 `systemd-run` 會失敗並記 log。
-- **其他服務不變**：`CONTROL_PLANE_SERVICES` 的現有重啟流程維持原樣。
+取得兩把鎖之後，依序做以下檢查：
 
-### 3.4 不在範圍內
+1. 檢查 journal：`transaction_id` 必須等於本次 tx，否則為 `skipped:STALE_TRANSACTION`。
+   state 必須是 `runtime_active`，否則為 `skipped:NOT_SUCCESSFUL`（`rolled_back`、`recovery_required` 都算）。
+2. 檢查 release 身分：`control-plane.json` 的 `transaction_id`、`release_id` 和 `/opt/plasma/current`
+   必須一致，否則為 `skipped:RELEASE_IDENTITY_MISMATCH`。
+3. HTTP 路徑另外檢查 `deployment-api.json`：
+   - transaction 不同：`skipped:STALE_TRANSACTION`。
+   - 仍是 `queued`/`running`：放掉兩把鎖後重試。
+   - 不是 `succeeded`：`skipped:NOT_SUCCESSFUL`。
+4. 同一個 transaction 已經 `restarted`：不再重啟，receipt 維持原樣。
+5. 執行 `systemctl restart`，然後依序驗證，任一步失敗就記錄對應原因：
+   - 服務 active 且出現新的 PID（30 秒內）。
+   - `GET /v1/health` 回 200（20 秒內）。位址取自 unit 的 `--host`/`--port`。
+   - `bootstrap-running-code.json` 的 pid 等於新 PID，且常駐檔 sha 等於已安裝的檔案（10 秒內）。
 
-- Manager、Controller、Console 與用戶端輪詢行為：仍然是單次讀取、不重試。
-- Root tree（`ppu-privileged-source-install.py`）的服務重啟。
-- Mock PPU（`plasma_server.mock_ppu`）：不使用 Full-Copy control plane。
+   失敗原因依序為 `SYSTEMCTL_RESTART_FAILED`、`SERVICE_NOT_ACTIVE_WITH_NEW_PID`、`HEALTH_FAILED`、
+   `RUNNING_CODE_UNVERIFIED`。
 
-## 4. 驗收
+來自舊 transaction 的 stale timer 不會覆寫目前的 receipt，只寫 journal log。
 
-### 4.1 Host-only
+### 4.5 Activation Receipt
 
-1. `restart-bootstrap`：
-   - 拿到 lock 且 transaction 已 terminal → 重啟。
-   - 另一個 transaction 進行中 → 跳過。
-   - 等不到 lock 或等候逾時 → 跳過。
-   - `systemctl` 失敗 → 回報 failed，不丟例外。
-2. 觸發條件：
-   - 本機路徑同步呼叫；HTTP 路徑產生正確的 `systemd-run` argv。
-   - 只在 `runtime_active` 且 changed 非空時觸發。
-   - `rolled_back` 時不觸發。
-3. 排程失敗不改變部署結果，`bootstrap_service_restart` 正確回報。
-4. 現有的 `test_ppu_full_copy_deployment.py`、Bootstrap 和部署相關測試全部通過。
-5. 更新 `docs/deployment/z2-ps-installer.md` 中「never restarts it」的描述。
+存放在 `/var/lib/plasma-bootstrap/bootstrap-restart-receipt.json`，權限 0600。內容包括：
 
-### 4.2 Z2 實機（本 Gate 1 核准後即授權執行）
+- schema `plasma.ppu.bootstrap-restart-receipt.v1`
+- `state`：`not_required`、`scheduled`、`restarted`、`skipped`、`failed` 之一
+- `reason`、`coordinator_transaction_id`、`api_transaction_id`、`release_id`
+- `control_plane_manifest_sha256`、`mode`、`basis`、時間戳
+- `before_pid`、`after_pid`、`health`、`running_code`
+- `history`：最多保留 20 筆
 
-目前 Z2 為 `0.2.1-7b473ff370b5`（程式碼等同 main）。以本分支 build 的 kit X 進行：
+查詢方式：Bootstrap `GET /v1/status` 和 `GET /v1/deployment` 的 `bootstrap_restart` 欄位；本機部署的 CLI
+輸出在 `control_plane.bootstrap_service_restart`。`scheduled` 不等於 `restarted`。重啟問題只會寫進
+receipt，不改變部署結果。
 
-1. **HTTP 路徑**：經 Manager 以 HTTP 部署 X。預期：
-   - API 紀錄為 `succeeded`，結果是 `bootstrap_service_restart = scheduled`。
-   - 約 15 秒後 `plasma-bootstrap` 的 PID 改變、啟動時間晚於部署時間，journal 記錄 `restarted`。
-   - 用戶端讀到 `succeeded`，沒有出現 `OutcomeUnknown`。
-2. **本機路徑**：
-   - 先用本機 `plasmactl deploy z2-ps` 部署回 `7b473ff3` kit。舊 kit 沒有自動重啟功能，需手動重啟；
-     這一步同時也是 rollback 演練。
-   - 再用本機方式部署 X。預期結果為 `restarted`，`plasma-bootstrap` 的 PID 在 `plasmactl` 結束前就已改變。
-3. **Post-check**：
-   - 服務四個都在運作。
-   - Root IMAGE 和 FPGA `operating` 不變，Active Set 不變，沒有 OpenOCD。
-   - 用 Site 2 B1→B3（`fpga_load=false`）確認重啟後的 Bootstrap 能正常處理請求。
-4. **Rollback**：部署回 `0.2.1-7b473ff370b5`，再手動重啟 `plasma-bootstrap`。
+### 4.6 用戶端有限重試（D1）
 
-如果 HTTP 路徑的 Runtime 上傳（約 118 MB）經 Manager 時遇到既有限制，會先確認原因並回報，不另外繞路。
+`ppu_deploy_api.BootstrapAPIClient.deployment_state` 的重試規則：
 
-## 5. 估計
+- **只重試傳輸層暫時錯誤**：`API_TRANSPORT_OUTCOME_UNKNOWN:*`、`API_CHALLENGE_TRANSPORT_FAILED`，以及
+  challenge 或 GET 回 502/503。
+- **重試對象**：同一個 `GET /v1/deployment`，最多 8 次，間隔 2.5 秒，總時間上限 45 秒。
+- **用完上限**：回報 `DeploymentOutcomeUnknown("API_TRANSACTION_STATE_UNKNOWN_AFTER_BOUNDED_RETRY:n")`。
+- **不重試的情況**：transaction 身分不符和未驗證的 response 一律不重試；也從不重送 POST。
 
-- 正式碼：約 +100 行，在 `scripts/ppu-bootstrap-deployment.py`。
-- 測試：約 +200 行。
-- 文件：本文件，加上 `z2-ps-installer.md` 一段修正。
+`plasma_program.py`、`ppu_bootstrap_transport.py` 和 Path 2 baseline 都經由這個方法讀取狀態。
 
-## 6. 請 owner 決定
+### 4.7 不在範圍內
 
-| # | 問題 | 建議 |
+Manager、Controller 和 Console（本次不升級 SWPC Controller）、Root tree、Mock PPU、FPGA 都不在範圍內。
+
+## 5. Host-only 驗收
+
+新增 `software/python/tests/test_ppu_bootstrap_restart_on_deploy.py`，共 35 項。對照 Gate 1 的 15 個驗收項：
+
+| # | 項目 | 測試 |
 |---|---|---|
-| D1 | HTTP 路徑的重啟延遲 | 15 秒，讓 worker 寫完紀錄、用戶端先讀到結果 |
-| D2 | 守門條件不符或重啟失敗時 | 跳過並記 log，不改變部署結果，不新增阻擋 |
-| D3 | 本機路徑 | 部署結束後同步重啟，`plasmactl` 結束時新 Bootstrap 已在運作 |
-| D4 | §4.2 Z2 實機驗收（HTTP 與本機兩條路徑，含 rollback 演練） | 包含在本 Gate 1 |
+| 1 | 未變更不重啟 | `test_unchanged_running_code_is_not_restarted`、`test_without_running_evidence_only_resident_changes_need_a_restart` |
+| 2 | 本機同步重啟 | `test_local_deploy_restarts_synchronously_with_pid_health_and_code_evidence` |
+| 3 | HTTP 延遲重啟 | `test_http_deploy_schedules_a_transient_timer_outside_the_service`（timer argv 用真 parser 解析；record 仍在進行中時不持鎖等待） |
+| 4 | 部署失敗不重啟 | `test_failed_deployment_never_reaches_the_restart`、`test_unsuccessful_result_is_refused_by_the_trigger` |
+| 5 | Rollback 不重啟 | `test_terminal_but_unsuccessful_transaction_is_skipped`（`rolled_back`、`recovery_required`、`failed`） |
+| 6 | Lock busy | `test_busy_lock_is_retried_then_skipped_without_restart` |
+| 7 | HTTP admission race | `test_restart_guard_and_http_admission_are_mutually_exclusive`（真實 HTTP 服務）、`test_deployment_worker_holds_the_fence_until_its_record_is_written`、`test_request_in_flight_makes_the_guard_wait_not_restart` |
+| 8 | Stale timer | `test_stale_timer_never_restarts_or_overwrites_the_newer_receipt` |
+| 9 | Duplicate | `test_duplicate_trigger_and_timer_never_restart_twice`、`test_timer_scheduling_failure_is_a_failed_receipt` |
+| 10 | systemctl 失敗 | `test_restart_failures_are_recorded_and_never_raise[SYSTEMCTL_RESTART_FAILED]` |
+| 11 | PID 改變但 health 失敗 | 同上 `[HEALTH_FAILED]`，另含 PID 未變、running code 未驗證兩種情況 |
+| 12 | GET 暫斷與有限重試 | `test_status_read_retries_a_transient_restart_window_with_get_only`、`test_status_retry_is_bounded_and_becomes_outcome_unknown` |
+| 13 | 身分不符 | `test_status_identity_mismatch_and_unproven_response_are_never_retried`、`test_transaction_or_release_identity_mismatch_is_skipped` |
+| 14 | Receipt 持久化 | `test_receipt_persists_and_is_served_by_status_and_deployment_reads`（真實 HTTP）、`test_cli_keeps_the_deployment_result_when_the_restart_fails` |
+| 15 | Regression | Bootstrap、Coordinator、Full-Copy、request auth、deploy API、B3、Mock PPU、`plasma_program` 等相關測試，見 §8 |
+
+## 6. Z2 實機驗收
+
+依 owner 指定的順序執行，結果見 §8：
+
+1. Exact-source kit。
+2. HTTP 部署。
+3. 驗證 PID、health、release 和 receipt。
+4. 用戶端沒有誤判，也沒有重送 POST。
+5. 本機部署回舊版。
+6. 本機部署新版。
+7. Site 2 B1→B3（`fpga_load=false`）。
+8. Rollback 驗收：區分「重新部署舊版本」和「Coordinator transaction rollback」。
+9. 最終 post-check。
+
+## 7. 殘留風險
+
+- **第一次升級的過渡**：從沒有 fence 的舊版 Bootstrap 升級時，正在執行的舊服務不持有 fence。這一次的
+  TOCTOU 保護只靠 Guard 對 `deployment-api.json`、`deployment.lock` 和 journal 的檢查。升級完成並重啟後，
+  才由新服務的 fence 完整互斥。
+- **Console 和 Manager 不在本次範圍**：Console 在重啟的 2–3 秒內，可能顯示一次狀態讀取錯誤，之後輪詢就會
+  恢復。Console 和 Manager 沒有改動。
+- **舊版 kit 沒有這個功能**：部署回舊版 kit 時，因為舊 kit 沒有自動重啟，仍需手動重啟 `plasma-bootstrap`。
