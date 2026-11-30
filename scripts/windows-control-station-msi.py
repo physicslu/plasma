@@ -22,7 +22,7 @@ WINSW_VERSION = "2.12.0"
 WINSW_X64_SHA256 = "05b82d46ad331cc16bdc00de5c6332c1ef818df8ceefcd49c726553209b3a0da"
 WIX_TOOLSET_VERSION = "5.0.2"
 BUNDLED_PYTHON_VERSION = "3.12.10"
-BUNDLED_PYTHON_ARCHIVE_SHA256 = "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3"
+BUNDLED_PYTHON_SOURCE = "CPython full distribution from actions/setup-python@v5 (3.12.10 x64)"
 BUNDLED_NODE_VERSION = "22.23.0"
 BUNDLED_NODE_ARCHIVE_SHA256 = "425a5bd68cc95e8eb16bcccd0a75081b48983fc6a26f67126bd4d6c7198231e8"
 UPGRADE_CODE = "3A273357-8467-4C07-A06E-B40F8D1531E7"
@@ -110,7 +110,7 @@ def _require_file(root: Path, relative: str, label: str) -> Path:
     return path
 
 
-def _stage_bundled_runtimes(*, release_root: Path, python_runtime_dir: Path, node_runtime_dir: Path) -> None:
+def _stage_bundled_runtimes(*, release_root: Path, python_runtime_dir: Path, node_runtime_dir: Path) -> str:
     python_runtime_dir = python_runtime_dir.resolve()
     node_runtime_dir = node_runtime_dir.resolve()
     if not python_runtime_dir.is_dir():
@@ -118,8 +118,13 @@ def _stage_bundled_runtimes(*, release_root: Path, python_runtime_dir: Path, nod
     if not node_runtime_dir.is_dir():
         raise WindowsInstallerError(f"bundled Node.js runtime directory is missing: {node_runtime_dir}")
 
-    for relative in ("python.exe", "python3.dll", "python312.dll", "python312.zip", "python312._pth", "LICENSE.txt"):
-        _require_file(python_runtime_dir, relative, "bundled Python runtime file")
+    for relative in ("python.exe", "python3.dll", "python312.dll", "LICENSE.txt",
+                     "Lib/venv/__init__.py", "Lib/ensurepip/__init__.py"):
+        _require_file(python_runtime_dir, relative, "full bundled Python runtime file")
+    if list(python_runtime_dir.glob("*._pth")):
+        raise WindowsInstallerError("embeddable Python is not a valid offline venv base")
+    if not list((python_runtime_dir / "Lib/ensurepip/_bundled").glob("pip-*.whl")):
+        raise WindowsInstallerError("full bundled Python is missing offline ensurepip wheel")
     _require_file(node_runtime_dir, "node.exe", "bundled Node.js executable")
     node_license = node_runtime_dir / "LICENSE"
     if not node_license.is_file():
@@ -130,21 +135,27 @@ def _stage_bundled_runtimes(*, release_root: Path, python_runtime_dir: Path, nod
     host_runtime = release_root / "host-runtime"
     python_target = host_runtime / "python"
     node_target = host_runtime / "node"
-    shutil.copytree(python_runtime_dir, python_target)
+    python_target.mkdir(parents=True)
+    for name in ("python.exe", "python3.dll", "python312.dll", "LICENSE.txt",
+                 "pythonw.exe", "vcruntime140.dll", "vcruntime140_1.dll"):
+        source = python_runtime_dir / name
+        if source.is_file():
+            shutil.copy2(source, python_target / name)
+    for name in ("Lib", "DLLs"):
+        shutil.copytree(python_runtime_dir / name, python_target / name,
+                        ignore=shutil.ignore_patterns("site-packages", "__pycache__", "*.pyc"))
+    # Bind the exact staged interpreter payload, not the obsolete embeddable archive.
+    digest = hashlib.sha256()
+    for file in sorted(python_target.rglob("*")):
+        if file.is_file():
+            digest.update(file.relative_to(python_target).as_posix().encode("utf-8"))
+            digest.update(b"\0")
+            digest.update(bytes.fromhex(_sha256(file)))
     node_target.mkdir(parents=True)
     shutil.copy2(node_runtime_dir / "node.exe", node_target / "node.exe")
     shutil.copy2(node_license, node_target / "LICENSE.txt")
 
-    # The embeddable distribution uses python312._pth to make sys.path explicit.
-    # Add the Manager zipapp so imports from plasma_manager and bundled PyYAML are
-    # deterministic without enabling global site-packages or user environment paths.
-    pth = python_target / "python312._pth"
-    manager_zipapp = r"..\..\runtime\manager\manager.pyz"
-    lines = pth.read_text(encoding="utf-8").splitlines()
-    if manager_zipapp not in lines:
-        insert_at = next((index for index, line in enumerate(lines) if line.strip().startswith("import site")), len(lines))
-        lines.insert(insert_at, manager_zipapp)
-        pth.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return digest.hexdigest()
 
 
 def stage_payload(
@@ -158,7 +169,7 @@ def stage_payload(
     release_root = staging_root / "release"
     bin_dir = release_root / "bin"
     shutil.copytree(runtime_dir, release_root / "runtime")
-    _stage_bundled_runtimes(
+    python_payload_sha256 = _stage_bundled_runtimes(
         release_root=release_root,
         python_runtime_dir=python_runtime_dir,
         node_runtime_dir=node_runtime_dir,
@@ -192,7 +203,9 @@ def stage_payload(
             "python": {
                 "version": BUNDLED_PYTHON_VERSION,
                 "executable": r"host-runtime\python\python.exe",
-                "archive_sha256": BUNDLED_PYTHON_ARCHIVE_SHA256,
+                "source": BUNDLED_PYTHON_SOURCE,
+                "payload_sha256": python_payload_sha256,
+                "manager_venv": r"manager-venv\Scripts\python.exe",
                 "license": r"host-runtime\python\LICENSE.txt",
             },
             "node": {
@@ -242,7 +255,7 @@ def generate_wix_source(
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Package Name="Plasma Control Station" Manufacturer="Plasma" Version="{_msi_version(version)}"
            UpgradeCode="{UPGRADE_CODE}" Language="1033" Scope="perMachine" InstallerVersion="500">
-    <MajorUpgrade DowngradeErrorMessage="A newer Plasma Control Station is already installed." />
+    <MajorUpgrade Schedule="afterInstallInitialize" DowngradeErrorMessage="A newer Plasma Control Station is already installed." />
     <MediaTemplate EmbedCab="yes" />
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="PlasmaProgramFiles" Name="Plasma">
@@ -286,6 +299,20 @@ def generate_wix_source(
     </Component>
     <Component Id="StateDirectoryComponent" Directory="PlasmaState" Guid="00834C43-DAA7-4EC5-8E57-29E5479E9EC0" Permanent="yes" KeyPath="yes"><CreateFolder /></Component>
     <Component Id="LogDirectoryComponent" Directory="PlasmaLogs" Guid="05D1C6F2-447C-4B91-9E2A-A399D9B7EB9C" Permanent="yes" KeyPath="yes"><CreateFolder /></Component>
+    <CustomAction Id="PrepareManagerVenv" Directory="PlasmaVersion"
+                  ExeCommand="&quot;[PlasmaVersion]host-runtime\\python\\python.exe&quot; -I &quot;[PlasmaVersion]runtime\\manager\\prepare-venv.py&quot; prepare-release --runtime &quot;[PlasmaVersion]runtime&quot; --venv &quot;[PlasmaVersion]manager-venv&quot;"
+                  Execute="deferred" Impersonate="no" Return="check" />
+    <CustomAction Id="RollbackManagerVenv" Directory="PlasmaVersion"
+                  ExeCommand="&quot;[PlasmaVersion]host-runtime\\python\\python.exe&quot; -I &quot;[PlasmaVersion]runtime\\manager\\prepare-venv.py&quot; remove-release-venv --runtime &quot;[PlasmaVersion]runtime&quot;"
+                  Execute="rollback" Impersonate="no" Return="ignore" />
+    <CustomAction Id="RemoveManagerVenv" Directory="PlasmaVersion"
+                  ExeCommand="&quot;[PlasmaVersion]host-runtime\\python\\python.exe&quot; -I &quot;[PlasmaVersion]runtime\\manager\\prepare-venv.py&quot; remove-release-venv --runtime &quot;[PlasmaVersion]runtime&quot;"
+                  Execute="deferred" Impersonate="no" Return="check" />
+    <InstallExecuteSequence>
+      <Custom Action="RollbackManagerVenv" Before="PrepareManagerVenv" Condition="NOT Installed AND NOT REMOVE" />
+      <Custom Action="PrepareManagerVenv" Before="StartServices" Condition="NOT REMOVE" />
+      <Custom Action="RemoveManagerVenv" After="StopServices" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
   </Package>
 </Wix>
 '''
@@ -304,6 +331,9 @@ def build_msi(
     with tempfile.TemporaryDirectory(prefix="plasma-windows-msi-") as temporary:
         work = Path(temporary)
         manifest, canonical = verify_release(repo_root.resolve(), release_artifact.resolve(), work / "verified")
+        runtime_manifest = _runtime_tool(repo_root).validate_runtime(canonical / "runtime")
+        if runtime_manifest.get("schema_version") != 2:
+            raise WindowsInstallerError("new Windows installers require wheel-based runtime schema v2")
         version = str(manifest["product_version"])
         source_git_sha = str(manifest["git_sha"])
         identity = _release_tool(repo_root.resolve()).release_id(version, source_git_sha)
@@ -316,6 +346,12 @@ def build_msi(
             version=version, release_id=identity, source_release=manifest, winsw_exe=winsw_exe.resolve(),
             python_runtime_dir=python_runtime_dir.resolve(), node_runtime_dir=node_runtime_dir.resolve(),
         )
+        staged_python = release_root / "host-runtime" / "python" / "python.exe"
+        subprocess.run([str(staged_python), "-I", "-c",
+                        "import sys, venv, ensurepip; assert sys.version_info[:3] == (3, 12, 10); assert ensurepip.version()"],
+                       check=True)
+        subprocess.run([str(staged_python), "-I", str(release_root / "runtime/manager/prepare-venv.py"),
+                        "probe-release", "--runtime", str(release_root / "runtime")], check=True)
         wxs = work / "installer.wxs"
         generate_wix_source(
             release_root=release_root,

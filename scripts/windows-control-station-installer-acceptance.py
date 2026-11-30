@@ -357,7 +357,8 @@ def run_acceptance(msi: Path) -> None:
 
     release = _find_release(program_files)
     required = (
-        release / "runtime" / "console" / "server.js", release / "runtime" / "manager" / "manager.pyz",
+        release / "runtime" / "console" / "server.js", release / "runtime" / "manager" / "run-manager.py",
+        release / "manager-venv" / ".plasma-wheel-lock", release / "manager-venv" / "Scripts" / "python.exe",
         release / "host-runtime" / "python" / "python.exe", release / "host-runtime" / "python" / "LICENSE.txt",
         release / "host-runtime" / "node" / "node.exe", release / "host-runtime" / "node" / "LICENSE.txt",
         release / "bin" / "plasma-manager-service.exe", release / "bin" / "plasma-manager-service.xml",
@@ -369,6 +370,10 @@ def run_acceptance(msi: Path) -> None:
         if not path.exists():
             raise InstallerAcceptanceError(f"installed path is missing: {path}")
     _, bundled_node = _assert_bundled_runtime_contract(release)
+    venv_python = release / "manager-venv" / "Scripts" / "python.exe"
+    _run([str(venv_python), "-I", "-c", "import sys, fastapi, uvicorn, pydantic_core; assert sys.prefix != sys.base_prefix"])
+    if (release / "runtime" / "manager" / "manager.pyz").exists():
+        raise InstallerAcceptanceError("legacy Manager zipapp shipped in new installer")
     if _service_state(MANAGER_SERVICE) != "Running" or _service_state(CONSOLE_SERVICE) != "Running":
         raise InstallerAcceptanceError("MSI did not register and start both SCM services")
     _wait_manager()

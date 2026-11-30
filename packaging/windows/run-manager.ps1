@@ -33,8 +33,16 @@ function Resolve-BundledPython {
     return $resolved
 }
 
-$python = Resolve-BundledPython
-Write-Output "Plasma Manager bundled Python runtime: $python"
+$basePython = Resolve-BundledPython
+Write-Output "Plasma Manager bundled Python runtime: $basePython"
+$releaseRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+$python = Join-Path $releaseRoot 'manager-venv\Scripts\python.exe'
+$marker = Join-Path $releaseRoot 'manager-venv\.plasma-wheel-lock'
+if (-not (Test-Path -LiteralPath $python -PathType Leaf) -or
+    -not (Test-Path -LiteralPath $marker -PathType Leaf)) {
+    throw "Version-specific Manager offline environment is not prepared"
+}
+Write-Output "Plasma Manager installed venv: $python"
 if ($PreflightOnly) { exit 0 }
 
 $programDataRoot = Join-Path $env:ProgramData 'Plasma'
@@ -55,6 +63,6 @@ if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable('PLASMA_C
     $env:PLASMA_CATALOG_SQLITE_DB = Join-Path $programDataRoot 'state\catalog.sqlite3'
 }
 
-$runtime = Join-Path $PSScriptRoot '..\runtime\manager\manager.pyz'
-& $python $runtime --config $configPath
+$runtime = Join-Path $releaseRoot 'runtime\manager\run-manager.py'
+& $python -I $runtime --config $configPath
 exit $LASTEXITCODE

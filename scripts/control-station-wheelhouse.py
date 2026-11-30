@@ -270,6 +270,15 @@ def prepare_release(runtime: Path, target: Path) -> None:
         raise
 
 
+def remove_release_venv(runtime: Path) -> None:
+    # Only installer-owned generated venv, never configuration or release payload.
+    target = runtime.resolve().parent / "manager-venv"
+    if target.is_symlink() or getattr(target, "is_junction", lambda: False)():
+        raise ValueError("refusing to remove linked Manager environment")
+    if target.exists():
+        shutil.rmtree(target)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -284,6 +293,8 @@ def main() -> None:
     release_parser.add_argument("--venv", type=Path, required=True)
     probe_parser = commands.add_parser("probe-release")
     probe_parser.add_argument("--runtime", type=Path, required=True)
+    cleanup_parser = commands.add_parser("remove-release-venv")
+    cleanup_parser.add_argument("--runtime", type=Path, required=True)
     smoke_parser = commands.add_parser("smoke")
     smoke_parser.add_argument("--venv", type=Path, required=True)
     smoke_parser.add_argument("--launcher", type=Path)
@@ -296,6 +307,8 @@ def main() -> None:
         prepare_release(args.runtime, args.venv)
     elif args.command == "probe-release":
         release_wheelhouse(args.runtime)
+    elif args.command == "remove-release-venv":
+        remove_release_venv(args.runtime)
     else:
         smoke(args.venv, args.launcher)
 

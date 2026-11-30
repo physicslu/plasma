@@ -40,7 +40,7 @@ def test_windows_installer_contract_constants_are_pinned() -> None:
     assert module.WINSW_X64_SHA256 == "05b82d46ad331cc16bdc00de5c6332c1ef818df8ceefcd49c726553209b3a0da"
     assert module.WIX_TOOLSET_VERSION == "5.0.2"
     assert module.BUNDLED_PYTHON_VERSION == "3.12.10"
-    assert module.BUNDLED_PYTHON_ARCHIVE_SHA256 == "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3"
+    assert "3.12.10 x64" in module.BUNDLED_PYTHON_SOURCE
     assert module.BUNDLED_NODE_VERSION == "22.23.0"
     assert module.BUNDLED_NODE_ARCHIVE_SHA256 == "425a5bd68cc95e8eb16bcccd0a75081b48983fc6a26f67126bd4d6c7198231e8"
     assert module.normalize_architecture("AMD64") == "x86_64"
@@ -76,6 +76,8 @@ def test_windows_service_launchers_only_use_bundled_runtimes() -> None:
     assert "HKLM:" not in manager
     assert "Plasma Manager bundled Python runtime:" in manager
     assert "[switch]$PreflightOnly" in manager
+    assert "manager.pyz" not in manager
+    assert "manager-venv" in manager
 
     assert "Resolve-BundledNode" in console
     assert "..\\host-runtime\\node\\node.exe" in console
@@ -122,9 +124,12 @@ def test_windows_acceptance_requires_packaged_css_and_javascript_assets() -> Non
 
 def _fake_python_runtime(root: Path) -> Path:
     root.mkdir(parents=True)
-    for name in ("python.exe", "python3.dll", "python312.dll", "python312.zip", "LICENSE.txt"):
-        (root / name).write_bytes((name + "\n").encode())
-    (root / "python312._pth").write_text("python312.zip\n.\n#import site\n", encoding="utf-8")
+    for name in ("python.exe", "python3.dll", "python312.dll", "LICENSE.txt",
+                 "Lib/venv/__init__.py", "Lib/ensurepip/__init__.py", "Lib/ensurepip/_bundled/pip-test.whl",
+                 "DLLs/_socket.pyd", "Lib/site-packages/build_only.py"):
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes((name + "\n").encode())
     return root
 
 
@@ -155,7 +160,7 @@ def test_stage_and_wix_source_keep_scm_mutable_config_and_bundled_runtime_bounda
     (runtime / "console").mkdir(parents=True)
     (runtime / "manager").mkdir(parents=True)
     (runtime / "console" / "server.js").write_text("console\n", encoding="utf-8")
-    (runtime / "manager" / "manager.pyz").write_bytes(b"manager")
+    (runtime / "manager" / "run-manager.py").write_bytes(b"manager")
     python_runtime = _fake_python_runtime(tmp_path / "python-runtime")
     node_runtime = _fake_node_runtime(tmp_path / "node-runtime")
     winsw = tmp_path / "WinSW-x64.exe"
@@ -181,8 +186,9 @@ def test_stage_and_wix_source_keep_scm_mutable_config_and_bundled_runtime_bounda
     assert (release_root / "host-runtime" / "node" / "node.exe").is_file()
     assert (release_root / "host-runtime" / "python" / "LICENSE.txt").is_file()
     assert (release_root / "host-runtime" / "node" / "LICENSE.txt").is_file()
-    pth = (release_root / "host-runtime" / "python" / "python312._pth").read_text(encoding="utf-8")
-    assert "..\\..\\runtime\\manager\\manager.pyz" in pth
+    assert not (release_root / "host-runtime/python/python312._pth").exists()
+    assert not (release_root / "host-runtime/python/Lib/site-packages").exists()
+    assert (release_root / "host-runtime/python/Lib/ensurepip/_bundled/pip-test.whl").is_file()
     assert "ppus: []" in (seed / "manager.yaml").read_text(encoding="utf-8")
 
     manifest = json.loads((release_root / "windows-installer.json").read_text(encoding="utf-8"))
@@ -209,6 +215,9 @@ def test_stage_and_wix_source_keep_scm_mutable_config_and_bundled_runtime_bounda
     assert 'Name="PlasmaControlStationConsole"' in text
     assert 'ServiceDependency Id="PlasmaManager"' in text
     assert 'Start="install"' in text
+    assert 'Action="PrepareManagerVenv" Before="StartServices"' in text
+    assert 'Execute="rollback"' in text
+    assert 'Schedule="afterInstallInitialize"' in text
     assert 'Remove="uninstall"' in text
     assert 'Permanent="yes"' in text
     assert 'NeverOverwrite="yes"' in text
