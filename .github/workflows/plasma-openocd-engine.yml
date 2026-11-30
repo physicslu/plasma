@@ -15,6 +15,7 @@ on:
       - "release/plasma-openocd-engine.json"
       - "release/plasma-openocd-engine-artifacts.json"
       - "scripts/build-plasma-openocd.sh"
+      - "scripts/package-plasma-openocd.sh"
       - "scripts/openocd-runtime.py"
       - "scripts/ci/inject-plasma-openocd5088-native.py"
       - "scripts/z2/plasma_swd_site_admission.py"
@@ -28,6 +29,7 @@ on:
       - "release/plasma-openocd-engine.json"
       - "release/plasma-openocd-engine-artifacts.json"
       - "scripts/build-plasma-openocd.sh"
+      - "scripts/package-plasma-openocd.sh"
       - "scripts/openocd-runtime.py"
       - "scripts/ci/inject-plasma-openocd5088-native.py"
       - "scripts/z2/plasma_swd_site_admission.py"
@@ -91,42 +93,41 @@ jobs:
         env:
           ARCH: ${{ matrix.architecture }}
         run: bash scripts/build-plasma-openocd.sh "$RUNNER_TEMP/compile" "$ARCH"
-      - name: Package, verify and prove non-compile repacks reuse the binary
+      - name: Package (pinned image), verify, prove non-compile repacks reuse the binary
         env:
           ARCH: ${{ matrix.architecture }}
         run: |
           set -euo pipefail
-          tool=scripts/openocd-runtime.py
-          inputs=release/plasma-openocd-engine.json
-          python "$tool" package-engine --compile "$RUNNER_TEMP/compile" --inputs "$inputs" \
-            --output-dir "$RUNNER_TEMP/engine" | tee "$RUNNER_TEMP/base.json"
-          artifact="$(ls "$RUNNER_TEMP"/engine/plasma-openocd-*-linux-"$ARCH".tar.gz)"
-          python "$tool" verify "$artifact" --sidecar "$artifact.sha256"
-          cp scripts/z2/plasma_swd_site_admission.py "$RUNNER_TEMP/admission.py"
-          printf '\n# repack acceptance only\n' >> "$RUNNER_TEMP/admission.py"
-          python "$tool" package-engine --compile "$RUNNER_TEMP/compile" --inputs "$inputs" \
-            --output-dir "$RUNNER_TEMP/repack-admission" --admission "$RUNNER_TEMP/admission.py" \
-            > "$RUNNER_TEMP/admission.json"
-          cp data/ic-support/target/plasma_stm32f103xl.cfg "$RUNNER_TEMP/plasma_stm32f103xl.cfg"
-          printf '\n# repack acceptance only\n' >> "$RUNNER_TEMP/plasma_stm32f103xl.cfg"
-          python "$tool" package-engine --compile "$RUNNER_TEMP/compile" --inputs "$inputs" \
-            --output-dir "$RUNNER_TEMP/repack-cfg" \
-            --extra-script "target/plasma_stm32f103xl.cfg=$RUNNER_TEMP/plasma_stm32f103xl.cfg" \
-            > "$RUNNER_TEMP/cfg.json"
+          bash scripts/package-plasma-openocd.sh "$RUNNER_TEMP/compile" "$RUNNER_TEMP/pkg"
+          artifact="$(ls "$RUNNER_TEMP"/pkg/engine/plasma-openocd-*-linux-"$ARCH".tar.gz)"
+          python scripts/openocd-runtime.py verify "$artifact" --sidecar "$artifact.sha256"
+          extra="$RUNNER_TEMP/overrides"
+          mkdir -p "$extra"
+          cp scripts/z2/plasma_swd_site_admission.py "$extra/admission.py"
+          printf '\n# repack acceptance only\n' >> "$extra/admission.py"
+          cp data/ic-support/target/plasma_stm32f103xl.cfg "$extra/plasma_stm32f103xl.cfg"
+          printf '\n# repack acceptance only\n' >> "$extra/plasma_stm32f103xl.cfg"
+          PLASMA_PACKAGE_EXTRA_DIR="$extra" bash scripts/package-plasma-openocd.sh \
+            "$RUNNER_TEMP/compile" "$RUNNER_TEMP/repack-admission" --admission /extra/admission.py
+          PLASMA_PACKAGE_EXTRA_DIR="$extra" bash scripts/package-plasma-openocd.sh \
+            "$RUNNER_TEMP/compile" "$RUNNER_TEMP/repack-cfg" \
+            --extra-script "target/plasma_stm32f103xl.cfg=/extra/plasma_stm32f103xl.cfg"
           python - "$RUNNER_TEMP" <<'PY'
           import json, pathlib, sys
           d = pathlib.Path(sys.argv[1])
-          base = json.loads((d / "base.json").read_text())
+          base = json.loads((d / "pkg/package.json").read_text())
           for name, moved in (("admission", "admission_sha256"), ("cfg", "scripts_sha256")):
-              new = json.loads((d / f"{name}.json").read_text())
+              new = json.loads((d / f"repack-{name}/package.json").read_text())
               assert new["binary_sha256"] == base["binary_sha256"], name
               assert new["build_inputs_sha256"] == base["build_inputs_sha256"], name
               for key in (moved, "payload_sha256", "engine_id", "artifact_sha256"):
                   assert new[key] != base[key], (name, key)
               print(f"{name}-only repack: binary reused, new engine_id {new['engine_id']}")
           PY
-          cp "$RUNNER_TEMP/compile/compile.json" "$RUNNER_TEMP/compile/toolchain.txt" \
-            "$RUNNER_TEMP/compile/integration.patch" "$RUNNER_TEMP/engine/"
+          mkdir -p "$RUNNER_TEMP/engine"
+          cp "$RUNNER_TEMP"/pkg/engine/* "$RUNNER_TEMP/compile/compile.json" \
+            "$RUNNER_TEMP/compile/toolchain.txt" "$RUNNER_TEMP/compile/integration.patch" \
+            "$RUNNER_TEMP/engine/"
       - name: Save verified compile for reuse (replica a)
         if: matrix.replica == 'a'
         uses: actions/cache/save@v4
@@ -189,9 +190,8 @@ jobs:
                  "$RUNNER_TEMP"/repro/plasma-openocd-$ARCH-b/toolchain.txt || true
             exit 1
           fi
-          python scripts/openocd-runtime.py package-engine --compile "$RUNNER_TEMP/compile" \
-            --inputs release/plasma-openocd-engine.json --output-dir "$RUNNER_TEMP/reused"
-          c="$(ls "$RUNNER_TEMP"/reused/plasma-openocd-*.tar.gz)"
+          bash scripts/package-plasma-openocd.sh "$RUNNER_TEMP/compile" "$RUNNER_TEMP/reused"
+          c="$(ls "$RUNNER_TEMP"/reused/engine/plasma-openocd-*.tar.gz)"
           test "$(sha256sum "$c" | cut -d' ' -f1)" = "$sha_a"
           echo "cache reuse: identical artifact without recompiling"
           cat "$a.manifest.json"

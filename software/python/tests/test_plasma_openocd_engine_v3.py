@@ -305,3 +305,12 @@ def test_xl_extension_lock_v2_binds_the_new_baseline_without_touching_v1():
     assert v2["reviewed_contract"] == v1["reviewed_contract"]          # 768/1024, 0x430, 2 banks
     assert v2["base_delta_from_v1"]["v1_git_blob_sha1"] == v1["base_target_config"]["git_blob_sha1"]
     assert v2["non_claims"]["catalog_level_promoted"] is False
+
+
+def test_packaging_script_is_outside_the_compile_identity():
+    stated = MODULE.engine_build_inputs(INPUTS, architecture="x86_64")["build_inputs"]
+    assert stated["recipe_sha256"] == MODULE._sha256(ROOT / "scripts/build-plasma-openocd.sh")
+    recipe = (ROOT / "scripts/build-plasma-openocd.sh").read_text()
+    assert "package-engine" not in recipe                          # compile only
+    package = (ROOT / "scripts/package-plasma-openocd.sh").read_text()
+    assert '["compile"]["images"]["x86_64"]' in package             # pinned image zlib, not host

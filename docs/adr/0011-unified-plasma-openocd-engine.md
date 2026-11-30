@@ -1,6 +1,6 @@
 # ADR-0011 — Unified PLASMA OpenOCD Engine; Generic Engine Deployment Retirement
 
-- **Status:** Accepted architecture decision (Owner, 2026-11-30); implementation pending
+- **Status:** Accepted architecture decision (Owner, 2026-11-30); rulings Q1–Q6 accepted 2026-11-30 (baseline `5088db4c`); U1 build implemented Host-only, U2 deployment pending
 - **Owner scope:** Gate 1 design only. No production code, Engine rebuild or publication, Engine selection change, deployment, FPGA/DUT operation or HIL authorisation.
 - **Normative design details:** [Unified OpenOCD Engine — Gate 1 design](../architecture/plasma-unified-openocd-engine-gate1.md)
 
@@ -26,7 +26,13 @@ PLASMA currently maintains two OpenOCD Engines:
 
 ## Consequences and migration gaps
 
-- The baseline choice (`5088db4c` is recommended), deploy-time selection, the `release/openocd.json` freeze, Admission packaging and the diagnostic endpoint all await owner rulings Q1–Q6 in the design document.
+- Owner rulings 2026-11-30:
+  - baseline `5088db4c`, labelled `0.12.0+dev`;
+  - deploy-time selection of the Kit-pinned engine;
+  - `release/openocd.json` frozen as the historical Qualification source authority;
+  - Admission in the artifact, with repackaging only and no recompile;
+  - the diagnostic endpoint moves to the selected engine;
+  - deployment and HIL are covered by U2 Gate 1.
 - Until PR-U1 and PR-U2 merge and deploy, the current state is unchanged:
   - the Kit still carries the Generic engine;
   - Site Jobs still use the hand-installed Native engine;

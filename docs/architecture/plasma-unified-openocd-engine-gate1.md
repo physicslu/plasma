@@ -1,6 +1,6 @@
 # PLASMA Unified OpenOCD Engine & Generic Engine Deployment Retirement — Gate 1 設計
 
-- **狀態：** Plan · Gate 1 Design-only · 未實作 · 未部署 · HIL NOT_RUN
+- **狀態：** Owner 決策 Q1–Q6 已批准（2026-11-30）· **U1 Build 已實作（Host-only，見 §19）** · U2 部署／Selection 未實作 · 未部署 · HIL NOT_RUN
 - **基準：** `origin/main` `8e6e2ff4a`（2026-11-30，含 #1582／#1583／#1584／#1586）
 - **Owner 決策：** [ADR-0011](../adr/0011-unified-plasma-openocd-engine.md)
 - **範圍：** 唯讀 Gap Audit、架構提案、Migration／Acceptance Plan。不修改 Production Code、不重建或發行 Engine、不改 Engine Selection、不操作 SWPC／Z2／FPGA／DUT。
@@ -403,3 +403,56 @@ U0（本 PR，docs） ─► U1 Unified Build ─► U2 Install/Select + Generic
 | Q4 | Admission script 是否繼續放在 Engine payload 內（影響 `engine_id`，不觸發編譯） | **是**（沿用現行 identity 語意） |
 | Q5 | Gateway `openocd-control-plane` 診斷要遷移到 selected engine，還是退役 | **遷移**（成本低，保留 Tcl RPC 自我檢查） |
 | Q6 | 部署與 HIL 要納入 U2 的 Gate 1，還是另外批准 | 依 AGENTS，建議納入 U2 的 Gate 1，以便一次完成 |
+
+---
+
+## 19. Owner 決策與 U1 實作（2026-11-30）
+
+### 19.1 Owner 決策
+
+| Q | 決策 |
+|---|---|
+| Q1 | Baseline 採用 `5088db4c9154ca833c6d558381074b33672e127a`，標示為 `0.12.0+dev`。 |
+| Q2 | 部署時自動選定 Runtime Kit 明確鎖定的 Engine（U2 實作）。 |
+| Q3 | `release/openocd.json` 凍結為歷史 Catalog／Qualification Source Authority，不作為 Production Engine 的 Runtime Version Authority。 |
+| Q4 | Admission 納入 Engine Artifact。Admission 變更只重新封裝，不重新編譯。 |
+| Q5 | Gateway `openocd-control-plane` 改用選定的 Unified Engine，維持 dummy／noinit 範圍（U2 實作）。 |
+| Q6 | Deployment、Selection、Rollback 與實體 HIL 一起納入 U2 Gate 1。 |
+
+### 19.2 U1 契約（已實作）
+
+| 項目 | 實作 |
+|---|---|
+| Build inputs | `release/plasma-openocd-engine.json`（`plasma.openocd.unified-engine-inputs.v1`）。分為：`upstream`（commit、`0.12.0+dev`、jimtcl gitlink `d5243a25…`）、`native_driver`、`compile`（與 Generic 相同的 digest-pinned Jammy images）、`packaging`（XL CFG、Admission）、`qualification`。 |
+| Compile identity | `openocd-runtime.py engine-inputs` 產生 `build_inputs_sha256`，內容包含：upstream、16 個 native driver 檔案的 sha256、inject script sha256、image、apt、configure、cflags、recipe sha256。這個值在建置前就能算出，同時作為 CI cache key。**packaging 欄位不納入。** |
+| Compile | `scripts/build-plasma-openocd.sh`：clean checkout → 驗證 jimtcl gitlink → 以 fail-closed 方式 inject `plasma_swd` → `SOURCE_DATE_EPOCH`（upstream 本身支援 `PKGBLDDATE`）→ 固定 `/build/openocd` 路徑 → `make install` → strip → upstream scripts 完整性檢查 → 記錄 adapter／target／flash registry → Host 上 `plasma_swd` 必須拒絕 init。最後由 `seal-compile` 寫出 `compile.json`。 |
+| Packaging | `openocd-runtime.py package-engine`：驗證 compile inputs 與目前 inputs 相符（不同則回 `OPENOCD_COMPILE_INPUTS_MISMATCH`）→ 加入 `plasma_*` extension（不可遮蔽 upstream）與 Admission → 正規化 mode → 計算 payload digest → 產出 `engine_id = 0.12.0+dev-5088db4c9154-<payload[:16]>`，寫出 v3 `runtime.json`、`.sha256` sidecar 與 detached `.manifest.json`（內含 `artifact_sha256`）。 |
+| Manifest v3 | `upstream_version`、`upstream_commit`、`plasma_driver_source_identity`、`build_inputs_sha256`、`target_arch`、`binary_sha256`、`scripts_sha256`、`upstream_scripts_sha256`、`admission_sha256`、`payload_sha256`、`engine_id`、`adapter_driver`、`driver_abi`，另含 registries 與 provenance。`artifact_sha256` 只存在 detached manifest 與 pin 中。 |
+| Verify | `verify` 會逐項重算：payload、binary、scripts、admission、extensions、upstream scripts（排除 extension 後）、`engine_id`、build inputs hash，以及 driver 與 ABI。 |
+| Pin | `release/plasma-openocd-engine-artifacts.json`。v3 的 `check-pin` 比對 `engine_id`、`payload_sha256`、`binary_sha256`、`build_inputs_sha256`、`artifact_sha256`。 |
+| Install | v3 安裝到 `<product>/programming-engines/openocd/<engine_id>/`：不可變、可搬移，相同內容會 reuse，被竄改則以 exit 3 拒絕。**不寫** `install/openocd-runtime.json`，也**不選定** Engine（U2）。 |
+| Qualify | `openocd-runtime.py qualify`：在 `--network none` 的 Jammy 容器中執行，涵蓋安裝／reuse、兩個 product root 的 relocation、對照 Generic 的 adapter／target／flash registry（扣除已審查的 upstream 移除項）、dummy、`plasma_swd` 兩種 init 拒絕、STM32F103C8 geometry、XL source lock v2 與兩個 bank。 |
+| CI | `.github/workflows/plasma-openocd-engine.yml`：<br>• `unit`<br>• `build`：2 arch × 2 個獨立 replica<br>• `compare`：replica 相同、cache reuse 後重新封裝的結果相同、pin 正確<br>• `qualify`：與 pinned Generic 對照（Generic 也必須先通過 `check-pin`）；x86_64 另跑 Tcl RPC worker real test |
+
+### 19.3 CFG 改名、移除與行為變更對現行 Caller 的影響
+
+| 類別 | 結果 |
+|---|---|
+| Production Route／Runtime | 只使用 `target/stm32f1x.cfg` 與 `plasma_stm32f103xl.cfg`／`stm32f103xl.cfg`（相容名稱）。`stm32f1x.cfg` 在 5088 只有一行變更（`-chain-position` → `-tap`），已由 XL lock v2 記錄。 |
+| Qualification evidence（`release/openocd-qualification`、`data/ic-support`） | 未變更：`kl25.cfg`、`swj-dp.tcl`、`interface/dummy.cfg`、`board/stm32f103c8_blue_pill.cfg`。<br>有變更：`stm32f1x.cfg`（如上）、`stm32f4x.cfg`（5 行，只出現在 metadata 測試中）。<br>**`klx.cfg` 是行為變更**：5088 改為強制 `transport select swd`，並使用 `swd newdap`。5088 的 dummy adapter 只支援 jtag，因此現有 KL25 Host readiness 驗證（`interface/dummy.cfg` + `kl25.cfg`）**不能直接轉移**到 Unified Engine，需要在 U3 重新設計後另外驗證。 |
+| 被刪除或改名的 upstream CFG（約 40 個改名、7 個刪除） | 在現行 repo 中只有 `data/device-catalog/research/*` 引用（如 `gd32vf103`、`gd32e23x`、`stellaris`、`nrf51/52`、`hilscher_netx*`、`omap*`、`stm32mp1x`、`ti_*`），沒有 Production Route、Runtime 或 L2 qualification evidence 引用。 |
+| Driver registry（相對 Generic） | 移除：adapter `aice`；target `nds32_v2`、`nds32_v3`、`nds32_v3m`；flash `rp2040`（改名為 `rp2xxx`）。PLASMA 都沒有 caller，已列入 inputs 的 `reviewed_upstream_removals`。<br>Unified 新增 30 個 adapter（含 `plasma_swd`、st-link、cmsis-dap、ftdi 等）、target `armv8r`，以及 14 個 flash driver。 |
+
+### 19.4 既有證據邊界
+
+- `release/openocd.json`、XL lock v1、`openocd-0.12.0-*.json` 與 Catalog L2/L3 都沒有修改，也沒有自動轉移到 Unified Engine。
+- XL lock v2 的 `non_claims.catalog_level_promoted` 為 `false`。
+- Generic 的 build、pin、Kit 與部署都維持不變。U1 的修改沒有動到 Generic recipe，且在本機以修改後的 `openocd-runtime.py` 重建 Generic x86_64，仍與 pin 相同。
+
+### 19.5 Qualification Migration Plan（U3）
+
+1. 在 Unified Engine 上重新驗證 STM32F103：
+   - Host：C8 geometry 與 XL 已在 U1 完成。
+   - 實體：在 U2 的 HIL 中執行。
+2. KL25：依 `klx.cfg` 的 SWD-only 變更，重新設計 Host readiness（例如不在 dummy 上選 transport，只解析設定），之後另外出具證據。
+3. Catalog provider 切換到 Unified identity（另開 Gate，即 U6），不得自動提升任何 level。

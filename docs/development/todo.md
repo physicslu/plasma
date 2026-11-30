@@ -8,7 +8,7 @@ An item leaves this register only when its backend invariant, recovery semantics
 
 ### Unified PLASMA OpenOCD Engine & Generic Engine Deployment Retirement (Gate 1 design 2026-11-30)
 
-**Status:** TODO / DESIGN ONLY. Design: [Unified OpenOCD Engine — Gate 1](../architecture/plasma-unified-openocd-engine-gate1.md), [ADR-0011](../adr/0011-unified-plasma-openocd-engine.md).
+**Status:** Owner rulings Q1–Q6 accepted (2026-11-30). U1 (Unified build, Manifest v3, Host-only qualification) is implemented in a Draft PR. U2 (Kit, selection, Generic deploy retirement, HIL) is TODO. Design: [Unified OpenOCD Engine — Gate 1](../architecture/plasma-unified-openocd-engine-gate1.md), [ADR-0011](../adr/0011-unified-plasma-openocd-engine.md).
 
 **Gaps:**
 
