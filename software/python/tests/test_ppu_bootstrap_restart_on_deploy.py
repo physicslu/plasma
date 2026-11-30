@@ -1,0 +1,545 @@
+"""plasma-bootstrap restart after a Runtime deployment (Gate 1 #1582), Host-only.
+
+A fake ``systemctl``/``systemd-run`` and a fake clock replace systemd; locks,
+journal, control-plane identity, receipts and the Bootstrap HTTP service are
+real. Nothing here touches Z2, FPGA or a DUT.
+"""
+from __future__ import annotations
+
+import fcntl
+import importlib.util
+import json
+import sys
+import os
+import threading
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from .test_ppu_bootstrap_deployment import deployment
+from .test_ppu_bootstrap_request_auth import UPLOAD, _http, _signed, ppu  # noqa: F401
+from .test_ppu_bootstrap_upload_retention import service
+
+ROOT = Path(__file__).resolve().parents[3]
+_spec = importlib.util.spec_from_file_location("ppu_deploy_api_restart_retry",
+                                               ROOT / "scripts" / "ppu_deploy_api.py")
+deploy_api = importlib.util.module_from_spec(_spec)
+sys.modules[_spec.name] = deploy_api
+_spec.loader.exec_module(deploy_api)
+
+UNIT = deployment.BOOTSTRAP_SERVICE_UNIT
+COORD = "tx-coordinator-0001"
+API = "a" * 32
+RELEASE = "0.2.1-abcdefabcdef"
+
+
+class FakeSystemd:
+    """systemctl/systemd-run double; a successful restart starts a new PID that
+    records its running code, like the real service's startup."""
+
+    def __init__(self, paths, *, pid: int = 100, restart_rc: int = 0, start_new_pid: bool = True,
+                 record_running_code: bool = True, systemd_run_rc: int = 0):
+        self.paths = paths
+        self.pid = pid
+        self.restart_rc = restart_rc
+        self.start_new_pid = start_new_pid
+        self.record_running_code = record_running_code
+        self.systemd_run_rc = systemd_run_rc
+        self.calls: list[list[str]] = []
+        self.units: set[str] = set()
+
+    def __call__(self, argv, **_kwargs):
+        argv = list(argv)
+        self.calls.append(argv)
+        if argv[:1] == ["systemd-run"]:
+            unit = argv[argv.index("--unit") + 1]
+            rc = self.systemd_run_rc if unit not in self.units else 1
+            self.units.add(unit)
+            return SimpleNamespace(returncode=rc, stdout="", stderr="unit exists" if rc else "")
+        if argv[1:3] == ["show", "-p"]:
+            return SimpleNamespace(returncode=0, stdout=f"{self.pid}\n", stderr="")
+        if argv[1] == "is-active":
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        if argv[1] == "restart":
+            if self.restart_rc == 0 and self.start_new_pid:
+                self.pid += 1
+                if self.record_running_code:
+                    deployment.write_running_code(self.paths.bootstrap_state_root,
+                                                  self.paths.bootstrap_install_root, pid=self.pid)
+            return SimpleNamespace(returncode=self.restart_rc, stdout="", stderr="")
+        raise AssertionError(argv)
+
+    def restarts(self) -> int:
+        return sum(1 for argv in self.calls if argv[:2] == ["systemctl", "restart"])
+
+
+class Clock:
+    def __init__(self):
+        self.t = 1000.0
+        self.on_sleep = None
+
+    def monotonic(self) -> float:
+        return self.t
+
+    def sleep(self, seconds: float) -> None:
+        self.t += seconds
+        if self.on_sleep is not None:
+            self.on_sleep()
+
+
+def _write_json(path: Path, payload) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload))
+    path.chmod(0o600)
+
+
+def _device(tmp_path: Path, *, journal_state="runtime_active", api_state="succeeded"):
+    paths = deployment.DeploymentPaths(
+        bootstrap_state_root=tmp_path / "state", product_root=tmp_path / "opt",
+        systemd_root=tmp_path / "systemd")
+    install = paths.bootstrap_install_root
+    install.mkdir(parents=True)
+    for name in deployment.BOOTSTRAP_RESIDENT_FILES:
+        (install / name).write_text(f"# new {name}\n")
+    _write_json(install / "control-plane.json", {"transaction_id": COORD, "release_id": RELEASE})
+    (paths.product_root / "releases" / RELEASE).mkdir(parents=True)
+    (paths.product_root / "current").symlink_to(paths.product_root / "releases" / RELEASE)
+    _write_json(paths.journal, {"transaction_id": COORD, "state": journal_state})
+    _write_json(paths.bootstrap_state_root / "deployment-api.json",
+                {"transaction_id": API, "state": api_state})
+    paths.systemd_root.mkdir(parents=True)
+    (paths.systemd_root / UNIT).write_text(
+        "[Service]\nExecStart=/usr/bin/python3 /opt/plasma/bootstrap/ppu-bootstrap-service.py "
+        "serve --host 192.168.2.99 --port 18081\n")
+    return paths
+
+
+def _restart(paths, systemd, clock=None, *, healthy=True):
+    clock = clock or Clock()
+    lines: list[str] = []
+    return deployment.BootstrapRestart(
+        paths, run=systemd, sleep=clock.sleep, monotonic=clock.monotonic, now=lambda: 5.0,
+        http_get=lambda url: (200, {"service": "plasma-ppu-bootstrap"}) if healthy
+        else (_ for _ in ()).throw(ConnectionRefusedError()),
+        python="/usr/bin/python3", log=lines.append), lines
+
+
+def _result(*, state="runtime_active", changed=("ppu-bootstrap-service.py",)):
+    return {"result": "PASS",
+            "transaction": {"transaction_id": COORD, "state": state},
+            "control_plane": {"identity": {"transaction_id": COORD, "release_id": RELEASE,
+                                           "control_plane_manifest_sha256": "f" * 64},
+                              "changed_files": list(changed),
+                              "bootstrap_service_restart_required": bool(changed)}}
+
+
+def _receipt(paths) -> dict:
+    return json.loads(paths.restart_receipt.read_text())
+
+
+def _old_running_code(paths, pid=100):
+    """The running service recorded OLDER resident code than now installed."""
+    payload = deployment.write_running_code(paths.bootstrap_state_root,
+                                            paths.bootstrap_install_root, pid=pid)
+    payload["resident"]["ppu-bootstrap-service.py"] = "0" * 64
+    _write_json(paths.running_code, payload)
+
+
+# 1 -------------------------------------------------------------------------------
+def test_unchanged_running_code_is_not_restarted(tmp_path):
+    paths = _device(tmp_path)
+    deployment.write_running_code(paths.bootstrap_state_root, paths.bootstrap_install_root, pid=100)
+    systemd = FakeSystemd(paths)
+    restarter, _ = _restart(paths, systemd)
+    # Even with a change set, the running process already runs the installed bytes.
+    receipt = restarter.after_deploy(_result(), api_transaction_id=None)
+    assert receipt["state"] == "not_required" and receipt["basis"] == "running_code"
+    assert systemd.restarts() == 0 and _receipt(paths)["state"] == "not_required"
+
+
+def test_without_running_evidence_only_resident_changes_need_a_restart(tmp_path):
+    paths = _device(tmp_path)
+    systemd = FakeSystemd(paths)
+    restarter, _ = _restart(paths, systemd)
+    receipt = restarter.after_deploy(_result(changed=("ppu_site_worker.py",
+                                                      "ppu-bootstrap-deployment.py")),
+                                     api_transaction_id=None)
+    assert receipt["state"] == "not_required" and receipt["basis"] == "changed_files"
+    assert systemd.restarts() == 0
+
+
+# 2 -------------------------------------------------------------------------------
+def test_local_deploy_restarts_synchronously_with_pid_health_and_code_evidence(tmp_path):
+    paths = _device(tmp_path)
+    _old_running_code(paths)
+    systemd = FakeSystemd(paths)
+    restarter, _ = _restart(paths, systemd)
+    receipt = restarter.after_deploy(_result(), api_transaction_id=None)
+    assert receipt["state"] == "restarted" and receipt["mode"] == "local"
+    assert receipt["before_pid"] == 100 and receipt["after_pid"] == 101
+    assert receipt["health"]["url"] == "http://192.168.2.99:18081/v1/health"
+    assert receipt["running_code"]["pid"] == 101
+    assert receipt["running_code"]["resident"] == deployment.resident_code_identity(
+        paths.bootstrap_install_root)
+    assert receipt["release_id"] == RELEASE and receipt["coordinator_transaction_id"] == COORD
+    assert systemd.restarts() == 1
+    assert not any(argv[0] == "systemd-run" for argv in systemd.calls)
+
+
+# 3 -------------------------------------------------------------------------------
+def test_http_deploy_schedules_a_transient_timer_outside_the_service(tmp_path):
+    paths = _device(tmp_path, api_state="running")   # worker has not written its record yet
+    _old_running_code(paths)
+    systemd = FakeSystemd(paths)
+    restarter, _ = _restart(paths, systemd)
+    receipt = restarter.after_deploy(_result(), api_transaction_id=API)
+    assert receipt["state"] == "scheduled" and receipt["mode"] == "http"
+    assert systemd.restarts() == 0          # scheduled is never restarted
+    (argv,) = [a for a in systemd.calls if a[0] == "systemd-run"]
+    assert "--on-active=15s" in argv and "--collect" in argv
+    assert receipt["unit"] == argv[argv.index("--unit") + 1]
+    # The timer runs the NEWLY installed tool with arguments its own parser accepts.
+    script = argv.index(str(paths.bootstrap_install_root / "ppu-bootstrap-deployment.py"))
+    args = deployment._parser().parse_args(argv[script + 1:])
+    assert (args.command, args.coordinator_transaction_id, args.api_transaction_id,
+            args.release_id) == ("restart-bootstrap", COORD, API, RELEASE)
+    assert args.bootstrap_state_root == paths.bootstrap_state_root
+
+    # Timer fires while the record is still running: wait without any lock held.
+    clock = Clock()
+    seen_locks: list[bool] = []
+
+    def worker_finishes():
+        seen_locks.append(_can_take(paths.restart_fence) and _can_take(paths.lock))
+        _write_json(paths.bootstrap_state_root / "deployment-api.json",
+                    {"transaction_id": API, "state": "succeeded"})
+
+    clock.on_sleep = worker_finishes
+    timer, _ = _restart(paths, systemd, clock)
+    done = timer.guard(coordinator_transaction_id=COORD, api_transaction_id=API,
+                       release_id=RELEASE, deadline_s=30)
+    assert done["state"] == "restarted" and systemd.restarts() == 1
+    assert seen_locks == [True]
+    assert [h["state"] for h in _receipt(paths)["history"]] == ["scheduled", "restarted"]
+
+
+def _can_take(path: Path) -> bool:
+    with path.open("a+b") as stream:
+        try:
+            fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+        fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+        return True
+
+
+# 4 -------------------------------------------------------------------------------
+def test_failed_deployment_never_reaches_the_restart(tmp_path, monkeypatch):
+    paths = _device(tmp_path)
+
+    def boom(self, request):
+        raise deployment.DeploymentError("deployment failed: activation failed")
+
+    monkeypatch.setattr(deployment, "_load_installer", lambda path: object())
+    monkeypatch.setattr(deployment.DeploymentCoordinator, "execute", boom)
+    monkeypatch.setattr(deployment, "BootstrapRestart",
+                        lambda *a, **k: pytest.fail("restart must not run"))
+    artifact = tmp_path / "release.tar.gz"
+    artifact.write_bytes(b"x")
+    rc = deployment.main([
+        "--bootstrap-state-root", str(paths.bootstrap_state_root),
+        "--product-root", str(paths.product_root), "--systemd-root", str(paths.systemd_root),
+        "deploy", "--release-artifact", str(artifact), "--plasma-python", "/usr/bin/python3",
+        "--gateway-host", "192.168.2.99", "--ppu-id", "z2", "--facility-id", "lab"])
+    assert rc == 2 and not paths.restart_receipt.exists()
+
+
+@pytest.mark.parametrize("state", ["failed", "rolled_back", "recovery_required", "verify_failed"])
+def test_unsuccessful_result_is_refused_by_the_trigger(tmp_path, state):
+    paths = _device(tmp_path)
+    systemd = FakeSystemd(paths)
+    restarter, _ = _restart(paths, systemd)
+    with pytest.raises(deployment.DeploymentError, match="SUCCESSFUL"):
+        restarter.after_deploy(_result(state=state), api_transaction_id=None)
+    assert systemd.calls == []
+
+
+# 5 -------------------------------------------------------------------------------
+@pytest.mark.parametrize("journal_state,api_state,reason", [
+    ("rolled_back", "succeeded", "NOT_SUCCESSFUL"),
+    ("recovery_required", "succeeded", "NOT_SUCCESSFUL"),
+    ("runtime_active", "failed", "NOT_SUCCESSFUL"),
+    ("runtime_active", "recovery_required", "NOT_SUCCESSFUL"),
+])
+def test_terminal_but_unsuccessful_transaction_is_skipped(tmp_path, journal_state, api_state,
+                                                          reason):
+    paths = _device(tmp_path, journal_state=journal_state, api_state=api_state)
+    systemd = FakeSystemd(paths)
+    restarter, _ = _restart(paths, systemd)
+    receipt = restarter.guard(coordinator_transaction_id=COORD, api_transaction_id=API,
+                              release_id=RELEASE, deadline_s=5)
+    assert (receipt["state"], receipt["reason"]) == ("skipped", reason)
+    assert systemd.restarts() == 0 and _receipt(paths)["state"] == "skipped"
+
+
+# 6 -------------------------------------------------------------------------------
+@pytest.mark.parametrize("held,reason", [("lock", "DEPLOYMENT_LOCK_BUSY"),
+                                         ("restart_fence", "RESTART_FENCE_BUSY")])
+def test_busy_lock_is_retried_then_skipped_without_restart(tmp_path, held, reason):
+    paths = _device(tmp_path)
+    systemd = FakeSystemd(paths)
+    clock = Clock()
+    restarter, _ = _restart(paths, systemd, clock)
+    path = getattr(paths, held)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a+b") as stream:
+        fcntl.flock(stream.fileno(), fcntl.LOCK_EX if held == "lock" else fcntl.LOCK_SH)
+        receipt = restarter.guard(coordinator_transaction_id=COORD, api_transaction_id=API,
+                                  release_id=RELEASE, deadline_s=5)
+    assert (receipt["state"], receipt["reason"]) == ("skipped", reason)
+    assert systemd.restarts() == 0 and clock.t >= 1005.0
+
+
+# 7 -------------------------------------------------------------------------------
+def test_restart_guard_and_http_admission_are_mutually_exclusive(ppu):  # noqa: F811
+    server, paths = ppu
+    paths.state_root.mkdir(parents=True, exist_ok=True)
+    # Guard side holds the fence exclusive: a new mutation is refused before any effect.
+    with paths.restart_fence.open("a+b") as stream:
+        fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
+        status, raw, _headers = _http(server.server_port, "POST", "/v1/uploads", body=UPLOAD)
+        assert status == 503 and json.loads(raw)["error"] == "bootstrap_restart_in_progress"
+        assert not paths.uploads_root.exists() or not any(paths.uploads_root.iterdir())
+    status, raw, *_ = _signed(server.server_port, "POST", "/v1/uploads", UPLOAD)
+    assert status == 201, raw
+
+
+def test_deployment_worker_holds_the_fence_until_its_record_is_written(tmp_path):
+    paths = service.ServicePaths(state_root=tmp_path / "state")
+    release, started = threading.Event(), threading.Event()
+
+    def worker():
+        started.set()
+        release.wait(5)
+
+    owner = SimpleNamespace(bootstrap_paths=paths, deployment_thread=None)
+    service.BootstrapHTTPServer._start_worker(owner, worker)
+    started.wait(5)
+    assert not _can_take(paths.restart_fence)       # guard cannot slip in mid-transaction
+    release.set()
+    owner.deployment_thread.join(5)
+    assert _can_take(paths.restart_fence)
+
+
+def test_request_in_flight_makes_the_guard_wait_not_restart(tmp_path):
+    paths = _device(tmp_path)
+    fd = service._restart_fence_shared(service.ServicePaths(state_root=paths.bootstrap_state_root))
+    systemd = FakeSystemd(paths)
+    clock = Clock()
+    clock.on_sleep = lambda: service._release_restart_fence(fd) if clock.t >= 1003 else None
+    restarter, _ = _restart(paths, systemd, clock)
+    _old_running_code(paths)
+    receipt = restarter.guard(coordinator_transaction_id=COORD, api_transaction_id=API,
+                              release_id=RELEASE, deadline_s=30)
+    assert receipt["state"] == "restarted" and clock.t >= 1003
+
+
+# 8 -------------------------------------------------------------------------------
+def test_stale_timer_never_restarts_or_overwrites_the_newer_receipt(tmp_path):
+    paths = _device(tmp_path)
+    newer = {"schema": deployment.BOOTSTRAP_RESTART_RECEIPT_SCHEMA,
+             "coordinator_transaction_id": COORD, "state": "not_required"}
+    _write_json(paths.restart_receipt, newer)
+    systemd = FakeSystemd(paths)
+    restarter, lines = _restart(paths, systemd)
+    receipt = restarter.guard(coordinator_transaction_id="tx-older", api_transaction_id=API,
+                              release_id=RELEASE, deadline_s=5)
+    assert (receipt["state"], receipt["reason"]) == ("skipped", "STALE_TRANSACTION")
+    assert receipt["receipt_written"] is False and _receipt(paths) == newer
+    assert systemd.restarts() == 0 and "receipt not owned" in lines[-1]
+
+
+# 9 -------------------------------------------------------------------------------
+def test_duplicate_trigger_and_timer_never_restart_twice(tmp_path):
+    paths = _device(tmp_path)
+    _old_running_code(paths)
+    systemd = FakeSystemd(paths)
+    restarter, _ = _restart(paths, systemd)
+    first = restarter.after_deploy(_result(), api_transaction_id=API)
+    again = restarter.after_deploy(_result(), api_transaction_id=API)
+    assert first["state"] == again["state"] == "scheduled"
+    assert sum(1 for a in systemd.calls if a[0] == "systemd-run") == 1
+    done = restarter.guard(coordinator_transaction_id=COORD, api_transaction_id=API,
+                           release_id=RELEASE, deadline_s=5)
+    twice = restarter.guard(coordinator_transaction_id=COORD, api_transaction_id=API,
+                            release_id=RELEASE, deadline_s=5)
+    assert done["state"] == twice["state"] == "restarted" and systemd.restarts() == 1
+
+
+def test_timer_scheduling_failure_is_a_failed_receipt(tmp_path):
+    paths = _device(tmp_path)
+    _old_running_code(paths)
+    systemd = FakeSystemd(paths, systemd_run_rc=1)
+    restarter, _ = _restart(paths, systemd)
+    receipt = restarter.after_deploy(_result(), api_transaction_id=API)
+    assert (receipt["state"], receipt["reason"]) == ("failed", "SCHEDULE_FAILED")
+    assert _receipt(paths)["state"] == "failed"
+
+
+# 10 / 11 ---------------------------------------------------------------------------
+@pytest.mark.parametrize("kwargs,healthy,reason", [
+    ({"restart_rc": 1}, True, "SYSTEMCTL_RESTART_FAILED"),
+    ({"start_new_pid": False}, True, "SERVICE_NOT_ACTIVE_WITH_NEW_PID"),
+    ({}, False, "HEALTH_FAILED"),
+    ({"record_running_code": False}, True, "RUNNING_CODE_UNVERIFIED"),
+])
+def test_restart_failures_are_recorded_and_never_raise(tmp_path, kwargs, healthy, reason):
+    paths = _device(tmp_path)
+    _old_running_code(paths)
+    systemd = FakeSystemd(paths, **kwargs)
+    restarter, _ = _restart(paths, systemd, healthy=healthy)
+    receipt = restarter.after_deploy(_result(), api_transaction_id=None)
+    assert (receipt["state"], receipt["reason"]) == ("failed", reason)
+    assert _receipt(paths)["reason"] == reason
+    if reason == "HEALTH_FAILED":
+        assert receipt["after_pid"] == 101    # the PID changed, the API did not answer
+
+
+def test_cli_keeps_the_deployment_result_when_the_restart_fails(tmp_path, monkeypatch, capsys):
+    paths = _device(tmp_path)
+
+    class Failing:
+        def __init__(self, *_a, **_k):
+            pass
+
+        def after_deploy(self, result, *, api_transaction_id):
+            raise RuntimeError("systemd unavailable")
+
+    monkeypatch.setattr(deployment, "_load_installer", lambda path: object())
+    monkeypatch.setattr(deployment.DeploymentCoordinator, "execute",
+                        lambda self, request: _result())
+    monkeypatch.setattr(deployment, "BootstrapRestart", Failing)
+    artifact = tmp_path / "release.tar.gz"
+    artifact.write_bytes(b"x")
+    rc = deployment.main([
+        "--bootstrap-state-root", str(paths.bootstrap_state_root),
+        "--product-root", str(paths.product_root), "--systemd-root", str(paths.systemd_root),
+        "deploy", "--release-artifact", str(artifact), "--plasma-python", "/usr/bin/python3",
+        "--gateway-host", "192.168.2.99", "--ppu-id", "z2", "--facility-id", "lab"])
+    printed = json.loads(capsys.readouterr().out)
+    assert rc == 0 and printed["result"] == "PASS"
+    plane = printed["control_plane"]
+    assert plane["bootstrap_service_restart_required"] is True        # unchanged field
+    assert plane["bootstrap_service_restart"]["state"] == "failed"
+
+
+# 12 ---------------------------------------------------------------------------------
+def _client(responses):
+    client = object.__new__(deploy_api.BootstrapAPIClient)
+    calls: list[tuple[str, str]] = []
+
+    def call(method, path, body):
+        calls.append((method, path))
+        item = responses.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+    client._call = call
+    return deploy_api, client, calls
+
+
+def test_status_read_retries_a_transient_restart_window_with_get_only():
+    record = {"deployment": {"transaction_id": API, "state": "succeeded",
+                             "result": {"result": "PASS"}}}
+    deploy_api, client, calls = _client([
+        deploy_api_error("API_CHALLENGE_TRANSPORT_FAILED"),
+        deploy_api_unknown("API_TRANSPORT_OUTCOME_UNKNOWN:ConnectionRefusedError"),
+        deploy_api_error("API_HTTP_REJECTED:503"),
+        record])
+    clock = Clock()
+    got = client.deployment_state(API, sleep=clock.sleep, monotonic=clock.monotonic)
+    assert got["state"] == "succeeded"
+    assert calls == [("GET", "/v1/deployment")] * 4 and clock.t == 1000.0 + 3 * 2.5
+
+
+def test_status_retry_is_bounded_and_becomes_outcome_unknown():
+    deploy_api, client, calls = _client(
+        [deploy_api_unknown("API_TRANSPORT_OUTCOME_UNKNOWN:OSError")] * 20)
+    clock = Clock()
+    with pytest.raises(deploy_api.DeploymentOutcomeUnknown, match="AFTER_BOUNDED_RETRY:8"):
+        client.deployment_state(API, sleep=clock.sleep, monotonic=clock.monotonic)
+    assert len(calls) == deploy_api.STATUS_RETRY_ATTEMPTS
+    assert all(method == "GET" for method, _ in calls)
+    assert clock.t - 1000.0 <= deploy_api.STATUS_RETRY_BUDGET_S
+
+
+# 13 ---------------------------------------------------------------------------------
+def test_status_identity_mismatch_and_unproven_response_are_never_retried():
+    deploy_api, client, calls = _client([{"deployment": {"transaction_id": "b" * 32,
+                                                         "state": "succeeded"}}])
+    with pytest.raises(deploy_api.DeploymentOutcomeUnknown, match="STATE_UNKNOWN"):
+        client.deployment_state(API, sleep=lambda s: None)
+    assert len(calls) == 1
+    deploy_api, client, calls = _client([deploy_api_error("API_RESPONSE_UNAUTHENTICATED")])
+    with pytest.raises(deploy_api.DeploymentAPIError, match="UNAUTHENTICATED"):
+        client.deployment_state(API, sleep=lambda s: None)
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("mutate", ["control_plane_tx", "control_plane_release", "current",
+                                    "api_tx"])
+def test_transaction_or_release_identity_mismatch_is_skipped(tmp_path, mutate):
+    paths = _device(tmp_path)
+    install = paths.bootstrap_install_root
+    if mutate == "control_plane_tx":
+        _write_json(install / "control-plane.json", {"transaction_id": "tx-other",
+                                                     "release_id": RELEASE})
+    elif mutate == "control_plane_release":
+        _write_json(install / "control-plane.json", {"transaction_id": COORD,
+                                                     "release_id": "0.2.1-000000000000"})
+    elif mutate == "current":
+        (paths.product_root / "current").unlink()
+        (paths.product_root / "releases" / "older").mkdir()
+        (paths.product_root / "current").symlink_to(paths.product_root / "releases" / "older")
+    else:
+        _write_json(paths.bootstrap_state_root / "deployment-api.json",
+                    {"transaction_id": "c" * 32, "state": "succeeded"})
+    systemd = FakeSystemd(paths)
+    restarter, _ = _restart(paths, systemd)
+    receipt = restarter.guard(coordinator_transaction_id=COORD, api_transaction_id=API,
+                              release_id=RELEASE, deadline_s=5)
+    expected = "STALE_TRANSACTION" if mutate == "api_tx" else "RELEASE_IDENTITY_MISMATCH"
+    assert (receipt["state"], receipt["reason"]) == ("skipped", expected)
+    assert systemd.restarts() == 0
+
+
+# 14 ---------------------------------------------------------------------------------
+def test_receipt_persists_and_is_served_by_status_and_deployment_reads(ppu):  # noqa: F811
+    server, paths = ppu
+    receipt = {"schema": deployment.BOOTSTRAP_RESTART_RECEIPT_SCHEMA, "state": "restarted",
+               "coordinator_transaction_id": COORD, "release_id": RELEASE,
+               "history": [{"state": "scheduled"}, {"state": "restarted"}]}
+    _write_json(paths.restart_receipt, receipt)
+    status, raw, *_ = _signed(server.server_port, "GET", "/v1/deployment", None)
+    assert status == 200 and json.loads(raw)["bootstrap_restart"] == receipt
+    status, raw, *_ = _signed(server.server_port, "GET", "/v1/status", None)
+    assert status == 200 and json.loads(raw)["bootstrap_restart"] == receipt
+
+
+def test_running_code_records_the_loaded_resident_modules(tmp_path):
+    paths = _device(tmp_path)
+    payload = deployment.write_running_code(paths.bootstrap_state_root,
+                                            paths.bootstrap_install_root, pid=4321)
+    assert payload["pid"] == 4321
+    assert set(payload["resident"]) == set(deployment.BOOTSTRAP_RESIDENT_FILES)
+    assert os.stat(paths.running_code).st_mode & 0o077 == 0
+
+
+def deploy_api_error(code):
+    return deploy_api.DeploymentAPIError(code)
+
+
+def deploy_api_unknown(code):
+    return deploy_api.DeploymentOutcomeUnknown(code)

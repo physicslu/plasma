@@ -99,6 +99,20 @@ class DeploymentPaths:
     def control_plane_snapshots(self) -> Path:
         return self.bootstrap_state_root / "control-plane-snapshots"
 
+    @property
+    def restart_fence(self) -> Path:
+        # Shared by every Bootstrap POST and deployment worker; exclusive by
+        # the Bootstrap restart guard (Gate 1 #1582).
+        return self.bootstrap_state_root / "bootstrap-restart.lock"
+
+    @property
+    def restart_receipt(self) -> Path:
+        return self.bootstrap_state_root / "bootstrap-restart-receipt.json"
+
+    @property
+    def running_code(self) -> Path:
+        return self.bootstrap_state_root / "bootstrap-running-code.json"
+
 
 @dataclass(frozen=True)
 class DeploymentRequest:
@@ -1737,6 +1751,391 @@ def _load_installer(path: Path) -> ModuleType:
     return module
 
 
+# --- Bootstrap service restart after a Runtime deployment (Gate 1 #1582) ---------------
+
+BOOTSTRAP_SERVICE_UNIT = "plasma-bootstrap.service"
+# Modules plasma-bootstrap loads once at startup. Everything else (this file,
+# owner authorization, ...) is re-read per request and needs no restart.
+BOOTSTRAP_RESIDENT_FILES = (
+    "ppu-bootstrap-service.py", "ppu-bootstrap.py", "ppu_controller.py",
+    "ppu_local_enrollment.py", "ppu_bootstrap_request_auth.py",
+)
+BOOTSTRAP_RESTART_RECEIPT_SCHEMA = "plasma.ppu.bootstrap-restart-receipt.v1"
+BOOTSTRAP_RUNNING_CODE_SCHEMA = "plasma.ppu.bootstrap-running-code.v1"
+BOOTSTRAP_RESTART_DELAY_S = 15
+BOOTSTRAP_RESTART_DEADLINE_S = 120.0
+BOOTSTRAP_RESTART_STATES = ("not_required", "scheduled", "restarted", "skipped", "failed")
+_RESTART_HISTORY_MAX = 20
+
+
+def resident_code_identity(install_root: Path) -> dict[str, str | None]:
+    """SHA-256 of every Bootstrap resident module present in ``install_root``."""
+    identity: dict[str, str | None] = {}
+    for name in BOOTSTRAP_RESIDENT_FILES:
+        path = install_root / name
+        identity[name] = (_file_sha256(path)
+                          if path.is_file() and not path.is_symlink() else None)
+    return identity
+
+
+def write_running_code(state_root: Path, install_root: Path, *, pid: int,
+                       now: Callable[[], float] = time.time) -> dict[str, Any]:
+    """Record the code the starting Bootstrap process loaded (its own evidence)."""
+    payload = {
+        "schema": BOOTSTRAP_RUNNING_CODE_SCHEMA,
+        "pid": pid,
+        "started_at_epoch_s": now(),
+        "install_root": str(install_root),
+        "resident": resident_code_identity(install_root),
+    }
+    state_root.mkdir(parents=True, exist_ok=True)
+    _write_private_atomic(state_root / "bootstrap-running-code.json",
+                          (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode(), 0o600)
+    return payload
+
+
+def read_restart_receipt(path: Path) -> dict[str, Any] | None:
+    try:
+        receipt = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        return {"schema": BOOTSTRAP_RESTART_RECEIPT_SCHEMA, "state": "failed",
+                "reason": "RECEIPT_UNREADABLE"}
+    if not isinstance(receipt, dict) or receipt.get("schema") != BOOTSTRAP_RESTART_RECEIPT_SCHEMA:
+        return {"schema": BOOTSTRAP_RESTART_RECEIPT_SCHEMA, "state": "failed",
+                "reason": "RECEIPT_UNREADABLE"}
+    return receipt
+
+
+def _default_http_get(url: str) -> tuple[int, Any]:
+    import urllib.error
+    import urllib.request
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(url, timeout=3.0) as response:
+            return int(response.status), json.loads(response.read(65536).decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        return int(exc.code), None
+
+
+class _Busy(Exception):
+    """A lock or an in-flight record: release everything and retry later."""
+
+
+class BootstrapRestart:
+    """Guarded restart of plasma-bootstrap after a successful Runtime deployment.
+
+    Local deployments restart synchronously. HTTP deployments run inside the
+    Bootstrap service's own cgroup, so they schedule a transient systemd timer
+    that runs ``restart-bootstrap`` outside it. The delay is never the safety
+    argument: the guard holds the Bootstrap restart fence (exclusive against
+    every Bootstrap POST and deployment worker) and the Coordinator lock, and
+    re-proves the transaction and release identity before restarting. It never
+    waits while holding a lock. Any failure only updates the receipt; the
+    deployment result is unchanged.
+    """
+
+    def __init__(self, paths: DeploymentPaths, *, run: Callable[..., Any] = subprocess.run,
+                 sleep: Callable[[float], None] = time.sleep,
+                 monotonic: Callable[[], float] = time.monotonic,
+                 now: Callable[[], float] = time.time,
+                 http_get: Callable[[str], tuple[int, Any]] = _default_http_get,
+                 python: str = sys.executable,
+                 log: Callable[[str], None] = lambda line: print(line, file=sys.stderr)) -> None:
+        self.paths = paths
+        self.run = run
+        self.sleep = sleep
+        self.monotonic = monotonic
+        self.now = now
+        self.http_get = http_get
+        self.python = python
+        self.log = log
+
+    # -- receipt ---------------------------------------------------------------------
+    def read_receipt(self) -> dict[str, Any] | None:
+        return read_restart_receipt(self.paths.restart_receipt)
+
+    def _record(self, receipt: dict[str, Any], state: str, reason: str | None = None,
+                **fields: Any) -> dict[str, Any]:
+        if state not in BOOTSTRAP_RESTART_STATES:
+            raise ValueError(state)
+        at = self.now()
+        receipt.update(fields, state=state, reason=reason, updated_at_epoch_s=at)
+        history = list(receipt.get("history") or [])
+        history.append({"state": state, "reason": reason, "at_epoch_s": at})
+        receipt["history"] = history[-_RESTART_HISTORY_MAX:]
+        self.paths.bootstrap_state_root.mkdir(parents=True, exist_ok=True)
+        _write_private_atomic(self.paths.restart_receipt,
+                              (json.dumps(receipt, indent=2, sort_keys=True) + "\n").encode(), 0o600)
+        self.log(f"plasma-bootstrap restart: {state}"
+                 + (f" ({reason})" if reason else "")
+                 + f" coordinator_transaction_id={receipt.get('coordinator_transaction_id')}")
+        return receipt
+
+    # -- facts -----------------------------------------------------------------------
+    def _systemctl(self, *args: str, timeout: float = 30.0) -> Any:
+        return self.run(["systemctl", *args], check=False, capture_output=True, text=True,
+                        timeout=timeout)
+
+    def main_pid(self) -> int | None:
+        try:
+            done = self._systemctl("show", "-p", "MainPID", "--value", BOOTSTRAP_SERVICE_UNIT)
+            pid = int(str(done.stdout).strip() or "0")
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return None
+        return pid if pid > 0 else None
+
+    def is_active(self) -> bool:
+        try:
+            return self._systemctl("is-active", "--quiet", BOOTSTRAP_SERVICE_UNIT).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            return False
+
+    def health_url(self) -> str | None:
+        unit = self.paths.systemd_root / BOOTSTRAP_SERVICE_UNIT
+        try:
+            text = unit.read_text(encoding="utf-8")
+        except OSError:
+            return None
+        match = re.search(r"--host\s+(\S+)", text)
+        if match is None:
+            return None
+        port = re.search(r"--port\s+(\d+)", text)
+        return f"http://{match.group(1)}:{port.group(1) if port else 18081}/v1/health"
+
+    def running_code(self) -> dict[str, Any] | None:
+        try:
+            payload = json.loads(self.paths.running_code.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if (not isinstance(payload, dict) or payload.get("schema") != BOOTSTRAP_RUNNING_CODE_SCHEMA
+                or type(payload.get("pid")) is not int or not isinstance(payload.get("resident"), dict)):
+            return None
+        return payload
+
+    def decide(self, changed_files: Sequence[str]) -> tuple[bool, str]:
+        """Restart only when the code the service actually runs differs."""
+        installed = resident_code_identity(self.paths.bootstrap_install_root)
+        running = self.running_code()
+        if running is not None and running["pid"] == self.main_pid():
+            return running["resident"] != installed, "running_code"
+        # The running process predates running-code evidence: use the change set.
+        return any(name in BOOTSTRAP_RESIDENT_FILES for name in changed_files), "changed_files"
+
+    # -- trigger ---------------------------------------------------------------------
+    def after_deploy(self, result: Mapping[str, Any], *, api_transaction_id: str | None,
+                     delay_s: int = BOOTSTRAP_RESTART_DELAY_S,
+                     deadline_s: float = BOOTSTRAP_RESTART_DEADLINE_S) -> dict[str, Any]:
+        """Only for a successful (``runtime_active``) Runtime deployment result."""
+        transaction = result.get("transaction") or {}
+        plane = result.get("control_plane") or {}
+        identity = plane.get("identity") or {}
+        coordinator_tx = transaction.get("transaction_id")
+        release_id = identity.get("release_id")
+        if (result.get("result") != "PASS" or transaction.get("state") != "runtime_active"
+                or not isinstance(coordinator_tx, str) or not isinstance(release_id, str)
+                or identity.get("transaction_id") != coordinator_tx):
+            raise DeploymentError("BOOTSTRAP_RESTART_REQUIRES_SUCCESSFUL_DEPLOYMENT")
+        existing = self.read_receipt()
+        if (existing is not None and existing.get("coordinator_transaction_id") == coordinator_tx
+                and existing.get("state") in {"scheduled", "restarted"}):
+            return existing  # never a second timer or restart for one transaction
+        needed, basis = self.decide(list(plane.get("changed_files") or ()))
+        receipt: dict[str, Any] = {
+            "schema": BOOTSTRAP_RESTART_RECEIPT_SCHEMA,
+            "coordinator_transaction_id": coordinator_tx,
+            "api_transaction_id": api_transaction_id,
+            "release_id": release_id,
+            "control_plane_manifest_sha256": identity.get("control_plane_manifest_sha256"),
+            "mode": "http" if api_transaction_id else "local",
+            "basis": basis,
+            "created_at_epoch_s": self.now(),
+        }
+        if not needed:
+            return self._record(receipt, "not_required")
+        if api_transaction_id is None:
+            return self.guard(coordinator_transaction_id=coordinator_tx, api_transaction_id=None,
+                              release_id=release_id, deadline_s=deadline_s, receipt=receipt)
+        unit = "plasma-bootstrap-restart-" + re.sub(r"[^A-Za-z0-9]", "", coordinator_tx)[:40]
+        argv = [
+            "systemd-run", "--unit", unit, "--collect",
+            f"--on-active={int(delay_s)}s", "--timer-property=AccuracySec=1s",
+            "--description", "Plasma Bootstrap restart after Runtime deployment",
+            self.python, str(self.paths.bootstrap_install_root / "ppu-bootstrap-deployment.py"),
+            "--bootstrap-state-root", str(self.paths.bootstrap_state_root),
+            "--product-root", str(self.paths.product_root),
+            "--systemd-root", str(self.paths.systemd_root),
+            "restart-bootstrap",
+            "--coordinator-transaction-id", coordinator_tx,
+            "--api-transaction-id", api_transaction_id,
+            "--release-id", release_id,
+            "--deadline-s", str(int(deadline_s)),
+        ]
+        receipt = self._record(receipt, "scheduled", unit=unit, fire_after_s=int(delay_s))
+        try:
+            done = self.run(argv, check=False, capture_output=True, text=True, timeout=30)
+            ok = done.returncode == 0
+            detail = (str(done.stderr or "")[-300:]).strip()
+        except (OSError, subprocess.SubprocessError) as exc:
+            ok, detail = False, type(exc).__name__
+        if not ok:
+            return self._record(receipt, "failed", "SCHEDULE_FAILED", detail=detail)
+        return receipt
+
+    # -- guard -----------------------------------------------------------------------
+    def guard(self, *, coordinator_transaction_id: str, api_transaction_id: str | None,
+              release_id: str, deadline_s: float = BOOTSTRAP_RESTART_DEADLINE_S,
+              receipt: dict[str, Any] | None = None) -> dict[str, Any]:
+        existing = self.read_receipt()
+        if receipt is None:
+            if (existing is not None
+                    and existing.get("coordinator_transaction_id") == coordinator_transaction_id):
+                receipt = dict(existing)
+            elif existing is None:
+                receipt = {"schema": BOOTSTRAP_RESTART_RECEIPT_SCHEMA,
+                           "coordinator_transaction_id": coordinator_transaction_id,
+                           "api_transaction_id": api_transaction_id, "release_id": release_id,
+                           "mode": "http" if api_transaction_id else "local",
+                           "created_at_epoch_s": self.now()}
+            else:
+                # A stale or foreign timer never overwrites the current receipt.
+                receipt = None
+        deadline = self.monotonic() + max(0.0, float(deadline_s))
+        busy = "RESTART_FENCE_BUSY"
+        while True:
+            try:
+                return self._attempt(coordinator_transaction_id, api_transaction_id,
+                                     release_id, receipt)
+            except _Busy as exc:
+                busy = str(exc)
+            if self.monotonic() >= deadline:
+                return self._finish(receipt, "skipped", busy, coordinator_transaction_id)
+            self.sleep(1.0)
+
+    def _finish(self, receipt: dict[str, Any] | None, state: str, reason: str,
+                coordinator_tx: str, **fields: Any) -> dict[str, Any]:
+        if receipt is None:
+            self.log(f"plasma-bootstrap restart: {state} ({reason}) "
+                     f"coordinator_transaction_id={coordinator_tx} (receipt not owned)")
+            return {"schema": BOOTSTRAP_RESTART_RECEIPT_SCHEMA, "state": state, "reason": reason,
+                    "coordinator_transaction_id": coordinator_tx, "receipt_written": False, **fields}
+        return self._record(receipt, state, reason, **fields)
+
+    @staticmethod
+    def _read_json(path: Path) -> Any:
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+
+    def _attempt(self, coordinator_tx: str, api_tx: str | None, release_id: str,
+                 receipt: dict[str, Any] | None) -> dict[str, Any]:
+        self.paths.bootstrap_state_root.mkdir(parents=True, exist_ok=True)
+        with ExitStack() as locks:
+            for path, code in ((self.paths.restart_fence, "RESTART_FENCE_BUSY"),
+                               (self.paths.lock, "DEPLOYMENT_LOCK_BUSY")):
+                stream = locks.enter_context(path.open("a+b"))
+                os.chmod(path, 0o600)
+                try:
+                    fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    raise _Busy(code) from None
+                locks.callback(fcntl.flock, stream.fileno(), fcntl.LOCK_UN)
+            # Both held: no Bootstrap POST, deployment worker or Coordinator
+            # transaction can start until the restart is proven.
+            journal = self._read_json(self.paths.journal)
+            if not isinstance(journal, dict) or journal.get("transaction_id") != coordinator_tx:
+                return self._finish(receipt, "skipped", "STALE_TRANSACTION", coordinator_tx)
+            if journal.get("state") != "runtime_active":
+                return self._finish(receipt, "skipped", "NOT_SUCCESSFUL", coordinator_tx)
+            identity = self._read_json(self.paths.bootstrap_install_root / CONTROL_PLANE_IDENTITY)
+            current = self.paths.product_root / "current"
+            try:
+                current_release = os.readlink(current).rstrip("/").rsplit("/", 1)[-1]
+            except OSError:
+                current_release = None
+            if (not isinstance(identity, dict) or identity.get("transaction_id") != coordinator_tx
+                    or identity.get("release_id") != release_id or current_release != release_id):
+                return self._finish(receipt, "skipped", "RELEASE_IDENTITY_MISMATCH", coordinator_tx)
+            if api_tx is not None:
+                record = self._read_json(self.paths.bootstrap_state_root / "deployment-api.json")
+                if not isinstance(record, dict) or record.get("transaction_id") != api_tx:
+                    return self._finish(receipt, "skipped", "STALE_TRANSACTION", coordinator_tx)
+                if record.get("state") in {"queued", "running"}:
+                    raise _Busy("API_RECORD_IN_FLIGHT")  # worker still writing its receipt
+                if record.get("state") != "succeeded":
+                    return self._finish(receipt, "skipped", "NOT_SUCCESSFUL", coordinator_tx)
+            if (receipt is not None and receipt.get("state") == "restarted"
+                    and receipt.get("coordinator_transaction_id") == coordinator_tx):
+                self.log("plasma-bootstrap restart: duplicate ignored "
+                         f"coordinator_transaction_id={coordinator_tx}")
+                return receipt
+            return self._restart(receipt, coordinator_tx)
+
+    def _poll(self, seconds: float, probe: Callable[[], Any]) -> Any:
+        end = self.monotonic() + seconds
+        while True:
+            value = probe()
+            if value:
+                return value
+            if self.monotonic() >= end:
+                return None
+            self.sleep(0.5)
+
+    def _restart(self, receipt: dict[str, Any] | None, coordinator_tx: str) -> dict[str, Any]:
+        before = self.main_pid()
+        try:
+            done = self._systemctl("restart", BOOTSTRAP_SERVICE_UNIT, timeout=60.0)
+            restarted = done.returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            restarted = False
+        if not restarted:
+            return self._finish(receipt, "failed", "SYSTEMCTL_RESTART_FAILED", coordinator_tx,
+                                before_pid=before)
+
+        def new_pid() -> int | None:
+            pid = self.main_pid()
+            return pid if pid is not None and pid != before and self.is_active() else None
+
+        after = self._poll(30.0, new_pid)
+        if after is None:
+            return self._finish(receipt, "failed", "SERVICE_NOT_ACTIVE_WITH_NEW_PID", coordinator_tx,
+                                before_pid=before, after_pid=self.main_pid())
+        url = self.health_url()
+
+        def healthy() -> dict[str, Any] | None:
+            if url is None:
+                return None
+            try:
+                status, payload = self.http_get(url)
+            except Exception:  # noqa: BLE001 - any transport failure is "not yet"
+                return None
+            ok = (status == 200 and isinstance(payload, dict)
+                  and payload.get("service") == "plasma-ppu-bootstrap")
+            return {"url": url, "status": status} if ok else None
+
+        health = self._poll(20.0, healthy)
+        if health is None:
+            return self._finish(receipt, "failed", "HEALTH_FAILED", coordinator_tx,
+                                before_pid=before, after_pid=after, health_url=url)
+        installed = resident_code_identity(self.paths.bootstrap_install_root)
+
+        def running() -> dict[str, Any] | None:
+            code = self.running_code()
+            return code if code is not None and code["pid"] == after and code["resident"] == installed \
+                else None
+
+        code = self._poll(10.0, running)
+        if code is None:
+            return self._finish(receipt, "failed", "RUNNING_CODE_UNVERIFIED", coordinator_tx,
+                                before_pid=before, after_pid=after, health=health)
+        return self._finish(receipt, "restarted", None, coordinator_tx,
+                            before_pid=before, after_pid=after, health=health,
+                            running_code={"pid": code["pid"], "resident": code["resident"],
+                                          "started_at_epoch_s": code.get("started_at_epoch_s")})
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Plasma PPU Bootstrap local deployment engine")
     parser.add_argument(
@@ -1779,6 +2178,14 @@ def _parser() -> argparse.ArgumentParser:
     b3.add_argument("--fpga-load", action="store_true",
                     help="also load the Bundle's FPGA Image via the protected Root Entry")
 
+    restart = sub.add_parser(
+        "restart-bootstrap",
+        help="guarded plasma-bootstrap restart for one successful Runtime deployment")
+    restart.add_argument("--coordinator-transaction-id", required=True)
+    restart.add_argument("--api-transaction-id")
+    restart.add_argument("--release-id", required=True)
+    restart.add_argument("--deadline-s", type=float, default=BOOTSTRAP_RESTART_DEADLINE_S)
+
     deploy.add_argument(
         "--qualification-fail-health-check",
         action="store_true",
@@ -1800,6 +2207,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         log_root=args.log_root,
         systemd_root=args.systemd_root,
     )
+    if args.command == "restart-bootstrap":
+        receipt = BootstrapRestart(paths).guard(
+            coordinator_transaction_id=args.coordinator_transaction_id,
+            api_transaction_id=args.api_transaction_id, release_id=args.release_id,
+            deadline_s=args.deadline_s)
+        print(json.dumps(receipt, indent=2, sort_keys=True))
+        return 1 if receipt.get("state") == "failed" else 0
     installer = _load_installer(args.installer)
     if args.command == "install-bundle":
         request = BundleV3InstallRequest(
@@ -1844,6 +2258,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     except DeploymentError as exc:
         print(f"ppu-bootstrap-deployment: {exc}", file=sys.stderr)
         return 2
+    # The deployment already succeeded; a restart problem only lands in the
+    # receipt and never changes this result.
+    result = dict(result)
+    plane = dict(result.get("control_plane") or {})
+    try:
+        plane["bootstrap_service_restart"] = BootstrapRestart(paths).after_deploy(
+            result, api_transaction_id=request.api_transaction_id)
+    except Exception as exc:  # noqa: BLE001
+        plane["bootstrap_service_restart"] = {
+            "schema": BOOTSTRAP_RESTART_RECEIPT_SCHEMA, "state": "failed",
+            "reason": f"RESTART_TRIGGER_ERROR:{type(exc).__name__}"}
+    result["control_plane"] = plane
     print(json.dumps(result, indent=2, sort_keys=True))
     return 0
 
