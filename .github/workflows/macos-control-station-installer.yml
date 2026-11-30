@@ -88,6 +88,33 @@ jobs:
           PKG="$(find "${{ runner.temp }}/plasma-macos-installer" -maxdepth 1 -name '*.pkg' -print -quit)"
           test -n "$PKG"
           python scripts/macos-control-station-installer-acceptance.py --pkg "$PKG"
+      - name: Build pinned pre-FastAPI legacy PKG for upgrade acceptance
+        run: |
+          set -euo pipefail
+          baseline="$RUNNER_TEMP/controller-legacy-src"
+          git worktree add --detach "$baseline" d3679f42c0bc4b5e79e5050035691e52e3da3fd5
+          cd "$baseline"
+          test "$(git rev-parse HEAD)" = d3679f42c0bc4b5e79e5050035691e52e3da3fd5
+          (cd software/web && npm ci && npm run build:product)
+          python scripts/control-station-runtime.py build \
+            --standalone-console software/web/dist/standalone \
+            --output-dir "$RUNNER_TEMP/controller-legacy-runtime"
+          python scripts/control-station-release.py \
+            --runtime-dir "$RUNNER_TEMP/controller-legacy-runtime" \
+            --output-dir "$RUNNER_TEMP/controller-legacy-release" \
+            --platform macos --architecture "$(uname -m)" --git-sha "$(git rev-parse HEAD)"
+          release="$(find "$RUNNER_TEMP/controller-legacy-release" -maxdepth 1 -name '*.tar.gz' -print -quit)"
+          test -f "$release"
+          python scripts/macos-control-station-pkg.py --release-artifact "$release" \
+            --output-dir "$RUNNER_TEMP/controller-legacy-installer"
+      - name: Upgrade legacy PKG to current wheel PKG and verify durable state
+        run: |
+          set -euo pipefail
+          previous="$(find "$RUNNER_TEMP/controller-legacy-installer" -maxdepth 1 -name '*.pkg' -print -quit)"
+          candidate="$(find "$RUNNER_TEMP/plasma-macos-installer" -maxdepth 1 -name '*.pkg' -print -quit)"
+          test -f "$previous" && test -f "$candidate"
+          python scripts/macos-control-station-installer-acceptance.py --pkg "$candidate" \
+            --previous-pkg "$previous" --candidate-sha "$(git rev-parse HEAD)"
       - name: Upload unsigned macOS installer pilot
         uses: actions/upload-artifact@v4
         with:

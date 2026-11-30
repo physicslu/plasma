@@ -233,3 +233,34 @@ def test_msi_filename_is_source_sha_qualified() -> None:
     source = SCRIPT.read_text(encoding="utf-8")
     assert 'release_id(version, source_git_sha)' in source
     assert 'plasma-control-station-{identity}-windows-x86_64.msi' in source
+
+
+def test_upgrade_rejects_tampered_native_artifact(tmp_path):
+    import hashlib
+    acceptance = _load_acceptance()
+    artifact = tmp_path / "candidate.msi"
+    artifact.write_bytes(b"installer fixture")
+    sidecar = artifact.with_suffix(artifact.suffix + ".sha256")
+    digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
+    sidecar.write_text(f"{digest}  {artifact.name}\n", encoding="utf-8")
+    acceptance._verify_installer_digest(artifact)
+    artifact.write_bytes(b"tampered")
+    with pytest.raises(acceptance.InstallerAcceptanceError, match="identity mismatch"):
+        acceptance._verify_installer_digest(artifact)
+
+
+def test_upgrade_requires_actual_durable_registry_and_config(tmp_path):
+    acceptance = _load_acceptance()
+    for relative in ("config/manager.yaml", "config/selected-ppu-alias"):
+        path = tmp_path / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"preserved")
+    with pytest.raises(acceptance.InstallerAcceptanceError, match="durable upgrade state missing"):
+        acceptance._snapshot_mutable_state(tmp_path)
+    registry = tmp_path / "state/manager-registry.json"
+    registry.parent.mkdir()
+    registry.write_bytes(b'{"ppus":[]}')
+    snapshot = acceptance._snapshot_mutable_state(tmp_path)
+    registry.write_bytes(b'{"ppus":[{}]}')
+    with pytest.raises(acceptance.InstallerAcceptanceError, match="modified preserved"):
+        acceptance._verify_upgrade_state(tmp_path, snapshot)

@@ -172,7 +172,7 @@ def test_packaged_smoke_requires_matching_manager_interpreter(tmp_path: Path):
     python = tmp_path / "python"
     python.touch()
     assert smoke._manager_launch_command(tmp_path, python) == [
-        str(python.absolute()), "-I", str(tmp_path / "manager/run-manager.py")]
+        str(python.absolute()), "-I", "-B", str(tmp_path / "manager/run-manager.py")]
     manifest.write_text(json.dumps({"schema_version": 1, "processes": {
         "manager": {"entrypoint": "manager/manager.pyz"}}}), encoding="utf-8")
     with pytest.raises(smoke.SmokeError, match="must not use a wheel candidate"):
@@ -240,3 +240,27 @@ def test_windows_smoke_cleanup_targets_spawned_process_tree(monkeypatch):
     run.return_value = Mock(returncode=1, stdout="", stderr="cleanup failed")
     with pytest.raises(smoke.SmokeError, match="cleanup failed"):
         smoke._terminate(process)
+
+
+def test_offline_ensurepip_bootstrap_preserves_base_runtime(monkeypatch, tmp_path):
+    from unittest.mock import Mock
+
+    tool = runtime._wheelhouse_tool()
+    builder = Mock()
+    monkeypatch.setattr(tool.venv, "EnvBuilder", builder)
+    run = Mock()
+    monkeypatch.setattr(tool.subprocess, "run", run)
+    monkeypatch.setenv("PYTHONPATH", "untrusted")
+    monkeypatch.setenv("PIP_INDEX_URL", "https://example.invalid")
+    tool._install_verified(tmp_path, tmp_path / "venv", tmp_path / "requirements.lock")
+    builder.assert_called_once_with(with_pip=False, system_site_packages=False)
+    args = run.call_args_list[0].args[0]
+    env = run.call_args_list[0].kwargs["env"]
+    assert args[1:] == ["-B", "-s", "-P", "-m", "ensurepip", "--upgrade", "--default-pip"]
+    assert env["PYTHONDONTWRITEBYTECODE"] == "1"
+    assert env["PYTHONSAFEPATH"] == "1"
+    assert env["PYTHONNOUSERSITE"] == "1"
+    assert "PYTHONPATH" not in env
+    assert "PIP_INDEX_URL" not in env
+    assert "--no-index" in run.call_args_list[1].args[0]
+    assert "--require-hashes" in run.call_args_list[1].args[0]

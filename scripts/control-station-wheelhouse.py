@@ -129,21 +129,21 @@ def install(directory: Path, target: Path) -> None:
 
 
 def _install_verified(directory: Path, target: Path, lock: Path) -> None:
-    # EnvBuilder spawns ensurepip without our interpreter's -B flag.
-    # Never let it create untracked bytecode in the bundled base runtime.
-    previous = os.environ.get("PYTHONDONTWRITEBYTECODE")
-    os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
-    try:
-        venv.EnvBuilder(with_pip=True, system_site_packages=False).create(target)
-    finally:
-        if previous is None:
-            os.environ.pop("PYTHONDONTWRITEBYTECODE", None)
-        else:
-            os.environ["PYTHONDONTWRITEBYTECODE"] = previous
+    # EnvBuilder's implicit ensurepip uses -I and ignores PYTHON* variables.
+    # Bootstrap explicitly from CPython's bundled pip wheel. The child pip
+    # process inherits safe-path/no-user-site/no-bytecode without -I ignoring
+    # those variables. All later pip operations retain isolated mode.
+    venv.EnvBuilder(with_pip=False, system_site_packages=False).create(target)
     python = target / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     env = {key: value for key, value in os.environ.items()
-           if not key.upper().startswith("PIP_") and key not in {"PYTHONPATH", "PYTHONHOME"}}
+           if not key.upper().startswith(("PIP_", "PYTHON"))}
     env["PIP_CONFIG_FILE"] = os.devnull
+    bootstrap_env = {**env, "PYTHONDONTWRITEBYTECODE": "1",
+                     "PYTHONNOUSERSITE": "1", "PYTHONSAFEPATH": "1"}
+    subprocess.run([
+        str(python), "-B", "-s", "-P", "-m", "ensurepip",
+        "--upgrade", "--default-pip",
+    ], check=True, env=bootstrap_env)
     subprocess.run([
         str(python), "-I", "-B", "-m", "pip", "--disable-pip-version-check",
         "--no-cache-dir", "install", "--no-index", "--only-binary=:all:",

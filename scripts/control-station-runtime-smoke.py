@@ -451,7 +451,7 @@ def _manager_launch_command(runtime_dir: Path, manager_python: Path | None) -> l
     if manifest["schema_version"] == 2 and entry == "manager/run-manager.py":
         if manager_python is None or not manager_python.is_file():
             raise SmokeError("wheel runtime requires its installed venv interpreter")
-        return [str(manager_python.absolute()), "-I", str(runtime_dir / entry)]
+        return [str(manager_python.absolute()), "-I", "-B", str(runtime_dir / entry)]
     raise SmokeError("unsupported Manager runtime entrypoint")
 
 
@@ -533,7 +533,7 @@ def run_smoke(runtime_dir: Path, *, node_executable: str = "node",
                     label="Control Station packaged ASGI Manager import/argparse probe",
                 )
                 _run_probe(
-                    [str(manager_python), "-I", "-c",
+                    [str(manager_python), "-I", "-B", "-c",
                      "import sys; from plasma_manager.config import load_manager_config; "
                      "load_manager_config(sys.argv[1])", str(manager_config)],
                     cwd=temp_root, env=clean_env,
