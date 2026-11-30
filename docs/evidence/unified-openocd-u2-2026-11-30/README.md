@@ -9,7 +9,7 @@
   CI 沒有重新編譯：還原 main 的 sealed compile（run `46407621157`，`build_inputs_sha256` `6c6ae8ec…`），只重新封裝並 `check-pin`。
 - **未變更：** FPGA RTL／Register Map、Native SWD Driver、Root Guard、Active Set（gen 33）、Control Station、`release/openocd.json`。
   Z2 既有 Engine 目錄全部保留（未刪除）。
-- 原始紀錄：SWPC `/storage/projects/plasma-evidence/unified-openocd-u2-20261130/`。
+- 原始紀錄：SWPC 本機 evidence 目錄 `plasma-evidence/unified-openocd-u2-20261130/`（不入庫）。
 
 ## 結果總表
 
