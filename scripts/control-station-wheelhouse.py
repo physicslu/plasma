@@ -11,6 +11,7 @@ import hashlib
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import venv
@@ -21,6 +22,8 @@ from email.parser import BytesParser
 def lock_bytes(directory: Path) -> bytes:
     records = {}
     for wheel in sorted(directory.glob("*.whl")):
+        if not wheel.is_file() or wheel.is_symlink():
+            raise ValueError(f"wheel must be a regular local file: {wheel.name}")
         with zipfile.ZipFile(wheel) as archive:
             members = [n for n in archive.namelist() if n.endswith(".dist-info/METADATA")]
             if len(members) != 1:
@@ -57,12 +60,23 @@ def build(project: Path, directory: Path) -> None:
 def install(directory: Path, target: Path) -> None:
     directory = directory.resolve()
     lock = directory / "requirements.lock"
+    if not lock.is_file() or lock.is_symlink():
+        raise ValueError("wheelhouse lock must be a regular local file")
     if lock.read_bytes() != lock_bytes(directory):
         raise ValueError("wheelhouse lock does not match local wheel metadata and hashes")
     if target.exists():
         raise FileExistsError(target)
     target = target.resolve()
-    venv.EnvBuilder(with_pip=True).create(target)
+    # Install into the final version directory; do not move a venv after creation.
+    try:
+        _install_verified(directory, target, lock)
+    except BaseException:
+        shutil.rmtree(target, ignore_errors=True)
+        raise
+
+
+def _install_verified(directory: Path, target: Path, lock: Path) -> None:
+    venv.EnvBuilder(with_pip=True, system_site_packages=False).create(target)
     python = target / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     env = {key: value for key, value in os.environ.items()
            if not key.upper().startswith("PIP_") and key not in {"PYTHONPATH", "PYTHONHOME"}}
