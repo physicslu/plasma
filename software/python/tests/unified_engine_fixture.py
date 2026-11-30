@@ -2,9 +2,10 @@
 
 The engines come from the real ``package_engine`` + ``install_artifact`` code
 (fake ELF binary; version/ldd/arch probes faked), so selection and deployment
-tests exercise exactly the installed layout a PPU gets. A pre-U2 Native engine
-(``plasma-engine.json`` v1) and a Generic engine (schema 2) are hand-made, as
-they now exist only as historical directories on a PPU.
+tests exercise exactly the installed layout a PPU gets. A pre-Unified Native
+engine and a Generic engine (schema 2) are hand-made: they exist only as
+historical directories on a PPU and are never selectable by current code. A
+pre-Unified selection record (what a rollback restores) is written raw.
 """
 from __future__ import annotations
 
@@ -14,8 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from .test_openocd_runtime_artifact import MODULE as RUNTIME
-from .test_plasma_openocd_engine_v3 import INPUTS, ROOT, _compile_dir
+from .test_plasma_openocd_engine_v3 import INPUTS, MODULE as RUNTIME, ROOT, _compile_dir
 
 ADMISSION = ROOT / "scripts/z2/plasma_swd_site_admission.py"
 
@@ -45,8 +45,7 @@ def build_unified(tmp_path: Path, name: str, *, admission_suffix: str = "") -> d
 def install_unified(tmp_path: Path, product: Path, name: str, *,
                     admission_suffix: str = "") -> dict:
     built = build_unified(tmp_path, name, admission_suffix=admission_suffix)
-    result = RUNTIME.install_artifact(Path(built["artifact"]), product_root=product,
-                                      require_unified=True)
+    result = RUNTIME.install_artifact(Path(built["artifact"]), product_root=product)
     return {**built, **result}
 
 
@@ -72,6 +71,19 @@ def install_legacy_native(base: Path, name: str = "0.12.0-5088db4c9154-plasma-sw
     for path in (root / "libexec/plasma_swd_site_admission.py", root / "plasma-engine.json"):
         path.chmod(0o644)
     return {"engine_id": name, "root": root, **manifest}
+
+
+def write_legacy_selection(record: Path, legacy: dict, schema: str) -> bytes:
+    """The raw pre-Unified selection record a PPU (or a rollback) may carry."""
+    data = json.dumps({"schema": schema, "openocd_root": str(legacy["root"]),
+                       "openocd_sha256": legacy["openocd_sha256"],
+                       "admission_sha256": legacy["admission_sha256"],
+                       "adapter_driver": "plasma_swd", "driver_abi": 5,
+                       "adapter_khz": legacy["adapter_khz"]}, sort_keys=True).encode() + b"\n"
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_bytes(data)
+    record.chmod(0o644)
+    return data
 
 
 def install_generic(base: Path, name: str = "0.12.0-9ea7f3d647c8-e4cc0a7af3680a7d") -> Path:

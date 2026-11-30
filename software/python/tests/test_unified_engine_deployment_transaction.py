@@ -19,6 +19,7 @@ from .test_ppu_bootstrap_deployment import _paths, _request, deployment
 from .test_ppu_full_copy_deployment import FullCopyInstaller, _seed_device, _tree
 from .unified_engine_fixture import (  # noqa: F401  (pytest fixture)
     ROOT, RUNTIME, fake_engine_host, install_generic, install_legacy_native, install_unified,
+    write_legacy_selection,
 )
 
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -52,12 +53,10 @@ def _deploy(tmp_path: Path, engine_id: str | None, installer=None, tx: str = "tx
 
 
 def _device(tmp_path: Path, *, legacy_khz: int = 4000) -> dict:
-    """Z2-like device: legacy Native engine selected (the live pre-U2 state)."""
+    """A PPU still on a pre-Unified Native selection (raw record, never re-selectable)."""
     _seed_device(tmp_path)
     legacy = install_legacy_native(_engine_base(tmp_path), adapter_khz=legacy_khz)
-    _record(tmp_path).unlink()
-    engine.select(legacy["engine_id"], record=_record(tmp_path), base=_engine_base(tmp_path),
-                  require_root=False)
+    write_legacy_selection(_record(tmp_path), legacy, engine.ENGINE_SCHEMA)
     return legacy
 
 
@@ -123,8 +122,7 @@ def test_runtime_only_upgrade_and_same_release_redeploy_do_not_switch(tmp_path, 
     selected = _record(tmp_path).read_bytes()
     stat_before = _record(tmp_path).stat()
     # Artifact reuse: the same engine is verified in place, nothing is rewritten.
-    again = RUNTIME.install_artifact(Path(unified["artifact"]), product_root=product,
-                                     require_unified=True)
+    again = RUNTIME.install_artifact(Path(unified["artifact"]), product_root=product)
     assert again["reused"] is True and again["engine_id"] == unified["engine_id"]
     result, installer = _deploy(tmp_path, unified["engine_id"], tx="tx-second")
     assert result["result"] == "PASS" and "activate" in installer.calls
@@ -350,16 +348,21 @@ def test_ppu_install_refuses_a_generic_artifact_before_any_write(tmp_path, fake_
                                                                  capsys, monkeypatch):
     """C1: the Kit must carry the Unified engine; a Generic (v2) artifact is a
     structured pre-install refusal (exit 3, mutation=false) and writes nothing."""
-    from .test_openocd_runtime_artifact import BUILD_INPUTS, SOURCE_COMMIT, _fake_prefix
-
-    monkeypatch.setattr(RUNTIME, "_probe_openocd",
-                        lambda _p: ("0.12.0", "Open On-Chip Debugger 0.12.0"))
-    generic = RUNTIME.build_artifact(prefix=_fake_prefix(tmp_path), output_dir=tmp_path / "g",
-                                     version="0.12.0", source_commit=SOURCE_COMMIT,
-                                     architecture="x86_64", build_inputs=BUILD_INPUTS)
+    import tarfile
+    built = install_unified(tmp_path, tmp_path / "scratch", "g")
+    extracted = tmp_path / "x"
+    with tarfile.open(built["artifact"]) as archive:
+        archive.extractall(extracted)
+    root = extracted / "plasma-openocd"
+    manifest = json.loads((root / "runtime.json").read_text())
+    manifest["schema_version"] = 2
+    (root / "runtime.json").write_text(json.dumps(manifest))
+    RUNTIME._write_internal_hashes(root)
+    generic = {"artifact": tmp_path / "generic.tar.gz"}
+    RUNTIME._write_reproducible_archive(root, generic["artifact"])
+    RUNTIME._write_sidecar(generic["artifact"])
     product = tmp_path / "product"
-    code = RUNTIME.main(["install", str(generic["artifact"]), "--product-root", str(product),
-                         "--require-unified"])
+    code = RUNTIME.main(["install", str(generic["artifact"]), "--product-root", str(product)])
     assert code == RUNTIME.EXIT_PREINSTALL_REFUSED
     line = [x for x in capsys.readouterr().err.splitlines()
             if x.startswith(RUNTIME.PREINSTALL_REFUSAL_PREFIX)][-1]
