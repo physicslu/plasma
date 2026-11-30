@@ -1,0 +1,67 @@
+{
+ "schema": "plasma.catalog.l3-configurations.v2",
+ "supersedes": "release/physical-compatibility/l3-configurations-v1.json (historical, 0.12.0 provider, retired flash_cycle Job shape; kept unmodified)",
+ "configurations": [
+  {
+   "configuration_id": "st-stm32f103c8t6-z2-site2-direct-swd-unified-20261130-v2",
+   "verification_type": "PPU_SITE",
+   "result": "PASSED",
+   "identity": {
+    "manufacturer": "STMicroelectronics",
+    "icpn": "STM32F103C8T6",
+    "package": "LQFP",
+    "pin_count": "48"
+   },
+   "ppu_site": {
+    "model": "PYNQ-Z2 prototype",
+    "hardware_revision": "NOT_RECORDED",
+    "ppu_id": "z2-hil",
+    "device_id": "ppu-device-7ed4b30913a9bf6101da5a7a",
+    "site_id": 2
+   },
+   "connection_mode": "DIRECT_WIRE",
+   "socket": null,
+   "engine": {
+    "provider_id": "plasma-openocd",
+    "provider_version": "0.12.0+dev",
+    "target_config": "target/stm32f1x.cfg",
+    "engine_id": "0.12.0+dev-5088db4c9154-34adfdc96611923b",
+    "openocd_binary_sha256": "d7321624e3819b7844dcb7675cc620efd68e9c0ea546025983cf38d53c8b0369",
+    "runtime_release": "0.2.1-ce48e5955950",
+    "runtime_sha": "ce48e5955950a8f65814f7185571051459c8d058",
+    "fpga_image_id": "z2-swd-opp-v1-cd216fca3509",
+    "abi": "plasma_swd:5"
+   },
+   "physical_scope": [
+    "erase",
+    "program",
+    "verify",
+    "full_readback",
+    "safe_off"
+   ],
+   "electrical_measurement": "NOT_TESTED",
+   "physical_wiring_revision": "NOT_RECORDED",
+   "provenance": {
+    "manager_alias": "z2",
+    "engine_selection": "docs/evidence/unified-openocd-u2-2026-11-30/l3/engine-selection-verify-20261130T120004Z.json",
+    "engine_selection_sha256": "35f4e00d8fd2dd7ce1cea9158a26cf8087bb6397e0a5d3c491b149e33f244b19",
+    "batch": "docs/evidence/unified-openocd-u2-2026-11-30/l3/program-batch-125bbef8cc2d7a4a294f8b0845c8edf0.json",
+    "batch_sha256": "db80080f64b6de7fa7bb15e9753b7797e4c20632d3a9d1af5bd8f539de709fc8",
+    "hil_report": "docs/evidence/unified-openocd-u2-2026-11-30/README.md"
+   },
+   "limitations": [
+    "Reuses the U2 Physical HIL (2026-11-30, H2): one Site 2 direct-wire E/P/V job on the Unified engine selected by deployment tx 05417da1; no new hardware operation was run for this record.",
+    "The full 62,800-byte readback equals the image; the separate 64 KiB Read job (batch b2bcd38d) is described in the HIL report only.",
+    "FPGA image identity is from the HIL report (H4), bound here through the Active Asset Set in the receipt, not a separate receipt field.",
+    "No Socket or Adapter fixture was built or qualified.",
+    "L3 is a historical configuration HIL result, not permission to execute on any current PPU/Site."
+   ],
+   "evidence": [
+    {
+     "path": "docs/evidence/unified-openocd-u2-2026-11-30/l3/manager-run-b92c99b0792c380c6b6b2d42d0c8c3f5.json",
+     "sha256": "b12820b82c59b153667184421582d96a0fe13729fdf08f94813a57fabde269ae"
+    }
+   ]
+  }
+ ]
+}

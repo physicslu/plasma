@@ -1,7 +1,7 @@
 """Read-only, per-ICPN OpenOCD source provenance, separate from Programming readiness.
 
-This joins the *immutable Production Catalog*, the pinned upstream OpenOCD
-release declaration, and the ST research-only source evidence. It does not
+This joins the *immutable Production Catalog*, the Unified PLASMA OpenOCD
+engine source identity (ADR-0011), and the ST research-only source evidence. It does not
 modify Catalog source CSVs, promote a backend, or attest any installed binary.
 """
 from __future__ import annotations
@@ -12,6 +12,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Iterable
 
+from plasma_web.backend_source_reference import ENGINE_INPUTS, PROVIDER_ID, load_pinned_upstream
 from plasma_web.device_catalog import DeviceCatalog, DeviceCatalogIntegrityError, DeviceCatalogRecord
 
 
@@ -32,22 +33,25 @@ def _commit(value: object, source: str) -> str:
 
 
 def load_source_authorities(root: Path) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Fail closed on drift between release authority and existing ST gap research."""
-    upstream = _read_json(root / "release/openocd.json")
+    """Current provider identity (Unified engine) plus bounded ST research evidence.
+
+    The ST gap research compared a vendor fork with the 0.12.0 runtime of its
+    time; it stays research-only and is never a product dependency."""
+    current = load_pinned_upstream(root)
+    if current is None:
+        raise DeviceCatalogIntegrityError("Unified OpenOCD engine inputs are missing")
+    upstream = {"source_repository": current["source_repository"],
+                "source_commit": current["source_commit"],
+                "version": current["source_version"],
+                "runtime_id": current["pinned_release_runtime_id"]}
     gap = _read_json(root / "data/device-catalog/research/st-h5-c5-runtime-gap-v1.json")
-    if upstream.get("schema_version") != 1 or upstream.get("engine") != "openocd":
-        raise DeviceCatalogIntegrityError("invalid pinned OpenOCD release schema/engine")
-    if upstream.get("source_repository") != "https://github.com/openocd-org/openocd.git":
-        raise DeviceCatalogIntegrityError("unexpected packaged OpenOCD source repository")
-    upstream_commit = _commit(upstream.get("source_commit"), "release/openocd.json")
-    if upstream.get("runtime_id") != f"{upstream.get('version')}-{upstream_commit[:12]}":
-        raise DeviceCatalogIntegrityError("upstream runtime_id does not match its pinned version/commit")
     runtime = gap.get("packaged_runtime")
     candidate = gap.get("candidate_st_fork")
     if not isinstance(runtime, dict) or not isinstance(candidate, dict):
         raise DeviceCatalogIntegrityError("missing runtime/candidate provenance in ST gap evidence")
-    if runtime.get("repository") != "openocd-org/openocd" or runtime.get("commit") != upstream_commit:
-        raise DeviceCatalogIntegrityError("ST gap packaged-runtime provenance conflicts with release/openocd.json")
+    if runtime.get("repository") != "openocd-org/openocd":
+        raise DeviceCatalogIntegrityError("ST gap research must compare against upstream OpenOCD")
+    _commit(runtime.get("commit"), "ST gap research baseline")
     if candidate.get("repository") != "STMicroelectronics/OpenOCD":
         raise DeviceCatalogIntegrityError("unexpected ST candidate source repository")
     _commit(candidate.get("commit"), "ST candidate")
@@ -128,11 +132,10 @@ def audit_record(
         "mapping_status": record.mapping_status,
         "mapping_method": record.mapping_method,
         "production_binding": {
-            "provider_id": "openocd-upstream" if mapped else None,
+            "provider_id": PROVIDER_ID if mapped else None,
             "source_distribution": "openocd-org/openocd" if mapped else None,
             "source_repository": upstream["source_repository"] if mapped else None,
             "source_commit": upstream["source_commit"] if mapped else None,
-            "source_tag": upstream.get("source_tag") if mapped else None,
             "source_version": upstream["version"] if mapped else None,
             "pinned_release_runtime_id": upstream["runtime_id"] if mapped else None,
             "target_config": record.target_config if mapped else None,
@@ -141,7 +144,7 @@ def audit_record(
             "flash_driver": None,
             "flash_driver_source_commit": None,
             "flash_driver_evidence_status": "not_independently_evidenced" if mapped else "unbound",
-            "source_identity_evidence": "release/openocd.json" if mapped else None,
+            "source_identity_evidence": ENGINE_INPUTS if mapped else None,
             "qualification_boundary": "catalog_mapping_only" if mapped else "unbound",
             "hardware_runtime_ready": False,
         },

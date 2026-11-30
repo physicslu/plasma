@@ -16,7 +16,7 @@ from .device_catalog import DeviceCatalogIntegrityError
 from .runtime_evidence_root import default_runtime_evidence_root, source_files_available
 
 
-MANIFEST_REL = "release/physical-compatibility/l3-family-ready-v1.json"
+MANIFEST_REL = "release/physical-compatibility/l3-family-ready-v2.json"
 SCHEMA = "plasma.catalog.l3-family-ready.v1"
 
 
