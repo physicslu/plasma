@@ -1710,8 +1710,7 @@ def test_product_export_is_fresh_complete_and_revision_bound(tmp_path: Path, mon
     artifact = CatalogSqliteShadowRepository(target)
     with pytest.raises(DeviceCatalogIntegrityError, match="expected revision mismatch"):
         artifact.read_product_snapshot(expected_revision="0" * 64)
-    with pytest.raises(DeviceCatalogIntegrityError, match="unsupported SQLite Catalog schema"):
-        artifact.read_active()
+    assert artifact.read_active().revision_sha256 == revision
     # An artifact read must not use the source registry, manifest or CAS.
     def unexpected(*args, **kwargs):
         raise AssertionError("engineering source accessed")
@@ -1746,3 +1745,51 @@ def test_product_export_rejects_noncanonical_unpublished_qualification(tmp_path:
     with pytest.raises(DeviceCatalogIntegrityError, match="unapproved engineering qualification drift"):
         repo.export_product_snapshot(target, expected_source_revision=revision, actor="owner")
     assert not target.exists()
+
+def test_current_product_update_rollback_and_profile_recovery(tmp_path: Path, monkeypatch) -> None:
+    engineering, initial, record, l1, _ = _publisher_fixture(tmp_path)
+    product = CatalogSqliteShadowRepository(tmp_path / "product.sqlite3")
+    old = engineering.export_product_snapshot(product.path, expected_source_revision=initial, actor="owner")
+    stage = engineering.stage_revision([{"record": asdict(record), "qualification": l1}], actor="owner")
+    published = engineering.publish_staged(stage, actor="owner")
+    artifact = tmp_path / "update.sqlite3"
+    new = engineering.export_product_snapshot(artifact, expected_source_revision=published, actor="owner")
+
+    def unexpected(*args, **kwargs):
+        raise AssertionError("engineering evidence accessed")
+
+    monkeypatch.setattr(CatalogSqliteShadowRepository, "_verify_snapshot_evidence", unexpected)
+    monkeypatch.setattr("plasma_web.programming_qualification.get_default_programming_qualification_registry", unexpected)
+    profile = {"profile_id": "local-v1", "official": False, "execution_authorized": False, "catalog_level": 1}
+    product.put_local_profile("controller-a", record.vendor, record.identifier, profile, actor="owner")
+    payload = "{}"
+    saved = product.create_programming_profile(exact_icpn=record.identifier, display_name="Customer",
+                                               base_route_id="test", snapshot_json=payload,
+                                               snapshot_sha256=hashlib.sha256(payload.encode()).hexdigest(), actor="owner")
+    with pytest.raises(DeviceCatalogIntegrityError, match="stale product Catalog parent"):
+        product.install_product_revision(artifact, expected_revision=new, expected_parent="0" * 64, actor="owner")
+    with pytest.raises(DeviceCatalogIntegrityError, match="expected revision mismatch"):
+        product.install_product_revision(artifact, expected_revision="0" * 64, expected_parent=old, actor="owner")
+    assert product.read_active().revision_sha256 == old
+    with pytest.raises(DeviceCatalogIntegrityError, match="engineering Catalog operation"):
+        product.stage_revision([{"record": asdict(record), "qualification": l1}], actor="owner")
+    assert product.install_product_revision(artifact, expected_revision=new, expected_parent=old, actor="owner") == new
+    assert product.install_product_revision(artifact, expected_revision=new, expected_parent=old, actor="owner") == new
+    assert product.read_active().catalog.resolve(record.vendor, record.identifier) is not None
+    product.rollback(old, actor="owner")
+    assert product.read_active().catalog.resolve(record.vendor, record.identifier) is None
+    assert product.get_local_profile("controller-a", record.vendor, record.identifier) == profile
+    assert product.programming_profile(saved["profile_id"]) == saved
+    backup = tmp_path / "backup.sqlite3"
+    product.backup_to(backup)
+    with pytest.raises(DeviceCatalogIntegrityError, match="current-format backup"):
+        product.restore_from(engineering.path, actor="owner")
+    assert product.read_active().revision_sha256 == old
+    product.delete_programming_profile(saved["profile_id"], expected_revision=1, actor="owner")
+    product.restore_from(backup, actor="owner")
+    assert product.programming_profile(saved["profile_id"]) == saved
+    assert product.read_active().revision_sha256 == old
+    assert len(product.history()["revisions"]) == 2
+    with sqlite3.connect(product.path) as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 5
+        assert not conn.execute("SELECT 1 FROM sqlite_master WHERE name IN ('catalog_evidence','catalog_staging')").fetchall()
