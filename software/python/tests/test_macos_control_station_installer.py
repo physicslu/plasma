@@ -54,7 +54,7 @@ def _standalone(root: Path) -> Path:
 
 def _canonical_release(root: Path, architecture: str = "arm64") -> Path:
     runtime = root / "control-runtime"
-    runtime_tool.build_runtime(
+    runtime_tool.build_legacy_fixture(
         repo_root=REPO_ROOT,
         standalone_console=_standalone(root),
         output_dir=runtime,
@@ -65,6 +65,7 @@ def _canonical_release(root: Path, architecture: str = "arm64") -> Path:
         output_dir=root / "release-output",
         platform_name="macos",
         architecture=architecture,
+        legacy_fixture=True,
         git_sha="a" * 40,
         build_timestamp="2026-08-30T00:00:00Z",
     )

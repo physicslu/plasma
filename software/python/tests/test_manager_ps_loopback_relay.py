@@ -73,13 +73,13 @@ class ManagerPsLoopbackRelayTests(unittest.TestCase):
             ),
         )
         cls.manager_server = ThreadingHTTPServer(("127.0.0.1", 0), PlasmaManagerHandler)
-        cls.manager_thread = threading.Thread(target=cls.manager_server.serve_forever, daemon=True)
+        cls.manager_thread = threading.Thread(target=cls.manager_server.serve_legacy_fixture_forever, daemon=True)
         cls.manager_thread.start()
 
     @classmethod
     def tearDownClass(cls):
         cls.manager_server.shutdown()
-        cls.manager_server.server_close()
+        cls.manager_server.serve_legacy_fixturer_close()
         cls.manager_thread.join()
         cls.ppu_server.shutdown()
         cls.ppu_server.server_close()
@@ -87,7 +87,7 @@ class ManagerPsLoopbackRelayTests(unittest.TestCase):
         PlasmaManagerHandler.config = cls.original_config
 
     def relay(self, alias: str, body: dict):
-        conn = HTTPConnection("127.0.0.1", self.manager_server.server_port, timeout=2)
+        conn = HTTPConnection("127.0.0.1", self.manager_server.serve_legacy_fixturer_port, timeout=2)
         conn.request(
             "POST",
             f"/api/ppus/{alias}/diagnostics/loopback",

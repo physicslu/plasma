@@ -33,7 +33,7 @@ def test_build_runtime_creates_console_manager_manifest_and_license(tmp_path: Pa
     standalone = _standalone(tmp_path)
     output = tmp_path / "runtime"
 
-    result = runtime.build_runtime(
+    result = runtime.build_legacy_fixture(
         repo_root=ROOT,
         standalone_console=standalone,
         output_dir=output,
@@ -48,7 +48,7 @@ def test_build_runtime_creates_console_manager_manifest_and_license(tmp_path: Pa
     with zipfile.ZipFile(manager, "r") as archive:
         assert "plasma_manager/bootstrap_server.py" in archive.namelist()
         entrypoint = archive.read("__main__.py").decode("utf-8")
-    assert "from plasma_manager.bootstrap_server import main" in entrypoint
+    assert "from plasma_manager.bootstrap_server import legacy_fixture_main as main" in entrypoint
     assert "from plasma_manager.server import main" not in entrypoint
     assert "PLASMA_CATALOG_PRODUCT_ONLY" in entrypoint
     assert "PLASMA_RUNTIME_EVIDENCE_ROOT" not in entrypoint
@@ -87,7 +87,7 @@ def test_runtime_builder_refuses_to_overwrite_output(tmp_path: Path) -> None:
     output.mkdir()
 
     with pytest.raises(runtime.RuntimePackagingError, match="refusing to overwrite"):
-        runtime.build_runtime(repo_root=ROOT, standalone_console=standalone, output_dir=output)
+        runtime.build_legacy_fixture(repo_root=ROOT, standalone_console=standalone, output_dir=output)
 
 
 def test_runtime_builder_rejects_secret_or_source_files(tmp_path: Path) -> None:
@@ -95,7 +95,7 @@ def test_runtime_builder_rejects_secret_or_source_files(tmp_path: Path) -> None:
     (standalone / ".env").write_text("SECRET=value\n", encoding="utf-8")
 
     with pytest.raises(runtime.RuntimePackagingError, match="prohibited"):
-        runtime.build_runtime(
+        runtime.build_legacy_fixture(
             repo_root=ROOT,
             standalone_console=standalone,
             output_dir=tmp_path / "runtime",
@@ -105,7 +105,7 @@ def test_runtime_builder_rejects_secret_or_source_files(tmp_path: Path) -> None:
 def test_validate_runtime_rejects_missing_manager(tmp_path: Path) -> None:
     standalone = _standalone(tmp_path)
     output = tmp_path / "runtime"
-    runtime.build_runtime(repo_root=ROOT, standalone_console=standalone, output_dir=output)
+    runtime.build_legacy_fixture(repo_root=ROOT, standalone_console=standalone, output_dir=output)
     (output / "manager" / "manager.pyz").unlink()
 
     with pytest.raises(runtime.RuntimePackagingError, match="manager.pyz"):

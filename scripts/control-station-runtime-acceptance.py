@@ -43,7 +43,7 @@ def _git_sha(repo_root: Path) -> str:
     return completed.stdout.strip()
 
 
-def run_acceptance(*, repo_root: Path, work_dir: Path, wheelhouse: Path | None = None) -> dict[str, object]:
+def run_acceptance(*, repo_root: Path, work_dir: Path, wheelhouse: Path) -> dict[str, object]:
     repo_root = repo_root.resolve()
     work_dir = work_dir.resolve()
     if work_dir.exists():
@@ -87,7 +87,6 @@ def run_acceptance(*, repo_root: Path, work_dir: Path, wheelhouse: Path | None =
         architecture=architecture,
         git_sha=_git_sha(repo_root),
         build_timestamp=build_timestamp,
-        allow_candidate=wheelhouse is not None,
     )
 
     extract_root = work_dir / "clean-extract"
@@ -100,25 +99,22 @@ def run_acceptance(*, repo_root: Path, work_dir: Path, wheelhouse: Path | None =
     )
     extracted_runtime = extract_root / "plasma-release" / "runtime"
     extracted_manifest = runtime_tool.validate_runtime(extracted_runtime)
-    if wheelhouse is None:
-        smoke.run_smoke(extracted_runtime)
-    else:
-        target = extracted_manifest["processes"]["manager"]["target"]
-        if target != {"platform": platform_name, "architecture": architecture,
-                      "python_abi": sys.implementation.cache_tag}:
-            raise AcceptanceError("wheel runtime target does not match installer interpreter")
-        manager = extracted_runtime / "manager"
-        # Install at the final version-specific path; never relocate a venv.
-        version_root = work_dir / "installed" / verified["artifact_sha256"]
-        candidate_venv = version_root / "manager-venv"
-        subprocess.run([sys.executable, str(manager / "prepare-venv.py"), "prepare-release",
-                        "--runtime", str(extracted_runtime),
-                        "--venv", str(candidate_venv)], check=True)
-        subprocess.run([sys.executable, str(manager / "prepare-venv.py"), "smoke",
-                        "--venv", str(candidate_venv),
-                        "--launcher", str(manager / "run-manager.py")], check=True)
-        manager_python = candidate_venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-        smoke.run_smoke(extracted_runtime, manager_python=manager_python)
+    target = extracted_manifest["processes"]["manager"]["target"]
+    if target != {"platform": platform_name, "architecture": architecture,
+                  "python_abi": sys.implementation.cache_tag}:
+        raise AcceptanceError("wheel runtime target does not match installer interpreter")
+    manager = extracted_runtime / "manager"
+    # Install at the final version-specific path; never relocate a venv.
+    version_root = work_dir / "installed" / verified["artifact_sha256"]
+    release_venv = version_root / "manager-venv"
+    subprocess.run([sys.executable, str(manager / "prepare-venv.py"), "prepare-release",
+                    "--runtime", str(extracted_runtime),
+                    "--venv", str(release_venv)], check=True)
+    subprocess.run([sys.executable, str(manager / "prepare-venv.py"), "smoke",
+                    "--venv", str(release_venv),
+                    "--launcher", str(manager / "run-manager.py")], check=True)
+    manager_python = release_venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    smoke.run_smoke(extracted_runtime, manager_python=manager_python)
 
     return {
         "ok": True,
@@ -128,7 +124,7 @@ def run_acceptance(*, repo_root: Path, work_dir: Path, wheelhouse: Path | None =
         "artifact_sha256": verified["artifact_sha256"],
         "runtime": "control-station",
         "console": "vinext-standalone",
-        "manager": "python-zipapp" if wheelhouse is None else "offline-wheelhouse-venv-candidate",
+        "manager": "offline-wheelhouse-venv",
         "source_tree_runtime_dependency": False,
     }
 

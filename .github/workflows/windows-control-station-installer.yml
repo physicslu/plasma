@@ -82,7 +82,6 @@ jobs:
         shell: pwsh
         run: |
           python scripts/control-station-release.py `
-            --qualification-build `
             --runtime-dir "${{ runner.temp }}\\plasma-control-station-runtime" `
             --output-dir "${{ runner.temp }}\\plasma-control-station-release" `
             --platform windows `

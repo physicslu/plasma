@@ -62,7 +62,6 @@ jobs:
           ARCH="$(uname -m)"
           python scripts/control-station-release.py \
             --runtime-dir "${{ runner.temp }}/plasma-control-station-runtime" \
-            --qualification-build \
             --output-dir "${{ runner.temp }}/plasma-control-station-release" \
             --platform macos \
             --architecture "$ARCH" \

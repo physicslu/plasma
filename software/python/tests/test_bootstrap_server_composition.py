@@ -28,4 +28,5 @@ def test_plasma_manager_entrypoint_uses_composition_layer_not_stale_server_copy(
     assert issubclass(bootstrap_server.BootstrapPlasmaManagerHandler, bootstrap_server.BootstrapManagerRequest)
     assert bootstrap_server.BootstrapPlasmaManagerHandler.do_GET is bootstrap_server.BootstrapManagerRequest.do_GET
     assert bootstrap_server.BootstrapPlasmaManagerHandler.do_POST is bootstrap_server.BootstrapManagerRequest.do_POST
-    assert "base_server.main()" in source
+    assert "base_server.legacy_fixture_main()" in source
+    assert "from .asgi import main as asgi_main" in source

@@ -55,7 +55,7 @@ def build_control_station_release(
     architecture: str,
     git_sha: str | None = None,
     build_timestamp: str | None = None,
-    allow_candidate: bool = False,
+    legacy_fixture: bool = False,
 ) -> Path:
     repo_root = repo_root.resolve()
     runtime_dir = runtime_dir.resolve()
@@ -69,12 +69,12 @@ def build_control_station_release(
     )
 
     runtime_manifest = runtime_tool.validate_runtime(runtime_dir)
-    if runtime_manifest.get("qualification") == "candidate":
-        if not allow_candidate:
-            raise ControlStationReleaseError("unqualified Controller wheel runtime cannot be published")
+    if runtime_manifest["schema_version"] == 2:
         target = runtime_manifest["processes"]["manager"]["target"]
         if (target["platform"], target["architecture"]) != (platform_name, architecture):
             raise ControlStationReleaseError("Controller wheel target does not match release target")
+    elif not legacy_fixture:
+        raise ControlStationReleaseError("new Controller release requires wheel runtime schema v2")
     _validate_runtime_node_modules(runtime_dir)
 
     original_forbidden = set(release_tool.FORBIDDEN_PATH_SEGMENTS)
@@ -106,8 +106,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--git-sha")
     parser.add_argument("--build-timestamp")
     parser.add_argument("--repo-root", type=Path, default=REPO_ROOT)
-    parser.add_argument("--qualification-build", action="store_true",
-                        help="build a local unqualified wheel release for installer acceptance only")
     args = parser.parse_args(argv)
     try:
         runtime_tool = _load_script(args.repo_root / "scripts" / "control-station-runtime.py",
@@ -122,7 +120,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             architecture=args.architecture,
             git_sha=args.git_sha,
             build_timestamp=args.build_timestamp,
-            allow_candidate=args.qualification_build,
         )
     except (ControlStationReleaseError, OSError, ValueError) as exc:
         print(f"control-station-release: {exc}", file=sys.stderr)

@@ -126,13 +126,13 @@ class ManagerManagedPPURelayTests(unittest.TestCase):
             ),
         )
         cls.manager_server = ThreadingHTTPServer(("127.0.0.1", 0), PlasmaManagerHandler)
-        cls.manager_thread = threading.Thread(target=cls.manager_server.serve_forever, daemon=True)
+        cls.manager_thread = threading.Thread(target=cls.manager_server.serve_legacy_fixture_forever, daemon=True)
         cls.manager_thread.start()
 
     @classmethod
     def tearDownClass(cls):
         cls.manager_server.shutdown()
-        cls.manager_server.server_close()
+        cls.manager_server.serve_legacy_fixturer_close()
         cls.manager_thread.join()
         cls.ppu_server.shutdown()
         cls.ppu_server.server_close()
@@ -140,7 +140,7 @@ class ManagerManagedPPURelayTests(unittest.TestCase):
         PlasmaManagerHandler.config = cls.original_config
 
     def relay(self, method: str, target: str, *, body: bytes | None = None, headers: dict | None = None):
-        conn = HTTPConnection("127.0.0.1", self.manager_server.server_port, timeout=3)
+        conn = HTTPConnection("127.0.0.1", self.manager_server.serve_legacy_fixturer_port, timeout=3)
         request_headers = dict(headers or {})
         if body is not None:
             request_headers.setdefault("Content-Length", str(len(body)))
@@ -164,7 +164,7 @@ class ManagerManagedPPURelayTests(unittest.TestCase):
 
         before = len(FakeManagedPPUGatewayHandler.requests)
         with patch.dict(sys.modules, {manager_server.DEVICE_SELECTOR_MODULE: None}):
-            conn = HTTPConnection("127.0.0.1", self.manager_server.server_port, timeout=3)
+            conn = HTTPConnection("127.0.0.1", self.manager_server.serve_legacy_fixturer_port, timeout=3)
             conn.request("GET", "/api/devices/search?q=STM32")
             response = conn.getresponse()
             selector = json.loads(response.read())

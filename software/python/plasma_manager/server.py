@@ -1184,7 +1184,8 @@ def configure_manager_request(config: ManagerConfig, request_type: type[ManagerR
     return poller
 
 
-def serve(config: ManagerConfig) -> None:
+def serve_legacy_fixture(config: ManagerConfig) -> None:
+    """Test-only historical socket adapter; production uses ASGI."""
     poller = configure_manager_request(config, PlasmaManagerHandler)
     server = PlasmaManagerHTTPServer((config.host, config.port), PlasmaManagerHandler)
     poller.start(prime_cache=False)
@@ -1199,7 +1200,7 @@ def serve(config: ManagerConfig) -> None:
         poller.stop(timeout_s=max(5.0, config.request_timeout_s * 4 + 1.0))
 
 
-def main(argv: list[str] | None = None) -> None:
+def legacy_fixture_main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Plasma Manager fleet control plane")
     parser.add_argument(
         "--config",
@@ -1208,7 +1209,17 @@ def main(argv: list[str] | None = None) -> None:
         help="Path to an explicit Plasma Manager registry configuration",
     )
     args = parser.parse_args(argv)
-    serve(load_manager_config(args.config))
+    serve_legacy_fixture(load_manager_config(args.config))
+
+
+def serve(config: ManagerConfig) -> None:
+    from .asgi import serve as asgi_serve
+    asgi_serve(config)
+
+
+def main(argv: list[str] | None = None) -> None:
+    from .asgi import main as asgi_main
+    asgi_main(argv)
 
 
 if __name__ == "__main__":

@@ -54,13 +54,13 @@ class ManagerSiteCasRelayTests(unittest.TestCase):
             ),
         )
         cls.manager_server = ThreadingHTTPServer(("127.0.0.1", 0), PlasmaManagerHandler)
-        cls.manager_thread = threading.Thread(target=cls.manager_server.serve_forever, daemon=True)
+        cls.manager_thread = threading.Thread(target=cls.manager_server.serve_legacy_fixture_forever, daemon=True)
         cls.manager_thread.start()
 
     @classmethod
     def tearDownClass(cls):
         cls.manager_server.shutdown()
-        cls.manager_server.server_close()
+        cls.manager_server.serve_legacy_fixturer_close()
         cls.manager_thread.join()
         cls.ppu_server.shutdown()
         cls.ppu_server.server_close()
@@ -73,7 +73,7 @@ class ManagerSiteCasRelayTests(unittest.TestCase):
             separators=(",", ":"),
         ).encode("utf-8")
         revision = "sha256:" + "a" * 64
-        connection = HTTPConnection("127.0.0.1", self.manager_server.server_port, timeout=3)
+        connection = HTTPConnection("127.0.0.1", self.manager_server.serve_legacy_fixturer_port, timeout=3)
         connection.request(
             "POST",
             "/api/ppus/ppu-a/gateway/api/settings/sites/1",

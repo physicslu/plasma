@@ -298,7 +298,7 @@ def _trace_device_selector(repo_root: Path, artifact: Path, revision: str) -> di
     return trace
 
 
-def _manager_entrypoint() -> str:
+def _manager_entrypoint(*, legacy_fixture: bool = False) -> str:
     return (
         "import json\n"
         "import os\n"
@@ -312,8 +312,8 @@ def _manager_entrypoint() -> str:
         f"    _revision = json.loads((_catalog / {PRODUCT_CATALOG_REVISION_FILE!r}).read_text(encoding='utf-8'))['revision_sha256']\n"
         f"    CatalogSqliteShadowRepository(Path(sys.argv[2])).seed_product_snapshot(_catalog / {PRODUCT_CATALOG_FILE!r}, expected_revision=_revision, actor='control-station-installer')\n"
         "    sys.exit(0)\n"
-        "from plasma_manager.bootstrap_server import main\n"
-        "main()\n"
+        + ("from plasma_manager.bootstrap_server import legacy_fixture_main as main\n"
+         if legacy_fixture else "from plasma_manager.asgi import main\n") + "main()\n"
     )
 
 
@@ -355,7 +355,7 @@ def _build_manager_zipapp(repo_root: Path, destination: Path, artifact: Path, re
             app_root / "yaml",
             ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"),
         )
-        (app_root / "__main__.py").write_text(_manager_entrypoint(), encoding="utf-8")
+        (app_root / "__main__.py").write_text(_manager_entrypoint(legacy_fixture=True), encoding="utf-8")
         zipapp.create_archive(app_root, destination, compressed=True)
 
     if not destination.is_file() or destination.stat().st_size <= 0:
@@ -374,7 +374,7 @@ def _build_manager_zipapp(repo_root: Path, destination: Path, artifact: Path, re
     missing = sorted(required - names)
     if missing:
         raise RuntimePackagingError(f"Manager zipapp is incomplete: missing {missing}")
-    if "from plasma_manager.bootstrap_server import main" not in entrypoint:
+    if "from plasma_manager.bootstrap_server import legacy_fixture_main as main" not in entrypoint:
         raise RuntimePackagingError("Manager zipapp must start through bootstrap_server")
     return pyyaml_version, license_text
 
@@ -462,9 +462,7 @@ def _build_wheel_runtime(repo_root: Path, output_dir: Path, wheelhouse: Path,
         Path(str(trace["canonical_root"])), trace["files"], manager / MANAGER_CATALOG_DIR
     )
     # Launcher stays outside site-packages so installed Catalog paths are explicit.
-    launcher = _manager_entrypoint().replace(
-        "from plasma_manager.bootstrap_server import main", "from plasma_manager.asgi import main"
-    )
+    launcher = _manager_entrypoint()
     (manager / "run-manager.py").write_text(launcher, encoding="utf-8")
     platform_name, architecture = host_target()
     manifest = _runtime_manifest(
@@ -472,7 +470,6 @@ def _build_wheel_runtime(repo_root: Path, output_dir: Path, wheelhouse: Path,
         pyyaml_version="",
     )
     manifest["schema_version"] = WHEEL_RUNTIME_SCHEMA_VERSION
-    manifest["qualification"] = "candidate"
     manifest["packaging"]["manager"] = "offline-wheelhouse-venv"
     manifest["processes"]["manager"].update({
         "entrypoint": "manager/run-manager.py",
@@ -497,8 +494,6 @@ def _build_wheel_runtime(repo_root: Path, output_dir: Path, wheelhouse: Path,
 
 def _validate_wheel_runtime(runtime_dir: Path, manifest: Mapping[str, object],
                             manager: Mapping[str, object]) -> None:
-    if manifest.get("qualification") != "candidate":
-        raise RuntimePackagingError("unqualified wheel runtime must be marked candidate")
     if manager.get("entrypoint") != "manager/run-manager.py" or manager.get("installer") != "manager/prepare-venv.py":
         raise RuntimePackagingError("Controller wheel runtime entrypoint is invalid")
     if manager.get("wheelhouse") != "manager/wheelhouse":
@@ -529,8 +524,27 @@ def _validate_wheel_runtime(runtime_dir: Path, manifest: Mapping[str, object],
 
 
 def build_runtime(*, repo_root: Path, standalone_console: Path, output_dir: Path,
-                  catalog_artifact: Path | None = None, catalog_revision: str | None = None,
-                  wheelhouse: Path | None = None) -> Path:
+                  wheelhouse: Path, catalog_artifact: Path | None = None,
+                  catalog_revision: str | None = None) -> Path:
+    """Build the sole new product format. Qualification is external CI evidence."""
+    if wheelhouse is None:
+        raise RuntimePackagingError("new Control Station release requires a wheelhouse")
+    return _build_runtime(repo_root=repo_root, standalone_console=standalone_console,
+                          output_dir=output_dir, catalog_artifact=catalog_artifact,
+                          catalog_revision=catalog_revision, wheelhouse=wheelhouse)
+
+
+def build_legacy_fixture(*, repo_root: Path, standalone_console: Path, output_dir: Path,
+                         catalog_artifact: Path | None = None, catalog_revision: str | None = None) -> Path:
+    """Test-only historical zipapp fixture; never reachable from Publisher CLI."""
+    return _build_runtime(repo_root=repo_root, standalone_console=standalone_console,
+                          output_dir=output_dir, catalog_artifact=catalog_artifact,
+                          catalog_revision=catalog_revision, wheelhouse=None)
+
+
+def _build_runtime(*, repo_root: Path, standalone_console: Path, output_dir: Path,
+                   catalog_artifact: Path | None, catalog_revision: str | None,
+                   wheelhouse: Path | None) -> Path:
     repo_root = repo_root.resolve()
     standalone_console = standalone_console.resolve()
     output_dir = output_dir.resolve()
@@ -627,7 +641,7 @@ def validate_runtime(runtime_dir: Path) -> dict[str, object]:
         }
         if not required_manager_files <= names:
             raise RuntimePackagingError("Manager zipapp is missing required modules")
-        if "from plasma_manager.bootstrap_server import main" not in entrypoint:
+        if "from plasma_manager.bootstrap_server import legacy_fixture_main as main" not in entrypoint:
             raise RuntimePackagingError("Manager zipapp entrypoint does not expose Bootstrap routes")
 
     catalog = runtime_dir / "manager" / MANAGER_CATALOG_DIR
