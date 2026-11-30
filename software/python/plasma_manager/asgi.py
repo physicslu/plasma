@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import argparse
 from io import BytesIO
+from pathlib import Path
+from threading import Thread
 from urllib.parse import quote
 
 from fastapi import FastAPI, Request
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import Response
 
-from .server import MAX_MANAGER_REQUEST_BYTES, ManagerRequest
+from .config import ManagerConfig, load_manager_config
+from .server import (MAX_MANAGER_REQUEST_BYTES, ManagerRequest, PPUOperationGate,
+                     configure_manager_request, warm_device_selector)
 
 
 def create_app(request_type: type[ManagerRequest]) -> FastAPI:
@@ -70,3 +75,41 @@ def create_app(request_type: type[ManagerRequest]) -> FastAPI:
         return await run_in_threadpool(context.dispatch)
 
     return app
+
+
+def serve(config: ManagerConfig) -> None:
+    """Run the ASGI candidate with the same Manager-owned services."""
+    import uvicorn
+    from .bootstrap_server import BootstrapManagerRequest
+
+    class ConfiguredManagerRequest(BootstrapManagerRequest):
+        operation_gate = PPUOperationGate()
+        bootstrap_coordinator = None
+        programming_workflow = None
+        programming_batches = None
+
+    poller = configure_manager_request(config, ConfiguredManagerRequest)
+    app = create_app(ConfiguredManagerRequest)
+    server = uvicorn.Server(uvicorn.Config(
+        app, host=config.host, port=config.port, workers=1,
+        proxy_headers=False, ws="none", lifespan="off",
+    ))
+    poller.start(prime_cache=False)
+    try:
+        Thread(target=warm_device_selector, name="plasma-device-selector-warm", daemon=True).start()
+        server.run()
+        if not server.started:
+            raise RuntimeError("Manager ASGI service did not start")
+    finally:
+        poller.stop(timeout_s=max(5.0, config.request_timeout_s * 4 + 1.0))
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Plasma Manager ASGI candidate")
+    parser.add_argument("--config", type=Path, required=True)
+    args = parser.parse_args(argv)
+    serve(load_manager_config(args.config))
+
+
+if __name__ == "__main__":
+    main()

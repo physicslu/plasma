@@ -8,12 +8,17 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
+import json
 import os
 from pathlib import Path
 import re
 import shutil
+import socket
 import subprocess
 import sys
+import tempfile
+import time
 import venv
 import zipfile
 from email.parser import BytesParser
@@ -96,6 +101,75 @@ def _install_verified(directory: Path, target: Path, lock: Path) -> None:
     ], check=True, env=env)
 
 
+
+def smoke(target: Path) -> None:
+    """Exercise an installed candidate over loopback (no PPU or DUT)."""
+    python = target.resolve() / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    with tempfile.TemporaryDirectory(prefix="plasma-asgi-smoke-") as temporary:
+        root = Path(temporary)
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+        config = root / "manager.json"
+        config.write_text(json.dumps({"manager": {
+            "host": "127.0.0.1", "port": port,
+            "registry_state_path": str(root / "registry.json"),
+            "observation_db_path": str(root / "observations.sqlite3"),
+        }, "ppus": []}), encoding="utf-8")
+        log_path = root / "manager.log"
+        with log_path.open("wb") as log:
+            process = subprocess.Popen([
+                str(python), "-I", "-m", "plasma_manager.asgi",
+                "--config", str(config),
+            ], cwd=root, stdout=log, stderr=subprocess.STDOUT)
+            def request(method: str, path: str):
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+                try:
+                    conn.request(method, path)
+                    response = conn.getresponse()
+                    return response.status, json.loads(response.read())
+                finally:
+                    conn.close()
+
+            try:
+                deadline = time.monotonic() + 20
+                while True:
+                    if process.poll() is not None:
+                        raise RuntimeError("Manager candidate exited before readiness")
+                    try:
+                        status, health = request("GET", "/api/health/live")
+                    except OSError:
+                        if time.monotonic() >= deadline:
+                            raise RuntimeError("Manager candidate readiness timed out")
+                        time.sleep(0.1)
+                        continue
+                    if status != 200 or health.get("ok") is not True:
+                        raise RuntimeError("Manager health contract failed")
+                    break
+                for path in ("/api/registry", "/api/fleet"):
+                    status, payload = request("GET", path)
+                    if status != 200 or payload.get("ok") is not True:
+                        raise RuntimeError(f"Manager read contract failed: {path}")
+                status, payload = request("POST", "/api/fleet")
+                if status != 405 or payload.get("ok") is not False:
+                    raise RuntimeError("Manager mutation denial contract failed")
+            except BaseException:
+                print(log_path.read_text(encoding="utf-8", errors="replace"), file=sys.stderr)
+                raise
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=20)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait()
+                        raise RuntimeError("Manager candidate did not shut down")
+        if os.name != "nt" and "Finished server process" not in log_path.read_text(encoding="utf-8", errors="replace"):
+            raise RuntimeError("Manager graceful shutdown evidence missing")
+    print("Installed Manager ASGI loopback smoke: PASS")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -105,11 +179,15 @@ def main() -> None:
     installer = commands.add_parser("install")
     installer.add_argument("--wheelhouse", type=Path, required=True)
     installer.add_argument("--venv", type=Path, required=True)
+    smoke_parser = commands.add_parser("smoke")
+    smoke_parser.add_argument("--venv", type=Path, required=True)
     args = parser.parse_args()
     if args.command == "build":
         build(args.project, args.wheelhouse)
-    else:
+    elif args.command == "install":
         install(args.wheelhouse, args.venv)
+    else:
+        smoke(args.venv)
 
 
 if __name__ == "__main__":

@@ -1152,7 +1152,8 @@ def _build_observation_store(
     return FleetObservationStore(source, persistence=persistence)
 
 
-def serve(config: ManagerConfig) -> None:
+def configure_manager_request(config: ManagerConfig, request_type: type[ManagerRequest]) -> FleetPoller:
+    """Configure the single Manager owner and its observation lifecycle."""
     registry = PPURegistryStore(config.ppus, config.registry_state_path)
     commissioning_store = NetworkCommissioningStore(
         NetworkCommissioningCoordinator.state_path_for_registry(config.registry_state_path)
@@ -1166,11 +1167,16 @@ def serve(config: ManagerConfig) -> None:
     aggregator = FleetAggregator(config, registry_provider=registry.entries)
     observations = _build_observation_store(config, aggregator)
     poller = FleetPoller(observations, config.poll_interval_s)
-    PlasmaManagerHandler.aggregator = aggregator
-    PlasmaManagerHandler.poller = poller
-    PlasmaManagerHandler.config = config
-    PlasmaManagerHandler.registry_store = registry
-    PlasmaManagerHandler.network_commissioning = commissioning
+    request_type.aggregator = aggregator
+    request_type.poller = poller
+    request_type.config = config
+    request_type.registry_store = registry
+    request_type.network_commissioning = commissioning
+    return poller
+
+
+def serve(config: ManagerConfig) -> None:
+    poller = configure_manager_request(config, PlasmaManagerHandler)
     server = PlasmaManagerHTTPServer((config.host, config.port), PlasmaManagerHandler)
     poller.start(prime_cache=False)
     Thread(target=warm_device_selector, name="plasma-device-selector-warm", daemon=True).start()

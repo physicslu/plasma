@@ -89,3 +89,20 @@ def test_truncated_declared_body_is_rejected():
         response = client.post("/test", content=b"12", headers={"Content-Length": "4"})
         assert response.status_code == 400
         assert response.json()["ok"] is False
+
+
+def test_configured_manager_request_uses_existing_owners(tmp_path):
+    from plasma_manager.config import ManagerConfig
+    from plasma_manager.server import configure_manager_request
+
+    class ConfiguredRequest(BootstrapManagerRequest):
+        pass
+
+    config = ManagerConfig(registry_state_path=tmp_path / "registry.json",
+                           observation_db_path=tmp_path / "observations.sqlite3")
+    poller = configure_manager_request(config, ConfiguredRequest)
+    assert ConfiguredRequest.poller is poller
+    assert ConfiguredRequest.config is config
+    assert ConfiguredRequest.registry_store is not None
+    assert ConfiguredRequest.network_commissioning is not None
+    assert ConfiguredRequest.aggregator is not None
