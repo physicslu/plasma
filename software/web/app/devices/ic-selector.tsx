@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
+import { readSearchHistory, saveSearchHistory, rememberSearch, removeSearch } from "./search-history";
 import { useI18n } from "../i18n";
 import {
   searchDevices,
@@ -173,6 +174,32 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
   const [catalogSize, setCatalogSize] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [history, setHistory] = useState<string[]>([]);
+  const [historyOpen, setHistoryOpen] = useState(usage === "lookup");
+  const [historyIndex, setHistoryIndex] = useState(-1);
+  const historyId = useId();
+  const showHistory = historyOpen && !query.trim();
+
+  useEffect(() => {
+    setHistory(readSearchHistory());
+  }, []);
+
+  function persistHistory(next: string[]) {
+    setHistory(next);
+    saveSearchHistory(next);
+    setHistoryIndex(-1);
+  }
+
+  function confirmSearch(value: string) {
+    if (!value.trim()) return;
+    persistHistory(rememberSearch(readSearchHistory(history), value));
+    setHistoryOpen(false);
+  }
+
+  function chooseHistory(value: string) {
+    updateQuery(value);
+    confirmSearch(value);
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -203,6 +230,7 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
           levels,
           signal: controller.signal,
         });
+        if (controller.signal.aborted) return;
         setResults(payload.results);
         setLocalResults(usage === "lookup" ? (payload.local_results ?? []) : []);
         setTotalCount(payload.total_count);
@@ -226,7 +254,10 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
 
   function updateQuery(value: string) {
     setQuery(value);
+    setHistoryIndex(-1);
+    setHistoryOpen(!value.trim());
     setResults([]);
+    setLocalResults([]);
     setTotalCount(0);
     setPageOffset(0);
     setSelected(null);
@@ -237,6 +268,7 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
   function updateLevelFilter(value: CatalogLevelFilter) {
     setLevelFilter(value);
     setResults([]);
+    setLocalResults([]);
     setTotalCount(0);
     setPageOffset(0);
     setSelected(null);
@@ -246,6 +278,7 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
 
   function choose(device: DeviceSearchResult) {
     setSelected(device);
+    confirmSearch(device.icpn ?? device.identifier);
     onSelect?.(device);
   }
 
@@ -293,6 +326,9 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
           </div>
         )}
 
+        <div className="icSelectorSearchControl" onBlur={event => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setHistoryOpen(false);
+        }}>
         <label className="icSelectorSearchBox">
           <span>ICPN / Vendor / Family</span>
           <input
@@ -300,6 +336,31 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
             autoFocus={usage === "lookup"}
             value={query}
             onChange={event => updateQuery(event.target.value)}
+            onFocus={() => {
+              setHistory(readSearchHistory(history));
+              setHistoryOpen(true);
+              setHistoryIndex(-1);
+            }}
+            onClick={() => { if (!query.trim()) setHistoryOpen(true); }}
+            onKeyDown={event => {
+              if (event.nativeEvent.isComposing) return;
+              if (event.key === "Escape") {
+                setHistoryOpen(false);
+                setHistoryIndex(-1);
+              } else if (!query.trim() && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+                event.preventDefault();
+                setHistoryOpen(true);
+                if (history.length) setHistoryIndex(index => event.key === "ArrowDown"
+                  ? (index + 1) % history.length
+                  : (index <= 0 ? history.length - 1 : index - 1));
+              } else if (event.key === "Enter") {
+                event.preventDefault();
+                if (query.trim()) confirmSearch(query);
+                else if (showHistory && historyIndex >= 0 && history[historyIndex]) chooseHistory(history[historyIndex]);
+              }
+            }}
+            aria-controls={showHistory ? historyId : undefined}
+            aria-describedby={showHistory && historyIndex >= 0 ? historyId + "-active" : undefined}
             placeholder="STM32F103C8T6 / STM32F4 / STMicroelectronics ..."
             aria-label="Search admitted ICPN"
           />
@@ -315,6 +376,26 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
                       : "Showing 0 / 0"))}
           </em>
         </label>
+        {showHistory && (
+          <div className="icSelectorHistory" id={historyId} role="group" aria-label={zh ? "最近搜尋紀錄" : "Recent searches"}>
+            <div className="icSelectorHistoryHead">
+              <span>{zh ? "最近搜尋紀錄" : "Recent searches"} · {history.length}/10</span>
+              <button type="button" disabled={!history.length} onClick={() => persistHistory([])}>{zh ? "清除全部" : "Clear all"}</button>
+            </div>
+            {!history.length && <p>{zh ? "沒有搜尋紀錄" : "No recent searches"}</p>}
+            {history.map((item, index) => (
+              <div className="icSelectorHistoryRow" key={item}>
+                <button type="button" className={historyIndex === index ? "active" : ""}
+                  aria-current={historyIndex === index ? "true" : undefined}
+                  id={historyIndex === index ? historyId + "-active" : undefined}
+                  onClick={() => chooseHistory(item)}>{item}</button>
+                <button type="button" aria-label={zh ? `刪除搜尋紀錄 ${item}` : `Remove search ${item}`}
+                  onClick={() => persistHistory(removeSearch(readSearchHistory(history), item))}>×</button>
+              </div>
+            ))}
+          </div>
+        )}
+        </div>
 
         {error && <div className="icSelectorError" role="alert">{error}</div>}
 
@@ -355,7 +436,6 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
                 <div className="icSelectorIdentity">
                   <strong>{device.icpn ?? device.identifier}</strong>
                   <span>{zh ? "官方 IC · Exact ICPN" : "OFFICIAL IC · Exact ICPN"}</span>
-                  {device.linked_customer_profile && <span>{zh ? "客戶自訂 Profile" : "CUSTOMER PROFILE"} · {device.linked_customer_profile.profile_id} · r{device.linked_customer_profile.local_revision} · {zh ? "未驗證" : "UNVERIFIED"}</span>}
                 </div>
                 <div className="icSelectorTaxonomy">
                   <b>{device.vendor}</b>
@@ -374,15 +454,6 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
                   <div className="icSelectorStatusRow icSelectorStatusEvidence">
                     <span className={catalogLevelClass(device.catalog_level)}>
                       {catalogLevelLabel(device.catalog_level, zh)}
-                    </span>
-                    <span className={softwareQualificationClass(device.programming_qualification?.state)}>
-                      {softwareQualificationLabel(device.programming_qualification?.state, zh)}
-                    </span>
-                    <span className={openOcdTagState(device) === "mapped" ? "verified" : openOcdTagState(device) === "candidate" ? "pending" : "unmapped"}>
-                      {openOcdConfigLabel(openOcdTagState(device), zh)}
-                    </span>
-                    <span className={statusClass(device.catalog_verification.status)}>
-                      {manufacturerPartLabel(device.catalog_verification.status, zh)}
                     </span>
                   </div>
                 </div>
@@ -427,7 +498,8 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
           <>
             <p className="icSelectorEyebrow">SELECTED CUSTOMER-VISIBLE ICPN</p>
             <h2>{selected.icpn ?? selected.identifier}</h2>
-            <span className="icSelectorKind">{catalogLevelLabel(selected.catalog_level, zh)} · Exact ICPN · Catalog v{selected.catalog.version ?? "—"}</span>
+            <span className="icSelectorKind">{selected.vendor} · {selected.family}{selected.subfamily ? ` · ${selected.subfamily}` : ""}</span>
+            {selected.linked_customer_profile && <p className="icSelectorKind">{zh ? "客戶自訂 Profile" : "CUSTOMER PROFILE"} · {selected.linked_customer_profile.profile_id} · r{selected.linked_customer_profile.local_revision} · {zh ? "未驗證" : "UNVERIFIED"}</p>}
 
             <section className="icSelectorProfileSection" data-profile-section="device">
               <div className="icSelectorProfileHead">
@@ -448,7 +520,6 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
                 </div>
               </div>
               <dl>
-                <div><dt>ICPN</dt><dd>{selected.icpn ?? selected.identifier}</dd></div>
                 <div><dt>Base Device</dt><dd>{selected.base_device ?? "—"}{selected.nxp_manufacturer_device_profile ? (zh ? "（單料號暫代，未驗證共用 Base）" : " (exact SKU placeholder; common base unverified)") : ""}</dd></div>
                 <div><dt>Package</dt><dd>{selected.package ?? "—"}</dd></div>
                 <div><dt>Pin Count</dt><dd>{selected.pin_count ?? "—"}</dd></div>
@@ -511,25 +582,12 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
                 </div>
               </div>
 
-              <dl>
-                <div><dt>{zh ? "Upstream OpenOCD CFG（來源證據）" : "Upstream OpenOCD CFG (source evidence)"}</dt><dd>{selected.upstream_openocd_evidence ? <code>{selected.upstream_openocd_evidence.target_cfg.path}</code> : (zh ? "未獨立核對（不代表不存在）" : "Not independently attested (not evidence of absence)")}</dd></div>
-                <div><dt>{zh ? "Upstream Flash Driver（來源證據）" : "Upstream Flash Driver (source evidence)"}</dt><dd>{selected.upstream_openocd_evidence?.flash_driver ? <code>{selected.upstream_openocd_evidence.flash_driver.path}</code> : (zh ? "無此料號的 Flash Driver 證據" : "No part-specific Flash driver evidence")}</dd></div>
-                <div><dt>{zh ? "Upstream Device ID／DEVID" : "Upstream Device ID / DEVID"}</dt><dd>{selected.upstream_openocd_evidence?.device_id ? <code>{selected.upstream_openocd_evidence.device_id.value}</code> : (zh ? "無獨立 DEVID 證據" : "No independent DEVID evidence")}</dd></div>
-                {selected.upstream_openocd_evidence && (
-                  <>
-                    <div><dt>{zh ? "來源版本／Commit" : "Source version / commit"}</dt><dd>{selected.upstream_openocd_evidence.source_version} · <code>{shortRevision(selected.upstream_openocd_evidence.source_commit)}</code></dd></div>
-                    <div><dt>{zh ? "證據／權限界線" : "Evidence / authority boundary"}</dt><dd>{zh ? "僅上游原始碼；不代表已安裝、已綁定、可執行燒錄或實機通過" : "Upstream source only; no installed runtime, Production binding, programming execution or physical qualification"}</dd></div>
-                  </>
-                )}
-              </dl>
-              <dl><div><dt>{zh ? "PLASMA Production CFG Binding" : "PLASMA Production CFG Binding"}</dt><dd>{backendLabel(selected.backend.mapping_status)} · <code>{selected.backend.target_config || "—"}</code></dd></div></dl>
-
               {selected.programming_qualification ? (
                 <>
                   <dl>
                     <div>
                       <dt>{zh ? "Software Qualification" : "Software Qualification"}</dt>
-                      <dd><strong>{selected.programming_qualification.state}</strong>{selected.programming_qualification.reviewed ? (zh ? " · exact ICPN 已審查" : " · exact ICPN reviewed") : (zh ? " · exact ICPN 尚未完成 Programming Qualification" : " · exact ICPN not yet programming-qualified")}</dd>
+                      <dd><strong className={softwareQualificationClass(selected.programming_qualification.state)}>{softwareQualificationLabel(selected.programming_qualification.state, zh)}</strong>{selected.programming_qualification.reviewed ? (zh ? " · exact ICPN 已審查" : " · exact ICPN reviewed") : (zh ? " · exact ICPN 尚未完成 Programming Qualification" : " · exact ICPN not yet programming-qualified")}</dd>
                     </div>
                     {selected.programming_qualification.provider && (
                       <>
@@ -540,11 +598,10 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
                     )}
                     {selected.programming_qualification.programming && (
                       <>
-                        <div><dt>{zh ? "Programming Profile" : "Programming Profile"}</dt><dd><code>{selected.programming_qualification.programming.programming_profile_id}</code></dd></div>
                         <div><dt>{zh ? "燒錄 VDD" : "Programming VDD"}</dt><dd>{voltageRange(selected.programming_qualification.programming.electrical.vdd_programming_v)}</dd></div>
                         <div><dt>External VPP</dt><dd>{selected.programming_qualification.programming.electrical.external_vpp_required ? (zh ? "需要" : "Required") : (zh ? "不需要" : "Not required")}</dd></div>
                         <div><dt>{zh ? "介面" : "Transports"}</dt><dd>{selected.programming_qualification.programming.debug_transport.join(" · ")}</dd></div>
-                        <div><dt>{zh ? "Flash 容量" : "Flash size"}</dt><dd>{formatFlashBytes(selected.programming_qualification.programming.flash_geometry.main_flash_size_bytes)}</dd></div>
+                        {selected.flash_size !== formatFlashBytes(selected.programming_qualification.programming.flash_geometry.main_flash_size_bytes) && <div><dt>{zh ? "燒錄 Flash 容量" : "Programming Flash size"}</dt><dd>{formatFlashBytes(selected.programming_qualification.programming.flash_geometry.main_flash_size_bytes)}</dd></div>}
                         <div><dt>{zh ? "Erase 單位" : "Erase unit"}</dt><dd>{selected.programming_qualification.programming.flash_geometry.erase_unit_bytes} bytes</dd></div>
                         <div><dt>{zh ? "Program 單位" : "Program unit"}</dt><dd>{selected.programming_qualification.programming.flash_geometry.program_unit} · {selected.programming_qualification.programming.flash_geometry.program_unit_bytes} bytes</dd></div>
                         <div><dt>{zh ? "Page Count" : "Page count"}</dt><dd>{selected.programming_qualification.programming.flash_geometry.page_count}</dd></div>
@@ -556,7 +613,7 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
                         <dd>{Object.entries(selected.programming_qualification.operations).map(([name, op]) => `${name.toUpperCase()}=${op.state}`).join(" · ")}</dd>
                       </div>
                     )}
-                    <div><dt>{zh ? "PLASMA Production CFG Binding" : "PLASMA Production CFG Binding"}</dt><dd>{backendLabel(selected.backend.mapping_status)} · <code>{selected.backend.target_config || "—"}</code></dd></div>
+                    <div><dt>PLASMA Production CFG Binding</dt><dd>{openOcdConfigLabel(openOcdTagState(selected), zh)}{selected.backend.target_config && selected.backend.target_config !== selected.programming_qualification.provider?.target_config && <> · <code>{selected.backend.target_config}</code></>}</dd></div>
 
                     {selected.selected_profile && Object.entries(selected.selected_profile.programming.interfaces).map(([name, iface]) => (
                       <div key={name}>
@@ -621,22 +678,15 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
                 </div>
               </div>
               <dl>
-                <div><dt>PPU</dt><dd>{physicalValidationDetail(selected.physical_validation.ppu_status, zh)}</dd></div>
+                <div><dt>PPU</dt><dd>{physicalValidationDetail(selected.physical_validation.ppu_status, zh)}{selected.programming_qualification?.verified_configurations.filter(config => config.verification_type === "PPU_SITE").map(config => <div key={config.configuration_id}>{config.ppu_site.model} · Site {config.ppu_site.site_id}</div>)}</dd></div>
                 <div><dt>Socket</dt><dd>{physicalValidationDetail(selected.physical_validation.socket_status, zh)}</dd></div>
               </dl>
             </section>
 
             <details className="icSelectorEvidenceDetails">
-              <summary>{zh ? "Advanced Backend / Evidence" : "Advanced Backend / Evidence"}</summary>
+              <summary>{zh ? "進階證據" : "Advanced Evidence"}</summary>
               <dl>
-              <div><dt>Vendor</dt><dd>{selected.vendor}</dd></div>
-              <div><dt>Family</dt><dd>{selected.family}</dd></div>
-              <div><dt>Series</dt><dd>{selected.subfamily ?? "—"}</dd></div>
-              <div><dt>Base Device</dt><dd>{selected.base_device ?? "—"}</dd></div>
-              <div><dt>Package</dt><dd>{selected.package ?? "—"}</dd></div>
-              <div><dt>Pin Count</dt><dd>{selected.pin_count ?? "—"}</dd></div>
-              <div><dt>Flash</dt><dd>{selected.flash_size ?? "—"}</dd></div>
-              <div><dt>Temperature</dt><dd>{selected.temperature_grade ?? "—"}</dd></div>
+              {selected.programming_qualification?.programming && <div><dt>Programming Profile</dt><dd><code>{selected.programming_qualification.programming.programming_profile_id}</code></dd></div>}
               {selected.programming_qualification?.data_only_publication && (
                 <div><dt>{zh ? "Catalog 來源" : "Catalog source"}</dt><dd>{selected.catalog_verification.source_authority ?? "—"} · {selected.catalog_verification.source_reference ?? "—"}</dd></div>
               )}
@@ -646,12 +696,9 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
                   <div><dt>{zh ? "Device Basic 來源" : "Device Basic source"}</dt><dd>ST official · {selected.manufacturer_device_basic_profile.evidence?.observed_at_utc ?? (zh ? "產品目錄已發布" : "Published product Catalog")}</dd></div>
                 </>
               )}
-              <div><dt>OpenOCD</dt><dd>{backendLabel(selected.backend.mapping_status)}</dd></div>
-              <div><dt>Target CFG</dt><dd><code>{selected.backend.target_config}</code></dd></div>
               <div><dt>Mapping</dt><dd>{humanizeStatus(selected.backend.mapping_method)}</dd></div>
               {selected.programming_qualification && (
                 <>
-                  <div><dt>{zh ? "Software Qualification" : "Software Qualification"}</dt><dd><strong>{selected.programming_qualification.state}</strong></dd></div>
                   {selected.programming_qualification.registry_id && (
                     <div><dt>{zh ? "軟體資格 Registry 版本（非 IC 封裝）" : "Software qualification registry revision (not IC package)"}</dt><dd><code>{selected.programming_qualification.registry_id}</code><div>{zh ? "累積資格登錄識別；可能以最近新增的資格批次命名，不代表本 IC 的封裝或單獨驗證批次。" : "Registry identity may be named after its latest increment; it does not identify this IC’s package or individual qualification packet."}</div></dd></div>
                   )}
@@ -663,6 +710,53 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
                   )}
                 </>
               )}
+              <div><dt>Product Catalog Revision</dt><dd><code>{selected.catalog.active_revision_sha256 ? shortRevision(selected.catalog.active_revision_sha256) : (zh ? "未提供" : "Not provided")}</code></dd></div>
+              <div><dt>Source Catalog Revision</dt><dd><code>{shortRevision(selected.catalog.revision_sha256)}</code></dd></div>
+              <div><dt>Authority</dt><dd>{selected.catalog_verification.source_authority ?? "—"}</dd></div>
+              <div><dt>ICPN Evidence</dt><dd>{manufacturerPartLabel(selected.catalog_verification.status, zh)} · {humanizeStatus(selected.catalog_verification.status)}</dd></div>
+              {selected.programming_qualification?.family_ready && (
+                <div><dt>PPU Ready · Family Ready</dt><dd>
+                  {selected.programming_qualification.family_ready.group_id}
+                  {selected.programming_qualification.family_ready.manufacturer_guide && <>{" · "}<a href={selected.programming_qualification.family_ready.manufacturer_guide.uri} target="_blank" rel="noopener noreferrer">{selected.programming_qualification.family_ready.manufacturer_guide.document}</a></>}
+                  {` · OpenOCD ${selected.programming_qualification.family_ready.provider.target_config}`}
+                  {` · ${selected.programming_qualification.family_ready.erase_unit_bytes} bytes/page`}
+                  {` · ${zh ? "直接 HIL 參考配置" : "Direct HIL anchor"}: ${selected.programming_qualification.family_ready.anchor_configuration_id}`}
+                  {` · ${zh ? "此 exact ICPN 未實機驗證" : "This exact ICPN was not physically tested"}`}
+                </dd></div>
+              )}
+              {selected.programming_qualification?.verified_configurations.map(configuration => (
+                <div key={configuration.configuration_id}>
+                  <dt>{configuration.verification_type === "PPU_SITE" ? "PPU Ready" : "Socket Ready"}</dt>
+                  <dd>
+                    {configuration.configuration_id} · {configuration.ppu_site.model} Site {configuration.ppu_site.site_id}
+                    {` · ${configuration.physical_scope.join(" / ")} · HIL ${configuration.result}`}
+                    {configuration.electrical_measurement && ` · ${zh ? "電氣量測" : "Electrical measurement"}: ${configuration.electrical_measurement}`}
+                    {configuration.limitations.length > 0 && ` · ${zh ? "限制" : "Limits"}: ${configuration.limitations.join("; ")}`}
+                  </dd>
+                </div>
+              ))}
+              {selected.selected_profile && (
+                <>
+                  <div><dt>{zh ? "Manufacturer Baseline" : "Manufacturer baseline"}</dt><dd><code>{selected.selected_profile.manufacturer_baseline.baseline_id}</code></dd></div>
+                  <div><dt>Baseline SHA-256</dt><dd><code>{selected.selected_profile.manufacturer_baseline.sha256}</code></dd></div>
+                </>
+              )}
+            </dl>
+              <details className="icSelectorEvidenceDetails">
+                <summary>{zh ? "上游及候選 Backend 研究證據" : "Upstream and candidate backend research evidence"}</summary>
+              <dl>
+                <div><dt>{zh ? "Upstream OpenOCD CFG（來源證據）" : "Upstream OpenOCD CFG (source evidence)"}</dt><dd>{selected.upstream_openocd_evidence ? <code>{selected.upstream_openocd_evidence.target_cfg.path}</code> : (zh ? "未獨立核對（不代表不存在）" : "Not independently attested (not evidence of absence)")}</dd></div>
+                <div><dt>{zh ? "Upstream Flash Driver（來源證據）" : "Upstream Flash Driver (source evidence)"}</dt><dd>{selected.upstream_openocd_evidence?.flash_driver ? <code>{selected.upstream_openocd_evidence.flash_driver.path}</code> : (zh ? "無此料號的 Flash Driver 證據" : "No part-specific Flash driver evidence")}</dd></div>
+                <div><dt>{zh ? "Upstream Device ID／DEVID" : "Upstream Device ID / DEVID"}</dt><dd>{selected.upstream_openocd_evidence?.device_id ? <code>{selected.upstream_openocd_evidence.device_id.value}</code> : (zh ? "無獨立 DEVID 證據" : "No independent DEVID evidence")}</dd></div>
+                {selected.upstream_openocd_evidence && (
+                  <>
+                    <div><dt>{zh ? "來源版本／Commit" : "Source version / commit"}</dt><dd>{selected.upstream_openocd_evidence.source_version} · <code>{shortRevision(selected.upstream_openocd_evidence.source_commit)}</code></dd></div>
+                    <div><dt>{zh ? "證據／權限界線" : "Evidence / authority boundary"}</dt><dd>{zh ? "僅上游原始碼；不代表已安裝、已綁定、可執行燒錄或實機通過" : "Upstream source only; no installed runtime, Production binding, programming execution or physical qualification"}</dd></div>
+                  </>
+                )}
+              </dl>
+
+                <dl>
               {!selected.backend_providers?.length && selected.backend_source_reference && (
                 <>
                   <div><dt>{zh ? "Backend Provider" : "Backend provider"}</dt><dd>{selected.backend_source_reference.provider_name} ({selected.backend_source_reference.provider_id})</dd></div>
@@ -723,40 +817,9 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
                   )}
                 </>
               )}
-              <div><dt>Product Catalog Revision</dt><dd><code>{selected.catalog.active_revision_sha256 ? shortRevision(selected.catalog.active_revision_sha256) : (zh ? "未提供" : "Not provided")}</code></dd></div>
-              <div><dt>Source Catalog Revision</dt><dd><code>{shortRevision(selected.catalog.revision_sha256)}</code></dd></div>
-              <div><dt>Authority</dt><dd>{selected.catalog_verification.source_authority ?? "—"}</dd></div>
-              <div><dt>ICPN Evidence</dt><dd>{humanizeStatus(selected.catalog_verification.status)}</dd></div>
-              <div><dt>PPU</dt><dd>{physicalValidationDetail(selected.physical_validation.ppu_status, zh)}</dd></div>
-              <div><dt>Socket</dt><dd>{physicalValidationDetail(selected.physical_validation.socket_status, zh)}</dd></div>
-              {selected.programming_qualification?.family_ready && (
-                <div><dt>PPU Ready · Family Ready</dt><dd>
-                  {selected.programming_qualification.family_ready.group_id}
-                  {selected.programming_qualification.family_ready.manufacturer_guide && <>{" · "}<a href={selected.programming_qualification.family_ready.manufacturer_guide.uri} target="_blank" rel="noopener noreferrer">{selected.programming_qualification.family_ready.manufacturer_guide.document}</a></>}
-                  {` · OpenOCD ${selected.programming_qualification.family_ready.provider.target_config}`}
-                  {` · ${selected.programming_qualification.family_ready.erase_unit_bytes} bytes/page`}
-                  {` · ${zh ? "直接 HIL 參考配置" : "Direct HIL anchor"}: ${selected.programming_qualification.family_ready.anchor_configuration_id}`}
-                  {` · ${zh ? "此 exact ICPN 未實機驗證" : "This exact ICPN was not physically tested"}`}
-                </dd></div>
-              )}
-              {selected.programming_qualification?.verified_configurations.map(configuration => (
-                <div key={configuration.configuration_id}>
-                  <dt>{configuration.verification_type === "PPU_SITE" ? "PPU Ready" : "Socket Ready"}</dt>
-                  <dd>
-                    {configuration.configuration_id} · {configuration.ppu_site.model} Site {configuration.ppu_site.site_id}
-                    {` · ${configuration.physical_scope.join(" / ")} · HIL ${configuration.result}`}
-                    {configuration.electrical_measurement && ` · ${zh ? "電氣量測" : "Electrical measurement"}: ${configuration.electrical_measurement}`}
-                    {configuration.limitations.length > 0 && ` · ${zh ? "限制" : "Limits"}: ${configuration.limitations.join("; ")}`}
-                  </dd>
-                </div>
-              ))}
-              {selected.selected_profile && (
-                <>
-                  <div><dt>{zh ? "Manufacturer Baseline" : "Manufacturer baseline"}</dt><dd><code>{selected.selected_profile.manufacturer_baseline.baseline_id}</code></dd></div>
-                  <div><dt>Baseline SHA-256</dt><dd><code>{selected.selected_profile.manufacturer_baseline.sha256}</code></dd></div>
-                </>
-              )}
-            </dl>
+
+                </dl>
+              </details>
             </details>
 
             {selected.backend_candidate && (
