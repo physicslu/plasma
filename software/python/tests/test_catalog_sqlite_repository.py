@@ -1688,7 +1688,7 @@ def test_stage_identity_is_bound_to_actor_and_parent(tmp_path: Path) -> None:
     assert repo.publish_staged(restaged, actor="owner") != published
 
 def test_product_export_is_fresh_complete_and_revision_bound(tmp_path: Path, monkeypatch) -> None:
-    from plasma_web.catalog_product_projection import project_product_qualification
+    from plasma_web.catalog_product_projection import project_product_qualification, project_product_record
 
     repo = CatalogSqliteShadowRepository(tmp_path / "engineering.sqlite3")
     registry = get_default_programming_qualification_registry()
@@ -1729,7 +1729,7 @@ def test_product_export_is_fresh_complete_and_revision_bound(tmp_path: Path, mon
     monkeypatch.setattr(DeviceCatalog, "from_manifest", unexpected)
     monkeypatch.setattr(CatalogSqliteShadowRepository, "_read_evidence", unexpected)
     snapshot = artifact.read_product_snapshot(expected_revision=revision)
-    assert snapshot.catalog.records == registry._catalog.records
+    assert snapshot.catalog.records == tuple(project_product_record(r) for r in registry._catalog.records)
     assert len(snapshot.qualifications) == snapshot.size
     for record in snapshot.catalog.records:
         key = (record.vendor.casefold(), record.identifier.casefold())

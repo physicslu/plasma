@@ -113,6 +113,8 @@ class CatalogSqliteShadowRepository:
         if conn.execute("PRAGMA user_version").fetchone()[0] == PRODUCT_SCHEMA_VERSION:
             cls._require_product_schema(conn)
             return
+        if os.environ.get("PLASMA_CATALOG_PRODUCT_ONLY") == "1":
+            raise DeviceCatalogIntegrityError("unsupported product Catalog schema; clean replacement required")
         cls._init_schema(conn)
 
     def is_product_database(self) -> bool:
@@ -250,7 +252,7 @@ class CatalogSqliteShadowRepository:
         Existing live paths are not switched until the product validators,
         trusted Publisher and packaging cutover are complete.
         """
-        from .catalog_product_projection import project_product_qualification
+        from .catalog_product_projection import project_product_qualification, project_product_record
 
         if qualification_registry is None:
             raise DeviceCatalogIntegrityError("product projection requires qualified source")
@@ -263,7 +265,7 @@ class CatalogSqliteShadowRepository:
             product = project_product_qualification(
                 records[(vendor, icpn)], json.loads(qualification_json)
             )
-            result.append((vendor, icpn, record_json, _encoded(product)))
+            result.append((vendor, icpn, _encoded(asdict(project_product_record(records[(vendor, icpn)]))), _encoded(product)))
         return result
 
     @staticmethod
@@ -311,7 +313,9 @@ class CatalogSqliteShadowRepository:
                 if value.get("execution_authorized") is not False:
                     raise DeviceCatalogIntegrityError("SQLite Catalog must not authorize execution")
                 if product:
-                    from .catalog_product_projection import validate_product_qualification
+                    from .catalog_product_projection import project_product_record, validate_product_qualification
+                    if project_product_record(record) != record:
+                        raise DeviceCatalogIntegrityError("engineering provenance in product record")
                     validate_product_qualification(record, value)
                     if "product_display" not in value:
                         raise DeviceCatalogIntegrityError("product Catalog display metadata missing")
@@ -382,7 +386,7 @@ class CatalogSqliteShadowRepository:
         The caller must be the trusted Publisher OS identity. No HTTP input,
         arbitrary qualification registry, live replacement or migration is accepted.
         """
-        from .catalog_product_projection import project_product_display, project_product_qualification
+        from .catalog_product_projection import project_product_display, project_product_qualification, project_product_record
         from .legacy_device_selector import prepare_product_display
         from .programming_qualification import get_default_programming_qualification_registry
 
@@ -413,7 +417,7 @@ class CatalogSqliteShadowRepository:
                     raise DeviceCatalogIntegrityError("unapproved engineering qualification drift")
             projected = project_product_qualification(record, q)
             projected["product_display"] = project_product_display(record, prepare_product_display(record, q))
-            rows.append((*key, _encoded(asdict(record)), _encoded(projected)))
+            rows.append((*key, _encoded(asdict(project_product_record(record))), _encoded(projected)))
         metadata = self._metadata(source.catalog)
         return self._write_product_artifact(target, metadata, rows, actor=actor, action="PRODUCT_EXPORT")
 

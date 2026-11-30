@@ -6,7 +6,7 @@ from copy import deepcopy
 
 import pytest
 
-from plasma_web.catalog_product_projection import project_product_qualification, validate_product_qualification
+from plasma_web.catalog_product_projection import project_product_qualification, project_product_record, validate_product_qualification
 from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository
 from plasma_web.device_catalog import DeviceCatalogIntegrityError, get_default_device_catalog
 from plasma_web.programming_qualification import get_default_programming_qualification_registry
@@ -23,6 +23,8 @@ def test_current_canonical_catalog_product_projection() -> None:
         record = catalog.resolve(vendor, icpn)
         assert record is not None
         assert json.loads(record_json)["identifier"] == record.identifier
+        assert json.loads(record_json)["catalog_origin"] == "official-product-catalog"
+        assert json.loads(record_json)["source_reference"] == project_product_record(record).source_reference
         source = registry.describe(record.vendor, record.identifier)
         product = json.loads(qualification_json)
         validate_product_qualification(record, product)
@@ -148,3 +150,17 @@ def test_product_read_validator_rejects_inconsistent_family_ready(mutation) -> N
         product["socket_ready"] = True
     with pytest.raises(DeviceCatalogIntegrityError):
         validate_product_qualification(record, product)
+
+def test_product_identity_does_not_retain_embedded_engineering_source_locks() -> None:
+    from dataclasses import replace
+
+    catalog = get_default_device_catalog()
+    record = catalog.resolve("STMicroelectronics", "STM32F103C8T6")
+    source = replace(record, source_reference="https://www.st.com/resource/en/datasheet/stm32f103.pdf?raw_sha256=secret#evidence; docs/evidence/private.json",
+                     catalog_origin="data/device-catalog/research/locked.csv")
+    projected = project_product_record(source)
+    assert projected.source_reference == "https://www.st.com/resource/en/datasheet/stm32f103.pdf"
+    assert projected.catalog_origin == "official-product-catalog"
+    assert projected.identifier == source.identifier and projected.package == source.package
+    assert project_product_record(projected) == projected
+    assert project_product_record(replace(source, source_reference="docs/evidence/receipt.json")).source_reference is None

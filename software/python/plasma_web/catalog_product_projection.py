@@ -7,7 +7,10 @@ No source files, evidence roots or CAS are read here.
 from __future__ import annotations
 
 from copy import deepcopy
+from dataclasses import replace
+import re
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 from .device_catalog import DeviceCatalogIntegrityError, DeviceCatalogRecord
 
@@ -26,6 +29,32 @@ _GEOMETRY_FIELDS = (
     "main_flash_start", "main_flash_size_bytes", "page_count", "erase_unit",
     "erase_unit_bytes", "program_unit", "program_unit_bytes",
 )
+
+
+def project_product_record(record: DeviceCatalogRecord) -> DeviceCatalogRecord:
+    """Preserve exact identity and public manufacturer metadata, not source locks.
+
+    The canonical engineering record may embed raw evidence digests, file
+    paths and review receipts inside source_reference. Product identity is
+    already independently approved; it never needs those strings.
+    """
+    domains = {
+        "STMicroelectronics": ("st.com",),
+        "NXP": ("nxp.com", "nxp.com.cn"),
+        "Microchip": ("microchip.com",),
+    }.get(record.vendor, ())
+    public = None
+    for candidate in re.findall(r'https://[^\s;,<>"\']+', record.source_reference or ""):
+        try:
+            parts = urlsplit(candidate)
+            host = parts.hostname or ""
+            if (not parts.username and not parts.password
+                    and any(host == domain or host.endswith("." + domain) for domain in domains)):
+                public = urlunsplit(("https", host, parts.path, "", ""))
+                break
+        except ValueError:
+            continue
+    return replace(record, catalog_origin="official-product-catalog", source_reference=public)
 
 
 def _require(condition: bool, message: str) -> None:
