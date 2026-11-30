@@ -22,4 +22,8 @@ Preserve applicable existing test assertions, including DNS-independent bind, ma
 
 OpenAPI documentation and typed schemas can reduce hand-maintained HTTP infrastructure. Framework defaults must not silently change validation or error semantics. New dependencies and streaming lifecycle introduce regression risk. No claim of measured latency, CPU, RAM or programming throughput improvement until measured.
 
+## Packaging migration gap
+
+The current product runtime is a Python zipapp with vendored PyYAML, built by scripts/control-station-runtime.py. It is required to run without installing packages on the target. A Python extra alone does not satisfy that product contract. The production entrypoint must not switch until the Controller artifact supplies the full ASGI dependency closure, including platform/interpreter-compatible native extensions (for example pydantic-core when used), licenses, and isolated import paths. Keep the existing entrypoint until the same artifact passes offline smoke tests for supported Controller targets. Do not expand PPU dependencies or rely on an ambient site-packages installation.
+
 This ADR is a decision record, not evidence that implementation or acceptance is complete. Update the affected development contracts alongside implementation.

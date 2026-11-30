@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from io import BytesIO
+from urllib.parse import quote
 
 from fastapi import FastAPI, Request
 from starlette.concurrency import run_in_threadpool
@@ -22,12 +23,20 @@ def create_app(request_type: type[ManagerRequest]) -> FastAPI:
     class ASGIManagerRequest(request_type):
         def __init__(self, request: Request, body: bytes) -> None:
             self.command = request.method
-            path = request.scope["raw_path"].decode("ascii")
+            raw_path = request.scope.get("raw_path")
+            path = (raw_path.decode("ascii") if raw_path is not None
+                    else quote(request.scope["path"], safe="/:@!path = request.scope["raw_path"].decode("ascii")'()*+,;=-._~"))
             query = request.scope["query_string"].decode("ascii")
             self.path = path + ("?" + query if query else "")
             self.headers = request.headers
             self.rfile = BytesIO(body)
             self.response = None
+
+        def _read_raw_body(self) -> bytes:
+            data = super()._read_raw_body()
+            if len(data) != int(self.headers.get("Content-Length", "0")):
+                raise ValueError("request body size is invalid")
+            return data
 
         def _raw_response(self, status, headers, body):
             outgoing = {

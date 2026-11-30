@@ -28,3 +28,64 @@ def test_missing_route_is_json_not_found():
         response = client.get("/not-a-route")
         assert response.status_code == 404
         assert response.json() == {"ok": False, "error": {"message": "not found"}}
+
+
+def test_binary_response_preserves_content_and_cache_headers():
+    class BinaryRequest(ManagerRequest):
+        def do_GET(self):
+            self._raw_response(200, {
+                "Content-Type": "application/octet-stream",
+                "Content-Disposition": 'attachment; filename="read.bin"',
+            }, b"\x00\xff\x80")
+
+    with TestClient(create_app(BinaryRequest)) as client:
+        response = client.get("/test")
+        assert response.status_code == 200
+        assert response.content == b"\x00\xff\x80"
+        assert response.headers["content-disposition"] == 'attachment; filename="read.bin"'
+        assert response.headers["content-type"] == "application/octet-stream"
+        assert response.headers["content-length"] == "3"
+        assert response.headers["cache-control"] == "no-store"
+
+
+def test_raw_path_query_and_case_insensitive_headers_are_preserved():
+    class EchoRequest(ManagerRequest):
+        def do_GET(self):
+            self._json(200, {
+                "path": self.path,
+                "idempotency": self.headers.get("Idempotency-Key"),
+            })
+
+    with TestClient(create_app(EchoRequest)) as client:
+        response = client.get("/test/a%2Fb?q=a%2Bb", headers={"Idempotency-Key": "test-key"})
+        assert response.json() == {"path": "/test/a%2Fb?q=a%2Bb", "idempotency": "test-key"}
+
+
+def test_body_limit_prevents_policy_execution(monkeypatch):
+    from plasma_manager import asgi
+
+    class DenyExecutionRequest(ManagerRequest):
+        def do_POST(self):
+            raise AssertionError("oversized request reached domain policy")
+
+    monkeypatch.setattr(asgi, "MAX_MANAGER_REQUEST_BYTES", 4)
+    with TestClient(create_app(DenyExecutionRequest)) as client:
+        response = client.post("/test", content=b"12345")
+        assert response.status_code == 413
+        assert response.json()["ok"] is False
+
+
+def test_truncated_declared_body_is_rejected():
+    class BodyRequest(ManagerRequest):
+        def do_POST(self):
+            try:
+                self._read_raw_body()
+            except ValueError as exc:
+                self._json(400, {"ok": False, "error": {"message": str(exc)}})
+                return
+            self._json(200, {"ok": True})
+
+    with TestClient(create_app(BodyRequest)) as client:
+        response = client.post("/test", content=b"12", headers={"Content-Length": "4"})
+        assert response.status_code == 400
+        assert response.json()["ok"] is False

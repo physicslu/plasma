@@ -29,6 +29,8 @@
 
 | [ADR-0010](0010-unified-site-scheduler-repeat-work-order.md) | **Accepted (implementation pending)** | EMode/PMode 共用單一 Scheduler／Repeat Engine；Manual 1～10000、Automation 以全域 PASS Target Quantity 計數，per-Site 並行、安全對帳與有限補量。僅架構凍結，未實作／未 HIL。 |
 
+| [ADR-0011](0011-controller-fastapi-rest-sse.md) | Proposed implementation (Gate 1 approved) | Controller-only FastAPI / SSE migration; production entrypoint and packaging pending. |
+
 ## Maintenance rule
 
 新增或取代架構決策時：

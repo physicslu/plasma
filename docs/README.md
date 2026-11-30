@@ -39,6 +39,8 @@
 
 ## Architecture Decision Records
 
+- **Plan** · `ADR-0011` · `2026-11-30` — [ADR-0011: Controller API modernization with FastAPI and SSE](adr/0011-controller-fastapi-rest-sse.md)：Controller-only migration，正式入口、封裝與 SSE 驗收尚未完成。
+
 - **Current** — [ADR Index](adr/README.md)：所有 ADR 與其 Proposed／Accepted／Superseded 狀態。
 - **Plan** · `ADR-0010` · `2026-11-15` — [ADR-0010：Unified 8-Site Scheduler / Repeat / Work Order](adr/0010-unified-site-scheduler-repeat-work-order.md)：已接受設計決策，程式、實機並行及 MES 交握仍待實作與驗收。
 - **Current** — [ADR-0001: PYNQ System Python 與 Plasma PPU Runtime 分離](adr/0001-pynq-system-python-plasma-runtime-separation.md)：PYNQ owns System Python；Plasma owns an isolated, Plasma-qualified Python runtime。Bundled Python 是偏好的產品方向，但必須先完成 ARMv7/PYNQ 實機 qualification。
