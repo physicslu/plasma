@@ -270,7 +270,7 @@ def _start_manager(repo: Path, python: Path, config: Path, log_path: Path) -> tu
     env["PYTHONUNBUFFERED"] = "1"
     handle = log_path.open("w", encoding="utf-8")
     process = subprocess.Popen(
-        [str(python), "-m", "plasma_manager.server", "--config", str(config)],
+        [str(python), "-m", "plasma_manager.asgi", "--config", str(config)],
         cwd=repo,
         env=env,
         stdout=handle,
