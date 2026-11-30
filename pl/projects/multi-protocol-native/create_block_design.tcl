@@ -59,7 +59,7 @@ if {[plasma_native::enabled $cfg uart] || [plasma_native::enabled $cfg spi]} {
     create_bd_cell -type ip -vlnv xilinx.com:ip:clk_wiz:6.0 ref_clocks
     set props [list CONFIG.PRIM_IN_FREQ 100 CONFIG.USE_RESET false]
     if {[plasma_native::enabled $cfg uart]} {
-        lappend props CONFIG.CLKOUT1_REQUESTED_OUT_FREQ 96
+        lappend props CONFIG.CLKOUT1_REQUESTED_OUT_FREQ 48
         set uart_clk [pin ref_clocks/clk_out1]
         if {[plasma_native::enabled $cfg spi]} {
             lappend props CONFIG.CLKOUT2_USED true CONFIG.CLKOUT2_REQUESTED_OUT_FREQ 16
