@@ -426,13 +426,30 @@ U0（本 PR，docs） ─► U1 Unified Build ─► U2 Install/Select + Generic
 | Build inputs | `release/plasma-openocd-engine.json`（`plasma.openocd.unified-engine-inputs.v1`）。分為：`upstream`（commit、`0.12.0+dev`、jimtcl gitlink `d5243a25…`）、`native_driver`、`compile`（與 Generic 相同的 digest-pinned Jammy images）、`packaging`（XL CFG、Admission）、`qualification`。 |
 | Compile identity | `openocd-runtime.py engine-inputs` 產生 `build_inputs_sha256`，內容包含：upstream、16 個 native driver 檔案的 sha256、inject script sha256、image、apt、configure、cflags、recipe sha256。這個值在建置前就能算出，同時作為 CI cache key。**packaging 欄位不納入。** |
 | Compile | `scripts/build-plasma-openocd.sh`：clean checkout → 驗證 jimtcl gitlink → 以 fail-closed 方式 inject `plasma_swd` → `SOURCE_DATE_EPOCH`（upstream 本身支援 `PKGBLDDATE`）→ 固定 `/build/openocd` 路徑 → `make install` → strip → upstream scripts 完整性檢查 → 記錄 adapter／target／flash registry → Host 上 `plasma_swd` 必須拒絕 init。最後由 `seal-compile` 寫出 `compile.json`。 |
-| Packaging | `openocd-runtime.py package-engine`：驗證 compile inputs 與目前 inputs 相符（不同則回 `OPENOCD_COMPILE_INPUTS_MISMATCH`）→ 加入 `plasma_*` extension（不可遮蔽 upstream）與 Admission → 正規化 mode → 計算 payload digest → 產出 `engine_id = 0.12.0+dev-5088db4c9154-<payload[:16]>`，寫出 v3 `runtime.json`、`.sha256` sidecar 與 detached `.manifest.json`（內含 `artifact_sha256`）。 |
+| Packaging | `scripts/package-plasma-openocd.sh` 會在 digest-pinned 的 x86_64 映像內執行 `openocd-runtime.py package-engine`，因此 gzip 位元組不受 host zlib 影響；這支腳本與編譯腳本分開，不屬於 compile identity。封裝流程：驗證 compile inputs 與目前 inputs 相符（不同則回 `OPENOCD_COMPILE_INPUTS_MISMATCH`）→ 加入 `plasma_*` extension（不可遮蔽 upstream）與 Admission → 正規化 mode → 計算 payload digest → 產出 `engine_id = 0.12.0+dev-5088db4c9154-<payload[:16]>`，寫出 v3 `runtime.json`、`.sha256` sidecar 與 detached `.manifest.json`（內含 `artifact_sha256`）。 |
 | Manifest v3 | `upstream_version`、`upstream_commit`、`plasma_driver_source_identity`、`build_inputs_sha256`、`target_arch`、`binary_sha256`、`scripts_sha256`、`upstream_scripts_sha256`、`admission_sha256`、`payload_sha256`、`engine_id`、`adapter_driver`、`driver_abi`，另含 registries 與 provenance。`artifact_sha256` 只存在 detached manifest 與 pin 中。 |
 | Verify | `verify` 會逐項重算：payload、binary、scripts、admission、extensions、upstream scripts（排除 extension 後）、`engine_id`、build inputs hash，以及 driver 與 ABI。 |
 | Pin | `release/plasma-openocd-engine-artifacts.json`。v3 的 `check-pin` 比對 `engine_id`、`payload_sha256`、`binary_sha256`、`build_inputs_sha256`、`artifact_sha256`。 |
 | Install | v3 安裝到 `<product>/programming-engines/openocd/<engine_id>/`：不可變、可搬移，相同內容會 reuse，被竄改則以 exit 3 拒絕。**不寫** `install/openocd-runtime.json`，也**不選定** Engine（U2）。 |
 | Qualify | `openocd-runtime.py qualify`：在 `--network none` 的 Jammy 容器中執行，涵蓋安裝／reuse、兩個 product root 的 relocation、對照 Generic 的 adapter／target／flash registry（扣除已審查的 upstream 移除項）、dummy、`plasma_swd` 兩種 init 拒絕、STM32F103C8 geometry、XL source lock v2 與兩個 bank。 |
 | CI | `.github/workflows/plasma-openocd-engine.yml`：<br>• `unit`<br>• `build`：2 arch × 2 個獨立 replica<br>• `compare`：replica 相同、cache reuse 後重新封裝的結果相同、pin 正確<br>• `qualify`：與 pinned Generic 對照（Generic 也必須先通過 `check-pin`）；x86_64 另跑 Tcl RPC worker real test |
+
+### 19.2a U1 Artifact Identity（`release/plasma-openocd-engine-artifacts.json`）
+
+| | x86_64 | armv7l |
+|---|---|---|
+| `engine_id` | `0.12.0+dev-5088db4c9154-82b1547e404c5d51` | `0.12.0+dev-5088db4c9154-34adfdc96611923b` |
+| `binary_sha256` | `c0f4a639…27c2` | `d7321624…0369` |
+| `build_inputs_sha256` | `9d1c5330…c713` | `6c6ae8ec…71ae` |
+| `artifact_sha256` | `e58c4942…faff` | `1cbcf85c…eafe` |
+| `admission_sha256` | `fdfb24a3…ed7d`（與 Z2 現行 Native Engine 的 Admission 相同） | 同左 |
+
+Reproducibility 證據：
+
+- 每個 arch 都由 2 個 hosted runner 獨立建置，兩次結果位元組相同（runs 46376368452、46380591624），並與 pin 一致。
+- x86_64 在 SWPC Docker 上另做 2 次本機編譯；經 pinned 映像封裝後，artifact 也與 CI 位元組相同。
+- 從 cache 取出的 compile 重新封裝後，結果與原 artifact 相同。
+- 只改 Admission 或只改 CFG 時，會重新封裝並產生新的 `engine_id`，`binary_sha256` 與 `build_inputs_sha256` 不變。
 
 ### 19.3 CFG 改名、移除與行為變更對現行 Caller 的影響
 
