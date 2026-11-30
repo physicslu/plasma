@@ -378,3 +378,20 @@ def test_z2_release_kit_carries_the_pinned_unified_armv7_engine() -> None:
     assert "plasma-openocd-*-linux-armv7l-" in source
     assert 'python "$root/scripts/openocd-runtime.py" verify' in source
     assert "release/plasma-openocd-engine-artifacts.json" in source
+
+
+def test_product_code_never_reads_the_historical_generic_release_file() -> None:
+    """ADR-0011 consolidation: release/openocd.json is frozen 0.12.0 research and
+    historical-evidence identity only. Product, deployment and Catalog-provider
+    code must take the OpenOCD identity from the Unified engine inputs."""
+    offenders = []
+    for base in ("software/python/plasma_web", "software/python/plasma_server",
+                 "software/python/plasma_core", "utilities/plasmactl", "pl"):
+        for path in (ROOT / base).rglob("*"):
+            if path.is_file() and path.suffix in ("", ".py", ".sh"):
+                if "release/openocd.json" in path.read_text(encoding="utf-8", errors="ignore"):
+                    offenders.append(str(path.relative_to(ROOT)))
+    for path in (ROOT / "scripts").glob("*.py"):
+        if "release/openocd.json" in path.read_text(encoding="utf-8"):
+            offenders.append(str(path.relative_to(ROOT)))
+    assert offenders == []

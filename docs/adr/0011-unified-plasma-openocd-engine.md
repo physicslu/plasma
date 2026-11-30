@@ -1,6 +1,6 @@
 # ADR-0011 — Unified PLASMA OpenOCD Engine; Generic Engine Deployment Retirement
 
-- **Status:** Accepted architecture decision (Owner, 2026-11-30); rulings Q1–Q6 accepted 2026-11-30 (baseline `5088db4c`); U1 build merged (#1588); U2 Kit/selection/Generic deploy retirement implemented (deployment + HIL per U2 PR evidence)
+- **Status:** Accepted (Owner, 2026-11-30); rulings Q1–Q6 accepted (baseline `5088db4c`); U1 build merged (#1588); U2 Kit/selection/Generic deploy retirement merged and deployed (#1590); **Final Consolidation (U3+U4+U6, owner Gate 1 2026-11-30) implemented** — see Decision 8
 - **Owner scope:** Gate 1 design only. No production code, Engine rebuild or publication, Engine selection change, deployment, FPGA/DUT operation or HIL authorisation.
 - **Normative design details:** [Unified OpenOCD Engine — Gate 1 design](../architecture/plasma-unified-openocd-engine-gate1.md)
 
@@ -38,3 +38,19 @@ PLASMA currently maintains two OpenOCD Engines:
   - Site Jobs still use the hand-installed Native engine;
   - a fresh PPU install cannot program a Site without a manual engine install.
 - The Unified binary will not be byte-identical to the HIL-qualified Native binary. Physical HIL must therefore be repeated before anyone claims Unified-engine programming qualification.
+
+## Decision 8 — Final Consolidation (owner Gate 1, 2026-11-30)
+
+PLASMA is in development, so no backward compatibility with the Generic engine or the Legacy Native engine is kept (Replace-by-Default, Anti-Resurrection).
+
+- **One engine, everywhere.** The Unified engine (`plasma-openocd`, `0.12.0+dev`, upstream `5088db4c`, Manifest v3) is the only build, installer schema, Site-selectable engine, software-qualification target and Catalog provider.
+- **Removed:** the Generic v0.12.0 build, pins and reproducibility workflow; the Legacy Native candidate workflow and scripts; Manifest v1/v2 install and verify paths, the Generic receipt and `--require-unified`; v1 engine selection in `ppu_site_engine.py`.
+- **Historical evidence is kept byte-identical.** This covers `release/openocd.json`, the `openocd-0.12.0-*` L2 packets, source lock v1, XL lock v1, and L3/Family Ready v1. These now serve only as frozen 0.12.0 evidence and as research identity, and no product code reads `release/openocd.json`. Current status is re-bound by new documents:
+  - source lock v2 reviews the deltas in `stm32f1x.cfg`, `stm32f1x.c` and `tcl.c`;
+  - a KL25 CFG lock covers KL25;
+  - L3 configurations v2 and Family Ready v2 rest on the U2 physical HIL, through receipt v3 plus the engine selection.
+- **Qualification boundary.** No exact ICPN is newly admitted and no level is promoted:
+  - KL25 stays L1 CANDIDATE. Its Host-only parse uses the real SWD-capable `remote_bitbang` adapter under `noinit`, and the JTAG-only dummy adapter is kept as a negative control. The official CFG is unchanged.
+  - Rollback to a pre-Unified Runtime restores that Runtime's own control plane and the previous selection-record bytes.
+- **Deferred:** U5 (independent engine release); #1585 is separate.
+

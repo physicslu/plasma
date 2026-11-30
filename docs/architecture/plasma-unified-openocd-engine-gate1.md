@@ -1,6 +1,6 @@
 # PLASMA Unified OpenOCD Engine & Generic Engine Deployment Retirement — Gate 1 設計
 
-- **狀態：** Owner 決策 Q1–Q6 已批准（2026-11-30）· **U1 Build 已合併（#1588，§19）** · **U2 Kit／Selection／Generic 部署退役已實作（#1590，§20）**，Z2 已部署並完成 H0–H7 Physical HIL
+- **狀態：** Owner 決策 Q1–Q6 已批准（2026-11-30）· U1 Build 已合併（#1588，§19）· U2 已合併並部署、H0–H7 Physical HIL PASS（#1590，§20）· **Final Consolidation（U3＋U4＋U6）已實作（§21，Draft PR）**
 - **基準：** `origin/main` `8e6e2ff4a`（2026-11-30，含 #1582／#1583／#1584／#1586）
 - **Owner 決策：** [ADR-0011](../adr/0011-unified-plasma-openocd-engine.md)
 - **範圍：** 唯讀 Gap Audit、架構提案、Migration／Acceptance Plan。不修改 Production Code、不重建或發行 Engine、不改 Engine Selection、不操作 SWPC／Z2／FPGA／DUT。
@@ -497,3 +497,89 @@ Reproducibility 證據：
 
 - Host-only：`test_unified_engine_deployment_transaction.py`（Fresh install、Engine-only／Runtime-only、同 Release 重部署、Artifact reuse、無效 digest／ABI／Generic／id 拒絕、selection 寫入失敗、activation rollback、control plane rollback 失敗、非預期失敗、中斷復原、journal 相容性、Generic artifact exit 3）、`test_ppu_site_engine.py`、`test_openocd_control_plane_diagnostic.py`、workflow 契約測試。
 - Physical：[U2 deploy + HIL evidence](../evidence/unified-openocd-u2-2026-11-30/README.md)。
+
+---
+
+## 21. Final Consolidation（U3＋U4＋U6，Owner Gate 1 2026-11-30）
+
+Owner 決策：研發階段不保留 Generic 與 Legacy Native Engine 的向下相容，直接收斂到已通過 #1590 HIL 的 Unified Engine。U5（獨立 Engine Release）暫緩；#1585 另案。
+
+### 21.1 移除（Replace-by-Default／Anti-Resurrection）
+
+| 類別 | 移除項目 |
+|---|---|
+| Generic Build | `scripts/build-openocd-runtime.sh`、`release/openocd-engine-build.json`、`release/openocd-artifacts.json`、`openocd-engine-reproducibility.yml`、engine workflow 的 Generic reference 步驟（改為 `required_target_types`／`required_flash_drivers`） |
+| Legacy Native | `swd-openocd5088-armv7-candidate.yml`、`scripts/ci/{openocd5088-armv7-cache.py,build-,verify-openocd5088-armv7.sh}`、對應測試與文件、`scripts/z2/hil/abi5_openocd_dpidr/deploy_tpl.py` |
+| Schema／Installer | `openocd-runtime.py` 的 `build`、Manifest v1/v2 verify／install、`install/openocd-runtime.json` receipt、`--require-unified`；非 v3 一律在寫入前拒絕（exit 3、`OPENOCD_ENGINE_NOT_UNIFIED`） |
+| Selection | `ppu_site_engine.py` 的 v1 `plasma-engine.json` 解析；只選 Manifest v3 |
+| 其他 | `openocd-control-plane-armv7-acceptance.py`（讀 Generic receipt，無 caller） |
+
+保留：`inject-plasma-openocd5088-native.py`（Unified 編譯輸入）、`python-tests.yml` 的 `swd-openocd-native`（Native Driver 編譯檢查）、Z2 上的歷史 Engine 目錄與 receipt（有效 rollback 目標，不刪）。
+
+**Rollback：** 回到 pre-Unified Runtime（例如 `731db3b95c19`）時，交易 rollback 寫回前一份 selection record 的原始 bytes，並還原該 Runtime 自己的 control plane（其 `ppu_site_engine.py` 能讀 v1）。Worker 的 `load_engine` 只看 record 與 binary／admission digest，所以 rollback 不受影響（Host-only 測試涵蓋）。手動選回 Native 需要使用舊 Kit 的工具。
+
+### 21.2 Software Qualification Validators
+
+| Validator | 變更 |
+|---|---|
+| `validate_stm32f103_openocd_real_binary.py` | `--engine-root`（已安裝的 Unified Engine 目錄）。Engine 身分取自 `plasma-runtime.json`，再對照 pins 檔確認 `engine_id`、`binary_sha256`、`payload_sha256` 一致。Banner 必須等於 manifest 的 version 與 commit。`stm32f1x.cfg` 以 XL lock v2 的 Git blob 鎖定。不再寫死 version、commit 或安裝路徑。 |
+| `validate_nxp_kl25_runtime_readiness.py` | 同樣改用 `--engine-root`。CFG 以新的 KL25 Unified CFG lock（`nxp-kl25-unified-target-config-source-lock-v1.json`）驗證：鎖定 kl25、klx、swj-dp 的 blob 與 sha256，並以 0.12.0 blob 串接回 source review v2。 |
+| 共用 | 新增 `data/ic-support/unified_openocd_engine.py`，處理已安裝 Engine 身分與 pin 綁定。 |
+
+**KL25 SWD-only 處理（不改官方 CFG、不偽造能力）：** 5088 的 `klx.cfg` 強制 `transport select swd`，而 dummy adapter 只宣告 `{ jtag }`。
+
+- 改用已編入的 `remote_bitbang` adapter。它真實宣告 `{ jtag swd }`，在 `noinit` 下從不初始化，並指向不存在的 Unix socket（`port 0`、`host /nonexistent/...`），因此即使誤觸 init 也連不到任何裝置。CI 另以 `--network none` 執行。
+- dummy＋kl25 作為 negative control，必須以 transport 錯誤失敗。
+- 解析結果須與 lock 契約相同：transport `swd`、target `kl25.cpu`、bank `kl25.pflash`／`kinetis`、base 0、size 0（未 probe，不宣稱 geometry）。
+- Evidence 中 `adapter_initialized=false`、`swd_session_qualified=false`；KL25 維持 L1 CANDIDATE。
+
+**CI：** `ic-support-validation.yml` 新增 `unified-engine-software-qualification` job（x86_64＋ARMv7 QEMU）。取得 Engine 的順序：
+
+1. pinned artifact cache；
+2. 沒有 artifact 時，重新封裝 sealed compile；
+3. 兩者皆無則 fail，不在此 job 編譯。
+
+接著必須通過 `check-pin`，再在 `--network none` 的 Jammy 容器中執行 install 與兩個 validator。
+
+**重用的 U1 證據（未重跑）：**
+
+- STM32F103 C8 single-bank geometry、XL dual-bank（lock v2）、Tcl RPC real worker、dummy、`plasma_swd` init denial、CFG integrity（`openocd-runtime.py qualify`）；
+- U1 reproducibility run 46376368452；
+- U2 實機 HIL。
+
+### 21.3 Catalog Provider／Source Lock／L2
+
+- **Provider：** `plasma-openocd`（`PLASMA OpenOCD`），version `0.12.0+dev`，commit `5088db4c…`，runtime_id `0.12.0+dev-5088db4c9154`，唯一來源是 `release/plasma-openocd-engine.json`。以下模組全部改讀這個檔案，不再讀 `release/openocd.json`：
+  - `backend_source_reference.load_pinned_upstream`
+  - `backend_provenance`
+  - `backend_candidate_registry`
+  - `openocd_provider_registry`
+- **L2：** `plasma-openocd-5088db4c9154-stm32f1-source-lock-v2.json` 以 old blob → new blob 的方式審查 v1 鎖定的三個上游檔案，並記錄 `core.c`：
+  - `stm32f1x.cfg`：`-chain-position` → `-tap`。
+  - `stm32f1x.c`：只有 log 格式與 APM32F0 Cortex-M0+ 分支。
+  - `tcl.c`：失敗時改為回報並回傳錯誤；新增 `flash read_memory`；`flash list` 改為 command handler；E/P/V/R 語意不變。
+
+  這份 lock 只重新綁定 v1 lock。Registry 仍以凍結的 0.12.0 身分驗證歷史 packet，再把現行 Provider 換成 Unified（`historical_source_lock_id`／`historical_provider` 會保留）。SQLite L2 發佈時，packet、route authority 與 applicability 對照歷史 lock；發佈出去的 provider 與 route reference 則是現行 Unified。
+- **KL25：** `nxp_kl25_qualification` 的 Provider 改為 `plasma-openocd`，並以 KL25 Unified CFG lock 綁定 Engine commit 與 0.12.0 review。
+- **Microchip PIC32MX／SAML1x（Owner 裁決）：** 保留為 0.12.0 歷史研究 identity，不改寫 Production CSV。
+- **研究能力：** ST H5／C5 fork 等研究驗證器維持獨立，不是產品相依。`release/openocd.json` 原樣保留為 0.12.0 研究與歷史 identity；測試確保沒有產品程式碼讀取它。
+
+### 21.4 L3（重用 U2 HIL，Owner 裁決）
+
+L3 v1 綁定的是 `openocd-upstream 0.12.0`，以及已退役的 `flash_cycle` Job 形狀，因此原樣保留為歷史。新的 `l3-configurations-v2.json`（schema v2）把 STM32F103C8T6 Site 2 direct-wire 的設定綁定到下列證據：
+
+- U2 H2 job `job-20261130-120026-6c72fc61`（batch `125bbef8`）：Manager run record 與 receipt v3。檢查 E/P/V、`readback == image`、attempts 1、`safe_off_state=VERIFIED`。
+- 12:00:04Z 的 `plasmactl verify`：Selection READY、`engine_id …34adfdc96611923b`、binary `d7321624…`、Runtime `ce48e5955950`、G13 `device_id`。萃取出的 JSON 與原始 CRLF capture 都以 SHA256 鎖定。
+
+`physical_compatibility.py` 改用 receipt v3 契約。Socket route 必須有 receipt 綁定的 fixture identity。`l3-family-ready-v2.json` 以新的 anchor 與 Provider 重新綁定同樣的 76 個 Family Ready ICPN（另加 1 個 anchor，合計 L3 77）。Product projection 的 engine 欄位改為 `engine_id`／`runtime_release`。
+
+### 21.5 Upstream CFG 改名／刪除影響盤點
+
+`9ea7f3d6..5088db4c` 的 `tcl/` 共有 248 A、15 D、391 M、127 R。
+
+- **會執行 binary 的 validator** 只有上述兩個，都已遷移。
+- **以 Git blob 鎖定上游檔案的 metadata validator：** 歷史 packet 仍鎖定 0.12.0，現行 Provider 由 v2 lock 重新綁定。
+  - `openocd_software_qualification`、`nxp_kl25_qualification`：已處理。
+  - Microchip：保留為歷史。
+- **被刪除或改名的 CFG**（例如 gd32vf103、gd32e23x、stellaris、nrf51/52、hilscher、stm32mp1x、ti/*）只出現在 `data/device-catalog/research/*` 的研究資料中，沒有 Production Route 或 L2/L3 引用。日後若把這些研究清單提升為產品，需要先對照 5088 重新映射。
+

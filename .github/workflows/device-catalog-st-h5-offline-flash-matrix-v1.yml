@@ -9,7 +9,7 @@ on:
       - 'data/device-catalog/research/test_validate_st_h5_offline_flash_matrix_v1.py'
       - 'data/device-catalog/research/ST_H5_OFFLINE_FLASH_MATRIX_V1.md'
       - 'data/device-catalog/research/st-h5-c5-runtime-gap-v1.json'
-      - 'release/openocd.json'
+      - 'release/plasma-openocd-engine.json'
   push:
     branches: [main]
     paths:
@@ -19,7 +19,7 @@ on:
       - 'data/device-catalog/research/test_validate_st_h5_offline_flash_matrix_v1.py'
       - 'data/device-catalog/research/ST_H5_OFFLINE_FLASH_MATRIX_V1.md'
       - 'data/device-catalog/research/st-h5-c5-runtime-gap-v1.json'
-      - 'release/openocd.json'
+      - 'release/plasma-openocd-engine.json'
   workflow_dispatch:
 
 permissions:

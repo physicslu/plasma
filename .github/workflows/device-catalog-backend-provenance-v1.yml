@@ -7,7 +7,7 @@ on:
       - 'software/python/plasma_web/backend_provenance.py'
       - 'software/python/tests/test_icpn_backend_provenance_v1.py'
       - 'scripts/device-catalog-backend-provenance.py'
-      - 'release/openocd.json'
+      - 'release/plasma-openocd-engine.json'
       - 'data/device-catalog/research/st-h5-c5-runtime-gap-v1.json'
       - 'data/device-catalog/research/ICPN_BACKEND_PROVENANCE_V1.md'
   push:
@@ -17,7 +17,7 @@ on:
       - 'software/python/plasma_web/backend_provenance.py'
       - 'software/python/tests/test_icpn_backend_provenance_v1.py'
       - 'scripts/device-catalog-backend-provenance.py'
-      - 'release/openocd.json'
+      - 'release/plasma-openocd-engine.json'
       - 'data/device-catalog/research/st-h5-c5-runtime-gap-v1.json'
       - 'data/device-catalog/research/ICPN_BACKEND_PROVENANCE_V1.md'
   workflow_dispatch:
@@ -66,7 +66,7 @@ jobs:
           f3 = json.loads((root / 'f3-example.json').read_text())
           assert h5['production_binding']['provider_id'] is None
           assert h5['research_candidate']['provider_id'] == 'openocd-st-h5-research'
-          assert f3['production_binding']['provider_id'] == 'openocd-upstream'
+          assert f3['production_binding']['provider_id'] == 'plasma-openocd'
           assert f3['research_candidate'] is None
           print('Per-ICPN backend source provenance: PASS')
           PY
