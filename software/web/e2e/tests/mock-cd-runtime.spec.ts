@@ -238,3 +238,60 @@ test("EMode Manager Batch programs every Site of one PPU with one Image, one Job
   expect(new Set(runs.map(item => item.run.receipt?.job_id)).size).toBe(allSites.length);
   expect(traffic.legacy).toEqual([]);
 });
+
+
+test("IC Selector compact cards and ten-entry browser-local recent searches", async ({ page }) => {
+  const key = "plasma.ic-selector.search-history.v1";
+  await page.goto("/devices");
+  const search = page.getByLabel("Search admitted ICPN");
+  const history = page.locator(".icSelectorHistory");
+  await search.click();
+  await expect(history).toBeVisible();
+  const terms = Array.from({ length: 12 }, (_, i) => "STM32F" + (100 + i));
+  for (const term of terms) {
+    await search.fill(term);
+    await expect(history).toHaveCount(0);
+    await search.press("Enter");
+  }
+  await search.fill("");
+  await expect(history.locator(".icSelectorHistoryRow")).toHaveCount(10);
+  await expect(history.locator(".icSelectorHistoryRow").first()).toContainText(terms[11]);
+  await search.press("ArrowDown");
+  await search.press("ArrowDown");
+  await search.press("Enter");
+  await expect(search).toHaveValue(terms[10]);
+  await search.fill("");
+  await expect(history.locator(".icSelectorHistoryRow").first()).toContainText(terms[10]);
+  await search.press("Escape");
+  await expect(history).toHaveCount(0);
+  await search.click();
+  await expect(history).toBeVisible();
+  await history.locator(".icSelectorHistoryRow").first().getByRole("button").last().click();
+  await search.click();
+  await expect(history.locator(".icSelectorHistoryRow")).toHaveCount(9);
+  await page.reload();
+  await search.click();
+  await expect(history.locator(".icSelectorHistoryRow")).toHaveCount(9);
+  await search.fill(managed.icpn);
+  const exactCard = page.locator("button.icSelectorResult").filter({
+    has: page.locator(".icSelectorIdentity strong", { hasText: new RegExp("^" + managed.icpn + "$") }),
+  });
+  await expect(exactCard).toBeVisible();
+  await expect(exactCard.locator(".icSelectorStatusStack span")).toHaveCount(3);
+  await expect(exactCard.locator(".icSelectorIdentity span")).toHaveCount(1);
+  await exactCard.click();
+  await expect(page.locator('[data-profile-section="device"]')).toBeVisible();
+  await expect(page.locator('[data-profile-section="programming"]')).toBeVisible();
+  await expect(page.locator('[data-profile-section="compatibility"]')).toBeVisible();
+  await expect(page.locator(".icSelectorEvidenceDetails").first()).not.toHaveAttribute("open", "");
+  await search.fill("");
+  await search.click();
+  await expect(history.locator(".icSelectorHistoryRow").first()).toContainText(managed.icpn);
+  await history.locator(".icSelectorHistoryHead button").click();
+  await search.click();
+  await expect(history.locator(".icSelectorHistoryRow")).toHaveCount(0);
+  expect(await page.evaluate(k => JSON.parse(localStorage.getItem(k) ?? "[]"), key)).toEqual([]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(search).toBeVisible();
+  await expect(history).toBeVisible();
+});
