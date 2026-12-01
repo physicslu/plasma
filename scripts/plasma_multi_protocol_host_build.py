@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""SHA-pinned Path 2 operator-cli: Vivado host build only, no device IO."""
+"""SHA-pinned Path 2 operator-cli: Vivado host build or V1-V3 native IP
+behavioral simulation (--simulate). No device IO in either mode."""
 import argparse
 import hashlib
 import importlib.util
@@ -30,6 +31,8 @@ def main():
     p.add_argument("--sites",type=int,choices=[1,2,4],required=True)
     p.add_argument("--mask",type=int,choices=range(1,16),required=True)
     p.add_argument("--preflight-only",action="store_true")
+    p.add_argument("--simulate",choices=["v1","v2","v3","all"],
+                   help="run simulate_native.tcl (xsim, actual AMD IP models) instead of a build")
     a=p.parse_args()
     if os.geteuid()==0:
         emit({"status":"NOT_RUN","error":"ROOT_BUILD_FORBIDDEN"});return 77
@@ -47,7 +50,8 @@ def main():
     base.mkdir(parents=True,exist_ok=True)
     if not base.resolve().is_relative_to(REPO.resolve()):
         emit({"status":"FAIL","error":"BUILD_DIR_OUTSIDE_WORKSPACE"});return 2
-    out=Path(tempfile.mkdtemp(prefix=f"multi-{a.target}-{a.sites}-{a.mask}-{a.source_sha[:12]}-",dir=base))
+    kind=f"sim{a.simulate}-" if a.simulate else ""
+    out=Path(tempfile.mkdtemp(prefix=f"multi-{kind}{a.target}-{a.sites}-{a.mask}-{a.source_sha[:12]}-",dir=base))
     receipt={"source_sha":a.source_sha,"target":a.target,"sites":a.sites,"mask":a.mask,
              "image_id":image_id,"build_dir":str(out.relative_to(REPO)),"hardware_hil":"NOT_RUN",
              "board_ps_preset_verified":a.target=="pynq-z2","deployment_authorized":False}
@@ -68,6 +72,9 @@ def main():
         receipt["board_file_hashes"]={x:v.sha(board/"pynq-z2/A.0"/x) for x in ("board.xml","preset.xml","part0_pins.xml")}
     else:
         receipt["board_preset_limitation"]="Z7-LITE R11 candidate PL mapping; DDR/MIO preset not validated"
+    if a.simulate:
+        env["PLASMA_SIM_SUITE"]=a.simulate
+        return simulate(a,out,env,receipt,v,image_id)
     log=out/"vivado.log"
     rc=2
     try:
@@ -120,5 +127,54 @@ def main():
     except (OSError,ValueError,IndexError,KeyError) as exc:
         emit(dict(receipt,status="FAIL",error=str(exc)[:500]));return 2
     emit(receipt);return 0
+def simulate(a,out,env,receipt,v,image_id):
+    """Run the V1-V3 testbench; PASS only on the testbench's own verdict."""
+    receipt.update(schema="plasma.fpga.multi_protocol.native_sim.v1",suite=a.simulate,
+                   simulator="xsim (Vivado 2026.1)",ps_boundary="AMD processing_system7_vip M_AXI_GP0",
+                   hardware_hil="NOT_RUN")
+    log=out/"vivado.log"
+    rc=2
+    try:
+        with log.open("wb") as stream:
+            proc=subprocess.run(["bash","-c",'set -e; source "$1"; exec vivado -mode batch -notrace -nolog -nojournal -source "$2"',
+                "plasma-multi-sim",str(SETTINGS),str(PROJECT/"simulate_native.tcl")],
+                cwd=out,env=env,stdout=stream,stderr=subprocess.STDOUT,timeout=1650)
+        rc=proc.returncode
+    except subprocess.TimeoutExpired:
+        receipt["error"]="VIVADO_SIM_TIMEOUT_STARTED"
+    except OSError:
+        receipt["error"]="VIVADO_LAUNCH_FAILED"
+    receipt["vivado_exit_code"]=rc
+    sims=list(out.glob("project/*.sim/sim_1/behav/xsim/simulate.log"))
+    reports=out/"reports";reports.mkdir(exist_ok=True)
+    text=sims[0].read_text(errors="replace") if len(sims)==1 else ""
+    lines=text.splitlines()
+    if text:
+        # Trusted Path 2 uploads *.rpt and *.log; keep the exact simulator log.
+        (reports/f"native_sim_{a.simulate}.rpt").write_text(text)
+        receipt["simulate_log_sha256"]=v.sha(sims[0])
+    if log.is_file():
+        receipt["log_sha256"]=v.sha(log)
+        vl=log.read_text(errors="replace").splitlines()
+        receipt["ip_inventory"]=[l[len("MULTI_SIM_IP "):][:200] for l in vl if l.startswith("MULTI_SIM_IP ")]
+        receipt["diagnostics"]=[l[:300] for l in vl if l.startswith(("ERROR:","MULTI_"))][-20:]
+    result=[l for l in lines if l.startswith("NATIVE_SIM_RESULT ")]
+    summary=[l for l in lines if l.startswith("NATIVE_SIM_SUMMARY ")]
+    fails=[l[:300] for l in lines if l.startswith("NATIVE_SIM_FAIL")]
+    fatal=[l[:300] for l in lines if l.startswith(("Fatal:","FATAL","ERROR:"))]
+    receipt["checks"]=[l[:200] for l in lines if l.startswith(("NATIVE_SIM_CHECK","NATIVE_SIM_SUITE","NATIVE_SIM_CONFIG","NATIVE_SIM_COMMON"))]
+    receipt["summary"]=summary[-1] if summary else None
+    receipt["failures"]=fails[:40]
+    receipt["fatal"]=fatal[:10]
+    ids=dict(l.split()[1].split("=",1) for l in lines if l.startswith("NATIVE_SIM_COMMON "))
+    identity_ok=ids.get("image_id")==image_id and ids.get("build_id")==a.source_sha[:32]
+    receipt["common_identity_matches"]=identity_ok
+    ok=(rc==0 and result==["NATIVE_SIM_RESULT PASS"] and not fails and not fatal and identity_ok)
+    receipt["status"]="SIM_PASS" if ok else "FAIL"
+    if not ok:
+        receipt.setdefault("error","NATIVE_SIM_FAILED")
+    emit(receipt)
+    return 0 if ok else 2
+
 if __name__=="__main__":
     sys.exit(main())
