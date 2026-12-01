@@ -19,6 +19,7 @@ from .device_catalog import (
 )
 from .openocd_software_qualification import get_default_openocd_software_qualification_registry
 from .nxp_kl25_qualification import get_default_nxp_kl25_qualification_provider
+from .stm32f0_qualification import get_default_stm32f0_qualification_provider
 from .microchip_saml1x_route_evidence import admitted_saml1x_official_programming_routes
 from .microchip_pic32mx_route_evidence import admitted_pic32mx_openocd_devid_routes
 from .nxp_mcxa_route_evidence import admitted_nxp_mcxa_official_programming_routes
@@ -349,6 +350,9 @@ def get_default_programming_qualification_registry() -> ProgrammingQualification
     nxp_kl25 = get_default_nxp_kl25_qualification_provider()
     if nxp_kl25 is not None:
         providers.append(nxp_kl25)
+    stm32f0 = get_default_stm32f0_qualification_provider()
+    if stm32f0 is not None:
+        providers.append(stm32f0)
     return ProgrammingQualificationRegistry(
         catalog,
         tuple(providers),

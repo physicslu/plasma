@@ -1,0 +1,2593 @@
+{
+  "schema_version": 1,
+  "status": "candidate_inventory_not_qualification",
+  "source_catalog_path": "data/device-catalog/research/stm32f0-commercial-icpn.csv",
+  "source_catalog_sha256": "03cc4593ee607162702451caf0be583efcf8eacdde0d63c03918e3333c9cd45e",
+  "before": {
+    "L1": 263,
+    "L2": 0,
+    "L3": 0
+  },
+  "after": {
+    "L1": 157,
+    "L2": 106,
+    "L3": 0
+  },
+  "device_id_basis": "RM0360 Rev 5 and RM0091 Rev 10 device-class tables; unqualified rows remain candidate mappings only",
+  "groups": [
+    {
+      "series": "STM32F030",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x440",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 65536,
+      "candidate_page_size_bytes": 1024,
+      "package": "LQFP",
+      "pin_count": 48,
+      "exact_icpns": [
+        "STM32F030C8T6",
+        "STM32F030C8T6TR"
+      ],
+      "qualified_l2": [
+        "STM32F030C8T6",
+        "STM32F030C8T6TR"
+      ],
+      "retained_l1": []
+    },
+    {
+      "series": "STM32F030",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x440",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 65536,
+      "candidate_page_size_bytes": 1024,
+      "package": "LQFP",
+      "pin_count": 64,
+      "exact_icpns": [
+        "STM32F030R8T6",
+        "STM32F030R8T6TR"
+      ],
+      "qualified_l2": [
+        "STM32F030R8T6",
+        "STM32F030R8T6TR"
+      ],
+      "retained_l1": []
+    },
+    {
+      "series": "STM32F030",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x442",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 262144,
+      "candidate_page_size_bytes": 2048,
+      "package": "LQFP",
+      "pin_count": 48,
+      "exact_icpns": [
+        "STM32F030CCT6",
+        "STM32F030CCT6TR"
+      ],
+      "qualified_l2": [
+        "STM32F030CCT6",
+        "STM32F030CCT6TR"
+      ],
+      "retained_l1": []
+    },
+    {
+      "series": "STM32F030",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x442",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 262144,
+      "candidate_page_size_bytes": 2048,
+      "package": "LQFP",
+      "pin_count": 64,
+      "exact_icpns": [
+        "STM32F030RCT6",
+        "STM32F030RCT6TR"
+      ],
+      "qualified_l2": [
+        "STM32F030RCT6",
+        "STM32F030RCT6TR"
+      ],
+      "retained_l1": []
+    },
+    {
+      "series": "STM32F030",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x444",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 16384,
+      "candidate_page_size_bytes": 1024,
+      "package": "TSSOP",
+      "pin_count": 20,
+      "exact_icpns": [
+        "STM32F030F4P6",
+        "STM32F030F4P6TR"
+      ],
+      "qualified_l2": [
+        "STM32F030F4P6",
+        "STM32F030F4P6TR"
+      ],
+      "retained_l1": []
+    },
+    {
+      "series": "STM32F030",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x444",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 32768,
+      "candidate_page_size_bytes": 1024,
+      "package": "LQFP",
+      "pin_count": 32,
+      "exact_icpns": [
+        "STM32F030K6T6",
+        "STM32F030K6T6TR"
+      ],
+      "qualified_l2": [
+        "STM32F030K6T6",
+        "STM32F030K6T6TR"
+      ],
+      "retained_l1": []
+    },
+    {
+      "series": "STM32F030",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x444",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 32768,
+      "candidate_page_size_bytes": 1024,
+      "package": "LQFP",
+      "pin_count": 48,
+      "exact_icpns": [
+        "STM32F030C6T6",
+        "STM32F030C6T6TR"
+      ],
+      "qualified_l2": [
+        "STM32F030C6T6",
+        "STM32F030C6T6TR"
+      ],
+      "retained_l1": []
+    },
+    {
+      "series": "STM32F031",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x444",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 16384,
+      "candidate_page_size_bytes": 1024,
+      "package": "LQFP",
+      "pin_count": 48,
+      "exact_icpns": [
+        "STM32F031C4T6",
+        "STM32F031C4T6TR"
+      ],
+      "qualified_l2": [
+        "STM32F031C4T6",
+        "STM32F031C4T6TR"
+      ],
+      "retained_l1": []
+    },
+    {
+      "series": "STM32F031",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x444",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 16384,
+      "candidate_page_size_bytes": 1024,
+      "package": "TSSOP",
+      "pin_count": 20,
+      "exact_icpns": [
+        "STM32F031F4P6",
+        "STM32F031F4P6TR",
+        "STM32F031F4P7"
+      ],
+      "qualified_l2": [
+        "STM32F031F4P6",
+        "STM32F031F4P6TR",
+        "STM32F031F4P7"
+      ],
+      "retained_l1": []
+    },
+    {
+      "series": "STM32F031",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x444",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 16384,
+      "candidate_page_size_bytes": 1024,
+      "package": "UFQFPN",
+      "pin_count": 28,
+      "exact_icpns": [
+        "STM32F031G4U6",
+        "STM32F031G4U6TR",
+        "STM32F031G4U7",
+        "STM32F031G4U7TR"
+      ],
+      "qualified_l2": [
+        "STM32F031G4U6",
+        "STM32F031G4U6TR",
+        "STM32F031G4U7",
+        "STM32F031G4U7TR"
+      ],
+      "retained_l1": []
+    },
+    {
+      "series": "STM32F031",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x444",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 16384,
+      "candidate_page_size_bytes": 1024,
+      "package": "UFQFPN",
+      "pin_count": 32,
+      "exact_icpns": [
+        "STM32F031K4U6",
+        "STM32F031K4U6TR"
+      ],
+      "qualified_l2": [
+        "STM32F031K4U6",
+        "STM32F031K4U6TR"
+      ],
+      "retained_l1": []
+    },
+    {
+      "series": "STM32F031",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x444",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 32768,
+      "candidate_page_size_bytes": 1024,
+      "package": "LQFP",
+      "pin_count": 32,
+      "exact_icpns": [
+        "STM32F031K6T6",
+        "STM32F031K6T6TR",
+        "STM32F031K6T7",
+        "STM32F031K6T7TR"
+      ],
+      "qualified_l2": [
+        "STM32F031K6T6",
+        "STM32F031K6T6TR",
+        "STM32F031K6T7",
+        "STM32F031K6T7TR"
+      ],
+      "retained_l1": []
+    },
+    {
+      "series": "STM32F031",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x444",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 32768,
+      "candidate_page_size_bytes": 1024,
+      "package": "LQFP",
+      "pin_count": 48,
+      "exact_icpns": [
+        "STM32F031C6T6",
+        "STM32F031C6T6TR",
+        "STM32F031C6T7",
+        "STM32F031C6T7TR"
+      ],
+      "qualified_l2": [
+        "STM32F031C6T6",
+        "STM32F031C6T6TR",
+        "STM32F031C6T7",
+        "STM32F031C6T7TR"
+      ],
+      "retained_l1": []
+    },
+    {
+      "series": "STM32F031",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x444",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 32768,
+      "candidate_page_size_bytes": 1024,
+      "package": "TSSOP",
+      "pin_count": 20,
+      "exact_icpns": [
+        "STM32F031F6P6",
+        "STM32F031F6P6TR",
+        "STM32F031F6P7",
+        "STM32F031F6P7TR"
+      ],
+      "qualified_l2": [
+        "STM32F031F6P6",
+        "STM32F031F6P6TR",
+        "STM32F031F6P7",
+        "STM32F031F6P7TR"
+      ],
+      "retained_l1": []
+    },
+    {
+      "series": "STM32F031",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x444",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 32768,
+      "candidate_page_size_bytes": 1024,
+      "package": "UFQFPN",
+      "pin_count": 28,
+      "exact_icpns": [
+        "STM32F031G6U6",
+        "STM32F031G6U6TR",
+        "STM32F031G6U7",
+        "STM32F031G6U7TR"
+      ],
+      "qualified_l2": [
+        "STM32F031G6U6",
+        "STM32F031G6U6TR",
+        "STM32F031G6U7",
+        "STM32F031G6U7TR"
+      ],
+      "retained_l1": []
+    },
+    {
+      "series": "STM32F031",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x444",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 32768,
+      "candidate_page_size_bytes": 1024,
+      "package": "UFQFPN",
+      "pin_count": 32,
+      "exact_icpns": [
+        "STM32F031K6U6",
+        "STM32F031K6U6TR",
+        "STM32F031K6U7",
+        "STM32F031K6U7TR"
+      ],
+      "qualified_l2": [
+        "STM32F031K6U6",
+        "STM32F031K6U6TR",
+        "STM32F031K6U7",
+        "STM32F031K6U7TR"
+      ],
+      "retained_l1": []
+    },
+    {
+      "series": "STM32F031",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x444",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 32768,
+      "candidate_page_size_bytes": 1024,
+      "package": "WLCSP",
+      "pin_count": 25,
+      "exact_icpns": [
+        "STM32F031E6Y6TR"
+      ],
+      "qualified_l2": [
+        "STM32F031E6Y6TR"
+      ],
+      "retained_l1": []
+    },
+    {
+      "series": "STM32F038",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x444",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 32768,
+      "candidate_page_size_bytes": 1024,
+      "package": "LQFP",
+      "pin_count": 48,
+      "exact_icpns": [
+        "STM32F038C6T6",
+        "STM32F038C6T6TR",
+        "STM32F038C6T7"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F038C6T6",
+        "STM32F038C6T6TR",
+        "STM32F038C6T7"
+      ],
+      "retained_l1_blocker": {
+        "kind": "VOLTAGE_AND_ROUTE_QUALIFICATION_PENDING",
+        "detail": "STM32F038 Datasheet specifies 1.8 V operation; distinct voltage requirements, exact package SWD pin route and ES0265 errata must be qualified before L2 promotion."
+      }
+    },
+    {
+      "series": "STM32F038",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x444",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 32768,
+      "candidate_page_size_bytes": 1024,
+      "package": "TSSOP",
+      "pin_count": 20,
+      "exact_icpns": [
+        "STM32F038F6P6",
+        "STM32F038F6P6TR"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F038F6P6",
+        "STM32F038F6P6TR"
+      ],
+      "retained_l1_blocker": {
+        "kind": "VOLTAGE_AND_ROUTE_QUALIFICATION_PENDING",
+        "detail": "STM32F038 Datasheet specifies 1.8 V operation; distinct voltage requirements, exact package SWD pin route and ES0265 errata must be qualified before L2 promotion."
+      }
+    },
+    {
+      "series": "STM32F038",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x444",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 32768,
+      "candidate_page_size_bytes": 1024,
+      "package": "UFQFPN",
+      "pin_count": 28,
+      "exact_icpns": [
+        "STM32F038G6U6",
+        "STM32F038G6U6TR"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F038G6U6",
+        "STM32F038G6U6TR"
+      ],
+      "retained_l1_blocker": {
+        "kind": "VOLTAGE_AND_ROUTE_QUALIFICATION_PENDING",
+        "detail": "STM32F038 Datasheet specifies 1.8 V operation; distinct voltage requirements, exact package SWD pin route and ES0265 errata must be qualified before L2 promotion."
+      }
+    },
+    {
+      "series": "STM32F038",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x444",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 32768,
+      "candidate_page_size_bytes": 1024,
+      "package": "UFQFPN",
+      "pin_count": 32,
+      "exact_icpns": [
+        "STM32F038K6U6"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F038K6U6"
+      ],
+      "retained_l1_blocker": {
+        "kind": "VOLTAGE_AND_ROUTE_QUALIFICATION_PENDING",
+        "detail": "STM32F038 Datasheet specifies 1.8 V operation; distinct voltage requirements, exact package SWD pin route and ES0265 errata must be qualified before L2 promotion."
+      }
+    },
+    {
+      "series": "STM32F038",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x444",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 32768,
+      "candidate_page_size_bytes": 1024,
+      "package": "WLCSP",
+      "pin_count": 25,
+      "exact_icpns": [
+        "STM32F038E6Y6TR"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F038E6Y6TR"
+      ],
+      "retained_l1_blocker": {
+        "kind": "VOLTAGE_AND_ROUTE_QUALIFICATION_PENDING",
+        "detail": "STM32F038 Datasheet specifies 1.8 V operation; distinct voltage requirements, exact package SWD pin route and ES0265 errata must be qualified before L2 promotion."
+      }
+    },
+    {
+      "series": "STM32F042",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x445",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 16384,
+      "candidate_page_size_bytes": 1024,
+      "package": "LQFP",
+      "pin_count": 32,
+      "exact_icpns": [
+        "STM32F042K4T6",
+        "STM32F042K4T6TR"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F042K4T6",
+        "STM32F042K4T6TR"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F042 LQFP32: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F042",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x445",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 16384,
+      "candidate_page_size_bytes": 1024,
+      "package": "LQFP",
+      "pin_count": 48,
+      "exact_icpns": [
+        "STM32F042C4T6"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F042C4T6"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F042 LQFP48: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F042",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x445",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 16384,
+      "candidate_page_size_bytes": 1024,
+      "package": "TSSOP",
+      "pin_count": 20,
+      "exact_icpns": [
+        "STM32F042F4P6",
+        "STM32F042F4P6TR"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F042F4P6",
+        "STM32F042F4P6TR"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F042 TSSOP20: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F042",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x445",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 16384,
+      "candidate_page_size_bytes": 1024,
+      "package": "UFQFPN",
+      "pin_count": 28,
+      "exact_icpns": [
+        "STM32F042G4U6",
+        "STM32F042G4U6TR"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F042G4U6",
+        "STM32F042G4U6TR"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F042 UFQFPN28: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F042",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x445",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 16384,
+      "candidate_page_size_bytes": 1024,
+      "package": "UFQFPN",
+      "pin_count": 32,
+      "exact_icpns": [
+        "STM32F042K4U6"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F042K4U6"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F042 UFQFPN32: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F042",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x445",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 16384,
+      "candidate_page_size_bytes": 1024,
+      "package": "UFQFPN",
+      "pin_count": 48,
+      "exact_icpns": [
+        "STM32F042C4U6"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F042C4U6"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F042 UFQFPN48: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F042",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x445",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 32768,
+      "candidate_page_size_bytes": 1024,
+      "package": "LQFP",
+      "pin_count": 32,
+      "exact_icpns": [
+        "STM32F042K6T6",
+        "STM32F042K6T6TR",
+        "STM32F042K6T7",
+        "STM32F042K6T7TR"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F042K6T6",
+        "STM32F042K6T6TR",
+        "STM32F042K6T7",
+        "STM32F042K6T7TR"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F042 LQFP32: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F042",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x445",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 32768,
+      "candidate_page_size_bytes": 1024,
+      "package": "LQFP",
+      "pin_count": 48,
+      "exact_icpns": [
+        "STM32F042C6T6",
+        "STM32F042C6T6TR",
+        "STM32F042C6T7"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F042C6T6",
+        "STM32F042C6T6TR",
+        "STM32F042C6T7"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F042 LQFP48: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F042",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x445",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 32768,
+      "candidate_page_size_bytes": 1024,
+      "package": "TSSOP",
+      "pin_count": 20,
+      "exact_icpns": [
+        "STM32F042F6P6",
+        "STM32F042F6P6TR",
+        "STM32F042F6P7",
+        "STM32F042F6P7TR"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F042F6P6",
+        "STM32F042F6P6TR",
+        "STM32F042F6P7",
+        "STM32F042F6P7TR"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F042 TSSOP20: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F042",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x445",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 32768,
+      "candidate_page_size_bytes": 1024,
+      "package": "UFQFPN",
+      "pin_count": 28,
+      "exact_icpns": [
+        "STM32F042G6U6",
+        "STM32F042G6U6TR",
+        "STM32F042G6U7"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F042G6U6",
+        "STM32F042G6U6TR",
+        "STM32F042G6U7"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F042 UFQFPN28: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F042",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x445",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 32768,
+      "candidate_page_size_bytes": 1024,
+      "package": "UFQFPN",
+      "pin_count": 32,
+      "exact_icpns": [
+        "STM32F042K6U6",
+        "STM32F042K6U6TR",
+        "STM32F042K6U7"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F042K6U6",
+        "STM32F042K6U6TR",
+        "STM32F042K6U7"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F042 UFQFPN32: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F042",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x445",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 32768,
+      "candidate_page_size_bytes": 1024,
+      "package": "UFQFPN",
+      "pin_count": 48,
+      "exact_icpns": [
+        "STM32F042C6U6",
+        "STM32F042C6U7"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F042C6U6",
+        "STM32F042C6U7"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F042 UFQFPN48: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F042",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x445",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 32768,
+      "candidate_page_size_bytes": 1024,
+      "package": "WLCSP",
+      "pin_count": 36,
+      "exact_icpns": [
+        "STM32F042T6Y6TR"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F042T6Y6TR"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F042 WLCSP36: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F048",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x445",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 32768,
+      "candidate_page_size_bytes": 1024,
+      "package": "UFQFPN",
+      "pin_count": 28,
+      "exact_icpns": [
+        "STM32F048G6U6"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F048G6U6"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F048 UFQFPN28: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F048",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x445",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 32768,
+      "candidate_page_size_bytes": 1024,
+      "package": "UFQFPN",
+      "pin_count": 48,
+      "exact_icpns": [
+        "STM32F048C6U6",
+        "STM32F048C6U6TR"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F048C6U6",
+        "STM32F048C6U6TR"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F048 UFQFPN48: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F048",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x445",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 32768,
+      "candidate_page_size_bytes": 1024,
+      "package": "WLCSP",
+      "pin_count": 36,
+      "exact_icpns": [
+        "STM32F048T6Y6TR"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F048T6Y6TR"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F048 WLCSP36: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F051",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x440",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 16384,
+      "candidate_page_size_bytes": 1024,
+      "package": "LQFP",
+      "pin_count": 32,
+      "exact_icpns": [
+        "STM32F051K4T6",
+        "STM32F051K4T6TR"
+      ],
+      "qualified_l2": [
+        "STM32F051K4T6",
+        "STM32F051K4T6TR"
+      ],
+      "retained_l1": []
+    },
+    {
+      "series": "STM32F051",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x440",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 16384,
+      "candidate_page_size_bytes": 1024,
+      "package": "LQFP",
+      "pin_count": 48,
+      "exact_icpns": [
+        "STM32F051C4T6",
+        "STM32F051C4T6TR"
+      ],
+      "qualified_l2": [
+        "STM32F051C4T6",
+        "STM32F051C4T6TR"
+      ],
+      "retained_l1": []
+    },
+    {
+      "series": "STM32F051",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x440",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 16384,
+      "candidate_page_size_bytes": 1024,
+      "package": "LQFP",
+      "pin_count": 64,
+      "exact_icpns": [
+        "STM32F051R4T6",
+        "STM32F051R4T6TR"
+      ],
+      "qualified_l2": [
+        "STM32F051R4T6",
+        "STM32F051R4T6TR"
+      ],
+      "retained_l1": []
+    },
+    {
+      "series": "STM32F051",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x440",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 16384,
+      "candidate_page_size_bytes": 1024,
+      "package": "UFQFPN",
+      "pin_count": 32,
+      "exact_icpns": [
+        "STM32F051K4U6",
+        "STM32F051K4U6TR",
+        "STM32F051K4U7",
+        "STM32F051K4U7TR"
+      ],
+      "qualified_l2": [
+        "STM32F051K4U6",
+        "STM32F051K4U6TR",
+        "STM32F051K4U7",
+        "STM32F051K4U7TR"
+      ],
+      "retained_l1": []
+    },
+    {
+      "series": "STM32F051",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x440",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 16384,
+      "candidate_page_size_bytes": 1024,
+      "package": "UFQFPN",
+      "pin_count": 48,
+      "exact_icpns": [
+        "STM32F051C4U6"
+      ],
+      "qualified_l2": [
+        "STM32F051C4U6"
+      ],
+      "retained_l1": []
+    },
+    {
+      "series": "STM32F051",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x440",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 32768,
+      "candidate_page_size_bytes": 1024,
+      "package": "LQFP",
+      "pin_count": 32,
+      "exact_icpns": [
+        "STM32F051K6T6",
+        "STM32F051K6T6TR",
+        "STM32F051K6T7",
+        "STM32F051K6T7TR"
+      ],
+      "qualified_l2": [
+        "STM32F051K6T6",
+        "STM32F051K6T6TR",
+        "STM32F051K6T7",
+        "STM32F051K6T7TR"
+      ],
+      "retained_l1": []
+    },
+    {
+      "series": "STM32F051",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x440",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 32768,
+      "candidate_page_size_bytes": 1024,
+      "package": "LQFP",
+      "pin_count": 48,
+      "exact_icpns": [
+        "STM32F051C6T6",
+        "STM32F051C6T6TR",
+        "STM32F051C6T7",
+        "STM32F051C6T7TR"
+      ],
+      "qualified_l2": [
+        "STM32F051C6T6",
+        "STM32F051C6T6TR",
+        "STM32F051C6T7",
+        "STM32F051C6T7TR"
+      ],
+      "retained_l1": []
+    },
+    {
+      "series": "STM32F051",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x440",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 32768,
+      "candidate_page_size_bytes": 1024,
+      "package": "LQFP",
+      "pin_count": 64,
+      "exact_icpns": [
+        "STM32F051R6T6",
+        "STM32F051R6T6TR",
+        "STM32F051R6T7",
+        "STM32F051R6T7TR"
+      ],
+      "qualified_l2": [
+        "STM32F051R6T6",
+        "STM32F051R6T6TR",
+        "STM32F051R6T7",
+        "STM32F051R6T7TR"
+      ],
+      "retained_l1": []
+    },
+    {
+      "series": "STM32F051",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x440",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 32768,
+      "candidate_page_size_bytes": 1024,
+      "package": "UFQFPN",
+      "pin_count": 32,
+      "exact_icpns": [
+        "STM32F051K6U6",
+        "STM32F051K6U6TR",
+        "STM32F051K6U7",
+        "STM32F051K6U7TR"
+      ],
+      "qualified_l2": [
+        "STM32F051K6U6",
+        "STM32F051K6U6TR",
+        "STM32F051K6U7",
+        "STM32F051K6U7TR"
+      ],
+      "retained_l1": []
+    },
+    {
+      "series": "STM32F051",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x440",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 32768,
+      "candidate_page_size_bytes": 1024,
+      "package": "UFQFPN",
+      "pin_count": 48,
+      "exact_icpns": [
+        "STM32F051C6U6"
+      ],
+      "qualified_l2": [
+        "STM32F051C6U6"
+      ],
+      "retained_l1": []
+    },
+    {
+      "series": "STM32F051",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x440",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 65536,
+      "candidate_page_size_bytes": 1024,
+      "package": "LQFP",
+      "pin_count": 32,
+      "exact_icpns": [
+        "STM32F051K8T6",
+        "STM32F051K8T6TR",
+        "STM32F051K8T7"
+      ],
+      "qualified_l2": [
+        "STM32F051K8T6",
+        "STM32F051K8T6TR",
+        "STM32F051K8T7"
+      ],
+      "retained_l1": []
+    },
+    {
+      "series": "STM32F051",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x440",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 65536,
+      "candidate_page_size_bytes": 1024,
+      "package": "LQFP",
+      "pin_count": 48,
+      "exact_icpns": [
+        "STM32F051C8T6",
+        "STM32F051C8T6TR",
+        "STM32F051C8T7",
+        "STM32F051C8T7TR"
+      ],
+      "qualified_l2": [
+        "STM32F051C8T6",
+        "STM32F051C8T6TR",
+        "STM32F051C8T7",
+        "STM32F051C8T7TR"
+      ],
+      "retained_l1": []
+    },
+    {
+      "series": "STM32F051",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x440",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 65536,
+      "candidate_page_size_bytes": 1024,
+      "package": "LQFP",
+      "pin_count": 64,
+      "exact_icpns": [
+        "STM32F051R8T6",
+        "STM32F051R8T6TR",
+        "STM32F051R8T7",
+        "STM32F051R8T7TR"
+      ],
+      "qualified_l2": [
+        "STM32F051R8T6",
+        "STM32F051R8T6TR",
+        "STM32F051R8T7",
+        "STM32F051R8T7TR"
+      ],
+      "retained_l1": []
+    },
+    {
+      "series": "STM32F051",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x440",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 65536,
+      "candidate_page_size_bytes": 1024,
+      "package": "UFBGA",
+      "pin_count": 64,
+      "exact_icpns": [
+        "STM32F051R8H6",
+        "STM32F051R8H6TR",
+        "STM32F051R8H7",
+        "STM32F051R8H7TR"
+      ],
+      "qualified_l2": [
+        "STM32F051R8H6",
+        "STM32F051R8H6TR",
+        "STM32F051R8H7",
+        "STM32F051R8H7TR"
+      ],
+      "retained_l1": []
+    },
+    {
+      "series": "STM32F051",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x440",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 65536,
+      "candidate_page_size_bytes": 1024,
+      "package": "UFQFPN",
+      "pin_count": 32,
+      "exact_icpns": [
+        "STM32F051K8U6",
+        "STM32F051K8U6TR",
+        "STM32F051K8U7",
+        "STM32F051K8U7TR"
+      ],
+      "qualified_l2": [
+        "STM32F051K8U6",
+        "STM32F051K8U6TR",
+        "STM32F051K8U7",
+        "STM32F051K8U7TR"
+      ],
+      "retained_l1": []
+    },
+    {
+      "series": "STM32F051",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x440",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 65536,
+      "candidate_page_size_bytes": 1024,
+      "package": "UFQFPN",
+      "pin_count": 48,
+      "exact_icpns": [
+        "STM32F051C8U6",
+        "STM32F051C8U6TR",
+        "STM32F051C8U7",
+        "STM32F051C8U7TR"
+      ],
+      "qualified_l2": [
+        "STM32F051C8U6",
+        "STM32F051C8U6TR",
+        "STM32F051C8U7",
+        "STM32F051C8U7TR"
+      ],
+      "retained_l1": []
+    },
+    {
+      "series": "STM32F051",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x440",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 65536,
+      "candidate_page_size_bytes": 1024,
+      "package": "WLCSP",
+      "pin_count": 36,
+      "exact_icpns": [
+        "STM32F051T8Y6TR"
+      ],
+      "qualified_l2": [
+        "STM32F051T8Y6TR"
+      ],
+      "retained_l1": []
+    },
+    {
+      "series": "STM32F058",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x440",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 65536,
+      "candidate_page_size_bytes": 1024,
+      "package": "LQFP",
+      "pin_count": 64,
+      "exact_icpns": [
+        "STM32F058R8T6"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F058R8T6"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F058 LQFP64: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F058",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x440",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 65536,
+      "candidate_page_size_bytes": 1024,
+      "package": "UFBGA",
+      "pin_count": 64,
+      "exact_icpns": [
+        "STM32F058R8H6",
+        "STM32F058R8H6TR",
+        "STM32F058R8H7",
+        "STM32F058R8H7TR"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F058R8H6",
+        "STM32F058R8H6TR",
+        "STM32F058R8H7",
+        "STM32F058R8H7TR"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F058 UFBGA64: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F058",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x440",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 65536,
+      "candidate_page_size_bytes": 1024,
+      "package": "UFQFPN",
+      "pin_count": 48,
+      "exact_icpns": [
+        "STM32F058C8U6"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F058C8U6"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F058 UFQFPN48: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F058",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x440",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 65536,
+      "candidate_page_size_bytes": 1024,
+      "package": "WLCSP",
+      "pin_count": 36,
+      "exact_icpns": [
+        "STM32F058T8Y6TR"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F058T8Y6TR"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F058 WLCSP36: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F070",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x445",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 32768,
+      "candidate_page_size_bytes": 1024,
+      "package": "LQFP",
+      "pin_count": 48,
+      "exact_icpns": [
+        "STM32F070C6T6",
+        "STM32F070C6T6TR"
+      ],
+      "qualified_l2": [
+        "STM32F070C6T6",
+        "STM32F070C6T6TR"
+      ],
+      "retained_l1": []
+    },
+    {
+      "series": "STM32F070",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x445",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 32768,
+      "candidate_page_size_bytes": 1024,
+      "package": "TSSOP",
+      "pin_count": 20,
+      "exact_icpns": [
+        "STM32F070F6P6",
+        "STM32F070F6P6TR"
+      ],
+      "qualified_l2": [
+        "STM32F070F6P6",
+        "STM32F070F6P6TR"
+      ],
+      "retained_l1": []
+    },
+    {
+      "series": "STM32F070",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x448",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 131072,
+      "candidate_page_size_bytes": 2048,
+      "package": "LQFP",
+      "pin_count": 48,
+      "exact_icpns": [
+        "STM32F070CBT6",
+        "STM32F070CBT6TR"
+      ],
+      "qualified_l2": [
+        "STM32F070CBT6",
+        "STM32F070CBT6TR"
+      ],
+      "retained_l1": []
+    },
+    {
+      "series": "STM32F070",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x448",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 131072,
+      "candidate_page_size_bytes": 2048,
+      "package": "LQFP",
+      "pin_count": 64,
+      "exact_icpns": [
+        "STM32F070RBT6",
+        "STM32F070RBT6TR"
+      ],
+      "qualified_l2": [
+        "STM32F070RBT6",
+        "STM32F070RBT6TR"
+      ],
+      "retained_l1": []
+    },
+    {
+      "series": "STM32F071",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x448",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 65536,
+      "candidate_page_size_bytes": 2048,
+      "package": "LQFP",
+      "pin_count": 48,
+      "exact_icpns": [
+        "STM32F071C8T6",
+        "STM32F071C8T6TR"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F071C8T6",
+        "STM32F071C8T6TR"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F071 LQFP48: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F071",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x448",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 65536,
+      "candidate_page_size_bytes": 2048,
+      "package": "LQFP",
+      "pin_count": 100,
+      "exact_icpns": [
+        "STM32F071V8T6",
+        "STM32F071V8T6TR",
+        "STM32F071V8T7",
+        "STM32F071V8T7TR"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F071V8T6",
+        "STM32F071V8T6TR",
+        "STM32F071V8T7",
+        "STM32F071V8T7TR"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F071 LQFP100: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F071",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x448",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 65536,
+      "candidate_page_size_bytes": 2048,
+      "package": "UFBGA",
+      "pin_count": 100,
+      "exact_icpns": [
+        "STM32F071V8H6"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F071V8H6"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F071 UFBGA100: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F071",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x448",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 65536,
+      "candidate_page_size_bytes": 2048,
+      "package": "UFQFPN",
+      "pin_count": 48,
+      "exact_icpns": [
+        "STM32F071C8U6",
+        "STM32F071C8U7",
+        "STM32F071C8U7TR"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F071C8U6",
+        "STM32F071C8U7",
+        "STM32F071C8U7TR"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F071 UFQFPN48: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F071",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x448",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 131072,
+      "candidate_page_size_bytes": 2048,
+      "package": "LQFP",
+      "pin_count": 48,
+      "exact_icpns": [
+        "STM32F071CBT6",
+        "STM32F071CBT6TR",
+        "STM32F071CBT7",
+        "STM32F071CBT7TR"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F071CBT6",
+        "STM32F071CBT6TR",
+        "STM32F071CBT7",
+        "STM32F071CBT7TR"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F071 LQFP48: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F071",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x448",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 131072,
+      "candidate_page_size_bytes": 2048,
+      "package": "LQFP",
+      "pin_count": 64,
+      "exact_icpns": [
+        "STM32F071RBT6",
+        "STM32F071RBT6TR",
+        "STM32F071RBT7TR"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F071RBT6",
+        "STM32F071RBT6TR",
+        "STM32F071RBT7TR"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F071 LQFP64: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F071",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x448",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 131072,
+      "candidate_page_size_bytes": 2048,
+      "package": "LQFP",
+      "pin_count": 100,
+      "exact_icpns": [
+        "STM32F071VBT6",
+        "STM32F071VBT6TR"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F071VBT6",
+        "STM32F071VBT6TR"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F071 LQFP100: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F071",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x448",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 131072,
+      "candidate_page_size_bytes": 2048,
+      "package": "UFBGA",
+      "pin_count": 100,
+      "exact_icpns": [
+        "STM32F071VBH6"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F071VBH6"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F071 UFBGA100: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F071",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x448",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 131072,
+      "candidate_page_size_bytes": 2048,
+      "package": "UFQFPN",
+      "pin_count": 48,
+      "exact_icpns": [
+        "STM32F071CBU6",
+        "STM32F071CBU6TR",
+        "STM32F071CBU7",
+        "STM32F071CBU7TR"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F071CBU6",
+        "STM32F071CBU6TR",
+        "STM32F071CBU7",
+        "STM32F071CBU7TR"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F071 UFQFPN48: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F071",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x448",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 131072,
+      "candidate_page_size_bytes": 2048,
+      "package": "WLCSP",
+      "pin_count": 49,
+      "exact_icpns": [
+        "STM32F071CBY6TR"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F071CBY6TR"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F071 WLCSP49: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F072",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x448",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 65536,
+      "candidate_page_size_bytes": 2048,
+      "package": "LQFP",
+      "pin_count": 48,
+      "exact_icpns": [
+        "STM32F072C8T6",
+        "STM32F072C8T6TR",
+        "STM32F072C8T7"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F072C8T6",
+        "STM32F072C8T6TR",
+        "STM32F072C8T7"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F072 LQFP48: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F072",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x448",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 65536,
+      "candidate_page_size_bytes": 2048,
+      "package": "LQFP",
+      "pin_count": 64,
+      "exact_icpns": [
+        "STM32F072R8T6",
+        "STM32F072R8T6TR",
+        "STM32F072R8T7"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F072R8T6",
+        "STM32F072R8T6TR",
+        "STM32F072R8T7"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F072 LQFP64: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F072",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x448",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 65536,
+      "candidate_page_size_bytes": 2048,
+      "package": "LQFP",
+      "pin_count": 100,
+      "exact_icpns": [
+        "STM32F072V8T6"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F072V8T6"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F072 LQFP100: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F072",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x448",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 65536,
+      "candidate_page_size_bytes": 2048,
+      "package": "UFBGA",
+      "pin_count": 100,
+      "exact_icpns": [
+        "STM32F072V8H6"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F072V8H6"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F072 UFBGA100: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F072",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x448",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 65536,
+      "candidate_page_size_bytes": 2048,
+      "package": "UFQFPN",
+      "pin_count": 48,
+      "exact_icpns": [
+        "STM32F072C8U6",
+        "STM32F072C8U6TR",
+        "STM32F072C8U7"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F072C8U6",
+        "STM32F072C8U6TR",
+        "STM32F072C8U7"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F072 UFQFPN48: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F072",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x448",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 131072,
+      "candidate_page_size_bytes": 2048,
+      "package": "LQFP",
+      "pin_count": 48,
+      "exact_icpns": [
+        "STM32F072CBT6",
+        "STM32F072CBT6TR",
+        "STM32F072CBT7"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F072CBT6",
+        "STM32F072CBT6TR",
+        "STM32F072CBT7"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F072 LQFP48: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F072",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x448",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 131072,
+      "candidate_page_size_bytes": 2048,
+      "package": "LQFP",
+      "pin_count": 64,
+      "exact_icpns": [
+        "STM32F072RBT6",
+        "STM32F072RBT6TR",
+        "STM32F072RBT7",
+        "STM32F072RBT7TR"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F072RBT6",
+        "STM32F072RBT6TR",
+        "STM32F072RBT7",
+        "STM32F072RBT7TR"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F072 LQFP64: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F072",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x448",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 131072,
+      "candidate_page_size_bytes": 2048,
+      "package": "LQFP",
+      "pin_count": 100,
+      "exact_icpns": [
+        "STM32F072VBT6",
+        "STM32F072VBT6TR"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F072VBT6",
+        "STM32F072VBT6TR"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F072 LQFP100: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F072",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x448",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 131072,
+      "candidate_page_size_bytes": 2048,
+      "package": "UFBGA",
+      "pin_count": 64,
+      "exact_icpns": [
+        "STM32F072RBH6",
+        "STM32F072RBH6TR"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F072RBH6",
+        "STM32F072RBH6TR"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F072 UFBGA64: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F072",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x448",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 131072,
+      "candidate_page_size_bytes": 2048,
+      "package": "UFBGA",
+      "pin_count": 100,
+      "exact_icpns": [
+        "STM32F072VBH6",
+        "STM32F072VBH6TR",
+        "STM32F072VBH7"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F072VBH6",
+        "STM32F072VBH6TR",
+        "STM32F072VBH7"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F072 UFBGA100: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F072",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x448",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 131072,
+      "candidate_page_size_bytes": 2048,
+      "package": "UFQFPN",
+      "pin_count": 48,
+      "exact_icpns": [
+        "STM32F072CBU6",
+        "STM32F072CBU6TR",
+        "STM32F072CBU7",
+        "STM32F072CBU7TR"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F072CBU6",
+        "STM32F072CBU6TR",
+        "STM32F072CBU7",
+        "STM32F072CBU7TR"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F072 UFQFPN48: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F072",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x448",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 131072,
+      "candidate_page_size_bytes": 2048,
+      "package": "WLCSP",
+      "pin_count": 49,
+      "exact_icpns": [
+        "STM32F072CBY6TR",
+        "STM32F072CBY7TR"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F072CBY6TR",
+        "STM32F072CBY7TR"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F072 WLCSP49: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F078",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x448",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 131072,
+      "candidate_page_size_bytes": 2048,
+      "package": "LQFP",
+      "pin_count": 48,
+      "exact_icpns": [
+        "STM32F078CBT6"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F078CBT6"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F078 LQFP48: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F078",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x448",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 131072,
+      "candidate_page_size_bytes": 2048,
+      "package": "LQFP",
+      "pin_count": 64,
+      "exact_icpns": [
+        "STM32F078RBT6"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F078RBT6"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F078 LQFP64: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F078",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x448",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 131072,
+      "candidate_page_size_bytes": 2048,
+      "package": "LQFP",
+      "pin_count": 100,
+      "exact_icpns": [
+        "STM32F078VBT6"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F078VBT6"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F078 LQFP100: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F078",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x448",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 131072,
+      "candidate_page_size_bytes": 2048,
+      "package": "UFBGA",
+      "pin_count": 64,
+      "exact_icpns": [
+        "STM32F078RBH6TR",
+        "STM32F078RBH7TR"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F078RBH6TR",
+        "STM32F078RBH7TR"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F078 UFBGA64: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F078",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x448",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 131072,
+      "candidate_page_size_bytes": 2048,
+      "package": "UFBGA",
+      "pin_count": 100,
+      "exact_icpns": [
+        "STM32F078VBH6",
+        "STM32F078VBH6TR"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F078VBH6",
+        "STM32F078VBH6TR"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F078 UFBGA100: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F078",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x448",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 131072,
+      "candidate_page_size_bytes": 2048,
+      "package": "UFQFPN",
+      "pin_count": 48,
+      "exact_icpns": [
+        "STM32F078CBU6",
+        "STM32F078CBU6TR"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F078CBU6",
+        "STM32F078CBU6TR"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F078 UFQFPN48: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F078",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x448",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 131072,
+      "candidate_page_size_bytes": 2048,
+      "package": "WLCSP",
+      "pin_count": 49,
+      "exact_icpns": [
+        "STM32F078CBY6TR"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F078CBY6TR"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F078 WLCSP49: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F091",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x442",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 131072,
+      "candidate_page_size_bytes": 2048,
+      "package": "LQFP",
+      "pin_count": 48,
+      "exact_icpns": [
+        "STM32F091CBT6",
+        "STM32F091CBT6TR",
+        "STM32F091CBT7",
+        "STM32F091CBT7TR"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F091CBT6",
+        "STM32F091CBT6TR",
+        "STM32F091CBT7",
+        "STM32F091CBT7TR"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F091 LQFP48: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F091",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x442",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 131072,
+      "candidate_page_size_bytes": 2048,
+      "package": "LQFP",
+      "pin_count": 64,
+      "exact_icpns": [
+        "STM32F091RBT6",
+        "STM32F091RBT6TR"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F091RBT6",
+        "STM32F091RBT6TR"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F091 LQFP64: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F091",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x442",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 131072,
+      "candidate_page_size_bytes": 2048,
+      "package": "LQFP",
+      "pin_count": 100,
+      "exact_icpns": [
+        "STM32F091VBT6",
+        "STM32F091VBT7"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F091VBT6",
+        "STM32F091VBT7"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F091 LQFP100: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F091",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x442",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 131072,
+      "candidate_page_size_bytes": 2048,
+      "package": "UFQFPN",
+      "pin_count": 48,
+      "exact_icpns": [
+        "STM32F091CBU6",
+        "STM32F091CBU6TR"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F091CBU6",
+        "STM32F091CBU6TR"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F091 UFQFPN48: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F091",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x442",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 262144,
+      "candidate_page_size_bytes": 2048,
+      "package": "LQFP",
+      "pin_count": 48,
+      "exact_icpns": [
+        "STM32F091CCT6",
+        "STM32F091CCT6TR",
+        "STM32F091CCT7",
+        "STM32F091CCT7TR"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F091CCT6",
+        "STM32F091CCT6TR",
+        "STM32F091CCT7",
+        "STM32F091CCT7TR"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F091 LQFP48: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F091",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x442",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 262144,
+      "candidate_page_size_bytes": 2048,
+      "package": "LQFP",
+      "pin_count": 64,
+      "exact_icpns": [
+        "STM32F091RCT6",
+        "STM32F091RCT6TR",
+        "STM32F091RCT7"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F091RCT6",
+        "STM32F091RCT6TR",
+        "STM32F091RCT7"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F091 LQFP64: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F091",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x442",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 262144,
+      "candidate_page_size_bytes": 2048,
+      "package": "LQFP",
+      "pin_count": 100,
+      "exact_icpns": [
+        "STM32F091VCT6",
+        "STM32F091VCT6TR",
+        "STM32F091VCT7",
+        "STM32F091VCT7TR"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F091VCT6",
+        "STM32F091VCT6TR",
+        "STM32F091VCT7",
+        "STM32F091VCT7TR"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F091 LQFP100: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F091",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x442",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 262144,
+      "candidate_page_size_bytes": 2048,
+      "package": "UFBGA",
+      "pin_count": 64,
+      "exact_icpns": [
+        "STM32F091RCH6",
+        "STM32F091RCH6TR",
+        "STM32F091RCH7"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F091RCH6",
+        "STM32F091RCH6TR",
+        "STM32F091RCH7"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F091 UFBGA64: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F091",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x442",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 262144,
+      "candidate_page_size_bytes": 2048,
+      "package": "UFBGA",
+      "pin_count": 100,
+      "exact_icpns": [
+        "STM32F091VCH6",
+        "STM32F091VCH7"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F091VCH6",
+        "STM32F091VCH7"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F091 UFBGA100: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F091",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x442",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 262144,
+      "candidate_page_size_bytes": 2048,
+      "package": "UFQFPN",
+      "pin_count": 48,
+      "exact_icpns": [
+        "STM32F091CCU6",
+        "STM32F091CCU6TR",
+        "STM32F091CCU7",
+        "STM32F091CCU7TR"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F091CCU6",
+        "STM32F091CCU6TR",
+        "STM32F091CCU7",
+        "STM32F091CCU7TR"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F091 UFQFPN48: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F091",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x442",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 262144,
+      "candidate_page_size_bytes": 2048,
+      "package": "WLCSP",
+      "pin_count": 64,
+      "exact_icpns": [
+        "STM32F091RCY6TR",
+        "STM32F091RCY7TR"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F091RCY6TR",
+        "STM32F091RCY7TR"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F091 WLCSP64: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F098",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x442",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 262144,
+      "candidate_page_size_bytes": 2048,
+      "package": "LQFP",
+      "pin_count": 48,
+      "exact_icpns": [
+        "STM32F098CCT6",
+        "STM32F098CCT7"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F098CCT6",
+        "STM32F098CCT7"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F098 LQFP48: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F098",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x442",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 262144,
+      "candidate_page_size_bytes": 2048,
+      "package": "LQFP",
+      "pin_count": 64,
+      "exact_icpns": [
+        "STM32F098RCT6"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F098RCT6"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F098 LQFP64: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F098",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x442",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 262144,
+      "candidate_page_size_bytes": 2048,
+      "package": "LQFP",
+      "pin_count": 100,
+      "exact_icpns": [
+        "STM32F098VCT6"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F098VCT6"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F098 LQFP100: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F098",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x442",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 262144,
+      "candidate_page_size_bytes": 2048,
+      "package": "UFBGA",
+      "pin_count": 64,
+      "exact_icpns": [
+        "STM32F098RCH6"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F098RCH6"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F098 UFBGA64: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F098",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x442",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 262144,
+      "candidate_page_size_bytes": 2048,
+      "package": "UFBGA",
+      "pin_count": 100,
+      "exact_icpns": [
+        "STM32F098VCH6",
+        "STM32F098VCH6TR"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F098VCH6",
+        "STM32F098VCH6TR"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F098 UFBGA100: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F098",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x442",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 262144,
+      "candidate_page_size_bytes": 2048,
+      "package": "UFQFPN",
+      "pin_count": 48,
+      "exact_icpns": [
+        "STM32F098CCU6",
+        "STM32F098CCU6TR"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F098CCU6",
+        "STM32F098CCU6TR"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F098 UFQFPN48: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    },
+    {
+      "series": "STM32F098",
+      "flash_driver": "stm32f1x",
+      "target_config": "tcl/target/stm32f0x.cfg",
+      "candidate_device_id": "0x442",
+      "flash_base": "0x8000000",
+      "flash_size_bytes": 262144,
+      "candidate_page_size_bytes": 2048,
+      "package": "WLCSP",
+      "pin_count": 64,
+      "exact_icpns": [
+        "STM32F098RCY6TR"
+      ],
+      "qualified_l2": [],
+      "retained_l1": [
+        "STM32F098RCY6TR"
+      ],
+      "retained_l1_blocker": {
+        "kind": "OFFICIAL_ROUTE_GEOMETRY_ERRATA_REVIEW_PENDING",
+        "detail": "STM32F098 WLCSP64: official datasheet SWD pin route, series errata applicability and RM0091 device-ID/flash geometry have not been admitted together for these exact ICPNs; CFG/driver mapping alone is insufficient."
+      }
+    }
+  ]
+}

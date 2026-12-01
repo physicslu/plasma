@@ -1,6 +1,10 @@
 from __future__ import annotations
 
 import unittest
+import json
+import shutil
+import csv
+from pathlib import Path
 
 from plasma_web.device_catalog import (
     DeviceCatalog,
@@ -14,6 +18,10 @@ from plasma_web.programming_qualification import (
     ProgrammingQualificationRegistry,
     get_default_programming_qualification_registry,
 )
+from plasma_web.stm32f0_qualification import (
+    Stm32F0QualificationProvider, PACKET, LOCK, ENGINE, ARTIFACTS,
+)
+from plasma_web.device_catalog import get_default_device_catalog
 
 
 class _FakeProvider:
@@ -99,12 +107,12 @@ class ProgrammingQualificationRegistryTests(unittest.TestCase):
 
     def test_default_registry_preserves_st_77_and_adds_12_l2_without_downgrading_l3(self):
         registry = get_default_programming_qualification_registry()
-        self.assertEqual(registry.summary["reviewed_exact_icpns"], 275)
-        self.assertEqual(registry.summary["catalog_level_2_programmable_exact_icpns"], 274)
+        self.assertEqual(registry.summary["reviewed_exact_icpns"], 381)
+        self.assertEqual(registry.summary["catalog_level_2_programmable_exact_icpns"], 380)
         self.assertEqual(registry.summary["catalog_level_3_verified_exact_icpns"], 77)
         self.assertEqual(registry.summary["catalog_level_3_direct_hil_exact_icpns"], 1)
         self.assertEqual(registry.summary["catalog_level_3_family_ready_exact_icpns"], 76)
-        self.assertEqual(registry.summary["catalog_level_counts"], {"0": 204, "1": 5407, "2": 197, "3": 77})
+        self.assertEqual(registry.summary["catalog_level_counts"], {"0": 204, "1": 5301, "2": 303, "3": 77})
 
         blue_pill = registry.describe("STMicroelectronics", "STM32F103C8T6")
         self.assertEqual(blue_pill["catalog_level"], 3)
@@ -174,3 +182,48 @@ class ProgrammingQualificationRegistryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_stm32f0_source_lock_and_exact_route_fail_closed(tmp_path: Path) -> None:
+    """A forged packet or changed profile cannot silently extend F0 L2."""
+    import pytest
+
+    root = Path(__file__).resolve().parents[3]
+    lock = json.loads((root / LOCK).read_text())
+    for rel in (PACKET, LOCK, ENGINE, ARTIFACTS, *lock["profiles"]):
+        dst = tmp_path / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(root / rel, dst)
+    catalog = get_default_device_catalog()
+    Stm32F0QualificationProvider(catalog, tmp_path)
+    packet_path = tmp_path / PACKET
+    packet = json.loads(packet_path.read_text())
+    packet["records"][0]["swdio_pin"] = 99
+    packet_path.write_text(json.dumps(packet))
+    with pytest.raises(DeviceCatalogIntegrityError, match="packet bytes mismatch"):
+        Stm32F0QualificationProvider(catalog, tmp_path)
+    shutil.copy2(root / PACKET, packet_path)
+    profile_path = tmp_path / next(iter(lock["profiles"]))
+    profile_path.write_bytes(profile_path.read_bytes() + b" ")
+    with pytest.raises(DeviceCatalogIntegrityError, match="profile bytes mismatch"):
+        Stm32F0QualificationProvider(catalog, tmp_path)
+
+
+def test_stm32f0_inventory_reconciles_every_canonical_exact_icpn() -> None:
+    root = Path(__file__).resolve().parents[3]
+    inventory = json.loads((root / "release/openocd-qualification/stm32f0-l1-inventory-20261201.json").read_text())
+    catalog = list(csv.DictReader((root / inventory["source_catalog_path"]).open()))
+    keys = {row["icpn"] for row in catalog}
+    groups = inventory["groups"]
+    grouped = [icpn for group in groups for icpn in group["exact_icpns"]]
+    assert len(keys) == len(grouped) == 263
+    assert set(grouped) == keys
+    qualified = {icpn for group in groups for icpn in group["qualified_l2"]}
+    retained = {icpn for group in groups for icpn in group["retained_l1"]}
+    assert qualified.isdisjoint(retained) and qualified | retained == keys
+    registry = get_default_programming_qualification_registry()
+    assert all(registry.describe("STMicroelectronics", icpn)["catalog_level"] == 2
+               for icpn in qualified)
+    assert all(registry.describe("STMicroelectronics", icpn)["catalog_level"] == 1
+               for icpn in retained)
+    assert inventory["after"] == {"L1": len(retained), "L2": len(qualified), "L3": 0}
