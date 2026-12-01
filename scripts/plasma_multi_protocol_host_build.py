@@ -104,7 +104,7 @@ def main():
                                          for k,x in v.address_map(4,15).items()}
         receipt["enabled_protocols"]=[k for i,k in enumerate(v.PROTOCOLS) if a.mask&(1<<i)]
         if a.mask&4:
-            receipt["spi_clock_plan"]={"axi_hz":50000000,"reference_hz":50000000,"ratio":64,"nominal_sck_hz":781250,"measured":False}
+            receipt["spi_clock_plan"]={"axi_hz":100000000,"reference_hz":50000000,"async_clk_cdc":True,"ratio":64,"nominal_sck_hz":781250,"measured":False}
         receipt["fpga_part"]=v.PARTS[a.target];receipt["toolchain_requested"]="Vivado 2026.1"
         receipt["xdc_sha256"]=v.sha(out/"board.xdc")
         # Deliberately non-deployable engineering manifest. Root image schema

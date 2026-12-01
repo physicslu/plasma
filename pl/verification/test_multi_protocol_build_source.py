@@ -90,3 +90,19 @@ def test_z7_lite_r11_symmetric_pin_contract(tmp_path,n):
     pins=re.findall(r"PACKAGE_PIN\s+([A-Z]+\d+)",xdc.read_text())
     assert len(set(pins))==14*n
     assert not {"T12","U12"}.intersection(pins)
+
+def test_reset_and_native_clock_contract():
+    # V1 native simulation found aux_reset_in (propagated ACTIVE_LOW) tied to 0,
+    # holding every PL peripheral in reset; keep the inactive tie-off and the
+    # single 100 MHz AXI domain (SPI CDC inside the AMD IP, no auto_cc/reset_spi).
+    bd=(PROJECT/"create_block_design.tcl").read_text()
+    site=(PROJECT/"create_native_site.tcl").read_text()
+    assert "net one/dout reset_100m/aux_reset_in" in bd
+    assert "zero/dout reset_100m/aux_reset_in" not in bd
+    assert "RESET_POLARITY_UNEXPECTED" in bd and "RESET_TIE_OFF_MISMATCH" in bd
+    assert "reset_spi" not in bd and not re.search(r"\bspi_mi\b", bd + site)
+    assert "CONFIG.Async_Clk 1" in site
+    sim=(PROJECT/"simulate_native.tcl").read_text()
+    assert "SIM_SOURCE_IN_SYNTHESIS_SET" in sim and "add_files -fileset sim_1" in sim
+    build=(PROJECT/"create_project.tcl").read_text()
+    assert "native_protocol_peers" not in build and "multi_protocol_native_tb" not in build

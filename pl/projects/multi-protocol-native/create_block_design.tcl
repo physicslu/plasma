@@ -9,7 +9,7 @@ proc net {source args} {
 proc optional_net {source sink} {
     if {[llength [get_bd_pins -quiet $sink]] == 1} {net $source $sink}
 }
-proc fabric {name mi upstream {spi_m -1} {spi_clock {}} {spi_reset {}}} {
+proc fabric {name mi upstream} {
     if {$mi < 1 || $mi > 16} {error "FABRIC_MI_LIMIT"}
     create_bd_cell -type ip -vlnv xilinx.com:ip:axi_interconnect:2.1 $name
     set props [list CONFIG.NUM_SI 1 CONFIG.NUM_MI $mi]
@@ -28,16 +28,12 @@ proc fabric {name mi upstream {spi_m -1} {spi_clock {}} {spi_reset {}}} {
     connect_bd_intf_net [intf $upstream] [intf $name/S00_AXI]
     net ps7_0/FCLK_CLK0 $name/ACLK $name/S00_ACLK
     net reset_100m/peripheral_aresetn $name/ARESETN $name/S00_ARESETN
+    # Single 100 MHz AXI domain: no interconnect clock conversion. Native SPI
+    # crosses to its 50 MHz ext_spi_clk inside the AMD IP (Async_Clk=1 CDC).
     for {set m 0} {$m < $mi} {incr m} {
         set p [format M%02d $m]
-        if {$m == $spi_m} {
-            # AXI Interconnect supplies the native SPI clock-domain conversion.
-            connect_bd_net $spi_clock [pin $name/${p}_ACLK]
-            connect_bd_net $spi_reset [pin $name/${p}_ARESETN]
-        } else {
-            net ps7_0/FCLK_CLK0 $name/${p}_ACLK
-            net reset_100m/peripheral_aresetn $name/${p}_ARESETN
-        }
+        net ps7_0/FCLK_CLK0 $name/${p}_ACLK
+        net reset_100m/peripheral_aresetn $name/${p}_ARESETN
     }
 }
 proc bind_slave {cell upstream offset size} {
@@ -70,10 +66,12 @@ set_property CONFIG.CONST_VAL 1 [get_bd_cells one]
 create_bd_cell -type ip -vlnv xilinx.com:ip:proc_sys_reset:5.0 reset_100m
 net ps7_0/FCLK_CLK0 ps7_0/M_AXI_GP0_ACLK reset_100m/slowest_sync_clk
 net ps7_0/FCLK_RESET0_N reset_100m/ext_reset_in
-net zero/dout reset_100m/aux_reset_in reset_100m/mb_debug_sys_rst
+# aux_reset_in polarity is propagated ACTIVE_LOW (C_AUX_RESET_HIGH=0): tie it
+# inactive HIGH. A zero tie-off held every PL peripheral in reset (V1 sim).
+net one/dout reset_100m/aux_reset_in
+net zero/dout reset_100m/mb_debug_sys_rst
 set uart_clk {}
 set spi_clk {}
-set spi_resetn {}
 if {[plasma_native::enabled $cfg uart] || [plasma_native::enabled $cfg spi]} {
     create_bd_cell -type ip -vlnv xilinx.com:ip:clk_wiz:6.0 ref_clocks
     set props [list CONFIG.PRIM_IN_FREQ 100 CONFIG.PRIM_SOURCE No_buffer CONFIG.USE_RESET false]
@@ -92,16 +90,7 @@ if {[plasma_native::enabled $cfg uart] || [plasma_native::enabled $cfg spi]} {
     }
     net ps7_0/FCLK_CLK0 ref_clocks/clk_in1
     net ref_clocks/locked reset_100m/dcm_locked
-    if {[plasma_native::enabled $cfg spi]} {
-        # Same phase-related 50 MHz clock for SPI AXI and serial reference.
-        # No blanket false paths; the 100/50 MHz boundary remains timed.
-        create_bd_cell -type ip -vlnv xilinx.com:ip:proc_sys_reset:5.0 reset_spi
-        connect_bd_net $spi_clk [pin reset_spi/slowest_sync_clk]
-        net ps7_0/FCLK_RESET0_N reset_spi/ext_reset_in
-        net zero/dout reset_spi/aux_reset_in reset_spi/mb_debug_sys_rst
-        net ref_clocks/locked reset_spi/dcm_locked
-        set spi_resetn [pin reset_spi/peripheral_aresetn]
-    }
+    # SPI ext_spi_clk: phase-related 50 MHz (100/2) from the same clocking wizard.
 } else {
     net one/dout reset_100m/dcm_locked
 }
@@ -123,8 +112,7 @@ bind_slave irq_ctrl root_axi/M02_AXI 0x43500000 64K
 for {set s 1} {$s <= $n} {incr s} {
     set a [plasma_native::addresses $s]
     set fab site${s}_axi
-    set spi_m [plasma_native::spi_mi $cfg]
-    fabric $fab [dict get $layout site_mi] root_axi/[format M%02d_AXI [expr {$s+2}]] $spi_m $spi_clk $spi_resetn
+    fabric $fab [dict get $layout site_mi] root_axi/[format M%02d_AXI [expr {$s+2}]]
     set mux gpio_site$s
     set adapt adapter_site$s
     set pads pad_site$s
@@ -174,7 +162,7 @@ for {set s 1} {$s <= $n} {incr s} {
     }
     if {$m != [dict get $layout site_mi]} {error "SITE_FABRIC_COUNT_MISMATCH"}
     set native [plasma_native::create $cfg $s [pin ps7_0/FCLK_CLK0] [pin reset_100m/peripheral_aresetn] \
-        $uart_clk $spi_clk $spi_resetn $masters [get_bd_addr_spaces ps7_0/Data]]
+        $uart_clk $spi_clk $masters [get_bd_addr_spaces ps7_0/Data]]
     if {[dict exists $native uart]} {
         set uart [dict get $native uart]
         net $uart/sout $adapt/uart_tx
@@ -229,6 +217,19 @@ foreach item [dict get $layout windows] {
     }
 }
 validate_bd_design
+# Reset release contract on the propagated (validated) parameters: external
+# FCLK_RESET0_N and aux are active-low, aux tied inactive high, debug low.
+foreach rst [get_bd_cells reset_100m] {
+    if {[get_property CONFIG.C_EXT_RESET_HIGH $rst] != 0 || [get_property CONFIG.C_AUX_RESET_HIGH $rst] != 0} {
+        error "RESET_POLARITY_UNEXPECTED:$rst"
+    }
+    foreach {pin_name driver} {aux_reset_in one/dout mb_debug_sys_rst zero/dout} {
+        set sink_net [plasma_native::require_one [get_bd_nets -of_objects [pin $rst/$pin_name]] $rst/$pin_name]
+        if {$sink_net ne [plasma_native::require_one [get_bd_nets -of_objects [pin $driver]] $driver]} {
+            error "RESET_TIE_OFF_MISMATCH:$rst/$pin_name"
+        }
+    }
+}
 # Check actual Vivado BD nets, not just the source plan, before generation.
 if {[get_property CONFIG.NUM_PORTS [get_bd_cells irq_concat]] != 20 ||
     [get_property CONFIG.C_NUM_INTR_INPUTS [get_bd_cells irq_ctrl]] != 20} {

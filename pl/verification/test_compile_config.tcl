@@ -71,7 +71,6 @@ foreach n {1 2 4} {
         check {[lsearch -all -exact $names common] eq "0"}
         check {[lsearch -all -exact $names lt02] eq "1"}
         set ::cells {}; set ::links {}; set ::mapped {}; set ::props {}; set ::nets {}
-        check {[plasma_native::spi_mi $cfg] == (($mask&4) ? (1+($mask&1)+(($mask>>1)&1)) : -1)}
         for {set site 1} {$site <= $n} {incr site} {
             set masters {}
             foreach kind {swd uart spi iic} {
@@ -80,16 +79,16 @@ foreach n {1 2 4} {
                 check {$expected == $present}
                 if {$expected && $kind ne "swd"} {dict set masters $kind master_${kind}_$site}
             }
-            set native [plasma_native::create $cfg $site clk reset uartclk spiclk spireset $masters ps]
+            set native [plasma_native::create $cfg $site clk reset uartclk spiclk $masters ps]
             if {$mask&4} {
                 check {[list spiclk spi_site$site/ext_spi_clk] in $::nets}
-                check {[list spiclk spi_site$site/s_axi_aclk] in $::nets}
-                check {[list spireset spi_site$site/s_axi_aresetn] in $::nets}
-                check {[list clk spi_site$site/s_axi_aclk] ni $::nets}
+                check {[list clk spi_site$site/s_axi_aclk] in $::nets}
+                check {[list reset spi_site$site/s_axi_aresetn] in $::nets}
+                check {[list spiclk spi_site$site/s_axi_aclk] ni $::nets}
                 set spi_props [lindex [lsearch -inline -index 2 $::props spi_site$site] 1]
                 check {[dict get $spi_props CONFIG.C_SCK_RATIO] == 16}
                 check {[dict get $spi_props CONFIG.Multiples16] == 4}
-                check {[dict get $spi_props CONFIG.Async_Clk] == 0}
+                check {[dict get $spi_props CONFIG.Async_Clk] == 1}
             }
             check {[llength [dict get $native irq]] == [dict size $masters]}
         }
