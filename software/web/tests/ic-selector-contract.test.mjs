@@ -271,11 +271,11 @@ test("recent search history only displays for blank queries and confirms without
 });
 
 test("search-history MRU helpers handle duplicate, malformed and unavailable storage", async () => {
-  const ts = (await import("typescript")).default;
+  // Node 22.13+ is the repository's minimum version; no npm install is
+  // required by the standalone Catalog contract workflows.
+  const { stripTypeScriptTypes } = await import("node:module");
   const input = await source("../app/devices/search-history.ts");
-  const output = ts.transpileModule(input, {
-    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext }
-  }).outputText;
+  const output = stripTypeScriptTypes(input);
   const history = await import("data:text/javascript;base64," + Buffer.from(output).toString("base64"));
   const terms = Array.from({ length: 12 }, (_, i) => "IC" + i);
   assert.deepEqual(history.normalizeSearchHistory([null, 4, " ", " IC0 ", "ic0", ...terms]), terms.slice(0, 10));
