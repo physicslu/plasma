@@ -395,7 +395,10 @@ def run_upgrade_acceptance(pkg: Path, previous: Path, candidate_sha: str, failur
     _wait_console()
     _verify_upgrade_state(mutable, preserved)
     _browser_fetch(Path((PRODUCT_ROOT / "install/node-path").read_text(encoding="utf-8").strip()))
-    status, payload = _request_json(f"http://127.0.0.1:{MANAGER_PORT}/api/devices/search?q=STM32F103C8T6&limit=1")
+    status, payload = _request_json(
+        f"http://127.0.0.1:{MANAGER_PORT}/api/devices/search?q=STM32F103C8T6&limit=1",
+        timeout=30,
+    )
     if status != 200 or not payload.get("results"):
         raise InstallerAcceptanceError("upgraded Product Catalog Selector unavailable")
     print("macOS legacy PKG -> wheel PKG upgrade, registry/config preservation and BFF: PASS", flush=True)

@@ -5,6 +5,31 @@ from plasma_manager.bootstrap_server import BootstrapManagerRequest
 from plasma_manager.server import ManagerRequest
 
 
+def test_uvicorn_bind_is_dns_independent():
+    import socket
+    import time
+    from threading import Thread
+    from unittest.mock import patch
+
+    import uvicorn
+
+    server = uvicorn.Server(uvicorn.Config(create_app(ManagerRequest), host="127.0.0.1",
+                                           port=0, lifespan="off", log_level="error"))
+    with patch.object(socket, "getfqdn", side_effect=AssertionError("bind must not resolve FQDN")):
+        thread = Thread(target=server.run, daemon=True)
+        thread.start()
+        try:
+            deadline = time.monotonic() + 10
+            while not server.started and thread.is_alive() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            assert server.started
+            assert server.servers[0].sockets[0].getsockname()[0] == "127.0.0.1"
+        finally:
+            server.should_exit = True
+            thread.join(timeout=10)
+            assert not thread.is_alive()
+
+
 def test_manager_health_uses_existing_contract():
     with TestClient(create_app(ManagerRequest)) as client:
         response = client.get("/api/health/live")

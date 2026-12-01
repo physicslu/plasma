@@ -68,10 +68,12 @@ jobs:
               client.settimeout(2)
               assert client.connect_ex(("1.1.1.1", 443)) in (errno.EPERM, errno.EACCES), "expected OS permission denial"
           '
+          echo 'macOS sandbox OS outbound denial: PASS'
           /usr/bin/sandbox-exec -f "$profile" "$(command -v python)" \
             scripts/control-station-runtime-acceptance.py \
             --work-dir "$RUNNER_TEMP/controller-offline-macos" \
             --wheelhouse "$RUNNER_TEMP/controller-wheelhouse"
+          echo 'macOS sandboxed offline install and packaged Controller loopback: PASS'
       - name: Run installer packaging regression tests
         run: >-
           python -m pytest -q

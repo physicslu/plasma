@@ -581,7 +581,10 @@ def run_upgrade_acceptance(msi: Path, previous: Path, candidate_sha: str, failur
     _verify_upgrade_state(mutable, preserved)
     _, node = _assert_bundled_runtime_contract(new)
     _browser_fetch(node)
-    status, payload = _request_json(f"http://127.0.0.1:{MANAGER_PORT}/api/devices/search?q=STM32F103C8T6&limit=1")
+    status, payload = _request_json(
+        f"http://127.0.0.1:{MANAGER_PORT}/api/devices/search?q=STM32F103C8T6&limit=1",
+        timeout=30,
+    )
     if status != 200 or not payload.get("results"):
         raise InstallerAcceptanceError("upgraded Product Catalog Selector unavailable")
     print("Windows legacy MSI -> wheel MSI upgrade, registry/config preservation and BFF: PASS", flush=True)

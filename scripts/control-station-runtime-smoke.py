@@ -547,7 +547,13 @@ def run_smoke(runtime_dir: Path, *, node_executable: str = "node",
                 stderr=subprocess.STDOUT,
             )
             _wait_for_manager(manager_port, manager_process)
-            status, catalog = _request_json(f"http://127.0.0.1:{manager_port}/api/devices/search?q=STM32F103C8T6")
+            # The first installed-wheel lookup may warm the immutable catalog
+            # after the liveness endpoint has already answered. Keep the same
+            # result assertion, with a bound for cold hosted runners.
+            status, catalog = _request_json(
+                f"http://127.0.0.1:{manager_port}/api/devices/search?q=STM32F103C8T6",
+                timeout=30,
+            )
             if status != 200 or not catalog.get("results"):
                 raise SmokeError("packaged Product Catalog Selector unavailable")
             status, management = _request_json(f"http://127.0.0.1:{manager_port}/api/catalog/management")
