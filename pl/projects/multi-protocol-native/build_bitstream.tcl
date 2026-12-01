@@ -8,19 +8,13 @@ if {![string match "*Complete!*" [get_property STATUS [get_runs synth_1]]]} {err
 open_run synth_1
 report_utilization -file [file join $reports synth_utilization.rpt]
 close_design
-# Z020 Universal: routed baseline missed 100 MHz setup by 8 ps on
-# SWD ownership -> GPIO route-commit CE (77% routing delay).
-# Enable pre-route physical optimization for this profile only; no RTL,
-# clock, safety or timing-exception changes. Retain strict post-route gates.
-if {$target eq "pynq-z2" && [dict get $cfg SITE_COUNT] == 4 &&
-    [dict get [plasma_native::plan $cfg] capabilities] == 15} {
-    set_property STEPS.PHYS_OPT_DESIGN.IS_ENABLED true [get_runs impl_1]
-    set_property STEPS.PHYS_OPT_DESIGN.ARGS.DIRECTIVE Explore [get_runs impl_1]
-    puts "MULTI_IMPL_PROFILE Z020_UNIVERSAL_PRE_ROUTE_PHYS_OPT_EXPLORE"
-} else {
-    puts "MULTI_IMPL_PROFILE DEFAULT"
-}
-launch_runs impl_1 -to_step route_design -jobs 4
+# Uniform for every profile: post-route physical optimization acts only on
+# remaining routed setup/hold violations (the pre-route Explore pass was a
+# measured no-op: post-place WNS was already positive). Strict gates below.
+set_property STEPS.POST_ROUTE_PHYS_OPT_DESIGN.IS_ENABLED true [get_runs impl_1]
+set_property STEPS.POST_ROUTE_PHYS_OPT_DESIGN.ARGS.DIRECTIVE Explore [get_runs impl_1]
+puts "MULTI_IMPL_PROFILE POST_ROUTE_PHYS_OPT_EXPLORE"
+launch_runs impl_1 -to_step post_route_phys_opt_design -jobs 4
 wait_on_run impl_1
 if {![string match "*Complete!*" [get_property STATUS [get_runs impl_1]]]} {error "MULTI_IMPL_FAIL"}
 open_run impl_1

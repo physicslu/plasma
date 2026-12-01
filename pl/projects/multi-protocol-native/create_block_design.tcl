@@ -14,12 +14,15 @@ proc fabric {name mi upstream {spi_m -1} {spi_clock {}} {spi_reset {}}} {
     create_bd_cell -type ip -vlnv xilinx.com:ip:axi_interconnect:2.1 $name
     set props [list CONFIG.NUM_SI 1 CONFIG.NUM_MI $mi]
     # Fourth build showed PS7 GP0 -> SWD FIFO write-enable as critical.
-    # Insert AMD register slices only at root ingress and per-Site egress.
+    # Insert AMD register slices at root ingress and per-Site egress.
     if {$name eq "root_axi"} {
         lappend props CONFIG.S00_HAS_REGSLICE 1
         for {set k 3} {$k < $mi} {incr k} {
             lappend props [format CONFIG.M%02d_HAS_REGSLICE $k] 1
         }
+    }
+    foreach k [plasma_native::site_regslice_mi $::cfg $name] {
+        lappend props [format CONFIG.M%02d_HAS_REGSLICE $k] 1
     }
     set_property -dict $props [get_bd_cells $name]
     connect_bd_intf_net [intf $upstream] [intf $name/S00_AXI]

@@ -84,12 +84,17 @@ module site_pin_mux #(
                 commit_error <= commit || route_busy;
             end else begin
                 case (state_q)
-                    IDLE: if (commit) begin
-                        if (!legal || site_busy)
-                            commit_error <= 1'b1;
-                        else begin
-                            pending_q <= route_shadow;
-                            state_q <= BREAK;
+                    // pending_q is only consumed in BREAK, which is entered
+                    // solely from IDLE on an accepted commit; tracking the
+                    // shadow throughout IDLE captures the identical value and
+                    // keeps site_busy/legality off its 48-bit enable (timing).
+                    IDLE: begin
+                        pending_q <= route_shadow;
+                        if (commit) begin
+                            if (!legal || site_busy)
+                                commit_error <= 1'b1;
+                            else
+                                state_q <= BREAK;
                         end
                     end
                     BREAK: begin

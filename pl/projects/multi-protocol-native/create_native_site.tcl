@@ -82,6 +82,13 @@ namespace eval plasma_native {
         if {[llength $objects] != 1} {error "NATIVE_BD_OBJECT_REQUIRED:$label"}
         return [lindex $objects 0]
     }
+    # Z020 Universal routed -2/-8 ps: Site crossbar decode feeding the SWD-v5
+    # write/FIFO enable. Register the Site fabric SWD master port (M01) with
+    # an AMD AXI register slice: latency only, unchanged SWD ABI and safety.
+    proc site_regslice_mi {cfg fabric} {
+        if {[regexp {^site[1-4]_axi$} $fabric] && [enabled $cfg swd]} {return {1}}
+        return {}
+    }
     # GPIO M00, then enabled SWD/UART/SPI/IIC in stable order.
     proc spi_mi {cfg} {
         if {![enabled $cfg spi]} {return -1}

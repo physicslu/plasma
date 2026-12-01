@@ -51,6 +51,11 @@ foreach n {1 2 4} {
         check {[dict get $plan root_mi] == $n+3}
         check {[dict get $plan site_mi] == $count+1}
         check {[dict get $plan root_mi] <= 16 && [dict get $plan site_mi] <= 16}
+        # Site SWD master port (M01) register slice only when SWD is compiled.
+        for {set site 1} {$site <= 4} {incr site} {
+            check {[plasma_native::site_regslice_mi $cfg site${site}_axi] eq (($mask&1) ? {1} : {})}
+        }
+        check {[plasma_native::site_regslice_mi $cfg root_axi] eq {}}
         set names {}
         set ranges {}
         foreach window $windows {
