@@ -63,6 +63,13 @@ def normalize_architecture(machine: str) -> str:
         raise MacOSInstallerError(f"unsupported macOS architecture: {machine}") from exc
 
 
+def package_identifier(source_git_sha: str) -> str:
+    """Keep prior immutable releases owned by their own Installer receipts."""
+    if len(source_git_sha) != 40 or any(c not in "0123456789abcdef" for c in source_git_sha):
+        raise MacOSInstallerError("release source SHA is invalid")
+    return f"{PACKAGE_ID}.r{source_git_sha}"
+
+
 def verify_release_input(
     *,
     repo_root: Path,
@@ -149,7 +156,7 @@ def stage_payload(
         "architecture": architecture,
         "product_version": version,
         "release_id": release_id,
-        "package_identifier": PACKAGE_ID,
+        "package_identifier": package_identifier(str(source_release.get("git_sha", ""))),
         "runtime_root": f"/Library/Application Support/Plasma/releases/{release_id}/runtime",
         "activation_link": "/Library/Application Support/Plasma/current",
         "service_manager": "launchd-launchagent",
@@ -259,7 +266,7 @@ def build_pkg(
             "--scripts",
             str(scripts),
             "--identifier",
-            PACKAGE_ID,
+            package_identifier(source_git_sha),
             "--version",
             version,
             "--install-location",

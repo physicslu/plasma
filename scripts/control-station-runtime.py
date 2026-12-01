@@ -31,6 +31,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 RUNTIME_SCHEMA_VERSION = 1
 WHEEL_RUNTIME_SCHEMA_VERSION = 2
 ROLE = "control-station"
+ASSET_NOTICES = "ASSET-NOTICES.txt"
+ASSET_NOTICES_SHA256 = "cfc9b06831f2f13fcfe59b6bb7959d0842b85ec1af3afdc68a648fe586b6d54b"
 
 FORBIDDEN_RUNTIME_SEGMENTS = {".git", ".hg", ".svn", ".wrangler", "tests"}
 FORBIDDEN_RUNTIME_BASENAMES = {
@@ -486,9 +488,11 @@ def _build_wheel_runtime(repo_root: Path, output_dir: Path, wheelhouse: Path,
         target = license_root / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(content)
+    asset_notices = (repo_root / "packaging" / "controller" / ASSET_NOTICES).read_bytes()
+    if hashlib.sha256(asset_notices).hexdigest() != ASSET_NOTICES_SHA256:
+        raise RuntimePackagingError("bundled Swagger/ReDoc asset notices are missing or modified")
+    (license_root / ASSET_NOTICES).write_bytes(asset_notices)
     manifest["third_party"] = records
-    # The inventory includes exact texts distributed in each wheel; separately
-    # bundled Swagger asset provenance/notice completeness remains a release gate.
     return manifest
 
 
@@ -519,7 +523,9 @@ def _validate_wheel_runtime(runtime_dir: Path, manifest: Mapping[str, object],
         raise RuntimePackagingError("Controller wheel license inventory mismatch")
     license_root = root / "THIRD_PARTY_LICENSES"
     actual = {p.relative_to(license_root).as_posix() for p in license_root.rglob("*") if p.is_file()}
-    if actual != set(notices) or any((license_root / path).read_bytes() != data for path, data in notices.items()):
+    if (actual != set(notices) | {ASSET_NOTICES}
+            or any((license_root / path).read_bytes() != data for path, data in notices.items())
+            or hashlib.sha256((license_root / ASSET_NOTICES).read_bytes()).hexdigest() != ASSET_NOTICES_SHA256):
         raise RuntimePackagingError("Controller wheel license payload mismatch")
 
 

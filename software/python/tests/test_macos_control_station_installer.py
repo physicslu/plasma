@@ -77,6 +77,15 @@ def test_normalize_architecture_supports_macos_targets() -> None:
     assert pkg.normalize_architecture("x86_64") == "x86_64"
 
 
+def test_versioned_pkg_receipts_preserve_legacy_release_for_rollback() -> None:
+    first, second = "a" * 40, "b" * 40
+    assert pkg.package_identifier(first) == "com.plasma.control-station.r" + first
+    assert pkg.package_identifier(first) != pkg.package_identifier(second)
+    assert pkg.package_identifier(first) != pkg.PACKAGE_ID
+    with pytest.raises(pkg.MacOSInstallerError, match="source SHA is invalid"):
+        pkg.package_identifier("not-a-sha")
+
+
 def test_stage_payload_separates_immutable_runtime_from_user_state(tmp_path: Path) -> None:
     runtime = _minimal_runtime(tmp_path)
     stage = tmp_path / "stage"
@@ -108,6 +117,7 @@ def test_stage_payload_separates_immutable_runtime_from_user_state(tmp_path: Pat
     assert (release / "launchd" / "com.plasma.console.plist").is_file()
     manifest = json.loads((release / "macos-installer.json").read_text(encoding="utf-8"))
     assert manifest["release_id"] == release_id
+    assert manifest["package_identifier"] == pkg.package_identifier("a" * 40)
     assert manifest["runtime_root"] == (
         f"/Library/Application Support/Plasma/releases/{release_id}/runtime"
     )
@@ -216,6 +226,7 @@ def test_pilot_uninstall_preserves_user_mutable_data_by_contract() -> None:
     assert "Application Support/Plasma/config" not in uninstall
     assert "Library/Logs/Plasma" not in uninstall
     assert "pkgutil --forget" in uninstall
+    assert 'index($0, base ".r") == 1' in uninstall
 
 
 def test_service_control_uses_installed_owner_and_checked_lifecycle():

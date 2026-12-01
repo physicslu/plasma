@@ -158,6 +158,16 @@ def test_wheel_runtime_identity_rejects_modified_lock(tmp_path: Path, monkeypatc
         runtime._wheelhouse_identity(wheelhouse)
 
 
+def test_pinned_browser_assets_ship_their_original_notices() -> None:
+    import hashlib
+    notices = (ROOT / "packaging/controller" / runtime.ASSET_NOTICES).read_bytes()
+    assert hashlib.sha256(notices).hexdigest() == runtime.ASSET_NOTICES_SHA256
+    for name in (b"swagger-ui-bundle.js", b"swagger-ui.css", b"redoc.standalone.js",
+                 b"favicon.png", b"Swagger UI 5.32.6", b"ReDoc 2.5.3",
+                 b"normalize.css 7.0.0", b"Apache License", b"The MIT License"):
+        assert name in notices
+
+
 def test_packaged_smoke_requires_matching_manager_interpreter(tmp_path: Path):
     smoke_path = ROOT / "scripts" / "control-station-runtime-smoke.py"
     spec = importlib.util.spec_from_file_location("control_station_smoke_test", smoke_path)
