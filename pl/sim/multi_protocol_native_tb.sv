@@ -75,6 +75,7 @@ module multi_protocol_native_tb;
         `PS.read_data(a, 4, x, r);
         bus.put(1);
         d = x[31:0];
+        if (trace) $display("TRACE t=%0t RD %08h => %08h resp %0d", $time, a, d, r);
         checks++;
         if (r !== exp) fail($sformatf("RD %08h RRESP %0d expected %0d", a, r, exp));
     endtask
@@ -134,6 +135,7 @@ module multi_protocol_native_tb;
         wr(gpio_base(s) + 'h50, {31'h0, acquire}, exp);
     endtask
     task automatic site_up(input int s);
+        if (HAS_UART || HAS_SPI || HAS_IIC) lease(s, 1'b0);
         commit_route(s, identity_route());
         if (HAS_UART || HAS_SPI || HAS_IIC) lease(s, 1'b1);
         if (HAS_UART) uart_init(s, 8'h03);
@@ -204,9 +206,14 @@ module multi_protocol_native_tb;
     endfunction
     task automatic spi_init(input int s, input int mode);
         logic [31:0] b = spi_base(s);
+        // Async_Clk=1: SRR and SPICR FIFO resets cross into ext_spi_clk via
+        // CDC. A DTR write ~200 ns after the FIFO reset was observed to be
+        // dropped silently (TX_EMPTY=1, no SCK), so settle before first use.
         wr(b + 'h40, 32'h0000_000A);
+        #(1us);
         wr(b + 'h70, 32'hFFFF_FFFF);
         wr(b + 'h60, spicr(mode, 1'b1, 1'b1));
+        #(1us);
         spi_mode_q[s] = mode;
     endtask
     task automatic spi_xfer(input int s, input byte unsigned tx[], output byte unsigned rx[$]);
@@ -216,7 +223,7 @@ module multi_protocol_native_tb;
         foreach (tx[i]) wr(b + 'h68, {24'h0, tx[i]});
         wr(b + 'h70, 32'hFFFF_FFFE);
         wr(b + 'h60, spicr(spi_mode_q[s], 1'b0, 1'b0));
-        for (int i = 0; i < 20000 && rx.size() < n; i++) begin
+        for (int i = 0; i < 1500 && rx.size() < n; i++) begin
             rd(b + 'h64, d);
             if (!d[0]) begin
                 rd(b + 'h6C, d);
@@ -611,6 +618,327 @@ module multi_protocol_native_tb;
         $display("NATIVE_SIM_CHECK site=%0d irq swd slot=%0d", s, irq_slot(s, IRQ_SWD));
     endtask
 
+
+    // ================================================================ V2
+    function automatic int flash_cmds(input int s);
+        case (s) 1: return g_site[1].flash.commands - g_site[1].flash.status_reads; 2: return g_site[2].flash.commands - g_site[2].flash.status_reads;
+                 3: return g_site[3].flash.commands - g_site[3].flash.status_reads; default: return g_site[4].flash.commands - g_site[4].flash.status_reads; endcase
+    endfunction
+    function automatic int eeprom_writes(input int s);
+        case (s) 1: return g_site[1].eeprom.writes; 2: return g_site[2].eeprom.writes;
+                 3: return g_site[3].eeprom.writes; default: return g_site[4].eeprom.writes; endcase
+    endfunction
+    task automatic site_protocols(input int s, input int salt);
+        fork
+            begin if (HAS_UART) begin `SITE_DO(s, uart_functional(salt)) end end
+            begin if (HAS_SPI) begin `SITE_DO(s, spi_functional(salt)) end end
+            begin if (HAS_IIC) begin `SITE_DO(s, iic_functional(salt)) end end
+        join
+    endtask
+    task automatic v2_concurrent();
+        int f0[5], e0[5];
+        $display("NATIVE_SIM_SUITE V2 %0d-Site concurrent functional", SITES);
+        for (int s = 1; s <= SITES; s++) begin
+            site_up(s);
+            f0[s] = flash_cmds(s);
+            e0[s] = eeprom_writes(s);
+        end
+        // All Sites and all protocols of each Site at the same time, with
+        // Site-specific payloads (pattern() mixes the Site ID).
+        fork
+            begin if (SITES >= 1) site_protocols(1, 20); end
+            begin if (SITES >= 2) site_protocols(2, 20); end
+            begin if (SITES >= 3) site_protocols(3, 20); end
+            begin if (SITES >= 4) site_protocols(4, 20); end
+        join
+        // Isolation: each peer saw exactly its own Site's command stream.
+        for (int s = 1; s <= SITES; s++) begin
+            if (HAS_SPI) check(flash_cmds(s) - f0[s] == flash_cmds(1) - f0[1] && flash_cmds(s) > f0[s],
+                               $sformatf("site%0d SPI command count delta %0d vs site1 %0d", s, flash_cmds(s) - f0[s], flash_cmds(1) - f0[1]));
+            if (HAS_IIC) check(eeprom_writes(s) - e0[s] == 1, $sformatf("site%0d EEPROM write count %0d", s, eeprom_writes(s) - e0[s]));
+        end
+        $display("NATIVE_SIM_CHECK v2 concurrent sites=%0d isolation", SITES);
+        irq_attribution();
+    endtask
+
+    // Every present source maps to exactly its fixed slot; simultaneous
+    // sources are attributed and acknowledged independently.
+    task automatic irq_attribution();
+        logic [31:0] all_bits, d;
+        intc_init();
+        ack(32'h000F_FFFF);
+        expect_rd(INTC + 'h00, 32'h0, "INTC ISR idle before V2 IRQ");
+        for (int s = 1; s <= SITES; s++) begin
+            gpio_irq(s);
+            if (HAS_SWD) swd_irq(s);
+        end
+        if (HAS_UART) begin
+            all_bits = 0;
+            for (int s = 1; s <= SITES; s++) begin
+                wr(uart_base(s) + 'h1004, 32'h1);
+                all_bits |= 32'h1 << irq_slot(s, IRQ_UART);
+            end
+            fork
+                begin if (SITES >= 1) g_site[1].uart.send(8'hA1); end
+                begin if (SITES >= 2) g_site[2].uart.send(8'hA2); end
+                begin if (SITES >= 3) g_site[3].uart.send(8'hA3); end
+                begin if (SITES >= 4) g_site[4].uart.send(8'hA4); end
+            join
+            wait_isr(all_bits, "simultaneous UART irq");
+            expect_rd(INTC + 'h00, all_bits, "simultaneous UART ISR exact");
+            for (int s = SITES; s >= 1; s--) begin
+                rd(uart_base(s) + 'h1000, d);
+                check(d[7:0] == 8'hA0 + s, $sformatf("site%0d UART irq byte %02h", s, d[7:0]));
+                ack(32'h1 << irq_slot(s, IRQ_UART));
+                all_bits &= ~(32'h1 << irq_slot(s, IRQ_UART));
+                expect_rd(INTC + 'h00, all_bits, $sformatf("UART ISR after site%0d ACK", s));
+                wr(uart_base(s) + 'h1004, 32'h0);
+            end
+            $display("NATIVE_SIM_CHECK v2 irq uart simultaneous attribution");
+        end
+        if (HAS_SPI) begin
+            all_bits = 0;
+            for (int s = 1; s <= SITES; s++) begin
+                wr(spi_base(s) + 'h1C, 32'h8000_0000);
+                wr(spi_base(s) + 'h28, 32'h4);
+                all_bits |= 32'h1 << irq_slot(s, IRQ_SPI);
+            end
+            fork
+                begin if (SITES >= 1) begin byte unsigned rx[$]; spi_xfer(1, '{8'h05, 8'h00}, rx); end end
+                begin if (SITES >= 2) begin byte unsigned rx[$]; spi_xfer(2, '{8'h05, 8'h00}, rx); end end
+                begin if (SITES >= 3) begin byte unsigned rx[$]; spi_xfer(3, '{8'h05, 8'h00}, rx); end end
+                begin if (SITES >= 4) begin byte unsigned rx[$]; spi_xfer(4, '{8'h05, 8'h00}, rx); end end
+            join
+            wait_isr(all_bits, "simultaneous SPI irq");
+            expect_rd(INTC + 'h00, all_bits, "simultaneous SPI ISR exact");
+            for (int s = 1; s <= SITES; s++) begin
+                wr(spi_base(s) + 'h28, 32'h0);
+                rd(spi_base(s) + 'h20, d); wr(spi_base(s) + 'h20, d);
+                #(200);
+                ack(32'h1 << irq_slot(s, IRQ_SPI));
+                all_bits &= ~(32'h1 << irq_slot(s, IRQ_SPI));
+                expect_rd(INTC + 'h00, all_bits, $sformatf("SPI ISR after site%0d clear", s));
+                wr(spi_base(s) + 'h1C, 32'h0);
+            end
+            $display("NATIVE_SIM_CHECK v2 irq spi simultaneous attribution");
+        end
+        if (HAS_IIC) begin
+            all_bits = 0;
+            for (int s = 1; s <= SITES; s++) begin
+                wr(iic_base(s) + 'h1C, 32'h8000_0000);
+                wr(iic_base(s) + 'h28, 32'h10);
+                all_bits |= 32'h1 << irq_slot(s, IRQ_IIC);
+            end
+            wait_isr(all_bits, "simultaneous IIC irq");
+            expect_rd(INTC + 'h00, all_bits, "simultaneous IIC ISR exact");
+            for (int s = 1; s <= SITES; s++) begin
+                wr(iic_base(s) + 'h28, 32'h0);
+                rd(iic_base(s) + 'h20, d); wr(iic_base(s) + 'h20, d);
+                #(200);
+                ack(32'h1 << irq_slot(s, IRQ_IIC));
+                all_bits &= ~(32'h1 << irq_slot(s, IRQ_IIC));
+                expect_rd(INTC + 'h00, all_bits, $sformatf("IIC ISR after site%0d clear", s));
+                wr(iic_base(s) + 'h1C, 32'h0);
+            end
+            $display("NATIVE_SIM_CHECK v2 irq iic simultaneous attribution");
+        end
+        check(!ps_irq(), "IRQ_F2P asserted after all sources cleared");
+    endtask
+
+    // ================================================================ V3
+    function automatic logic [47:0] set_pad(input logic [47:0] r, input int pad, input logic [3:0] sel);
+        r[4*pad +: 4] = sel;
+        return r;
+    endfunction
+    task automatic v3_routing_safety();
+        logic [47:0] id = identity_route(), r;
+        logic [31:0] g = gpio_base(1), d;
+        bit native = HAS_UART || HAS_SPI || HAS_IIC;
+        int e;
+        $display("NATIVE_SIM_SUITE V3 routing, atomic commit, safety, disabled protocol, DECERR, reset");
+        for (int s = 1; s <= SITES; s++) site_up(s);
+        // (a) Route changes are refused while the native lease or SWD owns the Site.
+        if (native) begin
+            wr(g + 'h100, id[31:0], 2'b10);
+            wr(g + 'h48, 32'h1, 2'b10);
+            expect_rd(g + 'h140, id[31:0], "route unchanged while leased");
+        end
+        if (HAS_SWD) begin
+            if (native) lease(1, 1'b0);
+            wr(swd_base(1) + 'h38, 32'h1);
+            wr(g + 'h48, 32'h1, 2'b10);          // SWD-owned Site: commit refused
+            wr(swd_base(1) + 'h38, 32'h0);
+            if (native) lease(1, 1'b1);
+        end
+        $display("NATIVE_SIM_CHECK v3 lease/SWD ownership blocks remap");
+        // (b) Atomic commit: illegal requests keep the previous active route.
+        if (native) lease(1, 1'b0);
+        for (e = 0; e < 12 && id[4*e +: 4] == 0; e++) ;
+        r = set_pad(id, (e + 1) % 12, 4'(e + 2));    // duplicate endpoint
+        commit_route(1, r, 1'b0);
+        expect_rd(g + 'h140, id[31:0], "active route kept after duplicate");
+        expect_rd(g + 'h144, {16'h0, id[47:32]}, "active route hi kept after duplicate");
+        if (native) lease(1, 1'b1, 2'b10);           // no lease after failed commit
+        commit_route(1, set_pad(id, 11, 4'd14), 1'b0);  // invalid selector
+        expect_rd(g + 'h140, id[31:0], "active route kept after invalid selector");
+        // (c) Disabled protocol selectors fail closed.
+        for (int k = 0; k < 4; k++) if (!MASK[k]) begin
+            int ep = k == 0 ? 0 : k == 1 ? 2 : k == 2 ? 6 : 10;
+            commit_route(1, set_pad(id, 0, 4'(ep + 2)), 1'b0);
+            $display("NATIVE_SIM_CHECK v3 disabled protocol %0d selector rejected", k);
+        end
+        commit_route(1, id);
+        if (native) lease(1, 1'b1); else lease(1, 1'b1, 2'b10);
+        $display("NATIVE_SIM_CHECK v3 atomic commit and disabled selectors");
+        // (d) Quiesced remap: UART TX moved from pad 2 to pad 4.
+        if (HAS_UART) begin
+            lease(1, 1'b0);
+            r = set_pad(set_pad(id, 2, 4'd0), 4, 4'd4);
+            commit_route(1, r);
+            lease(1, 1'b1);
+            g_site[1].uart.clear(); g_site[1].uart.armed = 1;
+            g_site[1].tx_on_pad4.clear(); g_site[1].tx_on_pad4.armed = 1;
+            #(100);
+            check(pads[1][2] === 1'b0 && pads[1][4] === 1'b1, "remap: pad2 not released or pad4 not driven idle");
+            uart_send(1, '{8'h11, 8'h22, 8'h33});
+            for (int i = 0; i < 100 && g_site[1].tx_on_pad4.rx_q.size() < 3; i++) #(1000);
+            check(hex(g_site[1].tx_on_pad4.rx_q) == "112233" && g_site[1].uart.rx_q.size() == 0,
+                  $sformatf("remap: pad4 got %s pad2 got %s", hex(g_site[1].tx_on_pad4.rx_q), hex(g_site[1].uart.rx_q)));
+            g_site[1].uart.armed = 0; g_site[1].tx_on_pad4.armed = 0;
+            lease(1, 1'b0);
+            commit_route(1, id);
+            lease(1, 1'b1);
+            #(100);
+            check(pads[1][2] === 1'b1, "remap restore: TX pad not driven idle");
+            $display("NATIVE_SIM_CHECK v3 quiesced remap tx pad2->pad4->pad2");
+        end
+        decerr_checks();
+        safety_checks();
+        reset_checks();
+    endtask
+
+    task automatic decerr_checks();
+        logic [31:0] addrs[$], d;
+        time t0;
+        addrs = '{32'h43C0_0000, 32'h43C0_6000, 32'h43C0_E000, 32'h43C1_0000, 32'h4314_0000,
+                  32'h4324_0000, 32'h4334_0000, 32'h4344_0000, 32'h4351_0000, 32'h4360_0000, 32'h4300_0000};
+        for (int s = 1; s <= 4; s++) begin
+            if (s > SITES) begin
+                addrs.push_back(gpio_base(s)); addrs.push_back(gpio_base(s) + 'h50);
+                addrs.push_back(uart_base(s) + 'h1000); addrs.push_back(spi_base(s) + 'h60);
+                addrs.push_back(iic_base(s) + 'h100); addrs.push_back(swd_base(s));
+            end else begin
+                if (!HAS_UART) begin addrs.push_back(uart_base(s)); addrs.push_back(uart_base(s) + 'h1000); end
+                if (!HAS_SPI) begin addrs.push_back(spi_base(s) + 'h40); addrs.push_back(spi_base(s) + 'h60); end
+                if (!HAS_IIC) begin addrs.push_back(iic_base(s) + 'h40); addrs.push_back(iic_base(s) + 'h100); end
+                if (!HAS_SWD) begin addrs.push_back(swd_base(s)); addrs.push_back(swd_base(s) + 'h38); end
+            end
+        end
+        wr(COMMON + 'h040, 32'h5A5A_0003);
+        wr(LT02 + 'h104, 32'h0BAD_F00D);
+        foreach (addrs[i]) begin
+            t0 = $time;
+            rd(addrs[i], d, 2'b11);
+            wr(addrs[i], 32'hDEAD_BEEF, 2'b11);
+            check($time - t0 < 3us, $sformatf("DECERR %08h not bounded (%0t)", addrs[i], $time - t0));
+        end
+        expect_rd(COMMON + 'h040, 32'h5A5A_0003, "Common scratch after DECERR writes (no alias)");
+        expect_rd(LT02 + 'h104, 32'h0BAD_F00D, "LT02 after DECERR writes (no alias)");
+        for (int s = 1; s <= SITES; s++)
+            expect_rd(gpio_base(s) + 'h140, identity_route() & 32'hFFFF_FFFF, $sformatf("site%0d route after DECERR", s));
+        $display("NATIVE_SIM_CHECK v3 DECERR read+write %0d absent addresses, bounded, no alias", addrs.size());
+    endtask
+
+    // Fault / permit loss: immediate Hi-Z, register clear, no silent resume,
+    // explicit recommit; another Site's concurrent traffic is unaffected.
+    task automatic safety_checks();
+        logic [47:0] r = set_pad(identity_route(), 4, 4'd1);   // pad 4 as GPIO output
+        logic [31:0] g = gpio_base(1);
+        bit native = HAS_UART || HAS_SPI || HAS_IIC;
+        for (int round = 0; round < 2; round++) begin
+            string what = round == 0 ? "fault" : "permit";
+            if (native) lease(1, 1'b0);
+            commit_route(1, r);
+            wr(g + 'h10, 32'h10);
+            wr(g + 'h14, 32'h10);
+            if (native) lease(1, 1'b1);
+            #(100);
+            check(pads[1][4] === 1'b1 && (!HAS_UART || pads[1][2] === 1'b1), $sformatf("%s: outputs not driven before injection", what));
+            fork
+                begin if (SITES >= 2 && native) site_protocols(2, 30 + round); end
+                begin
+                    if (HAS_UART) uart_send(1, '{8'hF0, 8'h0F, 8'hAA, 8'h55});
+                    #(15us);
+                    if (round == 0) fault[1] = 1'b1; else permit[1] = 1'b0;
+                    #(1);
+                    check(pads[1][4] === 1'b0 && (!HAS_UART || pads[1][2] === 1'b0),
+                          $sformatf("%s: pads not released immediately", what));
+                    #(100);
+                    expect_rd(g + 'h050, 0, $sformatf("%s clears lease", what));
+                    expect_rd(g + 'h140, 0, $sformatf("%s clears active route", what));
+                    expect_rd(g + 'h010, 0, $sformatf("%s clears GPIO direction", what));
+                    expect_rd(g + 'h02C, 0, $sformatf("%s pad OE readback", what));
+                    expect_rd(g + 'h04C, 0, $sformatf("%s clears done", what), 32'h2);
+                    wr(g + 'h048, 32'h1, 2'b10);
+                    wr(g + 'h010, 32'h10, 2'b10);
+                    if (native) lease(1, 1'b1, 2'b10);
+                    #(20us);
+                    if (round == 0) fault[1] = 1'b0; else permit[1] = 1'b1;
+                    #(2us);
+                    check(pads[1][4] === 1'b0 && (!HAS_UART || pads[1][2] === 1'b0),
+                          $sformatf("%s: outputs resumed without a fresh commit", what));
+                    commit_route(1, r);
+                    wr(g + 'h10, 32'h10);
+                    wr(g + 'h14, 32'h10);
+                    if (native) lease(1, 1'b1);
+                    #(100);
+                    check(pads[1][4] === 1'b1, $sformatf("%s: recovery commit did not restore output", what));
+                end
+            join
+            $display("NATIVE_SIM_CHECK v3 %s injection: immediate Hi-Z, clear, explicit recovery, site2 isolated", what);
+        end
+        if (native) lease(1, 1'b0);
+        wr(g + 'h10, 32'h0);
+        wr(g + 'h14, 32'h0);
+        site_up(1);
+    endtask
+
+    task automatic reset_checks();
+        logic [31:0] d;
+        #(1us);
+        check(!HAS_UART || pads[1][2] === 1'b1, "reset: TX not driven before reset");
+        // Non-default values so the post-reset readback proves a reset.
+        for (int s = 1; s <= SITES; s++) begin
+            if (HAS_UART) begin wr(uart_base(s) + 'h101C, 32'h5A); wr(uart_base(s) + 'h100C, 32'h1B); end
+            if (HAS_IIC) wr(iic_base(s) + 'h120, 32'h05);
+        end
+        wr(INTC + 'h08, 32'h0000_0005);
+        wr(INTC + 'h1C, 32'h3);
+        `PS.fpga_soft_reset(32'h1);
+        #(500);
+        check(pads[1][2] === 1'b0 && pads[1][0] === 1'b0, "reset: pads not released during PL reset");
+        `PS.fpga_soft_reset(32'h0);
+        poll(COMMON, 32'hFFFF_FFFF, 32'h4D53_4C50, "Common after PL reset", 400, 1000);
+        for (int s = 1; s <= SITES; s++) begin
+            expect_rd(gpio_base(s) + 'h140, 0, $sformatf("site%0d route after reset", s));
+            expect_rd(gpio_base(s) + 'h050, 0, $sformatf("site%0d lease after reset", s));
+            // AMD axi_uart16550 RTL resets LCR to 8N1 (0x03), not 0x00.
+            if (HAS_UART) expect_rd(uart_base(s) + 'h100C, 32'h3, $sformatf("site%0d UART LCR reset", s), 32'hFF);
+            if (HAS_UART) expect_rd(uart_base(s) + 'h101C, 32'h0, $sformatf("site%0d UART SCR reset", s), 32'hFF);
+            if (HAS_IIC) expect_rd(iic_base(s) + 'h120, 32'h0, $sformatf("site%0d IIC RX_FIFO_PIRQ reset", s), 32'hF);
+            if (HAS_SPI) expect_rd(spi_base(s) + 'h60, 32'h180, $sformatf("site%0d SPICR reset", s), 32'h3FF);
+            if (HAS_IIC) expect_rd(iic_base(s) + 'h100, 32'h0, $sformatf("site%0d IIC CR reset", s), 32'hFF);
+            if (HAS_SWD) expect_rd(swd_base(s) + 'h38, 32'h0, $sformatf("site%0d SWD mode reset", s));
+        end
+        expect_rd(INTC + 'h1C, 32'h0, "INTC MER reset");
+        expect_rd(INTC + 'h08, 32'h0, "INTC IER reset");
+        check(pads[1][2] === 1'b0, "reset: pads driven without commit after reset");
+        site_up(1);
+        if (HAS_UART) g_site[1].uart_functional(40);
+        else if (HAS_IIC) g_site[1].iic_functional(40);
+        $display("NATIVE_SIM_CHECK v3 PL reset: released pads, cleared state, recovery");
+    endtask
+
     // ================================================================ main
     initial begin
         void'($value$plusargs("SUITE=%s", suite));
@@ -626,6 +954,8 @@ module multi_protocol_native_tb;
         $display("NATIVE_SIM_CONFIG sites=%0d mask=%0d suite=%s", SITES, MASK, suite);
         common_checks();
         if (suite == "v1" || suite == "all") v1_single_site();
+        if (suite == "v2" || suite == "all") v2_concurrent();
+        if (suite == "v3" || suite == "all") v3_routing_safety();
         $display("NATIVE_SIM_SUMMARY checks=%0d errors=%0d t=%0t", checks, errors, $time);
         $display("NATIVE_SIM_RESULT %s", errors == 0 ? "PASS" : "FAIL");
         $finish;

@@ -90,6 +90,7 @@ module plasma_spi_nor_peer (
     bit  wel = 1'b0;
     bit  wip = 1'b0;
     int  commands = 0;
+    int  status_reads = 0;   // RDSR polls vary with timing
     int  programs = 0;
     int  erases = 0;
     int  rejected_writes = 0;
@@ -120,6 +121,7 @@ module plasma_spi_nor_peer (
         if (index == 0) begin
             cmd = b;
             commands++;
+            if (b == 8'h05) status_reads++;
             addr = 0;
             page_q.delete();
         end else if (index <= 3 && cmd inside {8'h03, 8'h02, 8'h20}) begin
