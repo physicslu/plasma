@@ -283,7 +283,12 @@ test("IC Selector compact cards and ten-entry browser-local recent searches", as
   await expect(page.locator('[data-profile-section="device"]')).toBeVisible();
   await expect(page.locator('[data-profile-section="programming"]')).toBeVisible();
   await expect(page.locator('[data-profile-section="compatibility"]')).toBeVisible();
+  await expect(page.locator("[data-production-cfg-binding]")).toHaveCount(1);
   await expect(page.locator(".icSelectorEvidenceDetails").first()).not.toHaveAttribute("open", "");
+  // Exercise the actual Manager Catalog response after the Unified Engine consolidation.
+  const programming = page.locator('[data-profile-section="programming"]');
+  await expect(programming).toContainText("plasma-openocd");
+  await expect(page.locator("[data-production-cfg-binding]")).toContainText(/PLASMA CFG · (已綁定|Bound)/);
   await search.fill("");
   await search.click();
   await expect(history.locator(".icSelectorHistoryRow").first()).toContainText(managed.icpn);

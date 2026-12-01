@@ -75,10 +75,11 @@ content-addressed directory per engine:
 The Kit carries exactly the engine pinned in
 `release/plasma-openocd-engine-artifacts.json` (ARMv7). Install and deploy
 (`plasmactl install|deploy z2-ps`, and therefore the Manager HTTP deployment)
-run `openocd-runtime.py install --require-unified` (the single engine
-installer: sidecar, internal hashes, payload digest, ELF arch, safe members;
-an identical installed engine is reused, a Generic artifact or a tampered
-install is a structured pre-install refusal, exit 3, `mutation=false`). The
+run `openocd-runtime.py install` (the single engine installer, Manifest v3
+only: sidecar, internal hashes, payload digest, ELF arch, safe members; an
+identical installed engine is reused; any non-v3 artifact
+(`OPENOCD_ENGINE_NOT_UNIFIED`) or a tampered install is a structured
+pre-install refusal, exit 3, `mutation=false`). The
 deployment transaction then selects the Kit engine for the Site Worker in
 `/etc/plasma/site-worker-engine.json` (root-owned; `ppu_site_engine.py` is its
 only writer). The previous selection record (full bytes + SHA-256) is kept in
@@ -91,8 +92,11 @@ kept across an engine switch (first selection: 2000 kHz).
 The engine links `libgpiod.so.2`, `libusb-1.0` and `libudev` from the OS. The
 retired Generic engine (`0.12.0-9ea7f3d647c8-*`) is no longer built, shipped
 or required, and `install/openocd-runtime.json` is no longer written or read;
-existing directories are kept for explicit rollback/evidence only and are
-never selected automatically. `plasmactl status z2-ps` shows the selected
+existing directories are kept for explicit rollback/evidence only. Current
+`ppu_site_engine.py` selects only Manifest v3 engines; rolling back to a
+pre-Unified Runtime restores that Runtime's own control plane and the previous
+selection record bytes (transaction rollback, or redeploying that Runtime's
+Kit and selecting with its own tool). `plasmactl status z2-ps` shows the selected
 engine identity, version, binary digest and driver ABI; `plasmactl verify
 z2-ps` fails when the selection is not loadable.
 

@@ -45,6 +45,14 @@ The development Blue Pill is wired to **PMODB = Site 2** (owner confirmed
 
 ## 3. Procedure
 
+> **Retired engine install path (ADR-0011 Final Consolidation, 2026-11-30).**
+> Steps 1, 2 and 5 below (and §8 step 9) describe the historical hand-installed
+> Legacy Native candidate: the `swd-openocd5088-armv7-candidate` workflow and
+> `deploy_tpl.py` were removed. The engine is now the pinned Unified engine that
+> the Runtime Kit ships and the deployment transaction selects
+> (`docs/deployment/z2-ps-installer.md`). The remaining read-only state, DPIDR
+> and Flash steps still apply against the selected engine.
+
 All Z2 steps run as root through `scripts/z2/hil/abi5_openocd_dpidr/z2run.py`,
 which uses the pinned SSH/sudo helper. Templates contain `@...@` placeholders.
 Fill them with `sed` into a separate evidence directory. Never edit them in place.

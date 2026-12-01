@@ -5,10 +5,17 @@ import test from "node:test";
 const selector = () => fs.readFile(new URL("../app/devices/ic-selector.tsx", import.meta.url), "utf8");
 const styles = () => fs.readFile(new URL("../app/devices/devices.css", import.meta.url), "utf8");
 
-test("the detailed production mapping retains three states without a search-result badge", async () => {
+test("the detailed production mapping preserves explicit rejected and unknown states without a search-result badge", async () => {
   const source = await selector();
-  assert.match(source, /type OpenOcdTagState = "mapped" \| "candidate" \| "no_mapping"/);
+  assert.match(source, /type OpenOcdTagState = "mapped" \| "candidate" \| "no_mapping" \| "rejected" \| "unknown"/);
   assert.match(source, /if \(device\.backend\.mapping_status === "mapped"\) return "mapped"/);
+  assert.match(source, /if \(device\.backend\.mapping_status === "rejected"\) return "rejected"/);
+  assert.match(source, /if \(device\.backend\.mapping_status !== "no_mapping"\) return "unknown"/);
+  assert.match(source, /PLASMA CFG · 已拒絕/);
+  assert.match(source, /PLASMA CFG · 未知狀態/);
+  assert.equal(source.match(/data-production-cfg-binding/g)?.length, 1);
+  assert.ok(source.indexOf("data-production-cfg-binding") < source.indexOf("{selected.programming_qualification ? ("));
+  assert.match(source, /provider\.provider_id/);
   assert.match(source, /device\.backend\.mapping_status === "no_mapping"/);
   assert.match(source, /device\.backend_candidate\?\.status === "research_only"/);
   assert.match(source, /device\.backend_candidate\.executable === false/);

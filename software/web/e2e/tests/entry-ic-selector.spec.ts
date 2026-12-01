@@ -221,9 +221,13 @@ test("IC Selector first enriched result renders without page error and paginatio
       });
       return;
     }
-    const all = Array.from({ length: 31 }, (_, index) =>
-      makeResult(index === 0 ? "STM32F103C8T6" : `STM32F103TEST${String(index).padStart(2, "0")}`, index === 0),
-    );
+    const all = Array.from({ length: 31 }, (_, index) => {
+      const result = makeResult(index === 0 ? "STM32F103C8T6" : `STM32F103TEST${String(index).padStart(2, "0")}`, index === 0);
+      if (index === 1) return { ...result, backend: { ...result.backend, mapping_status: "rejected", target_config: "" } };
+      if (index === 2) return { ...result, backend: { ...result.backend, mapping_status: "no_mapping", target_config: "" } };
+      if (index === 3) return { ...result, backend: { ...result.backend, mapping_status: "unknown_future_state", target_config: "" } };
+      return result;
+    });
     const results = all.slice(offset, offset + limit);
     await route.fulfill({
       contentType: "application/json",
@@ -264,6 +268,17 @@ test("IC Selector first enriched result renders without page error and paginatio
   await expect(unavailableBasicFields).toHaveCount(2);
   await expect(unavailableBasicFields.filter({ hasText: "—" })).toHaveCount(2);
   await expect(page.getByText("Known Interface Not Expanded In V1")).toBeVisible();
+  const binding = page.locator("[data-production-cfg-binding]");
+  await expect(binding).toHaveCount(1);
+  await expect(binding).toContainText("PLASMA CFG · 已綁定");
+  await expect(binding).toContainText("tcl/target/stm32f1x.cfg");
+  for (const [index, expected] of [[1, "PLASMA CFG · 已拒絕"], [2, "PLASMA CFG · 未綁定"], [3, "PLASMA CFG · 未知狀態"]] as const) {
+    await page.getByRole("listitem").nth(index).click();
+    await expect(binding).toHaveCount(1);
+    await expect(binding).toContainText(expected);
+    await expect(page.locator(".icSelectorProfileUnavailable")).toContainText("不能從 CFG mapping 推論燒錄支援");
+  }
+  await expect(binding).toContainText("unknown_future_state");
   expect(pageErrors).toEqual([]);
 
   await page.getByRole("button", { name: "下一頁 →" }).click();

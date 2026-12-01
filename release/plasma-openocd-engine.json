@@ -1,6 +1,6 @@
 {
   "schema": "plasma.openocd.unified-engine-inputs.v1",
-  "comment": "Unified PLASMA OpenOCD Engine (ADR-0011, Owner Q1-Q4 2026-11-30): OpenOCD upstream + plasma_swd + plasma_ extension CFG. 'compile' feeds build_inputs_sha256 (binary rebuild); 'packaging' changes only repackage. release/openocd.json stays the frozen Catalog/Qualification source authority.",
+  "comment": "Unified PLASMA OpenOCD Engine (ADR-0011): OpenOCD upstream + plasma_swd + plasma_ extension CFG; the only PLASMA OpenOCD engine and the Catalog/Qualification provider identity. 'compile' feeds build_inputs_sha256 (binary rebuild); 'packaging' changes only repackage; 'qualification' is Host-only acceptance input.",
   "upstream": {
     "repository": "https://github.com/openocd-org/openocd.git",
     "commit": "5088db4c9154ca833c6d558381074b33672e127a",
@@ -59,14 +59,7 @@
       "linux-vdso", "ld-linux-armhf", "libc", "libm", "libpthread", "libdl", "librt",
       "libgcc_s", "libudev", "libusb-1.0", "libgpiod"
     ],
-    "reviewed_upstream_removals": {
-      "adapter_drivers": {"aice": "Andes AICE adapter and nds32 support removed upstream between v0.12.0 and 5088db4c; no PLASMA caller"},
-      "target_types": {
-        "nds32_v2": "nds32 targets removed upstream; no PLASMA caller",
-        "nds32_v3": "nds32 targets removed upstream; no PLASMA caller",
-        "nds32_v3m": "nds32 targets removed upstream; no PLASMA caller"
-      },
-      "flash_drivers": {"rp2040": "renamed upstream to rp2xxx (rp2xxx.c); no PLASMA caller"}
-    }
+    "required_target_types": ["cortex_m"],
+    "required_flash_drivers": ["stm32f1x", "kinetis"]
   }
 }

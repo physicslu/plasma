@@ -6,19 +6,17 @@ An item leaves this register only when its backend invariant, recovery semantics
 
 ## High Priority
 
-### Unified PLASMA OpenOCD Engine & Generic Engine Deployment Retirement (Gate 1 design 2026-11-30)
+### Unified PLASMA OpenOCD Engine — Final Consolidation (Gate 1 2026-11-30, U3+U4+U6)
 
-**Status:** Owner rulings Q1–Q6 accepted (2026-11-30). U1 (Unified build, Manifest v3, Host-only qualification) is implemented in a Draft PR. U2 (Kit, selection, Generic deploy retirement, HIL) is TODO. Design: [Unified OpenOCD Engine — Gate 1](../architecture/plasma-unified-openocd-engine-gate1.md), [ADR-0011](../adr/0011-unified-plasma-openocd-engine.md).
+**Status:** U1 (#1588) and U2 (#1590, deployed, HIL H0–H7 PASS) merged. Final Consolidation is implemented in a Draft PR: Generic and Legacy Native product paths removed; validators, Catalog provider (`plasma-openocd` 0.12.0+dev 5088db4c), L2 source lock (v2 re-binds v1), KL25 CFG lock and L3 (v2 re-binds the U2 HIL) moved to the Unified engine. Design: [§21](../architecture/plasma-unified-openocd-engine-gate1.md), [ADR-0011](../adr/0011-unified-plasma-openocd-engine.md).
 
-**Gaps:**
+**Open / deferred:**
 
-- The Native `plasma_swd` engine (`5088db4c`) is not in the Runtime Kit, has no reproducible build and lacks `plasma_stm32f103xl.cfg`.
-- The unused Generic `v0.12.0` engine is still a mandatory Kit/`plasmactl` dependency.
-- Catalog L2 evidence is metadata-scoped to `0.12.0-9ea7f3d647c8`.
-
-**Next:** owner rulings Q1–Q6, then PR-U1 (Unified build) and PR-U2 (install/select + Generic deploy retirement), then deploy plus HIL. #1585 (declarative flash banks) stays separate.
-
-
+- U5 Independent Engine Release: deferred by the owner.
+- #1585 Declarative Flash Bank Configuration: separate work.
+- KL25 stays L1 CANDIDATE; its operations need real SWD/silicon evidence.
+- Catalog v6.31 closure `validate` FAIL stays tracked in #1591; no CI guard is relaxed.
+- Deploy is not part of this PR; the next Control Station release rebuilds its product Catalog snapshot with the new provider.
 
 ### Programming Profile v2 Phase 3 — Profile Editor + managed Profile selection (Gate 1 approved 2026-11-29)
 

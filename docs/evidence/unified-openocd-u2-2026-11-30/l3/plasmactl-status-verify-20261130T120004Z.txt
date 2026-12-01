@@ -1,0 +1,35 @@
+
+== status
+Profile:       z2-ps
+Release:       0.2.1-ce48e5955950
+Git SHA:       ce48e5955950a8f65814f7185571051459c8d058
+Plasma Python: /opt/plasma/python/3.12.13/bin/python3
+OpenOCD:       0.12.0+dev-5088db4c9154-34adfdc96611923b (0.12.0+dev; binary d7321624e381; plasma_swd ABI 5; 2000 kHz)
+Gateway:       http://192.168.2.99:18080
+Server svc:    active
+Gateway svc:   active
+Activation:    active (bounded restart-plasma-server-only helper)
+Site desired:  /etc/plasma/ppu.yaml (persistent + controlled Runtime activation wiring)
+Hardware:      PS-only; PL/Site/real-IC not qualified by this profile
+== verify
+{
+  "adapter_driver": "plasma_swd",
+  "adapter_khz": 2000,
+  "admission_sha256": "fdfb24a3f543f7095e1c9ad4613d425d4a7d73f657fc9c8b5a758eb58dcfed7d",
+  "binary_sha256": "d7321624e3819b7844dcb7675cc620efd68e9c0ea546025983cf38d53c8b0369",
+  "driver_abi": 5,
+  "engine_id": "0.12.0+dev-5088db4c9154-34adfdc96611923b",
+  "engine_root": "/opt/plasma/programming-engines/openocd/0.12.0+dev-5088db4c9154-34adfdc96611923b",
+  "manifest_schema": 3,
+  "openocd_version": "0.12.0+dev",
+  "payload_sha256": "34adfdc96611923bbe55fef0f0fb2ac82a412a7ef4c86238eb05ddaa81c58083",
+  "record": "/etc/plasma/site-worker-engine.json",
+  "record_sha256": "007e7553df4925dd5e4660b02be9e657c477acb21825a38c36463ef02045b538",
+  "selection": "READY",
+  "upstream_commit": "5088db4c9154ca833c6d558381074b33672e127a"
+}
+{"controller_credential_access": "NONE", "g13": {"admission": "controller-admission-socket", "bound_to_bootstrap_identity": true, "controller_generation": 2, "device_id": "ppu-device-7ed4b30913a9bf6101da5a7a"}, "gateway": {"execution": "ready", "gateway": "alive"}, "http_methods_used": ["GET"], "result": "PASS", "schema": "plasma.ppu.runtime-local-readiness.v1", "signed_ps_loopback": "DELEGATED_TO_MANAGER_ACCEPTANCE"}
+[plasmactl z2-ps] PASS: real Z2 ARMv7 PS runtime + G13-bound Gateway (read-only readiness) + P3 runtime-activation wiring
+[plasmactl z2-ps] signed PS loopback: delegated to the controller-authorized Manager acceptance (Platform/Managed PS Loop Test)
+[plasmactl z2-ps] qualification boundary: bounded helper/socket wiring is proven; controlled activation behavior requires explicit Real Z2 acceptance
+[plasmactl z2-ps] PL/FPGA/Site/power/real-IC readiness is separate

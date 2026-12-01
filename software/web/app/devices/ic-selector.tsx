@@ -22,13 +22,6 @@ function humanizeStatus(value: string | null): string {
   return value.replaceAll("_", " ").replace(/\b\w/g, letter => letter.toUpperCase());
 }
 
-function backendLabel(status: string): string {
-  if (status === "mapped") return "已綁定 / Bound";
-  if (status === "no_mapping") return "未綁定 / Not bound";
-  if (status === "rejected") return "已拒絕 / Rejected";
-  return humanizeStatus(status);
-}
-
 function statusClass(value: string | null): string {
   if (
     value === "mapped"
@@ -42,11 +35,13 @@ function statusClass(value: string | null): string {
   return "pending";
 }
 
-type OpenOcdTagState = "mapped" | "candidate" | "no_mapping";
+type OpenOcdTagState = "mapped" | "candidate" | "no_mapping" | "rejected" | "unknown";
 
 /** Display projection only: source candidates never change Production routing. */
 function openOcdTagState(device: DeviceSearchResult): OpenOcdTagState {
   if (device.backend.mapping_status === "mapped") return "mapped";
+  if (device.backend.mapping_status === "rejected") return "rejected";
+  if (device.backend.mapping_status !== "no_mapping") return "unknown";
   if (
     device.backend.mapping_status === "no_mapping"
     && !device.backend.target_config
@@ -63,7 +58,9 @@ function openOcdTagState(device: DeviceSearchResult): OpenOcdTagState {
 
 function openOcdConfigLabel(status: OpenOcdTagState, zh: boolean): string {
   if (status === "mapped") return zh ? "PLASMA CFG · 已綁定" : "PLASMA CFG · Bound";
-  if (status === "candidate") return zh ? "PLASMA CFG · 研究候選" : "PLASMA CFG · Research candidate";
+  if (status === "candidate") return zh ? "PLASMA CFG · 研究候選（未綁定）" : "PLASMA CFG · Research candidate (not bound)";
+  if (status === "rejected") return zh ? "PLASMA CFG · 已拒絕" : "PLASMA CFG · Rejected";
+  if (status === "unknown") return zh ? "PLASMA CFG · 未知狀態" : "PLASMA CFG · Unknown status";
   return zh ? "PLASMA CFG · 未綁定" : "PLASMA CFG · Not bound";
 }
 
@@ -583,6 +580,9 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
                 </div>
               </div>
 
+              <dl>
+                <div data-production-cfg-binding><dt>PLASMA Production CFG Binding</dt><dd>{openOcdConfigLabel(openOcdTagState(selected), zh)}{openOcdTagState(selected) === "unknown" && <> · <code>{selected.backend.mapping_status || "—"}</code></>}{selected.backend.target_config && selected.backend.target_config !== selected.programming_qualification?.provider?.target_config && <> · <code>{selected.backend.target_config}</code></>}</dd></div>
+              </dl>
               {selected.programming_qualification ? (
                 <>
                   <dl>
@@ -614,7 +614,6 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
                         <dd>{Object.entries(selected.programming_qualification.operations).map(([name, op]) => `${name.toUpperCase()}=${op.state}`).join(" · ")}</dd>
                       </div>
                     )}
-                    <div><dt>PLASMA Production CFG Binding</dt><dd>{openOcdConfigLabel(openOcdTagState(selected), zh)}{selected.backend.target_config && selected.backend.target_config !== selected.programming_qualification.provider?.target_config && <> · <code>{selected.backend.target_config}</code></>}</dd></div>
 
                     {selected.selected_profile && Object.entries(selected.selected_profile.programming.interfaces).map(([name, iface]) => (
                       <div key={name}>
@@ -661,7 +660,6 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
                   <div><dt>{zh ? "Erase 單位" : "Erase unit"}</dt><dd>{selected.selected_profile.programming.flash_geometry.erase_unit_bytes} bytes</dd></div>
                   <div><dt>{zh ? "Program 單位" : "Program unit"}</dt><dd>{selected.selected_profile.programming.flash_geometry.program_unit} · {selected.selected_profile.programming.flash_geometry.program_unit_bytes} bytes</dd></div>
                   <div><dt>{zh ? "燒錄程序" : "Programming flow"}</dt><dd className="icSelectorProgramFlow">{selected.selected_profile.programming.program_model.normal_write_flow.join(" → ")}</dd></div>
-                  <div><dt>PLASMA Production CFG Binding</dt><dd>{backendLabel(selected.backend.mapping_status)} · <code>{selected.backend.target_config || "—"}</code></dd></div>
                 </dl>
               ) : (
                 <div className="icSelectorProfileUnavailable">
@@ -777,7 +775,8 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
                 <div key={provider.provider_id} className="icSelectorBackendProvider">
                   <dt>{zh ? "Backend 選項" : "Backend option"} {idx + 1}</dt>
                   <dd>
-                    <strong>{provider.provider_distribution} · {provider.mapping_status === "candidate" ? "Candidate" : "Mapped"}</strong>
+                    <strong>{provider.provider_id} · {provider.mapping_status === "candidate" ? "Candidate" : "Mapped"}</strong>
+                    <div>{zh ? "來源 Distribution" : "Source distribution"}: {provider.provider_distribution}</div>
                     <div>{zh ? "來源版本" : "Source version"}: {provider.source_version ?? (zh ? "未確認" : "Unknown")}</div>
                     <div>Source Repository: <code>{provider.source_repository}</code></div>
                     <div>Source Commit: <code>{provider.source_commit}</code></div>

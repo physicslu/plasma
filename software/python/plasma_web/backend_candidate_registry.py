@@ -135,16 +135,14 @@ class BackendCandidateRegistry:
         # operational, and must not fabricate or partially expose candidates.
         # Present-but-mutated evidence still fails the strict integrity checks.
         required = (
-            "release/openocd.json",
+            "release/plasma-openocd-engine.json",
             "data/device-catalog/research/st-h5-c5-runtime-gap-v1.json",
             H5_FACTS, C5_CROSSWALK, C5_DFP_REPORT, C5_STATIC_GATE,
         )
         if allow_missing_sources and not source_files_available(root, required):
             return
         _ensure(root is not None, "explicit OpenOCD evidence root is required")
-        upstream, gap = load_source_authorities(root)
-        _ensure(upstream["source_commit"] == gap["packaged_runtime"]["commit"],
-                "OpenOCD release mismatch")
+        _upstream, gap = load_source_authorities(root)
         fork = gap["candidate_st_fork"]
         commit = fork["commit"]
 

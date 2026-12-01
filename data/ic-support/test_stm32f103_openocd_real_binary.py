@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import hashlib
 import importlib.util
+import json
+import struct
 import subprocess
 import tempfile
 import unittest
@@ -10,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 MODULE_PATH = ROOT / "data/ic-support/validate_stm32f103_openocd_real_binary.py"
-Z2_WORKFLOW = ROOT / ".github/workflows/z2-ps-release.yml"
+WORKFLOW = ROOT / ".github/workflows/ic-support-validation.yml"
 spec = importlib.util.spec_from_file_location("stm32f103_openocd_real_binary", MODULE_PATH)
 assert spec and spec.loader
 acceptance = importlib.util.module_from_spec(spec)
@@ -38,7 +41,9 @@ class STM32F103RealOpenOCDSoftwareAcceptanceTests(unittest.TestCase):
         self.assertEqual(contract["flash_size_bytes"], 64 * 1024)
         self.assertEqual(contract["interface_config"], "interface/dummy.cfg")
         self.assertEqual(contract["target_config"], "target/stm32f1x.cfg")
-        self.assertEqual(contract["openocd_version"], "0.12.0")
+        self.assertEqual(contract["upstream_commit"], "5088db4c9154ca833c6d558381074b33672e127a")
+        self.assertRegex(contract["target_config_git_blob"], r"^[0-9a-f]{40}$")
+        self.assertNotIn("openocd_version", contract)
         self.assertFalse(contract["hardware_runtime_ready"])
 
     def test_argv_is_noinit_config_only_and_uses_exact_c8_flash_size(self) -> None:
@@ -104,25 +109,24 @@ class STM32F103RealOpenOCDSoftwareAcceptanceTests(unittest.TestCase):
         with self.assertRaises(acceptance.OpenOCDSoftwareAcceptanceError):
             acceptance.validate_markers(_marker_output(driver="not-stm32f1x"), contract)
 
-    def test_z2_release_runs_real_binary_acceptance_on_both_runtime_architectures(self) -> None:
-        workflow = Z2_WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("          - x86_64\n          - armv7l", workflow)
+    def test_ci_runs_real_binary_acceptance_on_both_unified_engine_architectures(self) -> None:
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("architecture: [x86_64, armv7l]", workflow)
+        self.assertIn("check-pin", workflow)
         self.assertIn(
-            "python3 /repo/data/ic-support/validate_stm32f103_openocd_real_binary.py",
+            "python3 /repo/data/ic-support/validate_stm32f103_openocd_real_binary.py --engine-root",
             workflow,
         )
         self.assertIn(
-            "stm32f103-real-openocd-software-${{ matrix.architecture }}-${{ github.sha }}",
+            "python3 /repo/data/ic-support/validate_nxp_kl25_runtime_readiness.py --engine-root",
             workflow,
         )
-        self.assertIn(
-            '"data/ic-support/validate_stm32f103_openocd_real_binary.py"',
-            workflow,
-        )
+        self.assertIn('"release/plasma-openocd-engine-artifacts.json"', workflow)
 
     def test_acceptance_evidence_keeps_process_and_hardware_boundaries_explicit(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            engine_id = "0.12.0+dev-5088db4c9154-0123456789abcdef"
+            root = Path(tmp) / engine_id
             binary = root / "bin" / "openocd"
             scripts = root / "share" / "openocd" / "scripts"
             dummy = scripts / "interface" / "dummy.cfg"
@@ -130,7 +134,21 @@ class STM32F103RealOpenOCDSoftwareAcceptanceTests(unittest.TestCase):
             binary.parent.mkdir(parents=True)
             dummy.parent.mkdir(parents=True)
             target.parent.mkdir(parents=True)
-            binary.write_bytes(b"fake-openocd-for-runner-injection")
+            header = bytearray(64)
+            header[:4], header[4], header[5] = b"\x7fELF", 2, 1
+            struct.pack_into("<H", header, 18, 62)
+            binary.write_bytes(bytes(header))
+            digest = hashlib.sha256(bytes(header)).hexdigest()
+            (root / "plasma-runtime.json").write_text(json.dumps({
+                "schema_version": 3, "role": "plasma-openocd-engine", "engine_id": engine_id,
+                "target_arch": "x86_64", "upstream_version": "0.12.0+dev",
+                "upstream_commit": "5088db4c9154ca833c6d558381074b33672e127a",
+                "binary": "payload/bin/openocd", "scripts_root": "payload/share/openocd/scripts",
+                "binary_sha256": digest, "payload_sha256": "b" * 64}), encoding="utf-8")
+            pins = Path(tmp) / "pins.json"
+            pins.write_text(json.dumps({"artifacts": {"x86_64": {
+                "engine_id": engine_id, "binary_sha256": digest, "payload_sha256": "b" * 64,
+                "artifact_sha256": "a" * 64}}}), encoding="utf-8")
             dummy.write_text("# Dummy interface\nadapter driver dummy\n", encoding="utf-8")
             target.write_text(
                 "\n".join(
@@ -153,7 +171,7 @@ class STM32F103RealOpenOCDSoftwareAcceptanceTests(unittest.TestCase):
                     return subprocess.CompletedProcess(
                         argv,
                         0,
-                        stdout="Open On-Chip Debugger 0.12.0\n",
+                        stdout="Open On-Chip Debugger 0.12.0+dev-g5088db4-dirty (x)\n",
                         stderr="",
                     )
                 return subprocess.CompletedProcess(
@@ -163,14 +181,29 @@ class STM32F103RealOpenOCDSoftwareAcceptanceTests(unittest.TestCase):
                     stderr="",
                 )
 
-            evidence = acceptance.run_acceptance(
-                openocd=binary,
-                scripts_root=scripts,
-                runner=runner,
-            )
+            unlocked = {**acceptance.load_contract()}
+            real_target = target.read_bytes()
+            original = acceptance.load_contract
+            acceptance.load_contract = lambda: {
+                **unlocked, "target_config_git_blob": acceptance.git_blob_sha1(real_target)}
+            try:
+                evidence = acceptance.run_acceptance(engine_root=root, runner=runner, pins=pins)
+                target.write_bytes(real_target + b"# drift\n")
+                with self.assertRaisesRegex(acceptance.OpenOCDSoftwareAcceptanceError, "source lock"):
+                    acceptance.run_acceptance(engine_root=root, runner=runner, pins=pins)
+                target.write_bytes(real_target)
+                bad = json.loads(pins.read_text())
+                bad["artifacts"]["x86_64"]["binary_sha256"] = "0" * 64
+                pins.write_text(json.dumps(bad))
+                with self.assertRaisesRegex(acceptance.OpenOCDSoftwareAcceptanceError, "pinned formal"):
+                    acceptance.run_acceptance(engine_root=root, runner=runner, pins=pins)
+            finally:
+                acceptance.load_contract = original
 
         self.assertEqual(len(calls), 2)
         self.assertEqual(evidence["result"], "PASS")
+        self.assertEqual(evidence["engine"]["engine_id"], engine_id)
+        self.assertEqual(evidence["engine"]["artifact_sha256"], "a" * 64)
         self.assertEqual(evidence["scope"], "real_openocd_configuration_parse_only_noinit")
         self.assertEqual(evidence["flash_driver"], "stm32f1x")
         self.assertEqual(evidence["flash_size_bytes"], 64 * 1024)
