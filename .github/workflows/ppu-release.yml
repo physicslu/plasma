@@ -307,6 +307,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # Host-side Controller only; the PPU artifact has already been built.
+          python -m pip install './software/python[controller]'
           python scripts/virtual-ppu-network-lab.py \
             --runtime-dir "$RUNNER_TEMP/plasma-ppu-verify/plasma-release/runtime" \
             --work-dir "$RUNNER_TEMP/plasma-virtual-ppu-network-lab" \

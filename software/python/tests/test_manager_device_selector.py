@@ -140,7 +140,7 @@ def test_packaged_manager_serves_selector_from_its_own_catalog(tmp_path: Path):
     packager = _load_packager()
     output = tmp_path / "runtime"
     try:
-        packager.build_runtime(repo_root=ROOT, standalone_console=_standalone(tmp_path), output_dir=output)
+        packager.build_legacy_fixture(repo_root=ROOT, standalone_console=_standalone(tmp_path), output_dir=output)
     except packager.RuntimePackagingError as exc:
         # Only the fake Console fixture being rejected may skip. Match the
         # message prefix, never a substring: a Selector trace failure echoes

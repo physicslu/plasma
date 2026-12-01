@@ -67,7 +67,7 @@ RETIRED_PROGRAMMING_ACTIONS = (
 )
 
 
-class BootstrapPlasmaManagerHandler(base_server.PlasmaManagerHandler):
+class BootstrapManagerRequest(base_server.ManagerRequest):
     """Current Manager handler plus the independent PPU Bootstrap policy surface.
 
     This subclasses the current Manager rather than copying it. Registry, fleet,
@@ -878,8 +878,12 @@ class BootstrapPlasmaManagerHandler(base_server.PlasmaManagerHandler):
         super().do_POST()
 
 
-def main(argv: list[str] | None = None) -> None:
-    """Run current Manager with Bootstrap routes composed into its handler.
+class BootstrapPlasmaManagerHandler(BootstrapManagerRequest, base_server.PlasmaManagerHandler):
+    """Legacy socket adapter retained during the Controller transport migration."""
+
+
+def legacy_fixture_main(argv: list[str] | None = None) -> None:
+    """Test-only historical zipapp fixture with Bootstrap routes.
 
     ``base_server.main`` remains authoritative for configuration, registry,
     polling, persistence and service lifecycle. Only the handler class is
@@ -889,7 +893,12 @@ def main(argv: list[str] | None = None) -> None:
     if argv is not None:
         raise ValueError("bootstrap Manager entrypoint does not accept injected argv")
     base_server.PlasmaManagerHandler = BootstrapPlasmaManagerHandler
-    base_server.main()
+    base_server.legacy_fixture_main()
+
+
+def main(argv: list[str] | None = None) -> None:
+    from .asgi import main as asgi_main
+    asgi_main(argv)
 
 
 if __name__ == "__main__":

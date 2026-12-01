@@ -410,6 +410,16 @@ def _terminate(process: subprocess.Popen[bytes] | None) -> None:
     """Best-effort cleanup that must never hide the primary smoke result."""
     if process is None or process.poll() is not None:
         return
+    if os.name == "nt":
+        # Keep cleanup scoped to the process tree created by this smoke test.
+        result = subprocess.run(
+            ["taskkill.exe", "/PID", str(process.pid), "/T", "/F"],
+            capture_output=True, text=True, timeout=20,
+        )
+        if result.returncode != 0:
+            raise SmokeError(f"smoke process tree cleanup failed: {result.stdout} {result.stderr}")
+        process.wait(timeout=20)
+        return
     try:
         process.terminate()
     except OSError:
@@ -429,13 +439,34 @@ def _terminate(process: subprocess.Popen[bytes] | None) -> None:
         return
 
 
-def run_smoke(runtime_dir: Path, *, node_executable: str = "node") -> None:
+def _manager_launch_command(runtime_dir: Path, manager_python: Path | None) -> list[str]:
+    """Choose the interpreter and entrypoint from the extracted manifest."""
+    manifest = json.loads((runtime_dir / "control-station-runtime.json").read_text(encoding="utf-8"))
+    manager = manifest["processes"]["manager"]
+    entry = manager["entrypoint"]
+    if manifest["schema_version"] == 1 and entry == "manager/manager.pyz":
+        if manager_python is not None:
+            raise SmokeError("legacy runtime must not use a wheel candidate interpreter")
+        return [sys.executable, str(runtime_dir / entry)]
+    if manifest["schema_version"] == 2 and entry == "manager/run-manager.py":
+        if manager_python is None or not manager_python.is_file():
+            raise SmokeError("wheel runtime requires its installed venv interpreter")
+        return [str(manager_python.absolute()), "-I", "-B", str(runtime_dir / entry)]
+    raise SmokeError("unsupported Manager runtime entrypoint")
+
+
+def run_smoke(runtime_dir: Path, *, node_executable: str = "node",
+              manager_python: Path | None = None) -> None:
     runtime_dir = runtime_dir.resolve()
     console_dir = runtime_dir / "console"
     console_entry = console_dir / "server.js"
-    manager_entry = runtime_dir / "manager" / "manager.pyz"
     runtime_manifest = runtime_dir / "control-station-runtime.json"
-    for required in (console_entry, manager_entry, runtime_manifest):
+    for required in (console_entry, runtime_manifest):
+        if not required.is_file():
+            raise SmokeError(f"runtime payload is missing required file: {required}")
+    manager_command = _manager_launch_command(runtime_dir, manager_python)
+    manager_entry = Path(manager_command[-1])
+    for required in (manager_entry,):
         if not required.is_file():
             raise SmokeError(f"runtime payload is missing required file: {required}")
 
@@ -485,24 +516,44 @@ def run_smoke(runtime_dir: Path, *, node_executable: str = "node") -> None:
             clean_env.pop(name, None)
         clean_env["PLASMA_CATALOG_SQLITE_DB"] = str(temp_root / "catalog.sqlite3")
         try:
-            subprocess.run([sys.executable, str(manager_entry), "--seed-catalog",
+            subprocess.run([*manager_command, "--seed-catalog",
                             clean_env["PLASMA_CATALOG_SQLITE_DB"]], cwd=temp_root,
                            env=clean_env, check=True, timeout=180)
-            _probe_manager_bootstrap(
-                manager_entry,
-                manager_config,
-                temp_root=temp_root,
-                env=clean_env,
-            )
+            if manager_python is None:
+                _probe_manager_bootstrap(
+                    manager_entry,
+                    manager_config,
+                    temp_root=temp_root,
+                    env=clean_env,
+                )
+            else:
+                _run_probe(
+                    [*manager_command, "--help"],
+                    cwd=temp_root, env=clean_env,
+                    label="Control Station packaged ASGI Manager import/argparse probe",
+                )
+                _run_probe(
+                    [str(manager_python), "-I", "-B", "-c",
+                     "import sys; from plasma_manager.config import load_manager_config; "
+                     "load_manager_config(sys.argv[1])", str(manager_config)],
+                    cwd=temp_root, env=clean_env,
+                    label="Control Station packaged ASGI Manager config probe",
+                )
             manager_process = subprocess.Popen(
-                [sys.executable, str(manager_entry), "--config", str(manager_config)],
+                [*manager_command, "--config", str(manager_config)],
                 cwd=temp_root,
                 env=clean_env,
                 stdout=manager_log,
                 stderr=subprocess.STDOUT,
             )
             _wait_for_manager(manager_port, manager_process)
-            status, catalog = _request_json(f"http://127.0.0.1:{manager_port}/api/devices/search?q=STM32F103C8T6")
+            # The first installed-wheel lookup may warm the immutable catalog
+            # after the liveness endpoint has already answered. Keep the same
+            # result assertion, with a bound for cold hosted runners.
+            status, catalog = _request_json(
+                f"http://127.0.0.1:{manager_port}/api/devices/search?q=STM32F103C8T6",
+                timeout=30,
+            )
             if status != 200 or not catalog.get("results"):
                 raise SmokeError("packaged Product Catalog Selector unavailable")
             status, management = _request_json(f"http://127.0.0.1:{manager_port}/api/catalog/management")
@@ -545,13 +596,17 @@ def run_smoke(runtime_dir: Path, *, node_executable: str = "node") -> None:
                 f"{exc}\n--- manager.log ---\n{manager_text}\n--- console.log ---\n{console_text}"
             ) from exc
         finally:
-            _terminate(console_process)
-            _terminate(manager_process)
-            manager_log.close()
-            console_log.close()
-            fake_ppu_server.shutdown()
-            fake_ppu_server.server_close()
-            fake_ppu_thread.join(timeout=2)
+            try:
+                try:
+                    _terminate(console_process)
+                finally:
+                    _terminate(manager_process)
+            finally:
+                manager_log.close()
+                console_log.close()
+                fake_ppu_server.shutdown()
+                fake_ppu_server.server_close()
+                fake_ppu_thread.join(timeout=2)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

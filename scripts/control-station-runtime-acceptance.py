@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -42,7 +43,7 @@ def _git_sha(repo_root: Path) -> str:
     return completed.stdout.strip()
 
 
-def run_acceptance(*, repo_root: Path, work_dir: Path) -> dict[str, object]:
+def run_acceptance(*, repo_root: Path, work_dir: Path, wheelhouse: Path) -> dict[str, object]:
     repo_root = repo_root.resolve()
     work_dir = work_dir.resolve()
     if work_dir.exists():
@@ -72,6 +73,7 @@ def run_acceptance(*, repo_root: Path, work_dir: Path) -> dict[str, object]:
         repo_root=repo_root,
         standalone_console=standalone,
         output_dir=work_dir / "runtime",
+        wheelhouse=wheelhouse,
     )
 
     build_timestamp = (
@@ -96,8 +98,23 @@ def run_acceptance(*, repo_root: Path, work_dir: Path) -> dict[str, object]:
         expect_architecture=architecture,
     )
     extracted_runtime = extract_root / "plasma-release" / "runtime"
-    runtime_tool.validate_runtime(extracted_runtime)
-    smoke.run_smoke(extracted_runtime)
+    extracted_manifest = runtime_tool.validate_runtime(extracted_runtime)
+    target = extracted_manifest["processes"]["manager"]["target"]
+    if target != {"platform": platform_name, "architecture": architecture,
+                  "python_abi": sys.implementation.cache_tag}:
+        raise AcceptanceError("wheel runtime target does not match installer interpreter")
+    manager = extracted_runtime / "manager"
+    # Install at the final version-specific path; never relocate a venv.
+    version_root = work_dir / "installed" / verified["artifact_sha256"]
+    release_venv = version_root / "manager-venv"
+    subprocess.run([sys.executable, str(manager / "prepare-venv.py"), "prepare-release",
+                    "--runtime", str(extracted_runtime),
+                    "--venv", str(release_venv)], check=True)
+    subprocess.run([sys.executable, str(manager / "prepare-venv.py"), "smoke",
+                    "--venv", str(release_venv),
+                    "--launcher", str(manager / "run-manager.py")], check=True)
+    manager_python = release_venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    smoke.run_smoke(extracted_runtime, manager_python=manager_python)
 
     return {
         "ok": True,
@@ -107,7 +124,7 @@ def run_acceptance(*, repo_root: Path, work_dir: Path) -> dict[str, object]:
         "artifact_sha256": verified["artifact_sha256"],
         "runtime": "control-station",
         "console": "vinext-standalone",
-        "manager": "python-zipapp",
+        "manager": "offline-wheelhouse-venv",
         "source_tree_runtime_dependency": False,
     }
 
@@ -116,9 +133,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run Plasma Control Station runtime packaging acceptance")
     parser.add_argument("--repo-root", type=Path, default=REPO_ROOT)
     parser.add_argument("--work-dir", type=Path, required=True)
+    parser.add_argument("--wheelhouse", type=Path, required=True,
+                        help="qualify the platform-specific wheel release; not product publication")
     args = parser.parse_args(argv)
     try:
-        result = run_acceptance(repo_root=args.repo_root, work_dir=args.work_dir)
+        result = run_acceptance(repo_root=args.repo_root, work_dir=args.work_dir, wheelhouse=args.wheelhouse)
     except Exception as exc:
         print(f"control-station-runtime-acceptance: {exc}", file=sys.stderr)
         return 2

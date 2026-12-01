@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import hashlib
 import json
 import os
 import shutil
@@ -33,7 +34,8 @@ def _run(args: Sequence[str], *, check: bool = True, timeout: float = 60) -> sub
     try:
         return subprocess.run(list(args), check=check, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError) as exc:
-        raise InstallerAcceptanceError(f"command failed: {' '.join(args)}: {exc}") from exc
+        output = getattr(exc, "stdout", None) or ""
+        raise InstallerAcceptanceError(f"command failed: {' '.join(args)}: {exc}\n{output}") from exc
 
 
 def _request_json(url: str, *, method: str = "GET", payload: dict[str, object] | None = None, timeout: float = 2) -> tuple[int, dict[str, object]]:
@@ -193,7 +195,9 @@ def run_acceptance(pkg: Path) -> None:
         raise InstallerAcceptanceError("installer did not create the current release symlink")
     immutable_paths = (
         current / "runtime" / "console" / "server.js",
-        current / "runtime" / "manager" / "manager.pyz",
+        current / "runtime" / "manager" / "run-manager.py",
+        current / "manager-venv" / ".plasma-wheel-lock",
+        current / "manager-venv" / "pyvenv.cfg",
         PRODUCT_ROOT / "install" / "node-path",
         PRODUCT_ROOT / "install" / "python-path",
     )
@@ -221,6 +225,12 @@ def run_acceptance(pkg: Path) -> None:
         raise InstallerAcceptanceError(f"recorded Node.js path is invalid: {node_path}")
     if not python_path.is_absolute() or not python_path.is_file():
         raise InstallerAcceptanceError(f"recorded Python path is invalid: {python_path}")
+
+    venv_python = current / "manager-venv" / "bin" / "python"
+    _run([str(venv_python), "-I", "-c",
+          "import sys, fastapi, uvicorn, pydantic_core; assert sys.prefix != sys.base_prefix"])
+    if (current / "runtime" / "manager" / "manager.pyz").exists():
+        raise InstallerAcceptanceError("legacy Manager zipapp shipped in new installer")
 
     _assert_launchagent(user_id, "com.plasma.manager")
     _assert_launchagent(user_id, "com.plasma.console")
@@ -272,12 +282,148 @@ def run_acceptance(pkg: Path) -> None:
     shutil.rmtree(log_root, ignore_errors=True)
 
 
+
+LEGACY_BASELINE_SHA = "d3679f42c0bc4b5e79e5050035691e52e3da3fd5"
+
+
+def _verify_installer_digest(path: Path) -> None:
+    sidecar = path.with_suffix(path.suffix + ".sha256")
+    if not path.is_file() or not sidecar.is_file():
+        raise InstallerAcceptanceError(f"installer or SHA-256 sidecar missing: {path}")
+    fields = sidecar.read_text(encoding="utf-8").strip().split(maxsplit=1)
+    with path.open("rb") as stream:
+        actual = hashlib.file_digest(stream, "sha256").hexdigest()
+    if fields != [actual, path.name]:
+        raise InstallerAcceptanceError(f"installer SHA-256 identity mismatch: {path}")
+    print(f"Verified installer {path.name}: sha256={actual}", flush=True)
+
+
+def _assert_release_source(release: Path, manifest_name: str, expected_sha: str) -> None:
+    manifest = json.loads((release / manifest_name).read_text(encoding="utf-8"))
+    if manifest.get("source_release", {}).get("git_sha") != expected_sha:
+        raise InstallerAcceptanceError(f"installed release source SHA mismatch: {release}")
+    print(f"Installed release source: {expected_sha}", flush=True)
+
+
+def _assert_upgrade_registry() -> None:
+    status, payload = _request_json(f"http://127.0.0.1:{MANAGER_PORT}/api/registry")
+    ppus = payload.get("ppus", [])
+    if (status != 200 or payload.get("mutable") is not True
+            or not isinstance(ppus, list)
+            or not any(isinstance(ppu, dict) and ppu.get("alias") == "installer-smoke-ppu"
+                       for ppu in ppus)):
+        raise InstallerAcceptanceError(f"upgrade registry contract failed: {status} {payload}")
+
+
+def _snapshot_mutable_state(root: Path) -> dict[str, bytes]:
+    paths = ("config/manager.yaml", "config/selected-ppu-alias", "state/manager-registry.json")
+    result = {}
+    for relative in paths:
+        path = root / relative
+        if not path.is_file():
+            raise InstallerAcceptanceError(f"durable upgrade state missing: {path}")
+        result[relative] = path.read_bytes()
+    return result
+
+
+def _verify_upgrade_state(root: Path, expected: dict[str, bytes]) -> None:
+    if _snapshot_mutable_state(root) != expected:
+        raise InstallerAcceptanceError("upgrade modified preserved configuration or registry")
+    _assert_upgrade_registry()
+
+
+def run_upgrade_acceptance(pkg: Path, previous: Path, candidate_sha: str, failure_pkg: Path | None = None) -> None:
+    """Real legacy PKG -> wheel PKG transition on a clean, disposable CI host."""
+    if sys.platform != "darwin" or getpass.getuser() == "root":
+        raise InstallerAcceptanceError("upgrade acceptance requires a non-root macOS login user")
+    pkg, previous = pkg.resolve(), previous.resolve()
+    if pkg == previous or candidate_sha == LEGACY_BASELINE_SHA:
+        raise InstallerAcceptanceError("upgrade requires distinct source releases")
+    for artifact in (pkg, previous):
+        _verify_installer_digest(artifact)
+    user, home = getpass.getuser(), Path.home().resolve()
+    mutable = home / "Library" / "Application Support" / "Plasma"
+    current = PRODUCT_ROOT / "current"
+    if current.exists() or current.is_symlink() or mutable.exists():
+        raise InstallerAcceptanceError("upgrade acceptance requires the clean disposable host after native smoke")
+    _write_smoke_config(home)
+    config = mutable / "config" / "manager.yaml"
+    text = config.read_text(encoding="utf-8")
+    config.write_text(text.replace("ppus:\n", f"  registry_state_path: {mutable / 'state/manager-registry.json'}\nppus:\n"),
+                      encoding="utf-8")
+    _run(["sudo", "installer", "-pkg", str(previous), "-target", "/"], timeout=180)
+    old = current.resolve(strict=True)
+    _assert_release_source(old, "macos-installer.json", LEGACY_BASELINE_SHA)
+    if not (old / "runtime/manager/manager.pyz").is_file():
+        raise InstallerAcceptanceError("legacy baseline does not use the historical Manager zipapp")
+    _wait_manager()
+    _wait_console()
+    _assert_upgrade_registry()
+    preserved = _snapshot_mutable_state(mutable)
+    if failure_pkg is not None:
+        failure_pkg = failure_pkg.resolve()
+        if failure_pkg in (pkg, previous) or failure_pkg.parent.name != "controller-rollback-fixture":
+            raise InstallerAcceptanceError("rollback fixture must be distinct and non-publishable")
+        _verify_installer_digest(failure_pkg)
+        result = _run(["sudo", "installer", "-verboseR", "-pkg", str(failure_pkg), "-target", "/"],
+                      check=False, timeout=240)
+        if result.returncode == 0:
+            raise InstallerAcceptanceError("rollback fault package unexpectedly installed")
+        logs = _run(["sudo", "/usr/bin/tail", "-n", "500", "/var/log/install.log"], check=False)
+        evidence = result.stdout + "\n" + logs.stdout
+        if ("PLASMA_ROLLBACK_TEST_AFTER_PREPARE" not in evidence
+                or "previous activation restored" not in evidence):
+            raise InstallerAcceptanceError(f"rollback fault/restore evidence missing:\n{evidence}")
+        if current.resolve(strict=True) != old:
+            raise InstallerAcceptanceError("activation rollback did not restore legacy release")
+        _assert_release_source(old, "macos-installer.json", LEGACY_BASELINE_SHA)
+        _assert_launchagent(os.getuid(), "com.plasma.manager")
+        _assert_launchagent(os.getuid(), "com.plasma.console")
+        _wait_manager()
+        _wait_console()
+        _verify_upgrade_state(mutable, preserved)
+        _browser_fetch(Path((PRODUCT_ROOT / "install/node-path").read_text(encoding="utf-8").strip()))
+        print("macOS injected activation failure -> automatic legacy rollback: PASS", flush=True)
+    _run(["sudo", "installer", "-pkg", str(pkg), "-target", "/"], timeout=180)
+    new = current.resolve(strict=True)
+    _assert_release_source(new, "macos-installer.json", candidate_sha)
+    if new == old or not old.is_dir():
+        raise InstallerAcceptanceError("upgrade did not switch releases while retaining the old release")
+    if (new / "runtime/manager/manager.pyz").exists() or not (new / "manager-venv/.plasma-wheel-lock").is_file():
+        raise InstallerAcceptanceError("upgrade did not activate the offline wheel environment")
+    _wait_manager()
+    _wait_console()
+    _verify_upgrade_state(mutable, preserved)
+    _browser_fetch(Path((PRODUCT_ROOT / "install/node-path").read_text(encoding="utf-8").strip()))
+    status, payload = _request_json(
+        f"http://127.0.0.1:{MANAGER_PORT}/api/devices/search?q=STM32F103C8T6&limit=1",
+        timeout=30,
+    )
+    if status != 200 or not payload.get("results"):
+        raise InstallerAcceptanceError("upgraded Product Catalog Selector unavailable")
+    print("macOS legacy PKG -> wheel PKG upgrade, registry/config preservation and BFF: PASS", flush=True)
+    _run(["sudo", str(new / "bin/uninstall-pilot.sh"), "--user", user], timeout=90)
+    if current.exists() or current.is_symlink() or _snapshot_mutable_state(mutable) != preserved:
+        raise InstallerAcceptanceError("post-upgrade uninstall did not preserve mutable state")
+    print("macOS post-upgrade uninstall state preservation: PASS", flush=True)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Accept the Plasma macOS Control Station installer pilot")
     parser.add_argument("--pkg", required=True, type=Path)
+    parser.add_argument("--previous-pkg", type=Path)
+    parser.add_argument("--candidate-sha")
+    parser.add_argument("--failure-pkg", type=Path)
     args = parser.parse_args(argv)
+    if bool(args.previous_pkg) != bool(args.candidate_sha):
+        parser.error("--previous-pkg and --candidate-sha must be supplied together")
+    if args.failure_pkg and not args.previous_pkg:
+        parser.error("--failure-pkg requires a previous release")
     try:
-        run_acceptance(args.pkg)
+        if args.previous_pkg:
+            run_upgrade_acceptance(args.pkg, args.previous_pkg, args.candidate_sha, args.failure_pkg)
+        else:
+            run_acceptance(args.pkg)
     except InstallerAcceptanceError as exc:
         print(f"macos-control-station-installer-acceptance: {exc}", file=sys.stderr)
         for name in ("manager.log", "console.log"):

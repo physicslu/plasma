@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -341,6 +342,32 @@ def _assert_bundled_runtime_contract(release: Path) -> tuple[Path, Path]:
     return python, node
 
 
+def _assert_os_offline(release: Path) -> None:
+    if os.environ.get("PLASMA_REQUIRE_OS_OFFLINE") != "1":
+        return
+    python = release / "manager-venv" / "Scripts" / "python.exe"
+    node = release / "host-runtime" / "node" / "node.exe"
+    python_probe = (
+        "import socket; "
+        "s=socket.socket(); s.settimeout(3); "
+        "result=s.connect_ex(('1.1.1.1', 443)); s.close(); "
+        "raise SystemExit(0 if result else 1)"
+    )
+    node_probe = (
+        "const s=require('net').connect(443,'1.1.1.1');"
+        "s.setTimeout(3000);s.on('connect',()=>process.exit(1));"
+        "s.on('error',()=>process.exit(0));s.on('timeout',()=>process.exit(0));"
+    )
+    for command in ([str(python), "-I", "-B", "-c", python_probe],
+                    [str(node), "-e", node_probe]):
+        result = _run(command, check=False, timeout=10)
+        if result.returncode != 0:
+            raise InstallerAcceptanceError(f"OS outbound denial failed for {command[0]}: {result.stdout}")
+    _wait_manager()
+    _wait_console()
+    print("Windows OS firewall denies packaged Manager and BFF Internet; loopback services: PASS", flush=True)
+
+
 def run_acceptance(msi: Path) -> None:
     if sys.platform != "win32":
         raise InstallerAcceptanceError("Windows installer acceptance requires Windows")
@@ -357,7 +384,8 @@ def run_acceptance(msi: Path) -> None:
 
     release = _find_release(program_files)
     required = (
-        release / "runtime" / "console" / "server.js", release / "runtime" / "manager" / "manager.pyz",
+        release / "runtime" / "console" / "server.js", release / "runtime" / "manager" / "run-manager.py",
+        release / "manager-venv" / ".plasma-wheel-lock", release / "manager-venv" / "Scripts" / "python.exe",
         release / "host-runtime" / "python" / "python.exe", release / "host-runtime" / "python" / "LICENSE.txt",
         release / "host-runtime" / "node" / "node.exe", release / "host-runtime" / "node" / "LICENSE.txt",
         release / "bin" / "plasma-manager-service.exe", release / "bin" / "plasma-manager-service.xml",
@@ -369,10 +397,15 @@ def run_acceptance(msi: Path) -> None:
         if not path.exists():
             raise InstallerAcceptanceError(f"installed path is missing: {path}")
     _, bundled_node = _assert_bundled_runtime_contract(release)
+    venv_python = release / "manager-venv" / "Scripts" / "python.exe"
+    _run([str(venv_python), "-I", "-B", "-c", "import sys, fastapi, uvicorn, pydantic_core; assert sys.prefix != sys.base_prefix"])
+    if (release / "runtime" / "manager" / "manager.pyz").exists():
+        raise InstallerAcceptanceError("legacy Manager zipapp shipped in new installer")
     if _service_state(MANAGER_SERVICE) != "Running" or _service_state(CONSOLE_SERVICE) != "Running":
         raise InstallerAcceptanceError("MSI did not register and start both SCM services")
     _wait_manager()
     _wait_console()
+    _assert_os_offline(release)
     _assert_console_static_assets()
     _assert_clean_install_managed_routing()
     print("Windows installer self-contained runtime binding: PASS", flush=True)
@@ -416,7 +449,12 @@ def run_acceptance(msi: Path) -> None:
     if _service_state(MANAGER_SERVICE) is not None or _service_state(CONSOLE_SERVICE) is not None:
         raise InstallerAcceptanceError("uninstall left SCM services registered")
     if release.exists():
-        raise InstallerAcceptanceError(f"uninstall left immutable release directory: {release}")
+        remaining = sorted(str(path.relative_to(release)) for path in release.rglob("*"))
+        excerpt = "\n".join(remaining[:100])
+        raise InstallerAcceptanceError(
+            f"uninstall left immutable release directory: {release}; "
+            f"{len(remaining)} remaining entries\n{excerpt}\nMSI log: {uninstall_log}"
+        )
     if not (program_data / "config" / "manager.yaml").is_file():
         raise InstallerAcceptanceError("uninstall removed persistent Manager configuration")
     if (program_data / "config" / "manager.yaml").read_text(encoding="utf-8") != mutable_config:
@@ -425,14 +463,167 @@ def run_acceptance(msi: Path) -> None:
     shutil.rmtree(program_data, ignore_errors=True)
 
 
+
+LEGACY_BASELINE_SHA = "d3679f42c0bc4b5e79e5050035691e52e3da3fd5"
+
+
+def _verify_installer_digest(path: Path) -> None:
+    sidecar = path.with_suffix(path.suffix + ".sha256")
+    if not path.is_file() or not sidecar.is_file():
+        raise InstallerAcceptanceError(f"installer or SHA-256 sidecar missing: {path}")
+    fields = sidecar.read_text(encoding="utf-8").strip().split(maxsplit=1)
+    with path.open("rb") as stream:
+        actual = hashlib.file_digest(stream, "sha256").hexdigest()
+    if fields != [actual, path.name]:
+        raise InstallerAcceptanceError(f"installer SHA-256 identity mismatch: {path}")
+    print(f"Verified installer {path.name}: sha256={actual}", flush=True)
+
+
+def _assert_release_source(release: Path, manifest_name: str, expected_sha: str) -> None:
+    manifest = json.loads((release / manifest_name).read_text(encoding="utf-8"))
+    if manifest.get("source_release", {}).get("git_sha") != expected_sha:
+        raise InstallerAcceptanceError(f"installed release source SHA mismatch: {release}")
+    print(f"Installed release source: {expected_sha}", flush=True)
+
+
+def _assert_upgrade_registry() -> None:
+    status, payload = _request_json(f"http://127.0.0.1:{MANAGER_PORT}/api/registry")
+    ppus = payload.get("ppus", [])
+    if (status != 200 or payload.get("mutable") is not True
+            or not isinstance(ppus, list)
+            or not any(isinstance(ppu, dict) and ppu.get("alias") == "installer-smoke-ppu"
+                       for ppu in ppus)):
+        raise InstallerAcceptanceError(f"upgrade registry contract failed: {status} {payload}")
+
+
+def _snapshot_mutable_state(root: Path) -> dict[str, bytes]:
+    paths = ("config/manager.yaml", "config/selected-ppu-alias", "state/manager-registry.json")
+    result = {}
+    for relative in paths:
+        path = root / relative
+        if not path.is_file():
+            raise InstallerAcceptanceError(f"durable upgrade state missing: {path}")
+        result[relative] = path.read_bytes()
+    return result
+
+
+def _verify_upgrade_state(root: Path, expected: dict[str, bytes]) -> None:
+    if _snapshot_mutable_state(root) != expected:
+        raise InstallerAcceptanceError("upgrade modified preserved configuration or registry")
+    _assert_upgrade_registry()
+
+
+def run_upgrade_acceptance(msi: Path, previous: Path, candidate_sha: str, failure_msi: Path | None = None) -> None:
+    """Real legacy MSI -> wheel MSI major upgrade on a disposable CI host."""
+    if sys.platform != "win32":
+        raise InstallerAcceptanceError("upgrade acceptance requires Windows")
+    msi, previous = msi.resolve(), previous.resolve()
+    if msi == previous or candidate_sha == LEGACY_BASELINE_SHA:
+        raise InstallerAcceptanceError("upgrade requires distinct source releases")
+    for artifact in (msi, previous):
+        _verify_installer_digest(artifact)
+    program_files = Path(os.environ["ProgramFiles"])
+    mutable = Path(os.environ["ProgramData"]) / "Plasma"
+    if mutable.exists() or any((program_files / "Plasma/releases").glob("*/windows-installer.json")):
+        raise InstallerAcceptanceError("upgrade acceptance requires the clean disposable host after native smoke")
+    _write_smoke_config(mutable)
+    def install(artifact: Path) -> None:
+        log = artifact.with_suffix(".upgrade-install.log")
+        result = _run(["msiexec.exe", "/i", str(artifact), "/qn", "/norestart", "/l*v", str(log)],
+                      check=False, timeout=240)
+        if result.returncode:
+            raise InstallerAcceptanceError(f"upgrade install failed: {result.returncode}; log={log}")
+    install(previous)
+    old = _find_release(program_files)
+    _assert_release_source(old, "windows-installer.json", LEGACY_BASELINE_SHA)
+    if not (old / "runtime/manager/manager.pyz").is_file():
+        raise InstallerAcceptanceError("legacy baseline does not use the historical Manager zipapp")
+    _wait_manager()
+    _wait_console()
+    _assert_upgrade_registry()
+    preserved = _snapshot_mutable_state(mutable)
+    if failure_msi is not None:
+        failure_msi = failure_msi.resolve()
+        if failure_msi in (msi, previous) or failure_msi.parent.name != "controller-rollback-fixture":
+            raise InstallerAcceptanceError("rollback fixture must be distinct and non-publishable")
+        _verify_installer_digest(failure_msi)
+        log = failure_msi.with_suffix(".rollback-test.log")
+        result = _run(["msiexec.exe", "/i", str(failure_msi), "/qn", "/norestart", "/l*v", str(log)],
+                      check=False, timeout=240)
+        if result.returncode != 1603 or not log.is_file():
+            raise InstallerAcceptanceError(f"rollback fault did not fail as expected: {result.returncode}; log={log}")
+        evidence = log.read_text(encoding="utf-16", errors="replace")
+        if ("Action start" not in evidence or "InjectAcceptanceFailure" not in evidence
+                or "PLASMA_ROLLBACK_TEST_AFTER_PREPARE" not in evidence):
+            raise InstallerAcceptanceError(f"rollback fault action evidence missing; log={log}")
+        restored = _find_release(program_files)
+        if restored != old:
+            raise InstallerAcceptanceError("MSI rollback did not restore legacy release")
+        _assert_release_source(restored, "windows-installer.json", LEGACY_BASELINE_SHA)
+        if any(_service_state(name) != "Running" for name in (MANAGER_SERVICE, CONSOLE_SERVICE)):
+            raise InstallerAcceptanceError("MSI rollback did not restore running legacy services")
+        _wait_manager()
+        _wait_console()
+        _verify_upgrade_state(mutable, preserved)
+        _, node = _assert_bundled_runtime_contract(restored)
+        _browser_fetch(node)
+        print("Windows injected deferred action failure -> automatic legacy rollback: PASS", flush=True)
+    install(msi)
+    new = _find_release(program_files)
+    _assert_release_source(new, "windows-installer.json", candidate_sha)
+    if new == old or old.exists():
+        raise InstallerAcceptanceError(f"upgrade left legacy immutable release installed: {old}")
+    if (new / "runtime/manager/manager.pyz").exists() or not (new / "manager-venv/.plasma-wheel-lock").is_file():
+        raise InstallerAcceptanceError("upgrade did not activate the offline wheel environment")
+    _wait_manager()
+    _wait_console()
+    _assert_os_offline(new)
+    _verify_upgrade_state(mutable, preserved)
+    _, node = _assert_bundled_runtime_contract(new)
+    _browser_fetch(node)
+    status, payload = _request_json(
+        f"http://127.0.0.1:{MANAGER_PORT}/api/devices/search?q=STM32F103C8T6&limit=1",
+        timeout=30,
+    )
+    if status != 200 or not payload.get("results"):
+        raise InstallerAcceptanceError("upgraded Product Catalog Selector unavailable")
+    print("Windows legacy MSI -> wheel MSI upgrade, registry/config preservation and BFF: PASS", flush=True)
+    log = msi.with_suffix(".uninstall.log")
+    result = _run(["msiexec.exe", "/x", str(msi), "/qn", "/norestart", "/l*v", str(log)],
+                  check=False, timeout=240)
+    if result.returncode or new.exists() or _snapshot_mutable_state(mutable) != preserved:
+        raise InstallerAcceptanceError(f"post-upgrade uninstall failed; log={log}")
+    if any(_service_state(name) is not None for name in (MANAGER_SERVICE, CONSOLE_SERVICE)):
+        raise InstallerAcceptanceError("post-upgrade uninstall left SCM services registered")
+    print("Windows post-upgrade uninstall state preservation: PASS", flush=True)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Accept the Plasma Windows Control Station MSI pilot")
     parser.add_argument("--msi", required=True, type=Path)
+    parser.add_argument("--previous-msi", type=Path)
+    parser.add_argument("--candidate-sha")
+    parser.add_argument("--failure-msi", type=Path)
     args = parser.parse_args(argv)
+    if bool(args.previous_msi) != bool(args.candidate_sha):
+        parser.error("--previous-msi and --candidate-sha must be supplied together")
+    if args.failure_msi and not args.previous_msi:
+        parser.error("--failure-msi requires a previous release")
     try:
-        run_acceptance(args.msi)
+        if args.previous_msi:
+            run_upgrade_acceptance(args.msi, args.previous_msi, args.candidate_sha, args.failure_msi)
+        else:
+            run_acceptance(args.msi)
     except InstallerAcceptanceError as exc:
         print(f"windows-control-station-installer-acceptance: {exc}", file=sys.stderr)
+        uninstall_log = args.msi.resolve().with_suffix(".uninstall.log")
+        if uninstall_log.is_file():
+            lines = uninstall_log.read_text(encoding="utf-16", errors="replace").splitlines()
+            relevant = [line for line in lines if any(key in line for key in (
+                "RemoveManagerVenv", "RestoreRemovedManagerVenv", "Return value 3", "RemoveFiles",
+            ))]
+            print("--- MSI uninstall actions ---", file=sys.stderr)
+            print("\n".join(relevant[-100:]), file=sys.stderr)
         log_root = Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "Plasma" / "logs"
         if log_root.is_dir():
             for path in sorted(log_root.glob("*")):

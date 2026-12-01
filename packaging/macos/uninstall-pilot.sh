@@ -52,7 +52,10 @@ rm -f \
 
 rm -rf "$PRODUCT_ROOT/releases" "$PRODUCT_ROOT/current" "$PRODUCT_ROOT/install"
 rmdir "$PRODUCT_ROOT" >/dev/null 2>&1 || true
-/usr/sbin/pkgutil --forget "$PACKAGE_ID" >/dev/null 2>&1 || true
+/usr/sbin/pkgutil --pkgs | /usr/bin/awk -v base="$PACKAGE_ID" \
+  '$0 == base || index($0, base ".r") == 1 { print }' | while IFS= read -r receipt; do
+  /usr/sbin/pkgutil --forget "$receipt" >/dev/null 2>&1 || true
+done
 
 echo "Plasma Control Station pilot runtime removed."
 echo "User config/state/logs were preserved under $TARGET_HOME/Library."

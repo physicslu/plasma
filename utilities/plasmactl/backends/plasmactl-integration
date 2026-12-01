@@ -465,7 +465,7 @@ Wants=network-online.target
 Type=simple
 WorkingDirectory=$python_dir
 Environment=PYTHONUNBUFFERED=1
-ExecStart=$python_bin -m plasma_manager.server --config $manager_config
+ExecStart=$python_bin -m plasma_manager.asgi --config $manager_config
 Restart=on-failure
 RestartSec=3
 NoNewPrivileges=true

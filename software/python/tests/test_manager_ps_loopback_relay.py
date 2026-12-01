@@ -6,13 +6,15 @@ import threading
 import unittest
 from contextlib import redirect_stdout
 from http import HTTPStatus
-from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from plasma_manager.config import ManagerConfig, ManagerConfigError, PPURegistryEntry, load_manager_config
-from plasma_manager.server import PlasmaManagerHandler
+from fastapi.testclient import TestClient
+
+from plasma_manager.asgi import create_app
+from plasma_manager.server import ManagerRequest
 
 
 class FakePPUGatewayHandler(BaseHTTPRequestHandler):
@@ -62,8 +64,14 @@ class ManagerPsLoopbackRelayTests(unittest.TestCase):
         cls.ppu_thread = threading.Thread(target=cls.ppu_server.serve_forever, daemon=True)
         cls.ppu_thread.start()
 
-        cls.original_config = PlasmaManagerHandler.config
-        PlasmaManagerHandler.config = ManagerConfig(
+        cls.addClassCleanup(cls.ppu_thread.join)
+        cls.addClassCleanup(cls.ppu_server.server_close)
+        cls.addClassCleanup(cls.ppu_server.shutdown)
+
+        class RelayRequest(ManagerRequest):
+            registry_store = None
+
+        RelayRequest.config = ManagerConfig(
             request_timeout_s=1.0,
             ppus=(
                 PPURegistryEntry(
@@ -72,33 +80,13 @@ class ManagerPsLoopbackRelayTests(unittest.TestCase):
                 ),
             ),
         )
-        cls.manager_server = ThreadingHTTPServer(("127.0.0.1", 0), PlasmaManagerHandler)
-        cls.manager_thread = threading.Thread(target=cls.manager_server.serve_forever, daemon=True)
-        cls.manager_thread.start()
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.manager_server.shutdown()
-        cls.manager_server.server_close()
-        cls.manager_thread.join()
-        cls.ppu_server.shutdown()
-        cls.ppu_server.server_close()
-        cls.ppu_thread.join()
-        PlasmaManagerHandler.config = cls.original_config
+        cls.client = cls.enterClassContext(TestClient(create_app(RelayRequest)))
 
     def relay(self, alias: str, body: dict):
-        conn = HTTPConnection("127.0.0.1", self.manager_server.server_port, timeout=2)
-        conn.request(
-            "POST",
-            f"/api/ppus/{alias}/diagnostics/loopback",
-            body=json.dumps(body),
-            headers={"Content-Type": "application/json"},
+        response = self.client.post(
+            f"/api/ppus/{alias}/diagnostics/loopback", json=body,
         )
-        response = conn.getresponse()
-        payload = json.loads(response.read())
-        status = response.status
-        conn.close()
-        return status, payload
+        return response.status_code, response.json()
 
     @staticmethod
     def request_body(endpoint: str = "ps") -> dict:

@@ -3,24 +3,20 @@ set -eu
 
 PRODUCT_ROOT="/Library/Application Support/Plasma"
 CURRENT_ROOT="$PRODUCT_ROOT/current"
-INSTALL_ROOT="$PRODUCT_ROOT/install"
-PYTHON_PATH_FILE="$INSTALL_ROOT/python-path"
 USER_DATA_ROOT="$HOME/Library/Application Support/Plasma"
 CONFIG_PATH="$USER_DATA_ROOT/config/manager.yaml"
 LOG_ROOT="$HOME/Library/Logs/Plasma"
 LOG_PATH="$LOG_ROOT/manager.log"
 
-if [ ! -r "$PYTHON_PATH_FILE" ]; then
-  echo "Plasma Manager runtime path is missing: $PYTHON_PATH_FILE" >&2
+# Resolve the immutable release, not the interpreter symlink itself.
+RELEASE_ROOT="$(cd "$CURRENT_ROOT" && pwd -P)"
+PYTHON_PATH="$RELEASE_ROOT/manager-venv/bin/python"
+MANAGER_ENTRY="$RELEASE_ROOT/runtime/manager/run-manager.py"
+if [ ! -x "$PYTHON_PATH" ] || [ ! -f "$RELEASE_ROOT/manager-venv/.plasma-wheel-lock" ]; then
+  echo "Plasma Manager versioned offline environment is not prepared" >&2
   exit 78
 fi
-
-PYTHON_PATH="$(cat "$PYTHON_PATH_FILE")"
-if [ ! -x "$PYTHON_PATH" ]; then
-  echo "Plasma Manager Python runtime is not executable: $PYTHON_PATH" >&2
-  exit 78
-fi
-if [ ! -f "$CURRENT_ROOT/runtime/manager/manager.pyz" ]; then
+if [ ! -f "$MANAGER_ENTRY" ]; then
   echo "Plasma Manager runtime payload is missing" >&2
   exit 78
 fi
@@ -35,7 +31,7 @@ mkdir -p "$USER_DATA_ROOT/state" "$LOG_ROOT"
 : "${PLASMA_CATALOG_SQLITE_DB:=$USER_DATA_ROOT/state/catalog.sqlite3}"
 export PLASMA_CATALOG_SQLITE_DB
 if [ ! -e "$PLASMA_CATALOG_SQLITE_DB" ]; then
-  "$PYTHON_PATH" "$CURRENT_ROOT/runtime/manager/manager.pyz" --seed-catalog "$PLASMA_CATALOG_SQLITE_DB" >>"$LOG_PATH" 2>&1
+  "$PYTHON_PATH" -I "$MANAGER_ENTRY" --seed-catalog "$PLASMA_CATALOG_SQLITE_DB" >>"$LOG_PATH" 2>&1
 fi
-exec "$PYTHON_PATH" "$CURRENT_ROOT/runtime/manager/manager.pyz" \
+exec "$PYTHON_PATH" -I "$MANAGER_ENTRY" \
   --config "$CONFIG_PATH" >>"$LOG_PATH" 2>&1

@@ -259,8 +259,20 @@ test("IC Selector first enriched result renders without page error and paginatio
   await expect(direct).toHaveText(["官方 IC", "L3 Verified", "PPU Ready · HIL", "Socket 未驗證"]);
   await expect(family).toHaveText(["官方 IC", "L3 Verified", "PPU Ready · Family Ready", "Socket 未驗證"]);
   await expect(candidate).toHaveText(["官方 IC", "L1 Candidate", "PPU 未驗證", "Socket 未驗證"]);
-  const bounds = await direct.evaluateAll(items => items.map(item => item.getBoundingClientRect().top));
-  expect(Math.max(...bounds) - Math.min(...bounds)).toBeLessThan(1);
+  // Compare vertical centers rather than top edges: glyph metrics can
+  // produce different heights within the same center-aligned flex row.
+  // Check horizontal ordering as well, so wrapped badges cannot pass.
+  for (const badges of [direct, family]) {
+    const bounds = await badges.evaluateAll(items => items.map(item => {
+      const rect = item.getBoundingClientRect();
+      return { left: rect.left, right: rect.right, centerY: rect.top + rect.height / 2 };
+    }));
+    const centers = bounds.map(rect => rect.centerY);
+    expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(1);
+    for (let i = 1; i < bounds.length; i++) {
+      expect(bounds[i].left).toBeGreaterThanOrEqual(bounds[i - 1].right);
+    }
+  }
   await page.setViewportSize({ width: 390, height: 844 });
   const narrow = page.getByRole("listitem").nth(5);
   expect(await narrow.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);

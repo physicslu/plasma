@@ -124,6 +124,19 @@ jobs:
         run: bash scripts/tests/test-plasmactl-engineering-mock.sh
       - name: Install package
         run: python -m pip install -e "./software/python[dev]"
+      - name: Build Controller candidate offline wheelhouse (connected publisher)
+        run: >-
+          python scripts/control-station-wheelhouse.py build
+          --project software/python --wheelhouse "${{ runner.temp }}/controller-wheelhouse"
+      - name: Install Controller wheelhouse with OS network denied (host-only)
+        run: |
+          sudo unshare --net -- "$(command -v python)" scripts/control-station-wheelhouse.py install \
+            --wheelhouse "$RUNNER_TEMP/controller-wheelhouse" --venv "$RUNNER_TEMP/controller-offline-venv"
+      - name: Smoke installed Manager ASGI with loopback only (host-only)
+        run: |
+          sudo unshare --net -- bash -c 'ip link set lo up; exec "$@"' _ \
+            "$(command -v python)" scripts/control-station-wheelhouse.py smoke \
+            --venv "$RUNNER_TEMP/controller-offline-venv"
       - name: Install portable PLASMA Unified CLI (host only)
         run: python -m pip install -e "./utilities/plasmactl"
       - name: Test portable PLASMA Unified CLI (host only)

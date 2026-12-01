@@ -1,10 +1,10 @@
 # Control Station Runtime Packaging
 
-> Status: **Current**. PR #224 established the Control Station application-runtime payload and its macOS/Linux/Windows clean-runtime acceptance. This document defines the common runtime boundary; host installation belongs to separate platform adapters such as the macOS and Windows installer pilots.
+> Status: Phase 1A migration in PR #1580. Prior zipapp acceptance remains historical; new release tooling uses a platform-specific offline Wheelhouse and Uvicorn. Final exact-head qualification remains pending.
 
 ## 1. Purpose
 
-The Control Station product role must run without a Git worktree, npm/pip installation, Vite development server, Wrangler, GNU `timeout`, or SWPC deployment assumptions.
+The Control Station product role must run without a Git worktree, online npm/pip installation, Vite development server, Wrangler, GNU `timeout`, or SWPC deployment assumptions. Local pip installation into a final version-specific venv is owned by the installer.
 
 The build boundary is:
 
@@ -14,8 +14,8 @@ source tree / CI build host
     +-- Vinext product build
     |      -> dist/standalone
     |
-    +-- Plasma Manager source + PyYAML
-           -> Python zipapp
+    +-- Plasma Manager + locked Controller wheels
+           -> platform-specific Wheelhouse
     |
     v
 Control Station runtime payload
@@ -27,7 +27,7 @@ Common Release Format
 clean extraction
     |
     +-- Node >= 22.13 -> Console/BFF
-    +-- Python >= 3.11 -> Manager
+    +-- matching CPython -> offline venv -> FastAPI/Uvicorn Manager
 ```
 
 ## 2. Runtime ownership
@@ -82,67 +82,24 @@ The product target therefore requires Node.js but does not require npm, Vinext C
 
 ## 4. Manager runtime
 
-Manager is packaged as:
+New Manager release payloads use runtime schema v2. The connected Publisher builds binary wheels, locks their exact versions and SHA-256 values, and ships the verified wheelhouse, installer preparation script, Launcher, and committed Catalog files. The installer verifies the OS, CPU architecture, and CPython ABI and creates a venv at the final version path using local wheels only.
 
 ```text
-manager/manager.pyz
+manager/wheelhouse/requirements.lock
+manager/wheelhouse/*.whl
+manager/prepare-venv.py
+manager/run-manager.py
+manager/catalog/
+manager/THIRD_PARTY_LICENSES/
 ```
 
-The zipapp contains:
+The Manager owns the Catalog-only Device Selector and answers `GET /api/devices/search` from explicitly provisioned SQLite. The launcher enforces Product Catalog schema v5 and release-owned Programming Routes, without configuring engineering evidence roots; the persistent database is outside immutable release payloads. First install seeds from the approved product artifact and trusted revision only; existing databases are not overwritten or silently migrated. Missing or unqualified Catalog data fails closed with 503. The shared Python distribution currently includes modules beyond the Controller's execution closure, but the Controller launches only Console/BFF and Manager; no PPU execution service is activated by this common runtime.
 
-```text
-plasma_manager/
-plasma_core/, plasma_web/   # Device Selector Catalog projection closure only (PR-C2)
-yaml/                 # pure-Python PyYAML runtime
-__main__.py
-```
+The installer runs the release's own `prepare-venv.py prepare-release` before activation. The new Manager is launched using that venv's interpreter with `-I` and `run-manager.py --config <persistent-manager-config>`. Swagger assets are pinned local Wheel contents. Python distribution license metadata and verbatim supplied license texts are recorded by wheel identity. The release also carries `manager/THIRD_PARTY_LICENSES/ASSET-NOTICES.txt`: original Swagger UI 5.32.6 and ReDoc 2.5.3 licenses and bundle notices, normalize.css 7.0.0's MIT license, and the FastAPI favicon MIT license. The shipped JS/CSS bytes match those upstream package versions; the pinned fastapi-offline wheel SHA-256 binds the remaining favicon byte identity.
 
-**Device Selector (OPF S5 / PR-C2).** Plasma Manager owns the Catalog-only
-Device Selector and answers `GET /api/devices/search` in-process; it is never
-relayed to a PPU (the Catalog-free PPU Gateway has no Selector route since S5-B).
-For CQES, the engineering Publisher validates the committed qualification
-sources and emits an independent schema-v5 Product Catalog artifact. The
-runtime builder accepts an explicitly approved artifact and revision; the
-initial release build may invoke the same engineering publisher for its seed.
-The runtime trace reads only that verified product snapshot and executable
-Programming Routes. The installed Manager enforces the product-only schema
-and does not configure documentary source roots, read engineering Evidence,
-or generate a Catalog from source files. The zipapp excludes the PPU Gateway,
-Server and interfaces. Missing or incompatible data make the Selector answer
-503, never an empty result.
+Older schema v1 zipapps are historical rollback/test fixtures, not new public Publisher inputs. The source-tree fixture builder remains until the affected regression tests are fully migrated.
 
-Engineering-side initial publication and independent runtime consumption:
-
-```sh
-python scripts/control-station-runtime.py publish-catalog --output /tmp/product.sqlite3
-python scripts/control-station-runtime.py build --standalone-console software/web/dist/standalone \
-  --output-dir /tmp/runtime --catalog-artifact /tmp/product.sqlite3 --catalog-revision TRUSTED_REVISION
-```
-
-Use the revision returned by the trusted Publisher, not a digest supplied by
-an untrusted caller. First install seeds a fresh persistent database from the
-packaged artifact and trusted revision; existing databases are never
-automatically overwritten or migrated. Old development schema replacement
-requires explicit authorized clean cutover with evidence preservation.
-Ordinary v5 Catalog updates use the existing Publisher's
-`--install-product` operation with trusted expected revision and active
-parent. They do not rebuild the Console, Manager or PPU.
-The Console calls the same-origin BFF `GET /api/manager/devices/search`.
-
-
-The target invocation is conceptually:
-
-```text
-python manager/manager.pyz --config <persistent-manager-config>
-```
-
-The target requires Python >= 3.11 but does not run `pip install`.
-
-PyYAML third-party license text is distributed beside the zipapp:
-
-```text
-manager/THIRD_PARTY_LICENSES/PyYAML.txt
-```
+The trusted engineering Publisher can produce an independent schema-v5 Product Catalog artifact and pass its trusted revision to the runtime builder with `--catalog-artifact` and `--catalog-revision`, in addition to `--wheelhouse`. Ordinary Catalog updates use the existing Publisher's `--install-product` operation with trusted expected revision and active parent; no Controller or PPU rebuild is required.
 
 ## 5. Runtime manifest
 
@@ -174,13 +131,15 @@ runtime/
 │   ├── node_modules/
 │   └── ... Vinext standalone runtime files
 └── manager/
-    ├── manager.pyz
+    ├── run-manager.py
+    ├── prepare-venv.py
+    ├── wheelhouse/
     ├── catalog/          # approved product seed and execution data
     │   ├── product.sqlite3
     │   ├── product-revision.json
     │   └── data/opf/programming-routes/...
     └── THIRD_PARTY_LICENSES/
-        └── PyYAML.txt
+        └── ... wheel-supplied license texts
 ```
 
 `console/node_modules/**` is the only allowed `node_modules` location in a Control Station runtime release. Generic Common Release Format packaging continues to reject arbitrary `node_modules` payloads; `scripts/control-station-release.py` first validates the Control Station runtime contract and narrows the exception to the Vinext standalone Console tree before delegating archive construction to `scripts/product-release.py`.
@@ -223,7 +182,7 @@ Vinext standalone product build
     ↓
 Control Station runtime assembly
     ↓
-Manager zipapp assembly
+Manager Wheelhouse assembly
     ↓
 Control Station release artifact
     ↓
@@ -231,7 +190,7 @@ Common Release Format verification
     ↓
 clean extraction outside the source runtime path
     ↓
-start packaged Manager
+prepare version-specific offline venv and start packaged Manager
     ↓
 start packaged Console/BFF
     ↓
@@ -255,7 +214,7 @@ Passing common-runtime acceptance supports these claims:
 ```text
 Control Station Runtime Package PASS
 Vinext standalone Console/BFF PASS on tested host OS
-Packaged Manager zipapp PASS on tested host OS
+Packaged Manager ASGI PASS on tested host OS
 Common Release Format integration PASS
 Clean extraction runtime startup PASS
 Console/BFF -> Manager local route PASS
@@ -271,13 +230,13 @@ Platform adapters consume the same common application contract:
 Control Station runtime payload
         |
         +-- macOS launchd adapter      # unsigned .pkg pilot implemented
-        +-- Linux systemd adapter      # pending
+        +-- Linux systemd adapter      # source-reference profile
         +-- Windows SCM adapter        # unsigned MSI pilot implemented
 ```
 
 The adapters own filesystem placement, service definitions, privileges, install lifecycle and host-specific logging integration. They must not fork the Console/BFF or Manager application behavior by operating system.
 
-The macOS and Windows pilots deliberately keep Node.js and Python external. macOS records validated absolute executable paths for `launchd`; Windows resolves supported system-wide runtime locations from its SCM launch wrappers. Both separate immutable application payload from mutable configuration/state/logs. Signing and full upgrade/rollback remain outside these pilots.
+macOS requires compatible local Node.js and full CPython with ensurepip. Windows stages a full pinned CPython and Node.js with the MSI. Both prepare a version-specific offline venv and separate immutable payload from mutable configuration/state/logs. Final native installer, upgrade/rollback, and air-gapped evidence remain required before Gate 2. Signing/notarization is outside this migration.
 
 ### Product Catalog authority and recovery
 
