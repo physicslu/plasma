@@ -32,7 +32,7 @@ Outside the reviewed STM32F1 cohorts, no L1 group has an existing reviewed Progr
 
 ## Source and verification
 
-Current Provider: `plasma-openocd` `0.12.0+dev`, upstream `5088db4c9154ca833c6d558381074b33672e127a`. The pinned x86 engine ID is `0.12.0+dev-5088db4c9154-82b1547e404c5d51`; artifact SHA-256 is `e58c4942eb2b89c267a815f9d70792f7684225a1e020dbbb3a3413e582b9faff`. These values come from [engine artifact pins](../../release/plasma-openocd-engine-artifacts.json) and the artifact from CI run `46376368452`; `openocd-runtime.py verify` passed against the downloaded artifact and sidecar.
+Current Provider: `plasma-openocd` `0.12.0+dev`, upstream `5088db4c9154ca833c6d558381074b33672e127a`. The pinned x86 engine ID is `0.12.0+dev-5088db4c9154-82b1547e404c5d51`; artifact SHA-256 is `e58c4942eb2b89c267a815f9d70792f7684225a1e020dbbb3a3413e582b9faff`. These values come from [engine artifact pins](../../release/plasma-openocd-engine-artifacts.json) and the byte-identical artifact from successful CI run `46443059762`; `openocd-runtime.py verify` passed against the downloaded artifact and sidecar.
 
 - **PASS:** 72 focused qualification, catalog projection, NXP candidate, and isolated SQLite tests (267 subtests). The SQLite suite includes import parity, stage, publish, rollback, tamper, and negative admission cases.
 - **PASS:** 36 Provider binding, route admission, and Unified Engine contract tests (8 subtests).
