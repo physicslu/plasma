@@ -511,6 +511,20 @@ Required work:
 
 Do not weaken Linux peer authentication or G13 to fit another platform; M4 needs each platform's own peer authentication behind a separate Gate 1.
 
+**Owner roadmap clarification (2026-12-01) — dedicated Mock Mode page and delivery order (TODO, not implementation approval):**
+
+Mock Mode is a separate product page providing the PMode programming experience without a physical PPU. It is not a global Hardware/Simulation mode switch, a second Manager or an EMode/engineering demonstration. Reuse the existing PMode components, programming workflow, REST/SSE contracts, Manager Batch/Job logic and built-in Mock PPU; inventory existing implementation before adding missing functionality. Keep physical and Mock admission, device identity, records and statistics isolated; simulated PASS must never count as physical programming or L3 HIL evidence. Native product packaging must respect the M4 platform gaps above; do not bypass peer authentication or admission safeguards.
+
+Delivery sequence (Controller workstream, not a new global dependency for unrelated ICPN/FPGA work):
+
+1. Phase 1A — finish FastAPI PR #1580 qualification, owner Gate 2 merge and authorized deployment/regression verification.
+2. Phase 1B — Manager/BFF SSE backend, reconnect/snapshot recovery and bounded subscribers, in its own PR.
+3. Phase 1C — React EventSource integration for PMode and affected consumers; retire redundant polling only after parity/recovery acceptance.
+4. Product Mock Mode — assess existing built-in Mock PPU and independent page, complete PMode parity for IC/image/profile selection, Site selection, Batch start/stop, simulated supported operations and Cycle History/results; clearly mark simulation and enforce no physical PPU access. Qualify local no-hardware operation and address M4 native portability under separately scoped approval.
+5. Public Mock Demo — expose only the shared Mock Mode page, not EMode or physical control endpoints; isolate visitors and enforce server-side Mock-only routing, resource bounds and disposable demo state. Evaluate Cloudflare/Render deployment using the existing managed demo profile; provider choice and deployment are not approved here.
+
+Complete the FastAPI/SSE sequence before new Mock-page implementation. Full Pydantic/OpenAPI schema modernization is a separate follow-up, not a hard dependency for Mock Mode unless an actual interface gap requires it. This entry records the roadmap only; no executable change, deployment, hardware operation, WBS completion or merge authorization.
+
 ### Real Provider and Physical IC Quantity Handoff
 
 **Status:** TODO / deferred from the current 1-4 technical-debt sequence
