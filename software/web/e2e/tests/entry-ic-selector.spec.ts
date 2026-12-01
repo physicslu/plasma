@@ -248,7 +248,8 @@ test("IC Selector first enriched result renders without page error and paginatio
   await page.getByRole("listitem").first().click();
   await expect(page.getByRole("heading", { name: "STM32F103C8T6" })).toBeVisible();
   const deviceInfo = page.locator('[data-profile-section="device"]');
-  await expect(deviceInfo.getByText("STM32F103C8T6", { exact: true })).toBeVisible();
+  // ICPN is displayed once as the selected detail heading, not repeated in the device table.
+  await expect(deviceInfo.getByText("STM32F103C8T6", { exact: true })).toHaveCount(0);
   await expect(deviceInfo.getByText("STM32F103C8", { exact: true })).toBeVisible();
   await expect(deviceInfo.getByText("LQFP", { exact: true })).toBeVisible();
   await expect(deviceInfo.getByText("48", { exact: true })).toBeVisible();
@@ -328,4 +329,48 @@ test("IC Management local save survives reload and appears only in Selector look
   await page.getByRole("link", { name: "Open IC Selector" }).click();
   await page.getByRole("textbox", { name: "Search admitted ICPN" }).fill("LOCAL123");
   await expect(page.getByText(/^(CUSTOMER · UNVERIFIED|客戶自建 · 未驗證) · r1$/)).toBeVisible();
+});
+
+
+test("IC Selector history adapts to language, theme and narrow viewports", async ({ page }) => {
+  await page.addInitScript(() => {
+    if (!localStorage.getItem("plasma.ic-selector.search-history.v1")) {
+      localStorage.setItem("plasma.ic-selector.search-history.v1", JSON.stringify(["STM32F103C8T6", "STM32F1"]));
+    }
+  });
+  await page.goto("/devices");
+  const search = page.getByRole("textbox", { name: "Search admitted ICPN" });
+  const history = page.locator(".icSelectorHistory");
+  const theme = page.getByRole("group", { name: "Theme" });
+  const language = page.getByRole("group", { name: "Language" });
+  const palette = () => history.evaluate(element => {
+    const style = getComputedStyle(element);
+    const first = element.querySelector(".icSelectorHistoryRow button")!;
+    return { background: style.backgroundColor, text: getComputedStyle(first).color };
+  });
+  await theme.getByRole("button", { name: "Light", exact: true }).click();
+  await language.getByRole("button", { name: "繁中", exact: true }).click();
+  await search.click();
+  await expect(history).toBeVisible();
+  await expect(history).toContainText("最近搜尋紀錄");
+  await expect(history.getByRole("button", { name: "清除全部" })).toBeVisible();
+  const light = await palette();
+  await theme.getByRole("button", { name: "Dark", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await language.getByRole("button", { name: "EN", exact: true }).click();
+  await search.click();
+  await expect(history).toContainText("Recent searches");
+  await expect(history.getByRole("button", { name: "Clear all" })).toBeVisible();
+  const dark = await palette();
+  expect(dark.background).not.toBe(light.background);
+  expect(dark.text).not.toBe(light.text);
+  await expect(history.locator(".icSelectorHistoryRow")).toHaveCount(2);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(search).toBeVisible();
+  await expect(history).toBeVisible();
+  expect(await history.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+  await expect(history.getByRole("button", { name: "Remove search STM32F103C8T6" })).toBeVisible();
+  await language.getByRole("button", { name: "繁中", exact: true }).click();
+  await search.click();
+  await expect(history).toContainText("最近搜尋紀錄");
 });
