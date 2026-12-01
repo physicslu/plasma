@@ -209,7 +209,6 @@
 - **Current** · `Handoff` · `2026-11-12` — [Legacy Gateway Batch 退場清冊（PR-F）](development/handoff/2026-11-12-legacy-gateway-batch-retirement-inventory.md)：逐一判定刪除／遷移／保留的依賴清冊；兩個擋住排程的發現（Mock 介面缺 run_operations、server-batch-api 型別已被 managed 路徑共用）；Read Memory 與 Mock/CD 保留規則；PR-F 完成前不得宣稱 Legacy Gateway Batch 已退場。
 - **Current** · `Handoff` · `2026-11-14` — [PR-C H1 Site 2 HIL 驗收](development/handoff/2026-11-14-prc-h1-site2-hil.md)：真實 Z2 與 Blue Pill 兩輪實機驗收皆 PASS，涵蓋 canonical 入口的 activation（gen 19→20）與 Resource Reuse 兩條路徑；單一 Job、無重試、Job Binding 與 Resource Set 相符、readback 等於預期 Image、SAFE_OFF 已驗證；退場的 alias 路由回 410（經 BFF 為 404）；多 Site 仍為 NOT_RUN（此 PPU 僅一個實機 Site），BFF per-Target capability 在此站的 mutable registry 政策下未執行，reset 序列未入 receipt。
 - **Reference** · `Site 2` · `PR #1304 Draft` · `Host-only` — [Site 2 REST Flash 失敗診斷（2026-11-05）](development/site2-rest-flash-diagnosis-20261105.md)：既有失敗 Job 的 C3 Adapter／OpenOCD／SAFE_OFF 證據缺口與存取限制；不代表真實故障根因已確認或 Z2 實機 Flash PASS。
-- **Plan** · `Gate 1` · `PR #1265 Draft` · `Host-only` — [OpenOCD 5088 ARMv7 CI Build Cache Optimization](development/openocd5088-armv7-ci-build-cache.md)：依實際編譯輸入內容建立快取，保留每次驗證、重新封裝及最新 HEAD Evidence；未合併、不部署、不操作實機。
 
 ## Deployment
 
@@ -311,7 +310,7 @@ STM32F103 OpenOCD qualification: [v7](architecture/openocd-software-qualificatio
 - **Current** — [STM32H5 Host-only Readback Guard v1](architecture/st-h5-host-readback-guard-v1.md)：190 顆 H5 合成讀值的安全邊界測試；失敗／fallback／不匹配一律阻擋，不代表實機燒錄資格.
 - **Current** — [STM32C5 Host-only STLDR Source Guard v1](architecture/st-c5-host-loader-table-v1.md)：139 exact DFP／33 base-only 的離線 Loader 來源與 Tcl array 測試，不能執行燒錄.
 - **Current** — [Versioned OpenOCD Provider Registry v1](architecture/openocd-versioned-provider-registry-v1.md)：將 Upstream／ST 來源與 x86／ARMv7 Artifact SHA-256 分離，沒有實機安裝證據不宣稱可燒錄。
-- **Plan** · `Gate 1 Design-only` · `NOT_DEPLOYED` — [Unified PLASMA OpenOCD Engine & Generic Engine Retirement](architecture/plasma-unified-openocd-engine-gate1.md)：兩套 Engine 的 Source／Build／Caller Gap Audit、Unified Artifact v3、Install／Selection／Rollback 契約、Migration 與 Host-only／HIL Acceptance；未實作、HIL NOT_RUN。
+- **Current** · `Final Consolidation` — [Unified PLASMA OpenOCD Engine](architecture/plasma-unified-openocd-engine-gate1.md)：唯一 Production／Catalog Provider（`plasma-openocd` 0.12.0+dev 5088db4c, Manifest v3）；Generic 與 Legacy Native 產品路徑已移除；L2 以 source lock v2 重新綁定、L3 以 U2 HIL 重新綁定（§21）。
 - **Current** — [ICPN Backend Candidate Registry v1](architecture/icpn-backend-candidate-registry-v1.md)：H5／C5 合計 362 顆來源鎖定的唯讀候選資訊，與 Production Backend Mapping、燒錄資格分離。
 - **Plan** · `proposed contract` — [Device Support and Validation](architecture/device-support-validation.md)
 - **Plan** — [Device Support / Hardware Execution / OpenOCD Architecture](architecture/device-support-hardware-openocd.md)：PoC 維持 PYNQ + Python；Production 將 Programmer Backend、stable Plasma HW API、UIO/MMIO/DMA/IRQ 與 PL protocol engine 分層，並避免 OpenOCD per-bit bit-banging。

@@ -19,7 +19,12 @@ from .runtime_evidence_root import default_runtime_evidence_root, source_files_a
 
 ICPN = "MKL25Z128VLK4"
 VENDOR = "NXP"
+# Commit of the reviewed 0.12.0 source evidence (historical research records).
 CURRENT = "9ea7f3d647c8ecf6b0f1424002dfc3f4504a162c"
+# ADR-0011: the current provider is the Unified engine; this lock binds its
+# official KL25 Tcl and chains to the 0.12.0 source review above.
+UNIFIED_CFG_LOCK = "release/openocd-qualification/nxp-kl25-unified-target-config-source-lock-v1.json"
+ENGINE_INPUTS = "release/plasma-openocd-engine.json"
 LEGACY = "56b8d93fbe61a78dc903d770820d6d896b6d8134"
 REGISTRY_ID = "adr0002-nxp-kl25-current-openocd-candidate-review-v1"
 
@@ -27,7 +32,6 @@ REGISTRY_ID = "adr0002-nxp-kl25-current-openocd-candidate-review-v1"
 # Treat the old executor as a historical negative-control, never as authority
 # for the approved provider revision.
 BLOBS = {
-    "release/openocd.json": "08c884b1bf6f5999c6d34c090992a8b59d85971d",
     "data/device-catalog/research/nxp-kl25-current-source-review-v2.json":
         "92b526ed30b2e159e45f3eff2e3b59fff2f86e72",
     "data/device-catalog/research/nxp-kl25-commercial-icpn.csv":
@@ -42,11 +46,10 @@ BLOBS = {
         "aa8424d05e5ac913dffa5f774befd284a0aa0776",
 }
 # All research records must be present together or wholly absent in a slim
-# installation. The Production Catalog CSV and release pin are checked after source availability.
+# installation. The Production Catalog CSV is checked after source availability.
 RESEARCH_FILES = tuple(rel for rel in BLOBS if rel not in (
-    "release/openocd.json",
     "data/device-catalog/research/nxp-kl25-commercial-icpn.csv",
-))
+)) + (UNIFIED_CFG_LOCK, ENGINE_INPUTS)
 BLOCKERS = (
     "CURRENT_OPENOCD_TRANSPORT_DRIVER_SEMANTICS_NOT_REQUALIFIED",
     "EXACT_SILICON_REVISION_FLASH_GEOMETRY_NOT_QUALIFIED",
@@ -91,18 +94,24 @@ class NxpKl25QualificationProvider:
                 _read_locked(root, rel)
 
         source_review = payload["data/device-catalog/research/nxp-kl25-current-source-review-v2.json"]
-        release = payload["release/openocd.json"]
+        unified = json.loads((root / UNIFIED_CFG_LOCK).read_text(encoding="utf-8"))
+        engine = json.loads((root / ENGINE_INPUTS).read_text(encoding="utf-8")).get("upstream", {})
         delta = payload["data/device-catalog/research/nxp-kl25-openocd-provider-delta-v1.json"]
         fcf = payload["data/device-catalog/research/nxp-kl25-fcf-sector-safety-v1.json"]
         legacy = payload["data/ic-support/benchmarks/nxp-kl25/backend-implementation-lock.json"]
         adapter = payload["data/ic-support/benchmarks/nxp-kl25/vendor-neutral-admission-adapter-contract-v1.json"]
 
+        reviewed_files = source_review.get("source_files", {})
         _require(
-            release.get("engine") == "openocd"
-            and release.get("version") == "0.12.0"
-            and release.get("source_commit") == CURRENT
-            and release.get("runtime_id") == "0.12.0-9ea7f3d647c8",
-            "approved provider release changed",
+            unified.get("source_commit") == engine.get("commit")
+            and unified.get("previous_source_review", {}).get("source_commit") == CURRENT
+            and all(unified.get("target_configs", {}).get(rel, {}).get("v0_12_0_git_blob_sha1")
+                    == reviewed_files.get(rel, {}).get("git_blob")
+                    for rel in ("tcl/target/kl25.cfg", "tcl/target/klx.cfg"))
+            and unified.get("flash_driver", {}).get("v0_12_0_git_blob_sha1")
+            == reviewed_files.get("src/flash/nor/kinetis.c", {}).get("git_blob")
+            and unified.get("non_claims", {}).get("catalog_level_promoted") is False,
+            "Unified engine KL25 CFG lock does not bind the engine and the reviewed source",
         )
         _require(
             legacy.get("commit") == LEGACY
@@ -167,7 +176,7 @@ class NxpKl25QualificationProvider:
                     and upstream[rel]["bytes"] > 0
                     for rel, blob in expected_blobs.items())
             and source_review.get("provider", {}).get("source_commit") == CURRENT
-            and source_review["provider"].get("runtime_id") == release["runtime_id"]
+            and source_review["provider"].get("runtime_id") == "0.12.0-9ea7f3d647c8"
             and source_review["provider"].get("target_config") == "tcl/target/kl25.cfg"
             and source_review["provider"].get("flash_driver") == "kinetis"
             and source_review.get("historical_non_authority", {}).get("commit") == LEGACY
@@ -246,10 +255,10 @@ class NxpKl25QualificationProvider:
             "source-only audit may not grant qualification or execution",
         )
         self._provider = {
-            "provider_id": "openocd-upstream",
-            "version": release["version"],
-            "source_commit": CURRENT,
-            "runtime_id": release["runtime_id"],
+            "provider_id": "plasma-openocd",
+            "version": engine["version"],
+            "source_commit": engine["commit"],
+            "runtime_id": f"{engine['version']}-{engine['commit'][:12]}",
             "target_config": "tcl/target/kl25.cfg",
             "flash_driver": "kinetis",
         }

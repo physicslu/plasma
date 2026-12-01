@@ -347,7 +347,7 @@ def test_z2_ps_backend_keeps_pynq_python_and_hardware_boundary_closed() -> None:
     assert "PLASMA_Z2_OPENOCD_RUNTIME_TOOL" in source
     # ADR-0011 / U2: Kit-pinned Unified engine, selected in the transaction;
     # the Generic receipt and its hardware_runtime_ready flag are retired.
-    assert "--require-unified" in source
+    assert "--require-unified" not in source       # v3 is the only accepted schema
     assert '--openocd-engine-id "$openocd_engine_id"' in source
     assert "$product_root/bootstrap/ppu_site_engine.py" in source
     assert "openocd-runtime.json" not in source

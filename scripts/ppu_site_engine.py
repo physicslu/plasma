@@ -21,10 +21,10 @@ the engine its Kit pins (``selection_for_engine`` + the coordinator journal).
 ``list``
     Installed engines (with/without manifest) and the current selection.
 
-Engines installed before U2 (``plasma-engine.json`` v1, the hand-installed
-Native candidates) stay readable for an explicit rollback; nothing here
-installs or guesses them. No path, version or build ID of any engine is
-written in source here.
+Only the Unified engine (ADR-0011, Manifest v3) is selectable. A rollback to a
+pre-Unified Runtime restores the previous selection record bytes and that
+Runtime's own control plane; nothing here reads or guesses retired engines.
+No path, version or build ID of any engine is written in source here.
 """
 from __future__ import annotations
 
@@ -47,9 +47,6 @@ ENGINE_SCHEMA = "plasma.ppu.site-worker-engine.v1"
 # Unified engine (openocd-runtime.py install, manifest schema_version 3).
 UNIFIED_MANIFEST_NAME = "plasma-runtime.json"
 UNIFIED_ROLE = "plasma-openocd-engine"
-# Pre-U2 Native engines; read-only, kept for explicit rollback.
-MANIFEST_NAME = "plasma-engine.json"
-MANIFEST_SCHEMA = "plasma.ppu.openocd-engine.v1"
 SUPPORTED_DRIVER_ABI = {"plasma_swd": frozenset({5})}
 ADMISSION_NAME = "plasma_swd_site_admission.py"
 RUNTIME_ID = re.compile(r"[0-9A-Za-z][0-9A-Za-z.+_-]{0,127}\Z")
@@ -194,41 +191,28 @@ def _read_object(path: Path, missing: str) -> dict[str, Any]:
 def _manifest(root: Path) -> dict[str, Any]:
     """Normalized engine manifest of an installed engine directory.
 
-    A Unified engine carries the v3 ``plasma-runtime.json`` written by
-    ``openocd-runtime.py install``; a pre-U2 Native engine its v1
-    ``plasma-engine.json``. Any other directory (for example the retired
-    Generic engine, schema 2, which has no Site driver) is not selectable.
+    Only a Unified engine (the v3 ``plasma-runtime.json`` written by
+    ``openocd-runtime.py install``) is selectable. Any other directory (a
+    retired Generic or pre-Unified Native engine) is not.
     """
     unified = root / UNIFIED_MANIFEST_NAME
-    if unified.exists() or unified.is_symlink():
-        _need(unified.is_file() and not unified.is_symlink(), "ENGINE_MANIFEST_INVALID")
-        data = _read_object(unified, "ENGINE_NOT_INSTALLED_BY_TOOL")
-        _need(data.get("schema_version") == 3, "ENGINE_NOT_SITE_CAPABLE")
-        _need(data.get("role") == UNIFIED_ROLE and data.get("engine_id") == root.name,
-              "ENGINE_MANIFEST_INVALID")
-        for field in ("binary_sha256", "admission_sha256", "payload_sha256"):
-            _need(type(data.get(field)) is str and HEX64.fullmatch(data[field]) is not None,
-                  "ENGINE_MANIFEST_INVALID")
-        return {"manifest_schema": 3, "engine_id": root.name,
-                "openocd_version": data.get("upstream_version"),
-                "upstream_commit": data.get("upstream_commit"),
-                "openocd_sha256": data["binary_sha256"],
-                "admission_sha256": data["admission_sha256"],
-                "payload_sha256": data["payload_sha256"],
-                "build_inputs_sha256": data.get("build_inputs_sha256"),
-                "adapter_driver": data.get("adapter_driver"),
-                "driver_abi": data.get("driver_abi")}
-    data = _read_object(root / MANIFEST_NAME, "ENGINE_NOT_INSTALLED_BY_TOOL")
-    _need(data.get("schema") == MANIFEST_SCHEMA and data.get("runtime_id") == root.name,
+    _need(not unified.is_symlink(), "ENGINE_MANIFEST_INVALID")
+    data = _read_object(unified, "ENGINE_NOT_INSTALLED_BY_TOOL")
+    _need(data.get("schema_version") == 3, "ENGINE_NOT_SITE_CAPABLE")
+    _need(data.get("role") == UNIFIED_ROLE and data.get("engine_id") == root.name,
           "ENGINE_MANIFEST_INVALID")
-    return {"manifest_schema": 1, "engine_id": root.name,
-            "openocd_version": data.get("openocd_version"),
-            "upstream_commit": data.get("openocd_source_sha"),
-            "openocd_sha256": data.get("openocd_sha256"),
-            "admission_sha256": data.get("admission_sha256"),
+    for field in ("binary_sha256", "admission_sha256", "payload_sha256"):
+        _need(type(data.get(field)) is str and HEX64.fullmatch(data[field]) is not None,
+              "ENGINE_MANIFEST_INVALID")
+    return {"manifest_schema": 3, "engine_id": root.name,
+            "openocd_version": data.get("upstream_version"),
+            "upstream_commit": data.get("upstream_commit"),
+            "openocd_sha256": data["binary_sha256"],
+            "admission_sha256": data["admission_sha256"],
+            "payload_sha256": data["payload_sha256"],
+            "build_inputs_sha256": data.get("build_inputs_sha256"),
             "adapter_driver": data.get("adapter_driver"),
-            "driver_abi": data.get("driver_abi"),
-            "adapter_khz": data.get("adapter_khz")}
+            "driver_abi": data.get("driver_abi")}
 
 
 def _driver_fields(data: Mapping[str, Any]) -> tuple[str, int]:
@@ -257,10 +241,8 @@ def _verified_engine(engine_id: str, *, base: Path, require_root: bool) -> tuple
 
 def selection_record(root: Path, manifest: Mapping[str, Any],
                      adapter_khz: int | None = None) -> dict[str, Any]:
-    """``adapter_khz``: the Runtime's chosen SWCLK (default: the engine's
-    manifest value for a pre-U2 engine, else ``DEFAULT_ADAPTER_KHZ``)."""
-    khz = adapter_khz if adapter_khz is not None else manifest.get("adapter_khz",
-                                                                   DEFAULT_ADAPTER_KHZ)
+    """``adapter_khz``: the Runtime's chosen SWCLK (default ``DEFAULT_ADAPTER_KHZ``)."""
+    khz = adapter_khz if adapter_khz is not None else DEFAULT_ADAPTER_KHZ
     _need(type(khz) is int and 0 < khz <= 100_000, "ADAPTER_KHZ_INVALID")
     return {"schema": ENGINE_SCHEMA, "openocd_root": str(root),
             "openocd_sha256": manifest["openocd_sha256"],

@@ -20,6 +20,14 @@ from plasma_web.device_catalog import (
     get_default_device_catalog,
 )
 from plasma_web.programming_qualification import get_default_programming_qualification_registry
+from plasma_web.openocd_software_qualification import (
+    get_default_openocd_software_qualification_registry,
+)
+
+
+def _current_source_lock_id() -> str:
+    """Route references name the current (Unified) provider source lock."""
+    return get_default_openocd_software_qualification_registry().source_lock_id
 from plasma_web.catalog_sqlite_selector import read_selector_view
 from plasma_web import legacy_device_selector as selector
 
@@ -777,7 +785,7 @@ def test_l1_to_l2_uses_existing_exact_provider_applicability(tmp_path: Path, mon
     status, body = selector.search_response(f"q={record.identifier}&levels=2,3")
     assert status == 200 and body["total_count"] >= 1
     matching = next(item for item in body["results"] if item["icpn"] == record.identifier)
-    assert matching["programming_qualification"]["provider"]["provider_id"] == "openocd-upstream"
+    assert matching["programming_qualification"]["provider"]["provider_id"] == "plasma-openocd"
     assert revision != initial
     target = tmp_path / "product.sqlite3"
     product_revision = repo.export_product_snapshot(target, expected_source_revision=revision, actor="owner")
@@ -887,7 +895,7 @@ def test_historical_ufqfpn36_route_rejects_corrected_vfqfpn36_identity(
         "density_class": "medium",
         "ordering_authority_id": authority["authority_id"],
         "ordering_source_blob": ordering_lock["git_blob_sha1"],
-        "provider_source_lock_id": provider.source_lock_id,
+        "provider_source_lock_id": provider.historical_source_lock_id,
         "programming_group_id": provider._programming_groups_by_profile[
             "stm32f1-medium-density-flash-v0"]["group_id"],
         "geometry_id": geometry_id,
@@ -989,7 +997,7 @@ def test_xl_exact_twenty_isolated_publish_and_rollback(tmp_path: Path) -> None:
             "base_device": record.base_device, "density_class": "xl",
             "ordering_authority_id": ordering["authority_id"],
             "ordering_source_blob": ordering_lock["git_blob_sha1"],
-            "provider_source_lock_id": provider.source_lock_id,
+            "provider_source_lock_id": provider.historical_source_lock_id,
             "programming_group_id": group["group_id"],
             "geometry_id": geometry_id,
             "package_route_source": {"path": route_lock["path"],
@@ -1125,7 +1133,7 @@ def test_low_density_twelve_publish_from_l1_without_active_profile(
         }
         packet["fact_references"] = {
             "identity": f"{identity_lock['path']}#{record.identifier}",
-            "route": f"{qualification['provider_source_lock_id']}#{record.target_config}",
+            "route": f"{_current_source_lock_id()}#{record.target_config}",
             "geometry": f"{app_row['geometry_profile_path']}#{app_row['geometry_git_blob_sha1']}",
             "operations": f"{qualification['qualification_id']}#{group['group_id']}",
         }
@@ -1288,7 +1296,7 @@ def test_locked_source_admits_new_profile_without_python_exact_registry(
         "geometry_git_blob_sha1": exact["geometry_git_blob_sha1"],
         "exact_applicability_git_blob_sha1": _git_blob_sha1(app_bytes)}
     packet["fact_references"] = {"identity": f"{identity_lock['path']}#{record.identifier}",
-        "route": f"{qualification['provider_source_lock_id']}#{record.target_config}",
+        "route": f"{_current_source_lock_id()}#{record.target_config}",
         "geometry": f"{exact['geometry_profile_path']}#{exact['geometry_git_blob_sha1']}",
         "operations": f"{qualification['qualification_id']}#{group['group_id']}"}
     packet_path.write_text(json.dumps(packet))

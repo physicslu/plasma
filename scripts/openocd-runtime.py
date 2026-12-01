@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Build, verify, and install a Plasma-owned OpenOCD runtime artifact.
+"""Package, verify, qualify and install the Unified PLASMA OpenOCD Engine (ADR-0011).
 
-The runtime is versioned independently from the PPU application release and is
-installed below /opt/plasma/programming-engines/openocd. Packaging and
-installation do not enable physical programming. The artifact manifest keeps
-hardware_runtime_ready false until a later Z2/adapter/target qualification
-explicitly promotes that boundary.
+One engine (OpenOCD upstream + plasma_swd + plasma_ extension CFG), one
+Manifest (schema v3), installed immutable and content-addressed below
+<product>/programming-engines/openocd/<engine_id>. Installing never selects an
+engine; the root-owned Site Worker selection does (scripts/ppu_site_engine.py).
 """
 
 from __future__ import annotations
@@ -27,8 +26,6 @@ from pathlib import Path, PurePosixPath
 from typing import Mapping, Sequence
 
 ROOT_NAME = "plasma-openocd"
-SCHEMA_VERSION = 1            # legacy: install_root bound to runtime_id
-SCHEMA_VERSION_V2 = 2         # relocatable, content-addressed engine_id
 ENGINE_ID_DIGEST_CHARS = 16
 # Pre-install rejection contract (shared with plasmactl and the kit tool).
 EXIT_PREINSTALL_REFUSED = 3
@@ -280,119 +277,6 @@ def _validate_version(value: str) -> str:
     return version
 
 
-def build_artifact(
-    *,
-    prefix: Path,
-    output_dir: Path,
-    version: str,
-    source_commit: str,
-    architecture: str,
-    build_inputs: Mapping[str, object] | None = None,
-) -> dict[str, object]:
-    """Package an installed prefix as a relocatable, content-addressed engine.
-
-    ``build_inputs`` is the external provenance of the build (base image,
-    toolchain, recipe, source date); it never changes the payload identity.
-    """
-    if not isinstance(build_inputs, Mapping) or not build_inputs:
-        raise OpenOCDRuntimeArtifactError("OpenOCD build inputs are required")
-    build_inputs = dict(build_inputs)
-    prefix = prefix.resolve()
-    output_dir = output_dir.resolve()
-    version = _validate_version(version)
-    source_commit = _validate_source_commit(source_commit)
-    architecture = _normalize_architecture(architecture)
-    host_architecture = _normalize_architecture(platform.machine())
-    if host_architecture != architecture:
-        raise OpenOCDRuntimeArtifactError(
-            f"build host architecture mismatch: expected {architecture}, got {host_architecture}"
-        )
-    binary = prefix / "bin" / "openocd"
-    scripts = prefix / "share" / "openocd" / "scripts"
-    if not binary.is_file() or not os.access(binary, os.X_OK):
-        raise OpenOCDRuntimeArtifactError(f"OpenOCD executable is missing: {binary}")
-    for required in (scripts / "target", scripts / "interface"):
-        if not required.is_dir():
-            raise OpenOCDRuntimeArtifactError(
-                f"OpenOCD installed script directory is missing: {required}"
-            )
-    elf_architecture = _elf_architecture(binary)
-    if elf_architecture != architecture:
-        raise OpenOCDRuntimeArtifactError(
-            f"OpenOCD binary architecture mismatch: expected {architecture}, got {elf_architecture}"
-        )
-    probed_version, version_banner = _probe_openocd(binary)
-    if probed_version != version:
-        raise OpenOCDRuntimeArtifactError(
-            f"OpenOCD version mismatch: expected {version}, got {probed_version}"
-        )
-    dependencies = _ldd_dependencies(binary)
-
-    runtime_id = f"{version}-{source_commit[:12]}"
-    output_dir.mkdir(parents=True, exist_ok=True)
-
-    with tempfile.TemporaryDirectory(prefix="plasma-openocd-runtime-") as temporary:
-        root = Path(temporary) / ROOT_NAME
-        payload = root / "payload"
-        root.mkdir(parents=True)
-        shutil.copytree(prefix, payload, symlinks=False)
-        payload_sha256 = _payload_sha256(payload)
-        engine_id = engine_id_for(runtime_id, payload_sha256)
-        artifact = output_dir / f"plasma-openocd-{engine_id}-linux-{architecture}.tar.gz"
-        sidecar = Path(str(artifact) + ".sha256")
-        if artifact.exists() or sidecar.exists():
-            raise OpenOCDRuntimeArtifactError(f"refusing to overwrite existing artifact: {artifact}")
-        manifest = {
-            "schema_version": SCHEMA_VERSION_V2,
-            "role": "plasma-openocd-runtime",
-            "platform": "linux",
-            "architecture": architecture,
-            "openocd_version": version,
-            "source_commit": source_commit,
-            "runtime_id": runtime_id,
-            "engine_id": engine_id,
-            "payload_sha256": payload_sha256,
-            "build_inputs": build_inputs,
-            "build_inputs_sha256": _canonical_sha256(build_inputs),
-            "relocatable": True,
-            "binary": "payload/bin/openocd",
-            "scripts_root": "payload/share/openocd/scripts",
-            "build_probe": {
-                "version_banner": version_banner,
-                "shared_library_dependencies": dependencies,
-            },
-            "qualification_boundary": {
-                "hardware_runtime_ready": False,
-                "starts_openocd_service": False,
-                "qualifies_swd_jtag": False,
-                "qualifies_target_power_reset": False,
-                "qualifies_real_ic": False,
-            },
-        }
-        (root / "runtime.json").write_text(
-            json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-        )
-        _write_internal_hashes(root)
-        _write_reproducible_archive(root, artifact)
-    _write_sidecar(artifact)
-    artifact_sha256 = _sha256(artifact)
-    return {
-        "result": "PASS",
-        "artifact": str(artifact),
-        "sidecar": str(sidecar),
-        "runtime_id": runtime_id,
-        "engine_id": engine_id,
-        "openocd_version": version,
-        "architecture": architecture,
-        "source_commit": source_commit,
-        "payload_sha256": payload_sha256,
-        "build_inputs_sha256": manifest["build_inputs_sha256"],
-        "artifact_sha256": artifact_sha256,
-        "packaging_policy": "normalized-tar-gzip-v1",
-        "hardware_runtime_ready": False,
-    }
-
-
 def _verify_sidecar(artifact: Path, sidecar: Path | None) -> str:
     sidecar = Path(str(artifact) + ".sha256") if sidecar is None else sidecar
     try:
@@ -574,99 +458,9 @@ def verify_artifact(
             raise OpenOCDRuntimeArtifactError("unified engine dependency evidence is invalid")
         return {"result": "PASS", "archive_sha256": archive_sha256, "manifest": manifest,
                 "root": str(root), "binary": str(binary)}
-    if schema not in (SCHEMA_VERSION, SCHEMA_VERSION_V2):
-        raise OpenOCDRuntimeArtifactError(
-            f"runtime manifest mismatch for schema_version: got {schema!r}")
-    required = {
-        "role": "plasma-openocd-runtime",
-        "platform": "linux",
-    }
-    for field, expected in required.items():
-        if manifest.get(field) != expected:
-            raise OpenOCDRuntimeArtifactError(
-                f"runtime manifest mismatch for {field}: expected {expected!r}, "
-                f"got {manifest.get(field)!r}"
-            )
-    architecture = _normalize_architecture(str(manifest.get("architecture", "")))
-    version = _validate_version(str(manifest.get("openocd_version", "")))
-    source_commit = _validate_source_commit(str(manifest.get("source_commit", "")))
-    runtime_id = str(manifest.get("runtime_id", ""))
-    if runtime_id != f"{version}-{source_commit[:12]}":
-        raise OpenOCDRuntimeArtifactError("OpenOCD runtime_id does not match version/source commit")
-    payload_sha256 = manifest.get("payload_sha256")
-    if schema == SCHEMA_VERSION:
-        # Legacy: the install directory is the runtime_id itself.
-        expected_install_root = f"/opt/plasma/programming-engines/openocd/{runtime_id}"
-        if manifest.get("install_root") != expected_install_root:
-            raise OpenOCDRuntimeArtifactError("OpenOCD install_root is not canonical")
-    else:
-        # Relocatable and content-addressed: identity comes from the payload,
-        # no install path is embedded, and provenance is hash-bound.
-        if "install_root" in manifest or manifest.get("relocatable") is not True:
-            raise OpenOCDRuntimeArtifactError("OpenOCD v2 artifact must be relocatable")
-        if not isinstance(payload_sha256, str):
-            raise OpenOCDRuntimeArtifactError("OpenOCD v2 artifact requires payload_sha256")
-        if manifest.get("engine_id") != engine_id_for(runtime_id, payload_sha256):
-            raise OpenOCDRuntimeArtifactError("OpenOCD engine_id does not match its payload")
-        inputs = manifest.get("build_inputs")
-        if (not isinstance(inputs, dict) or not inputs
-                or manifest.get("build_inputs_sha256") != _canonical_sha256(inputs)):
-            raise OpenOCDRuntimeArtifactError("OpenOCD build inputs are missing or not hash-bound")
-    if payload_sha256 is not None:
-        if (
-            not isinstance(payload_sha256, str)
-            or len(payload_sha256) != 64
-            or any(ch not in "0123456789abcdef" for ch in payload_sha256)
-        ):
-            raise OpenOCDRuntimeArtifactError("OpenOCD payload_sha256 is invalid")
-        actual_payload_sha256 = _payload_sha256(root / "payload")
-        if actual_payload_sha256 != payload_sha256:
-            raise OpenOCDRuntimeArtifactError("OpenOCD payload identity mismatch")
-    binary_rel = _safe_relative(manifest.get("binary"), field="binary")
-    scripts_rel = _safe_relative(manifest.get("scripts_root"), field="scripts_root")
-    binary = root / Path(*binary_rel.parts)
-    scripts = root / Path(*scripts_rel.parts)
-    if not binary.is_file() or not os.access(binary, os.X_OK):
-        raise OpenOCDRuntimeArtifactError("OpenOCD artifact binary is missing or not executable")
-    if _elf_architecture(binary) != architecture:
-        raise OpenOCDRuntimeArtifactError("OpenOCD artifact ELF architecture does not match manifest")
-    for required_dir in (scripts / "target", scripts / "interface"):
-        if not required_dir.is_dir():
-            raise OpenOCDRuntimeArtifactError(
-                f"OpenOCD artifact is missing required scripts: {required_dir}"
-            )
-    boundary = manifest.get("qualification_boundary")
-    expected_boundary = {
-        "hardware_runtime_ready": False,
-        "starts_openocd_service": False,
-        "qualifies_swd_jtag": False,
-        "qualifies_target_power_reset": False,
-        "qualifies_real_ic": False,
-    }
-    if boundary != expected_boundary:
-        raise OpenOCDRuntimeArtifactError("OpenOCD runtime qualification boundary is invalid")
-    probe = manifest.get("build_probe")
-    if not isinstance(probe, dict):
-        raise OpenOCDRuntimeArtifactError("OpenOCD runtime build_probe is missing")
-    dependencies = probe.get("shared_library_dependencies")
-    if not isinstance(dependencies, list) or not dependencies or not all(
-        isinstance(item, str) and item for item in dependencies
-    ):
-        raise OpenOCDRuntimeArtifactError(
-            "OpenOCD runtime shared-library dependency evidence is invalid"
-        )
-    if any("not found" in item for item in dependencies):
-        raise OpenOCDRuntimeArtifactError(
-            "OpenOCD runtime build probe contains unresolved dependencies"
-        )
-    return {
-        "result": "PASS",
-        "archive_sha256": archive_sha256,
-        "manifest": manifest,
-        "root": str(root),
-        "binary": str(binary),
-        "hardware_runtime_ready": False,
-    }
+    raise OpenOCDRuntimeArtifactError(
+        "only the Unified PLASMA OpenOCD engine (schema v3) is accepted; "
+        f"got schema_version {schema!r}", code="OPENOCD_ENGINE_NOT_UNIFIED")
 
 
 def _require_install_target(architecture: str) -> str:
@@ -687,18 +481,13 @@ def install_artifact(
     *,
     sidecar: Path | None = None,
     product_root: Path = Path("/opt/plasma"),
-    require_unified: bool = False,
 ) -> dict[str, object]:
-    """Install (or reuse) one engine; a v2 engine lives in its own
-    content-addressed directory, so a different build is never refused as a
-    content mismatch and never overwrites an installed engine.
+    """Install (or reuse) one Unified engine in its own content-addressed
+    directory, so a different build never overwrites an installed engine.
 
     Any refusal raised before the first write is an ``OpenOCDPreinstallRefused``
-    (the target is unchanged); later failures stay ordinary errors.
-
-    ``require_unified`` (PPU Install/Deploy, ADR-0011 / U2): only a v3 Unified
-    PLASMA engine is accepted; a Generic (v1/v2) artifact is refused before
-    any write. The retired Generic receipt is never written for v3.
+    (the target is unchanged); later failures stay ordinary errors. Anything
+    but a v3 Unified engine is refused before any write.
     """
     product_root = product_root.resolve()
     state = {"mutated": False}
@@ -708,8 +497,9 @@ def install_artifact(
 
     try:
         with tempfile.TemporaryDirectory(prefix="plasma-openocd-verify-") as temporary:
-            return _install_steps(artifact, sidecar, product_root, Path(temporary), mutate,
-                                  require_unified=require_unified)
+            verified = verify_artifact(artifact, sidecar=sidecar,
+                                       extract_to=Path(temporary) / "verified")
+            return _install_v3(verified, product_root, mutate)
     except OpenOCDPreinstallRefused:
         raise
     except (OSError, subprocess.SubprocessError, OpenOCDRuntimeArtifactError) as exc:
@@ -717,105 +507,6 @@ def install_artifact(
             raise
         code = getattr(exc, "code", "OPENOCD_PREINSTALL_ERROR")
         raise OpenOCDPreinstallRefused(str(exc), code=code) from exc
-
-
-def _install_steps(artifact: Path, sidecar: Path | None, product_root: Path,
-                   temporary: Path, mutate, *, require_unified: bool = False) -> dict[str, object]:
-    if True:
-        verified = verify_artifact(
-            artifact,
-            sidecar=sidecar,
-            extract_to=temporary / "verified",
-        )
-        manifest = verified["manifest"]
-        assert isinstance(manifest, dict)
-        if manifest.get("schema_version") == SCHEMA_VERSION_V3:
-            return _install_v3(verified, product_root, mutate)
-        if require_unified:
-            raise OpenOCDRuntimeArtifactError(
-                "PPU deployment requires the Unified PLASMA OpenOCD engine (schema v3); "
-                f"got schema_version {manifest.get('schema_version')!r}",
-                code="OPENOCD_ENGINE_NOT_UNIFIED")
-        architecture = _normalize_architecture(str(manifest["architecture"]))
-        _require_install_target(architecture)
-        runtime_id = str(manifest["runtime_id"])
-        # v2: content-addressed directory; legacy v1: the runtime_id itself.
-        install_id = str(manifest.get("engine_id") or runtime_id)
-        source_root = Path(str(verified["root"])) / "payload"
-        engines_root = product_root / "programming-engines" / "openocd"
-        target = engines_root / install_id
-
-        if target.exists():
-            retained = _read_json(target / "plasma-runtime.json")
-            for field in ("runtime_id", "engine_id", "openocd_version", "source_commit",
-                          "architecture", "payload_sha256"):
-                if retained.get(field) != manifest.get(field):
-                    raise OpenOCDRuntimeArtifactError(
-                        f"existing OpenOCD runtime identity mismatch for {field}",
-                        code="OPENOCD_INSTALLED_IDENTITY_MISMATCH",
-                    )
-            _verify_installed_payload(source_root, target)
-        else:
-            mutate()
-            engines_root.mkdir(parents=True, exist_ok=True)
-            staging = engines_root / f".{install_id}.tmp-{os.getpid()}"
-            if staging.exists():
-                shutil.rmtree(staging)
-            shutil.copytree(source_root, staging, symlinks=False)
-            (staging / "plasma-runtime.json").write_text(
-                json.dumps(manifest, indent=2, sort_keys=True) + "\n",
-                encoding="utf-8",
-            )
-            os.replace(staging, target)
-
-        binary = target / "bin" / "openocd"
-        scripts = target / "share" / "openocd" / "scripts"
-        installed_version, version_banner = _probe_openocd(binary)
-        if installed_version != manifest["openocd_version"]:
-            raise OpenOCDRuntimeArtifactError(
-                f"installed OpenOCD version mismatch: expected {manifest['openocd_version']}, "
-                f"got {installed_version}"
-            )
-        dependencies = _ldd_dependencies(binary)
-        for required_dir in (scripts / "target", scripts / "interface"):
-            if not required_dir.is_dir():
-                raise OpenOCDRuntimeArtifactError(
-                    f"installed OpenOCD scripts are missing: {required_dir}"
-                )
-
-        mutate()
-        install_root = product_root / "install"
-        install_root.mkdir(parents=True, exist_ok=True)
-        evidence = {
-            "schema_version": 1,
-            "result": "PASS",
-            "evidence_level": "openocd-runtime-local-install",
-            "runtime_id": runtime_id,
-            "engine_id": manifest.get("engine_id"),
-            "openocd_version": manifest["openocd_version"],
-            "source_commit": manifest["source_commit"],
-            "payload_sha256": manifest.get("payload_sha256"),
-            "build_inputs_sha256": manifest.get("build_inputs_sha256"),
-            "relocatable": manifest.get("relocatable") is True,
-            "architecture": architecture,
-            "binary": str(binary),
-            "scripts_root": str(scripts),
-            "artifact": artifact.name,
-            "artifact_sha256": verified["archive_sha256"],
-            "version_banner": version_banner,
-            "shared_library_dependencies": dependencies,
-            "hardware_runtime_ready": False,
-            "starts_openocd_service": False,
-            "qualification_boundary": dict(manifest["qualification_boundary"]),
-        }
-        evidence_path = install_root / "openocd-runtime.json"
-        temporary_evidence = evidence_path.with_name(f".{evidence_path.name}.tmp-{os.getpid()}")
-        temporary_evidence.write_text(
-            json.dumps(evidence, indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
-        )
-        os.replace(temporary_evidence, evidence_path)
-        return evidence
 
 
 # --- Unified PLASMA OpenOCD Engine (schema v3, ADR-0011) -------------------------------
@@ -1218,21 +909,17 @@ def _run_openocd(binary: Path, scripts: Path, *commands: str) -> tuple[int, str]
 
 
 def qualify_engine(artifact: Path, *, sidecar: Path | None, inputs_path: Path,
-                   product_root: Path, generic_binary: Path | None = None,
-                   generic_scripts: Path | None = None,
-                   generic_flash_drivers_c: Path | None = None) -> dict[str, object]:
+                   product_root: Path) -> dict[str, object]:
     """Host-only acceptance of one installed v3 engine (dummy/noinit; never a Site).
 
     It installs the engine (relocated below ``product_root``) and checks that a
-    reinstall reuses it. It then compares the adapter, target and flash
-    registries against the Generic engine, minus the reviewed upstream removals,
-    checks that plasma_swd refuses to initialize, and validates the STM32F103 C8
-    geometry and the XL extension's two banks.
+    reinstall reuses it. It then checks the required adapter, target and flash
+    registries, that plasma_swd refuses to initialize, and validates the
+    STM32F103 C8 geometry and the XL extension's two banks.
     """
     spec = _read_json(inputs_path).get("qualification")
     if not isinstance(spec, dict):
         raise OpenOCDRuntimeArtifactError("unified engine qualification inputs are missing")
-    removals = spec.get("reviewed_upstream_removals") or {}
     checks: dict[str, object] = {}
     first = install_artifact(artifact, sidecar=sidecar, product_root=product_root)
     again = install_artifact(artifact, sidecar=sidecar, product_root=product_root)
@@ -1266,25 +953,9 @@ def qualify_engine(artifact: Path, *, sidecar: Path | None, inputs_path: Path,
     flash = set(manifest.get("flash_drivers") or [])
     registry: dict[str, object] = {"adapter_drivers": sorted(adapters),
                                    "target_types": sorted(targets), "flash_drivers": sorted(flash)}
-    if generic_binary is not None and generic_scripts is not None:
-        rc, out = _run_openocd(generic_binary, generic_scripts, "adapter list", "shutdown")
-        g_adapters = set(_parse_adapters(out))
-        rc2, out2 = _run_openocd(generic_binary, generic_scripts,
-                                 'echo "PLASMA_TARGET_TYPES=[target types]"', "shutdown")
-        g_targets = set(_parse_target_types(out2))
-        lost_adapters = g_adapters - adapters - set(removals.get("adapter_drivers") or {})
-        lost_targets = g_targets - targets - set(removals.get("target_types") or {})
-        need("generic_adapter_registry_superset", rc == 0 and not lost_adapters, sorted(lost_adapters))
-        need("generic_target_types_superset", rc2 == 0 and not lost_targets, sorted(lost_targets))
-        registry["generic_adapter_drivers"] = sorted(g_adapters)
-        registry["added_adapter_drivers"] = sorted(adapters - g_adapters)
-        registry["added_target_types"] = sorted(targets - g_targets)
-    if generic_flash_drivers_c is not None:
-        g_flash = set(flash_driver_registry(generic_flash_drivers_c.read_text(encoding="utf-8")))
-        renamed = {name for name in removals.get("flash_drivers") or {}}
-        lost_flash = {name for name in g_flash - flash if name not in renamed}
-        need("generic_flash_registry_superset", not lost_flash, sorted(lost_flash))
-        registry["added_flash_drivers"] = sorted(flash - g_flash)
+    for name, have in (("target_types", targets), ("flash_drivers", flash)):
+        wanted = set(spec.get(f"required_{name}") or [])
+        need(f"required_{name}", bool(wanted) and wanted <= have, sorted(wanted - have))
     rc, out = _run_openocd(binary, scripts, "adapter driver dummy", "shutdown")
     need("dummy_adapter", rc == 0, out[-300:])
     rc, out = _run_openocd(binary, scripts, "adapter driver plasma_swd", "transport select swd",
@@ -1393,11 +1064,8 @@ def check_pin(artifact: Path, *, sidecar: Path | None, pins_path: Path) -> dict[
         "build_inputs_sha256": manifest.get("build_inputs_sha256"),
         "artifact_sha256": verified["archive_sha256"],
     }
-    if manifest.get("schema_version") == SCHEMA_VERSION_V3:
-        actual["binary_sha256"] = manifest.get("binary_sha256")
-        architecture = str(manifest["target_arch"])
-    else:
-        architecture = str(manifest["architecture"])
+    actual["binary_sha256"] = manifest.get("binary_sha256")
+    architecture = str(manifest["target_arch"])
     pinned = (pins.get("artifacts") or {}).get(architecture)
     if not isinstance(pinned, dict):
         raise OpenOCDRuntimeArtifactError(
@@ -1415,18 +1083,9 @@ def check_pin(artifact: Path, *, sidecar: Path | None, pins_path: Path) -> dict[
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Build, verify, or install a Plasma-owned OpenOCD runtime"
+        description="Package, verify, qualify or install the Unified PLASMA OpenOCD Engine"
     )
     sub = parser.add_subparsers(dest="command", required=True)
-
-    build = sub.add_parser("build")
-    build.add_argument("--prefix", required=True, type=Path)
-    build.add_argument("--output-dir", required=True, type=Path)
-    build.add_argument("--version", required=True)
-    build.add_argument("--source-commit", required=True)
-    build.add_argument("--architecture", required=True)
-    build.add_argument("--build-inputs", required=True, type=Path,
-                       help="JSON provenance of the build (image, toolchain, recipe)")
 
     verify = sub.add_parser("verify")
     verify.add_argument("artifact", type=Path)
@@ -1460,30 +1119,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     qualify.add_argument("--sidecar", type=Path)
     qualify.add_argument("--inputs", type=Path, required=True)
     qualify.add_argument("--product-root", type=Path, required=True)
-    qualify.add_argument("--generic-openocd", type=Path)
-    qualify.add_argument("--generic-scripts", type=Path)
-    qualify.add_argument("--generic-flash-drivers-c", type=Path)
     qualify.add_argument("--output", type=Path)
 
     install = sub.add_parser("install")
     install.add_argument("artifact", type=Path)
     install.add_argument("--sidecar", type=Path)
     install.add_argument("--product-root", type=Path, default=Path("/opt/plasma"))
-    install.add_argument("--require-unified", action="store_true",
-                         help="refuse (exit 3, no write) anything but a v3 Unified engine")
 
     args = parser.parse_args(argv)
     try:
-        if args.command == "build":
-            result = build_artifact(
-                prefix=args.prefix,
-                output_dir=args.output_dir,
-                version=args.version,
-                source_commit=args.source_commit,
-                architecture=args.architecture,
-                build_inputs=_read_json(args.build_inputs),
-            )
-        elif args.command == "verify":
+        if args.command == "verify":
             with tempfile.TemporaryDirectory(prefix="plasma-openocd-verify-") as temporary:
                 result = verify_artifact(
                     args.artifact,
@@ -1492,23 +1137,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 )
                 manifest = result["manifest"]
                 assert isinstance(manifest, dict)
-                if manifest.get("schema_version") == SCHEMA_VERSION_V3:
-                    print(json.dumps({"result": "PASS", **_identity_v3(
-                        {**manifest, "artifact_sha256": result["archive_sha256"]})},
-                        indent=2, sort_keys=True))
-                    return 0
-                result = {
-                    "result": "PASS",
-                    "archive_sha256": result["archive_sha256"],
-                    "runtime_id": manifest["runtime_id"],
-                    "engine_id": manifest.get("engine_id"),
-                    "openocd_version": manifest["openocd_version"],
-                    "architecture": manifest["architecture"],
-                    "source_commit": manifest["source_commit"],
-                    "payload_sha256": manifest.get("payload_sha256"),
-                    "build_inputs_sha256": manifest.get("build_inputs_sha256"),
-                    "hardware_runtime_ready": False,
-                }
+                result = {"result": "PASS", **_identity_v3(
+                    {**manifest, "artifact_sha256": result["archive_sha256"]})}
         elif args.command == "check-pin":
             result = check_pin(args.artifact, sidecar=args.sidecar, pins_path=args.pins)
         elif args.command == "engine-inputs":
@@ -1533,9 +1163,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.command == "qualify":
             result = qualify_engine(
                 args.artifact, sidecar=args.sidecar, inputs_path=args.inputs,
-                product_root=args.product_root, generic_binary=args.generic_openocd,
-                generic_scripts=args.generic_scripts,
-                generic_flash_drivers_c=args.generic_flash_drivers_c)
+                product_root=args.product_root)
             if args.output is not None:
                 args.output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n",
                                        encoding="utf-8")
@@ -1547,7 +1175,6 @@ def main(argv: Sequence[str] | None = None) -> int:
                 args.artifact,
                 sidecar=args.sidecar,
                 product_root=args.product_root,
-                require_unified=args.require_unified,
             )
         print(json.dumps(result, indent=2, sort_keys=True))
         return 0

@@ -119,7 +119,7 @@ class DeviceCatalogWebGatewayTests(unittest.TestCase):
         self.assertIsNotNone(qualification)
         self.assertEqual(qualification["state"], "SUPPORTED")
         self.assertTrue(qualification["reviewed"])
-        self.assertEqual(qualification["provider"]["version"], "0.12.0")
+        self.assertEqual(qualification["provider"]["version"], "0.12.0+dev")
         self.assertEqual(qualification["provider"]["target_config"], "tcl/target/stm32f1x.cfg")
         self.assertEqual(qualification["provider"]["flash_driver"], "stm32f1x")
         self.assertEqual(qualification["operations"]["probe"]["state"], "SUPPORTED")
@@ -166,7 +166,7 @@ class DeviceCatalogWebGatewayTests(unittest.TestCase):
         self.assertIsNotNone(qualification)
         self.assertEqual(qualification["state"], "SUPPORTED")
         self.assertTrue(qualification["reviewed"])
-        self.assertEqual(qualification["provider"]["version"], "0.12.0")
+        self.assertEqual(qualification["provider"]["version"], "0.12.0+dev")
         self.assertEqual(
             qualification["programming"]["memory_geometry_profile_id"],
             "stm32f103r8-64k-v0",

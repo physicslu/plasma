@@ -451,7 +451,7 @@ def main() -> int:
         owner="SW/PPU OpenOCD software qualification",
     )
     for token in (
-        '"release/openocd.json"',
+        '"release/plasma-openocd-engine.json"',
         '"release/openocd-qualification/**"',
         '"software/python/plasma_web/openocd_software_qualification.py"',
         '"software/python/tests/test_openocd_software_qualification_v1.py"',

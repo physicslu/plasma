@@ -30,7 +30,9 @@ XL_EXACT = frozenset({
 
 
 EVIDENCE_FILES = (
-    "release/openocd.json",
+    "release/plasma-openocd-engine.json",
+    "release/openocd-qualification/plasma-openocd-5088db4c9154-stm32f1-source-lock-v2.json",
+    "release/openocd-qualification/stm32f103-xl-target-config-source-lock-v2.json",
     "release/openocd-qualification/openocd-0.12.0-stm32f1-source-lock-v1.json",
     "release/openocd-qualification/stm32f103-xl-target-config-source-lock-v1.json",
     "data/ic-support/target/plasma_stm32f103xl.cfg",
@@ -422,7 +424,8 @@ class OpenOCDSoftwareQualificationV1Tests(unittest.TestCase):
                 item = self.registry.describe("STMicroelectronics", icpn)
                 self.assertEqual(item["software_state"], "SUPPORTED")
                 self.assertTrue(item["reviewed"])
-                self.assertEqual(item["provider"]["version"], "0.12.0")
+                self.assertEqual(item["provider"]["provider_id"], "plasma-openocd")
+                self.assertEqual(item["provider"]["version"], "0.12.0+dev")
                 self.assertEqual(item["provider"]["flash_driver"], "stm32f1x")
                 self.assertEqual(item["operations"]["probe"]["state"], "SUPPORTED")
                 self.assertEqual(item["operations"]["verify"]["state"], "SUPPORTED")
@@ -757,6 +760,40 @@ class OpenOCDSoftwareQualificationV1Tests(unittest.TestCase):
                 self.assertFalse(result["reviewed"])
                 self.assertIsNone(result["programming"])
                 self.assertEqual(result["operations"], {})
+
+    def test_current_provider_is_the_unified_engine_rebinding_the_historical_lock(self):
+        self.assertEqual(self.registry.provider["provider_id"], "plasma-openocd")
+        self.assertEqual(self.registry.provider["source_commit"],
+                         "5088db4c9154ca833c6d558381074b33672e127a")
+        self.assertEqual(self.registry.provider["runtime_id"], "0.12.0+dev-5088db4c9154")
+        self.assertEqual(self.registry.historical_source_lock_id,
+                         "openocd-0.12.0-stm32f1-source-lock-v1")
+        self.assertEqual(self.registry.historical_provider["version"], "0.12.0")
+        self.assertEqual(self.registry.summary["provider_version"], "0.12.0+dev")
+        self.assertFalse((ROOT / "release/openocd-engine-build.json").exists())
+
+    def test_unified_rebind_fails_closed(self):
+        import json
+        rel = "release/openocd-qualification/plasma-openocd-5088db4c9154-stm32f1-source-lock-v2.json"
+        cases = (
+            (lambda d: d["provider"].update(source_commit="0" * 40), "Unified provider identity drift"),
+            (lambda d: d["rebinds"].update(source_lock_id="other"), "re-bind exactly"),
+            (lambda d: d["files"]["flash_framework"].update(v1_git_blob_sha1="0" * 40),
+             "delta review missing: flash_framework"),
+            (lambda d: d["files"]["flash_driver"].update(v1_contract_holds=False),
+             "delta review missing: flash_driver"),
+            (lambda d: d["non_claims"].update(physical_programming_qualified=True),
+             "must not claim hardware"),
+        )
+        for mutate, message in cases:
+            with self.subTest(message=message), tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                copy_evidence_tree(root)
+                data = json.loads((root / rel).read_text())
+                mutate(data)
+                (root / rel).write_text(json.dumps(data))
+                with self.assertRaisesRegex(DeviceCatalogIntegrityError, message):
+                    OpenOCDSoftwareQualificationRegistry(self.catalog, root)
 
     def test_xl_target_config_source_lock_fails_closed(self):
         self.assertIsNotNone(ROOT)

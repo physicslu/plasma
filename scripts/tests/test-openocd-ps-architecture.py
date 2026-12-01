@@ -97,7 +97,6 @@ def validate(architecture: str, agents: str, bridge: str,
         'installing verified Plasma-owned ARMv7 OpenOCD runtime',
         # ADR-0011 / U2: the Kit-pinned Unified engine, installed by
         # openocd-runtime.py under programming-engines/openocd/<engine_id>/.
-        '--require-unified',
         '--openocd-engine-id "$openocd_engine_id"',
     )
     for token in required_installer:

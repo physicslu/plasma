@@ -1,0 +1,50 @@
+{
+  "captured_at": "2026-11-30T12:00:04Z",
+  "engine_selection": {
+    "adapter_driver": "plasma_swd",
+    "adapter_khz": 2000,
+    "admission_sha256": "fdfb24a3f543f7095e1c9ad4613d425d4a7d73f657fc9c8b5a758eb58dcfed7d",
+    "binary_sha256": "d7321624e3819b7844dcb7675cc620efd68e9c0ea546025983cf38d53c8b0369",
+    "driver_abi": 5,
+    "engine_id": "0.12.0+dev-5088db4c9154-34adfdc96611923b",
+    "engine_root": "/opt/plasma/programming-engines/openocd/0.12.0+dev-5088db4c9154-34adfdc96611923b",
+    "manifest_schema": 3,
+    "openocd_version": "0.12.0+dev",
+    "payload_sha256": "34adfdc96611923bbe55fef0f0fb2ac82a412a7ef4c86238eb05ddaa81c58083",
+    "record": "/etc/plasma/site-worker-engine.json",
+    "record_sha256": "007e7553df4925dd5e4660b02be9e657c477acb21825a38c36463ef02045b538",
+    "selection": "READY",
+    "upstream_commit": "5088db4c9154ca833c6d558381074b33672e127a"
+  },
+  "extracted_from": {
+    "method": "verbatim JSON objects printed by 'plasmactl verify z2-ps'; Release/Git SHA from 'plasmactl status z2-ps'",
+    "normalization": "SSH pty capture: CRLF -> LF and trailing whitespace stripped; content otherwise byte-identical to the SWPC capture plasma-evidence/unified-openocd-u2-20261130/h0-status-verify.txt",
+    "original_capture_sha256": "f8a3923b1d90c1231fdba0a0986fb2444af7b92dce27bac829c8493c63b447a8",
+    "path": "docs/evidence/unified-openocd-u2-2026-11-30/l3/plasmactl-status-verify-20261130T120004Z.txt",
+    "sha256": "62b57447941a8d40236cbd8777e3aa76c9a9e7483ffb9520a21a557abea9d6e8"
+  },
+  "runtime": {
+    "git_sha": "ce48e5955950a8f65814f7185571051459c8d058",
+    "release_id": "0.2.1-ce48e5955950"
+  },
+  "runtime_readiness": {
+    "controller_credential_access": "NONE",
+    "g13": {
+      "admission": "controller-admission-socket",
+      "bound_to_bootstrap_identity": true,
+      "controller_generation": 2,
+      "device_id": "ppu-device-7ed4b30913a9bf6101da5a7a"
+    },
+    "gateway": {
+      "execution": "ready",
+      "gateway": "alive"
+    },
+    "http_methods_used": [
+      "GET"
+    ],
+    "result": "PASS",
+    "schema": "plasma.ppu.runtime-local-readiness.v1",
+    "signed_ps_loopback": "DELEGATED_TO_MANAGER_ACCEPTANCE"
+  },
+  "schema": "plasma.evidence.ppu-engine-selection-verify.v1"
+}

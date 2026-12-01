@@ -11,7 +11,7 @@ on:
       - 'data/device-catalog/research/st-h5-offline-flash-matrix-v1.json'
       - 'data/device-catalog/research/stm32h5-commercial-icpn.csv'
       - 'data/device-catalog/research/st-h5-c5-runtime-gap-v1.json'
-      - 'release/openocd.json'
+      - 'release/plasma-openocd-engine.json'
   push:
     branches: [main]
     paths:
@@ -23,7 +23,7 @@ on:
       - 'data/device-catalog/research/st-h5-offline-flash-matrix-v1.json'
       - 'data/device-catalog/research/stm32h5-commercial-icpn.csv'
       - 'data/device-catalog/research/st-h5-c5-runtime-gap-v1.json'
-      - 'release/openocd.json'
+      - 'release/plasma-openocd-engine.json'
   workflow_dispatch:
 
 permissions:

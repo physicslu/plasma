@@ -45,11 +45,11 @@ class BackendSourceReferenceTests(unittest.TestCase):
     def test_mapped_upstream_uses_repo_release_and_no_installed_claim(self):
         row = self.row("STM32F103C8T6")
         r = backend_source_reference(row, self.candidates.lookup(row), self.upstream)
-        self.assertEqual(r["provider_id"], "openocd-upstream")
+        self.assertEqual(r["provider_id"], "plasma-openocd")
         self.assertEqual(r["mapping_status"], "mapped")
-        self.assertEqual(r["source_version"], "0.12.0")
-        self.assertEqual(r["source_commit"], "9ea7f3d647c8ecf6b0f1424002dfc3f4504a162c")
-        self.assertEqual(r["pinned_release_runtime_id"], "0.12.0-9ea7f3d647c8")
+        self.assertEqual(r["source_version"], "0.12.0+dev")
+        self.assertEqual(r["source_commit"], "5088db4c9154ca833c6d558381074b33672e127a")
+        self.assertEqual(r["pinned_release_runtime_id"], "0.12.0+dev-5088db4c9154")
         self.assertEqual(r["evidence_scope"], "catalog_mapping_only")
         self.assertIsNone(r["installed_runtime_id"])
         self.assertIsNone(r["installed_binary_sha256"])
@@ -83,21 +83,20 @@ class BackendSourceReferenceTests(unittest.TestCase):
             self.assertIsNone(load_pinned_upstream(Path(tmp)))
         row = self.row("STM32F103C8T6")
         r = backend_source_reference(row, None, None)
-        self.assertEqual(r["provider_name"], "Upstream OpenOCD")
+        self.assertEqual(r["provider_name"], "PLASMA OpenOCD")
         self.assertIsNone(r["source_version"])
         self.assertIsNone(r["source_commit"])
         self.assertIsNone(r["installed_binary_sha256"])
 
     def test_corrupted_upstream_version_or_runtime_id_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
-            f = Path(tmp)/"release"/"openocd.json"
+            f = Path(tmp)/"release"/"plasma-openocd-engine.json"
             f.parent.mkdir(parents=True)
             f.write_text(json.dumps({
-                "schema_version": 1, "engine": "openocd",
-                "source_repository": "https://github.com/openocd-org/openocd.git",
-                "source_commit": "9ea7f3d647c8ecf6b0f1424002dfc3f4504a162c",
-                "version": "0.12.0", "runtime_id": "malicious-version",
-                "hardware_runtime_ready": False,
+                "schema": "plasma.openocd.unified-engine-inputs.v1",
+                "upstream": {"repository": "https://github.com/openocd-org/openocd.git",
+                             "commit": "5088db4c9154ca833c6d558381074b33672e127a",
+                             "version": "malicious-version"},
             }), encoding="utf-8")
             with self.assertRaisesRegex(DeviceCatalogIntegrityError, "inconsistent"):
                 load_pinned_upstream(Path(tmp))
@@ -112,7 +111,7 @@ class BackendSourceReferenceTests(unittest.TestCase):
     def test_gateway_exposes_source_reference_without_authorizing_runtime(self):
         with (patch("plasma_web.legacy_device_selector.get_default_backend_candidate_registry", return_value=self.candidates),
               patch("plasma_web.legacy_device_selector.default_pinned_upstream", return_value=self.upstream)):
-            for icpn, provider in (("STM32F103C8T6", "openocd-upstream"),
+            for icpn, provider in (("STM32F103C8T6", "plasma-openocd"),
                                    ("STM32H503CBT6", "openocd-st-h5-research"),
                                    ("STM32C531CBT6", "openocd-st-c5-stldr-research")):
                 response = _device_search_payload(icpn, 1)

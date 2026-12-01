@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "source_lock_id": "plasma-openocd-0.12.0+dev-5088db4c9154-stm32f1-source-lock-v2",
+  "status": "pinned_upstream_source_review",
+  "scope": "Unified PLASMA OpenOCD Engine (ADR-0011) is the only current Catalog provider. This lock reviews the 9ea7f3d6 -> 5088db4c delta of the three upstream sources every STM32F1 L2 packet locks and re-binds the reviewed L2 cohort of source lock v1 to the Unified provider. Historical v1 packets and their provider fields are not rewritten.",
+  "provider": {
+    "provider_id": "plasma-openocd",
+    "source_repository": "https://github.com/openocd-org/openocd.git",
+    "version": "0.12.0+dev",
+    "source_commit": "5088db4c9154ca833c6d558381074b33672e127a",
+    "runtime_id": "0.12.0+dev-5088db4c9154",
+    "engine_inputs": "release/plasma-openocd-engine.json",
+    "engine_pins": "release/plasma-openocd-engine-artifacts.json",
+    "target_config": "tcl/target/stm32f1x.cfg",
+    "flash_driver": "stm32f1x"
+  },
+  "rebinds": {
+    "source_lock_id": "openocd-0.12.0-stm32f1-source-lock-v1",
+    "historical_provider": {
+      "provider_id": "openocd-upstream",
+      "source_repository": "https://github.com/openocd-org/openocd.git",
+      "source_tag": "v0.12.0",
+      "source_commit": "9ea7f3d647c8ecf6b0f1424002dfc3f4504a162c",
+      "runtime_id": "0.12.0-9ea7f3d647c8"
+    }
+  },
+  "acquisition": {
+    "review_date": "2026-11-30",
+    "method": "git diff of the exact upstream commits 9ea7f3d6..5088db4c (blob:none fetch)",
+    "runtime_network_dependency": false
+  },
+  "files": {
+    "target_config": {
+      "path": "tcl/target/stm32f1x.cfg",
+      "v1_git_blob_sha1": "53e81a59f6b479cb503e7b73ba32bfbe9c685313",
+      "git_blob_sha1": "9e22a4a86a525df2b5b6287eda93aa48fc1e07ab",
+      "reviewed_delta": [
+        "single line: 'dap create -chain-position' -> '-tap'; no target, Flash bank base, FLASH_SIZE or device-ID change"
+      ],
+      "v1_contract_holds": true
+    },
+    "flash_driver": {
+      "path": "src/flash/nor/stm32f1x.c",
+      "v1_git_blob_sha1": "ab1ef2aefef0642d831a088a8c915f6ea9021f00",
+      "git_blob_sha1": "f512a26e9c6607ec1e1485908723d6dfd570dedc",
+      "reviewed_delta": [
+        "log/format-string cleanups only in wait_status, probe and options read",
+        "property lookup uses cortex_m_get_impl_part() and adds a Cortex-M0+ case for APM32F0 devices; STM32F1 (Cortex-M3) paths unchanged",
+        "device-ID/page-size map, alignment, probe, erase, write and read callbacks unchanged"
+      ],
+      "v1_contract_holds": true
+    },
+    "flash_framework": {
+      "path": "src/flash/nor/tcl.c",
+      "v1_git_blob_sha1": "4ff6d983868f74233235189b2d90efd11c7f9ae5",
+      "git_blob_sha1": "a66b153bf8b151bb84a63338079207e6169a3dd8",
+      "reviewed_delta": [
+        "erase_address / erase_sector / protect: failures are now reported and returned (ERROR_FLASH_OPER_UNSUPPORTED distinguished); success path unchanged; erase_address passes skip_banks_without_erase=false (previous behaviour)",
+        "erase_check falls back to default_flash_blank_check when a driver has none and fails closed on error",
+        "new 'flash read_memory' command; 'flash list' re-implemented as a command handler printing the same keys (base/size now printed in hex)",
+        "flash fill internal error no longer exits the process; write_bank and flash bank leak fixes",
+        "write_image / verify_image / read_bank dispatch semantics unchanged: no implicit erase, explicit verify"
+      ],
+      "v1_contract_holds": true
+    },
+    "flash_core": {
+      "path": "src/flash/nor/core.c",
+      "v1_git_blob_sha1": "5e6c971527f7a5fbbf3175711dddd127059f9ace",
+      "git_blob_sha1": "d8c7d5c15133bad6224c0fb6ed71e10af21d7d85",
+      "reviewed_delta": [
+        "not locked by v1; recorded for completeness: missing driver callbacks return ERROR_FLASH_OPER_UNSUPPORTED or use default read/verify, blank check handles banks without sectors and continues past unreadable sectors; stm32f1x provides its own erase/write/read callbacks"
+      ]
+    }
+  },
+  "xl_target_source_lock": "release/openocd-qualification/stm32f103-xl-target-config-source-lock-v2.json",
+  "physical_reference": {
+    "summary": "STM32F103C8T6 erase/program/verify/read and SAFE_OFF on the Unified engine (ARMv7 binary d7321624...) at PYNQ-Z2 Site 2",
+    "evidence": "docs/evidence/unified-openocd-u2-2026-11-30/README.md"
+  },
+  "non_claims": {
+    "installed_runtime_attested": false,
+    "hardware_runtime_ready": false,
+    "physical_programming_qualified": false,
+    "historical_packets_rewritten": false,
+    "new_exact_icpns_admitted": false
+  }
+}
