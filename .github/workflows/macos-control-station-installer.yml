@@ -52,6 +52,26 @@ jobs:
           --standalone-console software/web/dist/standalone
           --wheelhouse "${{ runner.temp }}/controller-wheelhouse"
           --output-dir "${{ runner.temp }}/plasma-control-station-runtime"
+      - name: Verify packaged runtime with OS-denied Internet and local loopback
+        run: |
+          set -euo pipefail
+          profile="$RUNNER_TEMP/plasma-local-only.sb"
+          cat > "$profile" <<'SB'
+          (version 1)
+          (allow default)
+          (deny network-outbound)
+          (allow network-outbound (remote ip "localhost:*"))
+          SB
+          /usr/bin/sandbox-exec -f "$profile" "$(command -v python)" -c '
+          import errno, socket
+          with socket.socket() as client:
+              client.settimeout(2)
+              assert client.connect_ex(("1.1.1.1", 443)) in (errno.EPERM, errno.EACCES), "expected OS permission denial"
+          '
+          /usr/bin/sandbox-exec -f "$profile" "$(command -v python)" \
+            scripts/control-station-runtime-acceptance.py \
+            --work-dir "$RUNNER_TEMP/controller-offline-macos" \
+            --wheelhouse "$RUNNER_TEMP/controller-wheelhouse"
       - name: Run installer packaging regression tests
         run: >-
           python -m pytest -q

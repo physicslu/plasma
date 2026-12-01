@@ -342,6 +342,32 @@ def _assert_bundled_runtime_contract(release: Path) -> tuple[Path, Path]:
     return python, node
 
 
+def _assert_os_offline(release: Path) -> None:
+    if os.environ.get("PLASMA_REQUIRE_OS_OFFLINE") != "1":
+        return
+    python = release / "manager-venv" / "Scripts" / "python.exe"
+    node = release / "host-runtime" / "node" / "node.exe"
+    python_probe = (
+        "import socket; "
+        "s=socket.socket(); s.settimeout(3); "
+        "result=s.connect_ex(('1.1.1.1', 443)); s.close(); "
+        "raise SystemExit(0 if result else 1)"
+    )
+    node_probe = (
+        "const s=require('net').connect(443,'1.1.1.1');"
+        "s.setTimeout(3000);s.on('connect',()=>process.exit(1));"
+        "s.on('error',()=>process.exit(0));s.on('timeout',()=>process.exit(0));"
+    )
+    for command in ([str(python), "-I", "-B", "-c", python_probe],
+                    [str(node), "-e", node_probe]):
+        result = _run(command, check=False, timeout=10)
+        if result.returncode != 0:
+            raise InstallerAcceptanceError(f"OS outbound denial failed for {command[0]}: {result.stdout}")
+    _wait_manager()
+    _wait_console()
+    print("Windows OS firewall denies packaged Manager and BFF Internet; loopback services: PASS", flush=True)
+
+
 def run_acceptance(msi: Path) -> None:
     if sys.platform != "win32":
         raise InstallerAcceptanceError("Windows installer acceptance requires Windows")
@@ -379,6 +405,7 @@ def run_acceptance(msi: Path) -> None:
         raise InstallerAcceptanceError("MSI did not register and start both SCM services")
     _wait_manager()
     _wait_console()
+    _assert_os_offline(release)
     _assert_console_static_assets()
     _assert_clean_install_managed_routing()
     print("Windows installer self-contained runtime binding: PASS", flush=True)
@@ -550,6 +577,7 @@ def run_upgrade_acceptance(msi: Path, previous: Path, candidate_sha: str, failur
         raise InstallerAcceptanceError("upgrade did not activate the offline wheel environment")
     _wait_manager()
     _wait_console()
+    _assert_os_offline(new)
     _verify_upgrade_state(mutable, preserved)
     _, node = _assert_bundled_runtime_contract(new)
     _browser_fetch(node)
