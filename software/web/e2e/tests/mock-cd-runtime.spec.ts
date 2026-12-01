@@ -287,7 +287,20 @@ test("IC Selector compact cards and ten-entry browser-local recent searches", as
   await expect(page.locator('[data-profile-section="programming"]')).toBeVisible();
   await expect(page.locator('[data-profile-section="compatibility"]')).toBeVisible();
   await expect(page.locator("[data-production-cfg-binding]")).toHaveCount(1);
-  await expect(page.locator(".icSelectorEvidenceDetails").first()).not.toHaveAttribute("open", "");
+  const technical = page.locator('[data-detail-group="programming-technical"]');
+  const advanced = page.locator('[data-detail-group="advanced"]');
+  await expect(technical).not.toHaveAttribute("open", "");
+  await expect(advanced).not.toHaveAttribute("open", "");
+  await expect(technical.getByText("Target CFG", { exact: true })).toBeHidden();
+  await technical.locator("summary").first().click();
+  await expect(technical.getByText("Target CFG", { exact: true })).toBeVisible();
+  await technical.locator("summary").first().click();
+  await advanced.locator("summary").first().click();
+  const physical = advanced.locator('[data-evidence-group="physical"]');
+  await expect(physical).not.toHaveAttribute("open", "");
+  await physical.locator("summary").click();
+  await expect(physical.getByText("PPU", { exact: true })).toBeVisible();
+  await advanced.locator("summary").first().click();
   // Exercise the actual Manager Catalog response after the Unified Engine consolidation.
   const programming = page.locator('[data-profile-section="programming"]');
   await expect(programming).toContainText("plasma-openocd");

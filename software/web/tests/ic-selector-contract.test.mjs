@@ -45,7 +45,7 @@ test("IC Selector separates hardware-test status from OpenOCD and manufacturer-p
   assert.match(api, /physical_validation/);
   assert.match(api, /revision_sha256/);
   assert.match(selector, /ICPN CATALOG · CUSTOMER VISIBLE · L1–L3/);
-  assert.match(selector, /Exact ICPN/);
+  assert.match(selector, /exact ICPN/i);
   assert.match(selector, /Catalog Revision/);
   assert.match(selector, /Authority/);
   assert.match(selector, /icSelectorStatusStack/);
@@ -107,8 +107,8 @@ test("Programming qualification derives Catalog Level 2 independently from CFG m
   assert.match(selector, /cardLevelLabel\(device\.catalog_level\)/);
   assert.match(selector, /softwareQualificationLabel\(selected\.programming_qualification\.state, zh\)/);
   assert.match(selector, /state === "CANDIDATE" \|\| state === "BLOCKED"/);
-  assert.match(selector, /軟體資格 ·/);
-  assert.match(selector, /Software Qualification/);
+  assert.match(selector, /燒錄資格/);
+  assert.match(selector, /Qualification/);
   assert.match(selector, /Qualified Operations/);
   assert.match(selector, /Flash Driver/);
   assert.match(selector, /Programming Profile/);
@@ -304,4 +304,17 @@ test("search-history MRU helpers handle duplicate, malformed and unavailable sto
     if (original) Object.defineProperty(globalThis, "window", original);
     else delete globalThis.window;
   }
+});
+
+
+test("right detail keeps technical and evidence layers collapsed without losing authority boundaries", async () => {
+  const selector = await source("../app/devices/ic-selector.tsx");
+  const technical = selector.split('data-detail-group="programming-technical"')[1].split('data-detail-group="advanced"')[0];
+  const advanced = selector.split('data-detail-group="advanced"')[1].split('icSelectorCandidateBoundary')[0];
+  for (const field of ["Target CFG", "Flash Driver", "Erase unit", "Program unit", "Page count", "Qualified Operations", "Programming flow"]) assert.ok(technical.includes(field), field);
+  for (const group of ["device", "qualification", "physical", "research"]) assert.ok(advanced.includes('data-evidence-group="' + group + '"'), group);
+  for (const field of ["Base Device", "I/O Supply", "VDDA", "Baseline SHA-256", "Qualified Runtime ID", "Upstream OpenOCD CFG", "configuration.limitations.join"]) assert.ok(advanced.includes(field), field);
+  assert.doesNotMatch(selector, /<details[^>]+\bopen[=\s>]/);
+  assert.match(selector, /data-production-cfg-binding/);
+  assert.match(selector, /CFG mapping 不能視為燒錄支援/);
 });

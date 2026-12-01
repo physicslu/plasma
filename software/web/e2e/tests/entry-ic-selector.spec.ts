@@ -270,7 +270,7 @@ test("IC Selector first enriched result renders without page error and paginatio
   const deviceInfo = page.locator('[data-profile-section="device"]');
   // ICPN is displayed once as the selected detail heading, not repeated in the device table.
   await expect(deviceInfo.getByText("STM32F103C8T6", { exact: true })).toHaveCount(0);
-  await expect(deviceInfo.getByText("STM32F103C8", { exact: true })).toBeVisible();
+  await expect(deviceInfo.getByText("STM32F103C8", { exact: true })).toHaveCount(0);
   await expect(deviceInfo.getByText("LQFP", { exact: true })).toBeVisible();
   await expect(deviceInfo.getByText("48", { exact: true })).toBeVisible();
   await expect(deviceInfo.getByText("64 KiB", { exact: true })).toBeVisible();
@@ -278,16 +278,31 @@ test("IC Selector first enriched result renders without page error and paginatio
   await expect(deviceInfo.getByText("2–3.6 V", { exact: true })).toBeVisible();
   await expect(deviceInfo.getByText("-40–85 °C", { exact: true })).toBeVisible();
   await expect(deviceInfo.getByText("Memory Map", { exact: true })).toHaveCount(0);
-  await expect(deviceInfo.getByText("I/O Supply", { exact: true })).toBeVisible();
-  await expect(deviceInfo.getByText("VDDA", { exact: true })).toBeVisible();
-  const unavailableBasicFields = deviceInfo.locator("div").filter({ has: page.getByText(/^(I\/O Supply|VDDA)$/) });
+  const technical = page.locator('[data-detail-group="programming-technical"]');
+  const advanced = page.locator('[data-detail-group="advanced"]');
+  await expect(technical).not.toHaveAttribute("open", "");
+  await expect(advanced).not.toHaveAttribute("open", "");
+  await expect(page.getByText("Known Interface Not Expanded In V1")).toBeHidden();
+  await technical.locator("summary").first().click();
+  await expect(page.getByText("Known Interface Not Expanded In V1")).toBeVisible();
+  await expect(technical.getByText("Production Target CFG", { exact: true })).toBeVisible();
+  await expect(technical).toContainText("tcl/target/stm32f1x.cfg");
+  await technical.locator("summary").first().click();
+  await advanced.locator("summary").first().click();
+  const deviceEvidence = advanced.locator('[data-evidence-group="device"]');
+  await expect(deviceEvidence).not.toHaveAttribute("open", "");
+  await deviceEvidence.locator("summary").click();
+  await expect(deviceEvidence.getByText("STM32F103C8", { exact: true })).toBeVisible();
+  await expect(deviceEvidence.getByText("I/O Supply", { exact: true })).toBeVisible();
+  await expect(deviceEvidence.getByText("VDDA", { exact: true })).toBeVisible();
+  const unavailableBasicFields = deviceEvidence.locator("dl > div").filter({ has: page.getByText(/^(I\/O Supply|VDDA)$/) });
   await expect(unavailableBasicFields).toHaveCount(2);
   await expect(unavailableBasicFields.filter({ hasText: "—" })).toHaveCount(2);
-  await expect(page.getByText("Known Interface Not Expanded In V1")).toBeVisible();
+  await advanced.locator("summary").first().click();
   const binding = page.locator("[data-production-cfg-binding]");
   await expect(binding).toHaveCount(1);
   await expect(binding).toContainText("PLASMA CFG · 已綁定");
-  await expect(binding).toContainText("tcl/target/stm32f1x.cfg");
+  await expect(binding).not.toContainText("tcl/target/stm32f1x.cfg");
   for (const [index, expected] of [[1, "PLASMA CFG · 已拒絕"], [2, "PLASMA CFG · 未綁定"], [3, "PLASMA CFG · 未知狀態"]] as const) {
     await page.getByRole("listitem").nth(index).click();
     await expect(binding).toHaveCount(1);
