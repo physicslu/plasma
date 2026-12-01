@@ -223,6 +223,10 @@ test("IC Selector first enriched result renders without page error and paginatio
     }
     const all = Array.from({ length: 31 }, (_, index) => {
       const result = makeResult(index === 0 ? "STM32F103C8T6" : `STM32F103TEST${String(index).padStart(2, "0")}`, index === 0);
+      // Synthetic UI states exercise display only, not real Catalog qualification.
+      if (index === 4) return { ...result, catalog_level: 3, physical_validation: { ...result.physical_validation, ppu_status: "engineering_verified" } };
+      if (index === 5) return { ...result, catalog_level: 3, physical_validation: { ...result.physical_validation, ppu_status: "family_ready" } };
+      if (index === 6) return { ...result, catalog_level: 1 };
       if (index === 1) return { ...result, backend: { ...result.backend, mapping_status: "rejected", target_config: "" } };
       if (index === 2) return { ...result, backend: { ...result.backend, mapping_status: "no_mapping", target_config: "" } };
       if (index === 3) return { ...result, backend: { ...result.backend, mapping_status: "unknown_future_state", target_config: "" } };
@@ -249,6 +253,18 @@ test("IC Selector first enriched result renders without page error and paginatio
   await search.fill("STM32F");
 
   await expect(page.getByText("顯示 1–30 / 共 31 筆")).toBeVisible();
+  const direct = page.getByRole("listitem").nth(4).locator(".icSelectorStatusRow > span");
+  const family = page.getByRole("listitem").nth(5).locator(".icSelectorStatusRow > span");
+  const candidate = page.getByRole("listitem").nth(6).locator(".icSelectorStatusRow > span");
+  await expect(direct).toHaveText(["官方 IC", "L3 Verified", "PPU Ready · HIL", "Socket 未驗證"]);
+  await expect(family).toHaveText(["官方 IC", "L3 Verified", "PPU Ready · Family Ready", "Socket 未驗證"]);
+  await expect(candidate).toHaveText(["官方 IC", "L1 Candidate", "PPU 未驗證", "Socket 未驗證"]);
+  const bounds = await direct.evaluateAll(items => items.map(item => item.getBoundingClientRect().top));
+  expect(Math.max(...bounds) - Math.min(...bounds)).toBeLessThan(1);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const narrow = page.getByRole("listitem").nth(5);
+  expect(await narrow.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page.getByRole("listitem").first().click();
   await expect(page.getByRole("heading", { name: "STM32F103C8T6" })).toBeVisible();
   const deviceInfo = page.locator('[data-profile-section="device"]');

@@ -133,13 +133,13 @@
 
 .icSelectorStatusStack {
   grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 5px 10px;
-  align-items: start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+  min-width: 0;
 }
-.icSelectorStatusRow { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 5px; }
-.icSelectorStatusEvidence { justify-content: flex-end; }
+.icSelectorStatusRow { justify-content: flex-start; }
 .icSelectorStatusRow span {
   border: 1px solid var(--line);
   border-radius: 99px;
@@ -276,7 +276,6 @@
   .icSelectorDetail { position: static; }
   .icSelectorResult { grid-template-columns: minmax(180px, .8fr) minmax(180px, 1fr); }
   .icSelectorStatusRow { justify-content: flex-start; }
-  .icSelectorStatusEvidence { justify-content: flex-end; }
 }
 
 @media (max-width: 650px) {
@@ -287,9 +286,8 @@
   .icSelectorSearchBox { grid-template-columns: 1fr; gap: 2px; }
   .icSelectorSearchBox em { justify-self: start; }
   .icSelectorResult { grid-template-columns: 1fr; }
-  .icSelectorStatusStack { grid-column: auto; grid-template-columns: 1fr; }
-  .icSelectorStatusRow,
-  .icSelectorStatusEvidence { justify-content: flex-start; }
+  .icSelectorStatusStack { grid-column: auto; }
+  .icSelectorStatusRow { justify-content: flex-start; }
   .icSelectorPagination { grid-template-columns: 1fr 1fr; }
   .icSelectorPagination span { grid-column: 1 / -1; grid-row: 1; }
   .icSelectorPagination button { width: 100%; }

@@ -49,10 +49,14 @@ test("IC Selector separates hardware-test status from OpenOCD and manufacturer-p
   assert.match(selector, /Catalog Revision/);
   assert.match(selector, /Authority/);
   assert.match(selector, /icSelectorStatusStack/);
-  assert.match(selector, /icSelectorStatusPhysical[\s\S]*physicalValidationLabel\("PPU"[\s\S]*physicalValidationLabel\("Socket"/);
+  assert.match(selector, /data-ic-badge="ppu"[\s\S]*physicalValidationLabel\("PPU"[\s\S]*data-ic-badge="socket"[\s\S]*physicalValidationLabel\("Socket"/);
   const resultCard = selector.split("{results.map(device => {")[1].split("{totalCount > SEARCH_PAGE_SIZE")[0];
-  assert.match(resultCard, /icSelectorStatusEvidence[\s\S]*catalogLevelLabel/);
-  assert.match(resultCard, /官方 IC · Exact ICPN/);
+  assert.match(resultCard, /icSelectorStatusStack icSelectorStatusRow/);
+  assert.deepEqual([...resultCard.matchAll(/data-ic-badge="([^"]+)"/g)].map(match => match[1]), ["origin", "level", "ppu", "socket"]);
+  assert.match(resultCard, /"官方 IC" : "Official IC"/);
+  assert.doesNotMatch(resultCard, /Exact ICPN/);
+  assert.match(selector, /"PPU Ready · HIL"/);
+  assert.match(selector, /Ready · Family Ready/);
   assert.doesNotMatch(resultCard, /softwareQualificationLabel|openOcdConfigLabel|manufacturerPartLabel/);
   assert.match(selector, /PLASMA CFG · 已綁定/);
   assert.match(selector, /原廠料號 · 已確認/);
@@ -69,7 +73,7 @@ test("IC Selector separates hardware-test status from OpenOCD and manufacturer-p
   assert.match(selector, /device\.physical_validation\.socket_status/);
   assert.match(selector, /原廠料號已確認且 OpenOCD 設定已存在/);
   assert.doesNotMatch(selector, /無實體證據/);
-  assert.match(styles, /\.icSelectorStatusStack\s*\{[^}]*display:\s*grid/);
+  assert.match(styles, /\.icSelectorStatusStack\s*\{[^}]*display:\s*flex[^}]*flex-wrap:\s*wrap/);
   assert.match(styles, /\.icSelectorStatusStack\s*\{[^}]*gap:\s*5px/);
   assert.match(selector, /L0 Research Inventory 僅供內部研究/);
   assert.doesNotMatch(selector, /OCD Candidate/);
@@ -100,7 +104,7 @@ test("Programming qualification derives Catalog Level 2 independently from CFG m
   assert.doesNotMatch(api, /phase2_/);
   assert.doesNotMatch(api, /phase3_/);
 
-  assert.match(selector, /catalogLevelLabel\(device\.catalog_level, zh\)/);
+  assert.match(selector, /cardLevelLabel\(device\.catalog_level\)/);
   assert.match(selector, /softwareQualificationLabel\(selected\.programming_qualification\.state, zh\)/);
   assert.match(selector, /state === "CANDIDATE" \|\| state === "BLOCKED"/);
   assert.match(selector, /軟體資格 ·/);

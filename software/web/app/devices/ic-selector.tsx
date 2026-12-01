@@ -82,6 +82,12 @@ function catalogLevelLabel(level: 1 | 2 | 3, zh: boolean): string {
   return zh ? "L3 · PLASMA Verified" : "L3 · PLASMA Verified";
 }
 
+function cardLevelLabel(level: 1 | 2 | 3): string {
+  if (level === 1) return "L1 Candidate";
+  if (level === 2) return "L2 Programmable";
+  return "L3 Verified";
+}
+
 function catalogLevelClass(level: 1 | 2 | 3): string {
   if (level === 1) return "pending";
   if (level === 2) return "programmable";
@@ -106,16 +112,16 @@ function manufacturerPartLabel(status: string | null, zh: boolean): string {
 
 function physicalValidationLabel(kind: "PPU" | "Socket", status: string, zh: boolean): string {
   if (status === "family_ready") {
-    return `${kind} Ready · Family Ready ${zh ? "（同家族推導）" : "(family-derived)"}`;
+    return `${kind} Ready · Family Ready`;
   }
   if (status === "no_evidence" || status === "not_verified") {
-    return `${kind} · ${zh ? "未實機測試" : "Not hardware-tested"}`;
+    return `${kind} ${zh ? "未驗證" : "Not verified"}`;
   }
   if (status === "engineering_verified" || status === "verified" || status === "passed") {
-    return `${kind} Ready · ${zh ? "實機測試通過" : "Hardware test passed"}`;
+    return kind === "PPU" ? "PPU Ready · HIL" : "Socket Ready";
   }
   if (status === "rejected" || status === "failed" || status === "blocked") {
-    return `${kind} · ${zh ? "實機測試未通過" : "Hardware test failed"}`;
+    return `${kind} · ${zh ? "驗證未通過" : "Verification failed"}`;
   }
   return `${kind} · ${humanizeStatus(status)}`;
 }
@@ -433,27 +439,25 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
               >
                 <div className="icSelectorIdentity">
                   <strong>{device.icpn ?? device.identifier}</strong>
-                  <span>{zh ? "官方 IC · Exact ICPN" : "OFFICIAL IC · Exact ICPN"}</span>
                 </div>
                 <div className="icSelectorTaxonomy">
                   <b>{device.vendor}</b>
                   <span>{device.family}</span>
                   {device.subfamily && <span>{device.subfamily}</span>}
                 </div>
-                <div className="icSelectorStatusStack">
-                  <div className="icSelectorStatusRow icSelectorStatusPhysical">
-                    <span className={statusClass(device.physical_validation.ppu_status)}>
-                      {physicalValidationLabel("PPU", device.physical_validation.ppu_status, zh)}
-                    </span>
-                    <span className={statusClass(device.physical_validation.socket_status)}>
-                      {physicalValidationLabel("Socket", device.physical_validation.socket_status, zh)}
-                    </span>
-                  </div>
-                  <div className="icSelectorStatusRow icSelectorStatusEvidence">
-                    <span className={catalogLevelClass(device.catalog_level)}>
-                      {catalogLevelLabel(device.catalog_level, zh)}
-                    </span>
-                  </div>
+                <div className="icSelectorStatusStack icSelectorStatusRow">
+                  <span className="unmapped" data-ic-badge="origin">{zh ? "官方 IC" : "Official IC"}</span>
+                  <span className={catalogLevelClass(device.catalog_level)} data-ic-badge="level">
+                    {cardLevelLabel(device.catalog_level)}
+                  </span>
+                  <span className={statusClass(device.physical_validation.ppu_status)} data-ic-badge="ppu"
+                    title={physicalValidationDetail(device.physical_validation.ppu_status, zh)}>
+                    {physicalValidationLabel("PPU", device.physical_validation.ppu_status, zh)}
+                  </span>
+                  <span className={statusClass(device.physical_validation.socket_status)} data-ic-badge="socket"
+                    title={physicalValidationDetail(device.physical_validation.socket_status, zh)}>
+                    {physicalValidationLabel("Socket", device.physical_validation.socket_status, zh)}
+                  </span>
                 </div>
               </button>
             );
