@@ -131,6 +131,11 @@ class Stm32F0QualificationProvider:
             _require(entry["base_device"] in group["base_devices"]
                      and group["device_id"] == entry["device_id"]
                      and profile["scope"]["exact_device_id"] == entry["device_id"]
+                     and profile["data"]["expected_device_id"] == entry["device_id"]
+                     and profile["data"]["device_id_register"] == "0x40015800"
+                     and profile["data"]["flash_size_register"] == "0x1FFFF7CC"
+                     and profile["data"]["flash_size_read_fail_closed"] is True
+                     and profile["data"]["user_flash_size_override_as_authority"] is False
                      and entry["base_device"] in profile["scope"]["base_devices"]
                      and size in profile["data"]["supported_flash_sizes_bytes"]
                      and profile["data"]["page_size_bytes"] == page

@@ -207,6 +207,17 @@ def test_stm32f0_source_lock_and_exact_route_fail_closed(tmp_path: Path) -> None
     profile_path.write_bytes(profile_path.read_bytes() + b" ")
     with pytest.raises(DeviceCatalogIntegrityError, match="profile bytes mismatch"):
         Stm32F0QualificationProvider(catalog, tmp_path)
+    import hashlib
+    shutil.copy2(root / next(iter(lock["profiles"])), profile_path)
+    profile = json.loads(profile_path.read_text())
+    profile["data"]["flash_size_read_fail_closed"] = False
+    profile_path.write_text(json.dumps(profile))
+    modified_lock = json.loads((tmp_path / LOCK).read_text())
+    rel = next(iter(lock["profiles"]))
+    modified_lock["profiles"][rel] = hashlib.sha256(profile_path.read_bytes()).hexdigest()
+    (tmp_path / LOCK).write_text(json.dumps(modified_lock))
+    with pytest.raises(DeviceCatalogIntegrityError, match="device ID/profile/geometry mismatch"):
+        Stm32F0QualificationProvider(catalog, tmp_path)
 
 
 def test_stm32f0_inventory_reconciles_every_canonical_exact_icpn() -> None:
