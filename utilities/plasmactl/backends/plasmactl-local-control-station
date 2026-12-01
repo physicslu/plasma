@@ -206,7 +206,7 @@ import sys
 path, expected = sys.argv[1:]
 with open(path, encoding="utf-8") as handle:
     payload = json.load(handle)
-if payload.get("schema_version") != 1 or payload.get("git_sha") != expected:
+if payload.get("schema_version") not in (1, 2) or payload.get("git_sha") != expected:
     raise SystemExit(1)
 PY
 }
@@ -314,6 +314,8 @@ prepare_release() {
   release="$(release_dir_for_sha "$sha")"
   if [[ -e "$release" ]]; then
     validate_release "$release" "$sha" || die "existing release is incomplete or belongs to another revision: $release"
+    [[ "$(json_field "$release/release.json" schema_version)" == "2" ]] || die "new activation requires offline ASGI release schema v2"
+    "$release/venv/bin/python" -I -c 'from plasma_manager.asgi import create_app; from plasma_manager.bootstrap_server import BootstrapManagerRequest; create_app(BootstrapManagerRequest)' >/dev/null
     # Required of the release being activated only: a release built before the
     # built-in Mock PPU has none, and it must stay a valid active release to
     # upgrade (and roll back) from.
@@ -333,9 +335,10 @@ prepare_release() {
     die "Control Station build requires Node.js 22"
 
   mkdir -p "$release_root"
-  staging="$release.tmp-$PPID"
-  [[ ! -e "$staging" ]] || rm -rf --one-file-system "$staging"
-  mkdir -p "$staging"
+  # The venv is created at its final version path and is never relocated.
+  # The current link remains unchanged until the entire release passes validation.
+  staging="$release"
+  mkdir "$staging"
   cleanup_staging_on_exit() {
     local rc=$?
     trap - EXIT
@@ -345,9 +348,13 @@ prepare_release() {
   trap cleanup_staging_on_exit EXIT
 
   say "building immutable local Control Station release ${sha:0:12}"
-  "$base_python" -m venv "$staging/venv"
-  "$staging/venv/bin/python" -m pip install --disable-pip-version-check "$python_project"
-  "$staging/venv/bin/python" -c 'import plasma_manager.server' >/dev/null
+  # Source-reference deployment builds locally in the connected publisher phase.
+  # Installing the resolved runtime itself always uses verified local wheels.
+  "$base_python" -I "$repo_root/scripts/control-station-wheelhouse.py" build \
+    --project "$python_project" --wheelhouse "$staging/wheelhouse"
+  "$base_python" -I "$repo_root/scripts/control-station-wheelhouse.py" install \
+    --wheelhouse "$staging/wheelhouse" --venv "$staging/venv"
+  "$staging/venv/bin/python" -I -c 'from plasma_manager.asgi import create_app; from plasma_manager.bootstrap_server import BootstrapManagerRequest; create_app(BootstrapManagerRequest)' >/dev/null
   (cd "$web_dir" && "$npm_bin" run install:ci && "$npm_bin" run build:product)
   mkdir -p "$staging/web"
   cp -a "$web_dir/dist/standalone/." "$staging/web/"
@@ -361,10 +368,10 @@ import json
 import sys
 path, sha = sys.argv[1:]
 with open(path, "w", encoding="utf-8") as handle:
-    json.dump({"schema_version": 1, "git_sha": sha}, handle, indent=2, sort_keys=True)
+    json.dump({"schema_version": 2, "git_sha": sha, "manager_transport": "asgi"}, handle, indent=2, sort_keys=True)
     handle.write("\n")
 PY
-  mv "$staging" "$release"
+  validate_release "$release" "$sha" || die "prepared release failed identity validation"
   trap - EXIT
   prepared_release="$release"
 }
@@ -430,7 +437,7 @@ Environment=PYTHONUNBUFFERED=1
 Environment=PLASMA_CATALOG_SQLITE_DB=$catalog_sqlite
 Environment=PLASMA_CATALOG_PRODUCT_ONLY=1
 Environment=PLASMA_PROGRAMMING_ROUTES_ROOT=$current_link/$release_catalog_dir/data/opf/programming-routes
-ExecStart=$current_link/venv/bin/python -m plasma_manager.bootstrap_server --config $manager_config
+ExecStart=$current_link/venv/bin/python -I -m plasma_manager.asgi --config $manager_config
 Restart=on-failure
 RestartSec=3
 NoNewPrivileges=true
@@ -645,8 +652,14 @@ verify_profile() {
   grep -Fq 'Environment=PLASMA_CONTROL_STATION_MODE=managed' "$console_unit" || die "Console unit is not in managed mode"
   grep -Fq "Environment=PLASMA_MANAGER_API_URL=http://$manager_host:$manager_port" "$console_unit" || die "Console unit has the wrong Manager API URL"
   grep -Fq "Environment=PLASMA_MANAGER_PPU_ALIAS=$ppu_alias" "$console_unit" || die "Console unit has the wrong fixed PPU alias"
-  grep -Fq "plasma_manager.bootstrap_server --config $manager_config" "$manager_unit" || \
-    die "Manager unit does not run the Bootstrap-capable Manager"
+  # A retained pre-migration release is valid for rollback, not a new build.
+  if [[ "$(json_field "$current_link/release.json" schema_version)" == "2" ]]; then
+    grep -Fq "plasma_manager.asgi --config $manager_config" "$manager_unit" ||
+      die "Manager unit does not run the ASGI Manager"
+  else
+    grep -Fq "plasma_manager.bootstrap_server --config $manager_config" "$manager_unit" ||
+      die "retained legacy release Manager unit mismatch"
+  fi
   grep -Fxq 'Environment=PLASMA_CATALOG_PRODUCT_ONLY=1' "$manager_unit" || \
     die "Manager unit does not enforce the Product Catalog schema"
   grep -Fxq "  registry_state_path: \"$registry_state\"" "$manager_config" || \

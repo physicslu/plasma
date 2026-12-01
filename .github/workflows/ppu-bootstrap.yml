@@ -448,4 +448,4 @@ jobs:
       - name: Prove production Manager entrypoint composes current Manager with Bootstrap routes
         run: >-
           python -c
-          'import importlib.metadata as m; eps=m.entry_points(group="console_scripts", name="plasma-manager"); ep=next(iter(eps)); assert ep.value == "plasma_manager.bootstrap_server:main", ep.value'
+          'import importlib.metadata as m; eps=m.entry_points(group="console_scripts", name="plasma-manager"); ep=next(iter(eps)); assert ep.value == "plasma_manager.asgi:main", ep.value'

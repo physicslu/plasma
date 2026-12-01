@@ -304,7 +304,7 @@ bash -c '
 ' _ "$plasmactl_path" || fail 'Manager opt-in deployment wiring contract failed'
 assert_file_line \
   "$temporary/xdg-manager-enabled/systemd/user/plasma-manager.service" \
-  "ExecStart=$(command -v python3) -m plasma_manager.server --config $manager_yaml"
+  "ExecStart=$(command -v python3) -m plasma_manager.asgi --config $manager_yaml"
 assert_file_line \
   "$temporary/xdg-manager-enabled/systemd/user/plasma-vite.service" \
   'Environment=PLASMA_CONTROL_STATION_MODE=managed'

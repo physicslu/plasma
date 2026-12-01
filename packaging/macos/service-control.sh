@@ -3,23 +3,12 @@ set -eu
 
 PRODUCT_ROOT="/Library/Application Support/Plasma"
 CURRENT_ROOT="$PRODUCT_ROOT/current"
+INSTALL_USER_FILE="$PRODUCT_ROOT/install/user"
 
 detect_user() {
-  if [ -n "${PLASMA_INSTALL_USER:-}" ] && /usr/bin/id "$PLASMA_INSTALL_USER" >/dev/null 2>&1; then
-    printf '%s\n' "$PLASMA_INSTALL_USER"
-    return
-  fi
-  if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ] && /usr/bin/id "$SUDO_USER" >/dev/null 2>&1; then
-    printf '%s\n' "$SUDO_USER"
-    return
-  fi
-  console_user="$(/usr/bin/stat -f '%Su' /dev/console 2>/dev/null || true)"
-  if [ -n "$console_user" ] && [ "$console_user" != "root" ] && [ "$console_user" != "loginwindow" ]; then
-    printf '%s\n' "$console_user"
-    return
-  fi
-  /usr/bin/dscl . -list /Users UniqueID 2>/dev/null | \
-    /usr/bin/awk '$2 >= 500 && $1 !~ /^_/ { print $1; exit }'
+  # Use the owner recorded by the installer, not an unrelated GUI account.
+  [ -r "$INSTALL_USER_FILE" ] || return 1
+  /bin/cat "$INSTALL_USER_FILE"
 }
 
 user_home() {
@@ -27,12 +16,17 @@ user_home() {
     /usr/bin/awk '{ print $2 }'
 }
 
-USER_NAME="$(detect_user)"
+USER_NAME="$(detect_user)" || { echo "Missing installed operator identity" >&2; exit 64; }
 if [ -z "$USER_NAME" ]; then
   echo "Cannot determine Plasma Control Station user" >&2
   exit 64
 fi
 USER_ID="$(/usr/bin/id -u "$USER_NAME")"
+CALLER_ID="$(/usr/bin/id -u)"
+if [ "$CALLER_ID" -ne 0 ] && [ "$CALLER_ID" -ne "$USER_ID" ]; then
+  echo "Only the installed operator or root may control Plasma LaunchAgents" >&2
+  exit 77
+fi
 HOME_DIR="$(user_home "$USER_NAME")"
 if [ -z "$HOME_DIR" ] || [ ! -d "$HOME_DIR" ]; then
   echo "Cannot determine home directory for $USER_NAME" >&2
@@ -45,7 +39,20 @@ DOMAIN="gui/$USER_ID"
 
 bootout_label() {
   label="$1"
-  /bin/launchctl bootout "$DOMAIN/$label" >/dev/null 2>&1 || true
+  if ! /bin/launchctl print "$DOMAIN/$label" >/dev/null 2>&1; then
+    return 0
+  fi
+  echo "Stopping $DOMAIN/$label" >&2
+  /bin/launchctl bootout "$DOMAIN/$label"
+  attempt=0
+  while /bin/launchctl print "$DOMAIN/$label" >/dev/null 2>&1; do
+    attempt=$((attempt + 1))
+    if [ "$attempt" -ge 20 ]; then
+      echo "LaunchAgent did not unload: $DOMAIN/$label" >&2
+      return 1
+    fi
+    sleep 1
+  done
 }
 
 bootstrap_plist() {
@@ -55,10 +62,15 @@ bootstrap_plist() {
     echo "Missing LaunchAgent: $plist" >&2
     exit 66
   fi
+  echo "Starting $DOMAIN/$label from $plist" >&2
+  /bin/launchctl enable "$DOMAIN/$label"
+  # Both installed agents declare RunAtLoad and KeepAlive. Bootstrap is
+  # sufficient; do not immediately kill the newly started process.
   /bin/launchctl bootstrap "$DOMAIN" "$plist"
-  /bin/launchctl enable "$DOMAIN/$label" >/dev/null 2>&1 || true
-  /bin/launchctl kickstart -k "$DOMAIN/$label"
+  /bin/launchctl print "$DOMAIN/$label" >/dev/null
 }
+
+/bin/launchctl print "$DOMAIN" >/dev/null
 
 case "${1:-}" in
   start)
@@ -72,8 +84,10 @@ case "${1:-}" in
     bootout_label com.plasma.manager
     ;;
   restart)
-    "$CURRENT_ROOT/bin/service-control.sh" stop
-    "$CURRENT_ROOT/bin/service-control.sh" start
+    bootout_label com.plasma.console
+    bootout_label com.plasma.manager
+    bootstrap_plist "$MANAGER_PLIST" com.plasma.manager
+    bootstrap_plist "$CONSOLE_PLIST" com.plasma.console
     ;;
   status)
     /bin/launchctl print "$DOMAIN/com.plasma.manager"

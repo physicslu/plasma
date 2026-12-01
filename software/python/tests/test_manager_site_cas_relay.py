@@ -4,11 +4,13 @@ import json
 import threading
 import unittest
 from http import HTTPStatus
-from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from plasma_manager.config import ManagerConfig, PPURegistryEntry
-from plasma_manager.server import PlasmaManagerHandler
+from fastapi.testclient import TestClient
+
+from plasma_manager.asgi import create_app
+from plasma_manager.server import ManagerRequest
 
 
 class FakeSiteGatewayHandler(BaseHTTPRequestHandler):
@@ -43,8 +45,14 @@ class ManagerSiteCasRelayTests(unittest.TestCase):
         cls.ppu_thread = threading.Thread(target=cls.ppu_server.serve_forever, daemon=True)
         cls.ppu_thread.start()
 
-        cls.original_config = PlasmaManagerHandler.config
-        PlasmaManagerHandler.config = ManagerConfig(
+        cls.addClassCleanup(cls.ppu_thread.join)
+        cls.addClassCleanup(cls.ppu_server.server_close)
+        cls.addClassCleanup(cls.ppu_server.shutdown)
+
+        class RelayRequest(ManagerRequest):
+            registry_store = None
+
+        RelayRequest.config = ManagerConfig(
             request_timeout_s=1.0,
             ppus=(
                 PPURegistryEntry(
@@ -53,19 +61,7 @@ class ManagerSiteCasRelayTests(unittest.TestCase):
                 ),
             ),
         )
-        cls.manager_server = ThreadingHTTPServer(("127.0.0.1", 0), PlasmaManagerHandler)
-        cls.manager_thread = threading.Thread(target=cls.manager_server.serve_forever, daemon=True)
-        cls.manager_thread.start()
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.manager_server.shutdown()
-        cls.manager_server.server_close()
-        cls.manager_thread.join()
-        cls.ppu_server.shutdown()
-        cls.ppu_server.server_close()
-        cls.ppu_thread.join()
-        PlasmaManagerHandler.config = cls.original_config
+        cls.client = cls.enterClassContext(TestClient(create_app(RelayRequest)))
 
     def test_site_if_match_is_forwarded_without_opening_generic_header_proxy(self):
         body = json.dumps(
@@ -73,11 +69,10 @@ class ManagerSiteCasRelayTests(unittest.TestCase):
             separators=(",", ":"),
         ).encode("utf-8")
         revision = "sha256:" + "a" * 64
-        connection = HTTPConnection("127.0.0.1", self.manager_server.server_port, timeout=3)
-        connection.request(
+        response = self.client.request(
             "POST",
             "/api/ppus/ppu-a/gateway/api/settings/sites/1",
-            body=body,
+            content=body,
             headers={
                 "Content-Type": "application/json",
                 "Content-Length": str(len(body)),
@@ -87,11 +82,7 @@ class ManagerSiteCasRelayTests(unittest.TestCase):
                 "X-Do-Not-Forward": "private-hop-header",
             },
         )
-        response = connection.getresponse()
-        response.read()
-        connection.close()
-
-        self.assertEqual(response.status, 200)
+        self.assertEqual(response.status_code, 200)
         self.assertEqual(FakeSiteGatewayHandler.observed["path"], "/api/settings/sites/1")
         self.assertEqual(FakeSiteGatewayHandler.observed["if_match"], f'"{revision}"')
         self.assertEqual(FakeSiteGatewayHandler.observed["idempotency_key"], "site-write-1")

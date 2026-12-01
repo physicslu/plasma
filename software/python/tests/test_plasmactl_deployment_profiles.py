@@ -451,7 +451,8 @@ def test_swpc_first_install_is_fail_closed_and_cleans_only_a_prechecked_clean_bo
 def test_local_control_station_manager_is_bootstrap_capable_with_release_catalog() -> None:
     source = LOCAL_CONTROL_STATION.read_text(encoding="utf-8")
     units = source.split("write_units()", 1)[1].split("write_evidence()", 1)[0]
-    assert "-m plasma_manager.bootstrap_server --config $manager_config" in units
+    assert "-I -m plasma_manager.asgi --config $manager_config" in units
+    assert "-m plasma_manager.bootstrap_server --config" not in units
     assert "-m plasma_manager.server --config" not in units
     assert "Environment=PLASMA_CATALOG_SQLITE_DB=$catalog_sqlite" in units
     assert "Environment=PLASMA_CATALOG_PRODUCT_ONLY=1" in units
@@ -490,6 +491,9 @@ def test_local_control_station_release_catalog_contains_only_product_data(tmp_pa
 def test_local_control_station_release_build_self_tests_manager_selector() -> None:
     source = LOCAL_CONTROL_STATION.read_text(encoding="utf-8")
     prepare = source.split("prepare_release() {", 1)[1].split("write_profile_config()", 1)[0]
+    assert 'staging="$release"' in prepare
+    assert '--wheelhouse "$staging/wheelhouse" --venv "$staging/venv"' in prepare
+    assert 'mv "$staging" "$release"' not in prepare
     assert 'export_release_catalog "$staging/$release_catalog_dir"' in prepare
     assert 'validate_release_selector "$staging" || die' in prepare
     # A reused release without a working Selector Catalog is refused.
@@ -518,6 +522,7 @@ def test_local_control_station_manager_registry_is_durable_profile_state() -> No
 def test_local_control_station_verify_requires_manager_selector_and_bootstrap_unit() -> None:
     source = LOCAL_CONTROL_STATION.read_text(encoding="utf-8")
     verify = source.split("verify_profile() {", 1)[1].split("status_profile()", 1)[0]
+    assert 'plasma_manager.asgi --config $manager_config" "$manager_unit"' in verify
     assert 'plasma_manager.bootstrap_server --config $manager_config" "$manager_unit"' in verify
     assert "registry_state_path" in verify
     assert '/api/devices/search?$selector_probe_query" "Manager Device Selector"' in verify

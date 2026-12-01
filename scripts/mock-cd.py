@@ -367,7 +367,7 @@ def start_managed_ppus(work: Path, processes: list[tuple[str, subprocess.Popen[s
 def manager_command(manager_config: Path) -> list[str]:
     # bootstrap_server composes the current Manager handler (Fleet, relay,
     # registry) with the Bootstrap and Programming Batch routes.
-    return [sys.executable, "-m", "plasma_manager.bootstrap_server", "--config", str(manager_config)]
+    return [sys.executable, "-m", "plasma_manager.asgi", "--config", str(manager_config)]
 
 
 def manager_env() -> dict[str, str]:

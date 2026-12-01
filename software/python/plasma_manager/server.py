@@ -171,7 +171,8 @@ class PlasmaManagerHTTPServer(ThreadingHTTPServer):
         self.server_port = int(port)
 
 
-class PlasmaManagerHandler(BaseHTTPRequestHandler):
+class ManagerRequest:
+    """Shared Manager request policy, independent of the HTTP socket transport."""
     aggregator: FleetAggregator | None = None
     poller: FleetPoller | None = None
     config: ManagerConfig | None = None
@@ -179,33 +180,15 @@ class PlasmaManagerHandler(BaseHTTPRequestHandler):
     network_commissioning: NetworkCommissioningCoordinator | None = None
     operation_gate: PPUOperationGate = PPUOperationGate()
 
-    def log_message(self, format: str, *args: Any) -> None:
-        return
-
-    def end_headers(self) -> None:
-        # HTTP/1.0: every connection carries exactly one exchange. Say so
-        # explicitly, so a pooling client never reuses a closed connection.
-        self.send_header("Connection", "close")
-        super().end_headers()
-
     def _json(self, status: int, payload: dict[str, Any]) -> None:
-        data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        self.wfile.write(data)
+        self._raw_response(
+            status,
+            {"Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store"},
+            json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        )
 
     def _raw_response(self, status: int, headers: dict[str, str], body: bytes) -> None:
-        self.send_response(status)
-        for key, value in headers.items():
-            self.send_header(key, value)
-        if not any(key.lower() == "cache-control" for key in headers):
-            self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        raise NotImplementedError("Manager HTTP transport must implement response emission")
 
     def _aggregator(self) -> FleetAggregator:
         if self.aggregator is None:
@@ -1143,6 +1126,29 @@ class PlasmaManagerHandler(BaseHTTPRequestHandler):
         self._read_only()
 
 
+class PlasmaManagerHandler(ManagerRequest, BaseHTTPRequestHandler):
+    """Legacy socket adapter retained on the draft branch during migration."""
+
+    def log_message(self, format: str, *args: Any) -> None:
+        return
+
+    def end_headers(self) -> None:
+        # HTTP/1.0: every connection carries exactly one exchange. Say so
+        # explicitly, so a pooling client never reuses a closed connection.
+        self.send_header("Connection", "close")
+        super().end_headers()
+
+    def _raw_response(self, status: int, headers: dict[str, str], body: bytes) -> None:
+        self.send_response(status)
+        for key, value in headers.items():
+            self.send_header(key, value)
+        if not any(key.lower() == "cache-control" for key in headers):
+            self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
 def _build_observation_store(
     config: ManagerConfig,
     source: FleetSnapshotSource,
@@ -1155,7 +1161,8 @@ def _build_observation_store(
     return FleetObservationStore(source, persistence=persistence)
 
 
-def serve(config: ManagerConfig) -> None:
+def configure_manager_request(config: ManagerConfig, request_type: type[ManagerRequest]) -> FleetPoller:
+    """Configure the single Manager owner and its observation lifecycle."""
     registry = PPURegistryStore(config.ppus, config.registry_state_path)
     commissioning_store = NetworkCommissioningStore(
         NetworkCommissioningCoordinator.state_path_for_registry(config.registry_state_path)
@@ -1169,11 +1176,17 @@ def serve(config: ManagerConfig) -> None:
     aggregator = FleetAggregator(config, registry_provider=registry.entries)
     observations = _build_observation_store(config, aggregator)
     poller = FleetPoller(observations, config.poll_interval_s)
-    PlasmaManagerHandler.aggregator = aggregator
-    PlasmaManagerHandler.poller = poller
-    PlasmaManagerHandler.config = config
-    PlasmaManagerHandler.registry_store = registry
-    PlasmaManagerHandler.network_commissioning = commissioning
+    request_type.aggregator = aggregator
+    request_type.poller = poller
+    request_type.config = config
+    request_type.registry_store = registry
+    request_type.network_commissioning = commissioning
+    return poller
+
+
+def serve_legacy_fixture(config: ManagerConfig) -> None:
+    """Test-only historical socket adapter; production uses ASGI."""
+    poller = configure_manager_request(config, PlasmaManagerHandler)
     server = PlasmaManagerHTTPServer((config.host, config.port), PlasmaManagerHandler)
     poller.start(prime_cache=False)
     Thread(target=warm_device_selector, name="plasma-device-selector-warm", daemon=True).start()
@@ -1187,7 +1200,7 @@ def serve(config: ManagerConfig) -> None:
         poller.stop(timeout_s=max(5.0, config.request_timeout_s * 4 + 1.0))
 
 
-def main(argv: list[str] | None = None) -> None:
+def legacy_fixture_main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Plasma Manager fleet control plane")
     parser.add_argument(
         "--config",
@@ -1196,7 +1209,17 @@ def main(argv: list[str] | None = None) -> None:
         help="Path to an explicit Plasma Manager registry configuration",
     )
     args = parser.parse_args(argv)
-    serve(load_manager_config(args.config))
+    serve_legacy_fixture(load_manager_config(args.config))
+
+
+def serve(config: ManagerConfig) -> None:
+    from .asgi import serve as asgi_serve
+    asgi_serve(config)
+
+
+def main(argv: list[str] | None = None) -> None:
+    from .asgi import main as asgi_main
+    asgi_main(argv)
 
 
 if __name__ == "__main__":

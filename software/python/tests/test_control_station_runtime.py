@@ -33,7 +33,7 @@ def test_build_runtime_creates_console_manager_manifest_and_license(tmp_path: Pa
     standalone = _standalone(tmp_path)
     output = tmp_path / "runtime"
 
-    result = runtime.build_runtime(
+    result = runtime.build_legacy_fixture(
         repo_root=ROOT,
         standalone_console=standalone,
         output_dir=output,
@@ -48,7 +48,7 @@ def test_build_runtime_creates_console_manager_manifest_and_license(tmp_path: Pa
     with zipfile.ZipFile(manager, "r") as archive:
         assert "plasma_manager/bootstrap_server.py" in archive.namelist()
         entrypoint = archive.read("__main__.py").decode("utf-8")
-    assert "from plasma_manager.bootstrap_server import main" in entrypoint
+    assert "from plasma_manager.bootstrap_server import legacy_fixture_main as main" in entrypoint
     assert "from plasma_manager.server import main" not in entrypoint
     assert "PLASMA_CATALOG_PRODUCT_ONLY" in entrypoint
     assert "PLASMA_RUNTIME_EVIDENCE_ROOT" not in entrypoint
@@ -87,7 +87,7 @@ def test_runtime_builder_refuses_to_overwrite_output(tmp_path: Path) -> None:
     output.mkdir()
 
     with pytest.raises(runtime.RuntimePackagingError, match="refusing to overwrite"):
-        runtime.build_runtime(repo_root=ROOT, standalone_console=standalone, output_dir=output)
+        runtime.build_legacy_fixture(repo_root=ROOT, standalone_console=standalone, output_dir=output)
 
 
 def test_runtime_builder_rejects_secret_or_source_files(tmp_path: Path) -> None:
@@ -95,7 +95,7 @@ def test_runtime_builder_rejects_secret_or_source_files(tmp_path: Path) -> None:
     (standalone / ".env").write_text("SECRET=value\n", encoding="utf-8")
 
     with pytest.raises(runtime.RuntimePackagingError, match="prohibited"):
-        runtime.build_runtime(
+        runtime.build_legacy_fixture(
             repo_root=ROOT,
             standalone_console=standalone,
             output_dir=tmp_path / "runtime",
@@ -105,7 +105,7 @@ def test_runtime_builder_rejects_secret_or_source_files(tmp_path: Path) -> None:
 def test_validate_runtime_rejects_missing_manager(tmp_path: Path) -> None:
     standalone = _standalone(tmp_path)
     output = tmp_path / "runtime"
-    runtime.build_runtime(repo_root=ROOT, standalone_console=standalone, output_dir=output)
+    runtime.build_legacy_fixture(repo_root=ROOT, standalone_console=standalone, output_dir=output)
     (output / "manager" / "manager.pyz").unlink()
 
     with pytest.raises(runtime.RuntimePackagingError, match="manager.pyz"):
@@ -133,3 +133,182 @@ def test_windows_arm64_fails_closed(monkeypatch) -> None:
     monkeypatch.setattr(runtime.platform, "machine", lambda: "ARM64")
     with pytest.raises(runtime.RuntimePackagingError, match="Windows ARM64"):
         runtime.host_target()
+
+
+def test_wheel_runtime_identity_rejects_modified_lock(tmp_path: Path, monkeypatch):
+    wheelhouse = tmp_path / "wheelhouse"
+    wheelhouse.mkdir()
+    for name in ("plasma_multichannel", "fastapi", "uvicorn", "pydantic_core", "fastapi_offline"):
+        wheel = wheelhouse / f"{name}-1.0-py3-none-any.whl"
+        with zipfile.ZipFile(wheel, "w") as archive:
+            archive.writestr(f"{name}-1.0.dist-info/METADATA",
+                             f"Name: {name}\nVersion: 1.0\n")
+    import hashlib
+    tool = runtime._wheelhouse_tool()
+    with pytest.raises(ValueError, match="unapproved Swagger asset wheel digest"):
+        tool.lock_bytes(wheelhouse)
+    monkeypatch.setattr(tool, "SWAGGER_ASSET_WHEEL_SHA256",
+                        hashlib.sha256((wheelhouse / "fastapi_offline-1.0-py3-none-any.whl").read_bytes()).hexdigest())
+    monkeypatch.setattr(runtime, "_wheelhouse_tool", lambda: tool)
+    lock = wheelhouse / "requirements.lock"
+    lock.write_bytes(tool.lock_bytes(wheelhouse))
+    assert runtime._wheelhouse_identity(wheelhouse)["wheel_count"] == 5
+    lock.write_bytes(b"invalid")
+    with pytest.raises(runtime.RuntimePackagingError, match="lock mismatch"):
+        runtime._wheelhouse_identity(wheelhouse)
+
+
+def test_pinned_browser_assets_ship_their_original_notices() -> None:
+    import hashlib
+    notices = (ROOT / "packaging/controller" / runtime.ASSET_NOTICES).read_bytes()
+    assert hashlib.sha256(notices).hexdigest() == runtime.ASSET_NOTICES_SHA256
+    for name in (b"swagger-ui-bundle.js", b"swagger-ui.css", b"redoc.standalone.js",
+                 b"favicon.png", b"Swagger UI 5.32.6", b"ReDoc 2.5.3",
+                 b"normalize.css 7.0.0", b"Apache License", b"The MIT License"):
+        assert name in notices
+
+
+def test_packaged_smoke_requires_matching_manager_interpreter(tmp_path: Path):
+    smoke_path = ROOT / "scripts" / "control-station-runtime-smoke.py"
+    spec = importlib.util.spec_from_file_location("control_station_smoke_test", smoke_path)
+    assert spec and spec.loader
+    smoke = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(smoke)
+    manifest = tmp_path / "control-station-runtime.json"
+    manifest.write_text(json.dumps({"schema_version": 2, "processes": {
+        "manager": {"entrypoint": "manager/run-manager.py"}}}), encoding="utf-8")
+    with pytest.raises(smoke.SmokeError, match="requires its installed venv"):
+        smoke._manager_launch_command(tmp_path, None)
+    python = tmp_path / "python"
+    python.touch()
+    assert smoke._manager_launch_command(tmp_path, python) == [
+        str(python.absolute()), "-I", "-B", str(tmp_path / "manager/run-manager.py")]
+    manifest.write_text(json.dumps({"schema_version": 1, "processes": {
+        "manager": {"entrypoint": "manager/manager.pyz"}}}), encoding="utf-8")
+    with pytest.raises(smoke.SmokeError, match="must not use a wheel candidate"):
+        smoke._manager_launch_command(tmp_path, python)
+
+
+def test_release_preparation_rejects_wrong_interpreter_before_install(tmp_path: Path):
+    tool = runtime._wheelhouse_tool()
+    (tmp_path / "control-station-runtime.json").write_text(json.dumps({
+        "schema_version": 2, "role": "control-station",
+        "processes": {"manager": {"target": {"platform": "not-this-host"}}},
+    }), encoding="utf-8")
+    target = tmp_path / "manager-venv"
+    with pytest.raises(ValueError, match="does not match installer interpreter"):
+        tool.prepare_release(tmp_path, target)
+    assert not target.exists()
+
+
+def test_wheel_license_inventory_preserves_notice_bytes(tmp_path: Path):
+    tool = runtime._wheelhouse_tool()
+    wheel = tmp_path / "demo-1.0-py3-none-any.whl"
+    with zipfile.ZipFile(wheel, "w") as archive:
+        archive.writestr("demo-1.0.dist-info/METADATA", "Name: demo\nVersion: 1.0\nLicense-Expression: MIT\n")
+        archive.writestr("demo-1.0.dist-info/licenses/LICENSE", b"example notice\n")
+    records, notices = tool.wheel_license_inventory(tmp_path)
+    assert records["demo"]["version"] == "1.0"
+    assert records["demo"]["license_expression"] == "MIT"
+    assert notices == {"demo/licenses/LICENSE": b"example notice\n"}
+    assert records["demo"]["license_files"][0]["path"] == "demo/licenses/LICENSE"
+
+
+def test_failed_release_preparation_never_marks_existing_version_ready(tmp_path: Path, monkeypatch):
+    tool = runtime._wheelhouse_tool()
+    target = tmp_path / "manager-venv"
+    monkeypatch.setattr(tool, "release_wheelhouse", lambda root: (root, "a" * 64))
+    target.mkdir()
+    with pytest.raises(FileExistsError, match="no matching installation evidence"):
+        tool.prepare_release(tmp_path, target)
+    assert not (target / ".plasma-wheel-lock").exists()
+
+
+def test_windows_smoke_cleanup_targets_spawned_process_tree(monkeypatch):
+    from unittest.mock import Mock
+
+    # The native Packaging acceptance exercises the real Windows redirector.
+    source = (ROOT / "scripts" / "control-station-wheelhouse.py").read_text(encoding="utf-8")
+    assert '["taskkill.exe", "/PID", str(process.pid), "/T", "/F"]' in source
+    smoke_path = ROOT / "scripts" / "control-station-runtime-smoke.py"
+    spec = importlib.util.spec_from_file_location("control_station_cleanup_test", smoke_path)
+    assert spec and spec.loader
+    smoke = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(smoke)
+    process = Mock(pid=1234)
+    process.poll.return_value = None
+    monkeypatch.setattr(smoke, "os", type("WindowsOS", (), {"name": "nt"})())
+    run = Mock(return_value=Mock(returncode=0))
+    monkeypatch.setattr(smoke.subprocess, "run", run)
+    smoke._terminate(process)
+    run.assert_called_once_with(
+        ["taskkill.exe", "/PID", "1234", "/T", "/F"],
+        capture_output=True, text=True, timeout=20,
+    )
+    process.wait.assert_called_once_with(timeout=20)
+    process.terminate.assert_not_called()
+    run.return_value = Mock(returncode=1, stdout="", stderr="cleanup failed")
+    with pytest.raises(smoke.SmokeError, match="cleanup failed"):
+        smoke._terminate(process)
+
+
+def test_offline_ensurepip_bootstrap_preserves_base_runtime(monkeypatch, tmp_path):
+    from unittest.mock import Mock
+
+    tool = runtime._wheelhouse_tool()
+    builder = Mock()
+    monkeypatch.setattr(tool.venv, "EnvBuilder", builder)
+    run = Mock()
+    monkeypatch.setattr(tool.subprocess, "run", run)
+    monkeypatch.setenv("PYTHONPATH", "untrusted")
+    monkeypatch.setenv("PIP_INDEX_URL", "https://example.invalid")
+    tool._install_verified(tmp_path, tmp_path / "venv", tmp_path / "requirements.lock")
+    builder.assert_called_once_with(with_pip=False, system_site_packages=False)
+    args = run.call_args_list[0].args[0]
+    env = run.call_args_list[0].kwargs["env"]
+    assert args[1:] == ["-B", "-s", "-P", "-m", "ensurepip", "--upgrade", "--default-pip"]
+    assert env["PYTHONDONTWRITEBYTECODE"] == "1"
+    assert env["PYTHONSAFEPATH"] == "1"
+    assert env["PYTHONNOUSERSITE"] == "1"
+    assert "PYTHONPATH" not in env
+    assert "PIP_INDEX_URL" not in env
+    assert "--no-index" in run.call_args_list[1].args[0]
+    assert "--require-hashes" in run.call_args_list[1].args[0]
+
+
+def test_native_rollback_fixture_targets_only_activation_boundary():
+    from xml.etree import ElementTree
+
+    path = ROOT / "scripts/control-station-installer-rollback-fixture.py"
+    spec = importlib.util.spec_from_file_location("controller_rollback_fixture_test", path)
+    assert spec and spec.loader
+    fixture = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fixture)
+    template = (ROOT / "packaging/macos/postinstall.sh").read_text(encoding="utf-8")
+    injected = fixture.inject_pkg_failure(template)
+    point = 'set_current "$RELEASE_ROOT"\n'
+    assert injected == template.replace(point, point + f'fail "{fixture.FAULT}"\n', 1)
+    assert injected.index(f'fail "{fixture.FAULT}"') < injected.index("start_service com.plasma.manager ||")
+    with pytest.raises(RuntimeError, match="injection point changed"):
+        fixture.inject_pkg_failure("unrelated shell")
+    wix = (
+        '<Wix><Package>\n'
+        '    <InstallExecuteSequence>\n'
+        '      <Custom Action="PrepareManagerVenv" Before="StartServices" Condition="NOT REMOVE" />\n'
+        '    </InstallExecuteSequence>\n'
+        '</Package></Wix>'
+    )
+    document = ElementTree.fromstring(fixture.inject_msi_failure(wix))
+    action = document.find("./Package/CustomAction")
+    assert action is not None
+    assert action.attrib["Execute"] == "deferred"
+    assert action.attrib["Return"] == "check"
+    assert fixture.FAULT in action.attrib["ExeCommand"]
+    sequence = document.find("./Package/InstallExecuteSequence")
+    assert sequence is not None
+    assert [(entry.attrib["Action"], entry.attrib["Before"]) for entry in sequence] == [
+        ("PrepareManagerVenv", "InjectAcceptanceFailure"),
+        ("InjectAcceptanceFailure", "StartServices"),
+    ]
+    with pytest.raises(RuntimeError, match="injection point changed"):
+        fixture.inject_msi_failure("<Wix/>")

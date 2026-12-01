@@ -11,6 +11,7 @@ import argparse
 import atexit
 import functools
 import importlib.metadata
+import hashlib
 import importlib.util
 import json
 import platform
@@ -28,7 +29,10 @@ from typing import Mapping, Sequence
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 RUNTIME_SCHEMA_VERSION = 1
+WHEEL_RUNTIME_SCHEMA_VERSION = 2
 ROLE = "control-station"
+ASSET_NOTICES = "ASSET-NOTICES.txt"
+ASSET_NOTICES_SHA256 = "7319373467d0bec07a2f2fdfaa6d634dcf77ab6d388d8333e63c94125e7ab008"
 
 FORBIDDEN_RUNTIME_SEGMENTS = {".git", ".hg", ".svn", ".wrangler", "tests"}
 FORBIDDEN_RUNTIME_BASENAMES = {
@@ -296,7 +300,7 @@ def _trace_device_selector(repo_root: Path, artifact: Path, revision: str) -> di
     return trace
 
 
-def _manager_entrypoint() -> str:
+def _manager_entrypoint(*, legacy_fixture: bool = False) -> str:
     return (
         "import json\n"
         "import os\n"
@@ -310,8 +314,8 @@ def _manager_entrypoint() -> str:
         f"    _revision = json.loads((_catalog / {PRODUCT_CATALOG_REVISION_FILE!r}).read_text(encoding='utf-8'))['revision_sha256']\n"
         f"    CatalogSqliteShadowRepository(Path(sys.argv[2])).seed_product_snapshot(_catalog / {PRODUCT_CATALOG_FILE!r}, expected_revision=_revision, actor='control-station-installer')\n"
         "    sys.exit(0)\n"
-        "from plasma_manager.bootstrap_server import main\n"
-        "main()\n"
+        + ("from plasma_manager.bootstrap_server import legacy_fixture_main as main\n"
+         if legacy_fixture else "from plasma_manager.asgi import main\n") + "main()\n"
     )
 
 
@@ -353,7 +357,7 @@ def _build_manager_zipapp(repo_root: Path, destination: Path, artifact: Path, re
             app_root / "yaml",
             ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"),
         )
-        (app_root / "__main__.py").write_text(_manager_entrypoint(), encoding="utf-8")
+        (app_root / "__main__.py").write_text(_manager_entrypoint(legacy_fixture=True), encoding="utf-8")
         zipapp.create_archive(app_root, destination, compressed=True)
 
     if not destination.is_file() or destination.stat().st_size <= 0:
@@ -372,7 +376,7 @@ def _build_manager_zipapp(repo_root: Path, destination: Path, artifact: Path, re
     missing = sorted(required - names)
     if missing:
         raise RuntimePackagingError(f"Manager zipapp is incomplete: missing {missing}")
-    if "from plasma_manager.bootstrap_server import main" not in entrypoint:
+    if "from plasma_manager.bootstrap_server import legacy_fixture_main as main" not in entrypoint:
         raise RuntimePackagingError("Manager zipapp must start through bootstrap_server")
     return pyyaml_version, license_text
 
@@ -417,8 +421,136 @@ def _runtime_manifest(
     }
 
 
+def _wheelhouse_tool():
+    spec = importlib.util.spec_from_file_location(
+        "plasma_control_station_wheelhouse", REPO_ROOT / "scripts" / "control-station-wheelhouse.py"
+    )
+    if spec is None or spec.loader is None:
+        raise RuntimePackagingError("Controller wheelhouse tooling is unavailable")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _wheelhouse_identity(directory: Path) -> dict[str, object]:
+    lock = directory / "requirements.lock"
+    if not lock.is_file() or lock.is_symlink():
+        raise RuntimePackagingError("Controller wheelhouse lock is missing or unsafe")
+    try:
+        expected = _wheelhouse_tool().lock_bytes(directory)
+    except (ValueError, OSError, zipfile.BadZipFile) as exc:
+        raise RuntimePackagingError(f"invalid Controller wheelhouse: {exc}") from exc
+    if lock.read_bytes() != expected:
+        raise RuntimePackagingError("Controller wheelhouse lock mismatch")
+    allowed = {"requirements.lock"} | {p.name for p in directory.glob("*.whl")}
+    if {p.name for p in directory.iterdir()} != allowed:
+        raise RuntimePackagingError("unexpected Controller wheelhouse content")
+    return {
+        "lock_sha256": hashlib.sha256(expected).hexdigest(),
+        "wheel_count": len(allowed) - 1,
+    }
+
+
+def _build_wheel_runtime(repo_root: Path, output_dir: Path, wheelhouse: Path,
+                         node_requirement: str, python_requirement: str,
+                         artifact: Path, revision: str) -> dict[str, object]:
+    identity = _wheelhouse_identity(wheelhouse)
+    manager = output_dir / "manager"
+    manager.mkdir()
+    shutil.copytree(wheelhouse, manager / "wheelhouse")
+    shutil.copyfile(repo_root / "scripts" / "control-station-wheelhouse.py", manager / "prepare-venv.py")
+    trace = _trace_device_selector(repo_root, artifact, revision)
+    _copy_device_selector_catalog(
+        Path(str(trace["canonical_root"])), trace["files"], manager / MANAGER_CATALOG_DIR
+    )
+    # Launcher stays outside site-packages so installed Catalog paths are explicit.
+    launcher = _manager_entrypoint()
+    (manager / "run-manager.py").write_text(launcher, encoding="utf-8")
+    platform_name, architecture = host_target()
+    manifest = _runtime_manifest(
+        node_requirement=node_requirement, python_requirement=python_requirement,
+        pyyaml_version="",
+    )
+    manifest["schema_version"] = WHEEL_RUNTIME_SCHEMA_VERSION
+    manifest["packaging"]["manager"] = "offline-wheelhouse-venv"
+    manifest["processes"]["manager"].update({
+        "entrypoint": "manager/run-manager.py",
+        "installer": "manager/prepare-venv.py",
+        "wheelhouse": "manager/wheelhouse",
+        "target": {"platform": platform_name, "architecture": architecture,
+                   "python_abi": sys.implementation.cache_tag},
+        **identity,
+    })
+    records, notices = _wheelhouse_tool().wheel_license_inventory(wheelhouse)
+    license_root = manager / "THIRD_PARTY_LICENSES"
+    license_root.mkdir()
+    for name, content in notices.items():
+        target = license_root / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
+    asset_notices = (repo_root / "packaging" / "controller" / ASSET_NOTICES).read_bytes()
+    if hashlib.sha256(asset_notices).hexdigest() != ASSET_NOTICES_SHA256:
+        raise RuntimePackagingError("bundled Swagger/ReDoc asset notices are missing or modified")
+    (license_root / ASSET_NOTICES).write_bytes(asset_notices)
+    manifest["third_party"] = records
+    return manifest
+
+
+def _validate_wheel_runtime(runtime_dir: Path, manifest: Mapping[str, object],
+                            manager: Mapping[str, object]) -> None:
+    if manager.get("entrypoint") != "manager/run-manager.py" or manager.get("installer") != "manager/prepare-venv.py":
+        raise RuntimePackagingError("Controller wheel runtime entrypoint is invalid")
+    if manager.get("wheelhouse") != "manager/wheelhouse":
+        raise RuntimePackagingError("Controller wheelhouse path is invalid")
+    target = _require_mapping(manager.get("target"), "manager.target")
+    if target.get("platform") not in {"linux", "macos", "windows"} or target.get("architecture") not in {"x86_64", "arm64"}:
+        raise RuntimePackagingError("Controller wheel target is invalid")
+    if target["platform"] == "windows" and target["architecture"] != "x86_64":
+        raise RuntimePackagingError("Windows ARM64 is not a supported Controller target")
+    if not isinstance(target.get("python_abi"), str) or not target["python_abi"].startswith("cpython-"):
+        raise RuntimePackagingError("Controller wheel Python ABI is invalid")
+    root = runtime_dir / "manager"
+    if (root / "manager.pyz").exists():
+        raise RuntimePackagingError("wheel runtime must not carry a parallel Manager zipapp")
+    for name in ("run-manager.py", "prepare-venv.py"):
+        if not (root / name).is_file():
+            raise RuntimePackagingError(f"Controller wheel runtime missing {name}")
+    identity = _wheelhouse_identity(root / "wheelhouse")
+    if any(manager.get(key) != value for key, value in identity.items()):
+        raise RuntimePackagingError("Controller wheel runtime identity mismatch")
+    records, notices = _wheelhouse_tool().wheel_license_inventory(root / "wheelhouse")
+    if manifest.get("third_party") != records:
+        raise RuntimePackagingError("Controller wheel license inventory mismatch")
+    license_root = root / "THIRD_PARTY_LICENSES"
+    actual = {p.relative_to(license_root).as_posix() for p in license_root.rglob("*") if p.is_file()}
+    if (actual != set(notices) | {ASSET_NOTICES}
+            or any((license_root / path).read_bytes() != data for path, data in notices.items())
+            or hashlib.sha256((license_root / ASSET_NOTICES).read_bytes()).hexdigest() != ASSET_NOTICES_SHA256):
+        raise RuntimePackagingError("Controller wheel license payload mismatch")
+
+
 def build_runtime(*, repo_root: Path, standalone_console: Path, output_dir: Path,
-                  catalog_artifact: Path | None = None, catalog_revision: str | None = None) -> Path:
+                  wheelhouse: Path, catalog_artifact: Path | None = None,
+                  catalog_revision: str | None = None) -> Path:
+    """Build the sole new product format. Qualification is external CI evidence."""
+    if wheelhouse is None:
+        raise RuntimePackagingError("new Control Station release requires a wheelhouse")
+    return _build_runtime(repo_root=repo_root, standalone_console=standalone_console,
+                          output_dir=output_dir, catalog_artifact=catalog_artifact,
+                          catalog_revision=catalog_revision, wheelhouse=wheelhouse)
+
+
+def build_legacy_fixture(*, repo_root: Path, standalone_console: Path, output_dir: Path,
+                         catalog_artifact: Path | None = None, catalog_revision: str | None = None) -> Path:
+    """Test-only historical zipapp fixture; never reachable from Publisher CLI."""
+    return _build_runtime(repo_root=repo_root, standalone_console=standalone_console,
+                          output_dir=output_dir, catalog_artifact=catalog_artifact,
+                          catalog_revision=catalog_revision, wheelhouse=None)
+
+
+def _build_runtime(*, repo_root: Path, standalone_console: Path, output_dir: Path,
+                   catalog_artifact: Path | None, catalog_revision: str | None,
+                   wheelhouse: Path | None) -> Path:
     repo_root = repo_root.resolve()
     standalone_console = standalone_console.resolve()
     output_dir = output_dir.resolve()
@@ -437,17 +569,21 @@ def build_runtime(*, repo_root: Path, standalone_console: Path, output_dir: Path
     output_dir.mkdir(parents=True)
     try:
         shutil.copytree(standalone_console, output_dir / "console")
-        pyyaml_version, license_text = _build_manager_zipapp(
-            repo_root, output_dir / "manager" / "manager.pyz", catalog_artifact, catalog_revision
-        )
-        license_dir = output_dir / "manager" / "THIRD_PARTY_LICENSES"
-        license_dir.mkdir(parents=True, exist_ok=True)
-        (license_dir / "PyYAML.txt").write_text(license_text, encoding="utf-8")
-        manifest = _runtime_manifest(
-            node_requirement=node_requirement,
-            python_requirement=python_requirement,
-            pyyaml_version=pyyaml_version,
-        )
+        if wheelhouse is not None:
+            manifest = _build_wheel_runtime(repo_root, output_dir, wheelhouse.resolve(),
+                                            node_requirement, python_requirement, catalog_artifact, catalog_revision)
+        else:
+            pyyaml_version, license_text = _build_manager_zipapp(
+                repo_root, output_dir / "manager" / "manager.pyz", catalog_artifact, catalog_revision
+            )
+            license_dir = output_dir / "manager" / "THIRD_PARTY_LICENSES"
+            license_dir.mkdir(parents=True, exist_ok=True)
+            (license_dir / "PyYAML.txt").write_text(license_text, encoding="utf-8")
+            manifest = _runtime_manifest(
+                node_requirement=node_requirement,
+                python_requirement=python_requirement,
+                pyyaml_version=pyyaml_version,
+            )
         (output_dir / "control-station-runtime.json").write_text(
             json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )
@@ -469,7 +605,7 @@ def validate_runtime(runtime_dir: Path) -> dict[str, object]:
     if not runtime_dir.is_dir():
         raise RuntimePackagingError(f"runtime directory does not exist: {runtime_dir}")
     manifest = _read_json(runtime_dir / "control-station-runtime.json")
-    if manifest.get("schema_version") != RUNTIME_SCHEMA_VERSION:
+    if manifest.get("schema_version") not in {RUNTIME_SCHEMA_VERSION, WHEEL_RUNTIME_SCHEMA_VERSION}:
         raise RuntimePackagingError(
             f"unsupported Control Station runtime schema: {manifest.get('schema_version')!r}"
         )
@@ -483,31 +619,36 @@ def validate_runtime(runtime_dir: Path) -> dict[str, object]:
     manager = _require_mapping(processes["manager"], "processes.manager")
     if console.get("runtime") != "node" or console.get("entrypoint") != "console/server.js":
         raise RuntimePackagingError("Console runtime contract is invalid")
-    if manager.get("runtime") != "python" or manager.get("entrypoint") != "manager/manager.pyz":
+    if manager.get("runtime") != "python":
         raise RuntimePackagingError("Manager runtime contract is invalid")
 
     _validate_standalone_console(runtime_dir / "console")
-    manager_app = runtime_dir / "manager" / "manager.pyz"
-    if not manager_app.is_file() or manager_app.stat().st_size <= 0:
-        raise RuntimePackagingError("Manager runtime is missing manager/manager.pyz")
-    try:
-        with zipfile.ZipFile(manager_app, "r") as archive:
-            names = set(archive.namelist())
-            entrypoint = archive.read("__main__.py").decode("utf-8") if "__main__.py" in names else ""
-    except zipfile.BadZipFile as exc:
-        raise RuntimePackagingError("Manager runtime is not a valid Python zipapp") from exc
-    required_manager_files = {
-        "__main__.py",
-        "plasma_manager/server.py",
-        "plasma_manager/bootstrap_server.py",
-        "plasma_manager/programming.py",
-        "plasma_opf/bundle_v3.py",
-        "yaml/__init__.py",
-    }
-    if not required_manager_files <= names:
-        raise RuntimePackagingError("Manager zipapp is missing required modules")
-    if "from plasma_manager.bootstrap_server import main" not in entrypoint:
-        raise RuntimePackagingError("Manager zipapp entrypoint does not expose Bootstrap routes")
+    if manifest.get("schema_version") == WHEEL_RUNTIME_SCHEMA_VERSION:
+        _validate_wheel_runtime(runtime_dir, manifest, manager)
+    else:
+        if manager.get("entrypoint") != "manager/manager.pyz":
+            raise RuntimePackagingError("Manager zipapp entrypoint is invalid")
+        manager_app = runtime_dir / "manager" / "manager.pyz"
+        if not manager_app.is_file() or manager_app.stat().st_size <= 0:
+            raise RuntimePackagingError("Manager runtime is missing manager/manager.pyz")
+        try:
+            with zipfile.ZipFile(manager_app, "r") as archive:
+                names = set(archive.namelist())
+                entrypoint = archive.read("__main__.py").decode("utf-8") if "__main__.py" in names else ""
+        except zipfile.BadZipFile as exc:
+            raise RuntimePackagingError("Manager runtime is not a valid Python zipapp") from exc
+        required_manager_files = {
+            "__main__.py",
+            "plasma_manager/server.py",
+            "plasma_manager/bootstrap_server.py",
+            "plasma_manager/programming.py",
+            "plasma_opf/bundle_v3.py",
+            "yaml/__init__.py",
+        }
+        if not required_manager_files <= names:
+            raise RuntimePackagingError("Manager zipapp is missing required modules")
+        if "from plasma_manager.bootstrap_server import legacy_fixture_main as main" not in entrypoint:
+            raise RuntimePackagingError("Manager zipapp entrypoint does not expose Bootstrap routes")
 
     catalog = runtime_dir / "manager" / MANAGER_CATALOG_DIR
     if not (catalog / PRODUCT_CATALOG_FILE).is_file() or not (catalog / PRODUCT_CATALOG_REVISION_FILE).is_file():
@@ -516,13 +657,14 @@ def validate_runtime(runtime_dir: Path) -> dict[str, object]:
            and not p.relative_to(catalog).as_posix().startswith(ROUTES_RELATIVE + "/") for p in catalog.rglob("*")):
         raise RuntimePackagingError("engineering files in Manager Product Catalog payload")
 
-    third_party = _require_mapping(manifest.get("third_party"), "third_party")
-    pyyaml = _require_mapping(third_party.get("PyYAML"), "third_party.PyYAML")
-    license_path = pyyaml.get("license")
-    if license_path != "manager/THIRD_PARTY_LICENSES/PyYAML.txt":
-        raise RuntimePackagingError("PyYAML license path is invalid")
-    if not (runtime_dir / str(license_path)).is_file():
-        raise RuntimePackagingError("PyYAML license text is missing from runtime payload")
+    if manifest.get("schema_version") == RUNTIME_SCHEMA_VERSION:
+        third_party = _require_mapping(manifest.get("third_party"), "third_party")
+        pyyaml = _require_mapping(third_party.get("PyYAML"), "third_party.PyYAML")
+        license_path = pyyaml.get("license")
+        if license_path != "manager/THIRD_PARTY_LICENSES/PyYAML.txt":
+            raise RuntimePackagingError("PyYAML license path is invalid")
+        if not (runtime_dir / str(license_path)).is_file():
+            raise RuntimePackagingError("PyYAML license text is missing from runtime payload")
 
     for item in runtime_dir.rglob("*"):
         relative = item.relative_to(runtime_dir)
@@ -572,6 +714,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     build_parser.add_argument("--standalone-console", required=True, type=Path)
     build_parser.add_argument("--output-dir", required=True, type=Path)
     build_parser.add_argument("--repo-root", type=Path, default=REPO_ROOT)
+    build_parser.add_argument("--wheelhouse", type=Path, required=True,
+                              help="verified platform-specific Controller wheelhouse")
     build_parser.add_argument("--catalog-artifact", type=Path)
     build_parser.add_argument("--catalog-revision")
     publish_parser = subparsers.add_parser("publish-catalog")
@@ -591,6 +735,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 standalone_console=args.standalone_console,
                 output_dir=args.output_dir,
                 catalog_artifact=args.catalog_artifact, catalog_revision=args.catalog_revision,
+                wheelhouse=args.wheelhouse,
             )
             print(runtime)
             return 0

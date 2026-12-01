@@ -42,11 +42,38 @@ jobs:
       - name: Build standalone Control Station Console
         working-directory: software/web
         run: npm run build:product
+      - name: Build platform-specific offline Controller wheels
+        run: >-
+          python scripts/control-station-wheelhouse.py build
+          --project software/python --wheelhouse "${{ runner.temp }}/controller-wheelhouse"
       - name: Build Control Station runtime
         run: >-
           python scripts/control-station-runtime.py build
           --standalone-console software/web/dist/standalone
+          --wheelhouse "${{ runner.temp }}/controller-wheelhouse"
           --output-dir "${{ runner.temp }}/plasma-control-station-runtime"
+      - name: Verify packaged runtime with OS-denied Internet and local loopback
+        run: |
+          set -euo pipefail
+          profile="$RUNNER_TEMP/plasma-local-only.sb"
+          cat > "$profile" <<'SB'
+          (version 1)
+          (allow default)
+          (deny network-outbound)
+          (allow network-outbound (remote ip "localhost:*"))
+          SB
+          /usr/bin/sandbox-exec -f "$profile" "$(command -v python)" -c '
+          import errno, socket
+          with socket.socket() as client:
+              client.settimeout(2)
+              assert client.connect_ex(("1.1.1.1", 443)) in (errno.EPERM, errno.EACCES), "expected OS permission denial"
+          '
+          echo 'macOS sandbox OS outbound denial: PASS'
+          /usr/bin/sandbox-exec -f "$profile" "$(command -v python)" \
+            scripts/control-station-runtime-acceptance.py \
+            --work-dir "$RUNNER_TEMP/controller-offline-macos" \
+            --wheelhouse "$RUNNER_TEMP/controller-wheelhouse"
+          echo 'macOS sandboxed offline install and packaged Controller loopback: PASS'
       - name: Run installer packaging regression tests
         run: >-
           python -m pytest -q
@@ -83,6 +110,41 @@ jobs:
           PKG="$(find "${{ runner.temp }}/plasma-macos-installer" -maxdepth 1 -name '*.pkg' -print -quit)"
           test -n "$PKG"
           python scripts/macos-control-station-installer-acceptance.py --pkg "$PKG"
+      - name: Build pinned pre-FastAPI legacy PKG for upgrade acceptance
+        run: |
+          set -euo pipefail
+          baseline="$RUNNER_TEMP/controller-legacy-src"
+          git worktree add --detach "$baseline" d3679f42c0bc4b5e79e5050035691e52e3da3fd5
+          cd "$baseline"
+          test "$(git rev-parse HEAD)" = d3679f42c0bc4b5e79e5050035691e52e3da3fd5
+          (cd software/web && npm ci && npm run build:product)
+          python scripts/control-station-runtime.py build \
+            --standalone-console software/web/dist/standalone \
+            --output-dir "$RUNNER_TEMP/controller-legacy-runtime"
+          python scripts/control-station-release.py \
+            --runtime-dir "$RUNNER_TEMP/controller-legacy-runtime" \
+            --output-dir "$RUNNER_TEMP/controller-legacy-release" \
+            --platform macos --architecture "$(uname -m)" --git-sha "$(git rev-parse HEAD)"
+          release="$(find "$RUNNER_TEMP/controller-legacy-release" -maxdepth 1 -name '*.tar.gz' -print -quit)"
+          test -f "$release"
+          python scripts/macos-control-station-pkg.py --release-artifact "$release" \
+            --output-dir "$RUNNER_TEMP/controller-legacy-installer"
+      - name: Build non-publishable rollback failure fixture
+        run: |
+          set -euo pipefail
+          release="$(find "$RUNNER_TEMP/plasma-control-station-release" -maxdepth 1 -name '*.tar.gz' -print -quit)"
+          test -f "$release"
+          python scripts/control-station-installer-rollback-fixture.py --release-artifact "$release" \
+            --output-dir "$RUNNER_TEMP/controller-rollback-fixture"
+      - name: Upgrade legacy PKG to current wheel PKG and verify durable state
+        run: |
+          set -euo pipefail
+          previous="$(find "$RUNNER_TEMP/controller-legacy-installer" -maxdepth 1 -name '*.pkg' -print -quit)"
+          candidate="$(find "$RUNNER_TEMP/plasma-macos-installer" -maxdepth 1 -name '*.pkg' -print -quit)"
+          failure="$(find "$RUNNER_TEMP/controller-rollback-fixture" -maxdepth 1 -name '*.pkg' -print -quit)"
+          test -f "$previous" && test -f "$candidate" && test -f "$failure"
+          python scripts/macos-control-station-installer-acceptance.py --pkg "$candidate" \
+            --previous-pkg "$previous" --failure-pkg "$failure" --candidate-sha "$(git rev-parse HEAD)"
       - name: Upload unsigned macOS installer pilot
         uses: actions/upload-artifact@v4
         with:

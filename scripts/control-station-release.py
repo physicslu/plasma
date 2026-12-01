@@ -55,6 +55,7 @@ def build_control_station_release(
     architecture: str,
     git_sha: str | None = None,
     build_timestamp: str | None = None,
+    legacy_fixture: bool = False,
 ) -> Path:
     repo_root = repo_root.resolve()
     runtime_dir = runtime_dir.resolve()
@@ -67,7 +68,13 @@ def build_control_station_release(
         "plasma_product_release",
     )
 
-    runtime_tool.validate_runtime(runtime_dir)
+    runtime_manifest = runtime_tool.validate_runtime(runtime_dir)
+    if runtime_manifest["schema_version"] == 2:
+        target = runtime_manifest["processes"]["manager"]["target"]
+        if (target["platform"], target["architecture"]) != (platform_name, architecture):
+            raise ControlStationReleaseError("Controller wheel target does not match release target")
+    elif not legacy_fixture:
+        raise ControlStationReleaseError("new Controller release requires wheel runtime schema v2")
     _validate_runtime_node_modules(runtime_dir)
 
     original_forbidden = set(release_tool.FORBIDDEN_PATH_SEGMENTS)
@@ -101,6 +108,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--repo-root", type=Path, default=REPO_ROOT)
     args = parser.parse_args(argv)
     try:
+        runtime_tool = _load_script(args.repo_root / "scripts" / "control-station-runtime.py",
+                                    "plasma_controller_release_cli_validation")
+        if runtime_tool.validate_runtime(args.runtime_dir).get("schema_version") != 2:
+            raise ControlStationReleaseError("new Controller release CLI requires wheel runtime schema v2")
         artifact = build_control_station_release(
             repo_root=args.repo_root,
             runtime_dir=args.runtime_dir,

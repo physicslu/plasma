@@ -54,7 +54,7 @@ def _standalone(root: Path) -> Path:
 
 def _canonical_release(root: Path, architecture: str = "arm64") -> Path:
     runtime = root / "control-runtime"
-    runtime_tool.build_runtime(
+    runtime_tool.build_legacy_fixture(
         repo_root=REPO_ROOT,
         standalone_console=_standalone(root),
         output_dir=runtime,
@@ -65,6 +65,7 @@ def _canonical_release(root: Path, architecture: str = "arm64") -> Path:
         output_dir=root / "release-output",
         platform_name="macos",
         architecture=architecture,
+        legacy_fixture=True,
         git_sha="a" * 40,
         build_timestamp="2026-08-30T00:00:00Z",
     )
@@ -74,6 +75,15 @@ def test_normalize_architecture_supports_macos_targets() -> None:
     assert pkg.normalize_architecture("arm64") == "arm64"
     assert pkg.normalize_architecture("aarch64") == "arm64"
     assert pkg.normalize_architecture("x86_64") == "x86_64"
+
+
+def test_versioned_pkg_receipts_preserve_legacy_release_for_rollback() -> None:
+    first, second = "a" * 40, "b" * 40
+    assert pkg.package_identifier(first) == "com.plasma.control-station.r" + first
+    assert pkg.package_identifier(first) != pkg.package_identifier(second)
+    assert pkg.package_identifier(first) != pkg.PACKAGE_ID
+    with pytest.raises(pkg.MacOSInstallerError, match="source SHA is invalid"):
+        pkg.package_identifier("not-a-sha")
 
 
 def test_stage_payload_separates_immutable_runtime_from_user_state(tmp_path: Path) -> None:
@@ -107,6 +117,7 @@ def test_stage_payload_separates_immutable_runtime_from_user_state(tmp_path: Pat
     assert (release / "launchd" / "com.plasma.console.plist").is_file()
     manifest = json.loads((release / "macos-installer.json").read_text(encoding="utf-8"))
     assert manifest["release_id"] == release_id
+    assert manifest["package_identifier"] == pkg.package_identifier("a" * 40)
     assert manifest["runtime_root"] == (
         f"/Library/Application Support/Plasma/releases/{release_id}/runtime"
     )
@@ -174,7 +185,14 @@ def test_launch_wrappers_use_recorded_absolute_runtime_paths_not_shell_path() ->
     manager = (REPO_ROOT / "packaging" / "macos" / "run-manager.sh").read_text(encoding="utf-8")
     console = (REPO_ROOT / "packaging" / "macos" / "run-console.sh").read_text(encoding="utf-8")
     postinstall = (REPO_ROOT / "packaging" / "macos" / "postinstall.sh").read_text(encoding="utf-8")
-    assert 'PYTHON_PATH_FILE="$INSTALL_ROOT/python-path"' in manager
+    assert 'PYTHON_PATH="$RELEASE_ROOT/manager-venv/bin/python"' in manager
+    assert 'MANAGER_ENTRY="$RELEASE_ROOT/runtime/manager/run-manager.py"' in manager
+    assert "manager.pyz" not in manager
+    assert postinstall.index("prepare-release") < postinstall.index('set_current "$RELEASE_ROOT"')
+    assert "trap rollback_activation EXIT" in postinstall
+    assert 'set_current "$PREVIOUS_RELEASE"' in postinstall
+    assert "os.replace(link, root / " in postinstall
+    assert 'wait_health "http://127.0.0.1:18180/api/health/live"' in postinstall
     assert 'NODE_PATH_FILE="$INSTALL_ROOT/node-path"' in console
     assert 'exec "$PYTHON_PATH"' in manager
     assert 'exec "$NODE_PATH"' in console
@@ -208,3 +226,55 @@ def test_pilot_uninstall_preserves_user_mutable_data_by_contract() -> None:
     assert "Application Support/Plasma/config" not in uninstall
     assert "Library/Logs/Plasma" not in uninstall
     assert "pkgutil --forget" in uninstall
+    assert 'index($0, base ".r") == 1' in uninstall
+
+
+def test_service_control_uses_installed_owner_and_checked_lifecycle():
+    script = (REPO_ROOT / "packaging/macos/service-control.sh").read_text(encoding="utf-8")
+    assert 'INSTALL_USER_FILE="$PRODUCT_ROOT/install/user"' in script
+    assert '/bin/launchctl bootout "$DOMAIN/$label"' in script
+    assert 'while /bin/launchctl print "$DOMAIN/$label"' in script
+    assert 'kickstart -k' not in script
+    assert 'bootout "$DOMAIN/$label" >/dev/null 2>&1 || true' not in script
+
+
+def test_acceptance_reports_service_command_output(monkeypatch):
+    import subprocess
+    acceptance = _load(REPO_ROOT / "scripts/macos-control-station-installer-acceptance.py",
+                       "macos_acceptance_diagnostics")
+    def fail(*args, **kwargs):
+        raise subprocess.CalledProcessError(5, args[0], output="launchctl diagnostic")
+    monkeypatch.setattr(acceptance.subprocess, "run", fail)
+    with pytest.raises(acceptance.InstallerAcceptanceError, match="launchctl diagnostic"):
+        acceptance._run(["service-control.sh", "restart"])
+
+
+def test_upgrade_rejects_tampered_native_artifact(tmp_path):
+    import hashlib
+    acceptance = _load(REPO_ROOT / "scripts/macos-control-station-installer-acceptance.py", "macos_upgrade_acceptance")
+    artifact = tmp_path / "candidate.pkg"
+    artifact.write_bytes(b"installer fixture")
+    sidecar = artifact.with_suffix(artifact.suffix + ".sha256")
+    digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
+    sidecar.write_text(f"{digest}  {artifact.name}\n", encoding="utf-8")
+    acceptance._verify_installer_digest(artifact)
+    artifact.write_bytes(b"tampered")
+    with pytest.raises(acceptance.InstallerAcceptanceError, match="identity mismatch"):
+        acceptance._verify_installer_digest(artifact)
+
+
+def test_upgrade_requires_actual_durable_registry_and_config(tmp_path):
+    acceptance = _load(REPO_ROOT / "scripts/macos-control-station-installer-acceptance.py", "macos_upgrade_acceptance")
+    for relative in ("config/manager.yaml", "config/selected-ppu-alias"):
+        path = tmp_path / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"preserved")
+    with pytest.raises(acceptance.InstallerAcceptanceError, match="durable upgrade state missing"):
+        acceptance._snapshot_mutable_state(tmp_path)
+    registry = tmp_path / "state/manager-registry.json"
+    registry.parent.mkdir()
+    registry.write_bytes(b'{"ppus":[]}')
+    snapshot = acceptance._snapshot_mutable_state(tmp_path)
+    registry.write_bytes(b'{"ppus":[{}]}')
+    with pytest.raises(acceptance.InstallerAcceptanceError, match="modified preserved"):
+        acceptance._verify_upgrade_state(tmp_path, snapshot)

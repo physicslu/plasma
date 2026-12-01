@@ -110,7 +110,7 @@ class RenderDeploymentContractTests(unittest.TestCase):
         self.assertIn("python -m plasma_server.server", script)
         self.assertIn("-m plasma_web.gateway", script)
         self.assertIn("--host 127.0.0.1", script)
-        self.assertIn("python -m plasma_manager.server", script)
+        self.assertIn("python -m plasma_manager.asgi", script)
         self.assertIn('PLASMA_CONTROL_STATION_MODE="managed"', script)
         self.assertIn('PLASMA_MANAGER_API_URL="http://127.0.0.1:', script)
         self.assertIn('PLASMA_MANAGER_PPU_ALIAS="${ppu_alias}"', script)
