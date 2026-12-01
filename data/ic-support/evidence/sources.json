@@ -226,6 +226,63 @@
         "debug_errata"
       ],
       "note": "Official document identity and cited sections reviewed; original PDF bytes/hash NOT_ATTESTED."
+    },
+    {
+      "source_id": "st_rm0360_rev5",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "RM0360",
+      "revision": "5",
+      "title": "STM32F030x4/x6/x8/xC and STM32F070x6/xB reference manual",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/reference_manual/rm0360-stm32f030x4x6x8xc-and-stm32f070x6xb-advanced-armbased-32bit-mcus-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_id",
+        "memory_organization",
+        "programming_algorithm"
+      ],
+      "note": "Downloaded PDF SHA-256 and reviewed sections are recorded in the exact STM32F0 qualification packet; PDF bytes are not archived in this repository."
+    },
+    {
+      "source_id": "st_rm0091_rev10",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "RM0091",
+      "revision": "10",
+      "title": "STM32F0x1/STM32F0x2/STM32F0x8 reference manual",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/reference_manual/rm0091-stm32f0x1stm32f0x2stm32f0x8-advanced-armbased-32bit-mcus-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_id",
+        "memory_organization",
+        "programming_algorithm"
+      ],
+      "note": "Downloaded PDF SHA-256 and reviewed sections are recorded in the exact STM32F0 qualification packet; PDF bytes are not archived in this repository."
+    },
+    {
+      "source_id": "plasma_openocd_5088_stm32f1x",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "OpenOCD stm32f1x.c",
+      "revision": "5088db4c9154",
+      "title": "Unified plasma-openocd STM32F0 Flash driver source",
+      "authority": "provider_pinned_source",
+      "url": "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/stm32f1x.c",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_id",
+        "memory_organization",
+        "programming_algorithm"
+      ],
+      "note": "Exact upstream Git blob SHA-1 and SHA-256 are pinned in release/openocd-qualification/plasma-openocd-stm32f0-5088-source-lock-v1.json; source bytes are not archived in this repository."
     }
   ]
 }
