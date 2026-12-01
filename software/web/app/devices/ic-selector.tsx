@@ -181,7 +181,8 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
   const showHistory = historyOpen && !query.trim();
 
   useEffect(() => {
-    setHistory(readSearchHistory());
+    const timer = window.setTimeout(() => setHistory(readSearchHistory()), 0);
+    return () => window.clearTimeout(timer);
   }, []);
 
   function persistHistory(next: string[]) {
