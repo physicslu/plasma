@@ -72,14 +72,19 @@ function softwareQualificationClass(state: string | undefined): string {
 }
 
 function softwareQualificationLabel(state: string | undefined, zh: boolean): string {
-  if (!state) return zh ? "軟體資格 · 未提供" : "Software · Unavailable";
-  return zh ? `軟體資格 · ${state}` : `Software · ${state}`;
+  return state ?? (zh ? "未提供" : "Unavailable");
 }
 
 function catalogLevelLabel(level: 1 | 2 | 3, zh: boolean): string {
   if (level === 1) return zh ? "L1 · Programming Candidate" : "L1 · Programming Candidate";
   if (level === 2) return zh ? "L2 · Programmable" : "L2 · Programmable";
   return zh ? "L3 · PLASMA Verified" : "L3 · PLASMA Verified";
+}
+
+function cardLevelLabel(level: 1 | 2 | 3): string {
+  if (level === 1) return "L1 Candidate";
+  if (level === 2) return "L2 Programmable";
+  return "L3 Verified";
 }
 
 function catalogLevelClass(level: 1 | 2 | 3): string {
@@ -106,16 +111,16 @@ function manufacturerPartLabel(status: string | null, zh: boolean): string {
 
 function physicalValidationLabel(kind: "PPU" | "Socket", status: string, zh: boolean): string {
   if (status === "family_ready") {
-    return `${kind} Ready · Family Ready ${zh ? "（同家族推導）" : "(family-derived)"}`;
+    return `${kind} Ready · Family Ready`;
   }
   if (status === "no_evidence" || status === "not_verified") {
-    return `${kind} · ${zh ? "未實機測試" : "Not hardware-tested"}`;
+    return `${kind} ${zh ? "未驗證" : "Not verified"}`;
   }
   if (status === "engineering_verified" || status === "verified" || status === "passed") {
-    return `${kind} Ready · ${zh ? "實機測試通過" : "Hardware test passed"}`;
+    return kind === "PPU" ? "PPU Ready · HIL" : "Socket Ready";
   }
   if (status === "rejected" || status === "failed" || status === "blocked") {
-    return `${kind} · ${zh ? "實機測試未通過" : "Hardware test failed"}`;
+    return `${kind} · ${zh ? "驗證未通過" : "Verification failed"}`;
   }
   return `${kind} · ${humanizeStatus(status)}`;
 }
@@ -433,27 +438,25 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
               >
                 <div className="icSelectorIdentity">
                   <strong>{device.icpn ?? device.identifier}</strong>
-                  <span>{zh ? "官方 IC · Exact ICPN" : "OFFICIAL IC · Exact ICPN"}</span>
                 </div>
                 <div className="icSelectorTaxonomy">
                   <b>{device.vendor}</b>
                   <span>{device.family}</span>
                   {device.subfamily && <span>{device.subfamily}</span>}
                 </div>
-                <div className="icSelectorStatusStack">
-                  <div className="icSelectorStatusRow icSelectorStatusPhysical">
-                    <span className={statusClass(device.physical_validation.ppu_status)}>
-                      {physicalValidationLabel("PPU", device.physical_validation.ppu_status, zh)}
-                    </span>
-                    <span className={statusClass(device.physical_validation.socket_status)}>
-                      {physicalValidationLabel("Socket", device.physical_validation.socket_status, zh)}
-                    </span>
-                  </div>
-                  <div className="icSelectorStatusRow icSelectorStatusEvidence">
-                    <span className={catalogLevelClass(device.catalog_level)}>
-                      {catalogLevelLabel(device.catalog_level, zh)}
-                    </span>
-                  </div>
+                <div className="icSelectorStatusStack icSelectorStatusRow">
+                  <span className="unmapped" data-ic-badge="origin">{zh ? "官方 IC" : "Official IC"}</span>
+                  <span className={catalogLevelClass(device.catalog_level)} data-ic-badge="level">
+                    {cardLevelLabel(device.catalog_level)}
+                  </span>
+                  <span className={statusClass(device.physical_validation.ppu_status)} data-ic-badge="ppu"
+                    title={physicalValidationDetail(device.physical_validation.ppu_status, zh)}>
+                    {physicalValidationLabel("PPU", device.physical_validation.ppu_status, zh)}
+                  </span>
+                  <span className={statusClass(device.physical_validation.socket_status)} data-ic-badge="socket"
+                    title={physicalValidationDetail(device.physical_validation.socket_status, zh)}>
+                    {physicalValidationLabel("Socket", device.physical_validation.socket_status, zh)}
+                  </span>
                 </div>
               </button>
             );
@@ -518,7 +521,6 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
                 </div>
               </div>
               <dl>
-                <div><dt>Base Device</dt><dd>{selected.base_device ?? "—"}{selected.nxp_manufacturer_device_profile ? (zh ? "（單料號暫代，未驗證共用 Base）" : " (exact SKU placeholder; common base unverified)") : ""}</dd></div>
                 <div><dt>Package</dt><dd>{selected.package ?? "—"}</dd></div>
                 <div><dt>Pin Count</dt><dd>{selected.pin_count ?? "—"}</dd></div>
                 <div><dt>Flash</dt><dd>{selected.flash_size ?? "—"}</dd></div>
@@ -532,26 +534,6 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
                         : voltageRange(selected.nxp_manufacturer_device_profile?.operating_vdd_v ?? undefined)}</dd>
                 </div>
                 <div>
-                  <dt>I/O Supply</dt>
-                  <dd>{selected.manufacturer_device_basic_profile?.io_supply_v
-                    ? voltageRange(selected.manufacturer_device_basic_profile.io_supply_v)
-                    : selected.nxp_manufacturer_device_profile
-                      ? (zh ? "未有個別原廠證據" : "Not independently sourced")
-                      : selected.microchip_ic_information
-                        ? (zh ? "UNKNOWN（無獨立原廠證據）" : "UNKNOWN (no independent manufacturer evidence)")
-                        : "—"}</dd>
-                </div>
-                <div>
-                  <dt>VDDA</dt>
-                  <dd>{selected.manufacturer_device_basic_profile?.vdda_v
-                    ? voltageRange(selected.manufacturer_device_basic_profile.vdda_v)
-                    : selected.nxp_manufacturer_device_profile
-                      ? (zh ? "未有個別原廠證據" : "Not independently sourced")
-                      : selected.microchip_ic_information
-                        ? (zh ? "UNKNOWN（無獨立原廠證據）" : "UNKNOWN (no independent manufacturer evidence)")
-                        : "—"}</dd>
-                </div>
-                <div>
                   <dt>{zh ? "工作溫度" : "Operating Temperature"}</dt>
                   <dd>{selected.manufacturer_device_basic_profile
                     ? `${selected.manufacturer_device_basic_profile.operating_temperature_c.min}–${selected.manufacturer_device_basic_profile.operating_temperature_c.max} °C`
@@ -559,15 +541,6 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
                       ? `${selected.nxp_manufacturer_device_profile.operating_temperature_c.min}–${selected.nxp_manufacturer_device_profile.operating_temperature_c.max} °C`
                       : (selected.temperature_grade ?? "—")}</dd>
                 </div>
-                {selected.microchip_ic_information && (
-                  <>
-                    <div><dt>Core Model</dt><dd>{selected.microchip_ic_information.core_model}</dd></div>
-                    <div><dt>{zh ? "原廠身分證據" : "Manufacturer identity evidence"}</dt><dd>{selected.microchip_ic_information.identity_state} · {zh ? "資訊完整性" : "Information complete"}: {selected.microchip_ic_information.information_complete ? "YES" : "NO"}{selected.microchip_ic_information.source.pdf_revision ? ` · ${selected.microchip_ic_information.source.pdf_revision} p.${selected.microchip_ic_information.source.pdf_printed_pages?.join(" / ") ?? "—"}` : ""}</dd></div>
-                    <div><dt>Catalog Level</dt><dd>{catalogLevelLabel(selected.catalog_level, zh)}</dd></div>
-                    <div><dt>Programming Qualification</dt><dd>{selected.programming_qualification?.state ?? selected.microchip_ic_information.programming_state} · {selected.catalog_level >= 2 ? (zh ? "已達 L2" : "Level 2 reached") : (zh ? "尚未取得 L2" : "Level 2 not reached")}</dd></div>
-                    <div><dt>PLASMA Verification</dt><dd>{selected.catalog_level === 3 ? "L3 VERIFIED" : selected.microchip_ic_information.compatibility_state} · {selected.catalog_level === 3 ? (zh ? "已達 L3" : "Level 3 reached") : (zh ? "尚未取得 L3" : "Level 3 not reached")}</dd></div>
-                  </>
-                )}
               </dl>
             </section>
 
@@ -581,27 +554,92 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
               </div>
 
               <dl>
-                <div data-production-cfg-binding><dt>PLASMA Production CFG Binding</dt><dd>{openOcdConfigLabel(openOcdTagState(selected), zh)}{openOcdTagState(selected) === "unknown" && <> · <code>{selected.backend.mapping_status || "—"}</code></>}{selected.backend.target_config && selected.backend.target_config !== selected.programming_qualification?.provider?.target_config && <> · <code>{selected.backend.target_config}</code></>}</dd></div>
+                <div data-production-cfg-binding><dt title="PLASMA Production CFG Binding">CFG Binding</dt><dd>{openOcdConfigLabel(openOcdTagState(selected), zh)}{openOcdTagState(selected) === "unknown" && <> · <code>{selected.backend.mapping_status || "—"}</code></>}</dd></div>
               </dl>
               {selected.programming_qualification ? (
                 <>
                   <dl>
                     <div>
-                      <dt>{zh ? "Software Qualification" : "Software Qualification"}</dt>
+                      <dt>{zh ? "燒錄資格" : "Qualification"}</dt>
                       <dd><strong className={softwareQualificationClass(selected.programming_qualification.state)}>{softwareQualificationLabel(selected.programming_qualification.state, zh)}</strong>{selected.programming_qualification.reviewed ? (zh ? " · exact ICPN 已審查" : " · exact ICPN reviewed") : (zh ? " · exact ICPN 尚未完成 Programming Qualification" : " · exact ICPN not yet programming-qualified")}</dd>
                     </div>
                     {selected.programming_qualification.provider && (
                       <>
                         <div><dt>{zh ? "Provider" : "Provider"}</dt><dd>{selected.programming_qualification.provider.provider_id} {selected.programming_qualification.provider.version}</dd></div>
+                      </>
+                    )}
+                    {selected.programming_qualification.programming && (
+                      <>
+                        <div><dt>{zh ? "燒錄 VDD" : "Programming VDD"}</dt><dd>{voltageRange(selected.programming_qualification.programming.electrical.vdd_programming_v)}</dd></div>
+                        {selected.programming_qualification.programming.electrical.external_vpp_required && (
+                        <div><dt>External VPP</dt><dd>{selected.programming_qualification.programming.electrical.external_vpp_required ? (zh ? "需要" : "Required") : (zh ? "不需要" : "Not required")}</dd></div>
+                        )}
+                        <div><dt>{zh ? "介面" : "Transports"}</dt><dd>{selected.programming_qualification.programming.debug_transport.join(" · ")}</dd></div>
+                      </>
+                    )}
+                  </dl>
+
+                  {!selected.programming_qualification.reviewed && (
+                    <div className="icSelectorProfileUnavailable">
+                      {selected.backend.mapping_status === "mapped"
+                        ? (zh
+                          ? "OpenOCD CFG 已存在，但此 exact ICPN 的 Programming Qualification 仍為 UNKNOWN；CFG mapping 不能視為燒錄支援。"
+                          : "An OpenOCD CFG mapping exists, but this exact ICPN remains UNKNOWN in Programming Qualification; mapping alone is not programming support.")
+                        : (zh
+                          ? "此 exact ICPN 尚未完成 Programming Qualification。"
+                          : "This exact ICPN has not completed Programming Qualification.")}
+                    </div>
+                  )}
+                </>
+              ) : selected.selected_profile ? (
+                <dl>
+                  <div><dt>{zh ? "燒錄資格" : "Qualification"}</dt><dd>{zh ? "Qualification evidence 未隨此部署提供" : "Qualification evidence is unavailable in this deployment"}</dd></div>
+                  <div><dt>{zh ? "燒錄 VDD" : "Programming VDD"}</dt><dd>{voltageRange(selected.selected_profile.programming.electrical.vdd_programming_v)}</dd></div>
+                  {selected.selected_profile.programming.electrical.external_vpp?.required && (
+                  <div><dt>External VPP</dt><dd>{selected.selected_profile.programming.electrical.external_vpp?.required ? (zh ? "需要" : "Required") : (zh ? "不需要" : "Not required")}</dd></div>
+                  )}
+                  <div><dt>{zh ? "介面" : "Transports"}</dt><dd>{Object.keys(selected.selected_profile.programming.interfaces).join(" · ") || "—"}</dd></div>
+                </dl>
+              ) : (
+                <div className="icSelectorProfileUnavailable">
+                  {zh ? "此部署未提供 Programming Qualification evidence；不能從 CFG mapping 推論燒錄支援。" : "Programming Qualification evidence is unavailable in this deployment; programming support cannot be inferred from CFG mapping."}
+                </div>
+              )}
+            </section>
+
+            <section className="icSelectorProfileSection" data-profile-section="compatibility">
+              <div className="icSelectorProfileHead">
+                <span>03</span>
+                <div>
+                  <h3>{zh ? "PLASMA Compatibility" : "PLASMA Compatibility"}</h3>
+                  <p>{zh ? "PPU Ready 可由直接 HIL 或經審查的 Family Ready 推導；Socket 必須獨立驗證" : "PPU Ready identifies direct HIL or reviewed family derivation; Socket needs separate evidence"}</p>
+                </div>
+              </div>
+              <dl>
+                <div><dt>PPU</dt><dd title={physicalValidationDetail(selected.physical_validation.ppu_status, zh)}>{physicalValidationLabel("PPU", selected.physical_validation.ppu_status, zh)}</dd></div>
+                <div><dt>Socket</dt><dd title={physicalValidationDetail(selected.physical_validation.socket_status, zh)}>{physicalValidationLabel("Socket", selected.physical_validation.socket_status, zh)}</dd></div>
+              </dl>
+            </section>
+
+            <details className="icSelectorEvidenceDetails" data-detail-group="programming-technical" key={"technical:" + selected.identifier}>
+              <summary>{zh ? "燒錄技術細節" : "Programming Technical Details"}</summary>
+              <dl>
+                {selected.backend.target_config && selected.backend.target_config !== selected.programming_qualification?.provider?.target_config && (
+                  <div><dt>Production Target CFG</dt><dd><code>{selected.backend.target_config}</code></dd></div>
+                )}
+                {selected.programming_qualification ? (
+                  <>
+                    {selected.programming_qualification.provider && (
+                      <>
                         <div><dt>Target CFG</dt><dd><code>{selected.programming_qualification.provider.target_config}</code></dd></div>
                         <div><dt>Flash Driver</dt><dd><code>{selected.programming_qualification.provider.flash_driver}</code></dd></div>
                       </>
                     )}
                     {selected.programming_qualification.programming && (
                       <>
-                        <div><dt>{zh ? "燒錄 VDD" : "Programming VDD"}</dt><dd>{voltageRange(selected.programming_qualification.programming.electrical.vdd_programming_v)}</dd></div>
+                        {!selected.programming_qualification.programming.electrical.external_vpp_required && (
                         <div><dt>External VPP</dt><dd>{selected.programming_qualification.programming.electrical.external_vpp_required ? (zh ? "需要" : "Required") : (zh ? "不需要" : "Not required")}</dd></div>
-                        <div><dt>{zh ? "介面" : "Transports"}</dt><dd>{selected.programming_qualification.programming.debug_transport.join(" · ")}</dd></div>
+                        )}
                         {selected.flash_size !== formatFlashBytes(selected.programming_qualification.programming.flash_geometry.main_flash_size_bytes) && <div><dt>{zh ? "燒錄 Flash 容量" : "Programming Flash size"}</dt><dd>{formatFlashBytes(selected.programming_qualification.programming.flash_geometry.main_flash_size_bytes)}</dd></div>}
                         <div><dt>{zh ? "Erase 單位" : "Erase unit"}</dt><dd>{selected.programming_qualification.programming.flash_geometry.erase_unit_bytes} bytes</dd></div>
                         <div><dt>{zh ? "Program 單位" : "Program unit"}</dt><dd>{selected.programming_qualification.programming.flash_geometry.program_unit} · {selected.programming_qualification.programming.flash_geometry.program_unit_bytes} bytes</dd></div>
@@ -629,25 +667,12 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
                     {selected.selected_profile && (
                       <div><dt>{zh ? "燒錄程序" : "Programming flow"}</dt><dd className="icSelectorProgramFlow">{selected.selected_profile.programming.program_model.normal_write_flow.join(" → ")}</dd></div>
                     )}
-                  </dl>
-
-                  {!selected.programming_qualification.reviewed && (
-                    <div className="icSelectorProfileUnavailable">
-                      {selected.backend.mapping_status === "mapped"
-                        ? (zh
-                          ? "OpenOCD CFG 已存在，但此 exact ICPN 的 Programming Qualification 仍為 UNKNOWN；CFG mapping 不能視為燒錄支援。"
-                          : "An OpenOCD CFG mapping exists, but this exact ICPN remains UNKNOWN in Programming Qualification; mapping alone is not programming support.")
-                        : (zh
-                          ? "此 exact ICPN 尚未完成 Programming Qualification。"
-                          : "This exact ICPN has not completed Programming Qualification.")}
-                    </div>
-                  )}
-                </>
-              ) : selected.selected_profile ? (
-                <dl>
-                  <div><dt>{zh ? "Software Qualification" : "Software Qualification"}</dt><dd>{zh ? "Qualification evidence 未隨此部署提供" : "Qualification evidence is unavailable in this deployment"}</dd></div>
-                  <div><dt>{zh ? "燒錄 VDD" : "Programming VDD"}</dt><dd>{voltageRange(selected.selected_profile.programming.electrical.vdd_programming_v)}</dd></div>
+                  </>
+                ) : selected.selected_profile ? (
+                  <>
+                    {!selected.selected_profile.programming.electrical.external_vpp?.required && (
                   <div><dt>External VPP</dt><dd>{selected.selected_profile.programming.electrical.external_vpp?.required ? (zh ? "需要" : "Required") : (zh ? "不需要" : "Not required")}</dd></div>
+                    )}
                   {Object.entries(selected.selected_profile.programming.interfaces).map(([name, iface]) => (
                     <div key={name}>
                       <dt>{name}</dt>
@@ -660,31 +685,53 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
                   <div><dt>{zh ? "Erase 單位" : "Erase unit"}</dt><dd>{selected.selected_profile.programming.flash_geometry.erase_unit_bytes} bytes</dd></div>
                   <div><dt>{zh ? "Program 單位" : "Program unit"}</dt><dd>{selected.selected_profile.programming.flash_geometry.program_unit} · {selected.selected_profile.programming.flash_geometry.program_unit_bytes} bytes</dd></div>
                   <div><dt>{zh ? "燒錄程序" : "Programming flow"}</dt><dd className="icSelectorProgramFlow">{selected.selected_profile.programming.program_model.normal_write_flow.join(" → ")}</dd></div>
-                </dl>
-              ) : (
-                <div className="icSelectorProfileUnavailable">
-                  {zh ? "此部署未提供 Programming Qualification evidence；不能從 CFG mapping 推論燒錄支援。" : "Programming Qualification evidence is unavailable in this deployment; programming support cannot be inferred from CFG mapping."}
-                </div>
-              )}
-            </section>
-
-            <section className="icSelectorProfileSection" data-profile-section="compatibility">
-              <div className="icSelectorProfileHead">
-                <span>03</span>
-                <div>
-                  <h3>{zh ? "PLASMA Compatibility" : "PLASMA Compatibility"}</h3>
-                  <p>{zh ? "PPU Ready 可由直接 HIL 或經審查的 Family Ready 推導；Socket 必須獨立驗證" : "PPU Ready identifies direct HIL or reviewed family derivation; Socket needs separate evidence"}</p>
-                </div>
-              </div>
-              <dl>
-                <div><dt>PPU</dt><dd>{physicalValidationDetail(selected.physical_validation.ppu_status, zh)}{selected.programming_qualification?.verified_configurations.filter(config => config.verification_type === "PPU_SITE").map(config => <div key={config.configuration_id}>{config.ppu_site.model} · Site {config.ppu_site.site_id}</div>)}</dd></div>
-                <div><dt>Socket</dt><dd>{physicalValidationDetail(selected.physical_validation.socket_status, zh)}</dd></div>
+                  </>
+                ) : (
+                  <div><dt>{zh ? "技術細節" : "Technical details"}</dt><dd>{zh ? "未提供 Qualification 或 Profile" : "Qualification or profile unavailable"}</dd></div>
+                )}
               </dl>
-            </section>
+            </details>
 
-            <details className="icSelectorEvidenceDetails">
+            <details className="icSelectorEvidenceDetails" data-detail-group="advanced" key={"advanced:" + selected.identifier}>
               <summary>{zh ? "進階證據" : "Advanced Evidence"}</summary>
-              <dl>
+              <details className="icSelectorEvidenceDetails" data-evidence-group="device">
+                <summary>{zh ? "原廠與 IC 詳細規格" : "Manufacturer and IC details"}</summary>
+                <dl>
+                <div><dt>Base Device</dt><dd>{selected.base_device ?? "—"}{selected.nxp_manufacturer_device_profile ? (zh ? "（單料號暫代，未驗證共用 Base）" : " (exact SKU placeholder; common base unverified)") : ""}</dd></div>
+                <div>
+                  <dt>I/O Supply</dt>
+                  <dd>{selected.manufacturer_device_basic_profile?.io_supply_v
+                    ? voltageRange(selected.manufacturer_device_basic_profile.io_supply_v)
+                    : selected.nxp_manufacturer_device_profile
+                      ? (zh ? "未有個別原廠證據" : "Not independently sourced")
+                      : selected.microchip_ic_information
+                        ? (zh ? "UNKNOWN（無獨立原廠證據）" : "UNKNOWN (no independent manufacturer evidence)")
+                        : "—"}</dd>
+                </div>
+                <div>
+                  <dt>VDDA</dt>
+                  <dd>{selected.manufacturer_device_basic_profile?.vdda_v
+                    ? voltageRange(selected.manufacturer_device_basic_profile.vdda_v)
+                    : selected.nxp_manufacturer_device_profile
+                      ? (zh ? "未有個別原廠證據" : "Not independently sourced")
+                      : selected.microchip_ic_information
+                        ? (zh ? "UNKNOWN（無獨立原廠證據）" : "UNKNOWN (no independent manufacturer evidence)")
+                        : "—"}</dd>
+                </div>
+                {selected.microchip_ic_information && (
+                  <>
+                    <div><dt>Core Model</dt><dd>{selected.microchip_ic_information.core_model}</dd></div>
+                    <div><dt>{zh ? "原廠身分證據" : "Manufacturer identity evidence"}</dt><dd>{selected.microchip_ic_information.identity_state} · {zh ? "資訊完整性" : "Information complete"}: {selected.microchip_ic_information.information_complete ? "YES" : "NO"}{selected.microchip_ic_information.source.pdf_revision ? ` · ${selected.microchip_ic_information.source.pdf_revision} p.${selected.microchip_ic_information.source.pdf_printed_pages?.join(" / ") ?? "—"}` : ""}</dd></div>
+                    <div><dt>Catalog Level</dt><dd>{catalogLevelLabel(selected.catalog_level, zh)}</dd></div>
+                    <div><dt>Programming Qualification</dt><dd>{selected.programming_qualification?.state ?? selected.microchip_ic_information.programming_state} · {selected.catalog_level >= 2 ? (zh ? "已達 L2" : "Level 2 reached") : (zh ? "尚未取得 L2" : "Level 2 not reached")}</dd></div>
+                    <div><dt>PLASMA Verification</dt><dd>{selected.catalog_level === 3 ? "L3 VERIFIED" : selected.microchip_ic_information.compatibility_state} · {selected.catalog_level === 3 ? (zh ? "已達 L3" : "Level 3 reached") : (zh ? "尚未取得 L3" : "Level 3 not reached")}</dd></div>
+                  </>
+                )}
+                </dl>
+              </details>
+              <details className="icSelectorEvidenceDetails" data-evidence-group="qualification">
+                <summary>{zh ? "Catalog 與資格來源" : "Catalog and qualification provenance"}</summary>
+                <dl>
               {selected.programming_qualification?.programming && <div><dt>Programming Profile</dt><dd><code>{selected.programming_qualification.programming.programming_profile_id}</code></dd></div>}
               {selected.programming_qualification?.data_only_publication && (
                 <div><dt>{zh ? "Catalog 來源" : "Catalog source"}</dt><dd>{selected.catalog_verification.source_authority ?? "—"} · {selected.catalog_verification.source_reference ?? "—"}</dd></div>
@@ -713,6 +760,19 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
               <div><dt>Source Catalog Revision</dt><dd><code>{shortRevision(selected.catalog.revision_sha256)}</code></dd></div>
               <div><dt>Authority</dt><dd>{selected.catalog_verification.source_authority ?? "—"}</dd></div>
               <div><dt>ICPN Evidence</dt><dd>{manufacturerPartLabel(selected.catalog_verification.status, zh)} · {humanizeStatus(selected.catalog_verification.status)}</dd></div>
+              {selected.selected_profile && (
+                <>
+                  <div><dt>{zh ? "Manufacturer Baseline" : "Manufacturer baseline"}</dt><dd><code>{selected.selected_profile.manufacturer_baseline.baseline_id}</code></dd></div>
+                  <div><dt>Baseline SHA-256</dt><dd><code>{selected.selected_profile.manufacturer_baseline.sha256}</code></dd></div>
+                </>
+              )}
+                </dl>
+              </details>
+              <details className="icSelectorEvidenceDetails" data-evidence-group="physical">
+                <summary>{zh ? "實機與 Family Ready 驗證紀錄" : "Physical and Family Ready evidence"}</summary>
+                <dl>
+                <div><dt>PPU</dt><dd>{physicalValidationDetail(selected.physical_validation.ppu_status, zh)}{selected.programming_qualification?.verified_configurations.filter(config => config.verification_type === "PPU_SITE").map(config => <div key={config.configuration_id}>{config.ppu_site.model} · Site {config.ppu_site.site_id}</div>)}</dd></div>
+                <div><dt>Socket</dt><dd>{physicalValidationDetail(selected.physical_validation.socket_status, zh)}</dd></div>
               {selected.programming_qualification?.family_ready && (
                 <div><dt>PPU Ready · Family Ready</dt><dd>
                   {selected.programming_qualification.family_ready.group_id}
@@ -734,14 +794,9 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
                   </dd>
                 </div>
               ))}
-              {selected.selected_profile && (
-                <>
-                  <div><dt>{zh ? "Manufacturer Baseline" : "Manufacturer baseline"}</dt><dd><code>{selected.selected_profile.manufacturer_baseline.baseline_id}</code></dd></div>
-                  <div><dt>Baseline SHA-256</dt><dd><code>{selected.selected_profile.manufacturer_baseline.sha256}</code></dd></div>
-                </>
-              )}
-            </dl>
-              <details className="icSelectorEvidenceDetails">
+                </dl>
+              </details>
+              <details className="icSelectorEvidenceDetails" data-evidence-group="research">
                 <summary>{zh ? "上游及候選 Backend 研究證據" : "Upstream and candidate backend research evidence"}</summary>
               <dl>
                 <div><dt>{zh ? "Upstream OpenOCD CFG（來源證據）" : "Upstream OpenOCD CFG (source evidence)"}</dt><dd>{selected.upstream_openocd_evidence ? <code>{selected.upstream_openocd_evidence.target_cfg.path}</code> : (zh ? "未獨立核對（不代表不存在）" : "Not independently attested (not evidence of absence)")}</dd></div>

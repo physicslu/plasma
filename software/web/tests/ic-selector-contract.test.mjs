@@ -45,14 +45,18 @@ test("IC Selector separates hardware-test status from OpenOCD and manufacturer-p
   assert.match(api, /physical_validation/);
   assert.match(api, /revision_sha256/);
   assert.match(selector, /ICPN CATALOG · CUSTOMER VISIBLE · L1–L3/);
-  assert.match(selector, /Exact ICPN/);
+  assert.match(selector, /exact ICPN/i);
   assert.match(selector, /Catalog Revision/);
   assert.match(selector, /Authority/);
   assert.match(selector, /icSelectorStatusStack/);
-  assert.match(selector, /icSelectorStatusPhysical[\s\S]*physicalValidationLabel\("PPU"[\s\S]*physicalValidationLabel\("Socket"/);
+  assert.match(selector, /data-ic-badge="ppu"[\s\S]*physicalValidationLabel\("PPU"[\s\S]*data-ic-badge="socket"[\s\S]*physicalValidationLabel\("Socket"/);
   const resultCard = selector.split("{results.map(device => {")[1].split("{totalCount > SEARCH_PAGE_SIZE")[0];
-  assert.match(resultCard, /icSelectorStatusEvidence[\s\S]*catalogLevelLabel/);
-  assert.match(resultCard, /官方 IC · Exact ICPN/);
+  assert.match(resultCard, /icSelectorStatusStack icSelectorStatusRow/);
+  assert.deepEqual([...resultCard.matchAll(/data-ic-badge="([^"]+)"/g)].map(match => match[1]), ["origin", "level", "ppu", "socket"]);
+  assert.match(resultCard, /"官方 IC" : "Official IC"/);
+  assert.doesNotMatch(resultCard, /Exact ICPN/);
+  assert.match(selector, /"PPU Ready · HIL"/);
+  assert.match(selector, /Ready · Family Ready/);
   assert.doesNotMatch(resultCard, /softwareQualificationLabel|openOcdConfigLabel|manufacturerPartLabel/);
   assert.match(selector, /PLASMA CFG · 已綁定/);
   assert.match(selector, /原廠料號 · 已確認/);
@@ -69,7 +73,7 @@ test("IC Selector separates hardware-test status from OpenOCD and manufacturer-p
   assert.match(selector, /device\.physical_validation\.socket_status/);
   assert.match(selector, /原廠料號已確認且 OpenOCD 設定已存在/);
   assert.doesNotMatch(selector, /無實體證據/);
-  assert.match(styles, /\.icSelectorStatusStack\s*\{[^}]*display:\s*grid/);
+  assert.match(styles, /\.icSelectorStatusStack\s*\{[^}]*display:\s*flex[^}]*flex-wrap:\s*wrap/);
   assert.match(styles, /\.icSelectorStatusStack\s*\{[^}]*gap:\s*5px/);
   assert.match(selector, /L0 Research Inventory 僅供內部研究/);
   assert.doesNotMatch(selector, /OCD Candidate/);
@@ -100,11 +104,11 @@ test("Programming qualification derives Catalog Level 2 independently from CFG m
   assert.doesNotMatch(api, /phase2_/);
   assert.doesNotMatch(api, /phase3_/);
 
-  assert.match(selector, /catalogLevelLabel\(device\.catalog_level, zh\)/);
+  assert.match(selector, /cardLevelLabel\(device\.catalog_level\)/);
   assert.match(selector, /softwareQualificationLabel\(selected\.programming_qualification\.state, zh\)/);
   assert.match(selector, /state === "CANDIDATE" \|\| state === "BLOCKED"/);
-  assert.match(selector, /軟體資格 ·/);
-  assert.match(selector, /Software Qualification/);
+  assert.match(selector, /燒錄資格/);
+  assert.match(selector, /Qualification/);
   assert.match(selector, /Qualified Operations/);
   assert.match(selector, /Flash Driver/);
   assert.match(selector, /Programming Profile/);
@@ -300,4 +304,17 @@ test("search-history MRU helpers handle duplicate, malformed and unavailable sto
     if (original) Object.defineProperty(globalThis, "window", original);
     else delete globalThis.window;
   }
+});
+
+
+test("right detail keeps technical and evidence layers collapsed without losing authority boundaries", async () => {
+  const selector = await source("../app/devices/ic-selector.tsx");
+  const technical = selector.split('data-detail-group="programming-technical"')[1].split('data-detail-group="advanced"')[0];
+  const advanced = selector.split('data-detail-group="advanced"')[1].split('icSelectorCandidateBoundary')[0];
+  for (const field of ["Target CFG", "Flash Driver", "Erase unit", "Program unit", "Page count", "Qualified Operations", "Programming flow"]) assert.ok(technical.includes(field), field);
+  for (const group of ["device", "qualification", "physical", "research"]) assert.ok(advanced.includes('data-evidence-group="' + group + '"'), group);
+  for (const field of ["Base Device", "I/O Supply", "VDDA", "Baseline SHA-256", "Qualified Runtime ID", "Upstream OpenOCD CFG", "configuration.limitations.join"]) assert.ok(advanced.includes(field), field);
+  assert.doesNotMatch(selector, /<details[^>]+\bopen[=\s>]/);
+  assert.match(selector, /data-production-cfg-binding/);
+  assert.match(selector, /CFG mapping 不能視為燒錄支援/);
 });

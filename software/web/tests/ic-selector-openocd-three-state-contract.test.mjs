@@ -27,8 +27,9 @@ test("the detailed production mapping preserves explicit rejected and unknown st
   assert.match(source, /PLASMA CFG · 未綁定/);
   assert.match(source, /openOcdConfigLabel\(openOcdTagState\(selected\), zh\)/);
   assert.doesNotMatch(source, /openOcdConfigLabel\(device\.backend\.mapping_status, zh\)/);
-  assert.match(source, /icSelectorStatusPhysical/);
-  assert.match(source, /icSelectorStatusEvidence/);
+  assert.match(source, /icSelectorStatusStack icSelectorStatusRow/);
+  assert.match(source, /data-ic-badge="ppu"/);
+  assert.match(source, /data-ic-badge="level"/);
   assert.doesNotMatch(source, /icSelectorCandidateHint/);
 });
 

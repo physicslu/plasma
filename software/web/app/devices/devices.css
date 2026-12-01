@@ -133,13 +133,13 @@
 
 .icSelectorStatusStack {
   grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 5px 10px;
-  align-items: start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+  min-width: 0;
 }
-.icSelectorStatusRow { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 5px; }
-.icSelectorStatusEvidence { justify-content: flex-end; }
+.icSelectorStatusRow { justify-content: flex-start; }
 .icSelectorStatusRow span {
   border: 1px solid var(--line);
   border-radius: 99px;
@@ -198,8 +198,8 @@
 }
 .icSelectorDetail .icSelectorEyebrow { font-size: 10px; }
 .icSelectorDetail .icSelectorKind { font-size: 10px; }
-.icSelectorDetail dl { display: grid; gap: 0; margin: 18px 0 0; }
-.icSelectorDetail dl > div { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.icSelectorDetail dl { display: grid; gap: 0; margin: 10px 0 0; }
+.icSelectorDetail dl > div { display: grid; grid-template-columns: minmax(104px, 28%) minmax(0, 1fr); gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); }
 .icSelectorDetail dt { color: var(--muted); font-size: 12px; line-height: 1.45; }
 .icSelectorDetail dd { margin: 0; min-width: 0; color: var(--text-soft); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
 .icSelectorDetail code { font: 12px/1.45 var(--font-mono); }
@@ -209,8 +209,8 @@
 .icSelectorDetailEmpty p { max-width: 240px; margin: 6px 0 0; font-size: 10px; line-height: 1.5; }
 
 .icSelectorProfileSection {
-  margin-top: 16px;
-  padding: 12px;
+  margin-top: 12px;
+  padding: 10px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: color-mix(in srgb, var(--panel-3) 55%, transparent);
@@ -264,6 +264,8 @@
   border-top: 1px solid var(--line);
   padding-top: 12px;
 }
+.icSelectorEvidenceDetails[data-evidence-group] { margin: 8px 0 0; padding: 8px 0 0; }
+.icSelectorEvidenceDetails[data-detail-group] > summary { font-size: 12px; color: var(--text-soft); }
 .icSelectorEvidenceDetails summary {
   cursor: pointer;
   color: var(--muted);
@@ -276,7 +278,6 @@
   .icSelectorDetail { position: static; }
   .icSelectorResult { grid-template-columns: minmax(180px, .8fr) minmax(180px, 1fr); }
   .icSelectorStatusRow { justify-content: flex-start; }
-  .icSelectorStatusEvidence { justify-content: flex-end; }
 }
 
 @media (max-width: 650px) {
@@ -287,9 +288,8 @@
   .icSelectorSearchBox { grid-template-columns: 1fr; gap: 2px; }
   .icSelectorSearchBox em { justify-self: start; }
   .icSelectorResult { grid-template-columns: 1fr; }
-  .icSelectorStatusStack { grid-column: auto; grid-template-columns: 1fr; }
-  .icSelectorStatusRow,
-  .icSelectorStatusEvidence { justify-content: flex-start; }
+  .icSelectorStatusStack { grid-column: auto; }
+  .icSelectorStatusRow { justify-content: flex-start; }
   .icSelectorPagination { grid-template-columns: 1fr 1fr; }
   .icSelectorPagination span { grid-column: 1 / -1; grid-row: 1; }
   .icSelectorPagination button { width: 100%; }
