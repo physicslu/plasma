@@ -129,10 +129,10 @@ mapped
 rejected
 ```
 
-The Production exact-ICPN UI uses **three display states within the existing OpenOCD Tag** (not a fifth Tag): `mapped` (green) when the Production Catalog backend says `mapped`; `candidate` (amber) only when Production remains `no_mapping` and independent, immutable, source-locked `backend_candidate` research evidence exists; `no_mapping` (neutral) otherwise. A source candidate is never an executable programming route; `backend.mapping_status` and `backend.target_config` remain the server's authority. The other three Tags (PPU, Socket, manufacturer part) are unaffected and never infer real hardware validation. Candidate evidence is optional in slim PPU bundles; missing evidence displays `no_mapping` without breaking catalog searches.
+The compact customer IC Selector result card displays only Origin (Official or Customer), Catalog Level L1–L3 where applicable, PPU readiness and Socket readiness, alongside ICPN/vendor/family identity. Customer-local records remain unverified and must not acquire an official Catalog Level or hardware qualification. The selected IC Programming detail retains the authoritative Production CFG binding in every qualification/profile availability path: `mapped` when the Production Catalog backend says `mapped`; `candidate` only when Production remains `no_mapping` and independent, immutable, source-locked research evidence exists; `no_mapping` when explicitly unbound without candidate evidence; `rejected` when explicitly rejected; otherwise unknown with the raw mapping status. Candidate remains unbound. Provider identity is displayed independently of its upstream distribution, including `plasma-openocd` after ADR-0011. A source candidate is never an executable programming route. The canonical mapping fields and independent PPU/Socket qualification semantics are unchanged.
 
 ADR-0002 Catalog Level 2 derives `PROGRAMMABLE` from the vendor-neutral **Programming Qualification** contract. It is not a
-replacement for the OpenOCD CFG tag: `CFG mapped` answers whether a Catalog route exists,
+replacement for the OpenOCD CFG detail: `CFG mapped` answers whether a Catalog route exists,
 while `SUPPORTED / CANDIDATE / UNKNOWN / BLOCKED / UNSUPPORTED` is detailed
 Programming Qualification state. Only `SUPPORTED` derives Catalog Level 2 `PROGRAMMABLE`. In particular,
 a mapped CFG with an unreviewed exact ICPN must render `Software · UNKNOWN`, never
@@ -142,7 +142,7 @@ The older `mapping_candidate` relationship state remains a separate architecture
 
 ## Backend Provider, version and validation evidence in the detail panel
 
-The four row Tags remain unchanged except for the OpenOCD three-state display. The selected exact ICPN detail view shows **Backend Provider**, source repository, source version/commit, pinned release runtime ID, **installed** runtime ID / executable SHA-256 and evidence scope separately.
+The selected detail defaults to Device, Programming and PLASMA Compatibility. Duplicate identity, Flash size, mapping and qualification values are not repeated; a conflicting or differently scoped Programming Flash size remains visible. Advanced Evidence retains revision identities, provider qualification and historical physical evidence; detailed upstream and candidate research is separately collapsed. No source evidence or API field is deleted. The selected exact ICPN detail view distinguishes **Backend Provider**, source repository, source version/commit, pinned release runtime ID, **installed** runtime ID / executable SHA-256 and evidence scope.
 
 For the existing 4,164 mapped Upstream OpenOCD rows, the source version and pinned release runtime ID are looked up from the checked-in `release/openocd.json` when present. If the slim PPU package omits this source authority, the version is explicitly **not attested** rather than hardcoded. Mapping is still only Catalog routing evidence.
 
@@ -247,3 +247,7 @@ This migration does not:
 - make the IC Selector a Product Mode;
 - change PPU, Site, Batch, programming, or hardware execution behavior;
 - define Production eligibility policy inside the Selector.
+
+## Browser-local recent searches
+
+An empty focused IC Selector input displays up to ten most-recent confirmed searches, ordered newest first, case-insensitively deduplicated. Confirming with Enter, clicking a recent search or selecting an official IC updates the MRU. Ordinary typing does not persist history. Selection of a history item reruns the existing filtered Catalog GET; it never constructs a device or changes Job eligibility. Arrow Up/Down, Enter and Escape operate the dropdown; individual removal and clear-all are available. Persistence uses a versioned browser localStorage key shared by Selector instances on the same origin, with in-memory fallback when storage is unavailable. It is not a cross-user or cross-device history. No Catalog database or API change is involved.
