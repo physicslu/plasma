@@ -3,26 +3,26 @@
   "comment": "Immutable Unified PLASMA OpenOCD Engine artifacts (ADR-0011): OpenOCD 0.12.0+dev 5088db4c + plasma_swd ABI 5 + plasma_ CFG. Produced from release/plasma-openocd-engine.json by .github/workflows/plasma-openocd-engine.yml; not yet in the Runtime Kit or selected on any PPU (U2).",
   "artifacts": {
     "x86_64": {
-      "engine_id": "0.12.0+dev-5088db4c9154-fa24daa722ce7c62",
-      "payload_sha256": "fa24daa722ce7c620078516ec2b58474886bed99fd93cab2e07a20e1ef15b215",
-      "binary_sha256": "ed806662460eca408096f4fad7f9e9959c5d4a0cadf7341b89a46f80283725c5",
+      "engine_id": "0.12.0+dev-5088db4c9154-10104501d1712952",
+      "payload_sha256": "10104501d17129522bfa031599a4f6084ac172bc70d9ab8be148d79eaec7ac0d",
+      "binary_sha256": "a5771c389b7a7cb07fc31d8003dc84cb7f271b6d1622e78eb80f7441fb3592bd",
       "admission_sha256": "042166c22d0bbb1417d5162c0393a64c301cdef9a84fc8471e851f29d7e7051f",
-      "build_inputs_sha256": "b3283da53cf380bafe693746ba855e9f7bc3e52c496571447549d4ad7afe8fc8",
-      "artifact_sha256": "55f4bdc970ebeb5397a0ba9a752f1202c2d404d6ab7102013bd2edaed0a9380f"
+      "build_inputs_sha256": "a11190411112ce8b968c6b0b4adbf9ee81db031991beef36b907135030cce361",
+      "artifact_sha256": "e1ec78e849fa821ed81a5abf3641aa68df802d2fc5508ad747277f8711ea3a77"
     },
     "armv7l": {
-      "engine_id": "0.12.0+dev-5088db4c9154-00984c47d58ac0f6",
-      "payload_sha256": "00984c47d58ac0f6b90776f350e8467e984f58aa98314d679b793cdd0214be31",
-      "binary_sha256": "a9ea25df8d0ba33aa9b0f60afb4f7bb3ff387ec724287cf9ce9df08ba850b7d0",
+      "engine_id": "0.12.0+dev-5088db4c9154-a6f5c8d07442abea",
+      "payload_sha256": "a6f5c8d07442abeac645f319dd2089e11062f98b0df5aad73eee830f3a15a5dc",
+      "binary_sha256": "18b027e6fd939e94877c4dc588831311de4cd5725de37bfdbf9bf588fae27e29",
       "admission_sha256": "042166c22d0bbb1417d5162c0393a64c301cdef9a84fc8471e851f29d7e7051f",
-      "build_inputs_sha256": "71f1736024559f8db88a62c192d69bbdac55854a13656837bb173ba84668333e",
-      "artifact_sha256": "c48b2824c6813b3205e4321d13935425fc6e68854e955a057e369371317ded04"
+      "build_inputs_sha256": "26c116ecbea58b46f36e978f5721d42e06f25bf0c7e4015824f20d8faee27bfc",
+      "artifact_sha256": "bb4fd0e83127c1bf181b9b6762a076741766b69a42d94cdee711caee2262dea0"
     }
   },
   "provenance": {
-    "reproducibility_run": "46822058112",
+    "reproducibility_run": "46845329764",
     "independent_replicas": 2,
-    "x86_64_also_reproduced_on": "owner SWPC Docker 29.1.3 (IP-2C-H local compile; packaging in the pinned image)",
-    "note": "IP-2C-H re-pin (plasma_swd_site_route + Pin Router C library injected; admission v4). armv7l replica a hit an Ubuntu ports mirror-sync apt error; the two-replica armv7l equality is enforced by the compare job at the PR final HEAD."
+    "x86_64_also_reproduced_on": "CI replicas a/b only (IP-2D re-pin; no SWPC local compile)",
+    "note": "IP-2D re-pin (Pin Router ABI 2.0 C core, SWD route SAFETY_LOST, ps_owner/ps_mapping). x86_64 and armv7l each from CI run 46845329764 replicas a/b, byte-identical per architecture."
   }
 }
