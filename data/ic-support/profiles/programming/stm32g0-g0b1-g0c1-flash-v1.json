@@ -106,7 +106,22 @@
     ],
     "bank_mode": "256 KiB DUAL_BANK; require nSWAP_BANK=1 when dual",
     "dual_bank_option_bit": "FLASH_OPTR.DUAL_BANK",
-    "required_nswap_bank_bit_for_dual_bank": 1
+    "required_nswap_bank_bit_for_dual_bank": 1,
+    "control_bits": {
+      "PG": "0x00000001",
+      "PER": "0x00000002",
+      "MER1": "0x00000004",
+      "BKER": "0x00002000",
+      "MER2": "0x00008000"
+    },
+    "operation_mode_bits": [
+      "PG",
+      "PER",
+      "MER1",
+      "BKER",
+      "MER2"
+    ],
+    "operation_mode_mask": "0x0000A007"
   },
   "acceptance_boundary": {
     "software_state": "SUPPORTED",

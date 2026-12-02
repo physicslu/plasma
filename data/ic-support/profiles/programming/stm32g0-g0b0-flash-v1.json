@@ -85,7 +85,22 @@
       "security_mutation",
       "otp_program"
     ],
-    "bank_mode": "FLASH_OPTR.DUAL_BANK controls 512 KiB single/dual bank"
+    "bank_mode": "FLASH_OPTR.DUAL_BANK controls 512 KiB single/dual bank",
+    "control_bits": {
+      "PG": "0x00000001",
+      "PER": "0x00000002",
+      "MER1": "0x00000004",
+      "BKER": "0x00002000",
+      "MER2": "0x00008000"
+    },
+    "operation_mode_bits": [
+      "PG",
+      "PER",
+      "MER1",
+      "BKER",
+      "MER2"
+    ],
+    "operation_mode_mask": "0x0000A007"
   },
   "acceptance_boundary": {
     "software_state": "SUPPORTED",

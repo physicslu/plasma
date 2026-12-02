@@ -5,7 +5,6 @@ import json
 import shutil
 import csv
 from pathlib import Path
-import pytest
 
 from plasma_web.device_catalog import (
     DeviceCatalog,
@@ -316,6 +315,7 @@ def test_stm32g0_four_batches_exact_source_qualification_and_negative_admission(
 
 
 def test_stm32g0_packet_profile_and_official_source_lock_fail_closed(tmp_path: Path) -> None:
+    import pytest
     from plasma_web.stm32g0_qualification import (
         Stm32G0QualificationProvider, PACKET, LOCK, CATALOG, MANIFEST,
         DEVICE_BASIC, ENGINE, ARTIFACTS,
