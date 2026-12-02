@@ -112,3 +112,23 @@ npm run validate:artifact
 - **Retry** (0–5) and **Stop Policy** (`Never` / `1 failed Site`) are sent with one Batch request; the Manager alone decides whether another attempt is submitted ([contract](../architecture/emode-batch-retry-stop-policy-v1.md)). The Browser has no retry loop. The stop button is **STOP QUEUING**: it never cancels a running Job. Batch Summary KPIs follow [Batch Statistics v1](../architecture/unified-8site-scheduler-repeat-work-order-v1.md) §4.2 in both modes (Replace IC: IC KPIs with YIELD; Same-IC Debug: Cycle KPIs with CYCLE PASS RATE and no YIELD; `N/A` without a settled Cycle). Site final outcomes, Cycle counts and cumulative Job / Retry attempts are separate numbers (`[RESULT]`, `[STATISTICS]`); every settled Cycle of a Repeat Batch is logged from the Manager's Cycle History by cursor (`[CYCLE n/N]`, `[RECEIPT]`). Verdicts and Cycle counts are the Manager's (U9): the Manager accepts a PASS only with its full receipt proof, so the Console keeps no second receipt check; it only refuses a record that names another PPU, Site or Batch (`ATTEMPT_IDENTITY_MISMATCH`).
 
 Programming Profile v2 Phase 3: EMode shows the Profile Selector and Editor inside Programming Job field 2-1 (below the Target IC; numbering unchanged); PMode shows the Selector only (select / view / execute). Both send only a saved revision reference and an explicit Completion Policy with the Batch. The BFF relays `/api/manager/programming/profiles[/{id}]` (GET without capability; POST / PUT / DELETE with the same-origin check and the maintenance capability of the declared `ppu_alias`). Contract: [Programming Profile v2](../architecture/opf-programming-profile-v2-provider-neutral.md).
+
+### Phase 1B candidate BFF SSE read admission
+
+`POST /api/manager/events` establishes an SSE-only read session using a
+separately provisioned high-entropy `PLASMA_CONTROLLER_SSE_READ_TOKEN`
+(32–128 base64url characters, distinct from the Manager service token).
+Send it as a Bearer header with the exact same-origin Origin. No account,
+cloud dependency, URL secret or maintenance authority is introduced.
+The response issues a 15-minute signed HttpOnly, SameSite=Strict cookie
+scoped to the events route (Secure on configured HTTPS); the browser uses
+native EventSource on `GET /api/manager/events` after admission.
+Local HTTP is supported only on loopback; a remote browser requires
+`PLASMA_CONTROL_STATION_PUBLIC_ORIGIN` configured to the canonical HTTPS
+origin. Both SSE credentials are required, otherwise the route is disabled
+(503). Cross-origin requests, missing/expired/altered sessions are denied.
+The BFF substitutes only its server-side Manager SSE credential and streams
+without buffering, aborting on disconnect, cancellation or session expiry.
+Existing REST reads/writes and maintenance cookies remain unchanged.
+Phase 1C owns browser admission UI, reconnect/credential renewal and snapshot
+consumption; no production UI or deployment configuration changes here.

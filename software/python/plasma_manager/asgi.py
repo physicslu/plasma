@@ -3,18 +3,24 @@
 from __future__ import annotations
 
 import argparse
+import hmac
+import json
+import os
+import re
 from importlib.metadata import distribution
 from io import BytesIO
 from pathlib import Path
 from threading import Thread
 from urllib.parse import quote
 
+from anyio import CapacityLimiter, to_thread
 from fastapi import FastAPI, Request
 from fastapi.openapi.docs import get_swagger_ui_html
 from starlette.concurrency import run_in_threadpool
-from starlette.responses import FileResponse, Response
+from starlette.responses import FileResponse, Response, StreamingResponse
 
 from .config import ManagerConfig, load_manager_config
+from .poller import InvalidationBroker
 from .server import (MAX_MANAGER_REQUEST_BYTES, ManagerRequest, PPUOperationGate,
                      configure_manager_request, warm_device_selector)
 
@@ -105,6 +111,51 @@ def _add_docs(app: FastAPI) -> None:
         return FileResponse(assets[name], media_type=_SWAGGER_ASSETS[name], headers=_DOCS_HEADERS)
 
 
+_SSE_TOKEN_ENV = "PLASMA_MANAGER_SSE_SERVICE_TOKEN"
+_SSE_HEARTBEAT_S = 10.0
+_SSE_HEADERS = {"Cache-Control": "no-store, no-transform",
+                "X-Content-Type-Options": "nosniff", "X-Accel-Buffering": "no"}
+
+
+def _sse_error(status: int, message: str) -> Response:
+    return Response(json.dumps({"ok": False, "error": {"message": message}}),
+                    status_code=status, media_type="application/json", headers=_SSE_HEADERS)
+
+
+class _InvalidationStream(StreamingResponse):
+    """Own a subscription from admission through the final ASGI send."""
+
+    def __init__(self, broker: InvalidationBroker, token: object,
+                 limiter: CapacityLimiter) -> None:
+        self.broker = broker
+        self.token = token
+        self.limiter = limiter
+        super().__init__(self._events(), media_type="text/event-stream",
+                         headers=_SSE_HEADERS)
+
+    async def _events(self):
+        while True:
+            # SSE waits must not consume the REST/domain default thread pool.
+            topics = await to_thread.run_sync(
+                self.broker.wait, self.token, _SSE_HEARTBEAT_S,
+                abandon_on_cancel=True, limiter=self.limiter)
+            if topics is None:
+                return
+            if not topics:
+                yield ": heartbeat\n\n"
+            else:
+                payload = json.dumps({"v": 1, "topics": sorted(topics)},
+                                     separators=(",", ":"))
+                yield f"event: invalidate\ndata: {payload}\n\n"
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            # Also covers cancellation before the generator's first iteration.
+            self.broker.unsubscribe(self.token)
+
+
 def create_app(request_type: type[ManagerRequest]) -> FastAPI:
     """Expose one existing Manager policy with local, read-only API documentation."""
     app = FastAPI(title="Plasma Manager", version="3",
@@ -160,6 +211,34 @@ def create_app(request_type: type[ManagerRequest]) -> FastAPI:
         context = ASGIManagerRequest(request, bytes(chunks))
         return await run_in_threadpool(context.dispatch)
 
+    # Separate bounded worker capacity from ordinary REST dispatch. The
+    # broker independently limits subscriptions to 64 by default.
+    sse_limiter = CapacityLimiter(64)
+
+    @app.get("/api/events", response_class=StreamingResponse,
+             responses={200: {"content": {"text/event-stream": {}}}},
+             summary="Authenticated Manager invalidation stream")
+    async def events(request: Request) -> Response:
+        expected = os.environ.get(_SSE_TOKEN_ENV, "")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", expected):
+            return _sse_error(503, "SSE is not configured")
+        # Manager SSE is server-to-server only. Never authenticate by origin,
+        # forwarded identity, loopback location or the maintenance cookie.
+        if request.headers.get("origin") is not None or request.url.query:
+            return _sse_error(403, "SSE request denied")
+        supplied = request.headers.getlist("authorization")
+        if len(supplied) != 1 or not hmac.compare_digest(
+                supplied[0].encode("utf-8"), ("Bearer " + expected).encode("ascii")):
+            return _sse_error(401, "SSE authorization required")
+        broker = getattr(getattr(request_type, "poller", None), "invalidations", None)
+        if broker is None:
+            return _sse_error(503, "SSE is unavailable")
+        try:
+            token = broker.subscribe()
+        except RuntimeError:
+            return _sse_error(503, "SSE subscriptions unavailable")
+        return _InvalidationStream(broker, token, sse_limiter)
+
     from .bootstrap_server import BootstrapManagerRequest
     documented = _DOCUMENTED_ROUTES
     if issubclass(request_type, BootstrapManagerRequest):
@@ -193,7 +272,15 @@ def serve(config: ManagerConfig) -> None:
 
     poller = configure_manager_request(config, ConfiguredManagerRequest)
     app = create_app(ConfiguredManagerRequest)
-    server = uvicorn.Server(uvicorn.Config(
+    class ManagerServer(uvicorn.Server):
+        async def shutdown(self, sockets=None):
+            # Wake indefinite streams before Uvicorn drains outstanding HTTP
+            # work; preserve the existing REST graceful shutdown semantics.
+            if poller.invalidations is not None:
+                poller.invalidations.close()
+            await super().shutdown(sockets=sockets)
+
+    server = ManagerServer(uvicorn.Config(
         app, host=config.host, port=config.port, workers=1,
         proxy_headers=False, ws="none", lifespan="off",
     ))
@@ -204,6 +291,8 @@ def serve(config: ManagerConfig) -> None:
         if not server.started:
             raise RuntimeError("Manager ASGI service did not start")
     finally:
+        if poller.invalidations is not None:
+            poller.invalidations.close()
         poller.stop(timeout_s=max(5.0, config.request_timeout_s * 4 + 1.0))
 
 
