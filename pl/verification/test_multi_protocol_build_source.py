@@ -118,7 +118,8 @@ def test_internal_safety_constants_no_external_ports():
     assert "input logic permit_i, fault_i" in guard
     tb=(PL/"sim/multi_protocol_native_tb.sv").read_text()
     assert not re.search(r"\.site\d_(permit|fault)",tb)
-    assert "force dut.system_i.pad_site1.fault_i" in tb
-    assert "force dut.system_i.pad_site1.permit_i" in tb
+    # Never force the constant-driven ports: that forces the shared nets.
+    assert "force dut.system_i.pad_site1.inst.safe_raw = 1'b0;" in tb
+    assert not re.search(r"force\s+\S*(permit_i|fault_i)",tb)
     assert "plasma-multi-v3" in (PROJECT/"verify_hwh.py").read_text()
     assert "plasma-multi-v2" not in (PROJECT/"verify_hwh.py").read_text()

@@ -866,14 +866,17 @@ module multi_protocol_native_tb;
 
     // Fault / permit loss: immediate Hi-Z, register clear, no silent resume,
     // explicit recommit; another Site's concurrent traffic is unaffected.
-    // IP-2E: the image has no PERMIT/FAULT pins (inputs are the BD constants
-    // one/zero), so the TB forces the Site 1 guard inputs inside the BD.
+    // IP-2E: the image has no PERMIT/FAULT pins; the guard inputs are the BD
+    // constants one/zero. Forcing those ports would force the shared constant
+    // nets (incl. reset_100m tie-offs), so the TB forces the Site 1 guard's
+    // internal safe_raw (= rst_n && permit_i && !fault_i). Separate fault vs
+    // permit-loss injection stays in the independent RTL guard/router tests.
     task automatic safety_checks();
         logic [47:0] r = set_pad(identity_route(), 4, 4'd1);   // pad 4 as GPIO output
         logic [31:0] g = gpio_base(1);
         bit native = HAS_UART || HAS_SPI || HAS_IIC;
-        for (int round = 0; round < 2; round++) begin
-            string what = round == 0 ? "fault" : "permit";
+        for (int round = 0; round < 1; round++) begin
+            string what = "safety-loss";
             if (native) lease(1, 1'b0);
             commit_route(1, r);
             wr(g + 'h10, 32'h10);
@@ -886,7 +889,7 @@ module multi_protocol_native_tb;
                 begin
                     if (HAS_UART) uart_send(1, '{8'hF0, 8'h0F, 8'hAA, 8'h55});
                     #(15us);
-                    if (round == 0) force dut.system_i.pad_site1.fault_i = 1'b1; else force dut.system_i.pad_site1.permit_i = 1'b0;
+                    force dut.system_i.pad_site1.inst.safe_raw = 1'b0;
                     #(1);
                     check(pads[1][4] === 1'b0 && (!HAS_UART || pads[1][2] === 1'b0),
                           $sformatf("%s: pads not released immediately", what));
@@ -903,7 +906,7 @@ module multi_protocol_native_tb;
                     expect_rd(g + 'h010, 0, $sformatf("%s GPIO_DIR unchanged", what));
                     expect_rd(g + 'h04C, 0, $sformatf("%s STATUS.SAFE clear", what), 32'h8);
                     #(20us);
-                    if (round == 0) release dut.system_i.pad_site1.fault_i; else release dut.system_i.pad_site1.permit_i;
+                    release dut.system_i.pad_site1.inst.safe_raw;
                     #(2us);
                     check(pads[1][4] === 1'b0 && (!HAS_UART || pads[1][2] === 1'b0),
                           $sformatf("%s: outputs resumed without a fresh commit", what));
