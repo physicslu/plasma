@@ -98,7 +98,19 @@
       "security_mutation",
       "otp_program",
       "qspi_program"
-    ]
+    ],
+    "control_bits": {
+      "PG": "0x00000001",
+      "SER": "0x00000002",
+      "MER": "0x00000004",
+      "STRT": "0x00010000",
+      "LOCK": "0x80000000"
+    },
+    "operation_mode_bits": [
+      "PG",
+      "SER"
+    ],
+    "operation_mode_mask": "0x00000003"
   },
   "acceptance_boundary": {
     "software_state": "SUPPORTED",

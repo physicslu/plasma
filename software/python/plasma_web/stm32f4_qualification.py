@@ -178,6 +178,11 @@ class Stm32F4QualificationProvider:
                      and data["electrical"]["psize_program"] == "x16"
                      and data["electrical"]["psize_erase"] == "x8"
                      and data["program_granularity_bytes"] == 2
+                     and data["control_bits"] == {"PG": "0x00000001", "SER": "0x00000002",
+                                                  "MER": "0x00000004", "STRT": "0x00010000",
+                                                  "LOCK": "0x80000000"}
+                     and data["operation_mode_bits"] == ["PG", "SER"]
+                     and data["operation_mode_mask"] == "0x00000003"
                      and data["allowed_bank_modes"] ==
                      (["single", "dual"] if name in ("f42x43x", "f469479") else ["single"])
                      and data["required_protection"] == {"rdp_level": 0,
