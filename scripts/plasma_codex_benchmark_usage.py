@@ -266,6 +266,40 @@ def path3(receipt: dict) -> dict:
             "github_run_id": receipt.get("github_run_id")}
 
 
+def summarize_attempts(receipts: list[dict], acceptance: str) -> dict:
+    """Aggregate distinct selected runs for ONE independently reviewed task."""
+    if not receipts or acceptance not in ("PASS", "FAIL", "UNVERIFIED"):
+        raise ValueError("INVALID_TASK_SUMMARY")
+    seen = set()
+    totals = dict.fromkeys(FIELDS, 0)
+    complete = True
+    for receipt in receipts:
+        run = receipt.get("github_run_id")
+        if type(run) is not str or not re.fullmatch(r"[0-9]{1,18}", run) or run in seen:
+            raise ValueError("INVALID_TASK_SUMMARY")
+        seen.add(run)
+        item = path3(receipt)
+        if item["status"] != "REPORTED":
+            complete = False
+        else:
+            for k in FIELDS:
+                totals[k] += item[k]
+    if not complete:
+        totals = dict.fromkeys(FIELDS)
+    return {
+        "schema": "plasma.codex.accepted_task_usage.v1",
+        "attempts": len(receipts),
+        "run_ids": sorted(seen),
+        "functional_acceptance": acceptance,
+        "usage_status": "REPORTED" if complete else "INCOMPLETE",
+        **totals,
+        "non_cached_input_tokens": (totals["input_tokens"] - totals["cached_input_tokens"]
+                                    if complete else None),
+        "cost_per_accepted_task": None,
+        "billing_status": "NOT_AVAILABLE",
+    }
+
+
 def compare(desktop: dict, receipt: dict) -> dict:
     swpc = path3(receipt)
     both = desktop.get("status") == "REPORTED" and swpc["status"] == "REPORTED"
@@ -279,21 +313,34 @@ def compare(desktop: dict, receipt: dict) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--session", type=Path, required=True,
+    parser.add_argument("--session", type=Path,
                         help="One explicitly chosen local Codex rollout JSONL; no automatic scanning")
-    parser.add_argument("--start", required=True, help="Benchmark UTC start with timezone")
-    parser.add_argument("--end", required=True, help="Benchmark UTC end with timezone")
+    parser.add_argument("--start", help="Benchmark UTC start with timezone")
+    parser.add_argument("--end", help="Benchmark UTC end with timezone")
     parser.add_argument("--path3-receipt", type=Path,
                         help="Optional already-downloaded Path 3 JSON receipt")
     parser.add_argument("--output", type=Path,
                         help="Write sanitized comparison JSON (default stdout)")
+    parser.add_argument("--path3-attempt", action="append", type=Path,
+                        help="Explicit receipt for one task; repeat for each dispatch")
+    parser.add_argument("--acceptance", choices=("PASS", "FAIL", "UNVERIFIED"),
+                        help="Independent task review verdict, never inferred from CLI exit")
     args = parser.parse_args()
     try:
-        desktop = extract(args.session, clock(args.start), clock(args.end))
-        result = compare(desktop, json.loads(args.path3_receipt.read_text())) if args.path3_receipt else desktop
+        if args.path3_attempt:
+            if any((args.session, args.start, args.end, args.path3_receipt)) or not args.acceptance:
+                raise ValueError("INVALID_TASK_SUMMARY")
+            result = summarize_attempts(
+                [json.loads(p.read_text()) for p in args.path3_attempt], args.acceptance)
+        else:
+            if not all((args.session, args.start, args.end)) or args.acceptance:
+                raise ValueError("INVALID_TASK_SUMMARY")
+            desktop = extract(args.session, clock(args.start), clock(args.end))
+            result = compare(desktop, json.loads(args.path3_receipt.read_text())) if args.path3_receipt else desktop
         output = json.dumps(result, indent=2, sort_keys=True) + "\n"
         if args.output:
-            if args.output.is_symlink() or args.output.resolve() == args.session.resolve():
+            sources = [p for p in (args.session, args.path3_receipt, *(args.path3_attempt or [])) if p]
+            if args.output.is_symlink() or any(args.output.resolve() == p.resolve() for p in sources):
                 raise ValueError("OUTPUT_PATH_INVALID")
             # Exclusive, symlink-resistant, owner-only local summary.
             fd = os.open(args.output, os.O_WRONLY | os.O_CREAT | os.O_EXCL |

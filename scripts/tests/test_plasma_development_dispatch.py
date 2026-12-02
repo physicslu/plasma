@@ -1526,6 +1526,41 @@ class GenericWorkOrderContracts(unittest.TestCase):
             self.assertEqual(task["acceptance"], order["acceptance"])
 
 
+    def test_v2_explicit_model_effort_owner_order_and_exact_invocation(self):
+        event = self._event(self._order(codex_model="example-coding-model",
+                                       codex_reasoning_effort="high"))
+        req = dev.request(event, self._context())
+        task = dev.task_for_request(self.registry, req, event)
+        seen = []
+        def invoke(argv, **kwargs):
+            seen.append(argv)
+            return subprocess.CompletedProcess(argv, 0, b"", b"")
+        with tempfile.TemporaryDirectory() as td:
+            receipt = dev.run_codex_task(task, workspace=Path(td),
+                                         executor=invoke, task_id="path3-work-order")
+        self.assertEqual(seen, [["codex", "-m", "example-coding-model", "-c",
+                                 "model_reasoning_effort=high", "exec", "--json",
+                                 "--sandbox", "workspace-write", "-"]])
+        self.assertEqual(receipt["codex_model_selection"]["model"],
+                         {"value": "example-coding-model", "source": "cli_requested"})
+        self.assertEqual(receipt["codex_model_selection"]["reasoning_effort"],
+                         {"value": "high", "source": "cli_requested"})
+        self.assertEqual(receipt["codex_activity_metrics"]["session_mode"], "fresh")
+        self.assertEqual(receipt["functional_acceptance"], "UNVERIFIED")
+
+    def test_v2_model_effort_denies_invalid_or_wrong_path(self):
+        for changes in ({"codex_model": "-c"}, {"codex_model": "a b"},
+                        {"codex_model": False}, {"codex_reasoning_effort": []},
+                        {"codex_reasoning_effort": "xhigh"},
+                        {"codex_profile": "quick-observe", "scope": "host-only",
+                         "codex_reasoning_effort": "high"}):
+            with self.subTest(changes=changes), self.assertRaises(dev.Denied):
+                dev.parse_dynamic_work_order(self._event(self._order(**changes)))
+        for changes in ({"codex_model": "example-coding-model"},
+                        {"codex_reasoning_effort": "low"}):
+            with self.assertRaises(dev.Denied):
+                dev.parse_dynamic_work_order(self._event(self._order("path2-cli", **changes)))
+
     def test_simple_host_queries_use_existing_path2_without_codex(self):
         """Host-only CLI: owner event, exact script, bwrap, real output evidence."""
         self.assertEqual(host_observe.observe("hostname"), os.uname().nodename)
@@ -1876,7 +1911,7 @@ class GenericWorkOrderContracts(unittest.TestCase):
                 task, workspace=Path(td), executor=stub,
                 task_id="path3-work-order")
         self.assertEqual(commands, [[
-            "codex", "exec", "--json", "--sandbox", "danger-full-access", "-"]])
+            "codex", "-c", "model_reasoning_effort=medium", "exec", "--json", "--sandbox", "danger-full-access", "-"]])
         self.assertEqual(receipt["codex_sandbox_request"], "danger-full-access")
         self.assertTrue(receipt["evidence_complete"])
         self.assertEqual(receipt["status"], "EVIDENCE_READY_REVIEW_REQUIRED")
@@ -2605,7 +2640,7 @@ class GenericWorkOrderContracts(unittest.TestCase):
             self.assertEqual(result["status"], "EVIDENCE_READY_REVIEW_REQUIRED")
             self.assertEqual(len(calls), 1)
             self.assertEqual(captured_commands[0],
-                             ["codex", "exec", "--json", "--sandbox", "workspace-write", "-"])
+                             ["codex", "-c", "model_reasoning_effort=medium", "exec", "--json", "--sandbox", "workspace-write", "-"])
 
 
 class Path3SessionResumeHostOnlyProbe(unittest.TestCase):
