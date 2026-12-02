@@ -379,9 +379,40 @@ def test_post_copy_digest_mismatch_is_detected_and_rolled_back(tmp_path: Path, m
                             site_worker_protocol=real_plane.site_worker_protocol,
                             files={**real_plane.files, "ppu_site_worker.py": "0" * 64})
     monkeypatch.setattr(installer, "verify_control_plane", lambda verified: lying)
-    with pytest.raises(deployment.DeploymentError, match="CONTROL_PLANE_INSTALL_UNVERIFIED"):
+    with pytest.raises(deployment.DeploymentError, match="CONTROL_PLANE_INSTALL_UNVERIFIED") as caught:
         coordinator.execute(_request(tmp_path))
     assert _tree(paths.bootstrap_install_root) == old_tree
+    message = str(caught.value)
+    assert "CONTROL_PLANE_INSTALL_UNVERIFIED:ppu_site_worker.py " in message
+    assert f"install_root={paths.bootstrap_install_root}" in message
+    assert f"mismatched=1/{len(lying.files)}" in message
+    assert "reason=digest expected=" + "0" * 64 in message
+    assert f"actual={real_plane.files['ppu_site_worker.py']}" in message
+    assert f"size={(real_plane.root / 'ppu_site_worker.py').stat().st_size}" in message
+
+
+@pytest.mark.parametrize("state, reason", [
+    ("missing", "reason=missing"),
+    ("symlink", "reason=symlink"),
+    ("directory", "reason=not_file"),
+    ("match", None),
+])
+def test_installed_file_mismatch_reports_observed_state(tmp_path: Path, state, reason):
+    payload = b"control plane\n"
+    digest = hashlib.sha256(payload).hexdigest()
+    target = tmp_path / "ppu_site_worker.py"
+    if state == "symlink":
+        (tmp_path / "real.py").write_bytes(payload)
+        target.symlink_to(tmp_path / "real.py")
+    elif state == "directory":
+        target.mkdir()
+    elif state == "match":
+        target.write_bytes(payload)
+    observed = deployment._installed_file_mismatch(tmp_path, "ppu_site_worker.py", digest)
+    if reason is None:
+        assert observed is None
+    else:
+        assert observed == f"ppu_site_worker.py {reason} expected={digest}"
 
 
 def test_snapshot_failure_is_terminal_before_any_mutation(tmp_path: Path):
