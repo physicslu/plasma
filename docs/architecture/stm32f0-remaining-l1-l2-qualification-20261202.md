@@ -14,7 +14,7 @@ The immutable PR #1600 packet retains its 106 exact F0 L2 records. The new [rema
 | F0-B5 | F038 9, F058 7 | 16 | 0 | 1 | 15 | 2 new | 2 reused |
 | Total exact | 9 series | 157 | 0 | 1 | 156 | 9 new | 5 reused, 1 new |
 
-The geometry column counts distinct profiles within each Batch, so those cells do not sum to the distinct total. The F0 cohort changes from L1 157 / L2 106 / L3 0 to L1 1 / L2 262 / L3 0. The full Catalog changes from L0 204 / L1 5301 / L2 303 / L3 77 to L0 204 / L1 5145 / L2 459 / L3 77. Existing L2 and L3 projections remain intact.
+The geometry column counts distinct profiles within each Batch, so those cells do not sum to the distinct total. Of the 156 promoted records, 135 reuse one of five PR #1600 Geometry Profiles and 21 use the new 64 KiB/2 KiB Geometry Profile. All 156 use one of nine new series-specific Programming Profiles; none reuse a prior programming profile because those scopes or electrical conditions differ. The F0 cohort changes from L1 157 / L2 106 / L3 0 to L1 1 / L2 262 / L3 0. The full Catalog changes from L0 204 / L1 5301 / L2 303 / L3 77 to L0 204 / L1 5145 / L2 459 / L3 77. Existing L2 and L3 projections remain intact.
 
 ## Official source review and electrical boundaries
 
