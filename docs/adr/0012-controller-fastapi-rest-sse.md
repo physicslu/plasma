@@ -58,3 +58,7 @@ Baseline: `0c24012aebf49198f73b4873f129ef942546789c` (includes Phase 1A and IC S
 
 Gate 2 readiness requires reviewed source, observed test evidence and exact candidate CI; no merge until explicit owner Gate 2. Phase 1A has been merged and deployed with basic Control Station verification; independent local Swagger and physical HIL were not verified in that SWPC receipt. This section is a plan, not evidence of completed Phase 1B.
 
+
+## Phase 1C Gate 1 — React EventSource (owner approved 2026-12-03)
+
+Baseline `e607614f9011bbed51cf29d336f534108e59dfa6` (merged Phase 1B). C01–C10: shared tab stream, explicit read admission/renewal, affected Fleet/Batch/Read observers, cursor resync, remove redundant steady-state polling, Mock Browser E2E, measured request/CPU/memory comparison, reproducible Controller LOC and exact-candidate Gate 2 preflight. Existing REST reads remain authoritative, with low-frequency reconciliation while SSE is live and bounded fallback on loss/unconfigured sessions. Reuse Phase 1B evidence; preserve separate manual packaging/installer qualification requirements and report unrun checks. No new dependency, PPU change, deployment, hardware, or merge authority. ChatGPT Direct; independent branch.

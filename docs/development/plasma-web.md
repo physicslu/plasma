@@ -132,3 +132,28 @@ without buffering, aborting on disconnect, cancellation or session expiry.
 Existing REST reads/writes and maintenance cookies remain unchanged.
 Phase 1C owns browser admission UI, reconnect/credential renewal and snapshot
 consumption; no production UI or deployment configuration changes here.
+
+### Phase 1C — shared Controller live observation (candidate)
+
+Engineering Settings → Controller Live Updates admits the separately provisioned
+SSE read credential via the Phase 1B POST endpoint. One native EventSource per
+browser tab is shared across EMode/PMode and observes only `fleet`, `batch`,
+`cycle`, and `resync` invalidations. The credential is held only in tab memory
+for renewal after 12 minutes; the optional sessionStorage marker records consent
+only, never authority. A reload may reuse the unexpired HttpOnly cookie; a
+reloaded tab without the credential must re-admit when the session expires.
+Manual disable closes the stream and clears local consent, not the server cookie
+before its normal expiry. No token is put in a URL, bundle, or persistent storage.
+
+A valid initial resync wakes observers for fresh REST snapshots. A revision
+captured before each read preserves invalidations during in-flight reads;
+concurrent events coalesce, and each observer has at most one read in flight.
+Connected observers reconcile at 30 seconds; unconfigured/disconnected/failed
+observations use their existing REST intervals. EventSource errors close the
+connection and retry with bounded exponential backoff (at most five consecutive
+failures), then use REST until explicitly re-enabled. Batch, Cycle, and Fleet
+REST APIs remain authoritative; durable Cycle History uses its existing cursor.
+The observer never reissues Start, Continue, Stop, or Read commands. Selected
+PPU platform/maintenance polling and local UI clocks remain unchanged.
+
+No PPU-side change, new dependency, deployment, or hardware qualification.

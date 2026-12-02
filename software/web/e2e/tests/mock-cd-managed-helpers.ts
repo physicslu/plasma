@@ -242,3 +242,15 @@ export function engineeringSiteRow(workspace: Locator, siteId: number) {
 export function imagePattern(length: number, multiplier = 29, offset = 7): Buffer {
   return Buffer.from(Array.from({ length }, (_, index) => (index * multiplier + offset) & 0xff));
 }
+
+/** Real authenticated EventSource through the existing Mock CD stack. */
+export async function enableControllerLiveUpdates(page: Page) {
+  const credential = process.env.PLASMA_CONTROLLER_SSE_READ_TOKEN;
+  if (!credential) throw new Error("Mock CD SSE read credential is not configured");
+  await page.goto("/engineering");
+  await page.getByRole("button", { name: /系統設定|System Configuration/ }).first().click();
+  await page.getByRole("button", { name: "Plasma Gateway", exact: true }).click();
+  await page.getByLabel("SSE Read Token", { exact: true }).fill(credential);
+  await page.getByRole("button", { name: "Enable SSE", exact: true }).click();
+  await expect(page.getByTestId("controller-sse-status")).toHaveText("SSE LIVE", { timeout: 20_000 });
+}

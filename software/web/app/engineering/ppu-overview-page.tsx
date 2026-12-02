@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { observeManagerEvents } from "../manager-events";
 import type { FleetPPUView, FleetWebPayload } from "../fleet/fleet-contract";
 import {
   getManagerFleet,
@@ -112,11 +113,13 @@ export default function PpuOverviewPage({ onNavigate }: Props) {
   }, []);
 
   useEffect(() => {
-    const initial = window.setTimeout(() => { void refresh(); }, 0);
-    const timer = window.setInterval(() => { void refresh(); }, 5000);
+    const controller = new AbortController();
+    const initial = window.setTimeout(() => {
+      void observeManagerEvents(["fleet"], 5000, refresh, controller.signal);
+    }, 0);
     return () => {
       window.clearTimeout(initial);
-      window.clearInterval(timer);
+      controller.abort();
     };
   }, [refresh]);
 

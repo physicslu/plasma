@@ -97,6 +97,18 @@ jobs:
         timeout-minutes: 10
         run: cd software/web/e2e && npx playwright install chromium
 
+      - name: Prepare disposable Mock SSE admission credentials
+        run: |
+          python - <<'PY'
+          import os
+          import secrets
+          for name in ("PLASMA_MANAGER_SSE_SERVICE_TOKEN", "PLASMA_CONTROLLER_SSE_READ_TOKEN"):
+              value = secrets.token_urlsafe(32)
+              print(f"::add-mask::{value}")
+              with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as stream:
+                  stream.write(f"{name}={value}\n")
+          PY
+
       - name: Start persistent Mock CD stack
         env:
           MOCK_CD_ARTIFACT_DIR: ${{ github.workspace }}/artifacts/mock-cd-browser/stack

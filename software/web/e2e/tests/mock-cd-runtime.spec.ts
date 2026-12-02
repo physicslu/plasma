@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 import {
   batchRuns,
   engineeringLog,
+  enableControllerLiveUpdates,
   engineeringSiteRow,
   harnessPpuState,
   imagePattern,
@@ -79,6 +80,7 @@ test("Manager-managed PPU goes offline and recovers without reviving direct PPU 
 
 test("EMode owns real per-Site E/P/V/R and Read download through the Manager Managed Lifecycle", async ({ page, request }) => {
   const traffic = observeManagedTraffic(page);
+  await enableControllerLiveUpdates(page);
   // No Save File Picker: the verified Read is offered as a Browser download.
   await page.addInitScript(() => { (window as unknown as Record<string, unknown>).showSaveFilePicker = undefined; });
   const workspace = await openEngineering(page, managed.ppuA);
@@ -315,4 +317,48 @@ test("IC Selector compact cards and ten-entry browser-local recent searches", as
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(search).toBeVisible();
   await expect(history).toBeVisible();
+});
+
+test("authenticated live Fleet observation reduces idle REST reads and recovers PPU state without writes", async ({ page, request }) => {
+  const traffic = observeManagedTraffic(page);
+  const alias = managed.ppuB;
+  let fleetReads = 0;
+  let streamRequests = 0;
+  page.on("request", req => {
+    const path = new URL(req.url()).pathname;
+    if (req.method() === "GET" && path === "/api/fleet") fleetReads += 1;
+    if (req.method() === "GET" && path === "/api/manager/events") streamRequests += 1;
+  });
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Performance.enable");
+  const sample = async () => {
+    const reads = fleetReads;
+    const before = Object.fromEntries((await cdp.send("Performance.getMetrics")).metrics.map(m => [m.name, m.value]));
+    await page.waitForTimeout(7500); // fixed idle observation window, not a readiness wait
+    const after = Object.fromEntries((await cdp.send("Performance.getMetrics")).metrics.map(m => [m.name, m.value]));
+    return { fleet_reads: fleetReads - reads, seconds: 7.5,
+      browser_task_seconds: after.TaskDuration - before.TaskDuration,
+      browser_js_heap_bytes: after.JSHeapUsedSize };
+  };
+  await openEngineering(page, alias);
+  const polling = await sample();
+  await enableControllerLiveUpdates(page);
+  const workspace = await openEngineering(page, alias); // reload, reuse cookie and resync
+  await expect.poll(() => streamRequests).toBeGreaterThanOrEqual(2);
+  await expect(workspace.getByText("Manager Fleet SSE", { exact: false }).first()).toBeVisible();
+  const live = await sample();
+  console.log("SSE_BROWSER_IDLE_COMPARISON " + JSON.stringify({ polling, live, scope: "real Mock CD 2 PPU, browser TaskDuration/JSHeapUsedSize, not system RSS" }));
+  expect(polling.fleet_reads).toBeGreaterThan(0);
+  expect(live.fleet_reads).toBeLessThan(polling.fleet_reads);
+  const foot = workspace.getByLabel("Selected Engineering PPU");
+  try {
+    await setHarnessPpu(request, alias, "offline");
+    await expect(foot).toContainText("PPU OFFLINE", { timeout: 20_000 });
+  } finally {
+    await setHarnessPpu(request, alias, "online");
+  }
+  await expect(foot).toContainText("PPU ONLINE", { timeout: 20_000 });
+  expect(traffic.batches).toEqual([]);
+  expect(traffic.legacy).toEqual([]);
+  await cdp.detach();
 });
