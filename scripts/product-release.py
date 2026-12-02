@@ -21,7 +21,6 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-import tomllib
 import unicodedata
 import zipfile
 from datetime import datetime, timezone
@@ -253,6 +252,7 @@ def _load_product_descriptor(repo_root: Path) -> dict[str, object]:
 
 def _component_versions(repo_root: Path, role: str) -> dict[str, str]:
     python_project = repo_root / "software" / "python" / "pyproject.toml"
+    import tomllib  # Build metadata only; archive also runs on SWPC Python 3.10.
     try:
         python_payload = tomllib.loads(python_project.read_text(encoding="utf-8"))
         python_version = str(python_payload["project"]["version"])
