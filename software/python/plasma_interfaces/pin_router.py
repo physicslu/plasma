@@ -13,8 +13,8 @@ from ctypes import CFUNCTYPE, POINTER, Structure, byref, c_int, c_uint, c_uint8,
 from pathlib import Path
 from typing import Callable, Optional
 
-NATIVE = Path(__file__).resolve().parents[2] / "native" / "pin_router"
-SOURCE = NATIVE / "plasma_pin_router.c"
+# Repository-relative C source; callers pass the resolved path explicitly.
+SOURCE_RELATIVE = "software/native/pin_router/plasma_pin_router.c"
 
 READ_CB = CFUNCTYPE(c_int, c_void_p, c_uint32, POINTER(c_uint32))
 WRITE_CB = CFUNCTYPE(c_int, c_void_p, c_uint32, c_uint32)
@@ -54,8 +54,7 @@ class Cleanup(Structure):
         return {name: int(getattr(self, name)) for name, _ in self._fields_}
 
 
-def build_library(output: Path, compiler: Optional[str] = None,
-                  source: Path = SOURCE) -> Path:
+def build_library(output: Path, source: Path, compiler: Optional[str] = None) -> Path:
     """Compile the unmodified C core as a shared object (host or Z2 gcc)."""
     cc = compiler or shutil.which("cc") or shutil.which("gcc")
     if cc is None:

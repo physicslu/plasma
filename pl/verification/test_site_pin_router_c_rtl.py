@@ -33,7 +33,8 @@ def test_pin_router_c_unit(tmp_path):
 
 
 def test_pin_router_c_core_drives_site_pin_axi_rtl(tmp_path):
-    lib = build_library(tmp_path / "libplasma_pin_router.so", compiler=_cc())
+    lib = build_library(tmp_path / "libplasma_pin_router.so", NATIVE / "plasma_pin_router.c",
+                        compiler=_cc())
     run(simulator="icarus",
         verilog_sources=[str(PL / "rtl/site" / name) for name in ("site_pin_mux.sv", "site_pin_axi.sv")],
         toplevel="site_pin_axi", module="test_site_pin_router_c", compile_args=["-g2012"],

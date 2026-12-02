@@ -12,6 +12,8 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
+if sys.version_info < (3, 11):  # plasma_interfaces needs StrEnum; Z2 Runtime is 3.12
+    raise unittest.SkipTest("plasma_interfaces requires Python >= 3.11")
 sys.path.insert(0, str(ROOT / "software/python"))
 spec = importlib.util.spec_from_file_location(
     "plasma_opp_common_diag", ROOT / "scripts/z2/plasma_opp_common_diag.py")
@@ -201,7 +203,8 @@ class UniversalDiagnosticTests(unittest.TestCase):
         if not (shutil.which("cc") or shutil.which("gcc")):
             raise unittest.SkipTest("C compiler unavailable")
         cls.tmp = tempfile.TemporaryDirectory()
-        cls.lib = build_library(Path(cls.tmp.name) / "libplasma_pin_router.so")
+        cls.lib = build_library(Path(cls.tmp.name) / "libplasma_pin_router.so",
+                                ROOT / "software/native/pin_router/plasma_pin_router.c")
 
     @classmethod
     def tearDownClass(cls):
