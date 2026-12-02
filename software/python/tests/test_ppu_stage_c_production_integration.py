@@ -103,12 +103,10 @@ def test_runtime_dropin_and_tmpfiles_only_add_spec_dir_and_worker_dependency():
     assert not any("polkit" in path for path in units.render_all())
 
 
-def test_installer_only_refreshes_existing_stage_c_units():
-    """First-time Stage C enablement (accounts, units) stays an operator
-    step; an install only re-renders existing units for its --plasma-python."""
+def test_installer_consumes_complete_stage_c_render_set():
     core = (ROOT / "scripts/ppu-z2-installer.py").read_text()
-    assert "render_stage_c_refresh" in core
-    assert "useradd" not in core.split("def render_stage_c_refresh", 1)[1].split("\ndef ", 1)[0]
+    assert "units.render_all(str(python_runtime.path))" in core
+    assert "d /run/plasma-z2-swd05 0700 root root -" in units.tmpfiles()
 
 
 # --- 2. fixed entry stub ---------------------------------------------------------------

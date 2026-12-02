@@ -399,6 +399,9 @@ def test_first_install_failure_removes_candidate_managed_files(
     assert not (paths.config_root / "ppu.yaml").exists()
     assert not (paths.systemd_root / "plasma-server.service").exists()
     assert not (paths.systemd_root / "plasma-web.service").exists()
+    assert not (paths.systemd_root / "plasma-site-worker.service").exists()
+    assert not (paths.systemd_root / "plasma-package-control.service").exists()
+    assert not (paths.config_root / "ppu-package-actions.json").exists()
     assert ("disable", "--now", "plasma-web.service") in calls
     assert ("disable", "--now", "plasma-server.service") in calls
 
@@ -448,27 +451,22 @@ def test_rendered_config_matches_declared_site_count(tmp_path: Path, site_count:
     assert "STM32" not in (tmp_path / "ppu.yaml").read_text()
 
 
-def test_install_refreshes_only_already_installed_stage_c_units_with_plasma_python(tmp_path):
+def test_install_renders_complete_stage_c_on_fresh_and_repeat_install(tmp_path):
     paths = _install_paths(tmp_path)
     runtime = installer.PythonRuntime(path=Path("/opt/plasma/python/9.8.7/bin/python3"),
-                                      version="9.8.7", architecture="armv7l",
-                                      releaselevel="final")
-    # Stage C not enabled: an install creates nothing.
-    assert installer.render_stage_c_refresh(paths=paths, python_runtime=runtime) == []
-    paths.systemd_root.mkdir(parents=True)
-    paths.config_root.mkdir(parents=True)
-    for name in ("plasma-site-worker.service", "plasma-package@.service"):
-        (paths.systemd_root / name).write_text("ExecStart=/opt/plasma/python/3.12.13/bin/python3 x\n")
-    (paths.config_root / "ppu-package-actions.json").write_text(
-        '{"site_worker_control_socket": "/run/plasma-site-worker/control.sock"}')
-    out = {path.name: text for path, text, _mode in
-           installer.render_stage_c_refresh(paths=paths, python_runtime=runtime)}
-    assert set(out) == {"plasma-site-worker.service", "plasma-package@.service",
-                        "ppu-package-actions.json"}  # helper unit absent -> not created
-    assert all("/opt/plasma/python/9.8.7/bin/python3" in text for text in out.values())
-    assert all("3.12.13" not in text for text in out.values())
-    assert '"site_worker_control_socket": "/run/plasma-site-worker/control.sock"' in out[
-        "ppu-package-actions.json"]
+                                      version="9.8.7", architecture="armv7l")
+    first = installer.render_stage_c_refresh(paths=paths, python_runtime=runtime)
+    assert {p.name for p, _, _ in first} == {
+        "plasma-site-worker.service", "plasma-package@.service",
+        "plasma-package-control.service", "ppu-package-actions.json",
+        "50-package-actions.conf", "plasma-package.conf"}
+    for path, content, _ in first:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+    assert first == installer.render_stage_c_refresh(paths=paths, python_runtime=runtime)
+    for path, content, _ in first:
+        if path.name.endswith(".service") or path.name.endswith(".json"):
+            assert str(runtime.path) in content
 
 
 def _install_paths(tmp_path: Path):
@@ -656,6 +654,8 @@ def test_full_copy_activates_through_the_preserving_installer() -> None:
 def test_fresh_install_does_not_restart(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     calls = _run_install(tmp_path, monkeypatch, _install_paths(tmp_path))
     assert ("enable", "--now", "plasma-server.service") in calls
+    assert ("is-active", "--quiet", "plasma-site-worker.service") in calls
+    assert ("is-active", "--quiet", "plasma-package-control.service") in calls
     assert not [call for call in calls if call[0] == "restart"]
 
 
@@ -677,3 +677,28 @@ def test_empty_sites_migration_replaces_exact_legacy_line() -> None:
     assert migrated is not None
     assert migrated.startswith("ppu:\n  id: a\n\nsites:\n  - {id: 1, enabled: false")
     assert migrated.count("enabled: false") == 8
+
+
+def test_admission_socket_repair_is_idempotent_and_rejects_non_socket(tmp_path, monkeypatch):
+    import socket
+    from types import SimpleNamespace
+    path = tmp_path / "controller-admission.sock"
+    assert installer._repair_admission_socket_dac(path, 1234) is False
+    path.touch()
+    with pytest.raises(installer.Z2InstallerError, match="trusted root-owned socket"):
+        installer._repair_admission_socket_dac(path, 1234)
+    path.unlink()
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+        listener.bind(str(path))
+        path.chmod(0o600)
+        original = Path.lstat
+        def fake_lstat(p):
+            actual = original(p)
+            return SimpleNamespace(st_mode=actual.st_mode, st_uid=0, st_gid=1234)
+        monkeypatch.setattr(Path, "lstat", fake_lstat)
+        calls = []
+        monkeypatch.setattr(installer.os, "chown", lambda *a, **kw: calls.append((a, kw)))
+        assert installer._repair_admission_socket_dac(path, 1234) is True
+        assert path.stat().st_mode & 0o777 == 0o660
+        assert installer._repair_admission_socket_dac(path, 1234) is False
+        assert len(calls) == 1
