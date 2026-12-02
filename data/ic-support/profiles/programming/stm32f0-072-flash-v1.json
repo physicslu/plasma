@@ -18,7 +18,7 @@
   },
   "evidence": [
     {
-      "source_id": "DS9826 Rev 6",
+      "source_id": "st_ds9826_rev6",
       "sections": [
         "Device summary",
         "Pin definitions",
@@ -34,7 +34,7 @@
       ]
     },
     {
-      "source_id": "ES0223 Rev 6",
+      "source_id": "st_es0223_rev6",
       "sections": [
         "Applicable products",
         "RDP Level 1 issue"

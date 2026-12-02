@@ -21,7 +21,7 @@
   },
   "evidence": [
     {
-      "source_id": "DocID025832 Rev 5",
+      "source_id": "st_docid025832_rev5",
       "sections": [
         "Device summary",
         "Pin definitions",
@@ -37,7 +37,7 @@
       ]
     },
     {
-      "source_id": "ES0243 Rev 4",
+      "source_id": "st_es0243_rev4",
       "sections": [
         "Applicable products",
         "RDP Level 1 issue"
