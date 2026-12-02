@@ -259,6 +259,10 @@ class Stm32F0QualificationProvider:
                          "VDDIO2" if series in {"STM32F042", "STM32F048", "STM32F071",
                                                   "STM32F072", "STM32F078", "STM32F091",
                                                   "STM32F098"} else "VDD")
+                     and electrical["swd_io_supply_v"] == (
+                         {"min": 1.65, "max": 3.6} if electrical["swd_io_supply"] == "VDDIO2"
+                         else electrical["vdd_programming_v"])
+                     and electrical["swd_probe_level_must_match_supply"] is True
                      and electrical["npor_hold_low_until_vdd_stable"] is (series in LOW_VOLTAGE)
                      and electrical["external_vpp_required"] is False,
                      "remaining profile/electrical mismatch: " + series)
@@ -332,7 +336,16 @@ class Stm32F0QualificationProvider:
                        "npor_hold_low_until_vdd_stable": group["series"] in LOW_VOLTAGE,
                        "swd_io_supply": ("VDDIO2" if group["series"] in {
                            "STM32F042", "STM32F048", "STM32F071", "STM32F072",
-                           "STM32F078", "STM32F091", "STM32F098"} else "VDD")}
+                           "STM32F078", "STM32F091", "STM32F098"} else "VDD"),
+                       "swd_io_supply_v": ({"min": 1.65, "max": 3.6}
+                                           if group["series"] in {"STM32F042", "STM32F048",
+                                                                  "STM32F071", "STM32F072",
+                                                                  "STM32F078", "STM32F091",
+                                                                  "STM32F098"}
+                                           else ({"min": 1.656, "max": 1.944}
+                                                 if group["series"] in LOW_VOLTAGE
+                                                 else {"min": 2.4, "max": 3.6})),
+                       "swd_probe_level_must_match_supply": True}
                       if remaining else {"vdd_programming_v": {"min": 2.4, "max": 3.6},
                                          "external_vpp_required": False})
         return {"schema_version": "1.0.0", "registry_id": packet["qualification_id"],

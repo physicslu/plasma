@@ -105,6 +105,11 @@
       "datasheet_vdd_v": "2.0 to 3.6 V",
       "swd_io_supply": "VDDIO2",
       "npor_hold_low_until_vdd_stable": false,
+      "swd_io_supply_v": {
+        "min": 1.65,
+        "max": 3.6
+      },
+      "swd_probe_level_must_match_supply": true,
       "external_vpp_required": false
     }
   },

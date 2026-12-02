@@ -273,3 +273,7 @@ def test_stm32f0_inventory_reconciles_every_canonical_exact_icpn() -> None:
             assert electrical["npor_hold_low_until_vdd_stable"] is True
         else:
             assert electrical["vdd_programming_v"] == {"min": 2.4, "max": 3.6}
+        assert electrical["swd_probe_level_must_match_supply"] is True
+        assert electrical["swd_io_supply_v"] == (
+            {"min": 1.65, "max": 3.6} if electrical["swd_io_supply"] == "VDDIO2"
+            else electrical["vdd_programming_v"])
