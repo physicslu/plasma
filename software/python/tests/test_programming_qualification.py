@@ -282,6 +282,7 @@ def test_stm32f0_inventory_reconciles_every_canonical_exact_icpn() -> None:
 
 def test_stm32g0_four_batches_exact_source_qualification_and_negative_admission() -> None:
     from collections import Counter
+    from plasma_web.catalog_product_projection import project_product_qualification
     from plasma_web.stm32g0_qualification import Stm32G0QualificationProvider
 
     root = Path(__file__).resolve().parents[3]
@@ -299,6 +300,8 @@ def test_stm32g0_four_batches_exact_source_qualification_and_negative_admission(
     assert set(provider.reviewed_exact_keys) == {("STMicroelectronics", x) for x in qualified}
     for icpn in qualified:
         q = registry.describe("STMicroelectronics", icpn)
+        record = catalog.resolve("STMicroelectronics", icpn)
+        assert project_product_qualification(record, q)["programming"] == q["programming"]
         assert q["catalog_level"] == 2 and q["state"] == "SUPPORTED"
         assert q["job_selectable"] and not q["execution_authorized"]
         assert all(q["operations"][name]["state"] == "SUPPORTED"

@@ -207,7 +207,10 @@ class Stm32G0QualificationProvider:
                 "programming": {"programming_profile_id": entry["profile_id"],
                                 "memory_geometry_profile_id": entry["geometry_id"],
                                 "debug_transport": ["SWD"],
-                                "electrical": profile["data"]["electrical"],
+                                "electrical": {key: profile["data"]["electrical"][key]
+                                               for key in ("vdd_programming_v", "swd_io_supply",
+                                                           "swd_probe_level_must_match_supply",
+                                                           "external_vpp_required")},
                                 "flash_geometry": {"main_flash_start": "0x08000000",
                                                    "main_flash_size_bytes": size,
                                                    "page_count": entry["page_count"],
