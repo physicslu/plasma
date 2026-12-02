@@ -179,6 +179,24 @@ class TestDesktopUsage(unittest.TestCase):
         self.assertEqual(path.read_bytes(), old)
         self.assertNotIn("PRIVATE PROMPT", path.read_text())
 
+    def test_task_summary_deduplicates_and_never_infers_acceptance(self):
+        def receipt(run, count):
+            return {"github_run_id": run, "codex_exit_code": 0, "codex_usage": {
+                "status": "reported", "input_tokens": count,
+                "cached_input_tokens": count // 2, "output_tokens": 3}}
+        first, second = receipt("1", 100), receipt("2", 200)
+        r = usage.summarize_attempts([first, second], "UNVERIFIED")
+        self.assertEqual(r["input_tokens"], 300)
+        self.assertEqual(r["non_cached_input_tokens"], 150)
+        self.assertEqual(r["functional_acceptance"], "UNVERIFIED")
+        self.assertIsNone(r["cost_per_accepted_task"])
+        with self.assertRaises(ValueError):
+            usage.summarize_attempts([first, first], "PASS")
+        second["codex_usage"]["status"] = "unavailable"
+        r = usage.summarize_attempts([first, second], "FAIL")
+        self.assertEqual(r["usage_status"], "INCOMPLETE")
+        self.assertIsNone(r["input_tokens"])
+
     def test_explicit_timezone(self):
         with self.assertRaisesRegex(ValueError, "UTC offset"):
             usage.clock("2026-10-22T11:17:20")

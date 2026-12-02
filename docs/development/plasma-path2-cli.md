@@ -8,6 +8,8 @@ Path 2 is ChatGPT → owner-authorized GitHub Actions / existing trusted Dispatc
 
 ### Deterministic Host-only observation (no Codex tokens)
 
+V2 route policy: existing reviewed deterministic SWPC inventory, dependency preparation, known builds/tests, LOC and resource reports use Path 2 when Direct cannot execute them. Use the smallest already authorized capability; a CPU-only route cannot perform network installs or device operations. Do not launch Codex for fixed commands. Keep tests and builds inside Path 3 when part of an active autonomous engineering loop; avoid per-command dispatch overhead. This policy does not widen existing Path 2 authority.
+
 Before selecting Path 3 for an exact, non-interpretive SWPC query such as
 `hostname`, prefer the **existing Path 2 `cpu-only` route**. The reviewed
 `scripts/plasma_host_observe.py` accepts only one of `hostname`,

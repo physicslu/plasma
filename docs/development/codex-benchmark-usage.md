@@ -120,3 +120,16 @@ software/python/tests. No SWPC Runner or hardware task is dispatched.
 
 Codex upstream token usage notification schema:
 https://github.com/openai/codex/blob/main/codex-rs/app-server-protocol/schema/json/v2/ThreadTokenUsageUpdatedNotification.json
+
+## V2 task-level accounting (explicit receipts only)
+
+For one approved task, include every observed Path 3 dispatch, even failed or incomplete work. Record an independent functional verdict; wrapper exit zero is not PASS.
+
+```bash
+python3 scripts/plasma_codex_benchmark_usage.py \\
+  --path3-attempt /local/run-a-receipt.json \\
+  --path3-attempt /local/run-b-receipt.json \\
+  --acceptance UNVERIFIED
+```
+
+Duplicate Run IDs and mixed modes are denied. If any attempt lacks reported usage, aggregate usage is incomplete, not zero. Same-Run reattempt accounting needs separately reviewed evidence (do not silently count a Run twice). No invoice or cost per accepted task is computed without applicable verified billing. Do not upload private rollout data. Current Path 3 uses Fresh; model/effort settings and Session A/B are candidate experiment dimensions, not inferred facts.

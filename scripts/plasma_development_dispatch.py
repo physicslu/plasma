@@ -213,7 +213,8 @@ def parse_dynamic_work_order(event: object) -> dict:
                                "timeout_seconds", "project", "operation",
                                "toolchain", "board_repo_sha",
                                 "monitor_summary", "codex_execution",
-                               "codex_profile", "artifact_source", "monitor_phase"},
+                               "codex_profile", "artifact_source", "monitor_phase",
+                               "codex_model", "codex_reasoning_effort"},
             "WORK_ORDER_FIELDS_DENIED")
     require(order["schema"] == WORK_ORDER_SCHEMA,
             "WORK_ORDER_SCHEMA_DENIED")
@@ -246,7 +247,8 @@ def parse_dynamic_work_order(event: object) -> dict:
         quick = order.get("codex_profile") == QUICK_PROFILE
         allowed = (base - {"scope"}) | optional_ref | {
             "monitor_summary", "codex_execution", "codex_profile",
-            "artifact_source", "monitor_phase"}
+            "artifact_source", "monitor_phase", "codex_model",
+            "codex_reasoning_effort"}
         if quick:
             allowed |= {"scope"}
         require(capability == "codex-workspace" and
@@ -258,6 +260,15 @@ def parse_dynamic_work_order(event: object) -> dict:
                  and "codex_execution" not in order
                  and order.get("pr_number", 0) == 0)),
                 "WORK_ORDER_PATH3_FIELDS_DENIED")
+        if "codex_model" in order:
+            require(type(order["codex_model"]) is str and re.fullmatch(
+                r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}", order["codex_model"]
+            ) is not None, "WORK_ORDER_CODEX_MODEL_DENIED")
+        if "codex_reasoning_effort" in order:
+            require(type(order["codex_reasoning_effort"]) is str and
+                    order["codex_reasoning_effort"] in ("low", "medium", "high")
+                    and (not quick or order["codex_reasoning_effort"] == "low"),
+                    "WORK_ORDER_CODEX_EFFORT_DENIED")
         if "artifact_source" in order:
             source = order["artifact_source"]
             require(type(source) is dict and
@@ -425,6 +436,9 @@ def task_for_request(registry: object, req: dict, event: object) -> dict:
         task["monitor_summary"] = order["monitor_summary"]
     if "monitor_phase" in order:
         task["monitor_phase"] = order["monitor_phase"]
+    for key in ("codex_model", "codex_reasoning_effort"):
+        if key in order:
+            task[key] = order[key]
     if "codex_execution" in order:
         task["codex_execution"] = order["codex_execution"]
     if "artifact_source" in order:
@@ -1398,14 +1412,28 @@ def run_codex_task(task: dict, *, workspace: Path = ROOT,
     # Pin ordinary Path 3 inside a sandbox even if operator defaults change.
     # Only the Owner-bound hardware Work Order can request unsandboxed Codex
     # for this single child invocation; Root Guard and OS locks still apply.
-    command = ["codex", "exec", "--json", "--sandbox", "workspace-write", "-"]
+    command = ["codex"]
+    # Model is selected by the owner-authenticated Work Order; no invented
+    # account entitlement or fallback to another model. Legacy registry
+    # fixtures retain their historical default invocation.
+    model = task.get("codex_model")
+    if model is not None:
+        require(type(model) is str and re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}", model) is not None,
+            "WORK_ORDER_CODEX_MODEL_DENIED")
+        command.extend(["-m", model])
+    effort = task.get("codex_reasoning_effort")
+    if effort is not None:
+        require(type(effort) is str and effort in ("low", "medium", "high")
+                and (not quick or effort == "low"), "WORK_ORDER_CODEX_EFFORT_DENIED")
     if quick:
-        # A bounded observation should not inherit potentially high effort.
-        command = ["codex", "-c", "model_reasoning_effort=low",
-                   "exec", "--json", "--sandbox", "workspace-write", "-"]
-    if non_sandbox:
-        command = ["codex", "exec", "--json",
-                   "--sandbox", "danger-full-access", "-"]
+        effort = "low"
+    elif task_id == DYNAMIC_TASKS["path3-codex"] and effort is None:
+        effort = "medium"
+    if effort is not None:
+        command.extend(["-c", "model_reasoning_effort=" + effort])
+    command.extend(["exec", "--json", "--sandbox",
+                    "danger-full-access" if non_sandbox else "workspace-write", "-"])
     usage = CodexUsageCollector()
     started_at = time.monotonic()
     # GitHub Actions job timeout is the operational limit; a fixed 480-second
@@ -1485,6 +1513,10 @@ def run_codex_task(task: dict, *, workspace: Path = ROOT,
         "INPUT_BUDGET_POST_TURN" if cost_budget_status == "EXCEEDED" else None)
     # Only hard wall-clock or tool-item limits may stop a running Quick job.
     metrics["budget_reason"] = usage.budget_reason
+    metrics["session_mode"] = "fresh"
+    metrics["input_plus_output_tokens"] = (
+        usage_snapshot["input_tokens"] + usage_snapshot["output_tokens"]
+        if usage_snapshot["status"] == "reported" else None)
     if usage_snapshot["status"] == "reported":
         metrics["non_cached_input_tokens"] = (
             usage_snapshot["input_tokens"] - usage_snapshot["cached_input_tokens"])
