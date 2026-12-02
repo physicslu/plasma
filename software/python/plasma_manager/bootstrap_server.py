@@ -146,7 +146,8 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
                 cls.programming_batches = ProgrammingBatchCoordinator(
                     workflow, journal_path=journal,
                     platform_gate=cls.platform_gate_reason,
-                    shared_control_gate=cls.shared_control_gate)
+                    shared_control_gate=cls.shared_control_gate,
+                    invalidations=getattr(cls.poller, "invalidations", None))
             return cls.programming_batches
 
     def _programming_call(self, call) -> None:

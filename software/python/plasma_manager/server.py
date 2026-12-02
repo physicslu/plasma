@@ -27,7 +27,7 @@ from .network_commissioning import (
 )
 from .observation import FleetObservationStore, FleetSnapshotSource
 from .persistence import SQLiteObservationPersistence
-from .poller import FleetPoller
+from .poller import FleetPoller, InvalidationBroker
 from .registry import (
     REGISTRY_LIFECYCLE_COMMISSIONED,
     REGISTRY_LIFECYCLE_DISABLED,
@@ -1175,7 +1175,7 @@ def configure_manager_request(config: ManagerConfig, request_type: type[ManagerR
     commissioning.recover()
     aggregator = FleetAggregator(config, registry_provider=registry.entries)
     observations = _build_observation_store(config, aggregator)
-    poller = FleetPoller(observations, config.poll_interval_s)
+    poller = FleetPoller(observations, config.poll_interval_s, invalidations=InvalidationBroker())
     request_type.aggregator = aggregator
     request_type.poller = poller
     request_type.config = config

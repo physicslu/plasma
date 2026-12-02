@@ -516,8 +516,10 @@ class ProgrammingBatchCoordinator:
                  spawn: Callable[[Callable[[], None]], None] | None = None,
                  poll_interval_s: float = 0.1,
                  monotonic: Callable[[], float] = time.monotonic,
-                 release_wait_s: float = RELEASE_WAIT_S) -> None:
+                 release_wait_s: float = RELEASE_WAIT_S,
+                 invalidations=None) -> None:
         self.workflow = workflow
+        self.invalidations = invalidations
         self.journal_path = journal_path
         # The Manager's Platform maintenance gate, evaluated per Target PPU at
         # admission and again immediately before each PPU is operated.
@@ -771,6 +773,8 @@ class ProgrammingBatchCoordinator:
     def _persist_locked(self) -> None:
         try:
             self._write_journal_locked()
+            if self.invalidations is not None:
+                self.invalidations.publish("batch")
         except Exception as exc:
             self._control_failure = f"BATCH_JOURNAL_{type(exc).__name__}"
             with self.workflow._lock:
@@ -847,6 +851,8 @@ class ProgrammingBatchCoordinator:
             path = self._ledger_path(batch_id)
             if path is None:
                 self._memory_ledger.setdefault(batch_id, []).append(dict(record))
+                if self.invalidations is not None:
+                    self.invalidations.publish("cycle")
                 return
             path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             index = self._ledger_offsets(batch_id, path)
@@ -868,6 +874,8 @@ class ProgrammingBatchCoordinator:
                 self._ledger_index.pop(batch_id, None)
             else:
                 index.append(end)
+            if self.invalidations is not None:
+                self.invalidations.publish("cycle")
         except Exception as exc:
             # The line may be on disk without its index entry: rescan on next read.
             self._ledger_index.pop(batch_id, None)
