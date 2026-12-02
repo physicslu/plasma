@@ -290,6 +290,28 @@ def _file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+_INSTALL_MISMATCH_DETAIL_LIMIT = 5
+
+
+def _installed_file_mismatch(install_root: Path, relative: str, expected: str) -> str | None:
+    """None when the installed file matches; else ``<relative> <observed state>``."""
+    path = install_root / relative
+    try:
+        if path.is_symlink():
+            return f"{relative} reason=symlink expected={expected}"
+        if not path.exists():
+            return f"{relative} reason=missing expected={expected}"
+        if not path.is_file():
+            return f"{relative} reason=not_file expected={expected}"
+        size = path.stat().st_size
+        actual = _file_sha256(path)
+    except OSError as exc:
+        return f"{relative} reason=unreadable expected={expected} error={type(exc).__name__}:{exc.errno}"
+    if actual == expected:
+        return None
+    return f"{relative} reason=digest expected={expected} actual={actual} size={size}"
+
+
 def _fsync_directory(path: Path) -> None:
     fd = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
     try:
@@ -1650,10 +1672,21 @@ class DeploymentCoordinator:
             bootstrap_installer._copy_scripts(plane.root, install_root)
         finally:
             sys.modules.pop(name, None)
-        for relative, digest in plane.files.items():
-            path = install_root / relative
-            if path.is_symlink() or not path.is_file() or _file_sha256(path) != digest:
-                raise DeploymentError(f"CONTROL_PLANE_INSTALL_UNVERIFIED:{relative}")
+        mismatches = [
+            observed for relative, digest in plane.files.items()
+            if (observed := _installed_file_mismatch(install_root, relative, digest)) is not None
+        ]
+        if mismatches:
+            # Every mismatch with its observed state, so the journal alone tells a
+            # missing / symlinked / short-written file apart (issue #1603).
+            details = "; ".join(mismatches[:_INSTALL_MISMATCH_DETAIL_LIMIT])
+            more = len(mismatches) - _INSTALL_MISMATCH_DETAIL_LIMIT
+            if more > 0:
+                details += f"; +{more} more"
+            first = mismatches[0].split(" ", 1)[0]
+            raise DeploymentError(
+                f"CONTROL_PLANE_INSTALL_UNVERIFIED:{first} "
+                f"(install_root={install_root} mismatched={len(mismatches)}/{len(plane.files)}: {details})")
         for relative in RETIRED_CONTROL_PLANE_FILES:
             if relative in plane.files:
                 raise DeploymentError(f"CONTROL_PLANE_RETIRED_FILE_SHIPPED:{relative}")

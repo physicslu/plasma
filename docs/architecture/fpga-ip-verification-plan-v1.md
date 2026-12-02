@@ -74,5 +74,5 @@ Z2 PYNQ-Z2. The Universal artifact is from build source `c2c3c179d6cb` (run 4658
   - Root code `f8369ba8`.
 - **B08:** Blue Pill Site 2 DPIDR `0x1BA01477` through the original OpenOCD `plasma_swd` method, `SAFE_OFF_MODE_OFF_VERIFIED`, admission revoked. Z2 ends in the known-good SWD environment.
 - **Findings:**
-  - Local `plasmactl deploy z2-ps` failed with `CONTROL_PLANE_INSTALL_UNVERIFIED:ppu-bootstrap-deployment.py` and rolled back cleanly. The cause is not identified; the Manager HTTP deploy of the same kit succeeded.
+  - Local `plasmactl deploy z2-ps` failed with `CONTROL_PLANE_INSTALL_UNVERIFIED:ppu-bootstrap-deployment.py` and rolled back cleanly. The Manager HTTP deploy of the same kit succeeded. Root cause (#1603): ext4 block-bitmap corruption on the Z2 SD card (`Delayed block allocation failed ... Data will be lost` during the copy), not the deploy path; a same-release local redeploy later passed. The coordinator now reports each mismatched file's observed state (missing / symlink / digest with expected, actual and size).
   - A diagnostic importing protected Root modules wrote `__pycache__` into the tree, so Root rollback was refused with `PRIVILEGED_CODE_EXTRA_FILE_DENIED`. The tool now sets `sys.dont_write_bytecode`.
