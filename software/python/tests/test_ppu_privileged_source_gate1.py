@@ -565,3 +565,32 @@ def test_root_upgrade_interrupted_rollback_missing_active_recovers(tmp_path, mon
     installer.rollback(factory, destination,
                        expected_backup_manifest_sha256=v1, _test_uid=os.getuid())
     assert _sha(destination) == v1
+
+
+def test_factory_provisions_complete_root_target_and_entry_without_fpga(tmp_path, monkeypatch):
+    installer, factory, destination = _installer_fixture(tmp_path, monkeypatch)
+    entry_source = factory / "z2/plasma-path2-root-entry"
+    entry_source.parent.mkdir()
+    shutil.copyfile(ROOT / "scripts/z2/plasma-path2-root-entry", entry_source)
+    entry_source.chmod(0o755)
+    kwargs = dict(factory_root=factory, destination=destination,
+                  state_dir=tmp_path / "state",
+                  entry=tmp_path / "libexec" / "root-entry",
+                  target=tmp_path / "etc" / "target.json", _test_uid=os.getuid())
+    first = installer.provision_factory("pynq-z2", **kwargs)
+    assert first["result"] == "PROVISIONED_NOT_EXECUTED"
+    assert first["fpga_loaded"] is False and first["dut"] == "NOT_RUN"
+    assert first == installer.provision_factory("pynq-z2", **kwargs)
+    assert json.loads(kwargs["target"].read_text()) == {
+        "platform": "linux-armv7", "board": "pynq-z2", "fpga_part": "xc7z020clg400-1"}
+    assert kwargs["target"].stat().st_mode & 0o777 == 0o600
+    assert kwargs["entry"].read_bytes() == entry_source.read_bytes()
+    assert kwargs["entry"].stat().st_mode & 0o777 == 0o755
+    assert kwargs["state_dir"].stat().st_mode & 0o777 == 0o700
+    assert list(kwargs["state_dir"].iterdir()) == []
+    kwargs["target"].write_text("{}")
+    with pytest.raises(installer.ProvisionDenied, match="EXISTING_FILE_CONFLICT"):
+        installer.provision_factory("pynq-z2", **kwargs)
+    assert kwargs["target"].read_text() == "{}"
+    with pytest.raises(installer.ProvisionDenied, match="BOARD_OR_ROOT_DENIED"):
+        installer.provision_factory("unknown", **kwargs)

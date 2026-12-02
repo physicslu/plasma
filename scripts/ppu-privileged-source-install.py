@@ -116,6 +116,79 @@ def provision(
 
 
 
+# Explicit factory board selection is trusted local manufacturing input,
+# never inferred from an uploaded Bundle or a generic Zynq compatible string.
+FACTORY_TARGETS = {
+    "pynq-z2": {"platform": "linux-armv7", "board": "pynq-z2",
+                "fpga_part": "xc7z020clg400-1"},
+}
+
+
+def provision_factory(
+    board: str, *, factory_root: Path = FACTORY_ROOT,
+    destination: Path = DESTINATION,
+    state_dir: Path = JOURNAL.parent,
+    entry: Path = Path("/usr/local/libexec/plasma/z2-path2-root-entry"),
+    target: Path = Path("/etc/plasma/ppu-package-target.json"),
+    _test_uid: int | None = None,
+) -> dict:
+    """Complete the fresh-device Root prerequisites without executing FPGA
+    code. Same inputs on a retry are allowed; conflicts require the existing
+    controlled maintenance path. Never replace a previously installed Root."""
+    uid = 0 if _test_uid is None else _test_uid
+    if os.geteuid() != uid or board not in FACTORY_TARGETS:
+        raise ProvisionDenied("PRIVILEGED_FACTORY_BOARD_OR_ROOT_DENIED")
+    _trusted(factory_root, uid, folder=True)
+    _trusted(factory_root / "ppu_privileged_source.py", uid, folder=False)
+    source_entry = factory_root / "z2/plasma-path2-root-entry"
+    _trusted(source_entry, uid, folder=False)
+    if (factory_root.parent / "current").exists() or (factory_root.parent / "current").is_symlink():
+        raise ProvisionDenied("PRIVILEGED_FACTORY_RUNTIME_ALREADY_INSTALLED")
+    verifier = _verifier(factory_root)
+    payloads = (
+        (entry, source_entry.read_bytes(), 0o755),
+        (target, (json.dumps(FACTORY_TARGETS[board], sort_keys=True) + "\n").encode(), 0o600),
+    )
+    # Check all conflicts before publication. Use root-owned parents; never
+    # follow a symlink or change a pre-existing file's identity.
+    for path, content, mode in payloads:
+        if path.exists() or path.is_symlink():
+            _trusted(path, uid, folder=False)
+            if path.read_bytes() != content or stat.S_IMODE(path.stat().st_mode) != mode:
+                raise ProvisionDenied("PRIVILEGED_FACTORY_EXISTING_FILE_CONFLICT")
+    if state_dir.exists() or state_dir.is_symlink():
+        _trusted(state_dir, uid, folder=True)
+        if stat.S_IMODE(state_dir.stat().st_mode) != 0o700 or any(state_dir.iterdir()):
+            raise ProvisionDenied("PRIVILEGED_FACTORY_STATE_NOT_EMPTY")
+    if destination.exists() or destination.is_symlink():
+        verifier.verify_source(destination, expected_uid=uid)
+        for rel in verifier.CODE_FILES:
+            _trusted(factory_root / rel, uid, folder=False)
+            if (destination / rel).read_bytes() != (factory_root / rel).read_bytes():
+                raise ProvisionDenied("PRIVILEGED_FACTORY_EXISTING_ROOT_CONFLICT")
+    else:
+        provision(factory_root, destination, _test_uid=_test_uid)
+    for path, content, mode in payloads:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _trusted(path.parent, uid, folder=True)
+        if not path.exists():
+            # Exclusive create; do not overwrite an existing profile/entry.
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(content)
+                stream.flush()
+                os.fchmod(stream.fileno(), mode)
+                os.fsync(stream.fileno())
+    state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    _trusted(state_dir, uid, folder=True)
+    if stat.S_IMODE(state_dir.stat().st_mode) != 0o700:
+        raise ProvisionDenied("PRIVILEGED_FACTORY_STATE_UNTRUSTED")
+    return {"result": "PROVISIONED_NOT_EXECUTED", "board": board,
+            "root": verifier.verify_source(destination, expected_uid=uid),
+            "entry": str(entry), "target": str(target), "state_dir": str(state_dir),
+            "fpga_loaded": False, "dut": "NOT_RUN"}
+
+
 def _need(ok: bool, code: str) -> None:
     if not ok:
         raise ProvisionDenied(code)

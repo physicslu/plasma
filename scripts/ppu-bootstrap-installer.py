@@ -263,8 +263,15 @@ def install_bootstrap(
     paths: InstallPaths,
     enable_now: bool = False,
     refresh_only: bool = False,
+    factory_board: str | None = None,
     runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
 ) -> dict[str, object]:
+    if factory_board is not None and (refresh_only or factory_board != "pynq-z2"
+            or paths != InstallPaths() or os.geteuid() != 0):
+        raise BootstrapInstallError("FACTORY_BOARD_REQUIRES_FRESH_ROOT_FACTORY_INSTALL")
+    if factory_board is not None and ((paths.install_root.parent / "current").exists()
+            or (paths.install_root.parent / "current").is_symlink()):
+        raise BootstrapInstallError("FACTORY_BOARD_RUNTIME_ALREADY_INSTALLED")
     identity = paths.install_root / CONTROL_PLANE_IDENTITY
     if identity.exists() or identity.is_symlink():
         # The Runtime release owns this tree now; update both together through
@@ -302,6 +309,15 @@ def install_bootstrap(
             "fpga_update": False,
         }
     _copy_scripts(source_root, paths.install_root)
+    factory = None
+    if factory_board is not None:
+        # Reuse the protected source provisioner; never call the Root entry or
+        # load an FPGA here. Factory preparation is a local root-only operation.
+        provisioner = _load_base(paths.install_root / "ppu-privileged-source-install.py")
+        try:
+            factory = provisioner.provision_factory(factory_board)
+        except (OSError, RuntimeError) as exc:
+            raise BootstrapInstallError(f"factory Root provisioning failed: {exc}") from exc
     paths.state_root.mkdir(parents=True, exist_ok=True)
     paths.state_root.chmod(0o700)
 
@@ -357,6 +373,7 @@ def install_bootstrap(
         "systemd_unit": str(paths.systemd_unit),
         "service": "plasma-bootstrap.service",
         "enabled_now": enable_now,
+        "factory_root": factory,
         "control_token_provisioned": False,
         "runtime_installed": False,
         "fpga_update": False,
@@ -376,6 +393,8 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         default=Path("/etc/systemd/system/plasma-bootstrap.service"),
     )
+    parser.add_argument("--factory-board", choices=("pynq-z2",),
+                        help="Local root-only fresh factory Root and target provisioning")
     parser.add_argument("--enable-now", action="store_true")
     parser.add_argument("--refresh-only", action="store_true",
                         help="Refresh B3 scripts only; preserve existing factory unit/token/state")
@@ -393,6 +412,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             paths=InstallPaths(args.install_root, args.state_root, args.systemd_unit),
             enable_now=args.enable_now,
             refresh_only=args.refresh_only,
+            factory_board=args.factory_board,
         )
     except BootstrapInstallError as exc:
         print(f"ppu-bootstrap-installer: {exc}", file=sys.stderr)

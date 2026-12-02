@@ -448,8 +448,14 @@ The local installer additionally checks the site-scoped Resource resolver
 and active Stage C services. A new device may have no Active Programming
 Resources (`UNAVAILABLE`); a missing resolver (`UNSUPPORTED`) is an installation
 failure. This is not proof of Job provider qualification, physical Site count,
-FPGA identity or HIL. First-boot board/FPGA qualification and authorized
-protected Root provisioning remain distinct from this PS-only install.
+FPGA identity or HIL. First-boot board/FPGA qualification remains distinct from the PS-only install.
+For the manufacturing/recovery image, the existing local root Bootstrap
+installer accepts `--factory-board pynq-z2` on a fresh canonical installation.
+It uses the existing protected provisioner to create the verified Root source,
+root entry, device-local target and empty private state directory; it refuses
+an existing Runtime or conflicting installed files. It never loads FPGA,
+writes an FPGA journal or qualifies a DUT. This is a factory-only input, not a
+Register/Update UI option.
 
 SWPC deployment artifact archive root: `/storage/plasma/deploy/` (owner
 approved). The existing `scripts/product-release.py archive` operation preserves
