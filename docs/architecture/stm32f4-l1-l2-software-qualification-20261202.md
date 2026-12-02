@@ -26,6 +26,17 @@ The driver probes DEV_ID at `0xE0042000` and 16-bit Flash size at `0x1FFF7A22`. 
 - **F413/F423 1536 KiB:** One bank has 16 physical sectors. Sectors 14 and 15 have independent addresses, size and SNB encoding but share protection bit 14 as the driver implements. [RM0430 Rev 9](https://www.st.com/resource/en/reference_manual/rm0430-stm32f413423-advanced-armbased-32bit-mcus-stmicroelectronics.pdf).
 - **Electrical width:** Block writes and halfword fallback use `FLASH_PSIZE_16`; byte tails use `FLASH_PSIZE_8`. The qualification band is 2.4–3.6 V and never claims 32-bit/64-bit programming. [RM0090 Rev 22](https://www.st.com/resource/en/reference_manual/rm0090-stm32f405-415-stm32f407-417-stm32f427-437-and-stm32f429-439-advanced-armbased-32bit-mcus-stmicroelectronics.pdf), [RM0402 Rev 7](https://www.st.com/resource/en/reference_manual/rm0402-stm32f412-advanced-armbased-32bit-mcus-stmicroelectronics.pdf).
 
+For F42x/F43x/F469/F479, the reviewed main-Flash organizations and protection ranges are:
+
+| Capacity | DB1M | Bank ranges | FLASH_CR.SNB | WRP protection bits |
+| --- | --- | --- | --- | --- |
+| 512 KiB | 0 | Bank 1 `0x08000000–0x0807FFFF` | `0x00–0x07` | `0–7` |
+| 1024 KiB single | 0 | Bank 1 `0x08000000–0x080FFFFF` | `0x00–0x0B` | `0–11` |
+| 1024 KiB dual | 1 | Bank 1 `0x08000000–0x0807FFFF`; Bank 2 `0x08080000–0x080FFFFF` | Bank 1 `0x00–0x07`; Bank 2 `0x10–0x17` | Bank 1 `0–7`; Bank 2 `12–19` |
+| 2048 KiB | fixed dual | Bank 1 `0x08000000–0x080FFFFF`; Bank 2 `0x08100000–0x081FFFFF` | Bank 1 `0x00–0x0B`; Bank 2 `0x10–0x1B` | Bank 1 `0–11`; Bank 2 `12–23` |
+
+The packet also records reviewed REV_ID values by device class from applicable ST errata. They identify the reviewed silicon revisions; they do not substitute for the exact DEV_ID, Flash-size register, package or main-Flash geometry checks.
+
 ## Data model and admission
 
 Ten shared programming profiles group by DEV_ID, class, electrical requirements and bank support. Eight sector geometry profiles group by capacity (64, 128, 256, 384, 512, 1024, 1536 and 2048 KiB). Each sector stores start address, byte size, bank, logical index, hardware SNB encoding, FLASH_CR SNB bits and protection bit. The 1024 KiB profile contains single and dual variants; class admission excludes the dual variant outside the F42x/F43x/F469/F479 families. Unequal sectors are never represented as fixed pages. SQLite validation accepts the new sector shape while retaining the existing page shape.

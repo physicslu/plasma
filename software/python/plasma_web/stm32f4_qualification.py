@@ -4,6 +4,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import re
 from collections import Counter
 from functools import lru_cache
 from pathlib import Path
@@ -164,6 +165,9 @@ class Stm32F4QualificationProvider:
             p = profiles[group["programming_profile_id"]]
             data = p["data"]
             _require(name in IDS and group["device_id"] == IDS[name]
+                     and group["reviewed_rev_ids"]
+                     and all(isinstance(rev, str) and re.fullmatch(r"0x[0-9A-F]{4}", rev)
+                             for rev in group["reviewed_rev_ids"])
                      and p["kind"] == "programming"
                      and p["scope"]["exact_device_id"] == IDS[name]
                      and p["scope"]["series"] == group["series"]
