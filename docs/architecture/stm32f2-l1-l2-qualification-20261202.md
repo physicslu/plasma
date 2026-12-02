@@ -9,7 +9,7 @@ Gate 1 owner-approved: ChatGPT Direct, host-only; baseline `62f535471b12aada4f3c
 - [PM0059 Rev 5](https://www.st.com/resource/en/programming_manual/pm0059-stm32f205215-stm32f207217-flash-programming-manual-stmicroelectronics.pdf): Table 2 p.7, Table 4 p.12, section 2.5.4. Original PDF byte hash NOT VERIFIED.
 - [ES0005 Rev 12](https://www.st.com/resource/en/errata_sheet/es0005-stm32f205207xx-and-stm32f215217xx-device-limitations-stmicroelectronics.pdf): Table 1/2 p.1; 2.1.5 JTAG limitation. Original PDF byte hash NOT VERIFIED.
 - [PM0056 Rev 7](https://www.st.com/resource/en/programming_manual/pm0056-stm32f10xxx20xxx21xxxl1xxxx-cortexm3-programming-manual-stmicroelectronics.pdf): cover; Cortex-M3 scope. Original PDF byte hash NOT VERIFIED.
-- [RM0033 Rev 10 (indexed; full PDF unavailable)](https://www.st.com/resource/en/reference_manual/cd00225773.pdf): indexed p.1307: DEV_ID 0x411; full revision review pending. Original PDF byte hash NOT VERIFIED.
+- [RM0033 Rev 10 (indexed; full PDF unavailable)](https://www.st.com/resource/en/reference_manual/rm0033-stm32f205xx-stm32f2x5xx-and-stm32f207xx-stm32f21xxx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf): indexed p.1307: DEV_ID 0x411; full revision review pending. Original PDF byte hash NOT VERIFIED.
 
 Raw official PDF acquisition failed in the current executor; RM0033 full document was not accessible. No digest is invented. The document revisions and pin tables above were observed in rendered ST pages; full byte-lock and applicability review remain necessary. The ST document catalogue lists RM0033 Rev 9 while indexed PDF pages identify Rev 10; resolve against the actual PDF before admission.
 
@@ -150,6 +150,12 @@ Candidate layout: four 16 KiB, one 64 KiB, remaining 128 KiB sectors truncated a
 | STM32F217ZET7 | STM32F217ZE | LQFP/144 | 512 | 105 | 109 | L1 |
 | STM32F217ZGT6 | STM32F217ZG | LQFP/144 | 1024 | 105 | 109 | L1 |
 
+## Additional observed verification
+
+- Exact HEAD `f87cd38a3edead5dcdaa47fdc6b589b4a187680f`: F2 noinit passed on x86_64 and ARMv7 in run 46907434188, including negative dummy transport; no Flash operation. The CFG Git blob matched the pinned source.
+- PM0059 Rev 5 Table 4 shows x16 at 2.1–2.7 V, x32 at 2.7–3.6 V and x8 at 1.8–2.1 V (maximum listed parallelism). Qualification must establish the conservative halfword program and byte erase conditions against the locked documents; no external VPP.
+- RM0033 Rev 10 (May 2025) is indexed at the updated official URL above. Raw PDF and complete revision applicability remain unverified.
+
 ## Remaining gates within approved implementation
 
-Acquire original PDFs, hash bytes, resolve RM0033 revision and REV_ID values, assess complete relevant errata/protection, exact ordering and capacity applicability; create F2 source lock and profiles/loader only when evidence supports them. Run existing offline pinned engine noinit acceptance on both architectures, then exact admission/SQLite/product parity regressions and full applicable CI. No deployment, hardware, runtime admission or L3. 
+Acquire original PDFs, hash bytes, resolve RM0033 revision and REV_ID values, assess complete relevant errata/protection, exact ordering and capacity applicability; create F2 source lock and profiles/loader only when evidence supports them. Run existing offline pinned engine noinit acceptance on both architectures, then exact admission/SQLite/product parity regressions and full applicable CI. No deployment, hardware, runtime admission or L3.
