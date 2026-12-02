@@ -1412,7 +1412,10 @@ def run_codex_task(task: dict, *, workspace: Path = ROOT,
     # Pin ordinary Path 3 inside a sandbox even if operator defaults change.
     # Only the Owner-bound hardware Work Order can request unsandboxed Codex
     # for this single child invocation; Root Guard and OS locks still apply.
-    command = ["codex"]
+    command = ["codex", "exec", "--json", "--sandbox", "workspace-write", "-"]
+    if non_sandbox:
+        command[-2] = "danger-full-access"
+    settings = []
     # Model is selected by the owner-authenticated Work Order; no invented
     # account entitlement or fallback to another model. Legacy registry
     # fixtures retain their historical default invocation.
@@ -1421,7 +1424,7 @@ def run_codex_task(task: dict, *, workspace: Path = ROOT,
         require(type(model) is str and re.fullmatch(
             r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}", model) is not None,
             "WORK_ORDER_CODEX_MODEL_DENIED")
-        command.extend(["-m", model])
+        settings.extend(["-m", model])
     effort = task.get("codex_reasoning_effort")
     if effort is not None:
         require(type(effort) is str and effort in ("low", "medium", "high")
@@ -1431,9 +1434,8 @@ def run_codex_task(task: dict, *, workspace: Path = ROOT,
     elif task_id == DYNAMIC_TASKS["path3-codex"] and effort is None:
         effort = "medium"
     if effort is not None:
-        command.extend(["-c", "model_reasoning_effort=" + effort])
-    command.extend(["exec", "--json", "--sandbox",
-                    "danger-full-access" if non_sandbox else "workspace-write", "-"])
+        settings.extend(["-c", "model_reasoning_effort=" + effort])
+    command[1:1] = settings
     usage = CodexUsageCollector()
     started_at = time.monotonic()
     # GitHub Actions job timeout is the operational limit; a fixed 480-second

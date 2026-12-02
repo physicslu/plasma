@@ -21,15 +21,15 @@ No third gate for Ready, hardware, runtime or deployment. Once Gate 1 is approve
 
 ## Development autonomy and restriction provenance (normative)
 
-Do not invent restrictions or add approval gates. Execute the approved scope end-to-end, with actual OS privileges and electrical, device, transaction, OUTCOME_UNKNOWN and recovery guards intact. Separate development from production. Explain real blockers with source, evidence, risk and smallest safe resolution; seek revised Gate 1 only for material scope changes. Preserve two Gates and task-specific limits. Full normative clauses: [Common](docs/development/plasma-development-common.md#shared-engineering-detail).
+Do not invent restrictions or add approval gates. Execute the approved scope end-to-end, with actual OS privileges and electrical, device, transaction, OUTCOME_UNKNOWN and recovery guards intact. Separate development from production. Explain real blockers with source, evidence, risk and smallest safe resolution; seek revised Gate 1 only for material scope changes. Preserve two Gates and task-specific limits. Full normative clauses: [Common](docs/development/plasma-development-common.md).
 
-**PPU Bundle v3 (PR #1225):** Bundle → Packages → Files; preserve canonical package/manifest contract in [Common](docs/development/plasma-development-common.md#shared-engineering-detail) and linked architecture docs. This does not authorize deployment or hardware.
+**PPU Bundle v3 (PR #1225):** Bundle → Packages → Files; preserve canonical package/manifest contract in [Common](docs/development/plasma-development-common.md) and linked architecture docs. This does not authorize deployment or hardware.
 
 ## Project purpose and hard boundaries
 
 PLASMA is a configurable, multi-Site IC programmer; **PPU means Plasma Programming Unit** (the hardware product identity), while PYNQ-Z2 is only the current prototype board. Keep product-wide tools named for PPU and reserve Z2 names for board-specific drivers, installers and enrollment details. Hierarchy: Facility → PPU → SITE 1..N (one-based `site_id`). Socket is a fixture, not Site identity. Protocol v3.3 (PLASMA33) and Web REST v3 are canonical. PPU exposes the **Plasma Gateway** service, its **Plasma Gateway API** and **Plasma Gateway Endpoint**. The Linux **Default Gateway** is an unrelated layer-3 next-hop; do not conflate them. Plasma Manager provides bounded managed PPU routing, not a universal scheduler. Programming Asset is input; Normalized Image is the execution model. Never reintroduce retired zero-based Channel/Programmer identity.
 
-**Product architecture terminology (normative):** Controller Side = Control Station / Web UI, BFF, Manager, Controller-local Storage. PPU Side = Gateway, embedded runtime, Site Worker, Provider and hardware I/O; no live Controller Catalog lookup required for admitted Jobs. SWPC/Z2/OSPC are environment identifiers, not product components. Preserve naming, ownership and deployment boundaries; [Common](docs/development/plasma-development-common.md#shared-engineering-detail) contains full clauses.
+**Product architecture terminology (normative):** Controller Side = Control Station / Web UI, BFF, Manager, Controller-local Storage. PPU Side = Gateway, embedded runtime, Site Worker, Provider and hardware I/O; no live Controller Catalog lookup required for admitted Jobs. SWPC/Z2/OSPC are environment identifiers, not product components. Preserve naming, ownership and deployment boundaries; [Common](docs/development/plasma-development-common.md) contains full clauses.
 
 **Hardware execution boundary (normative; CI-enforced):**
 - **SWPC runs Web / Controller / BFF** and sends high-level commands over Ethernet.
@@ -38,11 +38,11 @@ PLASMA is a configurable, multi-Site IC programmer; **PPU means Plasma Programmi
 
 SWPC may build/test OpenOCD offline but must **not** host live OpenOCD or forward per-bit SWD traffic as the product path. Changing this placement requires an explicit revised Gate 1 architecture decision plus synchronized contract, implementation and CI. See [OpenOCD architecture](docs/architecture/ic-support-openocd-plan-executor.md).
 
-**Physical SWD:** retain current Z2 PS-local `plasma_swd` → PL ABI-v5 path; ST-LINK on SWPC is only the independent control group, never concurrent DUT driving or product/HIL evidence. See [Common](docs/development/plasma-development-common.md#shared-engineering-detail) and [SWD retirement](docs/development/swd-legacy-path-retirement.md).
+**Physical SWD:** retain current Z2 PS-local `plasma_swd` → PL ABI-v5 path; ST-LINK on SWPC is only the independent control group, never concurrent DUT driving or product/HIL evidence. See [Common](docs/development/plasma-development-common.md) and [SWD retirement](docs/development/swd-legacy-path-retirement.md).
 
 ## Domain contract routing (normative)
 
-Load [Common](docs/development/plasma-development-common.md) and **only** the applicable domain contracts according to the actual changed interfaces (not according to the execution Path):
+Load the relevant sections of [Common](docs/development/plasma-development-common.md), especially Shared engineering detail for the affected clauses, and **only** the applicable domain contracts according to the actual changed interfaces (not according to the execution Path):
 
 | Changed scope | Required domain contract | Also load when interfaces affected |
 | --- | --- | --- |
@@ -66,11 +66,11 @@ Select the smallest capable Path. Deterministic observation, dependency setup, k
 
 **Delta Verification (normative):** start from the last accepted baseline, verify the changed surface and relevant negative/safety cases, reuse valid evidence, report new PASS/FAIL/NOT_RUN separately. Do not redo unrelated audits or add approval gates. Preserve physical versus Mock evidence boundaries.
 
-**Engineering simplicity:** Existing First; Minimal Scope; One Task, One Result (never blindly resend unknown submissions); Evidence Before Code; Complexity Budget (prefer zero new files, report LOC). Full mandatory policies, Replace-by-Default and Anti-Resurrection details: [Common](docs/development/plasma-development-common.md#shared-engineering-detail). New versions replace old versions directly; no unapproved compatibility layers or resurrection of retired components. Do not weaken integrity, ownership, safety or recovery guards.
+**Engineering simplicity:** Existing First; Minimal Scope; One Task, One Result (never blindly resend unknown submissions); Evidence Before Code; Complexity Budget (prefer zero new files, report LOC). Full mandatory policies, Replace-by-Default and Anti-Resurrection details: [Common](docs/development/plasma-development-common.md). New versions replace old versions directly; no unapproved compatibility layers or resurrection of retired components. Do not weaken integrity, ownership, safety or recovery guards.
 
 **Source priority:** executable code/config > `plasmactl` (`utilities/plasmactl/`) > package manifests > tests > current docs > historical discussion. Inspect actual implementation; never infer support from metadata or mocks.
 
-**Operator CLI (`plasmactl`):** canonical `utilities/plasmactl/` only; use existing Manager Batch API, journal each submission and reconcile OUTCOME_UNKNOWN read-only. Never resend blindly. Profile backends own deployment and rollback. Full CLI rules in [Common](docs/development/plasma-development-common.md#shared-engineering-detail).
+**Operator CLI (`plasmactl`):** canonical `utilities/plasmactl/` only; use existing Manager Batch API, journal each submission and reconcile OUTCOME_UNKNOWN read-only. Never resend blindly. Profile backends own deployment and rollback. Full CLI rules in [Common](docs/development/plasma-development-common.md).
 
 **Evidence:** Hosted CI / mocks never prove Z2, FPGA load, DUT, voltage or real IC programming. Record authentic PASS / FAIL / NOT_RUN. Keep Loaded after proven successful FPGA Download is the default; functional FAIL alone is not a Golden Restore trigger. Details live in the FPGA and Embedded contracts.
 
@@ -78,7 +78,7 @@ Select the smallest capable Path. Deterministic observation, dependency setup, k
 
 ## Codex token efficiency (advisory; no new Gate)
 
-Prefer deterministic CLI over LLM calls. Use one scoped autonomous Build → Run → Observe → Fix loop, narrow source reads and bounded test outputs, reuse accepted evidence; never reduce required verification to save tokens. See [Common](docs/development/plasma-development-common.md#shared-engineering-detail) and [Path 3](docs/development/plasma-path3-codex.md) for detailed guidance and measurement.
+Prefer deterministic CLI over LLM calls. Use one scoped autonomous Build → Run → Observe → Fix loop, narrow source reads and bounded test outputs, reuse accepted evidence; never reduce required verification to save tokens. See [Common](docs/development/plasma-development-common.md) and [Path 3](docs/development/plasma-path3-codex.md) for detailed guidance and measurement.
 
 ## Approval, Git and completion
 
