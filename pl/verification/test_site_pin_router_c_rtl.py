@@ -11,6 +11,11 @@ PL = Path(__file__).resolve().parents[1]
 ROOT = PL.parent
 NATIVE = ROOT / "software/native/pin_router"
 sys.path.insert(0, str(ROOT / "software/python"))
+import types as _types
+if "plasma_interfaces" not in sys.modules:  # Z2 kit layout: no package __init__ side effects
+    _pkg = _types.ModuleType("plasma_interfaces")
+    _pkg.__path__ = [str(ROOT / "software/python/plasma_interfaces")]
+    sys.modules["plasma_interfaces"] = _pkg
 
 from plasma_interfaces.pin_router import build_library  # noqa: E402
 

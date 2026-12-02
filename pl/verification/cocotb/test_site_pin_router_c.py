@@ -6,10 +6,19 @@ Every C call runs in a cocotb.external thread; each word callback blocks on a
 cocotb.function AXI transaction with WSTRB=0xF (ARMv7 full-word model).
 """
 import os
+import sys
+from pathlib import Path
 
 import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import FallingEdge, RisingEdge, Timer
+
+_PI = Path(__file__).resolve().parents[3] / "software/python/plasma_interfaces"
+import types as _types
+if "plasma_interfaces" not in sys.modules:  # Z2 kit layout: no package __init__ side effects
+    _pkg = _types.ModuleType("plasma_interfaces")
+    _pkg.__path__ = [str(_PI)]
+    sys.modules["plasma_interfaces"] = _pkg
 
 from plasma_interfaces.pin_router import PinRouter, PinRouterError, load_library
 

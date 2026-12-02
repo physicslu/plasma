@@ -15,6 +15,11 @@ ROOT = Path(__file__).resolve().parents[2]
 if sys.version_info < (3, 11):  # plasma_interfaces needs StrEnum; Z2 Runtime is 3.12
     raise unittest.SkipTest("plasma_interfaces requires Python >= 3.11")
 sys.path.insert(0, str(ROOT / "software/python"))
+import types as _types
+if "plasma_interfaces" not in sys.modules:  # Z2 kit layout: no package __init__ side effects
+    _pkg = _types.ModuleType("plasma_interfaces")
+    _pkg.__path__ = [str(ROOT / "software/python/plasma_interfaces")]
+    sys.modules["plasma_interfaces"] = _pkg
 spec = importlib.util.spec_from_file_location(
     "plasma_opp_common_diag", ROOT / "scripts/z2/plasma_opp_common_diag.py")
 diag = importlib.util.module_from_spec(spec)
