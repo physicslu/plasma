@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "source_lock_id": "plasma-openocd-stm32g0-5088-v1",
+  "provider": {
+    "provider_id": "plasma-openocd",
+    "version": "0.12.0+dev",
+    "source_repository": "https://github.com/openocd-org/openocd.git",
+    "source_commit": "5088db4c9154ca833c6d558381074b33672e127a",
+    "engine_id_x86_64": "0.12.0+dev-5088db4c9154-82b1547e404c5d51",
+    "artifact_sha256_x86_64": "e58c4942eb2b89c267a815f9d70792f7684225a1e020dbbb3a3413e582b9faff",
+    "target_config": "tcl/target/stm32g0x.cfg",
+    "flash_driver": "src/flash/nor/stm32l4x.c"
+  },
+  "files": {
+    "target_config": {
+      "path": "tcl/target/stm32g0x.cfg",
+      "git_blob_sha1": "957b2891c5617d4bb0ec7799b04743a37a7cc3c5",
+      "sha256": "a9c2c492779408f11249a218b79e7eec7d0d817c57a950f93d2f0b0769fd38e3"
+    },
+    "flash_driver": {
+      "path": "src/flash/nor/stm32l4x.c",
+      "git_blob_sha1": "efdbccb3c189acc661633b005e2c11ba02950379",
+      "sha256": "c92fecb21a7ad0b31ed53194c7835a515ac15130e92dbef213add06011cbd0ef"
+    },
+    "driver_header": {
+      "path": "src/flash/nor/stm32l4x.h",
+      "git_blob_sha1": "7ee62d6636c9c353b67c50da403f54c96b4d5a5e",
+      "sha256": "a56446d00b5b8177da99344b7160ab4467f732c8649f67d8e38dca244d9d4ea5"
+    }
+  },
+  "reviewed_contract": [
+    "SWD-only Cortex-M0+ target; 4 KiB work area",
+    "DBGMCU ID at 0x40015800; Flash size at 0x1FFF75E0; failed size read falls back to maximum and cannot establish exact capacity",
+    "2 KiB pages; 64-bit double-word program; erase page selected with FLASH_CR.PNB/BKER",
+    "G0B/C DUAL_BANK branches solely on OPTR bit; 128/512 KiB G0B1/G0C1 fixed-layout discrepancy retained BLOCKED",
+    "Flash bank swap must be constrained for 256 KiB dual-bank erase"
+  ],
+  "official_document_sha256": {
+    "RM0444": "0b9146260790b48735631e7735c60c42b900415c7b519ee7623c10e3d96faec3",
+    "RM0454": "b2b4e8b350d8506b9687375c9e8f6e89ee404b2fa1192a82b8e624d61245b646",
+    "STM32G030-DS": "b86b1fa79171e8ed521745305bff03d43d75f07729c077e0c4e7badc896711d3",
+    "STM32G030-ES": "c374bee851af5a560aa345a2f5ebfd9e8550ac52378579fa6f737ae45ee06347",
+    "STM32G031-DS": "0e25cbbf2cd173845545b61b91a9a7011724b4e5bd7b00498176129d48684e99",
+    "STM32G031-ES": "ddd951d9ade92bed370ea2ba9a06c5ce7161fadb0589b90a3d3803fb42bdbb4d",
+    "STM32G041-DS": "2e40e916ba44cb0d91dbf01b209e36f8f9ef3fcc31e575ad35b1792acb772a01",
+    "STM32G041-ES": "81e560fccf6240d724ff5c5deb8c501f8299a0e819354bb5ecfaa35312d477fe",
+    "STM32G050-DS": "9b3b7b6057405d3932811c47afb206225eb4ac8fe02f2b8c02145205fbb68a9f",
+    "STM32G050-ES": "a7aeb96ddbcd3036ef13cbe4813f5afe21334e5d8e3dd3cd395aaa7959dfa6bb",
+    "STM32G051-DS": "a9bf5c46612588c1bce50568f9ab07ca2026917046b6eec4e76b6fdab4b47270",
+    "STM32G051-ES": "b67351b296fbc1d2315d4c104ed77eb23b3817ad4025043dfff63ac4fca6cc75",
+    "STM32G061-DS": "5f69c1c8f85f6ca392485d263f447c23c0d028c79db605b41a17f9062c691045",
+    "STM32G061-ES": "ce8245973534d7649273f4d474bba68e42a88cec7393e505e150976c0367cf9e",
+    "STM32G070-DS": "9b3d197e88347be96d55a07dfca6f7802a85a5de68d94d4821c62404445a5222",
+    "STM32G070-ES": "7cd95389cc758eb39eb2bcf64b797a576309b2fe4e7c600bec922172d29c4683",
+    "STM32G071-DS": "a83ee1377da65257fe5e7d09a2da8027ecff1bce0594a2176b18cddca47fa7cc",
+    "STM32G071-ES": "735f4f3582003d8b12856cdd2d74005de6837cbc828c0b4ec463bbab3c72a814",
+    "STM32G081-DS": "59c2e10d98f48fc87d4a2ee242aa7b3bd645d805b77a0594752e4a3b74ac9e52",
+    "STM32G081-ES": "214d803eae66c6aa714f42eed31eb7ade663a4ef4accdc5e98d1acaf589d67dd",
+    "STM32G0B0-DS": "c29d182a97aa5012e7f3f152173c1ffe1cfe7fff808ae03b202618895e814128",
+    "STM32G0B0-ES": "ccbed2cf3ad66fbccafbf382e405c7e0b148cd36cb3537dcfb861d8a69e6a9bc",
+    "STM32G0B1-DS": "8433e47bc5da5cac459a1d3d5a6add183655061f5655d3c653248de65ca535c9",
+    "STM32G0B1-ES": "4ffa38122d3a686c859e01d087528aea0fa1457e5fae3bf2acae974c901ed2e5",
+    "STM32G0C1-DS": "769fac4816f041bcea8ed62bdb041a94960eb8763137ae1a320045755f85c097",
+    "STM32G0C1-ES": "be838ca52dc4cfb2b8a0eb53c6ec2de22b2bd2a1bc77e44f7b0a8857cfcb7845"
+  },
+  "qualification_packet": {
+    "path": "release/openocd-qualification/plasma-openocd-5088-stm32g0-20261202-v1.json",
+    "sha256": "4d00027322830ea494412be0c5b492f2d3fa93df0f639b21476fd30492bce1b9"
+  },
+  "profiles": {
+    "data/ic-support/profiles/programming/stm32g0-g030-flash-v1.json": "3a3499679ee5378d0ec1ff7ca1db82a2d6fdb04b39252e7c2ce8a8802889fa5b",
+    "data/ic-support/profiles/programming/stm32g0-g031-g041-flash-v1.json": "7ae169da2a9183244aa0dbadd505a4c68e79515e2daa2c2946d8085666feab3c",
+    "data/ic-support/profiles/programming/stm32g0-g050-flash-v1.json": "5dd0fa3faa6a6e9a791b03aa59e4ef7d8b7f7423878d7976ac16e2f3b6de8c3c",
+    "data/ic-support/profiles/programming/stm32g0-g051-g061-flash-v1.json": "e6055b84fb9fc4f13c91b57c1486ea6da18562e850f8ff1ec69440d709b91408",
+    "data/ic-support/profiles/programming/stm32g0-g070-flash-v1.json": "320f6f6fd21dc7d09fa6bc6f17eea09b06a8840fb269c081a395d4b534329433",
+    "data/ic-support/profiles/programming/stm32g0-g071-g081-flash-v1.json": "91e94322eec0173321361033546d527cd4fc5d1e4f95a7988ed205f8d12f644e",
+    "data/ic-support/profiles/programming/stm32g0-g0b0-flash-v1.json": "dba1072a253f67a10f11fbce402da7370e4fe67fa509241488c64b1c2fd619d5",
+    "data/ic-support/profiles/programming/stm32g0-g0b1-g0c1-flash-v1.json": "92f0f4cb02936fbfa03c07a78be776a7ff4997d5887c9f2dcff48b5ff35fca27",
+    "data/ic-support/profiles/memory-geometry/stm32g0-16k-2kpage-v1.json": "f9795fd9d738dcf05a2d0d0c51a5f14fd2cf4fba1fcf1fe0bf85fd2b95249c73",
+    "data/ic-support/profiles/memory-geometry/stm32g0-32k-2kpage-v1.json": "57d83d0b88e4e0e852046fe47fe9b5cab8cb2cc6d86db488e5cc7556c01e9c88",
+    "data/ic-support/profiles/memory-geometry/stm32g0-64k-2kpage-v1.json": "d6814131852aaa84d0f11dbd24acb0f7b44afc9d8361c0c2df21d8d02069ed99",
+    "data/ic-support/profiles/memory-geometry/stm32g0-128k-2kpage-v1.json": "0cb2c977b0c3ddf2043ac9637595d9d9d90adf3a9b939a755c8789f57538b3ca",
+    "data/ic-support/profiles/memory-geometry/stm32g0-256k-2kpage-v1.json": "1403d6cb06cb043932a582e820017ae6baf414b83e8969dc4379063bf685d081",
+    "data/ic-support/profiles/memory-geometry/stm32g0-512k-2kpage-v1.json": "9cfc884b63e6aaca9b431ffc8af6335ea9885c6b1cbe408e9a07caba99ef447e"
+  },
+  "non_claims": {
+    "installed_runtime_attested": false,
+    "physical_programming_qualified": false
+  }
+}

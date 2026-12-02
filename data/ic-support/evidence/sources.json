@@ -643,6 +643,623 @@
         "silicon_revision"
       ],
       "note": "Exact downloaded PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32f0-remaining-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "RM0444",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "RM0444",
+      "revision": "6",
+      "title": "STM32G0 RM0444 official source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/reference_manual/rm0444-stm32g0x1-advanced-armbased-32bit-mcus-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_scope",
+        "silicon_revision",
+        "flash_geometry",
+        "programming_algorithm",
+        "package_pinout",
+        "electrical",
+        "protection"
+      ],
+      "note": "PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32g0-20261202-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "RM0454",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "RM0454",
+      "revision": "5",
+      "title": "STM32G0 RM0454 official source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/reference_manual/rm0454-stm32g0x0-advanced-armbased-32bit-mcus-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_scope",
+        "silicon_revision",
+        "flash_geometry",
+        "programming_algorithm",
+        "package_pinout",
+        "electrical",
+        "protection"
+      ],
+      "note": "PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32g0-20261202-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "STM32G030-DS",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS12991",
+      "revision": "6",
+      "title": "STM32G0 STM32G030-DS official source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32g030c6.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_scope",
+        "silicon_revision",
+        "flash_geometry",
+        "programming_algorithm",
+        "package_pinout",
+        "electrical",
+        "protection"
+      ],
+      "note": "PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32g0-20261202-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "STM32G030-ES",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0486",
+      "revision": "7",
+      "title": "STM32G0 STM32G030-ES official source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0486-stm32g030x6x8-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_scope",
+        "silicon_revision",
+        "flash_geometry",
+        "programming_algorithm",
+        "package_pinout",
+        "electrical",
+        "protection"
+      ],
+      "note": "PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32g0-20261202-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "STM32G031-DS",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS12992",
+      "revision": "4",
+      "title": "STM32G0 STM32G031-DS official source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32g031c4.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_scope",
+        "silicon_revision",
+        "flash_geometry",
+        "programming_algorithm",
+        "package_pinout",
+        "electrical",
+        "protection"
+      ],
+      "note": "PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32g0-20261202-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "STM32G031-ES",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0487",
+      "revision": "7",
+      "title": "STM32G0 STM32G031-ES official source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0487-stm32g031x4x6x8-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_scope",
+        "silicon_revision",
+        "flash_geometry",
+        "programming_algorithm",
+        "package_pinout",
+        "electrical",
+        "protection"
+      ],
+      "note": "PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32g0-20261202-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "STM32G041-DS",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS12993",
+      "revision": "4",
+      "title": "STM32G0 STM32G041-DS official source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32g041c6.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_scope",
+        "silicon_revision",
+        "flash_geometry",
+        "programming_algorithm",
+        "package_pinout",
+        "electrical",
+        "protection"
+      ],
+      "note": "PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32g0-20261202-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "STM32G041-ES",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0488",
+      "revision": "7",
+      "title": "STM32G0 STM32G041-ES official source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0488-stm32g041x6x8-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_scope",
+        "silicon_revision",
+        "flash_geometry",
+        "programming_algorithm",
+        "package_pinout",
+        "electrical",
+        "protection"
+      ],
+      "note": "PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32g0-20261202-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "STM32G050-DS",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS13514",
+      "revision": "3",
+      "title": "STM32G0 STM32G050-DS official source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32g050c6.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_scope",
+        "silicon_revision",
+        "flash_geometry",
+        "programming_algorithm",
+        "package_pinout",
+        "electrical",
+        "protection"
+      ],
+      "note": "PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32g0-20261202-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "STM32G050-ES",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0544",
+      "revision": "4",
+      "title": "STM32G0 STM32G050-ES official source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0544-stm32g050x6x8-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_scope",
+        "silicon_revision",
+        "flash_geometry",
+        "programming_algorithm",
+        "package_pinout",
+        "electrical",
+        "protection"
+      ],
+      "note": "PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32g0-20261202-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "STM32G051-DS",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS13303",
+      "revision": "4",
+      "title": "STM32G0 STM32G051-DS official source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32g051c6.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_scope",
+        "silicon_revision",
+        "flash_geometry",
+        "programming_algorithm",
+        "package_pinout",
+        "electrical",
+        "protection"
+      ],
+      "note": "PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32g0-20261202-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "STM32G051-ES",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0545",
+      "revision": "4",
+      "title": "STM32G0 STM32G051-ES official source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0545-stm32g051x6x8-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_scope",
+        "silicon_revision",
+        "flash_geometry",
+        "programming_algorithm",
+        "package_pinout",
+        "electrical",
+        "protection"
+      ],
+      "note": "PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32g0-20261202-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "STM32G061-DS",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS13513",
+      "revision": "4",
+      "title": "STM32G0 STM32G061-DS official source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32g061c6.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_scope",
+        "silicon_revision",
+        "flash_geometry",
+        "programming_algorithm",
+        "package_pinout",
+        "electrical",
+        "protection"
+      ],
+      "note": "PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32g0-20261202-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "STM32G061-ES",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0546",
+      "revision": "4",
+      "title": "STM32G0 STM32G061-ES official source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0546-stm32g061x6x8-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_scope",
+        "silicon_revision",
+        "flash_geometry",
+        "programming_algorithm",
+        "package_pinout",
+        "electrical",
+        "protection"
+      ],
+      "note": "PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32g0-20261202-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "STM32G070-DS",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS12766",
+      "revision": "3",
+      "title": "STM32G0 STM32G070-DS official source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32g070cb.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_scope",
+        "silicon_revision",
+        "flash_geometry",
+        "programming_algorithm",
+        "package_pinout",
+        "electrical",
+        "protection"
+      ],
+      "note": "PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32g0-20261202-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "STM32G070-ES",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0468",
+      "revision": "6",
+      "title": "STM32G0 STM32G070-ES official source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0468-stm32g070cbkbrb-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_scope",
+        "silicon_revision",
+        "flash_geometry",
+        "programming_algorithm",
+        "package_pinout",
+        "electrical",
+        "protection"
+      ],
+      "note": "PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32g0-20261202-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "STM32G071-DS",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS12232",
+      "revision": "5",
+      "title": "STM32G0 STM32G071-DS official source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32g071c8.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_scope",
+        "silicon_revision",
+        "flash_geometry",
+        "programming_algorithm",
+        "package_pinout",
+        "electrical",
+        "protection"
+      ],
+      "note": "PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32g0-20261202-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "STM32G071-ES",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0418",
+      "revision": "6",
+      "title": "STM32G0 STM32G071-ES official source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0418-stm32g071x8xb-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_scope",
+        "silicon_revision",
+        "flash_geometry",
+        "programming_algorithm",
+        "package_pinout",
+        "electrical",
+        "protection"
+      ],
+      "note": "PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32g0-20261202-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "STM32G081-DS",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS12231",
+      "revision": "5",
+      "title": "STM32G0 STM32G081-DS official source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32g081cb.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_scope",
+        "silicon_revision",
+        "flash_geometry",
+        "programming_algorithm",
+        "package_pinout",
+        "electrical",
+        "protection"
+      ],
+      "note": "PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32g0-20261202-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "STM32G081-ES",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0412",
+      "revision": "6",
+      "title": "STM32G0 STM32G081-ES official source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0412-stm32g081xb-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_scope",
+        "silicon_revision",
+        "flash_geometry",
+        "programming_algorithm",
+        "package_pinout",
+        "electrical",
+        "protection"
+      ],
+      "note": "PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32g0-20261202-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "STM32G0B0-DS",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS13565",
+      "revision": "3",
+      "title": "STM32G0 STM32G0B0-DS official source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32g0b0ce.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_scope",
+        "silicon_revision",
+        "flash_geometry",
+        "programming_algorithm",
+        "package_pinout",
+        "electrical",
+        "protection"
+      ],
+      "note": "PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32g0-20261202-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "STM32G0B0-ES",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0547",
+      "revision": "4",
+      "title": "STM32G0 STM32G0B0-ES official source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0547-stm32g0b0cekereve-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_scope",
+        "silicon_revision",
+        "flash_geometry",
+        "programming_algorithm",
+        "package_pinout",
+        "electrical",
+        "protection"
+      ],
+      "note": "PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32g0-20261202-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "STM32G0B1-DS",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS13560",
+      "revision": "6",
+      "title": "STM32G0 STM32G0B1-DS official source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32g0b1kb.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_scope",
+        "silicon_revision",
+        "flash_geometry",
+        "programming_algorithm",
+        "package_pinout",
+        "electrical",
+        "protection"
+      ],
+      "note": "PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32g0-20261202-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "STM32G0B1-ES",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0548",
+      "revision": "4",
+      "title": "STM32G0 STM32G0B1-ES official source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0548-stm32g0b1xbxcxe-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_scope",
+        "silicon_revision",
+        "flash_geometry",
+        "programming_algorithm",
+        "package_pinout",
+        "electrical",
+        "protection"
+      ],
+      "note": "PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32g0-20261202-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "STM32G0C1-DS",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS13564",
+      "revision": "5",
+      "title": "STM32G0 STM32G0C1-DS official source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32g0c1cc.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_scope",
+        "silicon_revision",
+        "flash_geometry",
+        "programming_algorithm",
+        "package_pinout",
+        "electrical",
+        "protection"
+      ],
+      "note": "PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32g0-20261202-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "STM32G0C1-ES",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0549",
+      "revision": "4",
+      "title": "STM32G0 STM32G0C1-ES official source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0549-stm32g0c1xcxe-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_scope",
+        "silicon_revision",
+        "flash_geometry",
+        "programming_algorithm",
+        "package_pinout",
+        "electrical",
+        "protection"
+      ],
+      "note": "PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32g0-20261202-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "plasma_openocd_5088_stm32l4x",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "OpenOCD stm32l4x.c",
+      "revision": "5088db4c9154",
+      "title": "Unified plasma-openocd STM32G0 Flash driver source",
+      "authority": "provider_pinned_source",
+      "url": "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/stm32l4x.c",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_id",
+        "memory_organization",
+        "programming_algorithm"
+      ],
+      "note": "Upstream Git blob SHA-1 and SHA-256 are pinned in release/openocd-qualification/plasma-openocd-stm32g0-5088-source-lock-v1.json."
     }
   ]
 }
