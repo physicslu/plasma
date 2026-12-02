@@ -1258,7 +1258,8 @@ def test_ip2c_fixed_pin_receipt_passes_no_route(tmp_path):
     assert not any("route" in part for part in calls["popen"][-1])
 
 
-@pytest.mark.parametrize("stdout", [
+# Site 2 receipts that must never reach OpenOCD (adapter and DPIDR template).
+MALFORMED_SITE2_ROUTE_RECEIPTS = [
     "SITE_ADMISSION_RECORD_ISSUED",                                    # v3: no route facts
     _receipt(pin_router_base="none"),                                  # half missing
     _receipt(pin_router_base="0x43400000", swd_route="0x000000000032"),  # Site 1 window
@@ -1267,7 +1268,10 @@ def test_ip2c_fixed_pin_receipt_passes_no_route(tmp_path):
     _receipt(pin_router_base="none", swd_route="0x000000000032"),
     _receipt(pin_router_base="none", swd_route="none") + "\n" +
     _receipt(pin_router_base="none", swd_route="none"),                # two receipts
-])
+]
+
+
+@pytest.mark.parametrize("stdout", MALFORMED_SITE2_ROUTE_RECEIPTS)
 def test_ip2c_malformed_route_receipt_is_revoked_before_openocd(tmp_path, stdout):
     a, calls, _ = make_abi5(tmp_path, log=GOOD)
     revoked = []
@@ -1288,6 +1292,96 @@ def test_ip2c_route_needs_exactly_one_site_selection():
     with pytest.raises(worker.TransportDenied, match="OPENOCD_SITE_SELECTION_INVALID"):
         abi5.with_route(["openocd", "-c", "init"], "plasma_swd", 2, "0x000000000032")
     assert abi5.with_route(["a"], "plasma_swd", 2, None) == ["a"]
+
+
+# --- IP-2C-P: Z2 DPIDR HIL template carries the same Root route rule ---------------
+
+DPIDR_TPL = ROOT / "scripts/z2/hil/abi5_openocd_dpidr/dpidr_tpl.py"
+
+
+def run_dpidr_tpl(tmp_path, monkeypatch, admit_stdout, calls):
+    """Fill the template for Site 2 and run it against a simulated Z2 (no hardware).
+
+    ``calls`` receives every subprocess argv, even when the template raises."""
+    engine = tmp_path / "engine"
+    (engine / "bin").mkdir(parents=True)
+    (engine / "libexec").mkdir()
+    openocd = engine / "bin/openocd"
+    admission = engine / "libexec/plasma_swd_site_admission.py"
+    openocd.write_bytes(b"openocd")
+    admission.write_bytes(b"admission")
+    host = {"/var/lib/plasma-privileged/fpga-deployment-state.json":
+            '{"status": "IMAGE", "image_id": "image-under-test"}',
+            "/proc/sys/kernel/random/boot_id": "boot",
+            "/sys/class/fpga_manager/fpga0/state": "operating",
+            "/run/plasma-z2-swd05": None}
+    digest = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()  # noqa: E731
+    code = DPIDR_TPL.read_text()
+    for marker, value in {"@SITE@": "2", "@DEST@": str(engine), "@ADM_SHA@": digest(admission),
+                          "@BIN_SHA@": digest(openocd), "@IMAGE_ID@": "image-under-test"}.items():
+        code = code.replace(marker, value)
+    for n, (real, text) in enumerate(host.items()):
+        fake = tmp_path / f"host{n}"
+        fake.mkdir() if text is None else fake.write_text(text)
+        assert code.count(real) == 1
+        code = code.replace(real, str(fake))
+
+    def run(argv, **kw):
+        calls.append(list(argv))
+        if argv[0] == "pgrep":
+            return subprocess.CompletedProcess(argv, 1, "", "")
+        if argv[-2] in ("admit", "revoke"):
+            return subprocess.CompletedProcess(
+                argv, 0, admit_stdout if argv[-2] == "admit" else "revoked", "")
+        return subprocess.CompletedProcess(argv, 0, GOOD.decode(), "")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    printed = []
+    exec(compile(code, str(DPIDR_TPL), "exec"),
+         {"__name__": "dpidr_tpl", "print": printed.append})
+    return json.loads(printed[-1].split("=", 1)[1])
+
+
+def _openocd(calls):
+    return [c for c in calls if c[0].endswith("/bin/openocd")]
+
+
+def _lifecycle(calls):
+    return [c[-2:] for c in calls if c[-2] in ("admit", "revoke")]
+
+
+def test_ip2cp_dpidr_tpl_fixed_pin_receipt_adds_no_route(tmp_path, monkeypatch):
+    calls = []
+    out = run_dpidr_tpl(tmp_path, monkeypatch,
+                        _receipt(pin_router_base="none", swd_route="none"), calls)
+    assert out["result"] == "DPIDR_PASS" and out["swd_route"] == ["none", "none"]
+    assert len(_openocd(calls)) == 1
+    assert not any("route" in part for part in _openocd(calls)[0])
+    assert _lifecycle(calls) == [["admit", "2"], ["revoke", "2"]]
+
+
+def test_ip2cp_dpidr_tpl_passes_admitted_route_after_site_selection(tmp_path, monkeypatch):
+    calls = []
+    out = run_dpidr_tpl(tmp_path, monkeypatch,
+                        _receipt(pin_router_base="0x43410000", swd_route="0x000000000032"),
+                        calls)
+    assert out["result"] == "DPIDR_PASS"
+    assert out["swd_route"] == ["0x43410000", "0x000000000032"]
+    argv = _openocd(calls)[0]
+    at = argv.index("plasma_swd site 2")
+    assert argv[at + 1:at + 3] == ["-c", "plasma_swd route 0x000000000032"]
+    assert sum("route" in part for part in argv) == 1
+    assert _lifecycle(calls) == [["admit", "2"], ["revoke", "2"]]
+
+
+@pytest.mark.parametrize("stdout", MALFORMED_SITE2_ROUTE_RECEIPTS)
+def test_ip2cp_dpidr_tpl_malformed_route_is_revoked_before_openocd(tmp_path, monkeypatch,
+                                                                   stdout):
+    calls = []
+    with pytest.raises(AssertionError, match="ADMISSION_RECEIPT_ROUTE_INVALID"):
+        run_dpidr_tpl(tmp_path, monkeypatch, stdout, calls)
+    assert _openocd(calls) == []
+    assert _lifecycle(calls) == [["admit", "2"], ["revoke", "2"]]
 
 
 # --- C-1 lease op and C-2 wiring ------------------------------------------------------
