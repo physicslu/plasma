@@ -11,8 +11,8 @@
     "version": "0.12.0+dev",
     "source_repository": "https://github.com/openocd-org/openocd.git",
     "source_commit": "5088db4c9154ca833c6d558381074b33672e127a",
-    "engine_id_x86_64": "0.12.0+dev-5088db4c9154-82b1547e404c5d51",
-    "artifact_sha256_x86_64": "e58c4942eb2b89c267a815f9d70792f7684225a1e020dbbb3a3413e582b9faff",
+    "engine_id_x86_64": "0.12.0+dev-5088db4c9154-fa24daa722ce7c62",
+    "artifact_sha256_x86_64": "55f4bdc970ebeb5397a0ba9a752f1202c2d404d6ab7102013bd2edaed0a9380f",
     "target_config": "tcl/target/stm32g0x.cfg",
     "flash_driver": "src/flash/nor/stm32l4x.c"
   },

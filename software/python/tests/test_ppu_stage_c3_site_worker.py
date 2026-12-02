@@ -890,7 +890,7 @@ def make_abi5(tmp_path, *, admit_ok=True, log=b"", rc=0, hang=False, hang_once=F
 
     def run(argv, **kw):
         calls["run"].append(argv[-2:])
-        out = "SITE_ADMISSION_RECORD_ISSUED" if (argv[-2] == "admit" and admit_ok) else "revoked"
+        out = 'PLASMA_SWD_SITE_ADMISSION={"pin_router_base": "none", "result": "SITE_ADMISSION_RECORD_ISSUED", "swd_route": "none"}' if (argv[-2] == "admit" and admit_ok) else "revoked"
         return subprocess.CompletedProcess(argv, 0 if (admit_ok or argv[-2] == "revoke") else 1, out, "")
 
     def popen(argv, **kw):
@@ -1227,6 +1227,67 @@ def test_abi5_admission_records_are_per_site_even_with_other_openocd(tmp_path):
     assert b.startup_sealed_sites() == set()
     assert b.run(2, "probe", deadline=time.monotonic() + 5,
                  cancel=threading.Event())["result"] == "PASS"
+
+
+# --- IP-2C Universal Image SWD route -------------------------------------------------
+
+def _receipt(**fields):
+    return "PLASMA_SWD_SITE_ADMISSION=" + json.dumps(
+        {"result": "SITE_ADMISSION_RECORD_ISSUED", **fields}, sort_keys=True)
+
+
+@pytest.mark.parametrize("site", [1, 2])
+def test_ip2c_root_route_is_passed_right_after_site_selection(tmp_path, site):
+    a, calls, _ = make_abi5(tmp_path, log=GOOD)
+    base = "0x%08X" % (0x43400000 + (site - 1) * 0x10000)
+    a._run = lambda argv, **kw: subprocess.CompletedProcess(
+        argv, 0, _receipt(pin_router_base=base, swd_route="0x000000000032")
+        if argv[-2] == "admit" else "revoked", "")
+    assert a.run(site, "probe", deadline=time.monotonic() + 5,
+                 cancel=threading.Event())["result"] == "PASS"
+    argv = calls["popen"][-1]
+    at = argv.index(f"plasma_swd site {site}")
+    assert argv[at + 1:at + 3] == ["-c", "plasma_swd route 0x000000000032"]
+    assert argv.count("plasma_swd route 0x000000000032") == 1
+
+
+def test_ip2c_fixed_pin_receipt_passes_no_route(tmp_path):
+    a, calls, _ = make_abi5(tmp_path, log=GOOD)
+    assert a.run(2, "probe", deadline=time.monotonic() + 5,
+                 cancel=threading.Event())["result"] == "PASS"
+    assert not any("route" in part for part in calls["popen"][-1])
+
+
+@pytest.mark.parametrize("stdout", [
+    "SITE_ADMISSION_RECORD_ISSUED",                                    # v3: no route facts
+    _receipt(pin_router_base="none"),                                  # half missing
+    _receipt(pin_router_base="0x43400000", swd_route="0x000000000032"),  # Site 1 window
+    _receipt(pin_router_base="0x43410000", swd_route="0x32"),            # not fixed width
+    _receipt(pin_router_base="0x43410000", swd_route="0x00000000003f"),  # lower case
+    _receipt(pin_router_base="none", swd_route="0x000000000032"),
+    _receipt(pin_router_base="none", swd_route="none") + "\n" +
+    _receipt(pin_router_base="none", swd_route="none"),                # two receipts
+])
+def test_ip2c_malformed_route_receipt_is_revoked_before_openocd(tmp_path, stdout):
+    a, calls, _ = make_abi5(tmp_path, log=GOOD)
+    revoked = []
+
+    def run(argv, **kw):
+        if argv[-2] == "revoke":
+            revoked.append(argv[-1])
+            return subprocess.CompletedProcess(argv, 0, "revoked", "")
+        return subprocess.CompletedProcess(argv, 0, stdout, "")
+
+    a._run = run
+    with pytest.raises(worker.TransportDenied, match="ADMISSION_RECEIPT_ROUTE_INVALID"):
+        a.run(2, "probe", deadline=time.monotonic() + 5, cancel=threading.Event())
+    assert calls["popen"] == [] and revoked == ["2"]
+
+
+def test_ip2c_route_needs_exactly_one_site_selection():
+    with pytest.raises(worker.TransportDenied, match="OPENOCD_SITE_SELECTION_INVALID"):
+        abi5.with_route(["openocd", "-c", "init"], "plasma_swd", 2, "0x000000000032")
+    assert abi5.with_route(["a"], "plasma_swd", 2, None) == ["a"]
 
 
 # --- C-1 lease op and C-2 wiring ------------------------------------------------------

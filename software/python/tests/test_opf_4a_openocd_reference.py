@@ -734,8 +734,9 @@ def test_runtime_flash_records_stage_timing_and_site_worker_timing(monkeypatch):
         def admission_with_root_timing(argv, **kw):
             done = admitted(argv, **kw)
             if argv[-2] == "admit":
-                done.stdout += "\nPLASMA_SWD_SITE_ADMISSION=" + json.dumps(
+                done.stdout = "PLASMA_SWD_SITE_ADMISSION=" + json.dumps(
                     {"result": "SITE_ADMISSION_RECORD_ISSUED",
+                     "pin_router_base": "none", "swd_route": "none",
                      "timing_ms": {"total": 12.5, "lock_and_fence": 0.4}})
             return done
 

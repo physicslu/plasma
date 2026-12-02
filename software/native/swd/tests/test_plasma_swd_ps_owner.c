@@ -51,6 +51,29 @@ static void journal_text(char *buf, size_t cap, const char *status)
              BOOT, FW, IMG, MAN, SID, status);
 }
 
+#define R1 0x43400000u /* Site 1 Pin Router window */
+
+static int poke(uint32_t address, uint32_t value)
+{
+    int fd = open(P.devmem, O_RDWR);
+    int ok = fd >= 0 && pwrite(fd, &value, 4, address) == 4;
+    if (fd >= 0)
+        close(fd);
+    return ok ? 0 : -1;
+}
+
+static uint32_t peek(uint32_t address)
+{
+    uint32_t v = 0xFFFFFFFFu;
+    int fd = open(P.devmem, O_RDONLY);
+    if (fd >= 0) {
+        if (pread(fd, &v, 4, address) != 4)
+            v = 0xFFFFFFFFu;
+        close(fd);
+    }
+    return v;
+}
+
 static int make_devmem(uint32_t status)
 {
     int fd = open(P.devmem, O_CREAT | O_RDWR | O_TRUNC, 0600);
@@ -128,8 +151,47 @@ int main(int argc, char **argv)
     snprintf(boot, sizeof(boot), "%s\n", BOOT);
     CHECK(put(P.boot_id, boot, 0644) == 0);
 
-    /* Loaded Image, no admission record, no electrical file => attach. */
+    /* Route selection is shape-checked before anything is mapped: a GPIO
+     * pad, a missing endpoint, a native endpoint or bits above pad 11. */
+    static const uint64_t bad[] = {0x132u, 0x2u, 0x3u, 0x42u, 0x332u,
+                                   UINT64_C(0x2000000000003), 0u};
+    for (unsigned i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
+        CHECK(plasma_swd_ps_owner_select_route(bad[i]) == PLASMA_SWD_BAD_ARG);
+
+    /* Universal Image route selected, but the Site 1 window does not
+     * identify as a Pin Router => fail closed, no SWD enable and no
+     * fallback to fixed pins. */
+    CHECK(plasma_swd_ps_owner_select_route(0x32u) == PLASMA_SWD_OK);
+    CHECK(poke(R1 + 0x0, 0x12345678u) == 0);
+    CHECK(plasma_swd_ps_owner_attach(why, sizeof(why)) != PLASMA_SWD_OK);
+    CHECK(strcmp(why, "PS_OWNER_ROUTER_IDENTITY_DENIED") == 0);
+    CHECK(devmem_word(0x38) == 0u && devmem_word(0x28) == 0u);
+    CHECK(poke(R1 + 0x0, 0x504D5558u) == 0 && poke(R1 + 0x4, 0x00020000u) == 0);
+    CHECK(plasma_swd_ps_owner_attach(why, sizeof(why)) != PLASMA_SWD_OK);
+    CHECK(strcmp(why, "PS_OWNER_ROUTER_IDENTITY_DENIED") == 0); /* ABI major 2 */
+    CHECK(poke(R1 + 0x4, 0x00010000u) == 0 && poke(R1 + 0x8, 0x0000000Eu) == 0);
+    CHECK(plasma_swd_ps_owner_attach(why, sizeof(why)) != PLASMA_SWD_OK);
+    CHECK(strcmp(why, "PS_OWNER_ROUTER_IDENTITY_DENIED") == 0); /* no SWD engine */
+    CHECK(poke(R1 + 0x8, 0x0000000Fu) == 0 && poke(R1 + 0x50, 1u) == 0);
+    CHECK(plasma_swd_ps_owner_attach(why, sizeof(why)) != PLASMA_SWD_OK);
+    CHECK(strcmp(why, "PS_OWNER_ROUTER_NOT_IDLE") == 0); /* native lease held */
+    CHECK(peek(R1 + 0x50) == 1u && peek(R1 + 0x100) == 0u); /* never released */
+    CHECK(poke(R1 + 0x50, 0u) == 0);
+    /* A regular file never acknowledges COMMIT (STATUS stays 0): the owner
+     * reports the commit failure, clears its SHADOW and never enables SWD. */
+    CHECK(plasma_swd_ps_owner_attach(why, sizeof(why)) != PLASMA_SWD_OK);
+    CHECK(strcmp(why, "PS_OWNER_ROUTE_COMMIT_FAILED") == 0);
+    CHECK(peek(R1 + 0x48) == 1u && peek(R1 + 0x100) == 0u && peek(R1 + 0x104) == 0u);
+    CHECK(devmem_word(0x38) == 0u && devmem_word(0x28) == 0u);
+    CHECK(peek(R1 + 0x50) == 0u && peek(R1 + 0x10) == 0u);
+
+    /* Fixed-pin SWD Image (no route selected, a fresh OpenOCD process): the
+     * Pin Router window is never touched, even though it holds garbage. */
+    CHECK(plasma_swd_ps_owner_test_reset_route() == PLASMA_SWD_OK);
+    CHECK(poke(R1 + 0x0, 0xDEADBEEFu) == 0 && poke(R1 + 0x48, 0u) == 0);
     CHECK(plasma_swd_ps_owner_attach(why, sizeof(why)) == PLASMA_SWD_OK);
+    CHECK(strcmp(why, "PS_OWNER_ATTACHED") == 0);
+    CHECK(peek(R1 + 0x0) == 0xDEADBEEFu && peek(R1 + 0x48) == 0u);
     CHECK(devmem_word(0x38) == 1u && devmem_word(0x28) == 1u);
     CHECK(plasma_swd_openocd5088_owner_ready() == 0);
     /* Hot path does no file I/O: later file changes do not revoke words. */
@@ -139,6 +201,7 @@ int main(int argc, char **argv)
     /* Second attach in the same process is refused. */
     CHECK(plasma_swd_ps_owner_attach(why, sizeof(why)) != PLASMA_SWD_OK);
     CHECK(strcmp(why, "PS_OWNER_ALREADY_ATTACHED") == 0);
+    CHECK(plasma_swd_ps_owner_select_route(0x32u) == PLASMA_SWD_BAD_ARG); /* attached */
 
     /* A regular file cannot emulate CONTROL acknowledgement, so safe-off
      * must stop after CONTROL=0 and NOT write MODE=0. */

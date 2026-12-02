@@ -7,6 +7,7 @@
 #include "plasma_swd_openocd5088_binding.h"
 #include "plasma_swd_ps_mapping.h"
 #include "plasma_swd_fifo_core.h"
+#include "plasma_swd_site_route.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -14,6 +15,8 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+#define ROUTER_MAX_POLLS 64u
 
 #ifdef PLASMA_SWD_HOST_TEST
 #define TRUSTED_UID geteuid() /* Host-only: unprivileged test fixtures */
@@ -89,6 +92,8 @@ static struct {
     struct plasma_swd_ps_mapping mapping;
     struct plasma_swd_lease_word_port lease;
     struct plasma_swd_fifo fifo;
+    struct plasma_pin_router router;
+    uint64_t route;            /* caller-selected SWD route; 0 = fixed pins */
     bool paths_overridden;
     struct plasma_swd_ps_paths override;
 } g = {.fd = -1};
@@ -136,6 +141,14 @@ void plasma_swd_ps_owner_set_paths_for_host_test(
     g.override = *paths;
     g.paths_overridden = true;
 }
+
+int plasma_swd_ps_owner_test_reset_route(void)
+{
+    if (g.attached)
+        return PLASMA_SWD_NOT_READY;
+    g.route = 0;
+    return PLASMA_SWD_OK;
+}
 #endif
 
 int plasma_swd_ps_owner_select_site(unsigned int site_id)
@@ -149,6 +162,14 @@ int plasma_swd_ps_owner_select_site(unsigned int site_id)
 unsigned int plasma_swd_ps_owner_selected_site(void)
 {
     return g.site;
+}
+
+int plasma_swd_ps_owner_select_route(uint64_t route)
+{
+    if (g.attached || plasma_swd_route_check(route) != PLASMA_PR_OK)
+        return PLASMA_SWD_BAD_ARG;
+    g.route = route;
+    return PLASMA_SWD_OK;
 }
 
 static void set_err(char *err, size_t len, const char *msg)
@@ -180,6 +201,7 @@ int plasma_swd_ps_owner_attach(char *err, size_t err_len)
     memset(&g.mapping, 0, sizeof(g.mapping));
     memset(&g.lease, 0, sizeof(g.lease));
     memset(&g.fifo, 0, sizeof(g.fifo));
+    memset(&g.router, 0, sizeof(g.router));
     struct plasma_swd_owner_lock fresh = {.fd = -1, .site_fd = -1};
     fresh.epoch = g.lock.epoch;
     g.lock = fresh;
@@ -238,19 +260,43 @@ int plasma_swd_ps_owner_attach(char *err, size_t err_len)
         release_all();
         return PLASMA_SWD_NOT_READY;
     }
-    int recovered = 0;
-    if (plasma_swd_fifo_recover_off(&g.fifo, &recovered) != PLASMA_SWD_OK) {
-        /* Busy, invalid mode or uncertain MMIO: leave the Site untouched. */
-        set_err(err, err_len, "PS_OWNER_STALE_SITE_NOT_RECOVERABLE");
-        release_all();
-        return PLASMA_SWD_NOT_READY;
+    if (g.route) {
+        const struct plasma_pin_router_io rio =
+            plasma_swd_ps_mapping_router_io(&g.mapping);
+        if (plasma_swd_ps_mapping_attach_router(&g.mapping, g.fd,
+                                                PLASMA_SWD_ROUTER_BASE(g.site)) ||
+            plasma_pin_router_init(&g.router, &rio, g.site,
+                                   PLASMA_SWD_ROUTER_BASE(g.site),
+                                   ROUTER_MAX_POLLS) != PLASMA_PR_OK) {
+            set_err(err, err_len, "PS_OWNER_ROUTER_MAPPING_DENIED");
+            release_all();
+            return PLASMA_SWD_NOT_READY;
+        }
     }
-    int rc = plasma_swd_fifo_admit(&g.fifo);
+    struct plasma_swd_site_route_report report;
+    int rc = plasma_swd_site_engage(&g.fifo, g.route ? &g.router : NULL,
+                                    g.route, &report);
     if (rc) {
-        /* MODE may already be NORMAL: uncertain; no further MMIO. */
-        set_err(err, err_len, rc == PLASMA_SWD_NOT_READY
-                ? "PS_OWNER_SITE_NOT_OFF_OR_ID_MISMATCH"
-                : "PS_OWNER_SITE_ENABLE_UNCERTAIN");
+        static const char *const why[] = {
+            [PLASMA_SWD_ROUTE_STAGE_ARG] = "PS_OWNER_ROUTE_ARGUMENT_DENIED",
+            /* Busy, invalid mode or uncertain MMIO: leave the Site untouched. */
+            [PLASMA_SWD_ROUTE_STAGE_SWD_OFF] = "PS_OWNER_STALE_SITE_NOT_RECOVERABLE",
+            [PLASMA_SWD_ROUTE_STAGE_IDENTITY] = "PS_OWNER_ROUTER_IDENTITY_DENIED",
+            [PLASMA_SWD_ROUTE_STAGE_ROUTE] = "PS_OWNER_ROUTE_INVALID",
+            [PLASMA_SWD_ROUTE_STAGE_PRECHECK] = "PS_OWNER_ROUTER_NOT_IDLE",
+            [PLASMA_SWD_ROUTE_STAGE_STALE] = "PS_OWNER_STALE_ROUTE_NOT_CLEARED",
+            [PLASMA_SWD_ROUTE_STAGE_COMMIT] = "PS_OWNER_ROUTE_COMMIT_FAILED",
+            [PLASMA_SWD_ROUTE_STAGE_POSTCHECK] = "PS_OWNER_ROUTE_READBACK_MISMATCH",
+        };
+        if (report.stage == PLASMA_SWD_ROUTE_STAGE_SWD_ENABLE)
+            /* MODE may already be NORMAL: uncertain; no further MMIO. */
+            set_err(err, err_len, rc == PLASMA_SWD_NOT_READY
+                    ? "PS_OWNER_SITE_NOT_OFF_OR_ID_MISMATCH"
+                    : "PS_OWNER_SITE_ENABLE_UNCERTAIN");
+        else
+            set_err(err, err_len, report.stage > 0 &&
+                    report.stage < PLASMA_SWD_ROUTE_STAGE_SWD_ENABLE
+                    ? why[report.stage] : "PS_OWNER_SITE_ENABLE_UNCERTAIN");
         release_all();
         return PLASMA_SWD_NOT_READY;
     }
@@ -261,8 +307,15 @@ int plasma_swd_ps_owner_attach(char *err, size_t err_len)
         return PLASMA_SWD_NOT_READY;
     }
     g.attached = true;
-    set_err(err, err_len, recovered ? "PS_OWNER_ATTACHED_AFTER_STALE_OFF"
-                                    : "PS_OWNER_ATTACHED");
+    if (g.route && err && err_len)
+        snprintf(err, err_len, "%s ROUTE_ACTIVE=0x%012llX%s",
+                 report.recovered ? "PS_OWNER_ATTACHED_AFTER_STALE_OFF"
+                                  : "PS_OWNER_ATTACHED",
+                 (unsigned long long)report.active,
+                 report.stale_route ? " STALE_ROUTE_CLEARED" : "");
+    else
+        set_err(err, err_len, report.recovered ? "PS_OWNER_ATTACHED_AFTER_STALE_OFF"
+                                               : "PS_OWNER_ATTACHED");
     return PLASMA_SWD_OK;
 }
 
@@ -275,21 +328,27 @@ int plasma_swd_ps_owner_set_half_period(uint32_t half)
 
 int plasma_swd_ps_owner_safe_off(char *err, size_t err_len)
 {
-    int recovered = 0;
+    struct plasma_swd_site_route_report report;
     if (!g.attached) {
         set_err(err, err_len, "SAFE_OFF_SKIPPED_NOT_ATTACHED");
         return PLASMA_SWD_NOT_READY;
     }
     /* Still under this process's Site lock. The FIFO may
      * be software-blocked after a failed transfer; the hardware state is
-     * what decides: not busy -> discard (never replay) and switch OFF. */
-    const int rc = plasma_swd_fifo_recover_off(&g.fifo, &recovered);
+     * what decides: not busy -> discard (never replay) and switch OFF.
+     * The route is cleared only after that MODE_OFF is proven. */
+    const int rc = plasma_swd_site_release(&g.fifo, g.route ? &g.router : NULL,
+                                           &report);
     if (rc != PLASMA_SWD_OK) {
-        set_err(err, err_len, rc == PLASMA_SWD_IO_UNCERTAIN
-                ? "SAFE_OFF_UNCERTAIN" : "SAFE_OFF_SKIPPED_SITE_BUSY_OR_INVALID");
+        if (report.stage == PLASMA_SWD_ROUTE_STAGE_CLEANUP)
+            set_err(err, err_len, "SAFE_OFF_ROUTE_CLEAR_UNVERIFIED");
+        else
+            set_err(err, err_len, rc == PLASMA_SWD_IO_UNCERTAIN
+                    ? "SAFE_OFF_UNCERTAIN" : "SAFE_OFF_SKIPPED_SITE_BUSY_OR_INVALID");
         return rc;
     }
-    set_err(err, err_len, "SAFE_OFF_MODE_OFF_VERIFIED");
+    set_err(err, err_len, g.route ? "SAFE_OFF_MODE_OFF_VERIFIED ROUTE_CLEARED"
+                                   : "SAFE_OFF_MODE_OFF_VERIFIED");
     return PLASMA_SWD_OK;
 }
 

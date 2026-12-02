@@ -95,6 +95,96 @@ int plasma_swd_ps_mapping_attach(
     return PLASMA_SWD_OK;
 }
 
+static bool router_offset(uint32_t off, bool write)
+{
+    switch (off) {
+    case PLASMA_PR_REG_GPIO_DIR: case PLASMA_PR_REG_NATIVE_LOCK:
+    case PLASMA_PR_REG_COMMIT: case PLASMA_PR_REG_SHADOW_LO:
+    case PLASMA_PR_REG_SHADOW_HI:
+        return true;
+    case PLASMA_PR_REG_MAGIC: case PLASMA_PR_REG_VERSION:
+    case PLASMA_PR_REG_CAPABILITY: case PLASMA_PR_REG_GPIO_OUT:
+    case PLASMA_PR_REG_GPIO_IN: case PLASMA_PR_REG_GPIO_OD:
+    case PLASMA_PR_REG_PAD_OE: case PLASMA_PR_REG_STATUS:
+    case PLASMA_PR_REG_ACTIVE_LO: case PLASMA_PR_REG_ACTIVE_HI:
+        return !write;
+    default:
+        return false;
+    }
+}
+
+static volatile uint32_t *router_word(struct plasma_swd_ps_mapping *m,
+                                      uint32_t address, bool write)
+{
+    if (!m || !m->active || !m->router_mapped || m->pid != getpid() ||
+        address < m->router_base || (address & 3u) != 0u ||
+        address - m->router_base >= PLASMA_PR_WINDOW ||
+        !router_offset(address - m->router_base, write) ||
+        plasma_swd_native_words_ready(&m->native) != PLASMA_SWD_OK)
+        return NULL;
+    return (volatile uint32_t *)m->router_mapped +
+           (address - m->router_base) / sizeof(uint32_t);
+}
+
+static int router_read(void *ctx, uint32_t address, uint32_t *value)
+{
+    volatile uint32_t *word = router_word(ctx, address, false);
+    if (!word || !value)
+        return -1;
+    plasma_swd_native_words_dmb();
+    const uint32_t v = *word;
+    plasma_swd_native_words_dmb();
+    *value = v;
+    return 0;
+}
+
+static int router_write(void *ctx, uint32_t address, uint32_t value)
+{
+    struct plasma_swd_ps_mapping *m = ctx;
+    volatile uint32_t *word = router_word(m, address, true);
+    const uint32_t off = m ? address - m->router_base : 0u;
+    /* The SWD owner only ever clears GPIO direction and never takes the
+     * native (UART/SPI/IIC) output lease. */
+    if (!word || ((off == PLASMA_PR_REG_GPIO_DIR ||
+                   off == PLASMA_PR_REG_NATIVE_LOCK) && value != 0u))
+        return -1;
+    *word = value;
+    plasma_swd_native_words_dmb();
+    return 0;
+}
+
+int plasma_swd_ps_mapping_attach_router(struct plasma_swd_ps_mapping *m,
+                                        int fd, uint32_t router_base)
+{
+    if (!m || !m->active || m->router_mapped || fd < 0 ||
+        m->pid != getpid() ||
+        router_base != PLASMA_SWD_ROUTER_BASE(m->native.site))
+        return PLASMA_SWD_BAD_ARG;
+#ifdef PLASMA_SWD_HOST_TEST
+    struct stat st;
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) ||
+        st.st_size < (off_t)router_base ||
+        (uint64_t)st.st_size - (uint64_t)router_base < PLASMA_PR_WINDOW)
+        return PLASMA_SWD_NOT_READY;
+#endif
+    if (plasma_swd_native_words_ready(&m->native) != PLASMA_SWD_OK)
+        return PLASMA_SWD_NOT_READY;
+    void *page = mmap(NULL, PLASMA_PR_WINDOW, PROT_READ | PROT_WRITE,
+                      MAP_SHARED, fd, (off_t)router_base);
+    if (page == MAP_FAILED)
+        return PLASMA_SWD_NOT_READY;
+    m->router_mapped = page;
+    m->router_base = router_base;
+    return PLASMA_SWD_OK;
+}
+
+struct plasma_pin_router_io plasma_swd_ps_mapping_router_io(
+    struct plasma_swd_ps_mapping *m)
+{
+    return (struct plasma_pin_router_io){
+        .context = m, .read32 = router_read, .write32 = router_write};
+}
+
 void plasma_swd_ps_mapping_detach(struct plasma_swd_ps_mapping *m)
 {
     if (!m || !m->active)
@@ -103,6 +193,10 @@ void plasma_swd_ps_mapping_detach(struct plasma_swd_ps_mapping *m)
      * Caller must unbind FIFO before releasing mapping/owner lock.
      */
     plasma_swd_native_words_retire(&m->native);
+    if (m->router_mapped && m->pid == getpid())
+        (void)munmap(m->router_mapped, PLASMA_PR_WINDOW);
+    m->router_mapped = NULL;
+    m->router_base = 0;
     if (m->mapped && m->pid == getpid())
         (void)munmap(m->mapped, m->mapped_bytes);
     m->mapped = NULL;

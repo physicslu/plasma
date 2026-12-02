@@ -38,7 +38,11 @@ GOLDEN_RECOVERY_SHA256 = "c6768695213c4a9725108351310dc2e23fa4029dbfe9120e155c67
 # 0x43500000); guarded_windows() extends kernel and /dev/mem owner exclusion
 # to every selected window. "register-diagnostic" resources grant only the
 # PPU-exclusive diagnostic lease: no Site admission, lock or programming
-# (Sites 3/4 SWD included). AMD native IP has no identity words here.
+# (Sites 3/4 SWD included). "site-owner-route" (IP-2C) is the Pin Router of a
+# PROGRAMMING Site: only that Site's admitted SWD owner may map it, under the
+# same Site lock and reload fence, to commit/clear its SWD route; it grants
+# no native (UART/SPI/IIC) lease and no other Site. AMD native IP has no
+# identity words here.
 # name: (type, site, base, size, ((offset, word), ...), access)
 MMIO_RESOURCES = {
     "swd-v5-site1": ("swd-site", 1, 0x43C01000, 0x1000,
@@ -58,7 +62,9 @@ MMIO_RESOURCES = {
     "irq-intc-v1": ("irq-controller", 0, 0x43500000, 0x10000, (),
                     "register-diagnostic"),
     **{f"{name}-site{site}": (kind, site, base + (site - 1) * 0x10000, 0x10000,
-                              words, "register-diagnostic")
+                              words, "site-owner-route"
+                              if kind == "pin-router" and site in (1, 2)
+                              else "register-diagnostic")
        for name, kind, base, words in (
            ("uart16550", "native-uart", 0x43100000, ()),
            ("quad-spi", "native-spi", 0x43200000, ()),
@@ -69,6 +75,13 @@ MMIO_RESOURCES = {
 }
 # Sites whose SWD window may be admitted for native programming (ADR-0007).
 PROGRAMMING_SITES = (1, 2)
+# PYNQ-Z2 board fact for the Universal Image (pl/projects/multi-protocol-
+# native/board_profiles.tcl): pads 0/1 of Sites 1/2 are the JA/JB pins 1/2
+# that the fixed-pin SWD Image drives as SWCLK/SWDIO (Y18/Y19, W14/Y14).
+# 48-bit Pin Router route, one 4-bit selector per pad: pad 0 = SWCLK (2),
+# pad 1 = SWDIO (3), every other pad DISABLED. Kept in this protected tree
+# next to the windows it applies to; a Manifest cannot choose pads.
+SITE_SWD_ROUTES = {1: 0x000000000032, 2: 0x000000000032}
 
 
 def _policy_disjoint() -> None:
@@ -468,6 +481,35 @@ def site_page(release, site: int) -> tuple[int, int]:
     return base, base + size
 
 
+def site_windows(release, site: int) -> tuple[tuple[int, int], ...]:
+    """[low, high) windows a Site's admitted SWD owner may map: its SWD page
+    and, when the Image declares it, the same Site's Pin Router window."""
+    low, high = site_page(release, site)
+    windows = [(low, high)]
+    router = site_router(release, site)
+    if router is not None:
+        windows.append((router[0], router[0] + 0x10000))
+    return tuple(windows)
+
+
+def site_router(release, site: int) -> tuple[int, int] | None:
+    """(Pin Router base, SWD route) of a programming Site, or None for an
+    Image without that Site's Pin Router (the fixed-pin SWD Image)."""
+    need(site in PROGRAMMING_SITES, "SITE_PAGE_DENIED")
+    if not getattr(release, "mmio_resources", ()):
+        return None
+    try:
+        resources = devmem_resources(release)
+    except TargetSafetyDenied as exc:
+        raise TargetSafetyDenied("SITE_PAGE_DENIED") from exc
+    router = resources.get(f"pin-router-site{site}")
+    if router is None:
+        return None
+    need(router[:2] == ("pin-router", site) and router[5] == "site-owner-route" and
+         router[3] == 0x10000, "SITE_ROUTER_POLICY_INVALID")
+    return router[2], SITE_SWD_ROUTES[site]
+
+
 def cooperating_site_owners(*, release, admitting_site: int, boot_id: str,
                             session_id: str, procroot: Path = PROC,
                             now: float | None = None) -> dict[str, int]:
@@ -600,8 +642,9 @@ def _devmem_unproven(pid: str, devmem_maps, owners: dict, release) -> tuple[str,
     """None when ``pid`` is a proven other-Site owner mapping only its page."""
     if pid not in owners:
         return "OWNER_UNPROVEN", "LOCK"
-    low, high = site_page(release, owners[pid])
-    if not all(low <= offset and offset + size <= high for offset, size in devmem_maps):
+    windows = site_windows(release, owners[pid])
+    if not all(any(low <= offset and offset + size <= high for low, high in windows)
+               for offset, size in devmem_maps):
         return "MAPPING_OUTSIDE_SITE_PAGE", "MAPS"
     return None
 
