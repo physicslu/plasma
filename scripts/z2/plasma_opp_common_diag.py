@@ -128,7 +128,7 @@ def admit(*, protected_root: Path):
 def universal_image_id(site_present: int, capabilities: int) -> int:
     count = bin(site_present).count("1")
     digest = hashlib.sha256(
-        f"plasma-multi-v2:pynq-z2:{count}:{capabilities}".encode()).hexdigest()
+        f"plasma-multi-v3:pynq-z2:{count}:{capabilities}".encode()).hexdigest()
     return int(digest[:32], 16)
 
 

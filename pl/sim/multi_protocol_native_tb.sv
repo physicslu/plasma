@@ -27,17 +27,16 @@ module multi_protocol_native_tb;
     always #10 ps_clk_q = !ps_clk_q;       // PYNQ-Z2 50 MHz PS reference
     wire ps_clk = ps_clk_q, ps_porb_w = ps_porb, ps_srstb_w = ps_srstb;
     wire [11:0] pads [1:4];
-    logic [4:1] permit = '1, fault = '0;
 
     system_wrapper dut (
         .FIXED_IO_ps_clk(ps_clk), .FIXED_IO_ps_porb(ps_porb_w), .FIXED_IO_ps_srstb(ps_srstb_w),
-        .site1_pads(pads[1]), .site1_permit(permit[1]), .site1_fault(fault[1])
+        .site1_pads(pads[1])
 `ifdef PLASMA_SITE2
-        , .site2_pads(pads[2]), .site2_permit(permit[2]), .site2_fault(fault[2])
+        , .site2_pads(pads[2])
 `endif
 `ifdef PLASMA_SITE4
-        , .site3_pads(pads[3]), .site3_permit(permit[3]), .site3_fault(fault[3])
-        , .site4_pads(pads[4]), .site4_permit(permit[4]), .site4_fault(fault[4])
+        , .site3_pads(pads[3])
+        , .site4_pads(pads[4])
 `endif
     );
 
@@ -867,6 +866,8 @@ module multi_protocol_native_tb;
 
     // Fault / permit loss: immediate Hi-Z, register clear, no silent resume,
     // explicit recommit; another Site's concurrent traffic is unaffected.
+    // IP-2E: the image has no PERMIT/FAULT pins (inputs are the BD constants
+    // one/zero), so the TB forces the Site 1 guard inputs inside the BD.
     task automatic safety_checks();
         logic [47:0] r = set_pad(identity_route(), 4, 4'd1);   // pad 4 as GPIO output
         logic [31:0] g = gpio_base(1);
@@ -885,7 +886,7 @@ module multi_protocol_native_tb;
                 begin
                     if (HAS_UART) uart_send(1, '{8'hF0, 8'h0F, 8'hAA, 8'h55});
                     #(15us);
-                    if (round == 0) fault[1] = 1'b1; else permit[1] = 1'b0;
+                    if (round == 0) force dut.system_i.pad_site1.fault_i = 1'b1; else force dut.system_i.pad_site1.permit_i = 1'b0;
                     #(1);
                     check(pads[1][4] === 1'b0 && (!HAS_UART || pads[1][2] === 1'b0),
                           $sformatf("%s: pads not released immediately", what));
@@ -902,7 +903,7 @@ module multi_protocol_native_tb;
                     expect_rd(g + 'h010, 0, $sformatf("%s GPIO_DIR unchanged", what));
                     expect_rd(g + 'h04C, 0, $sformatf("%s STATUS.SAFE clear", what), 32'h8);
                     #(20us);
-                    if (round == 0) fault[1] = 1'b0; else permit[1] = 1'b1;
+                    if (round == 0) release dut.system_i.pad_site1.fault_i; else release dut.system_i.pad_site1.permit_i;
                     #(2us);
                     check(pads[1][4] === 1'b0 && (!HAS_UART || pads[1][2] === 1'b0),
                           $sformatf("%s: outputs resumed without a fresh commit", what));
