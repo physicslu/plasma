@@ -468,6 +468,12 @@ module multi_protocol_native_tb;
             begin
                 int rejected = g_site[1].flash.rejected_writes;
                 spi_xfer(s, '{8'h02, 8'h00, 8'h11, 8'h00, 8'h00}, rx);
+                // The device judges the command at the CS rising edge at the
+                // pad, which can land after the SSR write's AXI response:
+                // observe the counter only once CS is high (bounded wait).
+                for (int i = 0; i < 1000 && g_site[1].flash.cs_n !== 1'b1; i++) #(10);
+                #(1);
+                check(g_site[1].flash.cs_n === 1'b1, "SPI CS not released after program without WREN");
                 check(g_site[1].flash.rejected_writes == rejected + 1, "SPI program without WREN not rejected by device");
                 spi_xfer(s, '{8'h03, 8'h00, 8'h11, 8'h00, 8'h00}, rx);
                 check(rx[4] == pattern(1, 1, 0), $sformatf("SPI memory changed without WREN %s", hex(rx)));
