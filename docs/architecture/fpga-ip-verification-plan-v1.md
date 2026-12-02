@@ -52,3 +52,27 @@ All results below are host-only (Vivado host build and xsim). FPGA load, Linux d
 - **Native IP simulation V1-V3** at `ab6a737633b7` via Path 2 `--simulate all` (production BD, actual AMD UART16550 / Quad SPI / IIC / Interconnect / INTC / clocking / reset models, Zynq-7000 VIP on M_AXI_GP0, independent UART, SPI NOR and I2C EEPROM + clock-stretch peers): four-Site Universal run 46607236548, 18418 checks, 0 errors; four-Site SWD+IIC run 46609688170, 16161 checks, 0 errors. Covers Common/LT02/GPIO/SWD-v5 identity, UART 8N1/8E1/parity/framing/loopback, SPI modes 0-3 and NOR erase/program/read/WREN rejection, IIC write/repeated-START read/NACK recovery/clock stretch, four-Site concurrent traffic and isolation, all 20 fixed IRQ slots with mask/ACK/level re-latch and simultaneous attribution, lease/SWD ownership, atomic commit, disabled selectors, absent-window read/write DECERR, fault/permit injection and PL reset.
 - **CDC disposition:** SPI 100↔50 MHz crossings safely timed or inside the AMD IP's xpm_cdc; INTC marks only SPI slots asynchronous (2-FF). UART: 4 CDC-11 endpoints per Universal image are the AMD UART16550 sampling the 48 MHz XIN clock net as data with its own false path (`GENERATING_EXTERNAL_XIN.XIN`, run 46611201930 `cdc_details.rpt`); vendor design, no project waiver.
 - **Open (not waived):** missing external I/O delays (56 in / 48 out, DIB timing unknown); 12 PLIO-6 + 12 REQP-1617 SPI IOB warnings behind the Pin Router; 4 LUTAR-1 pad-guard async clears; Z010 SWD+UART +0.008 ns and Z010 Universal 87.3% LUT margins; Z7-LITE PS DDR/MIO preset unverified; SPI reset settle requirement and DIB SPI CS pull-up; measured SCK/baud/SCL NOT_RUN.
+
+## IP-2B physical Register HIL (2026-12-02, PR #1601)
+
+Z2 PYNQ-Z2. The Universal artifact is from build source `c2c3c179d6cb` (run 46585973188), Bundle v3 `584c7ca8…`. Runtime kit `2938137ccbc8` comes from run 46787329353. Evidence is in `plasma-evidence/ip2-opf-fpga-hil-20261202/`.
+
+- **Load (B01):** protected Root `bundle-load` via Manager B1/B2/B3 succeeded, `IDENTITY_PASS` with per-window identity (Common, SWD-v5 1–4, Pin Router 1–4). Common: IMAGE_ID `81107e08…`, BUILD_ID = source[:32], CAPABILITIES 0x0F, SITE_PRESENT 0x0F, SITE_READY 0 (not faked).
+- **B02:** Common SCRATCH self-test; LT02 10/10 lengths match with CRC.
+- **B03:** SWD-v5 Sites 1–4 ID `0x0005000N`, STATUS/LEVELS/MODE/CONTROL 0 (OFF). No NORMAL mode, no DUT transaction.
+- **B04:** UART LCR 0x03 / IER 0, SPI SPICR 0x180 / DGIER 0, IIC CR 0 / GIE 0, INTC IER/MER 0. UART SCR and IIC RX_FIFO_PIRQ write/readback/restore. No transfer, no lease.
+- **B05:** read through the production Pin Router C core (Z2 gcc 11.2 ARMv7 build, C unit PASS on armv7l): MAGIC/VERSION 0x00010000, CAP 0x0F, ACTIVE 0, PAD_OE 0, NATIVE_LOCK 0, STATUS 0, GPIO DIR/OUT/OD 0. Full 48-bit SHADOW `0xDCBA98765432` staged and read back while ACTIVE and PAD_OE stayed 0; cleanup used 2 writes. LinuxMMIO write allowlists confine all 16 written addresses to SCR/PIRQ/SHADOW.
+- **B06:** a distinct value per Site in SHADOW, UART SCR and IIC PIRQ; each Site read back only its own value; all restored. This is register isolation evidence only, not a 4-Site programming claim.
+- **NOT_RUN:**
+  - Physical negative COMMIT/GPIO/NATIVE_LOCK writes: PERMIT low → SLVERR → imprecise abort on ARM. Evidenced by the AXI BFM in `test_site_pin_router_c_rtl.py` instead.
+  - PAD_OE=0 is digital evidence only; electrical Hi-Z is NOT_VERIFIED.
+  - Protocol traffic, external GPIO output, PERMIT/FAULT wiring, Site 3/4 programming, Flash write/erase.
+- **Rollback (B07):**
+  - FPGA Bundle `071985a3` (cd216fca3509) with `IDENTITY_PASS`.
+  - Active Set `bfc22721`.
+  - Runtime `3fb0d5a89e9b`.
+  - Root code `f8369ba8`.
+- **B08:** Blue Pill Site 2 DPIDR `0x1BA01477` through the original OpenOCD `plasma_swd` method, `SAFE_OFF_MODE_OFF_VERIFIED`, admission revoked. Z2 ends in the known-good SWD environment.
+- **Findings:**
+  - Local `plasmactl deploy z2-ps` failed with `CONTROL_PLANE_INSTALL_UNVERIFIED:ppu-bootstrap-deployment.py` and rolled back cleanly. The cause is not identified; the Manager HTTP deploy of the same kit succeeded.
+  - A diagnostic importing protected Root modules wrote `__pycache__` into the tree, so Root rollback was refused with `PRIVILEGED_CODE_EXTRA_FILE_DENIED`. The tool now sets `sys.dont_write_bytecode`.

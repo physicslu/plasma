@@ -32,8 +32,13 @@ GOLDEN_RECOVERY_SHA256 = "c6768695213c4a9725108351310dc2e23fa4029dbfe9120e155c67
 # Manifest may only *select* resource names from this table; base, size,
 # type, Site, ABI identity words and access class are device facts kept in
 # this protected tree, so a Manifest can never expand hardware authority.
-# All resources lie inside the bound Linux owner 0x43C00000-0x43C0FFFF.
-# 0x43C04000-0x43C0EFFF stays unallocated for future SWD Sites (#1569).
+# Windows inside the bound Linux owner 0x43C00000-0x43C0FFFF are SWD Sites,
+# Common and LT02. The #1569 four-Site image adds fixed native windows
+# OUTSIDE that owner (UART/SPI/IIC/Pin Router 0x431..0x434 + n*64 KiB, INTC
+# 0x43500000); guarded_windows() extends kernel and /dev/mem owner exclusion
+# to every selected window. "register-diagnostic" resources grant only the
+# PPU-exclusive diagnostic lease: no Site admission, lock or programming
+# (Sites 3/4 SWD included). AMD native IP has no identity words here.
 # name: (type, site, base, size, ((offset, word), ...), access)
 MMIO_RESOURCES = {
     "swd-v5-site1": ("swd-site", 1, 0x43C01000, 0x1000,
@@ -46,7 +51,34 @@ MMIO_RESOURCES = {
     "lt02-diag-v1": ("diagnostic", 0, 0x43C0F000, 0x1000,
                      ((0x000, 0x4C543032), (0x004, 0x00010000)),
                      "diagnostic-exclusive"),
+    "swd-v5-site3": ("swd-site", 3, 0x43C04000, 0x1000,
+                     ((0x000, 0x00050003),), "register-diagnostic"),
+    "swd-v5-site4": ("swd-site", 4, 0x43C05000, 0x1000,
+                     ((0x000, 0x00050004),), "register-diagnostic"),
+    "irq-intc-v1": ("irq-controller", 0, 0x43500000, 0x10000, (),
+                    "register-diagnostic"),
+    **{f"{name}-site{site}": (kind, site, base + (site - 1) * 0x10000, 0x10000,
+                              words, "register-diagnostic")
+       for name, kind, base, words in (
+           ("uart16550", "native-uart", 0x43100000, ()),
+           ("quad-spi", "native-spi", 0x43200000, ()),
+           ("axi-iic", "native-iic", 0x43300000, ()),
+           ("pin-router", "pin-router", 0x43400000,
+            ((0x000, 0x504D5558), (0x004, 0x00010000))))
+       for site in (1, 2, 3, 4)},
 }
+# Sites whose SWD window may be admitted for native programming (ADR-0007).
+PROGRAMMING_SITES = (1, 2)
+
+
+def _policy_disjoint() -> None:
+    windows = sorted((item[2], item[3]) for item in MMIO_RESOURCES.values())
+    for (base, size), (other, _) in zip(windows, windows[1:]):
+        if base + size > other:
+            raise AssertionError("MMIO_RESOURCES windows overlap")
+
+
+_policy_disjoint()
 # A devmem Manifest without ``mmio_resources`` is the historical two-Site
 # ABI-v5 geometry (0x43C01000, 0x2000) and keeps its exact legacy checks.
 LEGACY_DEVMEM_RESOURCES = ("swd-v5-site1", "swd-v5-site2")
@@ -294,22 +326,42 @@ def overlaps(start: int, size: int, base: int, length: int) -> bool:
     return size > 0 and start < base + length and start + size > base
 
 
+def guarded_windows(release) -> tuple[tuple[int, int], ...]:
+    """Owner window plus every declared resource window outside it.
+
+    Legacy and UIO Manifests keep the single bound owner window. A declared
+    devmem resource outside the owner has no kernel node of its own, so any
+    UIO/platform driver or /dev/mem mapping there is a conflict too.
+    """
+    windows = [(release.owner_base, release.owner_bytes)]
+    if getattr(release, "mmio_resources", ()):
+        for item in devmem_resources(release).values():
+            if not (release.owner_base <= item[2] and item[2] + item[3] <=
+                    release.owner_base + release.owner_bytes):
+                windows.append((item[2], item[3]))
+    return tuple(windows)
+
+
+def _in_windows(start: int, size: int, windows) -> bool:
+    return any(overlaps(start, size, base, length) for base, length in windows)
+
+
 def scan_kernel_owners(*, sysroot: Path, release) -> tuple[list[str], list[str]]:
     uio, platform = [], []
-    base, size = release.owner_base, release.owner_bytes
+    windows = guarded_windows(release)
     for item in sorted((sysroot / "class/uio").glob("uio*")):
         mapped = False
         for resource in sorted((item / "maps").glob("map*")):
             start = int((resource / "addr").read_text().strip(), 0)
             length = int((resource / "size").read_text().strip(), 0)
-            mapped |= overlaps(start, length, base, size)
+            mapped |= _in_windows(start, length, windows)
         if mapped and (item / "device/driver").exists():
             uio.append(item.name)
     for item in sorted((sysroot / "bus/platform/devices").iterdir()):
         if not (item / "driver").exists():
             continue
         name = re.match(r"^([0-9a-fA-F]+)\.", item.name)
-        conflict = bool(name and overlaps(int(name[1], 16), 1, base, size))
+        conflict = bool(name and _in_windows(int(name[1], 16), 1, windows))
         resource = item / "resource"
         if resource.exists():
             for line in resource.read_text().splitlines():
@@ -317,7 +369,7 @@ def scan_kernel_owners(*, sysroot: Path, release) -> tuple[list[str], list[str]]
                 need(len(parts) == 3, "PLATFORM_RESOURCE_FORMAT_DENIED")
                 lo, hi, flags = (int(x, 16) for x in parts)
                 if flags & 0x200:
-                    conflict |= overlaps(lo, hi + 1 - lo, base, size)
+                    conflict |= _in_windows(lo, hi + 1 - lo, windows)
         if conflict:
             platform.append(item.name)
     return uio, platform
@@ -365,6 +417,15 @@ def _proc_flocks(procroot: Path) -> dict[tuple[int, int], set[tuple[str, str]]]:
     return held
 
 
+def resource_site_bitmap(policy) -> int:
+    """One-based Site bitmap implied by Site-scoped policy entries."""
+    bitmap = 0
+    for item in policy:
+        if item[1]:
+            bitmap |= 1 << (item[1] - 1)
+    return bitmap
+
+
 def devmem_resources(release) -> dict[str, tuple]:
     """Root-admitted MMIO resources of a parsed devmem Image Manifest.
 
@@ -374,11 +435,14 @@ def devmem_resources(release) -> dict[str, tuple]:
     declared = tuple(getattr(release, "mmio_resources", ()) or ())
     names = declared or LEGACY_DEVMEM_RESOURCES
     need(release.expected_uio.get("backend") == "devmem" and
-         release.abi_version == 0x00050001 and release.site_bitmap == 3 and
+         release.abi_version == 0x00050001 and
          set(LEGACY_DEVMEM_RESOURCES) <= set(names) and
+         len(set(names)) == len(names) and
          all(name in MMIO_RESOURCES for name in names),
          "DEVMEM_RESOURCES_NOT_ADMITTED")
     resources = {name: MMIO_RESOURCES[name] for name in names}
+    need(release.site_bitmap == resource_site_bitmap(resources.values()),
+         "DEVMEM_RESOURCES_NOT_ADMITTED")
     low = min(item[2] for item in resources.values())
     high = max(item[2] + item[3] for item in resources.values())
     need(release.axi_base == low and release.axi_bytes == high - low and
@@ -388,7 +452,7 @@ def devmem_resources(release) -> dict[str, tuple]:
 
 
 def site_page(release, site: int) -> tuple[int, int]:
-    need(site in (1, 2), "SITE_PAGE_DENIED")
+    need(site in PROGRAMMING_SITES, "SITE_PAGE_DENIED")
     if not getattr(release, "mmio_resources", ()):
         # Historical geometry, unchanged.
         need(release.site_bitmap == 3 and release.axi_bytes == 0x2000,
@@ -508,6 +572,7 @@ def _holdings(targets: list[str], maps: str, release):
     hard = None
     devmem_fd = False
     devmem_maps: list[tuple[int, int]] = []
+    windows = guarded_windows(release)
     for target in targets:
         need(bool(target) and target != "UNKNOWN", "INCOMPLETE_FD_OBSERVATION")
         name = target.split(" (deleted)")[0]
@@ -526,7 +591,7 @@ def _holdings(targets: list[str], maps: str, release):
         elif device == "/dev/mem":
             lo, hi = (int(x, 16) for x in fields[0].split("-"))
             offset = int(fields[2], 16)
-            if overlaps(offset, hi - lo, release.owner_base, release.owner_bytes):
+            if _in_windows(offset, hi - lo, windows):
                 devmem_maps.append((offset, hi - lo))
     return hard, devmem_fd, devmem_maps
 

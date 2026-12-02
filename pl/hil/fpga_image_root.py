@@ -167,16 +167,27 @@ def parse_image_manifest_bytes(raw: bytes) -> ImageManifest:
          (type(data["site_bitmap_offset"]) is int and
           0 <= data["site_bitmap_offset"] <= 0xFFFFFFFF),
          "IMAGE_RELEASE_SITE_OFFSET_DENIED")
-    need(data["axi_bytes"] >= 16 and data["axi_bytes"] <= 0x100000 and
-         data["owner_bytes"] >= data["axi_bytes"] and
+    declared = data.get("mmio_resources") is not None
+    need(data["axi_bytes"] >= 16 and data["owner_bytes"] >= 16 and
          data["owner_bytes"] <= 0x100000 and
          data["axi_base"] % 4096 == 0 and data["owner_base"] % 4096 == 0 and
-         data["owner_base"] <= data["axi_base"] and
-         data["axi_base"] + data["axi_bytes"] <=
+         data["axi_base"] + data["axi_bytes"] <= 0x100000000 and
          data["owner_base"] + data["owner_bytes"] <= 0x100000000 and
          data["site_bitmap"] > 0, "IMAGE_RELEASE_APERTURE_DENIED")
+    if not declared:
+        # Historical single-owner geometry, unchanged.
+        need(data["axi_bytes"] <= 0x100000 and
+             data["owner_bytes"] >= data["axi_bytes"] and
+             data["owner_base"] <= data["axi_base"] and
+             data["axi_base"] + data["axi_bytes"] <=
+             data["owner_base"] + data["owner_bytes"],
+             "IMAGE_RELEASE_APERTURE_DENIED")
+    else:
+        # Declared Root-policy windows: span within the 16 MiB OPP planning
+        # budget; exact geometry is checked below against trusted policy.
+        need(data["axi_bytes"] <= 0x1000000, "IMAGE_RELEASE_APERTURE_DENIED")
     words = data["identity_words"]
-    need(type(words) is list and 2 <= len(words) <= 16 and
+    need(type(words) is list and 2 <= len(words) <= 32 and
          all(type(w) is list and len(w) == 3 and
              all(type(n) is int and 0 <= n <= 0xFFFFFFFF for n in w) and
              w[0] % 4 == 0 and w[0] + 4 <= data["axi_bytes"] and w[2] > 0
@@ -224,7 +235,7 @@ def parse_image_manifest_bytes(raw: bytes) -> ImageManifest:
     need(resources is None or devmem, "IMAGE_RESOURCES_REQUIRE_DEVMEM")
     if devmem and resources is not None:
         # Declared resources: names only, each a trusted Root policy entry.
-        need(type(resources) is list and 2 <= len(resources) <= 8 and
+        need(type(resources) is list and 2 <= len(resources) <= 32 and
              all(type(n) is str and n in guard.MMIO_RESOURCES for n in resources) and
              len(set(resources)) == len(resources) and
              set(guard.LEGACY_DEVMEM_RESOURCES) <= set(resources),
@@ -234,6 +245,11 @@ def parse_image_manifest_bytes(raw: bytes) -> ImageManifest:
         span = max(item[2] + item[3] for item in policy) - low
         required = {(item[2] - low + off, word, 0xFFFFFFFF)
                     for item in policy for off, word in item[4]}
+        # Site bitmap is implied by the Site-scoped policy entries: Sites
+        # 1..N contiguous; a Manifest cannot claim a Site it does not map.
+        bitmap = guard.resource_site_bitmap(policy)
+        owner_end = data["owner_base"] + data["owner_bytes"]
+        swd1 = guard.MMIO_RESOURCES["swd-v5-site1"]
         sitemap = None
         if data["site_bitmap_offset"] is not None:
             # Only Common SITE_PRESENT may prove the hardware Site bitmap.
@@ -241,12 +257,19 @@ def parse_image_manifest_bytes(raw: bytes) -> ImageManifest:
                  data["site_bitmap_offset"] ==
                  guard.MMIO_RESOURCES["opp-common-v1"][2] - low + 0x30,
                  "IMAGE_RESOURCE_SITE_BITMAP_DENIED")
-            sitemap = (data["site_bitmap_offset"], 3, 0xFFFFFFFF)
+            sitemap = (data["site_bitmap_offset"], bitmap, 0xFFFFFFFF)
         need(data["axi_base"] == low and data["axi_bytes"] == span and
-             data["abi_version"] == 0x00050001 and data["abi_offset"] == 0 and
+             bitmap & (bitmap + 1) == 0 and data["site_bitmap"] == bitmap and
+             data["abi_version"] == 0x00050001 and
+             data["abi_offset"] == swd1[2] - low and
+             # The bound kernel owner node holds SWD Site 1; every window is
+             # wholly inside or wholly outside it (never a partial overlap).
+             data["owner_base"] <= swd1[2] and swd1[2] + swd1[3] <= owner_end and
+             all(data["owner_base"] <= item[2] and item[2] + item[3] <= owner_end
+                 or not guard.overlaps(item[2], item[3], data["owner_base"],
+                                       data["owner_bytes"]) for item in policy) and
              len(words) == len(required) + (sitemap is not None) and
              {tuple(w) for w in words} == required | ({sitemap} - {None}) and
-             data["site_bitmap"] == 3 and
              uio["driver"] == "uio_pdrv_genirq" and
              uio["runtime"] == "suspended",
              "DEVMEM_RESOURCE_IMAGE_CONTRACT_DENIED")
@@ -1289,9 +1312,22 @@ def identity_child() -> int:
     sys.modules[spec.name] = driver
     spec.loader.exec_module(driver)
     offsets = frozenset(_expected_identity(release))
-    aperture = driver.MMIOAperture(
-        release.axi_base, offsets, frozenset(), release.axi_bytes)
-    with driver.LinuxMMIO((aperture,), readonly=True,
+    if release.mmio_resources:
+        # One read-only aperture per identity-bearing Root-policy window;
+        # holes between windows (absent fabric decode) are never mapped.
+        apertures = []
+        for name in release.mmio_resources:
+            _, _, base, size, _, _ = guard.MMIO_RESOURCES[name]
+            mine = frozenset(release.axi_base + off - base for off in offsets
+                             if base <= release.axi_base + off < base + size)
+            if mine:
+                apertures.append(driver.MMIOAperture(base, mine, frozenset(), size))
+        need(sum(len(a.readable) for a in apertures) == len(offsets),
+             "IDENTITY_APERTURE_INCOMPLETE")
+    else:
+        apertures = [driver.MMIOAperture(
+            release.axi_base, offsets, frozenset(), release.axi_bytes)]
+    with driver.LinuxMMIO(tuple(apertures), readonly=True,
                           inherited_owner_lock_fd=int(inherited_fd)) as mmio:
         observed = read_identity(mmio.read32, release)
         stats = mmio.stats()

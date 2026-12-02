@@ -12,7 +12,14 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
+if sys.version_info < (3, 11):  # plasma_interfaces needs StrEnum; Z2 Runtime is 3.12
+    raise unittest.SkipTest("plasma_interfaces requires Python >= 3.11")
 sys.path.insert(0, str(ROOT / "software/python"))
+import types as _types
+if "plasma_interfaces" not in sys.modules:  # Z2 kit layout: no package __init__ side effects
+    _pkg = _types.ModuleType("plasma_interfaces")
+    _pkg.__path__ = [str(ROOT / "software/python/plasma_interfaces")]
+    sys.modules["plasma_interfaces"] = _pkg
 spec = importlib.util.spec_from_file_location(
     "plasma_opp_common_diag", ROOT / "scripts/z2/plasma_opp_common_diag.py")
 diag = importlib.util.module_from_spec(spec)
@@ -117,10 +124,156 @@ class DiagnosticTests(unittest.TestCase):
         self.assertEqual(diag.payload(4, 3), b"\x55" * 4)
         self.assertEqual(diag.payload(300, 5), diag.payload(300, 5))
 
+    def test_never_writes_bytecode_into_the_protected_root(self):
+        self.assertTrue(sys.dont_write_bytecode)
+        self.assertIn("sys.dont_write_bytecode = True",
+                      (ROOT / "scripts/z2/plasma_opp_common_diag.py").read_text())
+
     def test_non_root_is_denied_before_any_mmio(self):
         with patch.object(diag.os, "geteuid", return_value=1000):
             with self.assertRaisesRegex(diag.DiagnosticDenied, "ROOT_REQUIRED"):
                 diag.admit(protected_root=Path("/opt/plasma/privileged/fpga-root"))
+
+
+UCOMMON = COMMON
+USITES = (1, 2, 3, 4)
+
+
+def _upolicy():
+    import importlib
+    sys.path.insert(0, str(ROOT))
+    guard = importlib.import_module("pl.hil.fpga_image_guard")
+    names = ["opp-common-v1", "lt02-diag-v1", "irq-intc-v1"] + [
+        f"{k}-site{s}" for s in USITES for k in
+        ("swd-v5", "uart16550", "quad-spi", "axi-iic", "pin-router")]
+    return {n: guard.MMIO_RESOURCES[n] for n in names}
+
+
+class UniversalSim(SimMMIO):
+    """Universal register map; enforces LinuxMMIO's exact write allowlist."""
+
+    shadow_stuck_site = None
+
+    def __init__(self, apertures):
+        super().__init__(apertures)
+        self.apertures = apertures
+        self.wrote = []
+        res = _upolicy()
+        self.kind = {}
+        for entry in res.values():
+            self.kind[entry[2]] = (entry[0], entry[1])
+
+    def _window(self, address):
+        for a in self.apertures:
+            if a.base <= address < a.base + a.size:
+                return a
+        raise AssertionError(f"unmapped 0x{address:08X}")
+
+    def read32(self, address):
+        a = self._window(address)
+        off = address - a.base
+        assert off in a.readable, hex(address)
+        kind, site = self.kind.get(a.base, ("common", 0))
+        if kind == "ppu-common" or kind == "diagnostic":
+            if address in (COMMON + 0x28,):
+                return 0xF
+            if address == COMMON + 0x30:
+                return 0xF
+            if address == COMMON + 0x08 or COMMON + 0x08 < address < COMMON + 0x18:
+                image = diag.universal_image_id(0xF, 0xF)
+                return (image >> (32 * ((address - COMMON - 8) // 4))) & 0xFFFFFFFF
+            return super().read32(address)
+        fixed = {("swd-site", 0x00): 0x00050000 | site,
+                 ("native-uart", 0x100C): 0x03, ("native-spi", 0x60): 0x180,
+                 ("native-spi", 0x64): 0x25, ("native-iic", 0x104): 0xC0,
+                 ("pin-router", 0x00): 0x504D5558, ("pin-router", 0x04): 0x00010000,
+                 ("pin-router", 0x08): 0xF}
+        if (kind, off) in fixed:
+            return fixed[(kind, off)]
+        return self.words.get(address, 0)
+
+    def write32(self, address, value):
+        a = self._window(address)
+        off = address - a.base
+        if off not in a.writable:
+            raise PermissionError(f"not in write allowlist 0x{address:08X}")
+        kind, site = self.kind.get(a.base, ("common", 0))
+        self.wrote.append(address)
+        if kind == "pin-router" and site == self.shadow_stuck_site:
+            return
+        super().write32(address, value)
+
+
+class UniversalDiagnosticTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import shutil
+        import tempfile
+        from plasma_interfaces.pin_router import build_library
+        if not (shutil.which("cc") or shutil.which("gcc")):
+            raise unittest.SkipTest("C compiler unavailable")
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.lib = build_library(Path(cls.tmp.name) / "libplasma_pin_router.so",
+                                ROOT / "software/native/pin_router/plasma_pin_router.c")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def run_u(self, stuck=None):
+        class URelease:
+            image_id, firmware_sha256, site_bitmap = "plasma-multi-v1-test", "f" * 64, 0xF
+        UniversalSim.shadow_stuck_site = stuck
+        SimMMIO.stuck_scratch = False
+        sims = []
+
+        def factory(apertures):
+            sims.append(UniversalSim(apertures))
+            return sims[-1]
+        admitted_u = (URelease, {"session_id": "s", "boot_id": "b"}, _upolicy(), "c" * 64)
+        with patch.object(diag, "admit", return_value=admitted_u), \
+             patch("plasma_interfaces.linux_mmio.LinuxMMIO", side_effect=factory):
+            report = diag.run(build_sha=SHA, data=False, protected_root=Path("/x"),
+                              pin_router_lib=self.lib)
+        return report, sims[0]
+
+    def test_universal_pass_writes_only_scratch_and_shadow(self):
+        report, sim = self.run_u()
+        u = report["universal"]
+        self.assertEqual(report["result"], "PASS", (u["checks"], report["common"], report["scratch"]))
+        self.assertTrue(report["common"]["checks"]["capabilities"])
+        self.assertEqual(u["sites"], [1, 2, 3, 4])
+        allowed = set()
+        for s in USITES:
+            pol = _upolicy()
+            allowed |= {pol[f"pin-router-site{s}"][2] + 0x100, pol[f"pin-router-site{s}"][2] + 0x104,
+                        pol[f"uart16550-site{s}"][2] + diag.UART_SCRATCH,
+                        pol[f"axi-iic-site{s}"][2] + diag.IIC_SCRATCH}
+        self.assertTrue({a for a in sim.wrote if a != COMMON + 0x40} <= allowed)
+        for s in USITES:
+            pr = u["site"][str(s)]["pin_router"]
+            self.assertEqual(pr["shadow_full"], "0x DCBA98765432".replace(" ", ""))
+            self.assertEqual((pr["active"], pr["pad_oe"], pr["native_lock"]), (0, 0, 0))
+        self.assertTrue(u["isolation"]["isolated"])
+        self.assertEqual(u["isolation"]["observed"]["3"][0], "0x000000000111")
+        # Every scratch/shadow ended restored.
+        self.assertTrue(all(sim.words.get(a, 0) == 0 for a in allowed))
+
+    def test_universal_shadow_stuck_site_fails_and_still_cleans(self):
+        report, _ = self.run_u(stuck=3)
+        u = report["universal"]
+        self.assertEqual(report["result"], "FAIL")
+        self.assertFalse(u["site"]["3"]["checks"]["pr_shadow_full"])
+        self.assertEqual(u["site"]["3"]["pin_router"]["shadow_error"], "READBACK")
+        self.assertTrue(u["site"]["2"]["checks"]["pr_shadow_full"])
+
+    def test_universal_requires_pin_router_lib(self):
+        class URelease:
+            image_id, firmware_sha256, site_bitmap = "x", "f" * 64, 0xF
+        with patch.object(diag, "admit", return_value=(URelease, {"session_id": "s", "boot_id": "b"},
+                                                       _upolicy(), "c" * 64)):
+            with self.assertRaisesRegex(diag.DiagnosticDenied, "PIN_ROUTER_LIB_REQUIRED"):
+                diag.run(build_sha=SHA, data=False, protected_root=Path("/x"))
 
 
 if __name__ == "__main__":
