@@ -88,10 +88,17 @@ def _programming(value: Any) -> dict[str, Any] | None:
     for key in ("debug_transport", "blocked_operations", "backend_constraints"):
         result[key] = _strings(value.get(key))
     electrical = value.get("electrical")
-    result["electrical"] = _fields(electrical, ("external_vpp_required",))
+    result["electrical"] = _fields(electrical, (
+        "external_vpp_required", "npor_hold_low_until_vdd_stable",
+        "swd_io_supply", "swd_probe_level_must_match_supply",
+    ))
     result["electrical"]["vdd_programming_v"] = _fields(
         electrical.get("vdd_programming_v"), ("min", "max")
     )
+    if "swd_io_supply_v" in electrical:
+        result["electrical"]["swd_io_supply_v"] = _fields(
+            electrical["swd_io_supply_v"], ("min", "max")
+        )
     result["flash_geometry"] = _fields(value.get("flash_geometry"), _GEOMETRY_FIELDS)
     return result
 
