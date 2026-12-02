@@ -940,3 +940,30 @@ def test_torn_history_line_keeps_a_stable_cursor(tmp_path):
     assert live["records"][-1]["type"] == "probe"
     again = reload(s).cycle_records(s.batch_id, 0, 100)
     assert again["records"] == live["records"] and again["total"] == 5
+
+def test_sse_reconnect_resumes_durable_cycle_cursor_without_resend(tmp_path):
+    from plasma_manager.poller import InvalidationBroker
+
+    s = Session(tmp_path, repeat=2)
+    s.awaiting()
+    broker = InvalidationBroker()
+    s.batches.invalidations = broker
+    first = broker.subscribe()
+    assert broker.wait(first, 0) == {"resync"}
+    page = s.batches.cycle_records(s.batch_id, 0, 1)
+    assert [record["seq"] for record in page["records"]] == [0]
+    cursor = page["next_offset"]
+    broker.unsubscribe(first)
+    # One explicit continue while disconnected. No replay of writes.
+    assert s.cont()["duplicate"] is False
+    assert s.done()["outcome"] == "PASS"
+    reconnect = broker.subscribe()
+    assert broker.wait(reconnect, 0) == {"resync"}
+    resumed = s.batches.cycle_records(s.batch_id, cursor, 10)
+    assert [record["seq"] for record in resumed["records"]] == [1, 2]
+    assert {record["type"] for record in resumed["records"]} == {"continue", "cycle"}
+    restarted = reload(s)
+    assert restarted.cycle_records(s.batch_id, cursor, 10) == resumed
+    assert len(s.gateway.posts) == 2
+    assert restarted.cycle_records(s.batch_id, resumed["next_offset"], 10)["records"] == []
+    broker.unsubscribe(reconnect)

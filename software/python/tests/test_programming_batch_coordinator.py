@@ -58,6 +58,19 @@ def final(batches, started):
     return batches.status_batch(started["batch"]["batch_id"])["batch"]
 
 
+def test_batch_and_durable_cycle_publish_coalesced_invalidations(tmp_path):
+    from plasma_manager.poller import InvalidationBroker
+
+    batches, _workflow, _gateway = rig(tmp_path)
+    broker = InvalidationBroker()
+    batches.invalidations = broker
+    subscriber = broker.subscribe()
+    assert broker.wait(subscriber, 0) == {"resync"}
+    start(batches, ALIAS, body())
+    assert broker.wait(subscriber, 0) == {"batch", "cycle"}
+    assert list(tmp_path.glob("*.cycles/*.jsonl"))
+
+
 # ------------------------------------------------------------------ policy
 
 @pytest.mark.parametrize("policy, code", [

@@ -158,6 +158,16 @@ jobs:
             exit 1
           fi
           grep -F '"code": "REVOKE_DENIED"' "$RUNNER_TEMP/site-revoke.json"
+      - name: Report Controller SSE focused recovery and synthetic load
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 1599
+        run: >-
+          python -m pytest -q -s
+          software/python/tests/test_manager_sse.py
+          software/python/tests/test_manager_invalidation_broker.py
+          software/python/tests/test_programming_batch_repeat.py::test_sse_reconnect_resumes_durable_cycle_cursor_without_resend
+      - name: Controller source LOC baseline and candidate inventory
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 1599
+        run: python scripts/controller-source-loc.py --baseline 0c24012aebf49198f73b4873f129ef942546789c --candidate "${{ github.event.pull_request.head.sha }}"
       - name: Run pytest (PS / Python only; PL covered by pl-*.yml)
         # CI suite routing is owned by software/python/tests/conftest.py.
         # Packaging runs explicitly; ICPN/SQLite has a dedicated path-filtered job.

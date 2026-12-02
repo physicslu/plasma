@@ -201,3 +201,33 @@ Programming Profile v2 Phase 3: the Manager owns Controller-local Profiles (`pla
 EMode Batch Retry / Stop Policy is Manager-owned (`programming_batch.py`): [EMode Batch Retry / Stop Policy v1](../architecture/emode-batch-retry-stop-policy-v1.md). Manual Repeat and its statistics (cumulative attempt counters, cursor-paged Cycle History `GET programming/batches/{id}/cycles`): [Batch Statistics v1](../architecture/unified-8site-scheduler-repeat-work-order-v1.md) §4.2. A Job the Site Worker refused before any hardware access is a BLOCKED Run (`SITE_DENIED_BEFORE_HARDWARE`, SAFE_OFF `NOT_TOUCHED`), never a Cycle FAIL; the Site waits for Continue. Only the structured Worker statement counts, judged identically by Manager and PPU: [Site Safety Evidence v1](../architecture/site-safety-evidence-v1.md).
 
 A Start whose HTTP answer was lost is reconciled against the Manager journal by its Manager-issued `start_id` (read-only `GET programming/starts/{start_id}`): [Programming Start Outcome Reconciliation v1](../architecture/programming-start-reconciliation-v1.md).
+
+### Phase 1B candidate SSE contract
+
+Manager `GET /api/events` is a server-to-server stream. It requires
+`Authorization: Bearer <service token>` matching
+`PLASMA_MANAGER_SSE_SERVICE_TOKEN` (32–128 base64url characters, provisioned
+out of band); no default, query credentials, browser Origin or maintenance
+authority. Absent configuration returns 503; invalid credentials return 401.
+The BFF alone uses the service token on its fixed loopback Manager route.
+Never log, commit or expose either SSE credential.
+
+A subscription is installed before the first event, which contains
+`{"v":1,"topics":["resync"]}` (possibly coalesced with other topics).
+Named `invalidate` events contain version 1 and a bounded set of
+`fleet`, `batch`, `cycle`, `resync` topics. Heartbeats are SSE comments.
+The consumer must subscribe before fetching authoritative REST snapshots and
+resume durable Cycle History from its saved cursor on every reconnect.
+Events are not execution receipts, persisted replay or exactly-once delivery.
+At most 64 subscribers by default; overload returns 503. A separate bounded
+wait capacity avoids starving the REST worker pool. Disconnect releases the
+subscription and service shutdown closes the broker before graceful HTTP drain.
+This is Controller-only; PPU polling and programming ownership are unchanged.
+No deployment or performance qualification is implied by this candidate.
+
+Fleet invalidation suppresses Manager observation-clock-only changes
+(`observed_at`, observation `last_success_at` / `stale_age_s`, and
+last-known `observed_at`). The complete REST snapshot remains fresh.
+PPU/Site state, stale/current status, persistence health, refresh error
+transitions and recovery still invalidate. Phase 1C may display age locally
+and use low-frequency REST reconciliation; no PPU polling change.
