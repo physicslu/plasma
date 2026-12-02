@@ -124,6 +124,11 @@ class DiagnosticTests(unittest.TestCase):
         self.assertEqual(diag.payload(4, 3), b"\x55" * 4)
         self.assertEqual(diag.payload(300, 5), diag.payload(300, 5))
 
+    def test_never_writes_bytecode_into_the_protected_root(self):
+        self.assertTrue(sys.dont_write_bytecode)
+        self.assertIn("sys.dont_write_bytecode = True",
+                      (ROOT / "scripts/z2/plasma_opp_common_diag.py").read_text())
+
     def test_non_root_is_denied_before_any_mmio(self):
         with patch.object(diag.os, "geteuid", return_value=1000):
             with self.assertRaisesRegex(diag.DiagnosticDenied, "ROOT_REQUIRED"):

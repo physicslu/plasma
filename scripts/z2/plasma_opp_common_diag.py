@@ -31,6 +31,9 @@ import sys
 import time
 from pathlib import Path
 
+# The protected Root tree is verified file-for-file; importing its modules
+# must never leave __pycache__ behind (PRIVILEGED_CODE_EXTRA_FILE_DENIED).
+sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve()
 sys.path.insert(0, str(HERE.parent))
 # The installed Runtime release's reviewed plasma_interfaces package.
