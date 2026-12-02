@@ -294,6 +294,8 @@ jobs:
                 --output /evidence/stm32f103-unified-$ARCH.json
               python3 /repo/data/ic-support/validate_nxp_kl25_runtime_readiness.py --engine-root \$root \
                 --output /evidence/nxp-kl25-unified-$ARCH.json
+              python3 /repo/data/ic-support/validate_stm32g0_openocd_noinit.py --engine-root \$root \
+                --output /evidence/stm32g0-unified-$ARCH.json
               chown -R $(id -u):$(id -g) /evidence"
           cat "$RUNNER_TEMP"/evidence/*.json
       - uses: actions/upload-artifact@v4

@@ -5,6 +5,7 @@ import json
 import shutil
 import csv
 from pathlib import Path
+import pytest
 
 from plasma_web.device_catalog import (
     DeviceCatalog,
@@ -108,12 +109,12 @@ class ProgrammingQualificationRegistryTests(unittest.TestCase):
 
     def test_default_registry_preserves_st_77_and_adds_12_l2_without_downgrading_l3(self):
         registry = get_default_programming_qualification_registry()
-        self.assertEqual(registry.summary["reviewed_exact_icpns"], 537)
-        self.assertEqual(registry.summary["catalog_level_2_programmable_exact_icpns"], 536)
+        self.assertEqual(registry.summary["reviewed_exact_icpns"], 845)
+        self.assertEqual(registry.summary["catalog_level_2_programmable_exact_icpns"], 844)
         self.assertEqual(registry.summary["catalog_level_3_verified_exact_icpns"], 77)
         self.assertEqual(registry.summary["catalog_level_3_direct_hil_exact_icpns"], 1)
         self.assertEqual(registry.summary["catalog_level_3_family_ready_exact_icpns"], 76)
-        self.assertEqual(registry.summary["catalog_level_counts"], {"0": 204, "1": 5145, "2": 459, "3": 77})
+        self.assertEqual(registry.summary["catalog_level_counts"], {"0": 204, "1": 4837, "2": 767, "3": 77})
 
         blue_pill = registry.describe("STMicroelectronics", "STM32F103C8T6")
         self.assertEqual(blue_pill["catalog_level"], 3)
@@ -264,7 +265,8 @@ def test_stm32f0_inventory_reconciles_every_canonical_exact_icpn() -> None:
     assert all(registry.describe("STMicroelectronics", icpn)["catalog_level"] == 1
                for icpn in blocked)
     assert inventory["after"] == {"L1": len(retained), "L2": len(qualified), "L3": 0}
-    assert len(registry._providers[-1].reviewed_exact_keys) == 262
+    assert len(next(p for p in registry._providers
+                    if isinstance(p, Stm32F0QualificationProvider)).reviewed_exact_keys) == 262
     for entry in new_packet["records"]:
         q = registry.describe("STMicroelectronics", entry["icpn"])
         electrical = q["programming"]["electrical"]
@@ -277,3 +279,81 @@ def test_stm32f0_inventory_reconciles_every_canonical_exact_icpn() -> None:
         assert electrical["swd_io_supply_v"] == (
             {"min": 1.65, "max": 3.6} if electrical["swd_io_supply"] == "VDDIO2"
             else electrical["vdd_programming_v"])
+
+
+def test_stm32g0_four_batches_exact_source_qualification_and_negative_admission() -> None:
+    from collections import Counter
+    from plasma_web.stm32g0_qualification import Stm32G0QualificationProvider
+
+    root = Path(__file__).resolve().parents[3]
+    packet = json.loads((root / "release/openocd-qualification/"
+                         "plasma-openocd-5088-stm32g0-20261202-v1.json").read_text())
+    catalog = get_default_device_catalog()
+    provider = Stm32G0QualificationProvider(catalog, root)
+    registry = get_default_programming_qualification_registry()
+    qualified = {r["icpn"] for r in packet["records"]}
+    blocked = {r["icpn"] for r in packet["blocked_candidates"]}
+    assert len(qualified) == 308 and len(blocked) == 98 and not qualified & blocked
+    assert Counter(r["batch"] for r in packet["records"]) == {
+        "G0-B1": 102, "G0-B2": 62, "G0-B3": 87, "G0-B4": 57}
+    assert Counter(r["batch"] for r in packet["blocked_candidates"]) == {"G0-B4": 98}
+    assert set(provider.reviewed_exact_keys) == {("STMicroelectronics", x) for x in qualified}
+    for icpn in qualified:
+        q = registry.describe("STMicroelectronics", icpn)
+        assert q["catalog_level"] == 2 and q["state"] == "SUPPORTED"
+        assert q["job_selectable"] and not q["execution_authorized"]
+        assert all(q["operations"][name]["state"] == "SUPPORTED"
+                   for name in ("probe", "erase", "program", "read", "verify"))
+        assert q["programming"]["flash_geometry"]["program_unit_bytes"] == 8
+    for icpn in blocked:
+        q = registry.describe("STMicroelectronics", icpn)
+        assert q["catalog_level"] == 1 and not q["job_selectable"]
+        assert provider.lookup("STMicroelectronics", icpn) is None
+    for icpn in ("STM32G0B1", "STM32G0B1CB", "STM32G0B1CBT6-NONEXISTENT"):
+        assert registry.describe("STMicroelectronics", icpn)["catalog_level"] not in (2, 3)
+    assert registry.summary["catalog_level_counts"] == {"0": 204, "1": 4837,
+                                                          "2": 767, "3": 77}
+
+
+def test_stm32g0_packet_profile_and_official_source_lock_fail_closed(tmp_path: Path) -> None:
+    from plasma_web.stm32g0_qualification import (
+        Stm32G0QualificationProvider, PACKET, LOCK, CATALOG, MANIFEST,
+        DEVICE_BASIC, ENGINE, ARTIFACTS,
+    )
+    import shutil
+
+    root = Path(__file__).resolve().parents[3]
+    lock = json.loads((root / LOCK).read_text())
+    for rel in (PACKET, LOCK, CATALOG, MANIFEST, DEVICE_BASIC, ENGINE,
+                ARTIFACTS, *lock["profiles"]):
+        dest = tmp_path / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(root / rel, dest)
+    catalog = get_default_device_catalog()
+    Stm32G0QualificationProvider(catalog, tmp_path)
+    path = tmp_path / PACKET
+    original = path.read_bytes()
+    packet = json.loads(original)
+    packet["records"][0]["swdio_pin"] = 999
+    path.write_text(json.dumps(packet))
+    with pytest.raises(DeviceCatalogIntegrityError, match="packet bytes mismatch"):
+        Stm32G0QualificationProvider(catalog, tmp_path)
+    import hashlib
+    forged_lock = json.loads((tmp_path / LOCK).read_text())
+    forged_lock["qualification_packet"]["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    (tmp_path / LOCK).write_text(json.dumps(forged_lock))
+    with pytest.raises(DeviceCatalogIntegrityError, match="exact identity/route/geometry drift"):
+        Stm32G0QualificationProvider(catalog, tmp_path)
+    shutil.copy2(root / LOCK, tmp_path / LOCK)
+    path.write_bytes(original)
+    profile_path = tmp_path / next(p for p in lock["profiles"] if "/programming/" in p)
+    profile_path.write_bytes(profile_path.read_bytes() + b" ")
+    with pytest.raises(DeviceCatalogIntegrityError, match="profile bytes mismatch"):
+        Stm32G0QualificationProvider(catalog, tmp_path)
+    shutil.copy2(root / profile_path.relative_to(tmp_path), profile_path)
+    lock_path = tmp_path / LOCK
+    mutated = json.loads(lock_path.read_text())
+    mutated["official_document_sha256"]["RM0444"] = "0" * 64
+    lock_path.write_text(json.dumps(mutated))
+    with pytest.raises(DeviceCatalogIntegrityError, match="official evidence drift"):
+        Stm32G0QualificationProvider(catalog, tmp_path)

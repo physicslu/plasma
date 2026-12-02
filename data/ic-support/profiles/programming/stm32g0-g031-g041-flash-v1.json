@@ -1,0 +1,131 @@
+{
+  "schema_version": "0.1.0",
+  "profile_id": "stm32g0-g031-g041-flash-v1",
+  "kind": "programming",
+  "status": "reviewed_source_only",
+  "provider_source_lock_id": "plasma-openocd-stm32g0-5088-v1",
+  "scope": {
+    "manufacturer": "STMicroelectronics",
+    "series": [
+      "STM32G031",
+      "STM32G041"
+    ],
+    "base_devices": [
+      "STM32G031C4",
+      "STM32G031C6",
+      "STM32G031C8",
+      "STM32G031F4",
+      "STM32G031F6",
+      "STM32G031F8",
+      "STM32G031G4",
+      "STM32G031G6",
+      "STM32G031G8",
+      "STM32G031J4",
+      "STM32G031J6",
+      "STM32G031K4",
+      "STM32G031K6",
+      "STM32G031K8",
+      "STM32G031Y8",
+      "STM32G041C6",
+      "STM32G041C8",
+      "STM32G041F6",
+      "STM32G041F8",
+      "STM32G041G6",
+      "STM32G041G8",
+      "STM32G041J6",
+      "STM32G041K6",
+      "STM32G041K8",
+      "STM32G041Y8"
+    ],
+    "exact_device_id": "0x466"
+  },
+  "evidence": [
+    {
+      "source_id": "RM0444",
+      "sections": [
+        "Flash control, geometry and silicon ID"
+      ]
+    },
+    {
+      "source_id": "STM32G031-DS",
+      "sections": [
+        "Ordering, pinout and supply"
+      ]
+    },
+    {
+      "source_id": "STM32G041-DS",
+      "sections": [
+        "Ordering, pinout and supply"
+      ]
+    },
+    {
+      "source_id": "STM32G031-ES",
+      "sections": [
+        "REV_ID and Flash limitations"
+      ]
+    },
+    {
+      "source_id": "STM32G041-ES",
+      "sections": [
+        "REV_ID and Flash limitations"
+      ]
+    },
+    {
+      "source_id": "plasma_openocd_5088_stm32l4x",
+      "sections": [
+        "probe",
+        "erase",
+        "write",
+        "read/verify"
+      ]
+    }
+  ],
+  "data": {
+    "main_flash_start": "0x08000000",
+    "flash_register_base": "0x40022000",
+    "device_id_register": "0x40015800",
+    "flash_size_register": "0x1FFF75E0",
+    "expected_device_id": "0x466",
+    "supported_flash_sizes_bytes": [
+      16384,
+      32768,
+      65536
+    ],
+    "page_size_bytes": 2048,
+    "program_granularity_bytes": 8,
+    "erase_granularity_bytes": 2048,
+    "flash_size_read_fail_closed": true,
+    "user_flash_size_override_as_authority": false,
+    "electrical": {
+      "vdd_programming_v": {
+        "min": 1.7,
+        "max": 3.6
+      },
+      "swd_io_supply": "VDD",
+      "swd_probe_level_must_match_supply": true,
+      "external_vpp_required": false,
+      "reset_pin": "NRST or SYSRESETREQ per actual route"
+    },
+    "required_operations": [
+      "probe",
+      "erase",
+      "program",
+      "read",
+      "verify"
+    ],
+    "blocked_operations": [
+      "mass_erase",
+      "readout_unlock",
+      "option_erase",
+      "option_write",
+      "security_mutation",
+      "otp_program"
+    ],
+    "bank_mode": "single bank"
+  },
+  "acceptance_boundary": {
+    "software_state": "SUPPORTED",
+    "physical_programming_qualified": false,
+    "runtime_execution_authorized": false
+  }
+}
