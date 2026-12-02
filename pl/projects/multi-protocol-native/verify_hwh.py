@@ -140,7 +140,7 @@ def image_manifest(n, mask, source, bin_sha256):
     tag = f"{n}s-m{mask}-{source[:12]}"
     return {
         "schema": "plasma.fpga.image.v1",
-        "image_id": f"plasma-multi-v1-pynq-z2-{tag}",
+        "image_id": f"plasma-multi-v2-pynq-z2-{tag}",
         "board_id": "pynq-z2", "fpga_part": PARTS["pynq-z2"],
         "soc_compatible": "xlnx,zynq-7000",
         "firmware_name": f"plasma-multi-pynq-z2-{tag}.bin",
@@ -181,7 +181,7 @@ def fpga_bundle(build, source, n, mask, out):
             host.get("vivado_exit_code") == 0 and
             host.get("artifact_hashes") == {p.name: sha(p) for p in (hwh, bit, binary)},
             "HOST_BUILD_RECEIPT_MISMATCH")
-    image_id = hashlib.sha256(f"plasma-multi-v1:pynq-z2:{n}:{mask}".encode()).hexdigest()[:32]
+    image_id = hashlib.sha256(f"plasma-multi-v2:pynq-z2:{n}:{mask}".encode()).hexdigest()[:32]
     require(host.get("image_id") == image_id, "HOST_BUILD_IMAGE_ID_MISMATCH")
     verify(hwh, n, mask, image_id, source)
     require(bit_to_bin(bit.read_bytes(), "pynq-z2") == binary.read_bytes(), "BIN_NOT_FROM_BIT")

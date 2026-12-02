@@ -6,8 +6,8 @@
     "version": "0.12.0+dev",
     "source_repository": "https://github.com/openocd-org/openocd.git",
     "source_commit": "5088db4c9154ca833c6d558381074b33672e127a",
-    "engine_id_x86_64": "0.12.0+dev-5088db4c9154-fa24daa722ce7c62",
-    "artifact_sha256_x86_64": "55f4bdc970ebeb5397a0ba9a752f1202c2d404d6ab7102013bd2edaed0a9380f"
+    "engine_id_x86_64": "0.12.0+dev-5088db4c9154-10104501d1712952",
+    "artifact_sha256_x86_64": "e1ec78e849fa821ed81a5abf3641aa68df802d2fc5508ad747277f8711ea3a77"
   },
   "files": {
     "target_config": {

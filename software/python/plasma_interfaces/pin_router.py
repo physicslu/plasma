@@ -24,6 +24,7 @@ RESULTS = {
     -5: "CAPABILITY", -6: "NOT_ADMITTED", -7: "INVALID_SELECTOR",
     -8: "DUPLICATE_ENDPOINT", -9: "ENDPOINT_DISABLED", -10: "BUSY",
     -11: "REJECTED", -12: "TIMEOUT", -13: "LEASE_STATE", -14: "READBACK",
+    -15: "SAFETY",
 }
 PADS = 12
 
@@ -42,7 +43,9 @@ class _Router(Structure):
     _fields_ = [("io", _IO), ("base", c_uint32), ("site_id", c_uint32),
                 ("max_polls", c_uint32), ("version", c_uint32),
                 ("capability", c_uint32), ("reads", c_uint32),
-                ("writes", c_uint32), ("admitted", c_int), ("poisoned", c_int)]
+                ("writes", c_uint32), ("admitted", c_int), ("poisoned", c_int),
+                ("seq", c_uint32), ("last_result", c_uint32), ("commit_status", c_uint32),
+                ("staged", c_uint64)]
 
 
 class Cleanup(Structure):
@@ -105,7 +108,9 @@ class PinRouter:
     """One Site Pin Router window driven through injected word callbacks.
 
     ``read32(address) -> int`` and ``write32(address, value)`` raise on a
-    refused or uncertain access; the C core then poisons itself.
+    transport error (AXI SLVERR/DECERR, uncertain access); the C core then
+    poisons itself. ABI 2.0 functional rejections arrive as AXI OKAY and are
+    reported from the RESULT receipt (SAFETY / BUSY / LEASE_STATE).
     """
 
     def __init__(self, lib: ctypes.CDLL, read32: Callable[[int], int],
@@ -154,6 +159,16 @@ class PinRouter:
     def counters(self) -> dict:
         return {"reads": int(self._r.reads), "writes": int(self._r.writes),
                 "poisoned": bool(self._r.poisoned)}
+
+    @property
+    def last_result(self) -> int:
+        """RESULT receipt of this context's last write (ABI 2.0)."""
+        return int(self._r.last_result)
+
+    @property
+    def commit_status(self) -> int:
+        """STATUS observed at the last proven DONE commit (tag + SAFETY_GEN)."""
+        return int(self._r.commit_status)
 
     def admit(self) -> None:
         self._call("admit", self.lib.plasma_pin_router_admit, byref(self._r))

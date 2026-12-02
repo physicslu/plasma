@@ -45,7 +45,7 @@ def main():
               "vivado_settings_available":True,"license_file_available":True});return 0
     spec=importlib.util.spec_from_file_location("multi_verify",PROJECT/"verify_hwh.py")
     v=importlib.util.module_from_spec(spec);spec.loader.exec_module(v)
-    image_id=hashlib.sha256(f"plasma-multi-v1:{a.target}:{a.sites}:{a.mask}".encode()).hexdigest()[:32]
+    image_id=hashlib.sha256(f"plasma-multi-v2:{a.target}:{a.sites}:{a.mask}".encode()).hexdigest()[:32]
     base=REPO/"pl/build"
     base.mkdir(parents=True,exist_ok=True)
     if not base.resolve().is_relative_to(REPO.resolve()):

@@ -64,7 +64,7 @@ Z2 PYNQ-Z2. The Universal artifact is from build source `c2c3c179d6cb` (run 4658
 - **B05:** read through the production Pin Router C core (Z2 gcc 11.2 ARMv7 build, C unit PASS on armv7l): MAGIC/VERSION 0x00010000, CAP 0x0F, ACTIVE 0, PAD_OE 0, NATIVE_LOCK 0, STATUS 0, GPIO DIR/OUT/OD 0. Full 48-bit SHADOW `0xDCBA98765432` staged and read back while ACTIVE and PAD_OE stayed 0; cleanup used 2 writes. LinuxMMIO write allowlists confine all 16 written addresses to SCR/PIRQ/SHADOW.
 - **B06:** a distinct value per Site in SHADOW, UART SCR and IIC PIRQ; each Site read back only its own value; all restored. This is register isolation evidence only, not a 4-Site programming claim.
 - **NOT_RUN:**
-  - Physical negative COMMIT/GPIO/NATIVE_LOCK writes: PERMIT low → SLVERR → imprecise abort on ARM. Evidenced by the AXI BFM in `test_site_pin_router_c_rtl.py` instead.
+  - Physical negative COMMIT/GPIO/NATIVE_LOCK writes: under ABI 1.0, PERMIT low → SLVERR → imprecise abort on ARM. ABI 2.0 (IP-2D) answers OKAY + RESULT SAFETY, evidenced on host by `test_site_pin_router_c_rtl.py` / `test_site_pin_axi_rtl.py`. ARM Linux evidence is IP-2C-P.
   - PAD_OE=0 is digital evidence only; electrical Hi-Z is NOT_VERIFIED.
   - Protocol traffic, external GPIO output, PERMIT/FAULT wiring, Site 3/4 programming, Flash write/erase.
 - **Rollback (B07):**

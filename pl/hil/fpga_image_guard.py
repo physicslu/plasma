@@ -69,8 +69,11 @@ MMIO_RESOURCES = {
            ("uart16550", "native-uart", 0x43100000, ()),
            ("quad-spi", "native-spi", 0x43200000, ()),
            ("axi-iic", "native-iic", 0x43300000, ()),
+           # Pin Router ABI 2.0 only (IP-2D): a 1.x router answers dynamic
+           # safety refusals with AXI SLVERR (an ARM Linux bus abort), so an
+           # Image carrying it fails this identity probe (fail closed).
            ("pin-router", "pin-router", 0x43400000,
-            ((0x000, 0x504D5558), (0x004, 0x00010000))))
+            ((0x000, 0x504D5558), (0x004, 0x00020000))))
        for site in (1, 2, 3, 4)},
 }
 # Sites whose SWD window may be admitted for native programming (ADR-0007).

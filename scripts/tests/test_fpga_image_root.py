@@ -1881,7 +1881,15 @@ class UniversalImageResourceAdmissionTests(unittest.TestCase):
         self.assertEqual(absolute[0x43C03030], 0xF)
         for site in (1, 2, 3, 4):
             base = 0x43400000 + (site - 1) * 0x10000
-            self.assertEqual((absolute[base], absolute[base + 4]), (0x504D5558, 0x10000))
+            self.assertEqual((absolute[base], absolute[base + 4]), (0x504D5558, 0x20000))
+        # IP-2D: a Pin Router ABI 1.x Image (state-dependent SLVERR) is
+        # refused by the identity probe; no routed programming on it.
+        legacy = dict(absolute)
+        legacy[0x43410000 + 4] = 0x00010000
+        with self.assertRaisesRegex(stage.ImageDeploymentDenied, "PL_IDENTITY_MISMATCH"):
+            stage.read_identity(lambda address: legacy[address], release)
+        self.assertEqual(len(stage.read_identity(lambda address: absolute[address], release)),
+                         len(release.identity_words))
         # AMD UART/SPI/IIC/INTC windows carry no identity words.
         self.assertFalse(any(0x43100000 <= a < 0x43400000 or 0x43500000 <= a < 0x43510000
                              for a in absolute))

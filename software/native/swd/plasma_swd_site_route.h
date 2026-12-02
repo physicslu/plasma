@@ -13,20 +13,25 @@
  * router is used only when Root admitted that Site's Pin Router window, and
  * then every failure is fail-closed: no fallback to fixed pins.
  *
- * Order (router present):
- *   engage : SWD MODE_OFF proven -> router identity/ABI/SWD capability ->
- *            idle, no NATIVE_LOCK, no GPIO output, (stale route cleared) ->
- *            stage full 48-bit SHADOW -> COMMIT -> ACTIVE == route,
- *            PAD_OE == 0, NATIVE_LOCK == 0 -> SWD MODE_NORMAL.
+ * Order (router present, Pin Router ABI 2.0):
+ *   engage : SWD MODE_OFF proven -> router identity/ABI 2/SWD capability ->
+ *            STATUS.SAFE, idle, no NATIVE_LOCK, no GPIO output, (stale route
+ *            cleared) -> stage full 48-bit SHADOW -> COMMIT (own receipt +
+ *            own COMMIT_TAG) -> ACTIVE == route, ROUTE_VALID, SAFE, SAFETY_GEN
+ *            unchanged, PAD_OE == 0, NATIVE_LOCK == 0 -> SWD MODE_NORMAL.
  *   release: SWD MODE_OFF proven -> route cleared (ACTIVE/SHADOW 0),
  *            PAD_OE == 0, NATIVE_LOCK == 0. Router writes happen ONLY after
- *            MODE_OFF is proven; a failure leaves the router untouched.
+ *            MODE_OFF is proven; a failure leaves the router untouched. If
+ *            SAFETY_GEN moved since the engage COMMIT, the session lost its
+ *            safety authority: the clear is still proven, but the result is
+ *            PLASMA_SWD_ROUTE_STAGE_SAFETY_LOST, never a clean SAFE_OFF.
  * SWD never acquires NATIVE_LOCK (UART/SPI/IIC lease only).
  *
- * Linux caveat (see plasma_pin_router.h): COMMIT returns AXI SLVERR when
- * PERMIT is low or FAULT is set, and the RTL exposes no PERMIT/FAULT status
- * bit. On ARM Linux that SLVERR is a bus abort, not a return code. PAD_OE=0
- * here is digital-logic evidence only, never physical Hi-Z or power OFF.
+ * ABI 2.0: every router write is answered AXI OKAY whatever PERMIT / FAULT
+ * do, with a per-write RESULT receipt, so no dynamic safety state can raise
+ * a Linux bus abort here. The engage SAFE precheck is not race free: the
+ * asynchronous pad guard stops the pads at once and SAFETY_GEN records it.
+ * PAD_OE=0 is digital-logic evidence only, never physical Hi-Z or power OFF.
  */
 #ifndef PLASMA_SWD_SITE_ROUTE_H
 #define PLASMA_SWD_SITE_ROUTE_H
@@ -47,7 +52,8 @@ enum plasma_swd_route_stage {
     PLASMA_SWD_ROUTE_STAGE_COMMIT = 7,      /* stage/commit/ACTIVE readback */
     PLASMA_SWD_ROUTE_STAGE_POSTCHECK = 8,   /* PAD_OE / NATIVE_LOCK after commit */
     PLASMA_SWD_ROUTE_STAGE_SWD_ENABLE = 9,  /* SWD MODE_NORMAL uncertain */
-    PLASMA_SWD_ROUTE_STAGE_CLEANUP = 10     /* route clear not proven */
+    PLASMA_SWD_ROUTE_STAGE_CLEANUP = 10,    /* route clear not proven */
+    PLASMA_SWD_ROUTE_STAGE_SAFETY_LOST = 11 /* cleared, but safety was lost */
 };
 
 struct plasma_swd_site_route_report {
@@ -59,6 +65,8 @@ struct plasma_swd_site_route_report {
     uint64_t active;      /* final ACTIVE route readback */
     uint32_t pad_oe;      /* final PAD_OE readback */
     uint32_t native_lock; /* final NATIVE_LOCK readback */
+    uint32_t status;      /* final router STATUS (SAFE, SAFETY_GEN, ...) */
+    int safety_lost;      /* SAFETY_GEN moved since the engage COMMIT */
 };
 
 /* Exactly one SWCLK and one SWDIO pad, every other pad DISABLED (no GPIO,
@@ -72,7 +80,8 @@ int plasma_swd_site_engage(struct plasma_swd_fifo *fifo,
                            struct plasma_swd_site_route_report *report);
 
 /* Returns PLASMA_SWD_OK only with MODE_OFF proven and (router) the route
- * cleared with PAD_OE == 0 and NATIVE_LOCK == 0 read back. */
+ * cleared with PAD_OE == 0 and NATIVE_LOCK == 0 read back, and no safety
+ * loss since the engage COMMIT (else STAGE_SAFETY_LOST, IO_UNCERTAIN). */
 int plasma_swd_site_release(struct plasma_swd_fifo *fifo,
                             struct plasma_pin_router *router,
                             struct plasma_swd_site_route_report *report);

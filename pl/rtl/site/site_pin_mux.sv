@@ -27,7 +27,8 @@ module site_pin_mux #(
     output logic [47:0] route_active,
     output logic commit_ok,
     output logic commit_error,
-    output logic route_busy
+    output logic route_busy,
+    output logic route_configured
 );
     // 0=disabled, 1=GPIO, 2..13=unique engine endpoint, 14..15=invalid.
     // Endpoint 0/1 SWD; 2..5 UART TX/RX/RTS/CTS; 6..9 SPI SCK/MOSI/MISO/CS;
@@ -46,6 +47,7 @@ module site_pin_mux #(
     state_e state_q;
 
     assign route_busy = state_q != IDLE;
+    assign route_configured = configured_q;
     always_comb begin
         legal = 1'b1;
         seen = '0;

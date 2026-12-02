@@ -25,7 +25,7 @@ async def configuration_contract(d):
     await write(d,0x14,1)
     await write(d,0x100,1)
     await write(d,0x48,1)
-    assert await read(d,0x4c) == 2
+    assert await read(d,0x4c) & 7 == 2
     for endpoint in range(12):
         group = 0 if endpoint < 2 else 1 if endpoint < 6 else 2 if endpoint < 10 else 3
         enabled = bool(mask & (1 << group))
@@ -34,7 +34,7 @@ async def configuration_contract(d):
         before = await read(d,0x140)
         await write(d,0x100,1 | (selector << 4))
         await write(d,0x48,1)
-        assert await read(d,0x4c) == (2 if enabled else 4)
+        assert await read(d,0x4c) & 7 == (2 if enabled else 4)
         assert await read(d,0x140) == ((1 | (selector << 4)) if enabled else before)
         if enabled:
             output = endpoint not in (3,5,8,10,11)
@@ -52,13 +52,18 @@ async def configuration_contract(d):
     if mask & 14:
         await write(d,0x50,1)
         assert await read(d,0x50) == 1
-        await write(d,0x100,0,expected=2)
-        await write(d,0x48,1,expected=2)
+        # ABI 2.0: refused while leased = AXI OKAY + NATIVE_LOCK receipt.
+        for off, val in ((0x100,0),(0x48,1)):
+            await write(d,off,val)
+            result = await read(d,0x54)
+            assert not result & 0x100 and (result >> 16) & 0x1F == 0x4
+            assert (result >> 24) << 2 == off
+        assert await read(d,0x100) == 1
         await write(d,0x50,0)
         assert await read(d,0x50) == 0
         await write(d,0x50,1)
     else:
-        await write(d,0x50,1,expected=2)
+        await write(d,0x50,1,expected=2)   # no native protocol: ACCESS error
     d.fault.value = 1
     await Timer(1,units="ns")
     assert int(d.pad_oe.value) == 0
