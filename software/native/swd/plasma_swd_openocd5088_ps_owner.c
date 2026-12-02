@@ -293,6 +293,10 @@ int plasma_swd_ps_owner_attach(char *err, size_t err_len)
             set_err(err, err_len, rc == PLASMA_SWD_NOT_READY
                     ? "PS_OWNER_SITE_NOT_OFF_OR_ID_MISMATCH"
                     : "PS_OWNER_SITE_ENABLE_UNCERTAIN");
+        else if (report.router_rc == PLASMA_PR_SAFETY)
+            /* Effective PERMIT absent / FAULT (Pin Router ABI 2.0 receipt or
+             * STATUS.SAFE): nothing was enabled, MODE stays OFF. */
+            set_err(err, err_len, "PS_OWNER_ROUTER_SAFETY_NOT_PERMITTED");
         else
             set_err(err, err_len, report.stage > 0 &&
                     report.stage < PLASMA_SWD_ROUTE_STAGE_SWD_ENABLE
@@ -340,7 +344,12 @@ int plasma_swd_ps_owner_safe_off(char *err, size_t err_len)
     const int rc = plasma_swd_site_release(&g.fifo, g.route ? &g.router : NULL,
                                            &report);
     if (rc != PLASMA_SWD_OK) {
-        if (report.stage == PLASMA_SWD_ROUTE_STAGE_CLEANUP)
+        if (report.stage == PLASMA_SWD_ROUTE_STAGE_SAFETY_LOST)
+            /* MODE_OFF and the route clear are proven, but effective safety
+             * was lost during the session: deliberately NOT the SAFE_OFF
+             * verified marker, so the Job outcome cannot become a PASS. */
+            set_err(err, err_len, "SAFETY_LOST_DURING_SESSION MODE_OFF ROUTE_CLEARED");
+        else if (report.stage == PLASMA_SWD_ROUTE_STAGE_CLEANUP)
             set_err(err, err_len, "SAFE_OFF_ROUTE_CLEAR_UNVERIFIED");
         else
             set_err(err, err_len, rc == PLASMA_SWD_IO_UNCERTAIN

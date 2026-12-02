@@ -106,6 +106,7 @@ static bool router_offset(uint32_t off, bool write)
     case PLASMA_PR_REG_CAPABILITY: case PLASMA_PR_REG_GPIO_OUT:
     case PLASMA_PR_REG_GPIO_IN: case PLASMA_PR_REG_GPIO_OD:
     case PLASMA_PR_REG_PAD_OE: case PLASMA_PR_REG_STATUS:
+    case PLASMA_PR_REG_RESULT:
     case PLASMA_PR_REG_ACTIVE_LO: case PLASMA_PR_REG_ACTIVE_HI:
         return !write;
     default:

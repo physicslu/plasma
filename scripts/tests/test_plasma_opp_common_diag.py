@@ -186,7 +186,7 @@ class UniversalSim(SimMMIO):
         fixed = {("swd-site", 0x00): 0x00050000 | site,
                  ("native-uart", 0x100C): 0x03, ("native-spi", 0x60): 0x180,
                  ("native-spi", 0x64): 0x25, ("native-iic", 0x104): 0xC0,
-                 ("pin-router", 0x00): 0x504D5558, ("pin-router", 0x04): 0x00010000,
+                 ("pin-router", 0x00): 0x504D5558, ("pin-router", 0x04): 0x00020000,
                  ("pin-router", 0x08): 0xF}
         if (kind, off) in fixed:
             return fixed[(kind, off)]
@@ -199,8 +199,12 @@ class UniversalSim(SimMMIO):
             raise PermissionError(f"not in write allowlist 0x{address:08X}")
         kind, site = self.kind.get(a.base, ("common", 0))
         self.wrote.append(address)
-        if kind == "pin-router" and site == self.shadow_stuck_site:
-            return
+        if kind == "pin-router":
+            # Pin Router ABI 2.0 per-write receipt: next SEQ, ACCEPTED, offset.
+            seq = (self.words.get(a.base + 0x54, 0) + 1) & 0xFF
+            self.words[a.base + 0x54] = ((off >> 2) << 24) | 0x100 | seq
+            if site == self.shadow_stuck_site:
+                return
         super().write32(address, value)
 
 

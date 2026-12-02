@@ -134,6 +134,16 @@ module multi_protocol_native_tb;
     task automatic lease(input int s, input bit acquire, input logic [1:0] exp = 2'b00);
         wr(gpio_base(s) + 'h50, {31'h0, acquire}, exp);
     endtask
+    // Pin Router ABI 2.0: a well-formed write refused by dynamic state is
+    // AXI OKAY; RESULT (0x54) must name THIS offset, rejected, with `reason`.
+    task automatic wr_rejected(input logic [31:0] a, input logic [31:0] d,
+                               input logic [4:0] reason, input string what);
+        logic [31:0] r;
+        wr(a, d);
+        rd((a & 32'hFFFF_0000) + 'h54, r);
+        check(r[8] === 1'b0 && (r[20:16] & reason) === reason && r[31:24] === a[9:2],
+              $sformatf("%s: RESULT %08h expected rejected reason %02h for %08h", what, r, reason, a));
+    endtask
     task automatic site_up(input int s);
         if (HAS_UART || HAS_SPI || HAS_IIC) lease(s, 1'b0);
         commit_route(s, identity_route());
@@ -759,14 +769,14 @@ module multi_protocol_native_tb;
         for (int s = 1; s <= SITES; s++) site_up(s);
         // (a) Route changes are refused while the native lease or SWD owns the Site.
         if (native) begin
-            wr(g + 'h100, id[31:0], 2'b10);
-            wr(g + 'h48, 32'h1, 2'b10);
+            wr_rejected(g + 'h100, id[31:0], 5'h04, "SHADOW while leased");
+            wr_rejected(g + 'h48, 32'h1, 5'h04, "COMMIT while leased");
             expect_rd(g + 'h140, id[31:0], "route unchanged while leased");
         end
         if (HAS_SWD) begin
             if (native) lease(1, 1'b0);
             wr(swd_base(1) + 'h38, 32'h1);
-            wr(g + 'h48, 32'h1, 2'b10);          // SWD-owned Site: commit refused
+            wr_rejected(g + 'h48, 32'h1, 5'h02, "COMMIT on SWD-owned Site");
             wr(swd_base(1) + 'h38, 32'h0);
             if (native) lease(1, 1'b1);
         end
@@ -778,7 +788,7 @@ module multi_protocol_native_tb;
         commit_route(1, r, 1'b0);
         expect_rd(g + 'h140, id[31:0], "active route kept after duplicate");
         expect_rd(g + 'h144, {16'h0, id[47:32]}, "active route hi kept after duplicate");
-        if (native) lease(1, 1'b1, 2'b10);           // no lease after failed commit
+        if (native) wr_rejected(g + 'h50, 32'h1, 5'h10, "lease after failed commit");
         commit_route(1, set_pad(id, 11, 4'd14), 1'b0);  // invalid selector
         expect_rd(g + 'h140, id[31:0], "active route kept after invalid selector");
         // (c) Disabled protocol selectors fail closed.
@@ -788,7 +798,7 @@ module multi_protocol_native_tb;
             $display("NATIVE_SIM_CHECK v3 disabled protocol %0d selector rejected", k);
         end
         commit_route(1, id);
-        if (native) lease(1, 1'b1); else lease(1, 1'b1, 2'b10);
+        if (native) lease(1, 1'b1); else lease(1, 1'b1, 2'b10);  // no native IP: ACCESS error
         $display("NATIVE_SIM_CHECK v3 atomic commit and disabled selectors");
         // (d) Quiesced remap: UART TX moved from pad 2 to pad 4.
         if (HAS_UART) begin
@@ -879,9 +889,12 @@ module multi_protocol_native_tb;
                     expect_rd(g + 'h010, 0, $sformatf("%s clears GPIO direction", what));
                     expect_rd(g + 'h02C, 0, $sformatf("%s pad OE readback", what));
                     expect_rd(g + 'h04C, 0, $sformatf("%s clears done", what), 32'h2);
-                    wr(g + 'h048, 32'h1, 2'b10);
-                    wr(g + 'h010, 32'h10, 2'b10);
-                    if (native) lease(1, 1'b1, 2'b10);
+                    // ABI 2.0: AXI OKAY + SAFETY receipt, no state change.
+                    wr_rejected(g + 'h048, 32'h1, 5'h01, $sformatf("%s COMMIT", what));
+                    wr_rejected(g + 'h010, 32'h10, 5'h01, $sformatf("%s GPIO_DIR", what));
+                    if (native) wr_rejected(g + 'h050, 32'h1, 5'h01, $sformatf("%s lease", what));
+                    expect_rd(g + 'h010, 0, $sformatf("%s GPIO_DIR unchanged", what));
+                    expect_rd(g + 'h04C, 0, $sformatf("%s STATUS.SAFE clear", what), 32'h8);
                     #(20us);
                     if (round == 0) fault[1] = 1'b0; else permit[1] = 1'b1;
                     #(2us);
@@ -989,6 +1002,7 @@ module multi_protocol_native_tb;
         wr(LT02 + 'h900, 32'h0, 2'b10);
         for (int s = 1; s <= SITES; s++) begin
             expect_rd(gpio_base(s) + 'h000, 32'h504D_5558, $sformatf("site%0d GPIO magic", s));
+            expect_rd(gpio_base(s) + 'h004, 32'h0002_0000, $sformatf("site%0d Pin Router ABI 2.0", s));
             expect_rd(gpio_base(s) + 'h008, MASK, $sformatf("site%0d GPIO capabilities", s));
             expect_rd(gpio_base(s) + 'h050, 0, $sformatf("site%0d lease reset", s));
             expect_rd(gpio_base(s) + 'h140, 0, $sformatf("site%0d route reset", s));

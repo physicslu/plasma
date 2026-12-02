@@ -47,6 +47,7 @@ static void observe(struct plasma_pin_router *router,
     (void)plasma_pin_router_read_active(router, &r->active);
     (void)plasma_pin_router_read_pad_oe(router, &r->pad_oe);
     (void)plasma_pin_router_read_native_lock(router, &r->native_lock);
+    (void)plasma_pin_router_read_status(router, &r->status);
 }
 
 /* MODE_OFF is proven here; clear only what this attempt may have left. */
@@ -60,6 +61,7 @@ static void undo_route(struct plasma_pin_router *router,
         r->active = c.active;
         r->pad_oe = c.pad_oe;
         r->native_lock = c.native_lock;
+        r->status = c.status;
     }
 }
 
@@ -91,6 +93,12 @@ static int prepare_route(struct plasma_pin_router *router, uint64_t route,
         r->router_rc = rc;
         return fail(r, PLASMA_SWD_ROUTE_STAGE_PRECHECK, PLASMA_SWD_IO_UNCERTAIN);
     }
+    r->status = status;
+    if (!(status & PLASMA_PR_STATUS_SAFE)) {
+        /* Observability only; the COMMIT receipt is what decides. */
+        r->router_rc = PLASMA_PR_SAFETY;
+        return fail(r, PLASMA_SWD_ROUTE_STAGE_PRECHECK, PLASMA_SWD_NOT_READY);
+    }
     if ((status & PLASMA_PR_STATUS_BUSY) || lock != 0u || dir != 0u) {
         r->router_rc = PLASMA_PR_BUSY;
         r->native_lock = lock;
@@ -110,7 +118,10 @@ static int prepare_route(struct plasma_pin_router *router, uint64_t route,
         r->pad_oe = pad_oe;
         return fail(r, PLASMA_SWD_ROUTE_STAGE_PRECHECK, PLASMA_SWD_NOT_READY);
     }
-    /* Full 48-bit SHADOW, then COMMIT while the engine is still OFF. */
+    /* Full 48-bit SHADOW, then COMMIT while the engine is still OFF. A
+     * rejected or failed step changed nothing it was refused: undo only what
+     * this attempt may have left, with receipts, unless the context is
+     * poisoned (unknown outcome: no further access). */
     if ((rc = plasma_pin_router_stage_route(router, route)) != PLASMA_PR_OK ||
         (rc = plasma_pin_router_commit(router, NULL)) != PLASMA_PR_OK) {
         r->router_rc = rc;
@@ -120,8 +131,17 @@ static int prepare_route(struct plasma_pin_router *router, uint64_t route,
     if ((rc = plasma_pin_router_read_active(router, &r->active)) != PLASMA_PR_OK ||
         (rc = plasma_pin_router_read_pad_oe(router, &r->pad_oe)) != PLASMA_PR_OK ||
         (rc = plasma_pin_router_read_native_lock(router, &r->native_lock)) != PLASMA_PR_OK ||
-        r->active != route || r->pad_oe != 0u || r->native_lock != 0u) {
-        r->router_rc = rc != PLASMA_PR_OK ? rc : PLASMA_PR_READBACK;
+        (rc = plasma_pin_router_read_status(router, &r->status)) != PLASMA_PR_OK ||
+        r->active != route || r->pad_oe != 0u || r->native_lock != 0u ||
+        (r->status & (PLASMA_PR_STATUS_SAFE | PLASMA_PR_STATUS_ROUTE_VALID)) !=
+            (PLASMA_PR_STATUS_SAFE | PLASMA_PR_STATUS_ROUTE_VALID) ||
+        PLASMA_PR_STATUS_SAFETY_GEN(r->status) !=
+            PLASMA_PR_STATUS_SAFETY_GEN(router->commit_status)) {
+        r->router_rc = rc != PLASMA_PR_OK ? rc
+                     : !(r->status & PLASMA_PR_STATUS_SAFE) ||
+                       PLASMA_PR_STATUS_SAFETY_GEN(r->status) !=
+                           PLASMA_PR_STATUS_SAFETY_GEN(router->commit_status)
+                     ? PLASMA_PR_SAFETY : PLASMA_PR_READBACK;
         undo_route(router, r);
         return fail(r, PLASMA_SWD_ROUTE_STAGE_POSTCHECK, PLASMA_SWD_IO_UNCERTAIN);
     }
@@ -160,6 +180,7 @@ int plasma_swd_site_release(struct plasma_swd_fifo *fifo,
     struct plasma_swd_site_route_report local;
     struct plasma_swd_site_route_report *r = report ? report : &local;
     struct plasma_pin_router_cleanup c;
+    uint32_t engaged;
     int rc;
     memset(r, 0, sizeof(*r));
     if (fifo == NULL)
@@ -175,14 +196,24 @@ int plasma_swd_site_release(struct plasma_swd_fifo *fifo,
         r->router_rc = router->poisoned ? PLASMA_PR_IO_UNCERTAIN : PLASMA_PR_NOT_ADMITTED;
         return fail(r, PLASMA_SWD_ROUTE_STAGE_CLEANUP, PLASMA_SWD_IO_UNCERTAIN);
     }
+    engaged = router->commit_status; /* cleanup may itself COMMIT a clear */
     rc = plasma_pin_router_safe_cleanup(router, &c);
     r->router_rc = rc;
     r->active = c.active;
     r->pad_oe = c.pad_oe;
     r->native_lock = c.native_lock;
+    r->status = c.status;
     if (rc != PLASMA_PR_OK) {
         observe(router, r);
         return fail(r, PLASMA_SWD_ROUTE_STAGE_CLEANUP, PLASMA_SWD_IO_UNCERTAIN);
+    }
+    /* A clean final readback does not erase a transient safety loss during
+     * the session (pads were cut mid-traffic): the outcome is not proven. */
+    if (engaged != 0u &&
+        PLASMA_PR_STATUS_SAFETY_GEN(c.status) != PLASMA_PR_STATUS_SAFETY_GEN(engaged)) {
+        r->safety_lost = 1;
+        r->router_rc = PLASMA_PR_SAFETY;
+        return fail(r, PLASMA_SWD_ROUTE_STAGE_SAFETY_LOST, PLASMA_SWD_IO_UNCERTAIN);
     }
     return PLASMA_SWD_OK;
 }

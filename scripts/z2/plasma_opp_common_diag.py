@@ -55,7 +55,7 @@ IIC_READ = frozenset({0x1C, 0x28, 0x100, 0x104, 0x120})
 IIC_SCRATCH = 0x120  # RX_FIFO_PIRQ, 4 bits
 INTC_READ = frozenset({0x00, 0x08, 0x1C})
 PR_READ = frozenset({0x00, 0x04, 0x08, 0x10, 0x14, 0x18, 0x1C, 0x2C, 0x30, 0x34,
-                     0x38, 0x3C, 0x4C, 0x50, 0x100, 0x104, 0x140, 0x144})
+                     0x38, 0x3C, 0x4C, 0x50, 0x54, 0x100, 0x104, 0x140, 0x144})
 PR_WRITE = frozenset({0x100, 0x104})
 PR_FULL_ROUTE = list(range(2, 14))  # every endpoint once: all 48 SHADOW bits
 
@@ -128,7 +128,7 @@ def admit(*, protected_root: Path):
 def universal_image_id(site_present: int, capabilities: int) -> int:
     count = bin(site_present).count("1")
     digest = hashlib.sha256(
-        f"plasma-multi-v1:pynq-z2:{count}:{capabilities}".encode()).hexdigest()
+        f"plasma-multi-v2:pynq-z2:{count}:{capabilities}".encode()).hexdigest()
     return int(digest[:32], 16)
 
 
@@ -213,7 +213,7 @@ def universal(port, resources: dict, common_info, pin_router_lib: Path) -> dict:
             "uart_ier_zero": masked(rec["uart"], UART_REG + 0x04, 0xFF, 0),
             "spi_cr_reset": masked(rec["spi"], 0x60, 0x3FF, 0x180),
             "iic_cr_zero": masked(rec["iic"], 0x100, 0xFF, 0),
-            "pr_version": router.version == 0x00010000,
+            "pr_version": router.version == 0x00020000,  # Pin Router ABI 2.0
             "pr_capability": router.capability == common_info.capabilities,
             "pr_safe": p["active"] == p["pad_oe"] == p["native_lock"] == p["shadow"] == 0 and
                        p["gpio_state"] == [0, 0, 0] and not p["status"] & 1}

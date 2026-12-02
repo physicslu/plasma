@@ -31,18 +31,50 @@ static int rd(struct plasma_pin_router *router, uint32_t offset, uint32_t *value
     return PLASMA_PR_OK;
 }
 
-/* A refused write is an uncertain outcome for the caller's state machine:
- * the core never retries it and refuses every later access. */
+static int poison(struct plasma_pin_router *router)
+{
+    router->poisoned = 1;
+    return PLASMA_PR_IO_UNCERTAIN;
+}
+
+/* ABI 2.0 rejection: the hardware changed nothing. SAFETY dominates. */
+static int rejection(uint32_t result)
+{
+    const uint32_t reason = PLASMA_PR_RESULT_REASON(result);
+    if (reason & PLASMA_PR_REASON_SAFETY)
+        return PLASMA_PR_SAFETY;
+    if (reason & PLASMA_PR_REASON_STATE)
+        return PLASMA_PR_LEASE_STATE;
+    if (reason & (PLASMA_PR_REASON_SITE_BUSY | PLASMA_PR_REASON_NATIVE_LOCK |
+                  PLASMA_PR_REASON_INFLIGHT))
+        return PLASMA_PR_BUSY;
+    return PLASMA_PR_REJECTED;
+}
+
+/* One write and its own receipt. A transport error, or a receipt that is not
+ * the next SEQ for exactly this offset (lost write, foreign writer, reload),
+ * is an unknown outcome: poison, never retry. */
 static int wr(struct plasma_pin_router *router, uint32_t offset, uint32_t value)
 {
+    uint32_t result = 0, expected;
+    int rc;
     if (router->poisoned)
         return PLASMA_PR_IO_UNCERTAIN;
     router->writes++;
-    if (router->io.write32(router->io.context, router->base + offset, value) != 0) {
-        router->poisoned = 1;
-        return PLASMA_PR_REJECTED;
-    }
-    return PLASMA_PR_OK;
+    if (router->io.write32(router->io.context, router->base + offset, value) != 0)
+        return poison(router);
+    if ((rc = rd(router, PLASMA_PR_REG_RESULT, &result)) != PLASMA_PR_OK)
+        return rc;
+    expected = (router->seq + 1u) & 0xFFu;
+    if (PLASMA_PR_RESULT_SEQ(result) != expected ||
+        PLASMA_PR_RESULT_OFFSET(result) != offset ||
+        (result & PLASMA_PR_RESULT_RESERVED) != 0u ||
+        ((result & PLASMA_PR_RESULT_ACCEPTED) != 0u) ==
+            (PLASMA_PR_RESULT_REASON(result) != 0u))
+        return poison(router);
+    router->seq = expected;
+    router->last_result = result;
+    return (result & PLASMA_PR_RESULT_ACCEPTED) ? PLASMA_PR_OK : rejection(result);
 }
 
 static int rd64(struct plasma_pin_router *router, uint32_t offset, uint64_t *value)
@@ -53,7 +85,7 @@ static int rd64(struct plasma_pin_router *router, uint32_t offset, uint64_t *val
         rc = rd(router, offset + 4u, &hi);
     if (rc == PLASMA_PR_OK) {
         if (hi > 0xFFFFu)
-            return PLASMA_PR_READBACK;
+            return poison(router); /* reserved bits: not this ABI's window */
         *value = ((uint64_t)hi << 32) | lo;
     }
     return rc;
@@ -92,7 +124,7 @@ int plasma_pin_router_init(struct plasma_pin_router *router,
 
 int plasma_pin_router_admit(struct plasma_pin_router *router)
 {
-    uint32_t magic = 0, version = 0, capability = 0;
+    uint32_t magic = 0, version = 0, capability = 0, result = 0;
     int rc;
     if (router == NULL || router->io.read32 == NULL)
         return PLASMA_PR_BAD_ARG;
@@ -109,6 +141,12 @@ int plasma_pin_router_admit(struct plasma_pin_router *router)
         return rc;
     if (capability == 0u || (capability & ~UINT32_C(0xF)) != 0u)
         return PLASMA_PR_CAPABILITY;
+    if ((rc = rd(router, PLASMA_PR_REG_RESULT, &result)) != PLASMA_PR_OK)
+        return rc;
+    router->seq = PLASMA_PR_RESULT_SEQ(result);
+    router->last_result = result;
+    router->commit_status = 0;
+    router->staged = 0;
     router->version = version;
     router->capability = capability;
     router->admitted = 1;
@@ -223,9 +261,9 @@ int plasma_pin_router_gpio_state(struct plasma_pin_router *router, uint32_t *dir
     return rc;
 }
 
-/* Writes that the RTL refuses while a commit is in flight or a native lease
- * is held are checked first so the core does not provoke a known SLVERR. */
-static int idle_unlocked(struct plasma_pin_router *router)
+/* Early refusal without a write (observability only: the receipt of the
+ * write itself is what decides, the state may change right after this). */
+static int idle_unlocked(struct plasma_pin_router *router, int need_safe, uint32_t *status_out)
 {
     uint32_t status = 0, lock = 0;
     int rc = rd(router, PLASMA_PR_REG_STATUS, &status);
@@ -233,19 +271,42 @@ static int idle_unlocked(struct plasma_pin_router *router)
         rc = rd(router, PLASMA_PR_REG_NATIVE_LOCK, &lock);
     if (rc != PLASMA_PR_OK)
         return rc;
-    return ((status & PLASMA_PR_STATUS_BUSY) || lock) ? PLASMA_PR_BUSY : PLASMA_PR_OK;
+    if (status_out != NULL)
+        *status_out = status;
+    if (need_safe && !(status & PLASMA_PR_STATUS_SAFE))
+        return PLASMA_PR_SAFETY;
+    return ((status & (PLASMA_PR_STATUS_BUSY | PLASMA_PR_STATUS_SITE_BUSY)) || lock)
+               ? PLASMA_PR_BUSY : PLASMA_PR_OK;
 }
 
+/* A readback mismatch after an accepted write is a safety event when the
+ * effective safety is gone (the RTL cleared the state): report SAFETY. */
+static int classify_readback(struct plasma_pin_router *router, int rc)
+{
+    uint32_t status = 0;
+    if (rc != PLASMA_PR_READBACK)
+        return rc;
+    if (rd(router, PLASMA_PR_REG_STATUS, &status) != PLASMA_PR_OK)
+        return PLASMA_PR_IO_UNCERTAIN;
+    return (status & PLASMA_PR_STATUS_SAFE) ? PLASMA_PR_READBACK : PLASMA_PR_SAFETY;
+}
+
+/* Two 32-bit halves: a refusal between them leaves a partial SHADOW, which
+ * is reported and can never be committed (staged stays invalid). */
 static int write_shadow(struct plasma_pin_router *router, uint64_t packed)
 {
     uint64_t readback = 0;
-    int rc = wr(router, PLASMA_PR_REG_SHADOW_LO, (uint32_t)packed);
+    int rc;
+    router->staged = 0;
+    rc = wr(router, PLASMA_PR_REG_SHADOW_LO, (uint32_t)packed);
     if (rc == PLASMA_PR_OK)
         rc = wr(router, PLASMA_PR_REG_SHADOW_HI, (uint32_t)(packed >> 32));
     if (rc == PLASMA_PR_OK)
         rc = rd64(router, PLASMA_PR_REG_SHADOW_LO, &readback);
     if (rc == PLASMA_PR_OK && readback != packed)
         rc = PLASMA_PR_READBACK;
+    if (rc == PLASMA_PR_OK)
+        router->staged = packed | PLASMA_PR_STAGED_VALID;
     return rc;
 }
 
@@ -255,42 +316,60 @@ int plasma_pin_router_stage_route(struct plasma_pin_router *router, uint64_t pac
     if (rc == PLASMA_PR_OK)
         rc = plasma_pin_router_validate_route(packed, router->capability);
     if (rc == PLASMA_PR_OK)
-        rc = idle_unlocked(router);
+        rc = idle_unlocked(router, 0, NULL);
     return rc == PLASMA_PR_OK ? write_shadow(router, packed) : rc;
 }
 
 int plasma_pin_router_commit(struct plasma_pin_router *router, uint32_t *final_status)
 {
     uint64_t shadow = 0, active = 0;
-    uint32_t status = 0, polls;
+    uint32_t status = 0, before = 0, tag = 0, polls;
     int rc = ready(router);
     if (rc == PLASMA_PR_OK)
-        rc = idle_unlocked(router);
+        rc = idle_unlocked(router, 1, &before);
     if (rc == PLASMA_PR_OK)
         rc = rd64(router, PLASMA_PR_REG_SHADOW_LO, &shadow);
     if (rc == PLASMA_PR_OK)
         rc = plasma_pin_router_validate_route(shadow, router->capability);
+    if (rc == PLASMA_PR_OK && router->staged != (shadow | PLASMA_PR_STAGED_VALID))
+        rc = PLASMA_PR_READBACK;    /* partial / foreign SHADOW: no COMMIT */
     if (rc == PLASMA_PR_OK)
         rc = wr(router, PLASMA_PR_REG_COMMIT, 1u);
+    if (rc == PLASMA_PR_OK)
+        tag = router->seq;
     for (polls = 0; rc == PLASMA_PR_OK; polls++) {
         rc = rd(router, PLASMA_PR_REG_STATUS, &status);
         if (rc != PLASMA_PR_OK)
             break;
-        if (status & PLASMA_PR_STATUS_ERROR) {
+        if (PLASMA_PR_STATUS_COMMIT_TAG(status) != tag) {
+            rc = PLASMA_PR_READBACK;    /* not this COMMIT's result */
+        } else if (!(status & PLASMA_PR_STATUS_SAFE)) {
+            /* Safety lost at any commit phase, even after a DONE this loop
+             * had not observed yet (the loss clears DONE): never success. */
+            rc = PLASMA_PR_SAFETY;
+        } else if (status & PLASMA_PR_STATUS_BUSY) {
+            if (polls + 1u >= router->max_polls)
+                rc = PLASMA_PR_TIMEOUT; /* still in flight: unknown */
+        } else if (status & PLASMA_PR_STATUS_ERROR) {
             rc = PLASMA_PR_REJECTED;
-        } else if (!(status & PLASMA_PR_STATUS_BUSY) && (status & PLASMA_PR_STATUS_DONE)) {
+        } else if (status & PLASMA_PR_STATUS_DONE) {
             break;
-        } else if (!(status & PLASMA_PR_STATUS_BUSY)) {
-            /* Not busy, not done, no error: permit vanished mid-commit. */
-            rc = PLASMA_PR_REJECTED;
-        } else if (polls + 1u >= router->max_polls) {
-            rc = PLASMA_PR_TIMEOUT;
+        } else {
+            rc = PLASMA_PR_READBACK;    /* ABI 2.0: impossible while SAFE */
         }
     }
+    /* DONE is cleared by any safety loss, but a loss after DONE and before
+     * this point must not pass on an old observation either. */
+    if (rc == PLASMA_PR_OK &&
+        (!(status & PLASMA_PR_STATUS_SAFE) ||
+         PLASMA_PR_STATUS_SAFETY_GEN(status) != PLASMA_PR_STATUS_SAFETY_GEN(before)))
+        rc = PLASMA_PR_SAFETY;
     if (rc == PLASMA_PR_OK)
         rc = rd64(router, PLASMA_PR_REG_ACTIVE_LO, &active);
     if (rc == PLASMA_PR_OK && active != shadow)
-        rc = PLASMA_PR_READBACK;
+        rc = classify_readback(router, PLASMA_PR_READBACK);
+    if (rc == PLASMA_PR_OK)
+        router->commit_status = status;
     if (final_status != NULL)
         *final_status = status;
     return rc;
@@ -305,7 +384,7 @@ int plasma_pin_router_gpio_configure(struct plasma_pin_router *router, uint32_t 
         ((dir | out | od) & ~PLASMA_PR_PAD_MASK) != 0u)
         rc = PLASMA_PR_BAD_ARG;
     if (rc == PLASMA_PR_OK)
-        rc = idle_unlocked(router);
+        rc = idle_unlocked(router, 1, NULL);
     if (rc == PLASMA_PR_OK)
         rc = wr(router, PLASMA_PR_REG_GPIO_OUT, out);
     if (rc == PLASMA_PR_OK)
@@ -315,7 +394,7 @@ int plasma_pin_router_gpio_configure(struct plasma_pin_router *router, uint32_t 
     if (rc == PLASMA_PR_OK)
         rc = plasma_pin_router_gpio_state(router, &rdir, &rout, &rod);
     if (rc == PLASMA_PR_OK && (rdir != dir || rout != out || rod != od))
-        rc = PLASMA_PR_READBACK;
+        rc = classify_readback(router, PLASMA_PR_READBACK);
     return rc;
 }
 
@@ -331,6 +410,8 @@ int plasma_pin_router_lease_acquire(struct plasma_pin_router *router)
         rc = PLASMA_PR_LEASE_STATE;
     if (rc == PLASMA_PR_OK)
         rc = rd(router, PLASMA_PR_REG_STATUS, &status);
+    if (rc == PLASMA_PR_OK && !(status & PLASMA_PR_STATUS_SAFE))
+        rc = PLASMA_PR_SAFETY;
     if (rc == PLASMA_PR_OK &&
         (status & (PLASMA_PR_STATUS_BUSY | PLASMA_PR_STATUS_DONE | PLASMA_PR_STATUS_ERROR)) !=
             PLASMA_PR_STATUS_DONE)
@@ -340,7 +421,7 @@ int plasma_pin_router_lease_acquire(struct plasma_pin_router *router)
     if (rc == PLASMA_PR_OK)
         rc = rd(router, PLASMA_PR_REG_NATIVE_LOCK, &lock);
     if (rc == PLASMA_PR_OK && lock != 1u)
-        rc = PLASMA_PR_READBACK;
+        rc = classify_readback(router, PLASMA_PR_READBACK);
     return rc;
 }
 
@@ -357,9 +438,16 @@ int plasma_pin_router_lease_release(struct plasma_pin_router *router)
     return rc;
 }
 
-/* PERMIT loss or FAULT already clears the lease, GPIO and ACTIVE in RTL, so
- * a nonzero ACTIVE or GPIO DIR proves PERMIT is present and the clearing
- * write is accepted. Only state that is observed nonzero is written. */
+/* A SAFETY rejection in cleanup means the RTL itself already cleared that
+ * state; continue and let the final readback decide. Anything else stops. */
+static int cleanup_step(int rc)
+{
+    return rc == PLASMA_PR_SAFETY ? PLASMA_PR_OK : rc;
+}
+
+/* PERMIT loss or FAULT already clears the lease, GPIO and ACTIVE in RTL.
+ * Only state that is observed nonzero is written, every write is well
+ * formed (AXI OKAY in any state) and the result is the final readback. */
 int plasma_pin_router_safe_cleanup(struct plasma_pin_router *router,
                                    struct plasma_pin_router_cleanup *report)
 {
@@ -376,19 +464,23 @@ int plasma_pin_router_safe_cleanup(struct plasma_pin_router *router,
     if (rc == PLASMA_PR_OK)
         rc = rd(router, PLASMA_PR_REG_NATIVE_LOCK, &r.native_lock);
     if (rc == PLASMA_PR_OK && r.native_lock)
-        rc = plasma_pin_router_lease_release(router);
+        rc = cleanup_step(plasma_pin_router_lease_release(router));
     if (rc == PLASMA_PR_OK)
         rc = plasma_pin_router_gpio_state(router, &r.gpio_dir, &out, &od);
     if (rc == PLASMA_PR_OK && r.gpio_dir)
-        rc = wr(router, PLASMA_PR_REG_GPIO_DIR, 0u);
+        rc = cleanup_step(wr(router, PLASMA_PR_REG_GPIO_DIR, 0u));
     if (rc == PLASMA_PR_OK)
         rc = rd64(router, PLASMA_PR_REG_ACTIVE_LO, &r.active);
     if (rc == PLASMA_PR_OK)
         rc = rd64(router, PLASMA_PR_REG_SHADOW_LO, &r.shadow);
     if (rc == PLASMA_PR_OK && (r.shadow || r.active))
         rc = write_shadow(router, 0u);
+    /* Re-read ACTIVE: a safety loss since the first read already cleared it,
+     * so no COMMIT is issued for a route the RTL dropped. */
+    if (rc == PLASMA_PR_OK)
+        rc = rd64(router, PLASMA_PR_REG_ACTIVE_LO, &r.active);
     if (rc == PLASMA_PR_OK && r.active)
-        rc = plasma_pin_router_commit(router, NULL);
+        rc = cleanup_step(plasma_pin_router_commit(router, NULL));
     /* Final evidence. */
     if (rc == PLASMA_PR_OK)
         rc = rd(router, PLASMA_PR_REG_NATIVE_LOCK, &r.native_lock);

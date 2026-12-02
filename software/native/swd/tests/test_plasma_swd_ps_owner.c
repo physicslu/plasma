@@ -166,24 +166,34 @@ int main(int argc, char **argv)
     CHECK(plasma_swd_ps_owner_attach(why, sizeof(why)) != PLASMA_SWD_OK);
     CHECK(strcmp(why, "PS_OWNER_ROUTER_IDENTITY_DENIED") == 0);
     CHECK(devmem_word(0x38) == 0u && devmem_word(0x28) == 0u);
-    CHECK(poke(R1 + 0x0, 0x504D5558u) == 0 && poke(R1 + 0x4, 0x00020000u) == 0);
+    CHECK(poke(R1 + 0x0, 0x504D5558u) == 0 && poke(R1 + 0x4, 0x00010000u) == 0);
     CHECK(plasma_swd_ps_owner_attach(why, sizeof(why)) != PLASMA_SWD_OK);
-    CHECK(strcmp(why, "PS_OWNER_ROUTER_IDENTITY_DENIED") == 0); /* ABI major 2 */
-    CHECK(poke(R1 + 0x4, 0x00010000u) == 0 && poke(R1 + 0x8, 0x0000000Eu) == 0);
+    CHECK(strcmp(why, "PS_OWNER_ROUTER_IDENTITY_DENIED") == 0); /* ABI 1.0 retired */
+    CHECK(poke(R1 + 0x4, 0x00020000u) == 0 && poke(R1 + 0x8, 0x0000000Eu) == 0);
     CHECK(plasma_swd_ps_owner_attach(why, sizeof(why)) != PLASMA_SWD_OK);
     CHECK(strcmp(why, "PS_OWNER_ROUTER_IDENTITY_DENIED") == 0); /* no SWD engine */
-    CHECK(poke(R1 + 0x8, 0x0000000Fu) == 0 && poke(R1 + 0x50, 1u) == 0);
+    CHECK(poke(R1 + 0x8, 0x0000000Fu) == 0);
+    /* STATUS.SAFE clear (effective PERMIT absent / FAULT): refused before
+     * any router write; MODE stays OFF. */
+    CHECK(plasma_swd_ps_owner_attach(why, sizeof(why)) != PLASMA_SWD_OK);
+    CHECK(strcmp(why, "PS_OWNER_ROUTER_SAFETY_NOT_PERMITTED") == 0);
+    CHECK(peek(R1 + 0x100) == 0u && peek(R1 + 0x48) == 0u);
+    CHECK(devmem_word(0x38) == 0u && devmem_word(0x28) == 0u);
+    CHECK(poke(R1 + 0x4C, 0x8u) == 0 && poke(R1 + 0x50, 1u) == 0);
     CHECK(plasma_swd_ps_owner_attach(why, sizeof(why)) != PLASMA_SWD_OK);
     CHECK(strcmp(why, "PS_OWNER_ROUTER_NOT_IDLE") == 0); /* native lease held */
     CHECK(peek(R1 + 0x50) == 1u && peek(R1 + 0x100) == 0u); /* never released */
     CHECK(poke(R1 + 0x50, 0u) == 0);
-    /* A regular file never acknowledges COMMIT (STATUS stays 0): the owner
-     * reports the commit failure, clears its SHADOW and never enables SWD. */
+    /* A regular file never produces the ABI 2.0 RESULT receipt: the first
+     * router write (SHADOW_LO) has an unknown outcome, the owner poisons the
+     * router context, issues no further router access (no COMMIT, no undo)
+     * and never enables SWD. */
     CHECK(plasma_swd_ps_owner_attach(why, sizeof(why)) != PLASMA_SWD_OK);
     CHECK(strcmp(why, "PS_OWNER_ROUTE_COMMIT_FAILED") == 0);
-    CHECK(peek(R1 + 0x48) == 1u && peek(R1 + 0x100) == 0u && peek(R1 + 0x104) == 0u);
+    CHECK(peek(R1 + 0x100) == 0x32u && peek(R1 + 0x104) == 0u && peek(R1 + 0x48) == 0u);
     CHECK(devmem_word(0x38) == 0u && devmem_word(0x28) == 0u);
     CHECK(peek(R1 + 0x50) == 0u && peek(R1 + 0x10) == 0u);
+    CHECK(poke(R1 + 0x100, 0u) == 0);
 
     /* Fixed-pin SWD Image (no route selected, a fresh OpenOCD process): the
      * Pin Router window is never touched, even though it holds garbage. */
