@@ -1494,6 +1494,19 @@ class GenericWorkOrderContracts(unittest.TestCase):
             "repository": {"full_name": "physicslu/plasma"},
         }
 
+    def test_controller_dev_opt_in_and_invalid_combinations(self):
+        order = self._order(controller_dev=True)
+        self.assertTrue(dev.parse_dynamic_work_order(self._event(order))["controller_dev"])
+        for changes in ({"controller_dev": False},
+                        {"controller_dev": "yes"},
+                        {"controller_dev": True, "codex_profile": "quick-observe", "scope": "host-only"},
+                        {"controller_dev": True, "codex_execution": "guarded-hardware-no-sandbox"}):
+            with self.subTest(changes=changes), self.assertRaises(dev.Denied):
+                dev.parse_dynamic_work_order(self._event(self._order(**changes)))
+        self.assertNotIn("controller_dev", dev.parse_dynamic_work_order(self._event(self._order())))
+        with self.assertRaises(dev.Denied):
+            dev.parse_dynamic_work_order(self._event(self._order("path2-cli", controller_dev=True)))
+
     def _context(self):
         return {
             "GITHUB_EVENT_NAME": "issue_comment",

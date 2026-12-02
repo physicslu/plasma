@@ -213,7 +213,7 @@ def parse_dynamic_work_order(event: object) -> dict:
                                "timeout_seconds", "project", "operation",
                                "toolchain", "board_repo_sha",
                                 "monitor_summary", "codex_execution",
-                               "codex_profile", "artifact_source", "monitor_phase"},
+                               "codex_profile", "artifact_source", "monitor_phase", "controller_dev"},
             "WORK_ORDER_FIELDS_DENIED")
     require(order["schema"] == WORK_ORDER_SCHEMA,
             "WORK_ORDER_SCHEMA_DENIED")
@@ -246,7 +246,7 @@ def parse_dynamic_work_order(event: object) -> dict:
         quick = order.get("codex_profile") == QUICK_PROFILE
         allowed = (base - {"scope"}) | optional_ref | {
             "monitor_summary", "codex_execution", "codex_profile",
-            "artifact_source", "monitor_phase"}
+            "artifact_source", "monitor_phase", "controller_dev"}
         if quick:
             allowed |= {"scope"}
         require(capability == "codex-workspace" and
@@ -258,6 +258,10 @@ def parse_dynamic_work_order(event: object) -> dict:
                  and "codex_execution" not in order
                  and order.get("pr_number", 0) == 0)),
                 "WORK_ORDER_PATH3_FIELDS_DENIED")
+        if "controller_dev" in order:
+            require(order["controller_dev"] is True and not quick and
+                    "codex_execution" not in order,
+                    "WORK_ORDER_CONTROLLER_DEV_DENIED")
         if "artifact_source" in order:
             source = order["artifact_source"]
             require(type(source) is dict and
@@ -425,6 +429,8 @@ def task_for_request(registry: object, req: dict, event: object) -> dict:
         task["monitor_summary"] = order["monitor_summary"]
     if "monitor_phase" in order:
         task["monitor_phase"] = order["monitor_phase"]
+    if "controller_dev" in order:
+        task["controller_dev"] = order["controller_dev"]
     if "codex_execution" in order:
         task["codex_execution"] = order["codex_execution"]
     if "artifact_source" in order:
@@ -1386,6 +1392,10 @@ def run_codex_task(task: dict, *, workspace: Path = ROOT,
             "Owner Work Order SHA256: " + task["work_order_sha256"] + "\n"
             "Acceptance criteria:\n" + task["acceptance"] + "\n"
         )
+    if task.get("controller_dev") is True:
+        prompt += ("Controller development environment: use the reviewed "
+                   "scripts/plasma_controller_dev.py offline setup with a "
+                   "matching Runner-owned cache; report missing inputs.\n")
     if quick:
         # Instructions guide the agent; the wrapper independently enforces
         # wall-clock/tool-item limits (not a live token budget).
