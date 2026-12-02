@@ -1829,7 +1829,11 @@ class MMIOResourceAdmissionTests(unittest.TestCase):
                                ("axi-iic", 0x43300000), ("pin-router", 0x43400000)):
                 item = guard.MMIO_RESOURCES[f"{name}-site{site}"]
                 self.assertEqual(item[1:4], (site, base + (site - 1) * 0x10000, 0x10000))
-                self.assertEqual(item[5], "register-diagnostic")
+                # IP-2C: only a programming Site's Pin Router is a Site-owner
+                # companion window; Sites 3/4 and native IP stay diagnostic.
+                self.assertEqual(item[5], "site-owner-route"
+                                 if name == "pin-router" and site in (1, 2)
+                                 else "register-diagnostic")
                 self.assertEqual(bool(item[4]), name == "pin-router")
 
 
@@ -1900,6 +1904,52 @@ class UniversalImageResourceAdmissionTests(unittest.TestCase):
             with self.assertRaisesRegex(guard.TargetSafetyDenied, "SITE_INVALID"):
                 with port.exclusive(site=3):
                     pass
+
+    def test_ip2c_site_router_route_only_for_programming_sites(self):
+        release = self.parse(self.candidate())
+        self.assertEqual(guard.site_router(release, 1), (0x43400000, 0x32))
+        self.assertEqual(guard.site_router(release, 2), (0x43410000, 0x32))
+        self.assertEqual(guard.site_windows(release, 2),
+                         ((0x43C02000, 0x43C03000), (0x43410000, 0x43420000)))
+        for site in (3, 4):
+            with self.assertRaisesRegex(guard.TargetSafetyDenied, "SITE_PAGE_DENIED"):
+                guard.site_router(release, site)
+        # Fixed-pin SWD Images (the historical one and the current OPP Common
+        # Image, whose Manifest declares resources but no Pin Router) have no
+        # Pin Router: nothing extra is granted and no route is issued.
+        fixed = MMIOResourceAdmissionTests()
+        for data in (fixed.legacy(), fixed.candidate()):
+            legacy = self.parse(data)
+            self.assertIsNone(guard.site_router(legacy, 2))
+            self.assertEqual(guard.site_windows(legacy, 2), ((0x43C02000, 0x43C03000),))
+
+    def test_ip2c_owner_may_map_only_its_own_site_router(self):
+        release = self.parse(self.candidate())
+        owners = {"1000": 2}
+        self.assertIsNone(guard._devmem_unproven(
+            "1000", [(0x43C02000, 0x1000), (0x43410000, 0x10000)], owners, release))
+        for window in ((0x43400000, 0x10000), (0x43420000, 0x10000),
+                       (0x43430000, 0x10000), (0x43110000, 0x10000),
+                       (0x43500000, 0x10000), (0x43410000, 0x20000),
+                       (0x43C04000, 0x1000)):
+            with self.subTest(hex(window[0])):
+                self.assertEqual(guard._devmem_unproven(
+                    "1000", [(0x43C02000, 0x1000), window], owners, release),
+                    ("MAPPING_OUTSIDE_SITE_PAGE", "MAPS"))
+        legacy = self.parse(MMIOResourceAdmissionTests().legacy())
+        self.assertEqual(guard._devmem_unproven(
+            "1000", [(0x43410000, 0x10000)], owners, legacy),
+            ("MAPPING_OUTSIDE_SITE_PAGE", "MAPS"))
+
+    def test_ip2c_two_site_universal_router_without_site_router_resource(self):
+        data = self.candidate(n=2)
+        release = self.parse(data)
+        self.assertEqual(guard.site_router(release, 2), (0x43410000, 0x32))
+        # A Manifest omitting a Site's Pin Router is refused as a whole; it
+        # can never turn a Universal Image into a "fixed-pin" one.
+        data["mmio_resources"].remove("pin-router-site2")
+        with self.assertRaises(stage.ImageDeploymentDenied):
+            self.parse(data)
 
     def test_manifest_cannot_claim_unmapped_site_or_move_windows(self):
         mutations = {

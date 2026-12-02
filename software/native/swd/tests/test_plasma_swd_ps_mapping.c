@@ -53,7 +53,7 @@ int main(void)
     assert(close(raw) == 0 && close(lockfd) == 0);
     int fd = open(data, O_RDWR | O_SYNC | O_CLOEXEC);
     assert(fd >= 0);
-    const uint32_t last = PLASMA_SWD_SITE2_BASE + 4096u;
+    const uint32_t last = PLASMA_SWD_SITE2_BASE + 4096u; /* > Router windows */
     assert(ftruncate(fd, (off_t)last) == 0);
     put32(fd, PLASMA_SWD_SITE1_BASE, PLASMA_SWD_ABI_V5 | 1);
     put32(fd, PLASMA_SWD_SITE2_BASE, PLASMA_SWD_ABI_V5 | 2);
@@ -120,6 +120,45 @@ int main(void)
     assert(get32(fd, PLASMA_SWD_SITE1_BASE + 0x10u) == 0xA5A55A5Au);
     assert(get32(fd, PLASMA_SWD_SITE2_BASE + 0x10u) == 0u);
 
+    /* IP-2C: Site 1 owner may map only its own Pin Router window and use
+     * only the SWD route subset; GPIO outputs, IRQ and native leases stay
+     * closed (never written), whatever the caller passes.
+     */
+    const uint32_t r1 = PLASMA_SWD_ROUTER_BASE(1), r2 = PLASMA_SWD_ROUTER_BASE(2);
+    assert(plasma_swd_ps_mapping_attach_router(&one, fd, r2) == PLASMA_SWD_BAD_ARG);
+    assert(plasma_swd_ps_mapping_attach_router(&one, fd, r1 + 0x1000u) == PLASMA_SWD_BAD_ARG);
+    assert(one.router_mapped == NULL);
+    assert(plasma_swd_ps_mapping_attach_router(&one, fd, r1) == PLASMA_SWD_OK);
+    assert(plasma_swd_ps_mapping_attach_router(&one, fd, r1) == PLASMA_SWD_BAD_ARG);
+    put32(fd, r1 + PLASMA_PR_REG_MAGIC, PLASMA_PR_MAGIC);
+    put32(fd, r1 + PLASMA_PR_REG_GPIO_OUT, 0x5u);
+    put32(fd, r2 + PLASMA_PR_REG_MAGIC, 0xDEADBEEFu);
+    struct plasma_pin_router_io rio = plasma_swd_ps_mapping_router_io(&one);
+    uint32_t v = 0;
+    assert(rio.read32(rio.context, r1 + PLASMA_PR_REG_MAGIC, &v) == 0 && v == PLASMA_PR_MAGIC);
+    assert(rio.read32(rio.context, r1 + PLASMA_PR_REG_GPIO_OUT, &v) == 0 && v == 0x5u);
+    assert(rio.read32(rio.context, r2 + PLASMA_PR_REG_MAGIC, &v) != 0);
+    assert(rio.read32(rio.context, r1 + PLASMA_PR_REG_IRQ_STATUS, &v) != 0);
+    assert(rio.read32(rio.context, r1 + PLASMA_PR_REG_MAGIC + 2u, &v) != 0);
+    static const uint32_t refused[][2] = {
+        {PLASMA_PR_REG_GPIO_DIR, 1u}, {PLASMA_PR_REG_NATIVE_LOCK, 1u},
+        {PLASMA_PR_REG_GPIO_OUT, 0u}, {PLASMA_PR_REG_GPIO_OD, 0u},
+        {PLASMA_PR_REG_IRQ_MASK, 0u}, {PLASMA_PR_REG_IRQ_STATUS, 0u},
+        {PLASMA_PR_REG_MAGIC, 0u}, {PLASMA_PR_REG_ACTIVE_LO, 0u},
+    };
+    for (size_t i = 0; i < sizeof(refused) / sizeof(refused[0]); i++) {
+        put32(fd, r1 + refused[i][0], 0x77u);
+        assert(rio.write32(rio.context, r1 + refused[i][0], refused[i][1]) != 0);
+        assert(get32(fd, r1 + refused[i][0]) == 0x77u);
+    }
+    assert(rio.write32(rio.context, r2 + PLASMA_PR_REG_SHADOW_LO, 0x32u) != 0);
+    assert(rio.write32(rio.context, r1 + PLASMA_PR_REG_SHADOW_LO, 0x32u) == 0);
+    assert(get32(fd, r1 + PLASMA_PR_REG_SHADOW_LO) == 0x32u);
+    assert(rio.write32(rio.context, r1 + PLASMA_PR_REG_GPIO_DIR, 0u) == 0);
+    assert(rio.write32(rio.context, r1 + PLASMA_PR_REG_NATIVE_LOCK, 0u) == 0);
+    assert(get32(fd, r1 + PLASMA_PR_REG_GPIO_DIR) == 0u);
+    assert(get32(fd, r2 + PLASMA_PR_REG_SHADOW_LO) == 0u);
+
     /* Revoking the trusted owner cannot leave accessible old mappings.
      * Both Site ports must stop even though mmap still exists.
      */
@@ -127,6 +166,10 @@ int main(void)
     assert(plasma_swd_native_words_ready(&one.native) != 0);
     assert(io1.write32(io1.ctx, PLASMA_SWD_SITE1_BASE + 0x10u, 9) != 0);
     assert(a.revoked == 1 && !port1.admitted && port1.poisoned);
+    /* ...nor leave the Pin Router window usable. */
+    assert(rio.read32(rio.context, r1 + PLASMA_PR_REG_MAGIC, &v) != 0);
+    assert(rio.write32(rio.context, r1 + PLASMA_PR_REG_SHADOW_LO, 0u) != 0);
+    assert(get32(fd, r1 + PLASMA_PR_REG_SHADOW_LO) == 0x32u);
     assert(get32(fd, PLASMA_SWD_SITE1_BASE + 0x10u) == 0xA5A55A5Au);
     assert(io2.write32(io2.ctx, PLASMA_SWD_SITE2_BASE + 0x10u, 9) != 0);
     assert(a.revoked == 2 && !port2.admitted && port2.poisoned);
@@ -137,6 +180,7 @@ int main(void)
     plasma_swd_ps_mapping_detach(&two);
     assert(!one.active && !two.active);
     assert(one.native.words == NULL && two.native.words == NULL);
+    assert(one.router_mapped == NULL && one.router_base == 0u);
     assert(fcntl(fd, F_GETFD) >= 0); /* borrowed descriptor still valid */
     plasma_swd_owner_lock_release(&l1);
     plasma_swd_owner_lock_release(&l2);

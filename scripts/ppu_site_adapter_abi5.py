@@ -6,10 +6,13 @@ takes the ADR-0007 fence / Site lock and never drives SWD itself. Per
 operation it composes ONLY existing, reviewed owners:
 
   root Site admission (plasma_swd_site_admission.py admit <site>; Root G5 live
-  admission, record schema v3, ``voltage_source: NOT_MEASURED``)  ->  PS-local
+  admission, record schema v4, ``voltage_source: NOT_MEASURED``)  ->  PS-local
   OpenOCD ``plasma_swd`` (its ps_owner takes the fence + Site lock, requires a
   loaded PL Image on this boot, uses the native word port and ARMv7 barriers;
   it reads no admission record and no electrical attestation)  ->  revoke.
+  When the Root receipt reports this Site's Pin Router (Universal Image), the
+  Root-policy ``swd_route`` is passed as ``plasma_swd route``; ``none`` (the
+  fixed-pin SWD Image) passes nothing, and any other receipt is refused.
 
 Operations (allowlist): ``probe`` = OpenOCD ``dap init`` + ``dpreg 0`` with a
 fixed argv (no target, flash, erase, program or reset); ``programming`` runs
@@ -110,6 +113,41 @@ def admission_denial_detail(payload: Mapping[str, Any]) -> str:
     return ""
 OPENOCD_MAX_S = 45
 CLEANUP_PROBE_MAX_S = 5
+_ROUTE_TEXT = re.compile(r"0x[0-9A-F]{12}")
+
+
+def admitted_route(stdout: str, site: int) -> str | None:
+    """The Root receipt's SWD route of ``site`` (None: fixed-pin SWD Image).
+
+    The route and base come from the protected Root resource policy; the
+    only accepted base is this Site's fixed Pin Router window, which is the
+    window the native owner maps. Anything else is refused, never guessed."""
+    receipts = [line.split("=", 1)[1] for line in stdout.splitlines()
+                if line.startswith("PLASMA_SWD_SITE_ADMISSION=")]
+    try:
+        payload = json.loads(receipts[0]) if len(receipts) == 1 else None
+    except (ValueError, TypeError):
+        payload = None
+    if not isinstance(payload, dict):
+        raise TransportDenied("ADMISSION_RECEIPT_ROUTE_INVALID")
+    base, route = payload.get("pin_router_base"), payload.get("swd_route")
+    if base == "none" and route == "none":
+        return None
+    if (base != "0x%08X" % (0x43400000 + (site - 1) * 0x10000) or
+            type(route) is not str or _ROUTE_TEXT.fullmatch(route) is None):
+        raise TransportDenied("ADMISSION_RECEIPT_ROUTE_INVALID")
+    return route
+
+
+def with_route(argv: list[str], driver: str, site: int, route: str | None) -> list[str]:
+    """``argv`` with ``<driver> route <route>`` right after its Site selection."""
+    if route is None:
+        return list(argv)
+    marker = f"{driver} site {site}"
+    if argv.count(marker) != 1 or argv[argv.index(marker) - 1] != "-c":
+        raise TransportDenied("OPENOCD_SITE_SELECTION_INVALID")
+    at = argv.index(marker) + 1
+    return [*argv[:at], "-c", f"{driver} route {route}", *argv[at:]]
 
 
 def _unix_ms() -> float:
@@ -688,6 +726,14 @@ class Abi5OpenocdAdapter:
                 if isinstance(payload, dict) and payload.get("result") == "DENIED":
                     denial += admission_denial_detail(payload)
             raise TransportDenied(denial)
+        try:
+            openocd_argv = with_route(self._argv(site) if argv is None else argv,
+                                 self.adapter_driver, site,
+                                 admitted_route(a.stdout, site))
+        except TransportDenied:
+            if not self._revoke(site):
+                raise TransportUnknown("ADMISSION_REVOKE_FAILED")
+            raise
         now = time.monotonic()
         timing["admission_ms"] = round((now - clock) * 1000.0, 1)
         timing.update(_admission_root_timing(a.stdout))
@@ -715,7 +761,7 @@ class Abi5OpenocdAdapter:
                         except Exception:
                             pass  # Status delivery cannot interrupt the OpenOCD pipe.
         try:
-            child = self._popen(self._argv(site) if argv is None else argv,
+            child = self._popen(openocd_argv,
                                 stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 start_new_session=True, close_fds=True)

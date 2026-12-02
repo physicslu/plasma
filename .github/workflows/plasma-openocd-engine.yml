@@ -19,6 +19,7 @@ on:
       - "scripts/ci/inject-plasma-openocd5088-native.py"
       - "scripts/z2/plasma_swd_site_admission.py"
       - "software/native/swd/**"
+      - "software/native/pin_router/**"
       - "data/ic-support/target/plasma_stm32f103xl.cfg"
       - "software/python/tests/test_plasma_openocd_engine_v3.py"
       - ".github/workflows/plasma-openocd-engine.yml"
@@ -33,6 +34,7 @@ on:
       - "scripts/ci/inject-plasma-openocd5088-native.py"
       - "scripts/z2/plasma_swd_site_admission.py"
       - "software/native/swd/**"
+      - "software/native/pin_router/**"
       - "data/ic-support/target/plasma_stm32f103xl.cfg"
       - ".github/workflows/plasma-openocd-engine.yml"
 

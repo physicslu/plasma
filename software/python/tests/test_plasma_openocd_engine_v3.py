@@ -119,7 +119,7 @@ def test_compile_identity_excludes_packaging_and_tracks_driver_source(tmp_path):
     assert MODULE.engine_build_inputs(INPUTS, architecture="x86_64")["build_inputs_sha256"] \
         != base["build_inputs_sha256"]
     repo = tmp_path / "repo"
-    for rel in ("software/native/swd", "scripts/ci/inject-plasma-openocd5088-native.py",
+    for rel in ("software/native", "scripts/ci/inject-plasma-openocd5088-native.py",
                 "scripts/build-plasma-openocd.sh"):
         source, target = ROOT / rel, repo / rel
         target.parent.mkdir(parents=True, exist_ok=True)

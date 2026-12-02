@@ -42,7 +42,11 @@ def build_c_core(build):
     subprocess.run([
         "gcc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic",
         "-O1", "-fPIC", "-shared", f"-I{NATIVE_SWD}",
+        f"-I{PL.parent / 'software/native/pin_router'}",
         str(NATIVE_SWD / "plasma_swd_fifo_core.c"),
+        # IP-2C: the owner lifecycle, exercised here on the fixed-pin Site.
+        str(NATIVE_SWD / "plasma_swd_site_route.c"),
+        str(PL.parent / "software/native/pin_router/plasma_pin_router.c"),
         str(PL / "verification/cocotb/swd_c_core_abi.c"),
         "-o", str(library),
     ], check=True)

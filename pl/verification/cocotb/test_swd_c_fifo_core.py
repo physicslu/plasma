@@ -256,3 +256,40 @@ async def wait_with_orundetect_has_no_data_phase_and_desynchronises(dut):
     assert await b.reconnect(ctrl=0x50000001) == 0x2BA01477
     assert b.target.control & 0xB2 == 0  # ABORT cleared the sticky flags
     await b.quiesce()
+
+
+@cocotb.test()
+async def ip2c_fixed_pin_site_lifecycle_without_router(dut):
+    """IP-2C C08: the owner lifecycle (plasma_swd_site_route.c) on the
+    fixed-pin ABI-v5 Site with router == NULL: same MODE/CONTROL sequence as
+    before, DPIDR on the fixed pins, MODE_OFF on release, and not one access
+    outside the 4 KiB Site page (no Pin Router window exists here)."""
+    from ctypes import POINTER, Structure, c_int, c_uint64, c_void_p
+    from swd_c_core_bridge import Fifo
+
+    class Report(Structure):
+        _fields_ = [("stage", c_int), ("swd_rc", c_int), ("router_rc", c_int),
+                    ("recovered", c_int), ("stale_route", c_int),
+                    ("active", c_uint64), ("pad_oe", c_uint32),
+                    ("native_lock", c_uint32)]
+
+    LIB.plasma_swd_site_engage.argtypes = [POINTER(Fifo), c_void_p, c_uint64,
+                                           POINTER(Report)]
+    LIB.plasma_swd_site_release.argtypes = [POINTER(Fifo), c_void_p, POINTER(Report)]
+    LIB.plasma_swd_site_engage.restype = LIB.plasma_swd_site_release.restype = c_int
+    b = Bench(dut, LIB)
+    await b.start()
+    await b.init()
+    report = Report()
+    assert await b.call("plasma_swd_site_engage", None, 0, byref(report)) == OK
+    assert report.stage == 0 and report.recovered == 0
+    assert b.writes(0x38) == [1] and b.writes(0x28) == [1]
+    assert await b.call("plasma_swd_fifo_set_half_period", 4) == OK
+    assert await b.reconnect() == 0x2BA01477
+    # A route without a router (or a router without a route) is refused.
+    bad = Report()
+    assert await b.call("plasma_swd_site_engage", None, 0x32, byref(bad)) != OK
+    assert bad.stage == 1
+    assert await b.call("plasma_swd_site_release", None, byref(report)) == OK
+    assert b.writes(0x38)[-1] == 0 and await b.read(0x38) == (0, 0)
+    assert all(0 <= off < 0x1000 for op, off, _v, _r in b.log if op in ("r", "w"))

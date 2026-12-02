@@ -281,7 +281,7 @@ class FlashSim:
         self.fail_finalization = False  # the post-operation reset command fails
 
     def run(self, argv, **_kw):
-        out = "SITE_ADMISSION_RECORD_ISSUED" if argv[-2] == "admit" else "revoked"
+        out = 'PLASMA_SWD_SITE_ADMISSION={"pin_router_base": "none", "result": "SITE_ADMISSION_RECORD_ISSUED", "swd_route": "none"}' if argv[-2] == "admit" else "revoked"
         return subprocess.CompletedProcess(argv, 0, out, "")
 
     def popen(self, argv, **_kw):

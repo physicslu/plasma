@@ -16,24 +16,30 @@ import sys
 
 
 OPENOCD_SHA = "5088db4c9154ca833c6d558381074b33672e127a"
-NATIVE = Path("software/native/swd")
+NATIVE = Path("software/native")
+# Paths relative to NATIVE; each is copied flat into src/jtag/drivers.
+# The Pin Router C library is reused verbatim (IP-2C), never duplicated.
 COPIES = (
-    "plasma_swd_fifo_core.h",
-    "plasma_swd_fifo_core.c",
-    "plasma_swd_lease_word_port.h",
-    "plasma_swd_lease_word_port.c",
-    "plasma_swd_owner_lock.h",
-    "plasma_swd_owner_lock.c",
-    "plasma_swd_native_words.h",
-    "plasma_swd_native_words.c",
-    "plasma_swd_ps_mapping.h",
-    "plasma_swd_ps_mapping.c",
-    "plasma_swd_openocd5088_binding.h",
-    "plasma_swd_openocd5088_callbacks.c",
-    "plasma_swd_openocd5088_driver.c",
-    "plasma_swd_openocd5088_ps_owner.h",
-    "plasma_swd_openocd5088_ps_owner.c",
-    "plasma_swd_openocd5088_commands.c",
+    "swd/plasma_swd_fifo_core.h",
+    "swd/plasma_swd_fifo_core.c",
+    "swd/plasma_swd_lease_word_port.h",
+    "swd/plasma_swd_lease_word_port.c",
+    "swd/plasma_swd_owner_lock.h",
+    "swd/plasma_swd_owner_lock.c",
+    "swd/plasma_swd_native_words.h",
+    "swd/plasma_swd_native_words.c",
+    "swd/plasma_swd_ps_mapping.h",
+    "swd/plasma_swd_ps_mapping.c",
+    "swd/plasma_swd_site_route.h",
+    "swd/plasma_swd_site_route.c",
+    "swd/plasma_swd_openocd5088_binding.h",
+    "swd/plasma_swd_openocd5088_callbacks.c",
+    "swd/plasma_swd_openocd5088_driver.c",
+    "swd/plasma_swd_openocd5088_ps_owner.h",
+    "swd/plasma_swd_openocd5088_ps_owner.c",
+    "swd/plasma_swd_openocd5088_commands.c",
+    "pin_router/plasma_pin_router.h",
+    "pin_router/plasma_pin_router.c",
 )
 
 
@@ -64,9 +70,12 @@ def main() -> None:
         raise RuntimeError("OpenOCD source is not an untouched clean checkout")
     source_dir = plasma / NATIVE
     target_dir = upstream / "src/jtag/drivers"
+    flat = [Path(name).name for name in COPIES]
+    if len(set(flat)) != len(flat):
+        raise RuntimeError("Duplicate flattened PLASMA source name")
     for name in COPIES:
         source = source_dir / name
-        if not source.is_file() or (target_dir / name).exists():
+        if not source.is_file() or (target_dir / Path(name).name).exists():
             raise RuntimeError(f"Missing PLASMA source or duplicate: {name}")
     header = upstream / "src/jtag/interface.h"
     interfaces = upstream / "src/jtag/interfaces.c"
@@ -101,14 +110,17 @@ def main() -> None:
         "DRIVERFILES += %D%/plasma_swd_owner_lock.c\n"
         "DRIVERFILES += %D%/plasma_swd_native_words.c\n"
         "DRIVERFILES += %D%/plasma_swd_ps_mapping.c\n"
+        "DRIVERFILES += %D%/plasma_swd_site_route.c\n"
+        "DRIVERFILES += %D%/plasma_pin_router.c\n"
         "DRIVERFILES += %D%/plasma_swd_openocd5088_callbacks.c\n"
         "DRIVERFILES += %D%/plasma_swd_openocd5088_driver.c\n"
         "DRIVERFILES += %D%/plasma_swd_openocd5088_ps_owner.c\n"
         "DRIVERFILES += %D%/plasma_swd_openocd5088_commands.c",
     )
     for name in COPIES:
-        shutil.copyfile(source_dir / name, target_dir / name)
-        data = (target_dir / name).read_bytes()
+        target = target_dir / Path(name).name
+        shutil.copyfile(source_dir / name, target)
+        data = target.read_bytes()
         print(f"INJECT {name} sha256={hashlib.sha256(data).hexdigest()}")
     print(f"PLASMA_OPENOCD5088_SOURCE_LOCKED_INJECT_PASS {head}")
 

@@ -24,6 +24,11 @@ static inline void dmb_sy(void)
 #endif
 }
 
+void plasma_swd_native_words_dmb(void)
+{
+    dmb_sy();
+}
+
 bool plasma_swd_native_words_armv7_dmb(void)
 {
 #if defined(__arm__) && defined(__ARM_ARCH_7A__)

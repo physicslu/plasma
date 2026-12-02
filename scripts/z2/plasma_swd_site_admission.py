@@ -8,6 +8,12 @@ root-private ``key=value`` record for the Runtime Site adapter. The OpenOCD
 ``plasma_swd`` adapter itself does not read it (it only holds the Site lock
 and checks that PL holds a loaded Image).
 
+Schema v4 adds the Root-policy Pin Router facts of the admitted Site
+(``pin_router_base`` / ``swd_route``; ``none`` for the fixed-pin SWD Image),
+derived only from the protected ``fpga_image_guard`` resource table and the
+Root-validated Manifest resource names. The Runtime Site adapter passes the
+route to OpenOCD (``plasma_swd route``); a Manifest never chooses pads.
+
 It never loads FPGA, never writes the Root journal, never maps MMIO and never
 touches the DUT. DUT voltage is neither measured nor attested here.
 
@@ -31,7 +37,7 @@ from pathlib import Path
 PROTECTED_ROOT = Path("/opt/plasma/privileged/fpga-root")
 RECORD_DIR = Path("/run/plasma-z2-swd05")
 RECORD_TTL_S = 300
-SCHEMA = "plasma.swd.ps-admission.v3"
+SCHEMA = "plasma.swd.ps-admission.v4"
 AXI_POLICY = "UNPROVEN_ACCEPTED_FOR_SOURCE_BOUND_DEVELOPMENT"
 
 
@@ -97,7 +103,7 @@ def render_record(fields: dict) -> str:
         "recovery_available", "journal_dev", "journal_ino", "journal_size",
         "journal_mtime_ns", "record_expires_epoch",
         "code_manifest_dev", "code_manifest_ino", "code_manifest_size",
-        "code_manifest_mtime_ns")
+        "code_manifest_mtime_ns", "pin_router_base", "swd_route")
     need(set(fields) == set(order), "RECORD_FIELDS_INCOMPLETE")
     out = []
     for key in order:
@@ -106,6 +112,16 @@ def render_record(fields: dict) -> str:
              "RECORD_VALUE_INVALID:" + key)
         out.append(f"{key}={value}\n")
     return "".join(out)
+
+
+def route_fields(router: tuple[int, int] | None) -> dict[str, str]:
+    """Record/receipt text of guard.site_router(): fixed width upper-case hex
+    or ``none`` for an Image without this Site's Pin Router."""
+    if router is None:
+        return {"pin_router_base": "none", "swd_route": "none"}
+    base, route = router
+    need(0 <= base <= 0xFFFFFFFF and 0 < route < 1 << 48, "ROUTER_POLICY_INVALID")
+    return {"pin_router_base": f"0x{base:08X}", "swd_route": f"0x{route:012X}"}
 
 
 def _write_private(path: Path, text: str) -> None:
@@ -134,8 +150,10 @@ def admit(site: int) -> dict:
     release = root.read_image_manifest()
     try:  # ABI-v5 two-Site resources from the protected Root policy.
         guard.devmem_resources(release)
+        router = guard.site_router(release, site)
     except guard.TargetSafetyDenied as exc:
         raise SiteAdmissionDenied("RELEASE_NOT_ABI5_INDEPENDENT") from exc
+    router_fields = route_fields(router)
     port = guard.RootZ2TargetPort(release=release)
     now = time.time()
     preflight_ns = time.monotonic_ns()
@@ -183,6 +201,7 @@ def admit(site: int) -> dict:
             "code_manifest_ino": source_info.st_ino,
             "code_manifest_size": source_info.st_size,
             "code_manifest_mtime_ns": source_info.st_mtime_ns,
+            **router_fields,
         })
         guard.protected(RECORD_DIR, file=False)
         target = RECORD_DIR / f"swd-site{site}-admission"
@@ -198,6 +217,7 @@ def admit(site: int) -> dict:
         "axi_isolation_policy": report["axi_isolation"],
         "production_qualification": report["production_qualification"],
         "voltage_source": "NOT_MEASURED",
+        **router_fields,
         "record_expires_epoch": int(now) + RECORD_TTL_S,
         "timing_ms": {
             "preflight": round((preflight_ns - started_ns) / 1e6, 3),

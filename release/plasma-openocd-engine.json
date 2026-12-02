@@ -12,7 +12,7 @@
   "native_driver": {
     "adapter_driver": "plasma_swd",
     "driver_abi": 5,
-    "source_dir": "software/native/swd",
+    "source_dir": "software/native",
     "inject_script": "scripts/ci/inject-plasma-openocd5088-native.py"
   },
   "compile": {

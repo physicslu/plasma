@@ -12,6 +12,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
 SRC = ROOT / "software/native/swd"
+PIN_ROUTER = ROOT / "software/native/pin_router"
 
 
 def test_native_c_core_compiles_cleanly_and_blocks_uncertain_replay(tmp_path):
@@ -22,7 +23,7 @@ def test_native_c_core_compiles_cleanly_and_blocks_uncertain_replay(tmp_path):
     test = SRC / "tests/test_plasma_swd_fifo_core.c"
     compile_cmd = [
         cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic",
-        "-O2", "-fno-strict-aliasing", "-I", str(SRC),
+        "-O2", "-fno-strict-aliasing", "-I", str(SRC), "-I", str(PIN_ROUTER),
         str(source), str(test), "-o", str(executable),
     ]
     built = subprocess.run(compile_cmd, text=True, capture_output=True,
@@ -56,7 +57,7 @@ def test_c_opencd_5088_swd_callback_shapes_with_host_only_shim(tmp_path):
     executable = tmp_path / "host-only-openocd-callback"
     cmd = [
         cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic",
-        "-O2", "-I", str(SRC),
+        "-O2", "-I", str(SRC), "-I", str(PIN_ROUTER),
         "-I", str(SRC / "tests/openocd_shim"),
         "-DPLASMA_SWD_HOST_TEST=1",
         str(SRC / "plasma_swd_fifo_core.c"),
@@ -98,7 +99,7 @@ def test_native_leased_word_port_host_only_owner_revocation(tmp_path):
     executable = tmp_path / "host-only-swd-leased"
     cmd = [
         cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic",
-        "-O2", "-I", str(SRC),
+        "-O2", "-I", str(SRC), "-I", str(PIN_ROUTER),
         str(SRC / "plasma_swd_fifo_core.c"),
         "-DPLASMA_SWD_HOST_TEST=1",
         str(SRC / "plasma_swd_lease_word_port.c"),
@@ -139,7 +140,7 @@ def test_c_owner_flock_excludes_existing_python_linuxmmio(tmp_path):
     binary = tmp_path / "plasma-swd-flock-test"
     compile_args = [
         cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic",
-        "-O2", "-I", str(SRC),
+        "-O2", "-I", str(SRC), "-I", str(PIN_ROUTER),
         "-DPLASMA_SWD_HOST_TEST=1",
         str(SRC / "plasma_swd_owner_lock.c"),
         str(SRC / "tests/test_plasma_swd_owner_lock_cli.c"),
@@ -229,7 +230,7 @@ def test_sigkill_releases_site_lock_but_does_not_resolve_pending_write(tmp_path)
     binary = tmp_path / "site-lock-cli"
     built = subprocess.run(
         [cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic",
-         "-O2", "-DPLASMA_SWD_HOST_TEST=1", "-I", str(SRC),
+         "-O2", "-DPLASMA_SWD_HOST_TEST=1", "-I", str(SRC), "-I", str(PIN_ROUTER),
          str(SRC / "plasma_swd_owner_lock.c"),
          str(SRC / "tests/test_plasma_swd_owner_lock_cli.c"),
          "-o", str(binary)],
@@ -296,7 +297,7 @@ def test_two_level_ppu_fence_and_per_site_exclusion_host_only(tmp_path):
     binary = tmp_path / "site-lock-cli"
     build = subprocess.run(
         [cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic",
-         "-O2", "-DPLASMA_SWD_HOST_TEST=1", "-I", str(SRC),
+         "-O2", "-DPLASMA_SWD_HOST_TEST=1", "-I", str(SRC), "-I", str(PIN_ROUTER),
          str(SRC / "plasma_swd_owner_lock.c"),
          str(SRC / "tests/test_plasma_swd_owner_lock_cli.c"),
          "-o", str(binary)],
@@ -1051,7 +1052,7 @@ def test_native_v5_word_access_c_compilation_and_owner_fail_closed(tmp_path):
     exe = tmp_path / "native-v5-words-host-only"
     args = [
         cc, "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
-        "-pedantic", "-DPLASMA_SWD_HOST_TEST=1", "-I", str(SRC),
+        "-pedantic", "-DPLASMA_SWD_HOST_TEST=1", "-I", str(SRC), "-I", str(PIN_ROUTER),
         str(SRC / "plasma_swd_fifo_core.c"),
         str(SRC / "plasma_swd_native_words.c"),
         str(SRC / "plasma_swd_lease_word_port.c"),
@@ -1095,7 +1096,7 @@ def test_ps_native_fd_mapping_host_only_sparse_file_and_revocation(tmp_path):
     exe = tmp_path / "ps-native-v5-fd-map"
     cmd = [
         cc, "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
-        "-pedantic", "-DPLASMA_SWD_HOST_TEST=1", "-I", str(SRC),
+        "-pedantic", "-DPLASMA_SWD_HOST_TEST=1", "-I", str(SRC), "-I", str(PIN_ROUTER),
         str(SRC / "plasma_swd_ps_mapping.c"),
         str(SRC / "plasma_swd_fifo_core.c"),
         str(SRC / "plasma_swd_native_words.c"),
@@ -1147,11 +1148,12 @@ def test_ps_owner_lock_and_loaded_image_host_only(tmp_path):
         "plasma_swd_ps_mapping.c",
         "plasma_swd_openocd5088_callbacks.c",
         "plasma_swd_openocd5088_ps_owner.c",
+        "plasma_swd_site_route.c", str(PIN_ROUTER / "plasma_pin_router.c"),
         "tests/test_plasma_swd_ps_owner.c",
     ]
     result = subprocess.run(
         [cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-O2",
-         "-DPLASMA_SWD_HOST_TEST=1", "-I", str(SRC),
+         "-DPLASMA_SWD_HOST_TEST=1", "-I", str(SRC), "-I", str(PIN_ROUTER),
          "-I", str(SRC / "tests/openocd_shim"),
          *[str(SRC / s) for s in sources], "-o", str(executable)],
         capture_output=True, text=True, timeout=60, check=False)
@@ -1201,11 +1203,19 @@ def test_site_admission_record_fields_are_complete_and_validated():
             "recovery_available", "journal_dev", "journal_ino", "journal_size",
             "journal_mtime_ns", "record_expires_epoch",
             "code_manifest_dev", "code_manifest_ino", "code_manifest_size",
-            "code_manifest_mtime_ns"]
+            "code_manifest_mtime_ns", "pin_router_base", "swd_route"]
     fields = {k: "1" for k in keys}
     fields["schema"] = adm.SCHEMA
     text = adm.render_record(fields)
     assert [line.split("=", 1)[0] for line in text.splitlines()] == keys
+    # v4 Root-policy route facts: "none" (fixed-pin Image) or fixed-width hex.
+    assert adm.SCHEMA == "plasma.swd.ps-admission.v4"
+    assert adm.route_fields(None) == {"pin_router_base": "none", "swd_route": "none"}
+    assert adm.route_fields((0x43410000, 0x32)) == {
+        "pin_router_base": "0x43410000", "swd_route": "0x000000000032"}
+    for bad_router in ((0x43410000, 0), (0x43410000, 1 << 48), (-1, 0x32)):
+        with pytest.raises(adm.SiteAdmissionDenied):
+            adm.route_fields(bad_router)
     for bad in ({**fields, "boot_id": "a\nx=1"},
                 {**fields, "boot_id": ""}, {**fields, "x": "1"},
                 {k: v for k, v in fields.items() if k != "site_id"}):

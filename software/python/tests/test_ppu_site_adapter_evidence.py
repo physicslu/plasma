@@ -49,7 +49,7 @@ def rig(tmp_path, *, log=GOOD, rc=0, admit=True, evidence_dir=None):
         if argv[-2] == "admit":
             return subprocess.CompletedProcess(
                 argv, 0 if admit else 1,
-                "SITE_ADMISSION_RECORD_ISSUED" if admit else "", "")
+                'PLASMA_SWD_SITE_ADMISSION={"pin_router_base": "none", "result": "SITE_ADMISSION_RECORD_ISSUED", "swd_route": "none"}' if admit else "", "")
         return subprocess.CompletedProcess(argv, 0, "revoked", "")
 
     adapter = abi5.Abi5OpenocdAdapter(

@@ -51,5 +51,7 @@ int plasma_swd_native_words_ready(struct plasma_swd_native_words *native);
 struct plasma_swd_lease_provider plasma_swd_native_words_provider(
     struct plasma_swd_native_words *native);
 bool plasma_swd_native_words_armv7_dmb(void);
+/* The same DMB SY used around every native word (other owned windows). */
+void plasma_swd_native_words_dmb(void);
 void plasma_swd_native_words_retire(struct plasma_swd_native_words *native);
 #endif
