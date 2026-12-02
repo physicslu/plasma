@@ -19,7 +19,8 @@ from plasma_web.programming_qualification import (
     get_default_programming_qualification_registry,
 )
 from plasma_web.stm32f0_qualification import (
-    Stm32F0QualificationProvider, PACKET, LOCK, ENGINE, ARTIFACTS,
+    Stm32F0QualificationProvider, PACKET, LOCK, REMAINING_PACKET,
+    REMAINING_LOCK, ENGINE, ARTIFACTS,
 )
 from plasma_web.device_catalog import get_default_device_catalog
 
@@ -107,12 +108,12 @@ class ProgrammingQualificationRegistryTests(unittest.TestCase):
 
     def test_default_registry_preserves_st_77_and_adds_12_l2_without_downgrading_l3(self):
         registry = get_default_programming_qualification_registry()
-        self.assertEqual(registry.summary["reviewed_exact_icpns"], 381)
-        self.assertEqual(registry.summary["catalog_level_2_programmable_exact_icpns"], 380)
+        self.assertEqual(registry.summary["reviewed_exact_icpns"], 537)
+        self.assertEqual(registry.summary["catalog_level_2_programmable_exact_icpns"], 536)
         self.assertEqual(registry.summary["catalog_level_3_verified_exact_icpns"], 77)
         self.assertEqual(registry.summary["catalog_level_3_direct_hil_exact_icpns"], 1)
         self.assertEqual(registry.summary["catalog_level_3_family_ready_exact_icpns"], 76)
-        self.assertEqual(registry.summary["catalog_level_counts"], {"0": 204, "1": 5301, "2": 303, "3": 77})
+        self.assertEqual(registry.summary["catalog_level_counts"], {"0": 204, "1": 5145, "2": 459, "3": 77})
 
         blue_pill = registry.describe("STMicroelectronics", "STM32F103C8T6")
         self.assertEqual(blue_pill["catalog_level"], 3)
@@ -190,7 +191,10 @@ def test_stm32f0_source_lock_and_exact_route_fail_closed(tmp_path: Path) -> None
 
     root = Path(__file__).resolve().parents[3]
     lock = json.loads((root / LOCK).read_text())
-    for rel in (PACKET, LOCK, ENGINE, ARTIFACTS, *lock["profiles"]):
+    remaining_lock = json.loads((root / REMAINING_LOCK).read_text())
+    for rel in (PACKET, LOCK, REMAINING_PACKET, REMAINING_LOCK,
+                "release/openocd-qualification/stm32f0-l1-inventory-20261201.json",
+                ENGINE, ARTIFACTS, *lock["profiles"], *remaining_lock["profiles"]):
         dst = tmp_path / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(root / rel, dst)
@@ -218,6 +222,22 @@ def test_stm32f0_source_lock_and_exact_route_fail_closed(tmp_path: Path) -> None
     (tmp_path / LOCK).write_text(json.dumps(modified_lock))
     with pytest.raises(DeviceCatalogIntegrityError, match="device ID/profile/geometry mismatch"):
         Stm32F0QualificationProvider(catalog, tmp_path)
+    shutil.copy2(root / LOCK, tmp_path / LOCK)
+    shutil.copy2(root / rel, profile_path)
+    new_packet_path = tmp_path / REMAINING_PACKET
+    new_packet = json.loads(new_packet_path.read_text())
+    new_packet["records"][0]["swdio_pin"] = 99
+    new_packet_path.write_text(json.dumps(new_packet))
+    with pytest.raises(DeviceCatalogIntegrityError, match="remaining packet/source lock drift"):
+        Stm32F0QualificationProvider(catalog, tmp_path)
+    shutil.copy2(root / REMAINING_PACKET, new_packet_path)
+    new_profile = tmp_path / next(path for path in remaining_lock["profiles"]
+                                  if "/programming/" in path)
+    profile = json.loads(new_profile.read_text())
+    profile["data"]["electrical"]["npor_hold_low_until_vdd_stable"] = False
+    new_profile.write_text(json.dumps(profile))
+    with pytest.raises(DeviceCatalogIntegrityError, match="remaining profile bytes mismatch"):
+        Stm32F0QualificationProvider(catalog, tmp_path)
 
 
 def test_stm32f0_inventory_reconciles_every_canonical_exact_icpn() -> None:
@@ -235,6 +255,21 @@ def test_stm32f0_inventory_reconciles_every_canonical_exact_icpn() -> None:
     registry = get_default_programming_qualification_registry()
     assert all(registry.describe("STMicroelectronics", icpn)["catalog_level"] == 2
                for icpn in qualified)
+    new_packet = json.loads((root / REMAINING_PACKET).read_text())
+    promoted = {entry["icpn"] for entry in new_packet["records"]}
+    blocked = {entry["icpn"] for entry in new_packet["blocked_candidates"]}
+    assert promoted | blocked == retained and promoted.isdisjoint(blocked)
+    assert all(registry.describe("STMicroelectronics", icpn)["catalog_level"] == 2
+               for icpn in promoted)
     assert all(registry.describe("STMicroelectronics", icpn)["catalog_level"] == 1
-               for icpn in retained)
+               for icpn in blocked)
     assert inventory["after"] == {"L1": len(retained), "L2": len(qualified), "L3": 0}
+    assert len(registry._providers[-1].reviewed_exact_keys) == 262
+    for entry in new_packet["records"]:
+        q = registry.describe("STMicroelectronics", entry["icpn"])
+        electrical = q["programming"]["electrical"]
+        if entry["icpn"][6:9] in {"038", "048", "058", "078", "098"}:
+            assert electrical["vdd_programming_v"] == {"min": 1.656, "max": 1.944}
+            assert electrical["npor_hold_low_until_vdd_stable"] is True
+        else:
+            assert electrical["vdd_programming_v"] == {"min": 2.4, "max": 3.6}

@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "source_lock_id": "plasma-openocd-stm32f0-5088-v1",
+  "provider": {
+    "provider_id": "plasma-openocd",
+    "version": "0.12.0+dev",
+    "source_repository": "https://github.com/openocd-org/openocd.git",
+    "source_commit": "5088db4c9154ca833c6d558381074b33672e127a",
+    "engine_id_x86_64": "0.12.0+dev-5088db4c9154-82b1547e404c5d51",
+    "artifact_sha256_x86_64": "e58c4942eb2b89c267a815f9d70792f7684225a1e020dbbb3a3413e582b9faff"
+  },
+  "files": {
+    "target_config": {
+      "path": "tcl/target/stm32f0x.cfg",
+      "git_blob_sha1": "7bb5d07f197e24ef2d378a0a3a84443b2a46f183",
+      "sha256": "79b16d099451787cfb96aecf9af3418a3fa9c0e99558cead30cae26d5e2b2c59"
+    },
+    "flash_driver": {
+      "path": "src/flash/nor/stm32f1x.c",
+      "git_blob_sha1": "f512a26e9c6607ec1e1485908723d6dfd570dedc",
+      "sha256": "358ace3e33f3859c89e89192be56af7f89c7bba01f34d0944eb5af6b016b6626"
+    }
+  },
+  "reviewed_contract": [
+    "SWD-only Cortex-M0 DAP and stm32f1x bank at 0x08000000",
+    "M0 device ID at 0x40015800 and flash size at 0x1FFFF7CC",
+    "IDs 0x444,0x440,0x442,0x445,0x448 map to 1/2 KiB pages and 32/64/256/32/128 KiB family maxima",
+    "probe, page erase, halfword write, read and verify callbacks",
+    "Driver fallback to family maximum on invalid flash-size read is not exact capacity evidence",
+    "New 157 exact F0 variants: separate 1.8 V \u00b18% electrical profiles, NPOR sequencing, and package SWD routes"
+  ],
+  "non_claims": {
+    "installed_runtime_attested": false,
+    "physical_programming_qualified": false
+  },
+  "qualification_packet": {
+    "path": "release/openocd-qualification/plasma-openocd-5088-stm32f0-remaining-v1.json",
+    "sha256": "f448def3b0b3b7166fdba2f78fd60b032c0f286b6e3403472d7b495d14295a3e"
+  },
+  "profiles": {
+    "data/ic-support/profiles/programming/stm32f0-042-flash-v1.json": "b64083aaa757c69d062257039231f1e98bfeb9491bb6dff91e5575e75ad1b71d",
+    "data/ic-support/profiles/programming/stm32f0-048-flash-v1.json": "bf5043a2ea8bc1595fb516e423365097144d51388ba156966d915a613ce3f38d",
+    "data/ic-support/profiles/programming/stm32f0-071-flash-v1.json": "8193bd6312aaaee98f339fdf26838257333ae5bb21de201bde4eef18522310cc",
+    "data/ic-support/profiles/programming/stm32f0-072-flash-v1.json": "af7197331af0190f969a1527579de2316eb5638911ac9d2786773818f972c161",
+    "data/ic-support/profiles/programming/stm32f0-078-flash-v1.json": "799ae8c13f4e83a420c4e3d940830d07135d688da209e0b60eb199ed029a467c",
+    "data/ic-support/profiles/programming/stm32f0-091-flash-v1.json": "450a1ff3177f41b7d8d13ea4e3ce8d70bc68e6859f37cd7875ebcba1c5aa82ea",
+    "data/ic-support/profiles/programming/stm32f0-098-flash-v1.json": "0903a969217ab8e7218d1aacc72b72d9d2f3f930bbaace0c04b1fea830dd5921",
+    "data/ic-support/profiles/programming/stm32f0-038-flash-v1.json": "b6232dce409a747dd1efc5e6a54022d7aee9be1f9056dae0f8f49e86f2a118d0",
+    "data/ic-support/profiles/programming/stm32f0-058-flash-v1.json": "fd3f78dbc96c02ccac4c00042b0180d35a861622444f2ae6e99d9457afaf1362",
+    "data/ic-support/profiles/memory-geometry/stm32f0-16k-1kpage-v1.json": "263a43360d558020147b76ba30ee94e76ccadb1e48205074d1a350d51ffe31f9",
+    "data/ic-support/profiles/memory-geometry/stm32f0-32k-1kpage-v1.json": "5e203726f1b4090af3db3e0981b2d3940ae707084cb038e72f920ffbbcbb2717",
+    "data/ic-support/profiles/memory-geometry/stm32f0-64k-1kpage-v1.json": "8cc85b34c35ceaeda89b52fdc23e64cea1e5a9471535b62813c24599e11017a1",
+    "data/ic-support/profiles/memory-geometry/stm32f0-128k-2kpage-v1.json": "12372e2010eadbc4fbd8d86b322040016a38c3811086cab4ea13c66e96fafc32",
+    "data/ic-support/profiles/memory-geometry/stm32f0-256k-2kpage-v1.json": "5a713f0011dc2f6920b777e4e6f9c33c3951083fa30b5a44252c99820434cff1",
+    "data/ic-support/profiles/memory-geometry/stm32f0-64k-2kpage-v1.json": "7801ac43d3b9812cdc32899d2ba3e0ca811ce708f62806fe182aafd9e84e7f3c"
+  },
+  "prior_source_lock": "release/openocd-qualification/plasma-openocd-stm32f0-5088-source-lock-v1.json"
+}
