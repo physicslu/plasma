@@ -1,0 +1,108 @@
+{
+  "schema_version": "0.1.0",
+  "profile_id": "stm32f4-f410-flash-v1",
+  "kind": "programming",
+  "status": "reviewed_source_only",
+  "provider_source_lock_id": "plasma-openocd-stm32f4-5088-v1",
+  "scope": {
+    "manufacturer": "STMicroelectronics",
+    "series": [
+      "STM32F410"
+    ],
+    "base_devices": [
+      "STM32F410C8",
+      "STM32F410CB",
+      "STM32F410R8",
+      "STM32F410RB",
+      "STM32F410T8",
+      "STM32F410TB"
+    ],
+    "exact_device_id": "0x458"
+  },
+  "evidence": [
+    {
+      "source_id": "es0325",
+      "sections": [
+        "Flash organization",
+        "program/erase parallelism",
+        "SWD and ordering",
+        "revision errata"
+      ]
+    },
+    {
+      "source_id": "rm0401",
+      "sections": [
+        "Flash organization",
+        "program/erase parallelism",
+        "SWD and ordering",
+        "revision errata"
+      ]
+    },
+    {
+      "source_id": "stm32f410rb",
+      "sections": [
+        "Flash organization",
+        "program/erase parallelism",
+        "SWD and ordering",
+        "revision errata"
+      ]
+    }
+  ],
+  "data": {
+    "main_flash_start": "0x08000000",
+    "device_id_register": "0xE0042000",
+    "flash_size_register": "0x1FFF7A22",
+    "expected_device_id": "0x458",
+    "supported_flash_sizes_bytes": [
+      65536,
+      131072
+    ],
+    "flash_size_read_fail_closed": true,
+    "user_flash_size_override_as_authority": false,
+    "program_granularity_bytes": 2,
+    "byte_tail_supported": true,
+    "block_write_halfword": true,
+    "block_write_fallback_halfword": true,
+    "electrical": {
+      "vdd_programming_v": {
+        "min": 2.4,
+        "max": 3.6
+      },
+      "swd_io_supply": "VDD",
+      "swd_probe_level_must_match_supply": true,
+      "external_vpp_required": false,
+      "psize_program": "x16",
+      "psize_erase": "x8"
+    },
+    "required_operations": [
+      "probe",
+      "erase",
+      "program",
+      "read",
+      "verify"
+    ],
+    "allowed_bank_modes": [
+      "single"
+    ],
+    "bank_mode": "single",
+    "required_protection": {
+      "rdp_level": 0,
+      "wrp_unprotected": true,
+      "pcrop_disabled": true
+    },
+    "blocked_operations": [
+      "mass_erase",
+      "readout_unlock",
+      "option_erase",
+      "option_write",
+      "security_mutation",
+      "otp_program",
+      "qspi_program"
+    ]
+  },
+  "acceptance_boundary": {
+    "software_state": "SUPPORTED",
+    "physical_programming_qualified": false,
+    "runtime_execution_authorized": false
+  }
+}

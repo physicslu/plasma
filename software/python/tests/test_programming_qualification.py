@@ -106,14 +106,14 @@ class ProgrammingQualificationRegistryTests(unittest.TestCase):
         self.assertIs(registry_first, registry_second)
         self.assertIs(registry_first.summary, registry_first.summary)
 
-    def test_default_registry_preserves_st_77_and_adds_12_l2_without_downgrading_l3(self):
+    def test_default_registry_preserves_st_77_and_adds_f4_l2_without_downgrading_l3(self):
         registry = get_default_programming_qualification_registry()
-        self.assertEqual(registry.summary["reviewed_exact_icpns"], 845)
-        self.assertEqual(registry.summary["catalog_level_2_programmable_exact_icpns"], 844)
+        self.assertEqual(registry.summary["reviewed_exact_icpns"], 1232)
+        self.assertEqual(registry.summary["catalog_level_2_programmable_exact_icpns"], 1231)
         self.assertEqual(registry.summary["catalog_level_3_verified_exact_icpns"], 77)
         self.assertEqual(registry.summary["catalog_level_3_direct_hil_exact_icpns"], 1)
         self.assertEqual(registry.summary["catalog_level_3_family_ready_exact_icpns"], 76)
-        self.assertEqual(registry.summary["catalog_level_counts"], {"0": 204, "1": 4837, "2": 767, "3": 77})
+        self.assertEqual(registry.summary["catalog_level_counts"], {"0": 204, "1": 4450, "2": 1154, "3": 77})
 
         blue_pill = registry.describe("STMicroelectronics", "STM32F103C8T6")
         self.assertEqual(blue_pill["catalog_level"], 3)
@@ -154,12 +154,12 @@ class ProgrammingQualificationRegistryTests(unittest.TestCase):
 
         routed = registry.describe("STMicroelectronics", "STM32F407VGT6")
         self.assertEqual(routed["identity_state"], "IDENTIFIED")
-        self.assertEqual(routed["catalog_level"], 1)
-        self.assertEqual(routed["catalog_level_state"], "PROGRAMMING_CANDIDATE")
-        self.assertEqual(routed["state"], "UNKNOWN")
+        self.assertEqual(routed["catalog_level"], 2)
+        self.assertEqual(routed["catalog_level_state"], "PROGRAMMABLE")
+        self.assertEqual(routed["state"], "SUPPORTED")
         self.assertTrue(routed["selector_visible"])
-        self.assertFalse(routed["job_selectable"])
-        self.assertIsNone(routed["provider"])
+        self.assertTrue(routed["job_selectable"])
+        self.assertIsNotNone(routed["provider"])
 
         h5_candidate = registry.describe("STMicroelectronics", "STM32H503CBT6")
         self.assertEqual(h5_candidate["identity_state"], "IDENTIFIED")
@@ -313,8 +313,116 @@ def test_stm32g0_four_batches_exact_source_qualification_and_negative_admission(
         assert provider.lookup("STMicroelectronics", icpn) is None
     for icpn in ("STM32G0B1", "STM32G0B1CB", "STM32G0B1CBT6-NONEXISTENT"):
         assert registry.describe("STMicroelectronics", icpn)["catalog_level"] not in (2, 3)
-    assert registry.summary["catalog_level_counts"] == {"0": 204, "1": 4837,
-                                                          "2": 767, "3": 77}
+    assert registry.summary["catalog_level_counts"] == {"0": 204, "1": 4450,
+                                                          "2": 1154, "3": 77}
+
+
+def test_stm32f4_387_exact_sector_and_admission() -> None:
+    from collections import Counter
+    from plasma_web.catalog_product_projection import project_product_qualification
+    from plasma_web.stm32f4_qualification import Stm32F4QualificationProvider
+
+    root = Path(__file__).resolve().parents[3]
+    packet = json.loads((root / "release/openocd-qualification/"
+                         "plasma-openocd-5088-stm32f4-20261202-v1.json").read_text())
+    catalog = get_default_device_catalog()
+    provider = Stm32F4QualificationProvider(catalog, root)
+    registry = get_default_programming_qualification_registry()
+    assert len(provider.reviewed_exact_keys) == 387
+    assert Counter(r["batch"] for r in packet["records"]) == {
+        "F4-B1": 119, "F4-B2": 95, "F4-B3": 39, "F4-B4": 134}
+    assert not packet["blocked_candidates"]
+    for entry in packet["records"]:
+        icpn = entry["icpn"]
+        record = catalog.resolve("STMicroelectronics", icpn)
+        q = registry.describe("STMicroelectronics", icpn)
+        assert q["catalog_level"] == 2 and q["state"] == "SUPPORTED"
+        assert q["job_selectable"] and not q["execution_authorized"]
+        projected = project_product_qualification(record, q)["programming"]
+        assert projected["programming_profile_id"] == q["programming"]["programming_profile_id"]
+        assert projected["memory_geometry_profile_id"] == q["programming"]["memory_geometry_profile_id"]
+        assert not q["physical_programming_qualified"]
+        assert all(q["operations"][op]["state"] == "SUPPORTED"
+                   for op in ("probe", "erase", "program", "read", "verify"))
+        geometry = q["programming"]["flash_geometry"]
+        assert geometry["erase_unit"] == "sector" and "page_count" not in geometry
+        for variant in geometry["variants"]:
+            if entry["device_class"] in ("f42x43x", "f469479"):
+                assert variant["db1m"] == (1 if entry["flash_size_bytes"] == 1048576
+                                               and variant["bank_mode"] == "dual" else
+                                               0 if entry["flash_size_bytes"] <= 1048576 else None)
+            else:
+                assert variant["db1m"] is None
+            address = 0x08000000
+            for index, sector in enumerate(variant["sectors"]):
+                assert int(sector["address"], 0) == address
+                assert sector["logical_index"] == index
+                assert sector["flash_cr_snb_bits"] == sector["hardware_sector_encoding"] << 3
+                address += sector["size_bytes"]
+            assert address == 0x08000000 + entry["flash_size_bytes"]
+        if entry["device_class"] in ("f42x43x", "f469479") and entry["flash_size_bytes"] == 1048576:
+            assert {v["bank_mode"] for v in geometry["variants"]} == {"single", "dual"}
+        else:
+            assert len(geometry["variants"]) == 1
+    f413 = next(r for r in packet["records"] if r["flash_size_bytes"] == 1536 * 1024)
+    sectors = registry.describe("STMicroelectronics", f413["icpn"])["programming"]["flash_geometry"]["variants"][0]["sectors"]
+    assert len(sectors) == 16 and sectors[14]["protection_bit"] == sectors[15]["protection_bit"] == 14
+    for icpn in ("STM32F412", "STM32F412ZG", "STM32F412ZGT6-NONEXISTENT"):
+        assert registry.describe("STMicroelectronics", icpn)["catalog_level"] not in (2, 3)
+
+
+def test_stm32f4_packet_profile_and_pin_lock_fail_closed(tmp_path: Path) -> None:
+    import hashlib
+    import pytest
+    from plasma_web.stm32f4_qualification import (
+        Stm32F4QualificationProvider, PACKET as F4_PACKET, LOCK as F4_LOCK,
+        CATALOG as F4_CATALOG, MANIFEST as F4_MANIFEST,
+        ENGINE as F4_ENGINE, ARTIFACTS as F4_ARTIFACTS,
+    )
+
+    root = Path(__file__).resolve().parents[3]
+    lock = json.loads((root / F4_LOCK).read_text())
+    for rel in (F4_PACKET, F4_LOCK, F4_CATALOG, F4_MANIFEST,
+                F4_ENGINE, F4_ARTIFACTS, *lock["profiles"]):
+        dest = tmp_path / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(root / rel, dest)
+    catalog = get_default_device_catalog()
+    Stm32F4QualificationProvider(catalog, tmp_path)
+    path = tmp_path / F4_PACKET
+    packet = json.loads(path.read_text())
+    packet["records"][0]["swdio_pin"] = "999"
+    path.write_text(json.dumps(packet))
+    with pytest.raises(DeviceCatalogIntegrityError, match="qualification packet hash"):
+        Stm32F4QualificationProvider(catalog, tmp_path)
+    lock["qualification_packet"]["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    (tmp_path / F4_LOCK).write_text(json.dumps(lock))
+    with pytest.raises(DeviceCatalogIntegrityError, match="exact identity/route/geometry/doc drift"):
+        Stm32F4QualificationProvider(catalog, tmp_path)
+    for field, value in (("device_id", "0x000"), ("flash_size_bytes", 999999)):
+        bad = json.loads((root / F4_PACKET).read_text())
+        bad["records"][0][field] = value
+        path.write_text(json.dumps(bad))
+        lock["qualification_packet"]["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+        (tmp_path / F4_LOCK).write_text(json.dumps(lock))
+        with pytest.raises(DeviceCatalogIntegrityError, match="exact identity/route/geometry/doc drift"):
+            Stm32F4QualificationProvider(catalog, tmp_path)
+    shutil.copy2(root / F4_PACKET, path)
+    lock["qualification_packet"]["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    (tmp_path / F4_LOCK).write_text(json.dumps(lock))
+    profile = tmp_path / next(p for p in lock["profiles"] if "/memory-geometry/" in p)
+    profile.write_bytes(profile.read_bytes() + b" ")
+    with pytest.raises(DeviceCatalogIntegrityError, match="profile hash"):
+        Stm32F4QualificationProvider(catalog, tmp_path)
+    shutil.copy2(root / profile.relative_to(tmp_path), profile)
+    programming = tmp_path / next(p for p in lock["profiles"] if "f42x43x-flash" in p)
+    bad_profile = json.loads(programming.read_text())
+    bad_profile["data"]["allowed_bank_modes"] = ["single"]
+    programming.write_text(json.dumps(bad_profile))
+    lock["profiles"][str(programming.relative_to(tmp_path))] = hashlib.sha256(programming.read_bytes()).hexdigest()
+    (tmp_path / F4_LOCK).write_text(json.dumps(lock))
+    with pytest.raises(DeviceCatalogIntegrityError, match="programming class"):
+        Stm32F4QualificationProvider(catalog, tmp_path)
 
 
 def test_stm32g0_packet_profile_and_official_source_lock_fail_closed(tmp_path: Path) -> None:
