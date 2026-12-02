@@ -84,6 +84,7 @@ test("EMode owns real per-Site E/P/V/R and Read download through the Manager Man
   // No Save File Picker: the verified Read is offered as a Browser download.
   await page.addInitScript(() => { (window as unknown as Record<string, unknown>).showSaveFilePicker = undefined; });
   const workspace = await openEngineering(page, managed.ppuA);
+  await expect(workspace).toHaveAttribute("data-manager-observation", "live", { timeout: 20_000 });
   const job = await selectEngineeringIc(page);
   const siteId = managed.ppuASites;
   await setEngineeringSites(workspace, [siteId], managed.ppuASites);
@@ -345,7 +346,7 @@ test("authenticated live Fleet observation reduces idle REST reads and recovers 
   await enableControllerLiveUpdates(page);
   const workspace = await openEngineering(page, alias); // reload, reuse cookie and resync
   await expect.poll(() => streamRequests).toBeGreaterThanOrEqual(2);
-  await expect(workspace.getByText("Manager Fleet SSE", { exact: false }).first()).toBeVisible();
+  await expect(workspace).toHaveAttribute("data-manager-observation", "live", { timeout: 20_000 });
   const live = await sample();
   console.log("SSE_BROWSER_IDLE_COMPARISON " + JSON.stringify({ polling, live, scope: "real Mock CD 2 PPU, browser TaskDuration/JSHeapUsedSize, not system RSS" }));
   expect(polling.fleet_reads).toBeGreaterThan(0);

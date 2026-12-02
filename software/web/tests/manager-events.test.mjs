@@ -129,3 +129,27 @@ test("serial observer has no overlapping reads; abort releases its wait", async 
   cancel.abort();
   await wait;
 });
+
+test("session renewal uses memory-only credential and reload reuses the cookie without a POST", async t => {
+  const { m, streams, posts, storage } = await rig(t);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  await m.enableManagerEvents("r".repeat(40));
+  streams[0].emit(["resync"]);
+  t.mock.timers.tick(12 * 60_000);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(posts.length, 2);
+  assert.equal(streams.length, 2);
+  assert.equal(streams[0].closed, true);
+  assert.deepEqual([...storage.values()], ["1"]);
+  streams[1].emit(["resync"]);
+  const dispose = m.restoreManagerEvents();
+  dispose();
+  assert.equal(streams[1].closed, true);
+  assert.deepEqual([...storage.values()], ["1"]);
+  const disposeReload = m.restoreManagerEvents();
+  assert.equal(streams.length, 3);
+  assert.equal(posts.length, 2);
+  streams[2].emit(["resync"]);
+  assert.equal(m.getManagerEventsStatus(), "live");
+  disposeReload();
+});

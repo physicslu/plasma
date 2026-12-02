@@ -1083,7 +1083,7 @@ export default function ManagedProgrammingWorkspace() {
     : phase === "starting" ? "STARTING" : run && run.outcome == null ? runStageLabel(run) : readiness.label;
 
   return (
-    <section className="engineeringProgramming engineeringProgrammingV2" data-programming-backend="manager">
+    <section className="engineeringProgramming engineeringProgrammingV2" data-programming-backend="manager" data-manager-observation={liveUpdates}>
       <main className="productionProgrammingV2">
         <header className="productionProgrammingHeader engineeringProgrammingV2Header">
           <h1>SINGLE PPU PROGRAMMING</h1>

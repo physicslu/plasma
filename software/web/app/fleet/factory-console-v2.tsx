@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { managerEventRevision, managerTopicRevision, observeManagerEvents, waitForManagerEvents } from "../manager-events";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { getManagerEventsStatus, managerEventRevision, managerTopicRevision, observeManagerEvents, subscribeManagerEventsStatus, waitForManagerEvents } from "../manager-events";
 import type { BatchReadinessCode } from "../batch-readiness";
 import { beginBatchExecutionActivity, notifyBatchExecutionActivityChanged } from "../batch-execution-activity";
 import type { DeviceSearchResult } from "../device-catalog-api";
@@ -371,6 +371,7 @@ function ppuState(sites: SiteRuntime[]): SiteRunState | "partial" {
 
 export default function FactoryConsoleV2() {
   const { locale } = useI18n();
+  const liveUpdates = useSyncExternalStore(subscribeManagerEventsStatus, getManagerEventsStatus, () => "polling" as const);
   const text = copy[locale];
   const {
     hydrated: workspaceHydrated,
@@ -641,10 +642,9 @@ export default function FactoryConsoleV2() {
     recoveryAbortRef.current?.abort();
     const controller = new AbortController();
     recoveryAbortRef.current = controller;
-    const deadline = Date.now() + POLL_LIMIT * POLL_INTERVAL_MS;
     let failures = 0;
     try {
-      for (let attempt = 0; attempt < POLL_LIMIT && Date.now() < deadline; attempt += 1) {
+      for (let attempt = 0; attempt < POLL_LIMIT; attempt += 1) {
         if (controller.signal.aborted || pollGenerationRef.current !== generation) return;
         const observed = managerEventRevision();
         try {
@@ -1425,7 +1425,7 @@ export default function FactoryConsoleV2() {
   const programmingUnavailable = !catalog && gatewayHealth === "online" && Boolean(providerError);
 
   return (
-    <main className="factoryConsoleV2" data-programming-backend="manager">
+    <main className="factoryConsoleV2" data-programming-backend="manager" data-manager-observation={liveUpdates}>
       <section className="factoryConsoleShell">
         <header className="factoryConsoleHeader">
           <h1>{text.title}</h1>

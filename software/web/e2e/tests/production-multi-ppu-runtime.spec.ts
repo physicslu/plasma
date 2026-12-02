@@ -85,6 +85,7 @@ test("real Production Mock shares one Programming Image across two PPUs for Eras
   const traffic = observeManagedTraffic(page);
   await enableControllerLiveUpdates(page);
   const job = await openTwoPpuProductionSet(page, ["erase", "program", "verify"]);
+  await expect(page.locator('main[data-programming-backend="manager"]')).toHaveAttribute("data-manager-observation", "live", { timeout: 20_000 });
   await programmingJobAction(job, "start").click();
 
   await expect.poll(() => traffic.batches.length, { timeout: 15_000 }).toBe(1);

@@ -157,3 +157,10 @@ The observer never reissues Start, Continue, Stop, or Read commands. Selected
 PPU platform/maintenance polling and local UI clocks remain unchanged.
 
 No PPU-side change, new dependency, deployment, or hardware qualification.
+
+The Worker-based local development runtime loads the two SSE secrets from an
+ignored `.env.local` file (or its existing local secret facility). The Node
+standalone product reads its process environment at runtime. Do not put secrets
+in Vite public defines, committed configuration, or build artifacts. Mock CD
+uses randomly generated disposable credentials; it removes its dotenv file on
+cleanup. Native Installer qualification remains separate from Mock CD.
