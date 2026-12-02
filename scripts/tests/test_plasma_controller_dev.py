@@ -1,5 +1,7 @@
 import importlib.util
 import json
+import subprocess
+import sys
 from pathlib import Path
 import tempfile
 import unittest
@@ -12,6 +14,21 @@ spec.loader.exec_module(dev)
 
 
 class ControllerDevTests(unittest.TestCase):
+    def test_import_does_not_replace_interpreter(self):
+        script = ROOT / 'scripts/plasma_controller_dev.py'
+        code = ("import importlib.util; s=importlib.util.spec_from_file_location('dev', "
+                + repr(str(script)) + "); m=importlib.util.module_from_spec(s); "
+                "s.loader.exec_module(m); print('import returned')")
+        result = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), 'import returned')
+
+    def test_cli_relative_path_help(self):
+        result = subprocess.run([sys.executable, 'scripts/plasma_controller_dev.py', '--help'],
+                                cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('prepare', result.stdout)
+
     def test_setup_rejects_mismatched_inputs_before_execution(self):
         with tempfile.TemporaryDirectory() as tmp:
             cache = Path(tmp)

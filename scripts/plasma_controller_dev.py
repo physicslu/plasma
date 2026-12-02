@@ -11,12 +11,6 @@ import sys
 import sysconfig
 import tempfile
 
-# The trusted operator CLI uses its own interpreter (normally Python 3.10).
-# Resolve dependencies for the explicitly selected candidate Python instead.
-if sys.version_info < (3, 12):
-    os.execv("/opt/plasma/python/3.12.13/bin/python3",
-             ["/opt/plasma/python/3.12.13/bin/python3", *sys.argv])
-import tomllib
 
 ROOT = Path(__file__).resolve().parent.parent
 PYPROJECT = Path('software/python/pyproject.toml')
@@ -46,6 +40,7 @@ def run(args, **kwargs):
 
 def prepare(root, cache, seed_npm=None):
     """Run only on the reviewed nonroot host: treat project files as data."""
+    import tomllib
     data = tomllib.loads((root / PYPROJECT).read_text())
     requirements = (data['build-system']['requires'] + data['project']['dependencies'] +
                     data['project']['optional-dependencies']['dev'])
@@ -90,6 +85,7 @@ def setup(root, cache):
     python = venv / 'bin/python'
     env = dict(os.environ, PIP_CONFIG_FILE=os.devnull, PIP_NO_INDEX='1',
                PIP_DISABLE_PIP_VERSION_CHECK='1')
+    import tomllib
     build = tomllib.loads((root / PYPROJECT).read_text())['build-system']['requires']
     run([python, '-m', 'pip', 'install', '--no-index', '--find-links', wheels, *build], env=env)
     run([python, '-m', 'pip', 'install', '--no-index', '--find-links', wheels,
@@ -123,4 +119,8 @@ def main():
 
 
 if __name__ == '__main__':
+    # Re-exec only the CLI, never an importing test runner or application.
+    if sys.version_info < (3, 12):
+        python = '/opt/plasma/python/3.12.13/bin/python3'
+        os.execv(python, [python, str(Path(__file__).resolve()), *sys.argv[1:]])
     sys.exit(main())

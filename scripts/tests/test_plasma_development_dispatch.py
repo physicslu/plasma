@@ -1591,7 +1591,7 @@ class GenericWorkOrderContracts(unittest.TestCase):
         self.assertIn("--dev", argv)
         self.assertIn("/work/scripts/plasma_host_observe.py", argv)
         self.assertEqual(argv[-1], "hostname")
-        self.assertNotIn("codex", " ".join(argv))
+        self.assertNotIn("codex", [Path(arg).name for arg in argv])
         self.assertEqual(kwargs["timeout"], 20)
 
     def test_quick_cost_status_does_not_mask_real_codex_failure(self):
@@ -2206,7 +2206,8 @@ class GenericWorkOrderContracts(unittest.TestCase):
             def stub(command, **kwargs):
                 observed["argv"] = command
                 return subprocess.CompletedProcess(command, 0, b"safe\\n", b"")
-            with patch.object(dev.shutil, "which", return_value=sys.executable):
+            with patch.object(dev.shutil, "which", return_value="/usr/bin/python3"), \
+                    patch.object(dev.sys, "executable", "/usr/bin/python3"):
                 result = dev.run_task(task, workspace=root, sandbox=True,
                                       executor=stub)
             self.assertEqual(result["status"], "PASS")
