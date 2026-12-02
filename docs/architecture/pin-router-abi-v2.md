@@ -104,6 +104,6 @@ refused, so cleanup always works without PERMIT.
 ## Compatibility
 
 - **ABI 1.x Images fail closed.** The C core refuses major ≠ 2 (`NOT_ADMITTED`), and Root's `fpga_image_guard` identity word requires `0x00020000` (`PL_IDENTITY_MISMATCH` for a v1 router).
-- The Universal Image identity namespace is `plasma-multi-v2`, so a v2 bitstream never shares an IMAGE_ID with a v1 one. Integrity comes only from build-receipt SHA256; there is no static SHA or version allowlist and no filename dispatch.
+- The Universal Image identity namespace is `plasma-multi-v3` since IP-2E (external PERMIT/FAULT pins removed, guard inputs internal constants), so neither a v1 nor a v2 (with external pins) bitstream shares an IMAGE_ID with the current one. ABI 2.0 is unchanged. Integrity comes only from build-receipt SHA256; there is no static SHA or version allowlist and no filename dispatch.
 - Legacy fixed-pin Images have no Pin Router (`site_router() → None`) and are unaffected.
 - **Residual:** the SWD-v5 core still returns SLVERR on owner-sequenced mode/FIFO misuse (not external PERMIT/FAULT); its ABI is frozen and out of scope.

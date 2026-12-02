@@ -22,12 +22,12 @@ def test_board_profiles(tmp_path):
         out=subprocess.run(["tclsh"],input=script,text=True,capture_output=True,check=True)
         assert not out.stderr
         pins=re.findall(r"PACKAGE_PIN\s+([A-Z]+\d+)",xdc.read_text())
-        assert len(pins)==len(set(pins))==56
-        assert xdc.read_text().count("PULLDOWN TRUE")==4
-        assert xdc.read_text().count("PULLUP TRUE")==4
+        # IP-2E: 12 pads per Site, no external PERMIT/FAULT ports or pulls.
+        assert len(pins)==len(set(pins))==48
+        assert not re.search(r"permit|fault|PULL",xdc.read_text(),re.I)
         if target=="pynq-z2":
             assert set(pins)<=allowed
-            assert pins[:2]==["Y18","Y19"] and pins[14:16]==["W14","Y14"]
+            assert pins[:2]==["Y18","Y19"] and pins[12:14]==["W14","Y14"]
 
 def test_pad_guard(tmp_path):
     run(simulator="icarus",verilog_sources=[str(PL/p) for p in
@@ -78,17 +78,16 @@ def test_z7_lite_r11_symmetric_pin_contract(tmp_path,n):
     out=subprocess.run(["tclsh"],input=script,text=True,capture_output=True,check=True)
     assert not out.stderr
     lines=xdc.read_text().splitlines()
-    assert len(lines)==14*n
+    assert len(lines)==12*n
     for s in range(1,n+1):
-        contacts=list(range(1,11))+list(range(13,17)) if s%2 else list(range(17,29))+[31,32]
+        # IP-2E: former PERMIT/FAULT contacts 15/16 and 31/32 are unallocated.
+        contacts=list(range(1,11))+[13,14] if s%2 else list(range(17,29))
         header=headers["JP1" if s<=2 else "JP2"]
         for idx,contact in enumerate(contacts):
-            port=f"site{s}_pads[{idx}]" if idx<12 else f"site{s}_"+("permit" if idx==12 else "fault")
-            pull="" if idx<12 else (" PULLDOWN TRUE" if idx==12 else " PULLUP TRUE")
-            expected=f"set_property -dict {{PACKAGE_PIN {header[contact-1]} IOSTANDARD LVCMOS33{pull}}} [get_ports {{{port}}}]"
-            assert lines[(s-1)*14+idx]==expected
+            expected=f"set_property -dict {{PACKAGE_PIN {header[contact-1]} IOSTANDARD LVCMOS33}} [get_ports {{site{s}_pads[{idx}]}}]"
+            assert lines[(s-1)*12+idx]==expected
     pins=re.findall(r"PACKAGE_PIN\s+([A-Z]+\d+)",xdc.read_text())
-    assert len(set(pins))==14*n
+    assert len(set(pins))==12*n
     assert not {"T12","U12"}.intersection(pins)
 
 def test_reset_and_native_clock_contract():
@@ -106,3 +105,21 @@ def test_reset_and_native_clock_contract():
     assert "SIM_SOURCE_IN_SYNTHESIS_SET" in sim and "add_files -fileset sim_1" in sim
     build=(PROJECT/"create_project.tcl").read_text()
     assert "native_protocol_peers" not in build and "multi_protocol_native_tb" not in build
+
+def test_internal_safety_constants_no_external_ports():
+    # IP-2E: guard inputs tied to the BD constants; only the 12-pad bus is
+    # external. Guard RTL keeps permit_i/fault_i for independent injection.
+    bd=(PROJECT/"create_block_design.tcl").read_text()
+    assert "net one/dout $pads/permit_i" in bd
+    assert "net zero/dout $pads/fault_i" in bd
+    assert "make_bd_pins_external -name site${s}_pads [pin $pads/pads]" in bd
+    assert not re.search(r"site\$\{s\}_(permit|fault)",bd)
+    guard=(PL/"rtl/site/site_pad_guard.sv").read_text()
+    assert "input logic permit_i, fault_i" in guard
+    tb=(PL/"sim/multi_protocol_native_tb.sv").read_text()
+    assert not re.search(r"\.site\d_(permit|fault)",tb)
+    # Never force the constant-driven ports: that forces the shared nets.
+    assert "force dut.system_i.pad_site1.inst.safe_raw = 1'b0;" in tb
+    assert not re.search(r"force\s+\S*(permit_i|fault_i)",tb)
+    assert "plasma-multi-v3" in (PROJECT/"verify_hwh.py").read_text()
+    assert "plasma-multi-v2" not in (PROJECT/"verify_hwh.py").read_text()

@@ -53,6 +53,19 @@ All results below are host-only (Vivado host build and xsim). FPGA load, Linux d
 - **CDC disposition:** SPI 100↔50 MHz crossings safely timed or inside the AMD IP's xpm_cdc; INTC marks only SPI slots asynchronous (2-FF). UART: 4 CDC-11 endpoints per Universal image are the AMD UART16550 sampling the 48 MHz XIN clock net as data with its own false path (`GENERATING_EXTERNAL_XIN.XIN`, run 46611201930 `cdc_details.rpt`); vendor design, no project waiver.
 - **Open (not waived):** missing external I/O delays (56 in / 48 out, DIB timing unknown); 12 PLIO-6 + 12 REQP-1617 SPI IOB warnings behind the Pin Router; 4 LUTAR-1 pad-guard async clears; Z010 SWD+UART +0.008 ns and Z010 Universal 87.3% LUT margins; Z7-LITE PS DDR/MIO preset unverified; SPI reset settle requirement and DIB SPI CS pull-up; measured SCK/baud/SCL NOT_RUN.
 
+## IP-2E External Safety Pin Decoupling (2026-12-02, PR #1611)
+
+Host-only, source `b7b35543600d`, Path 2 operator-cli (Issue 981). Change: no `siteN_permit`/`siteN_fault` ports or XDC pulls; `site_pad_guard` permit_i/fault_i tied to BD constants `one`/`zero`; IMAGE_ID namespace `plasma-multi-v3`. Delta verification: PR #1609 evidence reused for the other 12 profiles (unchanged RTL/clocking; only the per-Site tie-off and port list differ). FPGA load, DUT and electrical evidence NOT_RUN.
+
+| Image | Run | WNS / WHS (ns) | IOB | LUT | Notes |
+| --- | --- | --- | --- | --- | --- |
+| Z020 four-Site Universal | 46898668743 | +0.502 / +0.020 | 48/125 | 15541 (29.2%) | DRC/methodology Critical/Error 0 |
+| Z010 four-Site Universal | 46901005795 | +0.399 / +0.007 | 48/100 | 15519 (88.2%) | DRC/methodology Critical/Error 0; one ULMTCS-2 warning |
+
+- Observed in both: Vivado exit 0; BIT/HWH/BIN re-hashed equal to the manifest; HWH external ports only `site1..4_pads`; every `pad_siteN` permit_i on `one/dout` and fault_i on `zero/dout`; io.rpt 48 pads; IMAGE_IDs `6e22c017…` (Z020) / `297ae23d…` (Z010). The four LUTAR-1 pad-guard async-clear warnings are gone (safe_raw reduces to rst_n); PLIO-6/REQP-1617 (12 each) unchanged.
+- Native IP simulation V1–V3, four-Site Universal: run 46894446294, 16632 checks, 0 errors, Common identity match. Also four-Site SWD+IIC (run 46896979191, 14992 checks, 0 errors; dispatched before scope was narrowed). Safety-loss injection now forces the guard's internal `safe_raw`: forcing the constant-driven `fault_i` port forced the shared `zero/dout` net (incl. `reset_100m/mb_debug_sys_rst`) and hung AXI (run 46892053972 at `a670d3f1e`, a TB defect). Separate fault vs permit-loss injection remains in the independent RTL tests (`test_site_pad_guard`, pin router/AXI cocotb).
+- Development profile senses no external power fault: STATUS.SAFE is not electrical-safety evidence and SAFETY_GEN does not count external events. Real safety signals belong to future Power/Analog IP and independent DIB protection.
+
 ## IP-2B physical Register HIL (2026-12-02, PR #1601)
 
 Z2 PYNQ-Z2. The Universal artifact is from build source `c2c3c179d6cb` (run 46585973188), Bundle v3 `584c7ca8…`. Runtime kit `2938137ccbc8` comes from run 46787329353. Evidence is in `plasma-evidence/ip2-opf-fpga-hil-20261202/`.

@@ -127,6 +127,10 @@ for {set s 1} {$s <= $n} {incr s} {
     create_bd_cell -type module -reference site_pad_guard $pads
     net ps7_0/FCLK_CLK0 $pads/clk
     net reset_100m/peripheral_aresetn $pads/rst_n
+    # IP-2E development profile: no external PERMIT/FAULT pins. Guard inputs
+    # are constant permit=1 / fault=0; the guard RTL and ABI 2.0 are unchanged.
+    net one/dout $pads/permit_i
+    net zero/dout $pads/fault_i
     net $pads/permit $mux/permit
     net $pads/fault $mux/fault
     net $pads/pad_in $mux/pad_in
@@ -135,9 +139,7 @@ for {set s 1} {$s <= $n} {incr s} {
     net $adapt/engine_out $mux/engine_out
     net $adapt/engine_oe $mux/engine_oe
     net $mux/engine_in $adapt/engine_in
-    foreach {signal ext} [list pads site${s}_pads permit_i site${s}_permit fault_i site${s}_fault] {
-        make_bd_pins_external -name $ext [pin $pads/$signal]
-    }
+    make_bd_pins_external -name site${s}_pads [pin $pads/pads]
     set m 1
     if {[plasma_native::enabled $cfg swd]} {
         set swd swd_site$s
