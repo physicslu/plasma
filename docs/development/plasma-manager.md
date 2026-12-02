@@ -224,3 +224,10 @@ wait capacity avoids starving the REST worker pool. Disconnect releases the
 subscription and service shutdown closes the broker before graceful HTTP drain.
 This is Controller-only; PPU polling and programming ownership are unchanged.
 No deployment or performance qualification is implied by this candidate.
+
+Fleet invalidation suppresses Manager observation-clock-only changes
+(`observed_at`, observation `last_success_at` / `stale_age_s`, and
+last-known `observed_at`). The complete REST snapshot remains fresh.
+PPU/Site state, stale/current status, persistence health, refresh error
+transitions and recovery still invalidate. Phase 1C may display age locally
+and use low-frequency REST reconciliation; no PPU polling change.

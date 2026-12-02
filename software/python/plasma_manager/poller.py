@@ -10,6 +10,35 @@ class FleetSnapshotSource(Protocol):
     def fleet_snapshot(self) -> dict[str, Any]: ...
 
 
+def _notification_view(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """Ignore observation clock ticks, not PPU/Site state or health changes.
+
+    REST still returns the full, fresh observation including timestamps.
+    Only these Manager-owned observation metadata fields are excluded.
+    """
+    view = {key: value for key, value in snapshot.items() if key != "observed_at"}
+    if isinstance(view.get("ppus"), list):
+        ppus = []
+        for item in view["ppus"]:
+            if not isinstance(item, dict):
+                ppus.append(item)
+                continue
+            ppu = dict(item)
+            if isinstance(ppu.get("observation"), dict):
+                ppu["observation"] = {
+                    key: value for key, value in ppu["observation"].items()
+                    if key not in {"last_success_at", "stale_age_s"}
+                }
+            if isinstance(ppu.get("last_known"), dict):
+                ppu["last_known"] = {
+                    key: value for key, value in ppu["last_known"].items()
+                    if key != "observed_at"
+                }
+            ppus.append(ppu)
+        view["ppus"] = ppus
+    return view
+
+
 class FleetPoller:
     """Background fleet polling with a thread-safe last-completed snapshot cache."""
 
@@ -68,14 +97,21 @@ class FleetPoller:
             snapshot = self.source.fleet_snapshot()
         except Exception as exc:
             with self._state_lock:
-                self._last_refresh_error = f"{type(exc).__name__}: {exc}"
+                error = f"{type(exc).__name__}: {exc}"
+                changed = self._last_refresh_error != error
+                self._last_refresh_error = error
+            if changed and self.invalidations is not None:
+                self.invalidations.publish("fleet")
             raise
 
         with self._state_lock:
+            changed = self.invalidations is not None and (
+                self._snapshot is None or self._last_refresh_error is not None
+                or _notification_view(self._snapshot) != _notification_view(snapshot))
             self._snapshot = snapshot
             self._last_refresh_monotonic = monotonic()
             self._last_refresh_error = None
-        if self.invalidations is not None:
+        if changed and self.invalidations is not None:
             self.invalidations.publish("fleet")
         return snapshot
 
