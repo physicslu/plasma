@@ -159,3 +159,7 @@ Candidate layout: four 16 KiB, one 64 KiB, remaining 128 KiB sectors truncated a
 ## Remaining gates within approved implementation
 
 Acquire original PDFs, hash bytes, resolve RM0033 revision and REV_ID values, assess complete relevant errata/protection, exact ordering and capacity applicability; create F2 source lock and profiles/loader only when evidence supports them. Run existing offline pinned engine noinit acceptance on both architectures, then exact admission/SQLite/product parity regressions and full applicable CI. No deployment, hardware, runtime admission or L3.
+
+## Continuation after PR #1612
+
+PR #1612 merged as research-only baseline `e7b11d046de85e8c4f3765af1919543b5bf5ab52`. Owner authorized a separate Draft PR to complete F2 L2 admission, not to merge or operate hardware. Existing x86_64/ARMv7 noinit evidence is reused; no registry entry exists yet. Direct retry for ST DS6329 PDF returned curl exit 6 (DNS resolution failure); this is an executor network limitation, not an ST document validity finding. The existing bounded Hosted CI source probe is retargeted to the new branch to obtain original-byte hashes and cover evidence. No promotion is claimed until the source review and admission checks are complete. Remove the temporary probe before Gate 2.
