@@ -283,6 +283,366 @@
         "programming_algorithm"
       ],
       "note": "Exact upstream Git blob SHA-1 and SHA-256 are pinned in release/openocd-qualification/plasma-openocd-stm32f0-5088-source-lock-v1.json; source bytes are not archived in this repository."
+    },
+    {
+      "source_id": "st_docid025832_rev5",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DocID025832",
+      "revision": "5",
+      "title": "STM32F0 ds_042 datasheet",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f042c4.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_scope",
+        "flash_capacity",
+        "package_pinout",
+        "electrical",
+        "power_pin_requirements"
+      ],
+      "note": "Exact downloaded PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32f0-remaining-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "st_es0243_rev4",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0243",
+      "revision": "4",
+      "title": "STM32F0 es0243 errata",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0243-stm32f042x4x6-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "debug_errata",
+        "flash_errata",
+        "silicon_revision"
+      ],
+      "note": "Exact downloaded PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32f0-remaining-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "st_docid026007_rev6",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DocID026007",
+      "revision": "6",
+      "title": "STM32F0 ds_048 datasheet",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f048c6.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_scope",
+        "flash_capacity",
+        "package_pinout",
+        "electrical",
+        "power_pin_requirements"
+      ],
+      "note": "Exact downloaded PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32f0-remaining-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "st_es0264_rev4",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0264",
+      "revision": "4",
+      "title": "STM32F0 es0264 errata",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0264-stm32f048c6g6t6-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "debug_errata",
+        "flash_errata",
+        "silicon_revision"
+      ],
+      "note": "Exact downloaded PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32f0-remaining-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "st_ds10009_rev7",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS10009",
+      "revision": "7",
+      "title": "STM32F0 ds_071 datasheet",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f071cb.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_scope",
+        "flash_capacity",
+        "package_pinout",
+        "electrical",
+        "power_pin_requirements"
+      ],
+      "note": "Exact downloaded PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32f0-remaining-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "st_es0234_rev5",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0234",
+      "revision": "5",
+      "title": "STM32F0 es0234 errata",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0234-stm32f071x8xb-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "debug_errata",
+        "flash_errata",
+        "silicon_revision"
+      ],
+      "note": "Exact downloaded PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32f0-remaining-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "st_ds9826_rev6",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS9826",
+      "revision": "6",
+      "title": "STM32F0 ds_072 datasheet",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f072cb.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_scope",
+        "flash_capacity",
+        "package_pinout",
+        "electrical",
+        "power_pin_requirements"
+      ],
+      "note": "Exact downloaded PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32f0-remaining-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "st_es0223_rev6",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0223",
+      "revision": "6",
+      "title": "STM32F0 es0223 errata",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0223-stm32f072x8xb-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "debug_errata",
+        "flash_errata",
+        "silicon_revision"
+      ],
+      "note": "Exact downloaded PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32f0-remaining-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "st_ds10212_rev6",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS10212",
+      "revision": "6",
+      "title": "STM32F0 ds_078 datasheet",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f078cb.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_scope",
+        "flash_capacity",
+        "package_pinout",
+        "electrical",
+        "power_pin_requirements"
+      ],
+      "note": "Exact downloaded PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32f0-remaining-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "st_es0262_rev4",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0262",
+      "revision": "4",
+      "title": "STM32F0 es0262 errata",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0262-stm32f078cbrbvb-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "debug_errata",
+        "flash_errata",
+        "silicon_revision"
+      ],
+      "note": "Exact downloaded PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32f0-remaining-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "st_docid026284_rev4",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DocID026284",
+      "revision": "4",
+      "title": "STM32F0 ds_091 datasheet",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f091vc.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_scope",
+        "flash_capacity",
+        "package_pinout",
+        "electrical",
+        "power_pin_requirements"
+      ],
+      "note": "Exact downloaded PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32f0-remaining-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "st_es0282_rev4",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0282",
+      "revision": "4",
+      "title": "STM32F0 es0282 errata",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0282-stm32f091xbxc-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "debug_errata",
+        "flash_errata",
+        "silicon_revision"
+      ],
+      "note": "Exact downloaded PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32f0-remaining-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "st_ds10624_rev5",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS10624",
+      "revision": "5",
+      "title": "STM32F0 ds_098 datasheet",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f098vc.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_scope",
+        "flash_capacity",
+        "package_pinout",
+        "electrical",
+        "power_pin_requirements"
+      ],
+      "note": "Exact downloaded PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32f0-remaining-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "st_es0283_rev4",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0283",
+      "revision": "4",
+      "title": "STM32F0 es0283 errata",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0283-stm32f098ccrcvc-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "debug_errata",
+        "flash_errata",
+        "silicon_revision"
+      ],
+      "note": "Exact downloaded PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32f0-remaining-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "st_docid026079_rev5",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DocID026079",
+      "revision": "5",
+      "title": "STM32F0 ds_038 datasheet",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f038k6.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_scope",
+        "flash_capacity",
+        "package_pinout",
+        "electrical",
+        "power_pin_requirements"
+      ],
+      "note": "Exact downloaded PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32f0-remaining-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "st_es0265_rev5",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0265",
+      "revision": "5",
+      "title": "STM32F0 es0265 errata",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0265-stm32f038x6-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "debug_errata",
+        "flash_errata",
+        "silicon_revision"
+      ],
+      "note": "Exact downloaded PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32f0-remaining-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "st_docid023402_rev4",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DocID023402",
+      "revision": "4",
+      "title": "STM32F0 ds_058 datasheet",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f058r8.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "device_scope",
+        "flash_capacity",
+        "package_pinout",
+        "electrical",
+        "power_pin_requirements"
+      ],
+      "note": "Exact downloaded PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32f0-remaining-v1.json; PDF bytes are not archived."
+    },
+    {
+      "source_id": "st_es0263_rev4",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0263",
+      "revision": "4",
+      "title": "STM32F0 es0263 errata",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0263-stm32f058c8r8-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "debug_errata",
+        "flash_errata",
+        "silicon_revision"
+      ],
+      "note": "Exact downloaded PDF SHA-256 and reviewed sections are pinned in release/openocd-qualification/plasma-openocd-5088-stm32f0-remaining-v1.json; PDF bytes are not archived."
     }
   ]
 }

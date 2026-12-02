@@ -16,6 +16,7 @@
 ## 治理：從這裡開始
 
 - **Current** — [Root AGENTS.md — primary operating contract and domain routing](../AGENTS.md)
+- **Reference** · `Gate 1` · `Draft PR #1602` · `Host-only L2` — [STM32F0 remaining L1 → L2 qualification](architecture/stm32f0-remaining-l1-l2-qualification-20261202.md)：F0-B2–B5 共 157 顆中 156 顆晉升 L2，F058T8 1 顆保留 L1；無硬體或 L3 主張。
 - **Reference** · `Gate 1` · `Draft PR #1470` · `Host-only CI regression` — [Post-#1469 Python/Web CI Regression Repair Work Order](development/post1469-python-web-ci-gate1-20261117.md)：追蹤 #1469 合併後 Python PS 三項 FAIL 與 Web Playwright E2E 阻塞，要求真實回歸證據；不代表 Runtime 或 Z2/DUT HIL PASS。
 - **Plan** · `Gate 1` · `Draft PR #1472` · `Host-only` — [Root Site Admission parallelism and SHA dedup](development/root-site-admission-parallel-gate1-20261117.md)：在既有 PPU Reload Fence SH／EX 與 Site Lock EX 保護下，改為不同 Site 共享 supervisor SH；消除重複 Image SHA 並加入階段耗時計時。根據 2,234 LOC 基準回報淨增 +28 行（測量程式），尚未取得 Z2 HIL 或 Gate 2。
 - **Plan** · `Owner Gate 1 2026-11-15` · `Docs-only` — [Unified 8-Site Scheduler, Manual Repeat and Work Order Quantity v1](architecture/unified-8site-scheduler-repeat-work-order-v1.md)：EMode/PMode 共用 Scheduler／Site Lane；Manual 1～10000 Cycle 與換料確認；Automation 全域 PASS 工單配額、有限補量、每 Site 並行、UNKNOWN／SAFE_OFF 安全及 MES/PLC 交握。尚未實作或完成多 Site HIL。

@@ -1,0 +1,118 @@
+{
+  "schema_version": "0.1.0",
+  "profile_id": "stm32f0-058-flash-v1",
+  "kind": "programming",
+  "status": "reviewed_source_only",
+  "scope": {
+    "manufacturer": "STMicroelectronics",
+    "device_class": "058x8",
+    "exact_device_id": "0x440",
+    "base_devices": [
+      "STM32F058C8",
+      "STM32F058R8"
+    ]
+  },
+  "evidence": [
+    {
+      "source_id": "st_docid023402_rev4",
+      "sections": [
+        "Device summary",
+        "Pin definitions",
+        "Operating supply"
+      ]
+    },
+    {
+      "source_id": "st_rm0091_rev10",
+      "sections": [
+        "Flash memory organization",
+        "Flash programming and page erase",
+        "DBGMCU_IDCODE device ID table"
+      ]
+    },
+    {
+      "source_id": "st_es0263_rev4",
+      "sections": [
+        "Applicable products",
+        "RDP Level 1 issue"
+      ]
+    },
+    {
+      "source_id": "plasma_openocd_5088_stm32f1x",
+      "sections": [
+        "stm32x_get_property_addr",
+        "stm32x_probe",
+        "stm32x_write",
+        "stm32x_erase"
+      ]
+    }
+  ],
+  "data": {
+    "flash_register_base": "0x40022000",
+    "main_flash_start": "0x08000000",
+    "supported_flash_sizes_bytes": [
+      65536
+    ],
+    "page_size_bytes": 1024,
+    "program_granularity_bytes": 2,
+    "erase_granularity_bytes": 1024,
+    "expected_device_id": "0x440",
+    "device_id_register": "0x40015800",
+    "flash_size_register": "0x1FFFF7CC",
+    "flash_size_read_fail_closed": true,
+    "user_flash_size_override_as_authority": false,
+    "disallowed_operations": [
+      "mass_erase",
+      "full_bank_erase",
+      "readout_unlock",
+      "option_erase",
+      "option_write",
+      "security_mutation"
+    ],
+    "required_operations": [
+      "probe",
+      "erase",
+      "program",
+      "read",
+      "verify"
+    ],
+    "control_bits": {
+      "PG": "0x00000001",
+      "PER": "0x00000002",
+      "MER": "0x00000004",
+      "OPTPG": "0x00000010",
+      "OPTER": "0x00000020",
+      "STRT": "0x00000040",
+      "LOCK": "0x00000080",
+      "OPTWRE": "0x00000200"
+    },
+    "operation_mode_bits": [
+      "PG",
+      "PER",
+      "MER",
+      "OPTPG",
+      "OPTER"
+    ],
+    "operation_mode_mask": "0x00000037",
+    "electrical": {
+      "vdd_programming_v": {
+        "min": 1.656,
+        "max": 1.944
+      },
+      "datasheet_vdd_v": "1.8 V \u00b1 8%",
+      "swd_io_supply": "VDD",
+      "npor_hold_low_until_vdd_stable": true,
+      "swd_io_supply_v": {
+        "min": 1.656,
+        "max": 1.944
+      },
+      "swd_probe_level_must_match_supply": true,
+      "external_vpp_required": false
+    }
+  },
+  "acceptance_boundary": {
+    "software_state": "SUPPORTED",
+    "physical_programming_qualified": false,
+    "runtime_execution_authorized": false
+  },
+  "provider_source_lock_id": "plasma-openocd-stm32f0-5088-v1"
+}
