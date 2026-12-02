@@ -188,8 +188,8 @@ async def two_independent_normal_engines_and_immutable_responses(d):
         await RisingEdge(d.clk)
         await Timer(1, units="ns")
         clock = int(d.swclk_io.value)
-        busy0 = int(d.g_sites[0].u_site.busy.value)
-        busy1 = int(d.g_sites[1].u_site.busy.value)
+        busy0 = int(d.g_sites[0].u_site.u_core.busy.value)
+        busy1 = int(d.g_sites[1].u_site.u_core.busy.value)
         both_running = both_running or (busy0 and busy1)
         for s in (0, 1):
             level = (clock >> s) & 1
@@ -199,8 +199,8 @@ async def two_independent_normal_engines_and_immutable_responses(d):
                     observed_full_periods[s].append(cycle - last_rise[s])
                 last_rise[s] = cycle
             last[s] = level
-        if int(d.g_sites[0].u_site.resp_level_q.value) and int(
-                d.g_sites[1].u_site.resp_level_q.value):
+        if int(d.g_sites[0].u_site.u_core.resp_level_q.value) and int(
+                d.g_sites[1].u_site.u_core.resp_level_q.value):
             break
     else:
         raise AssertionError("both independent normal SWD commands timed out")
@@ -234,16 +234,16 @@ async def parked_site_one_cannot_drive_or_interrupt_normal_site_two(d):
     assert await write(d, 1, 0x14, (9 << 16) | 0x100) == 0
     for _ in range(20):
         await RisingEdge(d.clk)
-    assert int(d.g_sites[1].u_site.busy.value)
+    assert int(d.g_sites[1].u_site.u_core.busy.value)
     assert await write(d, 0, 0x38, 2) == 2  # removed debug mode
     assert await write(d, 0, 0x3C, 1) == 2  # retired GPIO write
     assert await write(d, 0, 0x40, 1) == 2
     assert int(d.swclk_io.value) & 1 == 0
     await expect(d, 0, 0x38, 0)
-    assert int(d.g_sites[1].u_site.busy.value), "Site 2 must not be cancelled"
+    assert int(d.g_sites[1].u_site.u_core.busy.value), "Site 2 must not be cancelled"
     for _ in range(3500):
         await RisingEdge(d.clk)
-        if int(d.g_sites[1].u_site.resp_valid.value):
+        if int(d.g_sites[1].u_site.u_core.resp_valid.value):
             break
     else:
         raise AssertionError("Site 2 normal transaction stalled by Site 1")
@@ -312,10 +312,10 @@ async def swj_sequence_bits_are_lsb_first_and_not_a_dpidr_read(d):
 
     async def watch_sequence():
         while len(observed) < 24:
-            await RisingEdge(d.g_sites[0].u_site.engine_clk)
+            await RisingEdge(d.g_sites[0].u_site.u_core.engine_clk)
             await Timer(1, units="ns")
-            observed.append((int(d.g_sites[0].u_site.engine_out.value),
-                             int(d.g_sites[0].u_site.engine_oe.value)))
+            observed.append((int(d.g_sites[0].u_site.u_core.engine_out.value),
+                             int(d.g_sites[0].u_site.u_core.engine_oe.value)))
 
     watcher = cocotb.start_soon(watch_sequence())
     assert await write(d, 0, 0x14, (9 << 16) | encode_swj(16)) == 0
@@ -415,10 +415,10 @@ async def atomic_256bit_swj_lsb_first_and_staging_snapshot(d):
 
     async def watch():
         while len(observed) < 264:
-            await RisingEdge(d.g_sites[0].u_site.engine_clk)
+            await RisingEdge(d.g_sites[0].u_site.u_core.engine_clk)
             await Timer(1, units="ns")
-            observed.append((int(d.g_sites[0].u_site.engine_out.value),
-                             int(d.g_sites[0].u_site.engine_oe.value)))
+            observed.append((int(d.g_sites[0].u_site.u_core.engine_out.value),
+                             int(d.g_sites[0].u_site.u_core.engine_oe.value)))
 
     watcher = cocotb.start_soon(watch())
     assert await write(d, 0, 0x14, (41 << 16) | 0x100) == 0
@@ -463,9 +463,9 @@ async def idle_cycles_register_is_snapshotted_and_reset_by_mode_off(d):
 
     async def watch():
         while True:
-            await RisingEdge(d.g_sites[0].u_site.engine_clk)
+            await RisingEdge(d.g_sites[0].u_site.u_core.engine_clk)
             await Timer(1, units="ns")
-            observed.append(int(d.g_sites[0].u_site.engine_out.value))
+            observed.append(int(d.g_sites[0].u_site.u_core.engine_out.value))
 
     async def complete(tag):
         for _ in range(200):

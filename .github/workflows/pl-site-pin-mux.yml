@@ -1,0 +1,81 @@
+name: PL Site pin routing host verification
+on:
+  pull_request:
+    paths:
+      - 'pl/rtl/site/site_pin_mux.sv'
+      - 'pl/rtl/site/site_pin_axi_bd.sv'
+      - 'pl/rtl/site/site_pad_guard.sv'
+      - 'pl/verification/test_multi_protocol_build_source.py'
+      - 'pl/verification/cocotb/test_site_pad_guard.py'
+      - 'scripts/plasma_multi_protocol_host_build.py'
+      - 'pl/verification/test_site_compile_config_rtl.py'
+      - 'pl/verification/test_compile_config.tcl'
+      - 'pl/verification/cocotb/test_site_pin_config.py'
+      - 'pl/rtl/swd/plasma_swd_site_axi_lite.sv'
+      - 'pl/rtl/swd/plasma_swd_transaction_engine.sv'
+      - 'pl/sim/swd_four_site_mux_tb.sv'
+      - 'pl/verification/test_swd_four_site_mux_rtl.py'
+      - 'pl/verification/cocotb/test_swd_four_site_mux.py'
+      - 'pl/verification/cocotb/test_swd_independent_axi.py'
+      - 'pl/rtl/site/site_native_signals.sv'
+      - 'pl/projects/multi-protocol-native/**'
+      - 'pl/verification/test_site_native_signals_rtl.py'
+      - 'pl/verification/cocotb/test_site_native_signals.py'
+      - 'pl/rtl/site/site_pin_axi.sv'
+      - 'pl/verification/test_site_pin_axi_rtl.py'
+      - 'pl/verification/cocotb/test_site_pin_axi.py'
+      - 'pl/verification/test_site_pin_mux_rtl.py'
+      - 'pl/verification/cocotb/test_site_pin_mux.py'
+      - '.github/workflows/pl-site-pin-mux.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'pl/rtl/site/site_pin_mux.sv'
+      - 'pl/rtl/site/site_pin_axi_bd.sv'
+      - 'pl/rtl/site/site_pad_guard.sv'
+      - 'pl/verification/test_multi_protocol_build_source.py'
+      - 'pl/verification/cocotb/test_site_pad_guard.py'
+      - 'scripts/plasma_multi_protocol_host_build.py'
+      - 'pl/verification/test_site_compile_config_rtl.py'
+      - 'pl/verification/test_compile_config.tcl'
+      - 'pl/verification/cocotb/test_site_pin_config.py'
+      - 'pl/rtl/swd/plasma_swd_site_axi_lite.sv'
+      - 'pl/rtl/swd/plasma_swd_transaction_engine.sv'
+      - 'pl/sim/swd_four_site_mux_tb.sv'
+      - 'pl/verification/test_swd_four_site_mux_rtl.py'
+      - 'pl/verification/cocotb/test_swd_four_site_mux.py'
+      - 'pl/verification/cocotb/test_swd_independent_axi.py'
+      - 'pl/rtl/site/site_native_signals.sv'
+      - 'pl/projects/multi-protocol-native/**'
+      - 'pl/verification/test_site_native_signals_rtl.py'
+      - 'pl/verification/cocotb/test_site_native_signals.py'
+      - 'pl/rtl/site/site_pin_axi.sv'
+      - 'pl/verification/test_site_pin_axi_rtl.py'
+      - 'pl/verification/cocotb/test_site_pin_axi.py'
+      - 'pl/verification/test_site_pin_mux_rtl.py'
+      - 'pl/verification/cocotb/test_site_pin_mux.py'
+      - '.github/workflows/pl-site-pin-mux.yml'
+permissions:
+  contents: read
+jobs:
+  pin-routing:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends iverilog verilator tcl
+          python -m pip install 'pytest==8.4.2' 'cocotb==1.9.2' 'cocotb-test==0.2.6'
+      - run: |
+          verilator --lint-only -Wall pl/rtl/site/site_pin_mux.sv
+          verilator --lint-only -Wall --top-module site_pin_axi pl/rtl/site/site_pin_mux.sv pl/rtl/site/site_pin_axi.sv
+          verilator --lint-only -Wall pl/rtl/site/site_native_signals.sv
+          verilator --lint-only -Wall --top-module site_pin_axi_bd pl/rtl/site/site_pin_mux.sv pl/rtl/site/site_pin_axi.sv pl/rtl/site/site_pin_axi_bd.sv
+          python -m py_compile scripts/plasma_multi_protocol_host_build.py pl/projects/multi-protocol-native/verify_hwh.py
+          python -m pytest -vv -s pl/verification/test_site_pin_mux_rtl.py pl/verification/test_site_pin_axi_rtl.py pl/verification/test_site_native_signals_rtl.py pl/verification/test_swd_four_site_mux_rtl.py pl/verification/test_site_compile_config_rtl.py pl/verification/test_multi_protocol_build_source.py

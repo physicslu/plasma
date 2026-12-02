@@ -65,3 +65,7 @@ Bus lines open-drain with suitable pull-ups and bidirectional translation; no pu
 - [PG090 IIC parameters](https://docs.amd.com/r/en-US/pg090-axi-iic/IIC-Parameters), [register map](https://docs.amd.com/r/en-US/pg090-axi-iic/Register-Space), [electrical characteristics](https://docs.amd.com/r/en-US/pg090-axi-iic/IIC-Protocol-and-Electrical-Characteristics).
 
 Exact IP configuration, Linux driver behavior, and measured capability are later verification evidence, not inferred from the guides.
+
+## Clock configuration boundary (normative, Phase 1)
+
+Protocol Reference Clock and AXI clock are FPGA image build-time engineering configuration, not end-user or Programming Profile inputs. Users may select only protocol operating parameters supported by the qualified image and driver (UART baud, SPI SCK, I2C bus speed); they must not change PL clocks or request unsupported speeds. Standard SPI Phase 1 SCK is fixed per image; reject a profile whose required speed/timing is incompatible rather than silently round or rewrite the clock. Future runtime speed selection requires an explicitly supported divider/driver contract. Reference-clock selection and exceptions follow the [FPGA clock design rule](fpga-ip-integration-spec-v1.md#clock-design-rule-phase-1). The 50 MHz SPI reference and nominal 781250 Hz SCK are engineering configuration, not a measured device capability.
