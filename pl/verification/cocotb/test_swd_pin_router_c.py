@@ -26,6 +26,11 @@ from cocotb.triggers import FallingEdge, RisingEdge, Timer
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from swd_c_core_bridge import (DP_DPIDR_R, OK, EdgePhaseTarget, Fifo,  # noqa: E402
                                WordIO, load_library as load_swd_library)
+import types as _types  # noqa: E402
+if "plasma_interfaces" not in sys.modules:  # no package __init__ side effects
+    _pkg = _types.ModuleType("plasma_interfaces")
+    _pkg.__path__ = [str(Path(__file__).resolve().parents[3] / "software/python/plasma_interfaces")]
+    sys.modules["plasma_interfaces"] = _pkg
 from plasma_interfaces import pin_router as pr  # noqa: E402
 
 SWD_BASE = {1: 0x43C01000, 2: 0x43C02000}
