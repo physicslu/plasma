@@ -1494,6 +1494,19 @@ class GenericWorkOrderContracts(unittest.TestCase):
             "repository": {"full_name": "physicslu/plasma"},
         }
 
+    def test_controller_dev_opt_in_and_invalid_combinations(self):
+        order = self._order(controller_dev=True)
+        self.assertTrue(dev.parse_dynamic_work_order(self._event(order))["controller_dev"])
+        for changes in ({"controller_dev": False},
+                        {"controller_dev": "yes"},
+                        {"controller_dev": True, "codex_profile": "quick-observe", "scope": "host-only"},
+                        {"controller_dev": True, "codex_execution": "guarded-hardware-no-sandbox"}):
+            with self.subTest(changes=changes), self.assertRaises(dev.Denied):
+                dev.parse_dynamic_work_order(self._event(self._order(**changes)))
+        self.assertNotIn("controller_dev", dev.parse_dynamic_work_order(self._event(self._order())))
+        with self.assertRaises(dev.Denied):
+            dev.parse_dynamic_work_order(self._event(self._order("path2-cli", controller_dev=True)))
+
     def _context(self):
         return {
             "GITHUB_EVENT_NAME": "issue_comment",
@@ -1578,7 +1591,7 @@ class GenericWorkOrderContracts(unittest.TestCase):
         self.assertIn("--dev", argv)
         self.assertIn("/work/scripts/plasma_host_observe.py", argv)
         self.assertEqual(argv[-1], "hostname")
-        self.assertNotIn("codex", " ".join(argv))
+        self.assertNotIn("codex", [Path(arg).name for arg in argv])
         self.assertEqual(kwargs["timeout"], 20)
 
     def test_quick_cost_status_does_not_mask_real_codex_failure(self):
@@ -2193,7 +2206,8 @@ class GenericWorkOrderContracts(unittest.TestCase):
             def stub(command, **kwargs):
                 observed["argv"] = command
                 return subprocess.CompletedProcess(command, 0, b"safe\\n", b"")
-            with patch.object(dev.shutil, "which", return_value=sys.executable):
+            with patch.object(dev.shutil, "which", return_value="/usr/bin/python3"), \
+                    patch.object(dev.sys, "executable", "/usr/bin/python3"):
                 result = dev.run_task(task, workspace=root, sandbox=True,
                                       executor=stub)
             self.assertEqual(result["status"], "PASS")
