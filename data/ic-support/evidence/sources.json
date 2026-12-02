@@ -1260,6 +1260,550 @@
         "programming_algorithm"
       ],
       "note": "Upstream Git blob SHA-1 and SHA-256 are pinned in release/openocd-qualification/plasma-openocd-stm32g0-5088-source-lock-v1.json."
+    },
+    {
+      "source_id": "rm0090",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "RM0090",
+      "revision": "22",
+      "title": "RM0090 Rev 22 STM32F4 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/reference_manual/rm0090-stm32f405-415-stm32f407-417-stm32f427-437-and-stm32f429-439-advanced-armbased-32bit-mcus-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "release/openocd-qualification/plasma-openocd-5088-stm32f4-20261202-v1.json"
+    },
+    {
+      "source_id": "rm0368",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "RM0368",
+      "revision": "6",
+      "title": "RM0368 Rev 6 STM32F4 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/reference_manual/rm0368-stm32f401xbc-and-stm32f401xde-advanced-armbased-32bit-mcus-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "release/openocd-qualification/plasma-openocd-5088-stm32f4-20261202-v1.json"
+    },
+    {
+      "source_id": "rm0383",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "RM0383",
+      "revision": "4",
+      "title": "RM0383 Rev 4 STM32F4 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/reference_manual/rm0383-stm32f411xce-advanced-armbased-32bit-mcus-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "release/openocd-qualification/plasma-openocd-5088-stm32f4-20261202-v1.json"
+    },
+    {
+      "source_id": "rm0386",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "RM0386",
+      "revision": "6",
+      "title": "RM0386 Rev 6 STM32F4 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/reference_manual/rm0386-stm32f469xx-and-stm32f479xx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "release/openocd-qualification/plasma-openocd-5088-stm32f4-20261202-v1.json"
+    },
+    {
+      "source_id": "rm0390",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "RM0390",
+      "revision": "9",
+      "title": "RM0390 Rev 9 STM32F4 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/reference_manual/rm0390-stm32f446xx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "release/openocd-qualification/plasma-openocd-5088-stm32f4-20261202-v1.json"
+    },
+    {
+      "source_id": "rm0401",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "RM0401",
+      "revision": "4",
+      "title": "RM0401 Rev 4 STM32F4 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/reference_manual/rm0401-stm32f410-advanced-armbased-32bit-mcus-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "release/openocd-qualification/plasma-openocd-5088-stm32f4-20261202-v1.json"
+    },
+    {
+      "source_id": "rm0402",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "RM0402",
+      "revision": "7",
+      "title": "RM0402 Rev 7 STM32F4 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/reference_manual/rm0402-stm32f412-advanced-armbased-32bit-mcus-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "release/openocd-qualification/plasma-openocd-5088-stm32f4-20261202-v1.json"
+    },
+    {
+      "source_id": "rm0430",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "RM0430",
+      "revision": "9",
+      "title": "RM0430 Rev 9 STM32F4 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/reference_manual/rm0430-stm32f413423-advanced-armbased-32bit-mcus-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "release/openocd-qualification/plasma-openocd-5088-stm32f4-20261202-v1.json"
+    },
+    {
+      "source_id": "es0182",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0182",
+      "revision": "19",
+      "title": "ES0182 Rev 19 STM32F4 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0182-stm32f405407xx-and-stm32f415417xx-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "release/openocd-qualification/plasma-openocd-5088-stm32f4-20261202-v1.json"
+    },
+    {
+      "source_id": "es0206",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0206",
+      "revision": "24",
+      "title": "ES0206 Rev 24 STM32F4 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0206-stm32f427437-and-stm32f429439-line-limitations-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "release/openocd-qualification/plasma-openocd-5088-stm32f4-20261202-v1.json"
+    },
+    {
+      "source_id": "es0222",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0222",
+      "revision": "9",
+      "title": "ES0222 Rev 9 STM32F4 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0222-stm32f401xb-and-stm32f401xc-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "release/openocd-qualification/plasma-openocd-5088-stm32f4-20261202-v1.json"
+    },
+    {
+      "source_id": "es0287",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0287",
+      "revision": "6",
+      "title": "ES0287 Rev 6 STM32F4 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0287-stm32f411xcxe-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "release/openocd-qualification/plasma-openocd-5088-stm32f4-20261202-v1.json"
+    },
+    {
+      "source_id": "es0298",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0298",
+      "revision": "8",
+      "title": "ES0298 Rev 8 STM32F4 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0298-stm32f446xcxe-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "release/openocd-qualification/plasma-openocd-5088-stm32f4-20261202-v1.json"
+    },
+    {
+      "source_id": "es0299",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0299",
+      "revision": "6",
+      "title": "ES0299 Rev 6 STM32F4 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0299-stm32f401xd-and-stm32f401xe-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "release/openocd-qualification/plasma-openocd-5088-stm32f4-20261202-v1.json"
+    },
+    {
+      "source_id": "es0305",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0305",
+      "revision": "15",
+      "title": "ES0305 Rev 15 STM32F4 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0305-stm32f412xexg-device-limitations-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "release/openocd-qualification/plasma-openocd-5088-stm32f4-20261202-v1.json"
+    },
+    {
+      "source_id": "es0321",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0321",
+      "revision": "14",
+      "title": "ES0321 Rev 14 STM32F4 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0321-stm32f469xx-and-stm32f479xx-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "release/openocd-qualification/plasma-openocd-5088-stm32f4-20261202-v1.json"
+    },
+    {
+      "source_id": "es0325",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0325",
+      "revision": "7",
+      "title": "ES0325 Rev 7 STM32F4 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0325-stm32f410x8-stm32f410xb-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "release/openocd-qualification/plasma-openocd-5088-stm32f4-20261202-v1.json"
+    },
+    {
+      "source_id": "es0372",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0372",
+      "revision": "8",
+      "title": "ES0372 Rev 8 STM32F4 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0372-stm32f413xgxh-and-stm32f423xh-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "release/openocd-qualification/plasma-openocd-5088-stm32f4-20261202-v1.json"
+    },
+    {
+      "source_id": "stm32f401re",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS10086",
+      "revision": "5",
+      "title": "DS10086 Rev 5 STM32F4 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f401re.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "release/openocd-qualification/plasma-openocd-5088-stm32f4-20261202-v1.json"
+    },
+    {
+      "source_id": "stm32f401vc",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS9716",
+      "revision": "11",
+      "title": "DS9716 Rev 11 STM32F4 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f401vc.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "release/openocd-qualification/plasma-openocd-5088-stm32f4-20261202-v1.json"
+    },
+    {
+      "source_id": "stm32f405rg",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS8626",
+      "revision": "12",
+      "title": "DS8626 Rev 12 STM32F4 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f405rg.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "release/openocd-qualification/plasma-openocd-5088-stm32f4-20261202-v1.json"
+    },
+    {
+      "source_id": "stm32f410rb",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS11144",
+      "revision": "8",
+      "title": "DS11144 Rev 8 STM32F4 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f410rb.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "release/openocd-qualification/plasma-openocd-5088-stm32f4-20261202-v1.json"
+    },
+    {
+      "source_id": "stm32f411re",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS10314",
+      "revision": "8",
+      "title": "DS10314 Rev 8 STM32F4 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f411re.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "release/openocd-qualification/plasma-openocd-5088-stm32f4-20261202-v1.json"
+    },
+    {
+      "source_id": "stm32f412zg",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS11139",
+      "revision": "9",
+      "title": "DS11139 Rev 9 STM32F4 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f412zg.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "release/openocd-qualification/plasma-openocd-5088-stm32f4-20261202-v1.json"
+    },
+    {
+      "source_id": "stm32f413zh",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS11581",
+      "revision": "8",
+      "title": "DS11581 Rev 8 STM32F4 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f413zh.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "release/openocd-qualification/plasma-openocd-5088-stm32f4-20261202-v1.json"
+    },
+    {
+      "source_id": "stm32f415rg",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS8597",
+      "revision": "10",
+      "title": "DS8597 Rev 10 STM32F4 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f415rg.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "release/openocd-qualification/plasma-openocd-5088-stm32f4-20261202-v1.json"
+    },
+    {
+      "source_id": "stm32f423zh",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS11580",
+      "revision": "8",
+      "title": "DS11580 Rev 8 STM32F4 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f423zh.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "release/openocd-qualification/plasma-openocd-5088-stm32f4-20261202-v1.json"
+    },
+    {
+      "source_id": "stm32f427zi",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS9405",
+      "revision": "14",
+      "title": "DS9405 Rev 14 STM32F4 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f427zi.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "release/openocd-qualification/plasma-openocd-5088-stm32f4-20261202-v1.json"
+    },
+    {
+      "source_id": "stm32f437zi",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS9484",
+      "revision": "14",
+      "title": "DS9484 Rev 14 STM32F4 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f437zi.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "release/openocd-qualification/plasma-openocd-5088-stm32f4-20261202-v1.json"
+    },
+    {
+      "source_id": "stm32f446ze",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS10693",
+      "revision": "11",
+      "title": "DS10693 Rev 11 STM32F4 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f446ze.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "release/openocd-qualification/plasma-openocd-5088-stm32f4-20261202-v1.json"
+    },
+    {
+      "source_id": "stm32f469ni",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS11189",
+      "revision": "8",
+      "title": "DS11189 Rev 8 STM32F4 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f469ni.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "release/openocd-qualification/plasma-openocd-5088-stm32f4-20261202-v1.json"
+    },
+    {
+      "source_id": "stm32f479ni",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS11118",
+      "revision": "8",
+      "title": "DS11118 Rev 8 STM32F4 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f479ni.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "release/openocd-qualification/plasma-openocd-5088-stm32f4-20261202-v1.json"
     }
   ]
 }
