@@ -91,6 +91,7 @@ def _programming(value: Any) -> dict[str, Any] | None:
     result["electrical"] = _fields(electrical, (
         "external_vpp_required", "npor_hold_low_until_vdd_stable",
         "swd_io_supply", "swd_probe_level_must_match_supply",
+        "psize_program", "psize_erase",
     ))
     result["electrical"]["vdd_programming_v"] = _fields(
         electrical.get("vdd_programming_v"), ("min", "max")
@@ -99,7 +100,22 @@ def _programming(value: Any) -> dict[str, Any] | None:
         result["electrical"]["swd_io_supply_v"] = _fields(
             electrical["swd_io_supply_v"], ("min", "max")
         )
-    result["flash_geometry"] = _fields(value.get("flash_geometry"), _GEOMETRY_FIELDS)
+    geometry = value.get("flash_geometry")
+    result["flash_geometry"] = _fields(geometry, _GEOMETRY_FIELDS)
+    if geometry.get("erase_unit") == "sector":
+        variants = geometry.get("variants")
+        _require(isinstance(variants, list) and bool(variants), "missing sector variants")
+        projected_variants = []
+        for variant in variants:
+            projected = _fields(variant, ("bank_mode", "db1m"))
+            sectors = variant.get("sectors")
+            _require(isinstance(sectors, list) and bool(sectors), "missing sectors")
+            projected["sectors"] = [_fields(sector, (
+                "address", "size_bytes", "bank", "logical_index",
+                "hardware_sector_encoding", "flash_cr_snb_bits", "protection_bit",
+            )) for sector in sectors]
+            projected_variants.append(projected)
+        result["flash_geometry"]["variants"] = projected_variants
     return result
 
 
