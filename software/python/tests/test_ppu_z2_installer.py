@@ -702,3 +702,24 @@ def test_admission_socket_repair_is_idempotent_and_rejects_non_socket(tmp_path, 
         assert path.stat().st_mode & 0o777 == 0o660
         assert installer._repair_admission_socket_dac(path, 1234) is False
         assert len(calls) == 1
+
+
+@pytest.mark.parametrize("state", ["VERIFIED", "UNAVAILABLE", "UNSUPPORTED", None])
+def test_install_resource_readiness_distinguishes_missing_resolver_from_no_active_set(state):
+    from types import SimpleNamespace
+    from contextlib import nullcontext
+    class Response:
+        status = 200
+        def read(self, limit):
+            return json.dumps({"ppu": {"active_resources": {"state": state}}}).encode()
+    def open_status(url, timeout):
+        assert url == "http://192.168.2.99:18080/api/status?site=1"
+        return nullcontext(Response())
+    opener = SimpleNamespace(open=open_status)
+    if state in ("VERIFIED", "UNAVAILABLE"):
+        result = installer._resource_readiness("192.168.2.99", opener)
+        assert result == {"resolver": "WIRED", "resources": state,
+                          "programming_qualification": "NOT_RUN"}
+    else:
+        with pytest.raises(installer.Z2InstallerError, match="INSTALL_RESOURCE_RESOLVER_NOT_WIRED"):
+            installer._resource_readiness("192.168.2.99", opener)

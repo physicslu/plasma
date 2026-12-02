@@ -885,6 +885,25 @@ def _systemctl(*args: str) -> None:
         raise Z2InstallerError(f"systemctl {' '.join(args)} failed: {exc}") from exc
 
 
+def _resource_readiness(gateway_host: str, opener) -> dict[str, object]:
+    """Read the already-existing site-scoped status; a resolver is mandatory
+    even with no Active Programming Resources yet. No Job or PL action."""
+    url = f"http://{gateway_host}:18080/api/status?site=1"
+    with opener.open(url, timeout=2.0) as response:
+        payload = json.loads(response.read(65537).decode("utf-8"))
+        if response.status != 200:
+            raise Z2InstallerError("INSTALL_RESOURCE_STATUS_UNAVAILABLE")
+    ppu = payload.get("ppu") if isinstance(payload, dict) else None
+    resources = ppu.get("active_resources") if isinstance(ppu, dict) else None
+    state = resources.get("state") if isinstance(resources, dict) else None
+    if state not in ("VERIFIED", "UNAVAILABLE"):
+        raise Z2InstallerError("INSTALL_RESOURCE_RESOLVER_NOT_WIRED")
+    # UNAVAILABLE is normal on a fresh PPU, before its Job resources are
+    # installed. Neither state proves provider, FPGA or DUT qualification.
+    return {"resolver": "WIRED", "resources": state,
+            "programming_qualification": "NOT_RUN"}
+
+
 def _health_ready(gateway_host: str, *, deadline_s: float = 30.0) -> dict[str, object]:
     """Probe the local Z2 Gateway without inheriting HTTP proxy settings."""
     url = f"http://{gateway_host}:18080/api/health/ready"
@@ -904,9 +923,10 @@ def _health_ready(gateway_host: str, *, deadline_s: float = 30.0) -> dict[str, o
                 and payload.get("gateway") == "alive"
                 and payload.get("execution") == "ready"
             ):
-                return payload
+                return {**payload, "installation_resources": _resource_readiness(gateway_host, opener)}
             last = f"HTTP {status}: {payload!r}"
-        except (OSError, urllib.error.URLError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+        except (OSError, urllib.error.URLError, json.JSONDecodeError, UnicodeDecodeError,
+                Z2InstallerError) as exc:
             last = str(exc)
         time.sleep(0.25)
     raise Z2InstallerError(f"Plasma Gateway readiness deadline exceeded: {last}")
@@ -1220,9 +1240,9 @@ def _install_base_release(
             # upgrade must actually run the new release before health_check.
             systemctl("restart", "plasma-server.service")
             systemctl("restart", "plasma-web.service")
+        readiness = dict(health_check(gateway_host))
         for service in STAGE_C_SERVICES:
             systemctl("is-active", "--quiet", service)
-        readiness = dict(health_check(gateway_host))
     except Exception as activation_exc:
         rollback_errors: list[str] = []
         # Stop/remove only newly introduced Stage C unit files before the
@@ -1286,6 +1306,7 @@ def _install_base_release(
             "gateway": readiness.get("gateway"),
             "execution": readiness.get("execution"),
         },
+        "installation_resources": readiness.get("installation_resources", {"resolver": "NOT_VERIFIED"}),
         "site_desired_state": {
             "config_path": str(config_path),
             "gateway_write_root": str(paths.config_root),

@@ -430,3 +430,31 @@ production programmer readiness
 ```
 
 Controlled Server restart is implemented in software/release wiring; physical Z2 acceptance remains separate evidence.
+
+
+### DEP-A installation completeness (Issue #1613)
+
+The existing Runtime install consumes the complete Stage C renderer on first
+install as well as on upgrade. It provisions distinct `plasma` and
+`plasma-package` accounts, the Stage C units, managed package-actions JSON,
+and boot tmpfiles; no separate operator Stage C enablement is intended. The
+Stage C services start with the Server's existing dependency drop-in and use the
+validated, isolated PLASMA Python (not distro Python). Existing operator
+`ppu.yaml` remains preserved. When Bootstrap was started before the Runtime
+account existed, installation repairs its trusted root-owned admission socket
+to the existing root:plasma 0660 policy.
+
+The local installer additionally checks the site-scoped Resource resolver
+and active Stage C services. A new device may have no Active Programming
+Resources (`UNAVAILABLE`); a missing resolver (`UNSUPPORTED`) is an installation
+failure. This is not proof of Job provider qualification, physical Site count,
+FPGA identity or HIL. First-boot board/FPGA qualification and authorized
+protected Root provisioning remain distinct from this PS-only install.
+
+SWPC deployment artifact archive root: `/storage/plasma/deploy/` (owner
+approved). The existing `scripts/product-release.py archive` operation preserves
+an explicitly approved set by release ID, target and exact SHA-256; a verified
+manifest is published only after all requested bytes are present. The full PS
+Kit includes Python and OpenOCD. Archive PASS is byte-integrity evidence only,
+not a new release approval or authorization to deploy. Automatic release
+publication/retention integration is tracked in #1613.
