@@ -76,6 +76,25 @@ def test_nested_evidence_is_not_serialized() -> None:
     assert "private-digest" not in json.dumps(result)
 
 
+def test_sector_geometry_projection_preserves_variants_and_strips_nested_evidence() -> None:
+    registry = get_default_programming_qualification_registry()
+    record = registry._catalog.resolve("STMicroelectronics", "STM32F429ZGY6TR")
+    source = registry.describe(record.vendor, record.identifier)
+    expected = deepcopy(source["programming"])
+    assert expected["electrical"]["psize_program"] == "x16"
+    assert expected["electrical"]["psize_erase"] == "x8"
+    variants = source["programming"]["flash_geometry"]["variants"]
+    assert {v["bank_mode"] for v in variants} == {"single", "dual"}
+    variants[0]["evidence"] = {"path": "private/manual.pdf"}
+    variants[1]["sectors"][0]["provenance"] = {"path": "private/receipt.json"}
+    product = project_product_qualification(record, source)
+    assert product["programming"] == expected
+    validate_product_qualification(record, product)
+    product["programming"]["flash_geometry"]["variants"][0]["sectors"][0]["evidence"] = {}
+    with pytest.raises(DeviceCatalogIntegrityError, match="non-product fields"):
+        validate_product_qualification(record, product)
+
+
 @pytest.mark.parametrize("changes", [
     {"execution_authorized": True},
     {"hardware_runtime_ready": True},

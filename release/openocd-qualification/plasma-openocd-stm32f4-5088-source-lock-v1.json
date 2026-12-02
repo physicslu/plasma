@@ -1,0 +1,101 @@
+{
+  "schema_version": 1,
+  "source_lock_id": "plasma-openocd-stm32f4-5088-v1",
+  "provider": {
+    "provider_id": "plasma-openocd",
+    "version": "0.12.0+dev",
+    "source_repository": "https://github.com/openocd-org/openocd.git",
+    "source_commit": "5088db4c9154ca833c6d558381074b33672e127a",
+    "engine_id_x86_64": "0.12.0+dev-5088db4c9154-10104501d1712952",
+    "artifact_sha256_x86_64": "e1ec78e849fa821ed81a5abf3641aa68df802d2fc5508ad747277f8711ea3a77",
+    "target_config": "tcl/target/stm32f4x.cfg",
+    "flash_driver": "src/flash/nor/stm32f2x.c"
+  },
+  "files": {
+    "target_config": {
+      "path": "tcl/target/stm32f4x.cfg",
+      "git_blob_sha1": "a65ca4012855a084effc0106f6c4d989d16f59fb",
+      "sha256": "734f1ae8904b87bf9381abb3c074124fcd35852900a9af4195b77303d664c2c8"
+    },
+    "flash_driver": {
+      "path": "src/flash/nor/stm32f2x.c",
+      "git_blob_sha1": "5276d323c98e4c1c67ac4826b238e9f65f2c309f",
+      "sha256": "7b79fe90aa4ef873eb333a21b656665669abf33f70fc4a883bb1605e938a326a"
+    },
+    "block_write_loader": {
+      "path": "contrib/loaders/flash/stm32/stm32f2x.inc",
+      "git_blob_sha1": "3da2940ebb3268a77e515475e88ec6cb1ac2af24",
+      "sha256": "e665dbfa1386e1352685ad741b8187376c40f61f94acfbf819acc1be4803f9f3"
+    }
+  },
+  "reviewed_contract": [
+    "SWD Cortex-M4 target; main Flash bank 0x08000000; CFG also declares OTP and optional QSPI, excluded",
+    "DBGMCU_IDCODE 0xE0042000 with Rev A correction 0x411->0x413; FLASH_SIZE 0x1FFF7A22",
+    "invalid size read falls back to family maximum; F412 fallback 512 KiB despite valid 1024 KiB parts",
+    "halfword block write and fallback; byte tail uses PSIZE=x8; erase uses sector SNB encoding",
+    "1 MiB DB1M and 2 MiB dual bank geometry; BFB2 boot option does not remap main Flash",
+    "F413/F423 sector 14/15 share protection bit"
+  ],
+  "official_document_sha256": {
+    "rm0090": "f3ff2322eec21f4e49081f68481b764506eee81dba6031bc767e2f8955b27cca",
+    "rm0368": "f0a6e546cd62545938dbc824a8fbb1a2c4bfa499d82403eb3f5e452a6548505e",
+    "rm0383": "f20bbbf5c796b66a10220e9af6a369249481510379a3429916c720c74fe1857e",
+    "rm0386": "9234be3c4a1368a496e65935fd65087043c6492dc9e81d58d67d489deb417f63",
+    "rm0390": "2f3a98a18aa6347a1132f60fe19fde3190898b951c2721a2c35520d77c618094",
+    "rm0401": "52fb2f498f887e5e27df4b7db46ff148d488aa06134801a932294eaffec8451c",
+    "rm0402": "c43e6aa8566f83f1cadc8bcb85300cea45bd4d589ee8014d1a2ac7bce07b1239",
+    "rm0430": "33ecd81bd8d9b63232d2cdda2953ff4a8db65a84c00fcb3fa0045a72ad705115",
+    "es0182": "1d3da0f99b85013548d17df07919516bf862f8f38cbd1a61f08e75abb8e4c54f",
+    "es0206": "5d814a911920f9f94db2e4967fa4c189c48a96abf92f122a59ae8bf7aabaea0f",
+    "es0222": "0f2336bfb7af38ce51a02578d29e71a4061eb42f2f72c04bb6367fe6f62ddaf0",
+    "es0287": "ec266d54ab842f1d4246308b473c806223478b6021cc82f958a7a59043175673",
+    "es0298": "83eeb33a12dc29f5868b78fbc0d87a4ac255e9c4e96fe12d76d8531a78ed108c",
+    "es0299": "6baf578464defcb7906f7052c2f769f33d630e463bf088efac6c305a11f61164",
+    "es0305": "428e3bc85b45c26630082969a1cf68ce186ccd6b06ea01238ab0008de390a101",
+    "es0321": "07079c2c18988b4a298237a07516f369d4342ded7143592d755f2b056b1950ad",
+    "es0325": "853ee69f671d132ce8a54b5eab07f5bc35a5b2507c340bfc266cab0401011d72",
+    "es0372": "fa4e560ce8f0caef1b0a54ef250ff9b3fc4bb5550c6b8fda607325026cf4985c",
+    "stm32f401re": "4d82d74fd0b42a7db787286a1d6ede6411955e49fa9c7ac901b92a08ed817302",
+    "stm32f401vc": "c38f92aa9d66e8cb670669a61424b4c07c1779978662e2578590ab86c9fc8022",
+    "stm32f405rg": "1f41b4fa49a9960215ebb76cd0a75f20241db82eed60d308345a80463caeed22",
+    "stm32f410rb": "54617c5ae13d5ecf86a162288f5fd542c069feb0f3b0c11c9804626490bc824f",
+    "stm32f411re": "d1a6c24c17fad99dc1cce858e91475d7c53ab1bc029e1c119bb3e60f0e92a64c",
+    "stm32f412zg": "2607ce8056265f65a7820a119d2636eb5ffdd980468232807c1a81c41ecc8215",
+    "stm32f413zh": "0d962b49e787b3b8e00b367a3f1e44a35f9277858594a96f241b382664aa27e3",
+    "stm32f415rg": "077d413280ce588eee4fb70b7bacde51aef5054b35bf3cfa4904d1c3de502672",
+    "stm32f423zh": "95e19737006950a479f84c35114b100bc963bfd29afa235503511cdb84bfc8a3",
+    "stm32f427zi": "6bc029f6d681b76cf16663e56edc4faba1d75f77b0ad91d1fd07d40631aec8bf",
+    "stm32f437zi": "d2e5bd90c30cb5393266df180465f1f2ef612d6b8e7418e2ca5a31645b4db08f",
+    "stm32f446ze": "5cea36b6dc2b623dbe7710b7b75bcb628043aa3bca0f981b7d493c46cc4e6327",
+    "stm32f469ni": "558b8cc3580c0eafa6c3be781290e96d3b9bd3b0206e7bae7a708b5b61b84b47",
+    "stm32f479ni": "38e2b04ffaff95bb1af131cfc9ef6e0b38c301805de1e7309b5003b7ba793362"
+  },
+  "qualification_packet": {
+    "path": "release/openocd-qualification/plasma-openocd-5088-stm32f4-20261202-v1.json",
+    "sha256": "9c9271c0167dbccb86ecdcb8c6429a9fb1b15f3311d5273e886526064d4702c6"
+  },
+  "profiles": {
+    "data/ic-support/profiles/programming/stm32f4-f401bc-flash-v1.json": "edc53f1ed51ae9b1efb8d750d7f320e29c1d8ddcb8dbe63c4cb07bb04a68bcf9",
+    "data/ic-support/profiles/programming/stm32f4-f401de-flash-v1.json": "60620f0003eecc50d2bbfdaa5267490e55a89a89abbd04b7d2b02848251a00b4",
+    "data/ic-support/profiles/programming/stm32f4-f410-flash-v1.json": "b87d5ad0088f1153cce773e6c94889bc4428ebd9d29135ecc83bb9b2aa81ca96",
+    "data/ic-support/profiles/programming/stm32f4-f411-flash-v1.json": "fe8222b3d7288f96335ba671f9fa6d57382bcf0ed86be3533c0214a7cd3d123b",
+    "data/ic-support/profiles/programming/stm32f4-f446-flash-v1.json": "803a0b7c44c0ccd2c572464f90b8b3dcf2b56e20677d209a810dcedea3476efe",
+    "data/ic-support/profiles/programming/stm32f4-f40x41x-flash-v1.json": "cd8e44518adc2d8214da3aa17c2cebe5ae7fab028e393cfb3709134aeba72ecc",
+    "data/ic-support/profiles/programming/stm32f4-f412-flash-v1.json": "4802ffa4d11eb9e5e0c1a960a63d4ee4435faaa1d6b342ac18cb52ffddc6588c",
+    "data/ic-support/profiles/programming/stm32f4-f413423-flash-v1.json": "5c145ac5d26d9defd86119fa4b1789d0c966d7448387173b93a39b7805c33054",
+    "data/ic-support/profiles/programming/stm32f4-f42x43x-flash-v1.json": "04da1c1d6f7f95485c797e2c861ce1f99b5972e2af214beb6dac19de336dcf0c",
+    "data/ic-support/profiles/programming/stm32f4-f469479-flash-v1.json": "d6c889355428deb5267cac1158c325a593f5468f0f78536ee8cf9caaef677425",
+    "data/ic-support/profiles/memory-geometry/stm32f4-64k-sector-v1.json": "82c1466476fa8534aa19ee19ae78e81c6b56e5f0523abf316b4b048de481f865",
+    "data/ic-support/profiles/memory-geometry/stm32f4-128k-sector-v1.json": "6dc6f899bb6e76c1b72aa0be755f97aeb802c014eadd1f088fb30d2772c903d2",
+    "data/ic-support/profiles/memory-geometry/stm32f4-256k-sector-v1.json": "cea43b12d4440a8c4d81161270666ee550a0ed1f07120bab068befc320326be5",
+    "data/ic-support/profiles/memory-geometry/stm32f4-384k-sector-v1.json": "bb9b6e9e92b2cdcc860dbb93b8be7ca19b7ea27145d368943a09a1269c7d1b01",
+    "data/ic-support/profiles/memory-geometry/stm32f4-512k-sector-v1.json": "b8633a62db7b6867eb933eb7d0a7f951b647d04f63f76e874f83a88ccb395672",
+    "data/ic-support/profiles/memory-geometry/stm32f4-1024k-sector-v1.json": "342a92e50f4dfd6f7e0218102c54a663fbf7971113e9ef4e85cba3a4394b688b",
+    "data/ic-support/profiles/memory-geometry/stm32f4-1536k-sector-v1.json": "d67b2c3007eb43e1880c0cc06c61404d25371b17bb2b2017512ee1e9251d20e0",
+    "data/ic-support/profiles/memory-geometry/stm32f4-2048k-sector-v1.json": "424a311dd205d7826baaaf8bc9fa26b447a20e0b440f213bf8436d5cc83bbf39"
+  },
+  "non_claims": {
+    "installed_runtime_attested": false,
+    "physical_programming_qualified": false
+  }
+}

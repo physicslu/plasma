@@ -273,7 +273,7 @@ jobs:
         with:
           image: ${{ env.BINFMT_IMAGE }}
           platforms: arm
-      - name: Air-gapped install and STM32F103 / KL25 software acceptance
+      - name: Air-gapped install and pinned target software acceptance
         run: |
           set -euo pipefail
           image="$(python -c 'import json,sys; print(json.load(open("release/plasma-openocd-engine.json"))["compile"]["images"][sys.argv[1]])' "$ARCH")"
@@ -296,6 +296,8 @@ jobs:
                 --output /evidence/nxp-kl25-unified-$ARCH.json
               python3 /repo/data/ic-support/validate_stm32g0_openocd_noinit.py --engine-root \$root \
                 --output /evidence/stm32g0-unified-$ARCH.json
+              python3 /repo/data/ic-support/validate_stm32f4_openocd_noinit.py --engine-root \$root \
+                --output /evidence/stm32f4-unified-$ARCH.json
               chown -R $(id -u):$(id -g) /evidence"
           cat "$RUNNER_TEMP"/evidence/*.json
       - uses: actions/upload-artifact@v4

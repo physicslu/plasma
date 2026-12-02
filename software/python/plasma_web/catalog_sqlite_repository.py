@@ -805,13 +805,38 @@ class CatalogSqliteShadowRepository:
             raise DeviceCatalogIntegrityError("L2 geometry/Profile missing")
         try:
             size = geometry["main_flash_size_bytes"]
-            pages = geometry["page_count"]
-            erase = geometry["erase_unit_bytes"]
             write = geometry["program_unit_bytes"]
             start = int(geometry["main_flash_start"], 0)
-            valid = all(type(n) is int and n > 0 for n in (size, pages, erase, write))
-            valid = valid and size == pages * erase and erase % write == 0 and start >= 0
-        except (KeyError, TypeError, ValueError):
+            valid = all(type(n) is int and n > 0 for n in (size, write)) and start >= 0
+            if geometry.get("erase_unit") == "sector":
+                variants = geometry["variants"]
+                valid = valid and isinstance(variants, list) and bool(variants)
+                valid = valid and len({v["bank_mode"] for v in variants}) == len(variants)
+                for variant in variants:
+                    sectors = variant["sectors"]
+                    address = start
+                    valid = valid and variant["bank_mode"] in ("single", "dual")
+                    valid = valid and isinstance(sectors, list) and bool(sectors)
+                    for index, sector in enumerate(sectors):
+                        unit = sector["size_bytes"]
+                        encoding = sector["hardware_sector_encoding"]
+                        bank = sector["bank"]
+                        valid = valid and type(unit) is int and unit > 0 and unit % write == 0
+                        valid = valid and int(sector["address"], 0) == address
+                        valid = valid and sector["logical_index"] == index
+                        valid = valid and type(bank) is int and bank in (1, 2)
+                        valid = valid and (bank == 1 if variant["bank_mode"] == "single" else True)
+                        valid = valid and type(encoding) is int and encoding >= 0
+                        valid = valid and sector["flash_cr_snb_bits"] == encoding << 3
+                        valid = valid and type(sector["protection_bit"]) is int
+                        address += unit
+                    valid = valid and address == start + size
+            else:
+                pages = geometry["page_count"]
+                erase = geometry["erase_unit_bytes"]
+                valid = valid and all(type(n) is int and n > 0 for n in (pages, erase))
+                valid = valid and size == pages * erase and erase % write == 0
+        except (KeyError, TypeError, ValueError, IndexError):
             valid = False
         if not valid:
             raise DeviceCatalogIntegrityError("invalid L2 flash geometry")

@@ -72,6 +72,12 @@ def test_v008_rejects_bad_geometry(module) -> None:
     geometry["data"]["page_count"] *= 2
     expect_failure(module, "V008", module.validate_geometry, geometry)
 
+    f4 = copy.deepcopy(profile_by_kind(profiles, "memory_geometry",
+                                       profile_id="stm32f4-1024k-sector-v1"))
+    module.validate_geometry(f4)
+    f4["data"]["variants"][1]["sectors"][12]["address"] = "0x08000001"
+    expect_failure(module, "V008", module.validate_geometry, f4)
+
 
 def test_v009_rejects_unaligned_and_out_of_range_access(module) -> None:
     profiles = module.load_profiles()

@@ -118,6 +118,40 @@ def validate_geometry(profile: dict[str, Any]) -> None:
     start = parse_int(data.get("main_flash_start"), f"{owner}.main_flash_start")
     end = parse_int(data.get("main_flash_end"), f"{owner}.main_flash_end")
     size = parse_int(data.get("main_flash_size_bytes"), f"{owner}.main_flash_size_bytes")
+    if data.get("erase_unit") == "sector":
+        write = parse_int(data.get("program_unit_bytes"), f"{owner}.program_unit_bytes")
+        variants = data.get("variants")
+        require_rule(size > 0 and write > 0 and end == start + size - 1,
+                     "V008", f"{owner}: invalid sector Flash extent")
+        require_rule(isinstance(variants, list) and bool(variants),
+                     "V008", f"{owner}: sector variants required")
+        modes: set[str] = set()
+        for variant in variants:
+            require_rule(isinstance(variant, dict), "V008", f"{owner}: invalid variant")
+            mode = variant.get("bank_mode")
+            sectors = variant.get("sectors")
+            require_rule(mode in ("single", "dual") and mode not in modes
+                         and isinstance(sectors, list) and bool(sectors),
+                         "V008", f"{owner}: invalid sector bank variant")
+            modes.add(mode)
+            address = start
+            encodings: set[int] = set()
+            for index, sector in enumerate(sectors):
+                require_rule(isinstance(sector, dict), "V008", f"{owner}: invalid sector")
+                unit = parse_int(sector.get("size_bytes"), f"{owner}.sector_size_bytes")
+                bank = parse_int(sector.get("bank"), f"{owner}.sector_bank")
+                encoding = parse_int(sector.get("hardware_sector_encoding"), f"{owner}.sector_encoding")
+                require_rule(unit > 0 and unit % write == 0
+                             and parse_int(sector.get("address"), f"{owner}.sector_address") == address
+                             and sector.get("logical_index") == index
+                             and bank in (1, 2) and (mode != "single" or bank == 1)
+                             and encoding >= 0 and encoding not in encodings
+                             and sector.get("flash_cr_snb_bits") == encoding << 3,
+                             "V008", f"{owner}: invalid sector boundary or encoding")
+                encodings.add(encoding)
+                address += unit
+            require_rule(address == start + size, "V008", f"{owner}: sector extent mismatch")
+        return
     page_size = parse_int(data.get("page_size_bytes"), f"{owner}.page_size_bytes")
     page_count = parse_int(data.get("page_count"), f"{owner}.page_count")
     erase = parse_int(data.get("erase_granularity_bytes"), f"{owner}.erase_granularity_bytes")

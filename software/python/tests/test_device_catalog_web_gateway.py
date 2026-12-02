@@ -496,8 +496,25 @@ class DeviceCatalogWebGatewayTests(unittest.TestCase):
 
         qualification = payload["results"][0]["programming_qualification"]
         self.assertIsNotNone(qualification)
+        # Software qualification is independent of a manufacturer-selected Profile.
+        self.assertEqual(qualification["state"], "SUPPORTED")
+        self.assertTrue(qualification["reviewed"])
+        self.assertEqual(qualification["catalog_level"], 2)
+        self.assertFalse(qualification["execution_authorized"])
+
+    def test_unqualified_icpn_has_no_selected_profile_or_job_authority(self) -> None:
+        status, payload = self.request("/api/devices/search?q=STM32G0B1RBI3N&limit=1")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["count"], 1)
+        result = payload["results"][0]
+        self.assertEqual(result["icpn"], "STM32G0B1RBI3N")
+        self.assertIsNone(result["selected_profile"])
+        qualification = result["programming_qualification"]
+        self.assertEqual(qualification["catalog_level"], 1)
         self.assertEqual(qualification["state"], "UNKNOWN")
         self.assertFalse(qualification["reviewed"])
+        self.assertFalse(qualification["job_selectable"])
+        self.assertFalse(qualification["execution_authorized"])
 
     def test_c8_selected_profile_does_not_use_blue_pill_128k_override(self) -> None:
         status, payload = self.request("/api/devices/search?q=STM32F103C8T6&limit=1")

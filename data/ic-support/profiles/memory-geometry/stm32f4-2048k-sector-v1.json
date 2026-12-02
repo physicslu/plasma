@@ -1,0 +1,266 @@
+{
+  "schema_version": "0.2.0",
+  "profile_id": "stm32f4-2048k-sector-v1",
+  "kind": "memory_geometry",
+  "status": "reviewed_source_only",
+  "provider_source_lock_id": "plasma-openocd-stm32f4-5088-v1",
+  "scope": {
+    "manufacturer": "STMicroelectronics",
+    "flash_kib": 2048,
+    "main_flash_only": true
+  },
+  "evidence": [
+    {
+      "source_id": "rm0090",
+      "sections": [
+        "Flash module organization",
+        "FLASH_CR.SNB",
+        "write protection"
+      ]
+    },
+    {
+      "source_id": "rm0386",
+      "sections": [
+        "Flash module organization",
+        "FLASH_CR.SNB",
+        "write protection"
+      ]
+    }
+  ],
+  "data": {
+    "main_flash_start": "0x08000000",
+    "main_flash_size_bytes": 2097152,
+    "main_flash_end": "0x081FFFFF",
+    "erase_unit": "sector",
+    "program_unit": "halfword",
+    "program_unit_bytes": 2,
+    "variants": [
+      {
+        "bank_mode": "dual",
+        "db1m": null,
+        "sectors": [
+          {
+            "address": "0x08000000",
+            "size_bytes": 16384,
+            "bank": 1,
+            "logical_index": 0,
+            "hardware_sector_encoding": 0,
+            "flash_cr_snb_bits": 0,
+            "protection_bit": 0
+          },
+          {
+            "address": "0x08004000",
+            "size_bytes": 16384,
+            "bank": 1,
+            "logical_index": 1,
+            "hardware_sector_encoding": 1,
+            "flash_cr_snb_bits": 8,
+            "protection_bit": 1
+          },
+          {
+            "address": "0x08008000",
+            "size_bytes": 16384,
+            "bank": 1,
+            "logical_index": 2,
+            "hardware_sector_encoding": 2,
+            "flash_cr_snb_bits": 16,
+            "protection_bit": 2
+          },
+          {
+            "address": "0x0800C000",
+            "size_bytes": 16384,
+            "bank": 1,
+            "logical_index": 3,
+            "hardware_sector_encoding": 3,
+            "flash_cr_snb_bits": 24,
+            "protection_bit": 3
+          },
+          {
+            "address": "0x08010000",
+            "size_bytes": 65536,
+            "bank": 1,
+            "logical_index": 4,
+            "hardware_sector_encoding": 4,
+            "flash_cr_snb_bits": 32,
+            "protection_bit": 4
+          },
+          {
+            "address": "0x08020000",
+            "size_bytes": 131072,
+            "bank": 1,
+            "logical_index": 5,
+            "hardware_sector_encoding": 5,
+            "flash_cr_snb_bits": 40,
+            "protection_bit": 5
+          },
+          {
+            "address": "0x08040000",
+            "size_bytes": 131072,
+            "bank": 1,
+            "logical_index": 6,
+            "hardware_sector_encoding": 6,
+            "flash_cr_snb_bits": 48,
+            "protection_bit": 6
+          },
+          {
+            "address": "0x08060000",
+            "size_bytes": 131072,
+            "bank": 1,
+            "logical_index": 7,
+            "hardware_sector_encoding": 7,
+            "flash_cr_snb_bits": 56,
+            "protection_bit": 7
+          },
+          {
+            "address": "0x08080000",
+            "size_bytes": 131072,
+            "bank": 1,
+            "logical_index": 8,
+            "hardware_sector_encoding": 8,
+            "flash_cr_snb_bits": 64,
+            "protection_bit": 8
+          },
+          {
+            "address": "0x080A0000",
+            "size_bytes": 131072,
+            "bank": 1,
+            "logical_index": 9,
+            "hardware_sector_encoding": 9,
+            "flash_cr_snb_bits": 72,
+            "protection_bit": 9
+          },
+          {
+            "address": "0x080C0000",
+            "size_bytes": 131072,
+            "bank": 1,
+            "logical_index": 10,
+            "hardware_sector_encoding": 10,
+            "flash_cr_snb_bits": 80,
+            "protection_bit": 10
+          },
+          {
+            "address": "0x080E0000",
+            "size_bytes": 131072,
+            "bank": 1,
+            "logical_index": 11,
+            "hardware_sector_encoding": 11,
+            "flash_cr_snb_bits": 88,
+            "protection_bit": 11
+          },
+          {
+            "address": "0x08100000",
+            "size_bytes": 16384,
+            "bank": 2,
+            "logical_index": 12,
+            "hardware_sector_encoding": 16,
+            "flash_cr_snb_bits": 128,
+            "protection_bit": 12
+          },
+          {
+            "address": "0x08104000",
+            "size_bytes": 16384,
+            "bank": 2,
+            "logical_index": 13,
+            "hardware_sector_encoding": 17,
+            "flash_cr_snb_bits": 136,
+            "protection_bit": 13
+          },
+          {
+            "address": "0x08108000",
+            "size_bytes": 16384,
+            "bank": 2,
+            "logical_index": 14,
+            "hardware_sector_encoding": 18,
+            "flash_cr_snb_bits": 144,
+            "protection_bit": 14
+          },
+          {
+            "address": "0x0810C000",
+            "size_bytes": 16384,
+            "bank": 2,
+            "logical_index": 15,
+            "hardware_sector_encoding": 19,
+            "flash_cr_snb_bits": 152,
+            "protection_bit": 15
+          },
+          {
+            "address": "0x08110000",
+            "size_bytes": 65536,
+            "bank": 2,
+            "logical_index": 16,
+            "hardware_sector_encoding": 20,
+            "flash_cr_snb_bits": 160,
+            "protection_bit": 16
+          },
+          {
+            "address": "0x08120000",
+            "size_bytes": 131072,
+            "bank": 2,
+            "logical_index": 17,
+            "hardware_sector_encoding": 21,
+            "flash_cr_snb_bits": 168,
+            "protection_bit": 17
+          },
+          {
+            "address": "0x08140000",
+            "size_bytes": 131072,
+            "bank": 2,
+            "logical_index": 18,
+            "hardware_sector_encoding": 22,
+            "flash_cr_snb_bits": 176,
+            "protection_bit": 18
+          },
+          {
+            "address": "0x08160000",
+            "size_bytes": 131072,
+            "bank": 2,
+            "logical_index": 19,
+            "hardware_sector_encoding": 23,
+            "flash_cr_snb_bits": 184,
+            "protection_bit": 19
+          },
+          {
+            "address": "0x08180000",
+            "size_bytes": 131072,
+            "bank": 2,
+            "logical_index": 20,
+            "hardware_sector_encoding": 24,
+            "flash_cr_snb_bits": 192,
+            "protection_bit": 20
+          },
+          {
+            "address": "0x081A0000",
+            "size_bytes": 131072,
+            "bank": 2,
+            "logical_index": 21,
+            "hardware_sector_encoding": 25,
+            "flash_cr_snb_bits": 200,
+            "protection_bit": 21
+          },
+          {
+            "address": "0x081C0000",
+            "size_bytes": 131072,
+            "bank": 2,
+            "logical_index": 22,
+            "hardware_sector_encoding": 26,
+            "flash_cr_snb_bits": 208,
+            "protection_bit": 22
+          },
+          {
+            "address": "0x081E0000",
+            "size_bytes": 131072,
+            "bank": 2,
+            "logical_index": 23,
+            "hardware_sector_encoding": 27,
+            "flash_cr_snb_bits": 216,
+            "protection_bit": 23
+          }
+        ]
+      }
+    ]
+  },
+  "acceptance_boundary": {
+    "software_state": "SUPPORTED",
+    "runtime_execution_authorized": false
+  }
+}
