@@ -59,6 +59,7 @@
 
 - **Plan** · `Accepted policy 2026-11-14` · `implementation pending` — [ADR-0009: PLASMA Open Programming Platform](adr/0009-open-programming-platform.md)：OPP 平台定位、保留 OPF、使用者自備主控、Engine/DIB 模組化；現行執行契約不變。
 - **Plan** · `Owner approved 2026-11-29` · `Phase 0` — [PPU Site Interface v1](architecture/ppu-site-interface-v1.md)、[Programming Interface v1](architecture/programming-interface-spec-v1.md)、[FPGA IP Integration v1](architecture/fpga-ip-integration-spec-v1.md)、[Transport Capability v1](architecture/transport-capability-contract-v1.md)、[Verification Plan v1](architecture/fpga-ip-verification-plan-v1.md)：ADR-0009 延伸決策，20 Pin IDC、12 Digital I/O、AMD Native IP、四 Site 初期實作目標；電氣／實體／Driver 尚未驗證。
+- **Plan** · `Gate 1 approved 2026-12-02` · `Draft PR #1609` · `Host-only` — [Pin Router ABI 2.0](architecture/pin-router-abi-v2.md)：AXI 安全契約，動態安全拒絕回 OKAY + RESULT，SLVERR 僅限存取錯誤；關閉 IP-2C-H B1；ARM Linux／實體 PERMIT 證據屬 IP-2C-P。
 
 ## PPU architecture and runtime
 
