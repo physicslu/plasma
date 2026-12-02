@@ -1726,7 +1726,7 @@ class MMIOResourceAdmissionTests(unittest.TestCase):
 
     def test_untrusted_or_malformed_resource_declarations_rejected(self):
         cases = {
-            "unknown": ["swd-v5-site1", "swd-v5-site2", "swd-v5-site3"],
+            "unknown": ["swd-v5-site1", "swd-v5-site2", "swd-v5-site9"],
             "duplicate": ["swd-v5-site1", "swd-v5-site2", "swd-v5-site2"],
             "no_site2": ["swd-v5-site1", "opp-common-v1"],
             "not_list": "swd-v5-site1",
@@ -1813,14 +1813,194 @@ class MMIOResourceAdmissionTests(unittest.TestCase):
                 LinuxMMIO((MMIOAperture(base, frozenset({0}), frozenset()),),
                           site_owner=2)
 
-    def test_policy_has_no_overlap_and_stays_in_owner(self):
+    def test_policy_has_no_overlap_and_only_sites_1_2_program(self):
         spans = sorted((v[2], v[2] + v[3]) for v in guard.MMIO_RESOURCES.values())
         self.assertTrue(all(a[1] <= b[0] for a, b in zip(spans, spans[1:])))
-        self.assertTrue(all(0x43C00000 <= lo and hi <= 0x43C10000 for lo, hi in spans))
-        # Future SWD Site pages (#1569) are not allocated.
-        self.assertFalse(any(lo <= 0x43C04000 < hi or lo <= 0x43C05000 < hi
-                             for lo, hi in spans))
+        inside = {n for n, v in guard.MMIO_RESOURCES.items()
+                  if 0x43C00000 <= v[2] and v[2] + v[3] <= 0x43C10000}
+        self.assertEqual(inside, {"swd-v5-site1", "swd-v5-site2", "swd-v5-site3",
+                                  "swd-v5-site4", "opp-common-v1", "lt02-diag-v1"})
+        owners = {n for n, v in guard.MMIO_RESOURCES.items() if v[5] == "site-owner"}
+        self.assertEqual(owners, set(guard.LEGACY_DEVMEM_RESOURCES))
+        self.assertEqual(guard.PROGRAMMING_SITES, (1, 2))
+        # #1569 fixed native windows: 64 KiB per Site, no generic MAGIC on AMD IP.
+        for site in (1, 2, 3, 4):
+            for name, base in (("uart16550", 0x43100000), ("quad-spi", 0x43200000),
+                               ("axi-iic", 0x43300000), ("pin-router", 0x43400000)):
+                item = guard.MMIO_RESOURCES[f"{name}-site{site}"]
+                self.assertEqual(item[1:4], (site, base + (site - 1) * 0x10000, 0x10000))
+                self.assertEqual(item[5], "register-diagnostic")
+                self.assertEqual(bool(item[4]), name == "pin-router")
 
+
+
+class UniversalImageResourceAdmissionTests(unittest.TestCase):
+    """IP-2A A03: #1569 four-Site Universal image under the same Root policy."""
+
+    @staticmethod
+    def generator():
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "multi_verify", ROOT / "pl/projects/multi-protocol-native/verify_hwh.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def candidate(self, n=4, mask=15):
+        return self.generator().image_manifest(n, mask, "c2" * 20, "ab" * 32)
+
+    def parse(self, data):
+        return stage.parse_image_manifest_bytes(json.dumps(data).encode())
+
+    def hwh(self, data):
+        ranges = "".join(
+            f"<MEMRANGE MASTERBUSINTERFACE='M_AXI_GP0' BASEVALUE='0x{v[2]:08x}' "
+            f"HIGHVALUE='0x{v[2] + v[3] - 1:08x}'/>"
+            for v in (guard.MMIO_RESOURCES[n] for n in data["mmio_resources"]))
+        return (f"<ROOT><SYSTEMINFO BOARD='tul.com.tw:pynq-z2:part0:1.0' "
+                f"DEVICE='7z020' PACKAGE='clg400' SPEEDGRADE='-1'/>{ranges}"
+                f"</ROOT>").encode()
+
+    def test_universal_manifest_admitted_with_derived_bitmap_and_identity(self):
+        data = self.candidate()
+        release = self.parse(data)
+        self.assertEqual(len(release.mmio_resources), 23)
+        self.assertEqual(release.site_bitmap, 0xF)
+        self.assertEqual((release.axi_base, release.axi_bytes), (0x43100000, 0xB10000))
+        self.assertEqual(release.axi_base + release.abi_offset, 0x43C01000)
+        resources = guard.devmem_resources(release)
+        self.assertEqual(guard.resource_site_bitmap(resources.values()), 0xF)
+        stage.validate_hwh_bytes(self.hwh(data), release)
+        absolute = {release.axi_base + o: w for o, w, _ in release.identity_words}
+        self.assertEqual(absolute[0x43C04000], 0x00050003)
+        self.assertEqual(absolute[0x43C05000], 0x00050004)
+        self.assertEqual(absolute[0x43C03030], 0xF)
+        for site in (1, 2, 3, 4):
+            base = 0x43400000 + (site - 1) * 0x10000
+            self.assertEqual((absolute[base], absolute[base + 4]), (0x504D5558, 0x10000))
+        # AMD UART/SPI/IIC/INTC windows carry no identity words.
+        self.assertFalse(any(0x43100000 <= a < 0x43400000 or 0x43500000 <= a < 0x43510000
+                             for a in absolute))
+
+    def test_reduced_two_site_universal_admitted(self):
+        release = self.parse(self.candidate(n=2))
+        self.assertEqual(release.site_bitmap, 3)
+        self.assertEqual(len(release.mmio_resources), 13)
+
+    def test_site_3_4_never_get_programming_admission(self):
+        release = self.parse(self.candidate())
+        self.assertEqual(guard.site_page(release, 2), (0x43C02000, 0x43C03000))
+        for site in (3, 4):
+            with self.assertRaisesRegex(guard.TargetSafetyDenied, "SITE_PAGE_DENIED"):
+                guard.site_page(release, site)
+            with self.assertRaisesRegex(guard.TargetSafetyDenied, "SITE_INVALID"):
+                guard.site_lock_path(site)
+        port = guard.RootZ2TargetPort(release=release)
+        with patch.object(guard.os, "geteuid", return_value=0):
+            with self.assertRaisesRegex(guard.TargetSafetyDenied, "SITE_INVALID"):
+                with port.exclusive(site=3):
+                    pass
+
+    def test_manifest_cannot_claim_unmapped_site_or_move_windows(self):
+        mutations = {
+            "bitmap_claims_more": ("site_bitmap", 0x1F),
+            "bitmap_claims_less": ("site_bitmap", 0x3),
+            "abi_moved_to_common": ("abi_offset", 0xB03000),
+            "span_shrunk": ("axi_bytes", 0xB00000),
+            "base_moved": ("axi_base", 0x43000000),
+            "owner_moved_off_swd1": ("owner_base", 0x43C10000),
+        }
+        for name, (key, value) in mutations.items():
+            with self.subTest(name):
+                data = self.candidate()
+                data[key] = value
+                if key == "owner_base":
+                    data["expected_uio"]["maps"] = [[value, 0x10000]]
+                    data["expected_uio"]["platform_node"] = "43c10000.audio-codec-ctrl"
+                with self.assertRaises(stage.ImageDeploymentDenied):
+                    self.parse(data)
+
+    def test_site_present_word_must_match_derived_bitmap(self):
+        data = self.candidate()
+        data["identity_words"][-1][1] = 3
+        with self.assertRaisesRegex(stage.ImageDeploymentDenied,
+                                    "IMAGE_RELEASE_SITE_IDENTITY_DENIED"):
+            self.parse(data)
+        data["site_bitmap"] = 3  # consistent claim, still not what is mapped
+        with self.assertRaisesRegex(stage.ImageDeploymentDenied,
+                                    "DEVMEM_RESOURCE_IMAGE_CONTRACT_DENIED"):
+            self.parse(data)
+
+    def test_non_contiguous_sites_and_raw_addresses_rejected(self):
+        data = self.candidate()
+        data["mmio_resources"] = [n for n in data["mmio_resources"]
+                                  if not n.endswith("site3")]
+        with self.assertRaises(stage.ImageDeploymentDenied):
+            self.parse(data)
+        for bad in ([*self.candidate()["mmio_resources"], "uart16550-site5"],
+                    [*self.candidate()["mmio_resources"], "0x43600000"],
+                    [*self.candidate()["mmio_resources"], "pin-router-site1"]):
+            data = self.candidate()
+            data["mmio_resources"] = bad
+            with self.assertRaisesRegex(stage.ImageDeploymentDenied,
+                                        "IMAGE_RESOURCE_UNKNOWN_OR_DUPLICATE"):
+                self.parse(data)
+
+    def test_hwh_extra_missing_or_aliased_window_rejected(self):
+        data = self.candidate()
+        release = self.parse(data)
+        good = self.hwh(data)
+        extra = good.replace(b"</ROOT>", b"<MEMRANGE MASTERBUSINTERFACE='M_AXI_GP0' "
+                             b"BASEVALUE='0x43600000' HIGHVALUE='0x4360ffff'/></ROOT>")
+        missing = good.replace(b"BASEVALUE='0x43500000' HIGHVALUE='0x4350ffff'/>", b"")
+        alias = good.replace(b"BASEVALUE='0x43430000' HIGHVALUE='0x4343ffff'",
+                             b"BASEVALUE='0x43420000' HIGHVALUE='0x4342ffff'")
+        for raw in (extra, missing, alias):
+            with self.assertRaises(stage.ImageDeploymentDenied):
+                stage.validate_hwh_bytes(raw, release)
+
+    def test_kernel_owner_in_native_window_is_a_conflict(self):
+        release = self.parse(self.candidate())
+        windows = guard.guarded_windows(release)
+        self.assertIn((0x43C00000, 0x10000), windows)
+        self.assertIn((0x43100000, 0x10000), windows)
+        self.assertNotIn((0x43C01000, 0x1000), windows)  # inside the owner
+        with tempfile.TemporaryDirectory() as tmp:
+            sysroot = Path(tmp)
+            for name, addr in (("uio0", 0x43C00000), ("uio1", 0x40000000),
+                               ("uio2", 0x43210000)):
+                m = sysroot / "class/uio" / name / "maps/map0"
+                m.mkdir(parents=True)
+                (m / "addr").write_text(hex(addr))
+                (m / "size").write_text("0x10000")
+                (sysroot / "class/uio" / name / "device/driver").mkdir(parents=True)
+            for node in ("43c00000.audio-codec-ctrl", "40000000.fabric",
+                         "43300000.i2c"):
+                (sysroot / "bus/platform/devices" / node / "driver").mkdir(parents=True)
+            uio, platform = guard.scan_kernel_owners(sysroot=sysroot, release=release)
+        self.assertEqual(uio, ["uio0", "uio2"])
+        self.assertEqual(platform, ["43300000.i2c", "43c00000.audio-codec-ctrl"])
+
+    def test_devmem_mapping_of_native_window_is_counted(self):
+        release = self.parse(self.candidate())
+        maps = ("b6f00000-b6f10000 rw-s 43400000 00:06 1029 /dev/mem\n"
+                "b6f10000-b6f11000 rw-s 41200000 00:06 1029 /dev/mem\n")
+        hard, fd, mapped = guard._holdings(["/dev/mem"], maps, release)
+        self.assertIsNone(hard)
+        self.assertTrue(fd)
+        self.assertEqual(mapped, [(0x43400000, 0x10000)])
+        # A proven Site 2 owner may still map only its own SWD page.
+        self.assertEqual(guard._devmem_unproven("7", mapped, {"7": 2}, release),
+                         ("MAPPING_OUTSIDE_SITE_PAGE", "MAPS"))
+
+    def test_identity_child_maps_only_identity_windows(self):
+        release = self.parse(self.candidate())
+        offsets = {release.axi_base + o for o, _, _ in release.identity_words}
+        bases = sorted({guard.MMIO_RESOURCES[n][2] for n in release.mmio_resources
+                        if any(guard.MMIO_RESOURCES[n][2] <= a <
+                               guard.MMIO_RESOURCES[n][2] + guard.MMIO_RESOURCES[n][3]
+                               for a in offsets)})
+        self.assertEqual(len(bases), 4 + 1 + 1 + 4)  # SWD x4, Common, LT02, Router x4
 
 
 class ManagerLoadProvenanceTests(unittest.TestCase):

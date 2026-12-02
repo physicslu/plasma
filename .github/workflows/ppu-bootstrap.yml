@@ -92,6 +92,10 @@ on:
       - "software/python/tests/test_ppu_fpga_root_handoff_gate1.py"
       - "pl/hil/fpga_image_root.py"
       - "scripts/tests/test_fpga_image_root.py"
+      - "scripts/z2/plasma_opp_common_diag.py"
+      - "scripts/tests/test_plasma_opp_common_diag.py"
+      - "software/native/pin_router/**"
+      - "software/python/plasma_interfaces/pin_router.py"
       - "software/python/tests/test_fpga_golden_device_pin_b1.py"
       - "scripts/plasma_wordport_program.py"
       - "software/python/tests/test_z2_bootstrap_deployment_call_graph.py"
@@ -187,6 +191,10 @@ on:
       - "software/python/tests/test_ppu_fpga_root_handoff_gate1.py"
       - "pl/hil/fpga_image_root.py"
       - "scripts/tests/test_fpga_image_root.py"
+      - "scripts/z2/plasma_opp_common_diag.py"
+      - "scripts/tests/test_plasma_opp_common_diag.py"
+      - "software/native/pin_router/**"
+      - "software/python/plasma_interfaces/pin_router.py"
       - "software/python/tests/test_fpga_golden_device_pin_b1.py"
       - "scripts/plasma_wordport_program.py"
       - "software/python/tests/test_z2_bootstrap_deployment_call_graph.py"
@@ -275,6 +283,7 @@ jobs:
           software/python/tests/test_ppu_active_fpga_handoff_gate1.py
           software/python/tests/test_ppu_fpga_root_handoff_gate1.py
           scripts/tests/test_fpga_image_root.py
+          scripts/tests/test_plasma_opp_common_diag.py
           software/python/tests/test_fpga_golden_device_pin_b1.py
           software/python/tests/test_z2_bootstrap_deployment_call_graph.py
           software/python/tests/test_z2_hil_artifact_provenance_contract.py
