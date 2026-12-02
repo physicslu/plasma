@@ -332,3 +332,74 @@ def test_verify_rejects_cross_platform_archive_case_collision(tmp_path: Path) ->
 
     with pytest.raises(product_release.ReleaseError, match="cross-platform archive path collision"):
         product_release.verify_release(artifact)
+
+
+def test_swpc_archive_preserves_and_reuses_verified_bytes(tmp_path):
+    src = tmp_path / "source"
+    src.mkdir()
+    a = src / "runtime.tar.gz"
+    a.write_bytes(b"runtime one")
+    product_release._write_archive_sidecar(a)
+    b = src / "fpga.zip"
+    b.write_bytes(b"fpga")
+    digest = product_release._sha256_file(b)
+    kwargs = dict(root=tmp_path / "deploy", category="recovery",
+                  release_id=f"{PRODUCT_VERSION}-{GIT_SHA[:12]}",
+                  target="pynq-z2", source_commit=GIT_SHA,
+                  members=[("runtime", a, "sidecar"), ("fpga", b, digest)])
+    first = product_release.archive_artifacts(**kwargs)
+    second = product_release.archive_artifacts(**kwargs)
+    assert first == second
+    manifest = Path(first["manifest"])
+    assert manifest.is_file()
+    assert product_release._sha256_file(manifest) == first["manifest_sha256"]
+    directory = manifest.parent.parent
+    for member in first["artifacts"]:
+        stored = directory / member["path"]
+        assert product_release._sha256_file(stored) == member["sha256"]
+        assert product_release._verify_archive_sidecar(
+            stored, Path(str(stored) + ".sha256")) == member["sha256"]
+    assert a.read_bytes() == b"runtime one" and b.read_bytes() == b"fpga"
+    a.write_bytes(b"runtime two")
+    product_release._write_archive_sidecar(a)
+    third = product_release.archive_artifacts(**kwargs)
+    assert third["manifest"] != first["manifest"]
+    assert manifest.is_file()
+    assert len(list((directory / "fpga").glob("*/*.zip"))) == 1
+
+
+def test_swpc_archive_rejects_missing_tampered_and_unsafe_input(tmp_path):
+    a = tmp_path / "runtime.tar.gz"
+    a.write_bytes(b"original")
+    product_release._write_archive_sidecar(a)
+    kwargs = dict(root=tmp_path / "deploy", category="recovery",
+                  release_id=f"{PRODUCT_VERSION}-{GIT_SHA[:12]}",
+                  target="pynq-z2", source_commit=GIT_SHA,
+                  members=[("runtime", a, "sidecar")])
+    a.write_bytes(b"changed")
+    with pytest.raises(product_release.ReleaseError, match="SHA-256 mismatch"):
+        product_release.archive_artifacts(**kwargs)
+    assert not kwargs["root"].exists()
+    a.unlink()
+    with pytest.raises(product_release.ReleaseError, match="invalid artifact"):
+        product_release.archive_artifacts(**kwargs)
+    a.write_bytes(b"original")
+    with pytest.raises(product_release.ReleaseError, match="target"):
+        product_release.archive_artifacts(**{**kwargs, "target": "../unsafe"})
+    assert not kwargs["root"].exists()
+
+
+def test_swpc_archive_does_not_overwrite_corrupted_stored_bytes(tmp_path):
+    a = tmp_path / "runtime.tar.gz"
+    a.write_bytes(b"original")
+    product_release._write_archive_sidecar(a)
+    kwargs = dict(root=tmp_path / "deploy", category="recovery",
+                  release_id=f"{PRODUCT_VERSION}-{GIT_SHA[:12]}",
+                  target="pynq-z2", source_commit=GIT_SHA,
+                  members=[("runtime", a, "sidecar")])
+    first = product_release.archive_artifacts(**kwargs)
+    dest = Path(first["manifest"]).parent.parent / first["artifacts"][0]["path"]
+    dest.write_bytes(b"corrupt")
+    with pytest.raises(product_release.ReleaseError, match="immutable archive collision"):
+        product_release.archive_artifacts(**kwargs)
+    assert dest.read_bytes() == b"corrupt"
