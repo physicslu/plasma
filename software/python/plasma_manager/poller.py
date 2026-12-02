@@ -13,10 +13,12 @@ class FleetSnapshotSource(Protocol):
 class FleetPoller:
     """Background fleet polling with a thread-safe last-completed snapshot cache."""
 
-    def __init__(self, source: FleetSnapshotSource, poll_interval_s: float) -> None:
+    def __init__(self, source: FleetSnapshotSource, poll_interval_s: float, *,
+                 invalidations: InvalidationBroker | None = None) -> None:
         if poll_interval_s <= 0:
             raise ValueError("poll_interval_s must be positive")
         self.source = source
+        self.invalidations = invalidations
         self.poll_interval_s = float(poll_interval_s)
         self._state_lock = Lock()
         self._lifecycle_lock = Lock()
@@ -73,6 +75,8 @@ class FleetPoller:
             self._snapshot = snapshot
             self._last_refresh_monotonic = monotonic()
             self._last_refresh_error = None
+        if self.invalidations is not None:
+            self.invalidations.publish("fleet")
         return snapshot
 
     def shared_control_check(self) -> None:
@@ -118,3 +122,59 @@ class FleetPoller:
                 # Keep serving the last completed snapshot. The cache metadata exposes
                 # the refresh failure while the next interval attempts recovery.
                 continue
+
+
+class InvalidationBroker:
+    """Bounded, coalesced wakeups; snapshots and the Cycle ledger remain authoritative."""
+
+    TOPICS = frozenset({"fleet", "batch", "cycle"})
+
+    def __init__(self, max_subscribers: int = 64) -> None:
+        from threading import Condition
+        if max_subscribers < 1:
+            raise ValueError("max_subscribers must be positive")
+        self._condition = Condition()
+        self._subscribers: dict[object, set[str]] = {}
+        self._max_subscribers = max_subscribers
+        self._closed = False
+
+    def subscribe(self) -> object:
+        with self._condition:
+            if self._closed or len(self._subscribers) >= self._max_subscribers:
+                raise RuntimeError("invalidation subscriptions unavailable")
+            token = object()
+            # Every connection, including reconnects, must refresh its snapshots.
+            self._subscribers[token] = {"resync"}
+            return token
+
+    def unsubscribe(self, token: object) -> None:
+        with self._condition:
+            self._subscribers.pop(token, None)
+            self._condition.notify_all()
+
+    def publish(self, topic: str) -> None:
+        if topic not in self.TOPICS:
+            raise ValueError("unknown invalidation topic")
+        with self._condition:
+            for pending in self._subscribers.values():
+                pending.add(topic)
+            self._condition.notify_all()
+
+    def wait(self, token: object, timeout: float) -> set[str] | None:
+        """Return pending topics, an empty set on heartbeat, or None on closure."""
+        with self._condition:
+            self._condition.wait_for(
+                lambda: self._closed or token not in self._subscribers
+                or bool(self._subscribers[token]), timeout=timeout)
+            if self._closed or token not in self._subscribers:
+                return None
+            pending = self._subscribers[token]
+            result = pending.copy()
+            pending.clear()
+            return result
+
+    def close(self) -> None:
+        with self._condition:
+            self._closed = True
+            self._subscribers.clear()
+            self._condition.notify_all()
