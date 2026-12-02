@@ -115,4 +115,3 @@ Capability-based SWD on the Universal Image, reusing the OpenOCD `plasma_swd` ad
   - SWD never writes NATIVE_LOCK ≠ 0 or GPIO_DIR ≠ 0. The PS mapping router allowlist enforces this.
   - Faults use the existing SAFE_OFF / poisoned / uncertain paths. There is no retry and outputs are never restored.
 - **B1 blocker (open).** The RTL exposes no PERMIT/FAULT status, and COMMIT under PERMIT low or FAULT returns AXI SLVERR. On ARM Linux this is an imprecise external abort, not a return code, so the AXI BFM SLVERR result in simulation is not ARM Linux evidence. Release cleanup under fault needs no COMMIT. Closing B1 needs a separate Gate 1 for either an RTL status bit or OKAY+STATUS.error, or physical PERMIT-wiring proof in IP-2C-P.
-
