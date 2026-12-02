@@ -425,6 +425,26 @@ jobs:
           test ! -e "$sandbox/var/lib/plasma-bootstrap/controller"
           test ! -e "$sandbox/var/lib/plasma-bootstrap/control-token"
 
+      - name: Build and verify independent OPP diagnostic source kit
+        shell: bash
+        run: |
+          set -euo pipefail
+          kit="$RUNNER_TEMP/opp-diag-kit"
+          python -B scripts/z2/plasma_opp_common_diag.py --prepare-kit "$kit"
+          (cd "$kit" && sha256sum -c SHA256SUMS)
+          tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/plasma-opp-diag-kit.tar.gz" opp-diag-kit
+          (cd "$RUNNER_TEMP" && sha256sum plasma-opp-diag-kit.tar.gz > plasma-opp-diag-kit.tar.gz.sha256)
+
+      - name: Upload independent OPP diagnostic source kit
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-opp-diag-kit
+          path: |
+            ${{ runner.temp }}/plasma-opp-diag-kit.tar.gz
+            ${{ runner.temp }}/plasma-opp-diag-kit.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Upload factory Bootstrap bundle
         uses: actions/upload-artifact@v4
         with:

@@ -25,8 +25,11 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib
 import json
 import os
+import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -384,9 +387,70 @@ def run(*, build_sha: str, data: bool, protected_root: Path,
     return report
 
 
+# Exact source-only diagnostic closure. The stand-alone kit intentionally
+# has no production plasma_interfaces package initialization or site-packages.
+# This does not replace the installed Runtime package or protected Root tree.
+DIAG_KIT_MODULES = ("linux_mmio", "mmio_loop_test", "opp_common_registers",
+                    "pin_router", "swd_site")
+DIAG_KIT_FILES = ("scripts/z2/plasma_opp_common_diag.py",
+                  "scripts/z2/plasma_swd_site_admission.py",
+                  *(f"software/python/plasma_interfaces/{name}.py"
+                    for name in DIAG_KIT_MODULES))
+DIAG_KIT_INIT = "software/python/plasma_interfaces/__init__.py"
+
+
+def verify_kit_imports() -> dict:
+    """Import the actual staged files in isolation; no Root or MMIO action."""
+    root = HERE.parents[2]
+    package = importlib.import_module("plasma_interfaces")
+    need(Path(package.__file__).resolve() == root / DIAG_KIT_INIT,
+         "DIAG_KIT_PACKAGE_ORIGIN_INVALID")
+    need((root / DIAG_KIT_INIT).read_bytes() == b"", "DIAG_KIT_INIT_NOT_EMPTY")
+    need(Path(site_admission.__file__).resolve() ==
+         root / "scripts/z2/plasma_swd_site_admission.py", "DIAG_KIT_ADMISSION_ORIGIN_INVALID")
+    for name in DIAG_KIT_MODULES:
+        module = importlib.import_module(f"plasma_interfaces.{name}")
+        need(Path(module.__file__).resolve() ==
+             root / f"software/python/plasma_interfaces/{name}.py",
+             "DIAG_KIT_MODULE_ORIGIN_INVALID")
+    return {"result": "IMPORTS_VERIFIED", "hardware": "NOT_RUN",
+            "modules": list(DIAG_KIT_MODULES)}
+
+
+def prepare_kit(destination: Path) -> dict:
+    """Create a source-only kit and publish its manifest after clean imports."""
+    destination = destination.resolve()
+    destination.mkdir(parents=True, exist_ok=False)
+    root = HERE.parents[2]
+    for relative in DIAG_KIT_FILES:
+        target = destination / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(root / relative, target)
+    (destination / DIAG_KIT_INIT).write_bytes(b"")
+    # No source checkout on PYTHONPATH, no installed packages, no host test
+    # package stub. The child never calls run(), admit() or LinuxMMIO().
+    completed = subprocess.run(
+        [sys.executable, "-I", "-B", "-S",
+         str(destination / DIAG_KIT_FILES[0]), "--verify-imports"],
+        cwd=destination, check=True, capture_output=True, text=True, timeout=30,
+    )
+    evidence = json.loads(completed.stdout)
+    need(evidence.get("result") == "IMPORTS_VERIFIED", "DIAG_KIT_IMPORT_TEST_FAILED")
+    entries = sorted((*DIAG_KIT_FILES, DIAG_KIT_INIT))
+    sums = "".join(f"{hashlib.sha256((destination / rel).read_bytes()).hexdigest()}  {rel}\n"
+                   for rel in entries)
+    (destination / "SHA256SUMS").write_text(sums, encoding="utf-8")
+    return {**evidence, "kit": str(destination), "files": len(entries),
+            "manifest_sha256": hashlib.sha256(sums.encode()).hexdigest(),
+            "pin_router_native_library": "EXTERNAL_QUALIFIED_ARM_ARTIFACT"}
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--build-sha", required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--build-sha")
+    mode.add_argument("--prepare-kit", type=Path, help="Stage and import-check a source-only diagnostic kit")
+    mode.add_argument("--verify-imports", action="store_true", help="Import-only kit check; no register access")
     parser.add_argument("--data-loopback", action="store_true")
     parser.add_argument("--pin-router-lib", type=Path,
                         help="libplasma_pin_router.so built from the reviewed C source")
@@ -394,6 +458,12 @@ def main(argv: list[str]) -> int:
                         default=site_admission.PROTECTED_ROOT)
     args = parser.parse_args(argv)
     try:
+        if args.prepare_kit is not None:
+            print(json.dumps(prepare_kit(args.prepare_kit), sort_keys=True))
+            return 0
+        if args.verify_imports:
+            print(json.dumps(verify_kit_imports(), sort_keys=True))
+            return 0
         need(len(args.build_sha) == 40 and
              all(c in "0123456789abcdef" for c in args.build_sha), "BUILD_SHA_INVALID")
         report = run(build_sha=args.build_sha, data=args.data_loopback,

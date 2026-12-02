@@ -124,6 +124,32 @@ class DiagnosticTests(unittest.TestCase):
         self.assertEqual(diag.payload(4, 3), b"\x55" * 4)
         self.assertEqual(diag.payload(300, 5), diag.payload(300, 5))
 
+    def test_real_standalone_kit_imports_without_package_stub(self):
+        import hashlib
+        import json
+        import subprocess
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            kit = Path(tmp) / "kit"
+            evidence = diag.prepare_kit(kit)
+            self.assertEqual(evidence["result"], "IMPORTS_VERIFIED")
+            self.assertEqual(evidence["hardware"], "NOT_RUN")
+            self.assertEqual((kit / diag.DIAG_KIT_INIT).read_bytes(), b"")
+            self.assertNotEqual((ROOT / diag.DIAG_KIT_INIT).read_bytes(), b"")
+            manifest = (kit / "SHA256SUMS").read_text()
+            self.assertEqual(len(manifest.splitlines()), len(diag.DIAG_KIT_FILES) + 1)
+            for line in manifest.splitlines():
+                digest, relative = line.split("  ", 1)
+                self.assertEqual(hashlib.sha256((kit / relative).read_bytes()).hexdigest(), digest)
+            # Negative case: a missing Universal Pin Router module must fail
+            # even before the diagnostic attempts any Root or register access.
+            (kit / "software/python/plasma_interfaces/pin_router.py").unlink()
+            result = subprocess.run(
+                [sys.executable, "-I", "-B", "-S", str(kit / diag.DIAG_KIT_FILES[0]),
+                 "--verify-imports"], cwd=kit, capture_output=True, text=True, timeout=30)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("pin_router", json.loads(result.stdout)["error"])
+
     def test_never_writes_bytecode_into_the_protected_root(self):
         self.assertTrue(sys.dont_write_bytecode)
         self.assertIn("sys.dont_write_bytecode = True",
