@@ -277,10 +277,14 @@ def test_root_upgrade_requires_no_admission_or_openocd(tmp_path, monkeypatch):
         return SimpleNamespace(returncode=1, stdout="")
     monkeypatch.setattr(module.subprocess, "run", stopped)
     module._quiescent()
-    (records / "swd-site2-admission").touch()
-    with pytest.raises(module.ProvisionDenied, match="ADMISSION_OWNER_PRESENT"):
-        module._quiescent()
-    (records / "swd-site2-admission").unlink()
+    for protocol in ("swd", "iic"):
+        for site in (1, 2):
+            record = records / f"{protocol}-site{site}-admission"
+            record.touch()
+            with pytest.raises(module.ProvisionDenied, match="ADMISSION_OWNER_PRESENT"):
+                module._quiescent()
+            record.unlink()
+            module._quiescent()
     def openocd(argv, **kwargs):
         if argv[0] == "/usr/bin/pgrep":
             return SimpleNamespace(returncode=0, stdout=b"1234")
