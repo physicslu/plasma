@@ -586,6 +586,13 @@ def test_factory_provisions_complete_root_target_and_entry_without_fpga(tmp_path
     assert kwargs["target"].stat().st_mode & 0o777 == 0o600
     assert kwargs["entry"].read_bytes() == entry_source.read_bytes()
     assert kwargs["entry"].stat().st_mode & 0o777 == 0o755
+    for path in (kwargs["entry"], kwargs["target"]):
+        assert path.parent.stat().st_mode & 0o022 == 0
+    kwargs["entry"].parent.chmod(0o775)
+    with pytest.raises(installer.ProvisionDenied, match="SOURCE_UNTRUSTED"):
+        installer.provision_factory("pynq-z2", **kwargs)
+    assert kwargs["entry"].parent.stat().st_mode & 0o777 == 0o775
+    kwargs["entry"].parent.chmod(0o755)
     assert kwargs["state_dir"].stat().st_mode & 0o777 == 0o700
     assert list(kwargs["state_dir"].iterdir()) == []
     kwargs["target"].write_text("{}")

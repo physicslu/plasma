@@ -169,7 +169,7 @@ def provision_factory(
     else:
         provision(factory_root, destination, _test_uid=_test_uid)
     for path, content, mode in payloads:
-        path.parent.mkdir(parents=True, exist_ok=True)
+        path.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
         _trusted(path.parent, uid, folder=True)
         if not path.exists():
             # Exclusive create; do not overwrite an existing profile/entry.
