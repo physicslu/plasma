@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Host-only regression for STM32F3 staging and non-admission boundary."""
+import importlib.util
+import json
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+spec = importlib.util.spec_from_file_location(
+    "stm32f3_qualification", ROOT / "software/python/plasma_web/stm32f3_qualification.py")
+q = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(q)
+
+
+class Stm32F3StagingTests(unittest.TestCase):
+    def test_all_candidates_remain_unadmitted(self):
+        provider = q.Stm32F3QualificationProvider(ROOT)
+        self.assertEqual(provider.reviewed_exact_keys, ())
+        packet = q.load(ROOT, q.PACKET)
+        for record in packet["records"]:
+            key = record["icpn"]
+            with self.subTest(key=key):
+                self.assertIsNone(provider.lookup(q.VENDOR, key))
+                self.assertEqual(provider.describe(q.VENDOR, key)["software_state"], "CANDIDATE")
+                evidence = provider.candidate_evidence(q.VENDOR, key)
+                self.assertEqual(evidence["geometry_candidate"]["main_flash_size_bytes"],
+                                 record["flash_size_bytes"])
+                self.assertEqual(evidence["admission"], "BLOCKED_PENDING_TECHNICAL_REVIEW")
+                self.assertFalse(provider.describe(q.VENDOR, key)["reviewed"])
+        self.assertIsNone(provider.candidate_evidence(q.VENDOR, "STM32F301C6"))
+        self.assertIsNone(provider.candidate_evidence("Other vendor", packet["records"][0]["icpn"]))
+
+    def test_geometry_and_invalid_capacity(self):
+        for kib in q.SIZES:
+            g = q.geometry(kib * 1024)
+            self.assertEqual(g["page_count"] * g["erase_unit_bytes"], kib * 1024)
+        for size in (0, -2048, 1024, 1024 * 1024, 16384.0):
+            with self.subTest(size=size), self.assertRaises(q.QualificationError):
+                q.geometry(size)
+
+    def test_cohort_specific_routes_not_interchangeable(self):
+        provider = q.Stm32F3QualificationProvider(ROOT)
+        packet = q.load(ROOT, q.PACKET)
+        for cohort, expected in (("STM32F301", ["B3", "A1"]),
+                                 ("STM32F303_low", ["C2", "A1"])):
+            record = next(r for r in packet["records"] if r["cohort"] == cohort
+                          and r["package"] == "WLCSP/49")
+            evidence = provider.candidate_evidence(q.VENDOR, record["icpn"])
+            self.assertEqual(evidence["pin_route_candidate"], expected)
+            self.assertIsNone(provider.lookup(q.VENDOR, record["icpn"]))
+
+    def test_lock_tamper_rejected(self):
+        paths = (q.PACKET, q.LOCK, q.CATALOG, "release/plasma-openocd-engine.json",
+                 "release/plasma-openocd-engine-artifacts.json")
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for path in paths:
+                dst = root / path
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(ROOT / path, dst)
+            original = q.load(root, q.LOCK)
+            for key, value in (("reviewed_exact_keys", [[q.VENDOR, "STM32F301C6T6"]]),
+                               ("status", "reviewed_source_only"),
+                               ("official_document_sha256", {}),
+                               ("geometry_candidates", [])):
+                with self.subTest(key=key):
+                    changed = dict(original)
+                    changed[key] = value
+                    (root / q.LOCK).write_text(json.dumps(changed), encoding="utf-8")
+                    with self.assertRaises(q.QualificationError):
+                        q.Stm32F3QualificationProvider(root)
+            (root / q.LOCK).write_text(json.dumps(original), encoding="utf-8")
+            with (root / q.PACKET).open("a", encoding="utf-8") as fh:
+                fh.write(" ")
+            with self.assertRaises(q.QualificationError):
+                q.Stm32F3QualificationProvider(root)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
