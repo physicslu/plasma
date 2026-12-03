@@ -534,7 +534,8 @@ def main() -> int:
     require(pl_host, '"pl/**"', owner="SW/PPU PL host contracts")
     require(pl_host, "python3 -m pytest -q pl/tests", owner="SW/PPU PL host contracts")
     require(z2_release, '"scripts/ppu-release.py"', owner="SW/PPU PPU release")
-    require(ppu_release, '"scripts/ci/ppu-network-trigger.py"', owner="SW/PPU PPU network routing")
+    require(z2_release, '"scripts/ci/ppu-network-trigger.py"', owner="SW/PPU PPU network routing")
+    require(ppu_release, "python scripts/ci/ppu-network-trigger.py", owner="PPU network scope execution")
     require(ppu_release, "route-ppu-network:", owner="SW/PPU PPU network routing")
     require_count(
         ppu_release,
