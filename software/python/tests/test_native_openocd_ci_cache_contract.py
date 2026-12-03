@@ -304,4 +304,3 @@ def test_compare_requires_independent_outputs_only_when_requested(
         assert trace.read_text().splitlines() == ["verify", "check-pin"] * (2 if force else 1)
         assert ("cold=true" in out.read_text()) == (mode_a == "COLD_COMPILE")
         assert ("independent cold replicas identical" in result.stdout) is force
-
