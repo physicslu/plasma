@@ -18,6 +18,8 @@ Input is a newline-separated changed-file list on stdin. Output is exactly
 from __future__ import annotations
 
 import argparse
+from fnmatch import fnmatchcase
+from pathlib import Path
 import sys
 from collections.abc import Iterable
 
@@ -76,6 +78,37 @@ def requires_network_qualification(paths: Iterable[str]) -> bool:
     return False
 
 
+def requires_ps_kit(paths: Iterable[str], event: str) -> bool:
+    """Reuse the Z2 workflow's ordered original path filter as the kit scope.
+
+    The marked additional paths are PPU acceptance-only. Unknown/empty scope
+    fails closed; unrelated changes beside a recognized PPU-only input do not
+    force a kit. PR and main use the same ownership split.
+    """
+    if event not in ("push", "pull_request"):
+        return True
+    source = (Path(__file__).resolve().parents[2] / ".github/workflows/z2-ps-release.yml").read_text()
+    section = source.split(f"  {event}:\n", 1)[1].split("\nconcurrency:", 1)[0]
+    if event == "push":
+        section = section.split("\n  pull_request:", 1)[0]
+    original, extra = section.split("# PPU-only acceptance inputs (CBO-1B)", 1)
+    def patterns(block: str) -> list[str]:
+        return [line.strip().split('"', 2)[1] for line in block.splitlines()
+                if line.startswith('      - "')]
+    # Branch entries in this workflow are unquoted; only paths are selected.
+    kit_patterns, ppu_patterns = patterns(original), patterns(extra)
+    def matches(path: str, entries: list[str]) -> bool:
+        selected = False
+        for pattern in entries:
+            if fnmatchcase(path, pattern.lstrip("!")):
+                selected = not pattern.startswith("!")
+        return selected
+    changed = [path.strip() for path in paths if path.strip()]
+    return any(matches(path, kit_patterns) for path in changed) or not any(
+        matches(path, ppu_patterns) for path in changed
+    )
+
+
 def self_test() -> None:
     positives = (
         "software/python/plasma_manager/network_commissioning.py",
@@ -115,12 +148,21 @@ def self_test() -> None:
     assert not requires_network_qualification(negatives)
     assert not requires_network_qualification([])
     assert not requires_network_qualification(["", "  "])
-    print("PPU network heavy-gate trigger self-test: PASS")
+    for event in ("push", "pull_request"):
+        assert not requires_ps_kit(["scripts/ppu-network-phase1-acceptance.py"], event)
+        assert not requires_ps_kit(["software/python/plasma_manager/network_commissioning.py"], event)
+        assert requires_ps_kit(["scripts/ppu-network-phase1-acceptance.py", "software/native/swd/new.c"], event)
+        assert requires_ps_kit(["scripts/ppu-runtime.py"], event)
+        assert requires_ps_kit([".github/workflows/z2-ps-release.yml"], event)
+        assert requires_ps_kit([], event)
+    assert requires_ps_kit([], "workflow_dispatch")
+    print("PPU network and PS kit trigger self-test: PASS")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--kit-scope", choices=("push", "pull_request"))
     args = parser.parse_args()
 
     if args.self_test:
@@ -128,7 +170,8 @@ def main() -> int:
         return 0
 
     changed = [line.strip() for line in sys.stdin if line.strip()]
-    print("true" if requires_network_qualification(changed) else "false")
+    required = requires_ps_kit(changed, args.kit_scope) if args.kit_scope else requires_network_qualification(changed)
+    print("true" if required else "false")
     return 0
 
 

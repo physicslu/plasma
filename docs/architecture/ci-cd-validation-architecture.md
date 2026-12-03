@@ -299,7 +299,7 @@ test without authorizing a production build or deployment.
 | Console / IC Selector UI | Web sources, npm lock, Node and build config | Web validation; explicit Controller packaging |
 | Manager | Shared Python distribution, Python ABI, platform, dependency resolution | Controller wheelhouse; explicit packaging |
 | ICPN | Catalog data, source-reviewed qualification, SQLite publisher/schema | Catalog / ICPN SQLite CI; independent publication |
-| PS Runtime | PPU packages minus the explicit Catalog-only exclusion list; full-copy control plane | PPU release and Z2 PS kit (single producer deferred) |
+| PS Runtime | PPU packages minus the explicit Catalog-only exclusion list; full-copy control plane | Reusable PPU release producer; Z2 PS kit consumes same-run archive |
 | Bootstrap | Factory control-plane source inventory and diagnostic kit | Bootstrap regression and factory bundle |
 | FPGA Root | Privileged code closure, protected entry and verifier/installer | Bootstrap and full-copy payload validation; separate installed Root identity |
 | CPython | Source pin, version, toolchain and build recipe | Z2 PS release; exact build cache |
@@ -322,6 +322,8 @@ The Controller wheelhouse acceptance runs only on distribution or relevant
 packaging inputs; generic source/CLI regression still runs. Web's integration
 backend source contract can run alone without the Web build. Unknown Git
 diff identity defaults to validation, not skipping. Release-only and
-platform-specific package acceptance remains explicit. Artifact caching and
-single-producer changes beyond the already accepted Engine contract are
-separate later CBO work, not claims of this trigger change.
+platform-specific package acceptance remains explicit. CBO-1B unifies the PPU producer and preserves the existing Engine cache contract. Cross-run component artifact caching remains separate CBO work.
+
+### CBO-1B single PPU producer
+
+The existing Z2 PS workflow owns the union of the former automatic PPU and Z2 inputs. Its original Z2 paths retain Kit scope; the marked PPU-only additions select acceptance without unnecessary Python/Engine/Kit jobs. Unknown diff identity and manual Z2 dispatch select the full Kit. The existing PPU release workflow is reusable/manual only; standalone dispatch remains explicit. The PPU producer builds and qualifies once, then publishes immutable same-run bytes. ARMv7, Network Phase 1/2 and the Kit use those bytes (tests may still create isolated packager fixtures). The Kit verifies exact source SHA, producer identity and digest. No deployment, new Root authority, or cross-run cache follows from a CI PASS.

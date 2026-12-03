@@ -15,7 +15,13 @@ def test_kit_calls_the_only_automatic_engine_producer():
     assert "\n  pull_request:" not in ENGINE and "\n  push:" not in ENGINE
     assert "scripts/build-plasma-openocd.sh " not in Z2
     assert "scripts/package-plasma-openocd.sh " not in Z2
-    assert "needs: [z2-python-runtime, plasma-openocd-engine]" in Z2
+    kit = Z2.split("\n  z2-ps-kit:\n", 1)[1].split("\n  swpc-release-archive:\n", 1)[0]
+    needs = next(line.strip() for line in kit.splitlines() if line.startswith("    needs: "))
+    assert needs.startswith("needs: [") and needs.endswith("]")
+    assert set(needs[len("needs: ["):-1].split(", ")) == {
+        "scope-ps-kit", "ppu-release", "z2-python-runtime", "plasma-openocd-engine",
+    }
+    assert "if: needs.scope-ps-kit.outputs.kit == 'true'" in kit
     for forbidden in ("build-openocd-runtime.sh", "release/openocd-artifacts.json", "openocd-runtime.json"):
         assert forbidden not in Z2
 
