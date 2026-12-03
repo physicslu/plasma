@@ -201,9 +201,31 @@
         393216,
         524288
       ],
-      "pin_table_pages_candidate": [],
-      "pin_routes_candidate": {},
-      "revision_ids_observed": [],
+      "pin_table_pages_candidate": [
+        38,
+        46
+      ],
+      "pin_routes_candidate": {
+        "LQFP/64": [
+          "46",
+          "49"
+        ],
+        "LQFP/100": [
+          "72",
+          "76"
+        ],
+        "LQFP/144": [
+          "105",
+          "109"
+        ],
+        "UFBGA/100": [
+          "A11",
+          "A10"
+        ]
+      },
+      "revision_ids_observed": [
+        "0x1003"
+      ],
       "status": "review_pending"
     },
     "STM32F303_low": {
@@ -827,6 +849,38 @@
     ],
     [
       "STMicroelectronics",
+      "STM32F302RDT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302RDT6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302RDT7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302RDT7TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302RET6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302RET6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302RET7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302RET7TR"
+    ],
+    [
+      "STMicroelectronics",
       "STM32F302VBT6"
     ],
     [
@@ -852,6 +906,38 @@
     [
       "STMicroelectronics",
       "STM32F302VCY6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302VDH6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302VDT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302VDT6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302VEH6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302VET6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302VET6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302ZDT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302ZET6"
     ],
     [
       "STMicroelectronics",
@@ -1180,7 +1266,8 @@
     "data/ic-support/profiles/programming/stm32f3-f303x6x8-flash-v1.json": "e97afe9e02a67449192c5df2e675ec47ce9bdfc4",
     "data/ic-support/profiles/programming/stm32f3-f303xde-flash-v1.json": "df16019a4c327d69314523fce3a6515026b584a8",
     "data/ic-support/profiles/memory-geometry/stm32f3-384k-2kpage-v1.json": "573ffdda36fc488639cd35d16a2e26f9b95107db",
-    "data/ic-support/profiles/memory-geometry/stm32f3-512k-2kpage-v1.json": "61fd37d02e53ba5e9fc8ef2d365415276207de6b"
+    "data/ic-support/profiles/memory-geometry/stm32f3-512k-2kpage-v1.json": "61fd37d02e53ba5e9fc8ef2d365415276207de6b",
+    "data/ic-support/profiles/programming/stm32f3-f302xde-flash-v1.json": "5d31e6eadf7283298af9aad608d71673e34cb195"
   },
   "reviewed_cohorts": {
     "STM32F302_low": {
@@ -1488,6 +1575,49 @@
         "No installed runtime enforcement claim"
       ],
       "review_notes": "Official pinned RM0316 Rev10 p.1102 confirms 0x1003 and 0x446; Table 2 pp.13-14 exact capacity, package and 64 KiB main SRAM; Table 13 p.49 package PA13/PA14; Table 43 p.94 Flash programming and erase; Tables 1-2 p.1 revision Y; 2.1.2-2.1.4 p.9 minimum CPU clock 100 kHz, prefetch on, SWD and CCM restrictions. Existing SHA-pinned OpenOCD CFG and stm32f1x source reviewed; source-only scope."
+    },
+    "STM32F302_high": {
+      "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f302xde-flash-v1.json",
+      "geometry_paths": [
+        "data/ic-support/profiles/memory-geometry/stm32f3-384k-2kpage-v1.json",
+        "data/ic-support/profiles/memory-geometry/stm32f3-512k-2kpage-v1.json"
+      ],
+      "reviewed_rev_ids": [
+        "0x1003"
+      ],
+      "pin_routes": {
+        "LQFP/64": [
+          "46",
+          "49"
+        ],
+        "LQFP/100": [
+          "72",
+          "76"
+        ],
+        "LQFP/144": [
+          "105",
+          "109"
+        ],
+        "UFBGA/100": [
+          "A11",
+          "A10"
+        ]
+      },
+      "source_ids": [
+        "rm0365",
+        "ds_f302_high",
+        "errata_12"
+      ],
+      "runtime_limits": [
+        "Exact capacity and DEV_ID/REV_ID required; no driver fallback or override authority",
+        "Halted main-Flash operations only; no whole-bank erase because pinned driver selects mass erase",
+        "RDP0 and WRP unprotected required; no option mutation or unlock",
+        "SWD only; VDD 2.4–3.6 V is a conservative qualification subset of the datasheet range, VDDA >= VDD; target clock and flash wait states valid",
+        "12 KiB work area within 64 KiB main SRAM; no work-area enlargement; halted exclusive loader scope",
+        "ES0284: CPU clock >= 100 kHz and prefetch buffer always enabled during qualified operations; pinned CFG reset-init enables PRFTBE and 64 MHz clock; reject incompatible reset/clock paths",
+        "UFBGA100 A11/A10 is not the WLCSP100 E3/C2 route; no installed runtime enforcement claim"
+      ],
+      "review_notes": "DocID026900 Rev4 Table 2 p.13, Figure 8 p.38, Table 13 p.46 and Table 43 p.89 visually reviewed. ES0284 Rev5 Table 1 p.1 explicitly refers to RM0316 for REV_ID; RM0316 Rev10 p.1102 maps Y to 0x1003; RM0365 Rev8 p.1050 gives DEV_ID 0x446. ES0284 p.9 sets minimum CPU frequency and prefetch conditions and SWD workaround. CMSIS stm32f302xe.h at 402c039a0a6d73c31303a05e6a1d6b8b59474fa1 blob ad9175ff8bf5abd735e6ccb5bb68045ca6031c7c corroborates register addresses. Source-only."
     }
   }
 }

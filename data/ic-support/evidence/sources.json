@@ -2212,6 +2212,40 @@
         "stm32f3_host_only_programming_qualification"
       ],
       "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_docid026900_rev4_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DocID026900",
+      "revision": "4",
+      "title": "DocID026900 Rev 4 STM32F302xD/E qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f302re.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_es0284_rev5_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0284",
+      "revision": "5",
+      "title": "ES0284 Rev 5 STM32F302xD/E qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0284-stm32f302xd-and-stm32f302xe-rev-y-device-limitations-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
     }
   ]
 }

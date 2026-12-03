@@ -17,12 +17,12 @@ spec.loader.exec_module(q)
 class Stm32F3StagingTests(unittest.TestCase):
     def test_only_reviewed_cohort_admitted(self):
         provider = q.Stm32F3QualificationProvider(ROOT)
-        self.assertEqual(len(provider.reviewed_exact_keys), 136)
+        self.assertEqual(len(provider.reviewed_exact_keys), 152)
         packet = q.load(ROOT, q.PACKET)
         for record in packet["records"]:
             key = record["icpn"]
             with self.subTest(key=key):
-                reviewed = (record["cohort"] in {"STM32F301", "STM32F302_low", "STM32F302_mid", "STM32F303_mid", "STM32F373", "STM32F303_low", "STM32F303_high"}
+                reviewed = (record["cohort"] in {"STM32F301", "STM32F302_low", "STM32F302_mid", "STM32F303_mid", "STM32F373", "STM32F303_low", "STM32F303_high", "STM32F302_high"}
                             and record["icpn"] not in {"STM32F373V8H6", "STM32F373VBH6"})
                 self.assertEqual(provider.lookup(q.VENDOR, key) is not None, reviewed)
                 self.assertEqual(provider.describe(q.VENDOR, key)["software_state"],
@@ -58,6 +58,13 @@ class Stm32F3StagingTests(unittest.TestCase):
             evidence = provider.candidate_evidence(q.VENDOR, record["icpn"])
             self.assertEqual(evidence["pin_route_candidate"], expected)
             self.assertIsNotNone(provider.lookup(q.VENDOR, record["icpn"]))
+
+    def test_f302_high_ufbga_route_is_not_wlcsp(self):
+        provider = q.Stm32F3QualificationProvider(ROOT)
+        for key in ("STM32F302VDH6", "STM32F302VEH6"):
+            evidence = provider.candidate_evidence(q.VENDOR, key)
+            self.assertEqual(evidence["pin_route_candidate"], ["A11", "A10"])
+            self.assertIsNotNone(provider.lookup(q.VENDOR, key))
 
     def test_lock_tamper_rejected(self):
         paths = (q.PACKET, q.LOCK, q.CATALOG, "release/plasma-openocd-engine.json",
