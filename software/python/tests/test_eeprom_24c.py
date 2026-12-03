@@ -183,7 +183,7 @@ def test_exact_datasheet_profile_bundle_binding_plan_and_provider():
         b.parse_resource_set(altered)
 
 
-@pytest.mark.parametrize("fault", [None, "receipt", "unknown", "release", "wrong-provider"])
+@pytest.mark.parametrize("fault", [None, "receipt", "program-hash", "unknown", "release", "wrong-provider"])
 def test_neutral_profile_c3_worker_reuses_job_guard_and_receipt(tmp_path, monkeypatch, fault):
     """Existing C-3 Core with an explicitly injected simulated EEPROM adapter."""
     import base64
@@ -234,6 +234,8 @@ def test_neutral_profile_c3_worker_reuses_job_guard_and_receipt(tmp_path, monkey
             result = super().run(*args, **kwargs)
             if fault == "receipt":
                 result["steps"]["verify"]["readback_sha256"] = "0" * 64
+            if fault == "program-hash":
+                result["steps"]["program"]["image_sha256"] = "0" * 64
             return result
 
     adapter = Adapter(driver_abi="host-only-iic:1", session_factory=session_factory,
@@ -272,6 +274,7 @@ def test_neutral_profile_c3_worker_reuses_job_guard_and_receipt(tmp_path, monkey
     assert adapter.calls == 1
     if fault is None:
         assert result["ok"] and result["result"]["result"] == "PASS"
+        assert result["result"]["steps"]["program"]["image_sha256"] == digest
     else:
         assert not result["ok"] and result["error"].startswith("OUTCOME_UNKNOWN_SITE_SEALED:")
     closed = call("close_session", session_id=sid)

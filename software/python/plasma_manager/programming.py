@@ -2136,10 +2136,12 @@ class BundleProgrammingWorkflow:
         expected_size = None if plan.image is None else len(plan.image)
         # The Job Binding range is the write window; flash_base is only the
         # bank start. The PPU reports the range it actually executed.
-        unit = plan.route.flash_profile["erase_granularity"]
         address, length = job_range["address"], job_range["length"]
-        erase_length = -(-length // unit) * unit
         operations = plan.operations
+        erase_length = None
+        if operations is not None and "erase" in operations and plan.route.flash_profile is not None:
+            unit = plan.route.flash_profile["erase_granularity"]
+            erase_length = -(-length // unit) * unit
         expected_range: dict[str, Any] | None = None
         observed_range: dict[str, Any] | None = None
 
@@ -2272,6 +2274,7 @@ class BundleProgrammingWorkflow:
                 # Exactly the planned list ran: nothing skipped, nothing added.
                 (evidence.get("operations") == operations and set(steps) == set(operations),
                  "OPERATIONS_MISMATCH"),
+                ("erase" not in operations or erase_length is not None, "ERASE_RANGE_UNSUPPORTED"),
                 *[(observed_steps[name] == expected_steps[name],
                    f"{name.upper()}_EVIDENCE_MISMATCH") for name in operations],
             ]

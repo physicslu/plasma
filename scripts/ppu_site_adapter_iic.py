@@ -140,7 +140,8 @@ class IicEepromAdapter:
                         if op == "program":
                             provider.program(bound.load_address, bound.payload, deadline=deadline)
                             steps[op] = {"write_address": bound.load_address,
-                                         "bytes_written": len(bound.payload)}
+                                         "bytes_written": len(bound.payload),
+                                         "image_sha256": hashlib.sha256(bound.payload).hexdigest()}
                         else:
                             actual = provider.verify(bound.load_address, bound.payload, deadline=deadline)
                             steps[op] = {"verify_address": bound.load_address,

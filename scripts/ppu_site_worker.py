@@ -306,7 +306,9 @@ def operation_receipt_error(operation: str, result: Mapping[str, Any], *,
     """
     if operation == "program":
         if (image is None or result.get("write_address") != image.load_address
-                or result.get("bytes_written") != len(image.payload)):
+                or result.get("bytes_written") != len(image.payload)
+                or (isinstance(image.profile, MemoryProfile)
+                    and result.get("image_sha256") != image.sha256)):
             return "PROGRAM_RANGE_NOT_VERIFIED"
     elif operation == "verify":
         if (image is None or result.get("verify_address") != image.load_address
