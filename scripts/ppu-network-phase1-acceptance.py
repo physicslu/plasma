@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """One-command packaged ARMv7 acceptance for PPU Network Configuration Phase 1.
 
-Host mode builds the canonical PPU runtime and linux-armv7l release, verifies the
+Host mode consumes an explicitly supplied verified release, or builds one for
+standalone local acceptance when no release inputs are supplied. It verifies the
 release from a clean extraction, ensures ARMv7 QEMU/binfmt is available, then
 runs this same script inside a capability-restricted ARMv7 container.
 
@@ -191,35 +192,50 @@ def _release_artifact_from_builder_output(
     return artifact
 
 
-def _build_release(repo: Path, work_root: Path, python: Path, git_sha: str, version: str) -> tuple[Path, Path, Path]:
+def _build_release(repo: Path, work_root: Path, python: Path, git_sha: str, version: str, *,
+                   release_artifact: Path | None = None, release_sidecar: Path | None = None,
+                   release_sha256: str | None = None) -> tuple[Path, Path, Path]:
     runtime = work_root / "build-runtime"
     release_dir = work_root / "release"
     extracted = work_root / "extracted"
-    _run([str(python), "scripts/ppu-runtime.py", "build", "--output-dir", str(runtime)], cwd=repo)
-    _run([str(python), "scripts/ppu-runtime.py", "validate", str(runtime)], cwd=repo)
-    release_build = _run(
-        [
-            str(python),
-            "scripts/ppu-release.py",
-            "--runtime-dir",
-            str(runtime),
-            "--output-dir",
-            str(release_dir),
-            "--git-sha",
-            git_sha,
-        ],
-        cwd=repo,
-    )
-    archive = _release_artifact_from_builder_output(
-        release_build.stdout,
-        repo=repo,
-        release_dir=release_dir,
-    )
-    sidecar = Path(f"{archive}.sha256")
+    supplied = (release_artifact is not None, release_sidecar is not None, release_sha256 is not None)
+    if any(supplied) and not all(supplied):
+        raise AcceptanceError("release reuse requires archive, sidecar and expected SHA-256")
+    if all(supplied):
+        assert release_artifact is not None and release_sidecar is not None
+        archive, sidecar = release_artifact.absolute(), release_sidecar.absolute()
+        if any(p.is_symlink() or not p.is_file() for p in (archive, sidecar)):
+            raise AcceptanceError("supplied canonical release or sidecar missing or unsafe")
+        if archive.name != f"plasma-ppu-{version}-{git_sha[:12]}-linux-armv7l.tar.gz":
+            raise AcceptanceError("supplied release identity mismatch")
+        if _sha256(archive) != release_sha256:
+            raise AcceptanceError("supplied release SHA-256 mismatch")
+    else:
+        _run([str(python), "scripts/ppu-runtime.py", "build", "--output-dir", str(runtime)], cwd=repo)
+        _run([str(python), "scripts/ppu-runtime.py", "validate", str(runtime)], cwd=repo)
+        release_build = _run(
+            [
+                str(python),
+                "scripts/ppu-release.py",
+                "--runtime-dir",
+                str(runtime),
+                "--output-dir",
+                str(release_dir),
+                "--git-sha",
+                git_sha,
+            ],
+            cwd=repo,
+        )
+        archive = _release_artifact_from_builder_output(
+            release_build.stdout,
+            repo=repo,
+            release_dir=release_dir,
+        )
+        sidecar = Path(f"{archive}.sha256")
     if not sidecar.is_file():
         raise AcceptanceError(f"canonical PPU release sidecar is missing: {sidecar}")
     _verify_sidecar(archive, sidecar)
-    _run(
+    verified = _run(
         [
             str(python),
             "scripts/product-release.py",
@@ -240,6 +256,9 @@ def _build_release(repo: Path, work_root: Path, python: Path, git_sha: str, vers
         ],
         cwd=repo,
     )
+    manifest = json.loads(verified.stdout)
+    if manifest.get("git_sha") != git_sha or manifest.get("artifact_sha256") != _sha256(archive):
+        raise AcceptanceError("release manifest source/digest mismatch")
     clean_runtime = extracted / "plasma-release/runtime"
     _run([str(python), "scripts/ppu-runtime.py", "validate", str(clean_runtime)], cwd=repo)
     if not (clean_runtime / "ppu/ppu.pyz").is_file():
@@ -623,6 +642,9 @@ def _host_mode(args: argparse.Namespace) -> int:
     python = _host_python(repo)
     work_root = (repo / args.work_dir).resolve() if not args.work_dir.is_absolute() else args.work_dir.resolve()
     report_path = (repo / args.report).resolve() if not args.report.is_absolute() else args.report.resolve()
+    for supplied in (args.release_artifact, args.release_sidecar):
+        if supplied is not None and supplied.resolve().is_relative_to(work_root):
+            raise AcceptanceError("release input must be outside the disposable work directory")
     if work_root.exists():
         shutil.rmtree(work_root)
     work_root.mkdir(parents=True, exist_ok=True)
@@ -630,7 +652,8 @@ def _host_mode(args: argparse.Namespace) -> int:
 
     git_sha = _git_sha(repo)
     version = _product_version(repo)
-    archive, _sidecar, clean_runtime = _build_release(repo, work_root, python, git_sha, version)
+    archive, _sidecar, clean_runtime = _build_release(repo, work_root, python, git_sha, version, release_artifact=args.release_artifact,
+        release_sidecar=args.release_sidecar, release_sha256=args.release_sha256)
     archive_sha256 = _sha256(archive)
     binfmt_installed = _docker_preflight()
 
@@ -698,7 +721,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--runtime-dir", type=Path, default=Path("/runtime"))
     parser.add_argument("--work-dir", type=Path, default=DEFAULT_WORK_REL)
     parser.add_argument("--report", type=Path, default=DEFAULT_REPORT_REL)
+    parser.add_argument("--release-artifact", type=Path)
+    parser.add_argument("--release-sidecar", type=Path)
+    parser.add_argument("--release-sha256")
     args = parser.parse_args(argv)
+    supplied = (args.release_artifact, args.release_sidecar, args.release_sha256)
+    if any(value is not None for value in supplied):
+        if not all(value is not None for value in supplied) or args.inside:
+            parser.error("host release reuse requires archive, sidecar and expected SHA-256 together")
     try:
         return _inside_mode(args) if args.inside else _host_mode(args)
     except (AcceptanceError, OSError, subprocess.SubprocessError, json.JSONDecodeError) as exc:

@@ -192,7 +192,7 @@ def test_production_manager_and_gateway_have_no_fault_switches() -> None:
 def test_release_workflow_runs_repeatability_gate_after_happy_path_and_retains_evidence() -> None:
     workflow = _text(".github/workflows/ppu-release.yml")
     router = _text("scripts/ci/ppu-network-trigger.py")
-    assert ".github/workflows/persistent-integration-host.yml" in workflow
+    assert ".github/workflows/persistent-integration-host.yml" in _text(".github/workflows/z2-ps-release.yml")
     assert "scripts/ci/ppu-network-trigger.py" in workflow
     assert "route-ppu-network:" in workflow
     assert workflow.count("if: needs.route-ppu-network.outputs.network_changed == 'true'") == 4
@@ -201,9 +201,9 @@ def test_release_workflow_runs_repeatability_gate_after_happy_path_and_retains_e
     assert "software/python/plasma_web/ppu_network_activation.py" in router
     assert "software/python/plasma_manager/network_commissioning.py" in router
     assert "timeout-minutes: 90" in workflow
-    assert "scripts/static-ipv4-fault-injection-lab.py" in workflow
+    assert "scripts/static-ipv4-fault-injection-lab.py" in _text(".github/workflows/z2-ps-release.yml")
     assert "scripts/static-ipv4-fault-injection-repeatability.py" in workflow
-    assert "scripts/private-ppu-evidence-verifier.py" in workflow
+    assert "scripts/private-ppu-evidence-verifier.py" in _text(".github/workflows/z2-ps-release.yml")
     assert "scripts/ci-environment-fingerprint.py" in workflow
     assert "software/python/tests/test_static_ipv4_fault_injection_lab.py" in workflow
     assert "Capture integration environment fingerprint" in workflow

@@ -476,3 +476,7 @@ PS Kit, factory Bootstrap bundle and diagnostic kit under
 `releases/<release-id>/pynq-z2/` by the producer's detached sidecar, recording
 repository/workflow/run provenance. FPGA/Resource bundles have no CI release
 pipeline yet; archive an approved bundle with the same CLI and a pinned digest.
+
+### Same-run PPU archive reuse (CBO-1B)
+
+The Z2 PS workflow invokes the existing reusable PPU release producer once per run and consumes its exact verified archive and detached sidecar, rather than building another Runtime. The PS Kit uses the producer run/source/digest outputs and checks the copy's digest again before assembly. PPU acceptance-only changes may skip CPython, OpenOCD and kit assembly; full PS inputs and manual Z2 dispatch preserve the complete Kit path. Missing or mismatched producer artifacts fail closed. The existing trusted-main SWPC archive and explicit manual standalone PPU workflow remain available. Cross-run component caching is separate.
