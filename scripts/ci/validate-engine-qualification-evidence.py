@@ -220,4 +220,3 @@ if __name__ == "__main__":
         validate()
     else:
         print("restored=" + str(restore_qualified_artifact(args.restore_armv7_artifact)).lower())
-
