@@ -243,6 +243,11 @@ def _parser() -> argparse.ArgumentParser:
         help="Mock Flash bytes per Engineering Site (default: 4 MiB)",
     )
     parser.add_argument(
+        "--engineering-mock-8x8",
+        action="store_true",
+        help="Use one eight-Site Engineering Mock PPU per Facility (eight PPUs total)",
+    )
+    parser.add_argument(
         "--engineering-mock-profile",
         type=Path,
         help="Persistent Mock runtime profile YAML (default: <engineering-mock-root>/mock-runtime.yaml)",
@@ -293,6 +298,7 @@ def _build_provider(args: argparse.Namespace) -> EngineeringPPUProvider | None:
             args.engineering_mock_root,
             flash_size_bytes=args.engineering_mock_flash_size,
             mock_profile_path=profile_path,
+            compact_topology=args.engineering_mock_8x8,
         )
         provider.start()
         catalog = provider.catalog()
@@ -320,6 +326,8 @@ def main(
 
     parser = _parser()
     args = parser.parse_args(argv)
+    if args.engineering_mock_8x8 and not args.engineering_mock:
+        parser.error("--engineering-mock-8x8 requires --engineering-mock")
     if args.static_root is not None and not (args.static_root / "index.html").is_file():
         parser.error(f"static root must contain index.html: {args.static_root}")
 

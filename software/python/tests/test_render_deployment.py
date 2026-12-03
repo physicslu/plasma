@@ -108,6 +108,7 @@ class RenderDeploymentContractTests(unittest.TestCase):
     def test_public_demo_uses_product_control_station_path(self) -> None:
         script = (REPOSITORY_ROOT / "scripts/render-start.sh").read_text(encoding="utf-8")
         self.assertIn("python -m plasma_server.mock_ppu serve", script)
+        self.assertIn("--gateway-arg=--engineering-mock-8x8", script)
         self.assertIn('mock_host="${PLASMA_RENDER_MOCK_HOST:-127.0.80.1}"', script)
         self.assertIn('"ppus": []', script)
         self.assertIn('fleet.get("ppus", [])', script)
@@ -161,6 +162,31 @@ class RenderDeploymentContractTests(unittest.TestCase):
 
             default_provider = MockEngineeringPPUProvider(Path(root))
             self.assertEqual(default_provider.flash_size_bytes, MOCK_FLASH_SIZE_BYTES)
+
+    def test_public_engineering_mock_topology_is_opt_in(self) -> None:
+        from plasma_web.gateway_phase3 import _parser
+        from plasma_web.shared_image_mock_provider import SharedImageMockEngineeringPPUProvider
+
+        with tempfile.TemporaryDirectory() as root:
+            default_args = _parser().parse_args(["--engineering-mock"])
+            compact_args = _parser().parse_args(["--engineering-mock", "--engineering-mock-8x8"])
+            self.assertFalse(default_args.engineering_mock_8x8)
+            self.assertTrue(compact_args.engineering_mock_8x8)
+            for compact, expected in ((False, (8, 32, 160)), (True, (8, 8, 64))):
+                provider = SharedImageMockEngineeringPPUProvider(
+                    Path(root), flash_size_bytes=1024 * 1024,
+                    mock_profile_path=Path(root) / "mock-runtime.yaml",
+                    compact_topology=compact,
+                )
+                catalog = provider.catalog()
+                self.assertEqual((catalog["facility_count"], catalog["ppu_count"], catalog["site_count"]), expected)
+                self.assertEqual(len(provider._specs), expected[1])
+                if compact:
+                    self.assertTrue(all(len(f["ppus"]) == 1 and f["ppus"][0]["site_count"] == 8
+                                        for f in catalog["facilities"]))
+                    self.assertTrue(all(len(provider._config_for(spec).sites) == 8
+                                        for spec in provider._specs))
+                self.assertEqual(catalog["timing_profile"]["flash_size_bytes"], 1024 * 1024)
 
     def test_engineering_mock_rejects_invalid_flash_capacity(self) -> None:
         for value in (0, -1, True):

@@ -106,7 +106,7 @@ The acceptance requires:
 - Console/BFF product pages are served from the public origin;
 - Manager registry contains exactly the enrolled built-in Mock PPU;
 - `/api/manager/ppu/api/status` reports `render-demo-ppu` with eight Sites;
-- Engineering Mock inventory remains available through the managed PPU route;
+- Engineering Mock inventory exposes eight Facilities, one eight-Site PPU each (64 Sites), through the managed PPU route;
 - a SITE 1 Mock programming Job can be submitted and reaches `success` through Console/BFF -> Manager -> Gateway;
 - direct child-process RSS remains below the Render Free 512 MiB budget on Linux CI.
 
@@ -122,7 +122,7 @@ Pinned smoke acceptance requires the managed `/api/manager/ppu/...` path and per
 
 ## 512 MiB constraints and public-demo limits
 
-Render Free provides 512 MiB RAM. `PLASMA_RENDER_FLASH_BYTES=1048576` keeps the Engineering Mock memory footprint bounded; the separate eight-Site local PPU also uses 1 MiB Mock Flash per Site.
+Render Free provides 512 MiB RAM. The Render launcher opts into the compact Engineering Mock topology via `--engineering-mock-8x8`: eight Facilities, eight PPUs and 64 Sites instead of the default eight Facilities, 32 PPUs and 160 Sites. Other Gateway launches keep the existing default topology. `PLASMA_RENDER_FLASH_BYTES=1048576` keeps the logical Flash capacity at 1 MiB per Engineering Site; the separate Manager-enrolled eight-Site Mock PPU is unchanged. The Flash state uses sparse overlays and shared backing images, so logical Flash capacity is not a RAM allocation measurement.
 
 The product-path convergence adds the standalone Node Console/BFF and Manager process, so the runtime acceptance measures the direct child-process RSS of the Render supervisor. This is a deployment budget check, not a claim about production sizing.
 

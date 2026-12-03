@@ -181,6 +181,7 @@ printf '[render-start] Starting Built-in Mock PPU on %s:%s\n' "${mock_host}" "${
 mock_args=()
 if [[ "${engineering_enabled}" == "1" ]]; then
   mock_args+=(--gateway-arg=--engineering-mock
+              --gateway-arg=--engineering-mock-8x8
               --gateway-arg=--engineering-mock-root
               "--gateway-arg=${run_root}/engineering"
               --gateway-arg=--engineering-mock-profile

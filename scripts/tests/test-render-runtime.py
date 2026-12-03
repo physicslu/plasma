@@ -208,6 +208,9 @@ def main() -> None:
             _, _, payload = get(origin, f"{managed}/api/engineering/targets")
             catalog = json.loads(payload)
             assert catalog["provider"] == "mock"
+            assert (catalog["facility_count"], catalog["ppu_count"], catalog["site_count"]) == (8, 8, 64), catalog
+            assert all(len(facility["ppus"]) == 1 and facility["ppus"][0]["site_count"] == 8
+                       for facility in catalog["facilities"]), catalog
             assert catalog["timing_profile"]["flash_size_bytes"] == 1024 * 1024
             print(
                 "[render-runtime] Engineering mock: "
