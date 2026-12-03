@@ -1,28 +1,7 @@
 #!/usr/bin/env python3
-"""Deterministic 9x9 multiplication CSV for the PLASMA three-path smoke test.
+"""Compatibility entrypoint for the fixed, same-checkout engineering tool."""
+from pathlib import Path as _Path
 
-No network, hardware, dependencies, or persistent files. The identical
-byte stream is the acceptance contract for all three execution paths.
-"""
-from __future__ import annotations
-
-import sys
-
-
-def render_table() -> str:
-    header = "multiplicand,multiplier,product\n"
-    rows = (
-        f"{a},{b},{a * b}\n"
-        for a in range(1, 10)
-        for b in range(1, 10)
-    )
-    return header + "".join(rows)
-
-
-def main() -> int:
-    sys.stdout.write(render_table())
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
+_canonical = _Path(__file__).resolve().parents[2] / "tools/engineering/experiments/plasma_three_path_nine_nine.py"
+# Keep imported symbols, argv, __name__ and exit status; works with -I -S.
+exec(compile(_canonical.read_bytes(), str(_canonical), "exec"))

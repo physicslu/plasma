@@ -1,12 +1,7 @@
 #!/usr/bin/env python3
-"""PLASMA AUTO-4 pre-merge CPU-only Path 2 candidate probe.
+"""Compatibility entrypoint for the fixed, same-checkout engineering tool."""
+from pathlib import Path as _Path
 
-Intentional no imports beyond Python stdlib and no device, network or file I/O.
-"""
-def main() -> None:
-    print("n,cube")
-    for n in range(1, 9):
-        print(f"{n},{n * n * n}")
-
-if __name__ == "__main__":
-    main()
+_canonical = _Path(__file__).resolve().parents[2] / "tools/engineering/experiments/plasma_auto4_branch_probe.py"
+# Keep imported symbols, argv, __name__ and exit status; works with -I -S.
+exec(compile(_canonical.read_bytes(), str(_canonical), "exec"))

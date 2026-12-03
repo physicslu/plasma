@@ -1,6 +1,6 @@
 {
   "schema": "plasma.repository.component-ownership.v1",
-  "baseline_source_sha": "a4606ace0c104a5e31f493cb68883c41387c324f",
+  "baseline_source_sha": "e520c13b0e0347ae284172c216eda871400c88aa",
   "status": "inventory; proposed migration only",
   "authority": {
     "bootstrap": "scripts/ppu-bootstrap-installer.py:control_plane_files",
@@ -184,14 +184,29 @@
     {"source": "scripts/controller-source-loc.py", "component": "tools.diagnostics"},
     {"source": "scripts/device-catalog-backend-provenance.py", "component": "catalog.tools"},
     {"source": "scripts/device-catalog-family-ci.py", "component": "catalog.tools"},
-    {"source": "scripts/experiments/plasma_auto4_branch_probe.py", "component": "tools.engineering"},
+    {
+      "source": "scripts/experiments/plasma_auto4_branch_probe.py",
+      "component": "tools.engineering",
+      "entrypoint_kind": "compatibility",
+      "canonical_source": "tools/engineering/experiments/plasma_auto4_branch_probe.py"
+    },
     {"source": "scripts/experiments/plasma_candidate_dispatcher_branch_smoke.py", "component": "tools.engineering"},
-    {"source": "scripts/experiments/plasma_three_path_nine_nine.py", "component": "tools.engineering"},
+    {
+      "source": "scripts/experiments/plasma_three_path_nine_nine.py",
+      "component": "tools.engineering",
+      "entrypoint_kind": "compatibility",
+      "canonical_source": "tools/engineering/experiments/plasma_three_path_nine_nine.py"
+    },
     {"source": "scripts/hil-a15-armv7-qemu.py", "component": "tools.qualification"},
     {"source": "scripts/hil-a15-contract.py", "component": "tools.qualification"},
     {"source": "scripts/hil-a15-gh-hosted-qemu.sh", "component": "tools.qualification"},
     {"source": "scripts/ic-support-kl25-live.sh", "component": "catalog.tools"},
-    {"source": "scripts/local-ai-harness", "component": "tools.engineering"},
+    {
+      "source": "scripts/local-ai-harness",
+      "component": "tools.engineering",
+      "entrypoint_kind": "compatibility",
+      "canonical_source": "tools/engineering/local-ai/local-ai-harness"
+    },
     {"source": "scripts/macos-control-station-installer-acceptance.py", "component": "tools.qualification"},
     {"source": "scripts/macos-control-station-pkg.py", "component": "tools.packaging"},
     {"source": "scripts/manager-network-commissioning-crash-injector.py", "component": "tools.qualification"},
@@ -253,7 +268,12 @@
     {"source": "scripts/plasma_hosted_workflow_dispatch.cjs", "component": "tools.engineering"},
     {"source": "scripts/plasma_multi_protocol_host_build.py", "component": "tools.build.pl"},
     {"source": "scripts/plasma_path2_persistent_lease.py", "component": "tools.engineering"},
-    {"source": "scripts/plasma_path3_session_resume_probe.py", "component": "tools.engineering"},
+    {
+      "source": "scripts/plasma_path3_session_resume_probe.py",
+      "component": "tools.engineering",
+      "entrypoint_kind": "compatibility",
+      "canonical_source": "tools/engineering/experiments/plasma_path3_session_resume_probe.py"
+    },
     {"source": "scripts/plasma_ppu.py", "component": "tools.diagnostics"},
     {"source": "scripts/plasma_program.py", "component": "tools.deployment"},
     {"source": "scripts/plasma_site2_active_readonly_path2.py", "component": "tools.diagnostics"},
@@ -401,7 +421,27 @@
     {"source": "scripts/z2/plasma-path2-root-entry", "component": "ppu.ps.root"},
     {"source": "scripts/z2/plasma_iic_site_admission.py", "component": "ppu.ps.providers"},
     {"source": "scripts/z2/plasma_opp_common_diag.py", "component": "tools.diagnostics"},
-    {"source": "scripts/z2/plasma_swd_site_admission.py", "component": "ppu.ps.providers"}
+    {"source": "scripts/z2/plasma_swd_site_admission.py", "component": "ppu.ps.providers"},
+    {
+      "source": "tools/engineering/experiments/plasma_auto4_branch_probe.py",
+      "component": "tools.engineering",
+      "entrypoint_kind": "canonical"
+    },
+    {
+      "source": "tools/engineering/experiments/plasma_path3_session_resume_probe.py",
+      "component": "tools.engineering",
+      "entrypoint_kind": "canonical"
+    },
+    {
+      "source": "tools/engineering/experiments/plasma_three_path_nine_nine.py",
+      "component": "tools.engineering",
+      "entrypoint_kind": "canonical"
+    },
+    {
+      "source": "tools/engineering/local-ai/local-ai-harness",
+      "component": "tools.engineering",
+      "entrypoint_kind": "canonical"
+    }
   ],
   "source_to_artifact": {
     "bootstrap": {
@@ -464,7 +504,56 @@
       "Controller packaging",
       "PS control plane and Root",
       "shared Python and Catalog if beneficial"
-    ]
+    ],
+    "pilot": {
+      "id": "RAO-3A-1",
+      "scope": "four engineering tools only; no dispatcher authority change",
+      "callsite_inventory": "GitHub code search by unique basename and pinned source inspection; retained historical entrypoints, caller specs and Import contract; external SWPC callers not enumerated",
+      "mappings": [
+        {
+          "legacy": "scripts/local-ai-harness",
+          "canonical": "tools/engineering/local-ai/local-ai-harness",
+          "callers": [
+            "docs/development/local-ai-development-guide.md",
+            "data/ic-support/benchmarks/stm32f103c/generated/README.md",
+            "scripts/tests/test-local-ai-harness.sh",
+            ".github/workflows/python-tests.yml"
+          ],
+          "mode": "100755",
+          "removal": "RAO-4 only after all callers and signed Work Order path contracts are retired or migrated"
+        },
+        {
+          "legacy": "scripts/plasma_path3_session_resume_probe.py",
+          "canonical": "tools/engineering/experiments/plasma_path3_session_resume_probe.py",
+          "callers": [
+            "docs/development/plasma-path3-direct-hardware-tools.md",
+            "scripts/tests/test_plasma_development_dispatch.py"
+          ],
+          "mode": "100644",
+          "removal": "RAO-4 only after all callers and signed Work Order path contracts are retired or migrated"
+        },
+        {
+          "legacy": "scripts/experiments/plasma_auto4_branch_probe.py",
+          "canonical": "tools/engineering/experiments/plasma_auto4_branch_probe.py",
+          "callers": [
+            "specs/engineering-dispatch/development-tasks-v1.json"
+          ],
+          "mode": "100644",
+          "removal": "RAO-4 only after all callers and signed Work Order path contracts are retired or migrated"
+        },
+        {
+          "legacy": "scripts/experiments/plasma_three_path_nine_nine.py",
+          "canonical": "tools/engineering/experiments/plasma_three_path_nine_nine.py",
+          "callers": [
+            "specs/engineering-dispatch/development-tasks-v1.json",
+            "software/python/tests/test_plasma_three_path_nine_nine.py",
+            "scripts/tests/test_plasma_engineering_runtime_v1.py"
+          ],
+          "mode": "100644",
+          "removal": "RAO-4 only after all callers and signed Work Order path contracts are retired or migrated"
+        }
+      ]
+    }
   },
   "notes": "# RAO-2 Component ownership (migration planning only)\nThis inventory is a source ownership and migration-planning contract, not a\nnew execution allowlist or product packager. The existing CBO-1A dependency\nboundary remains authoritative for CI routing. No product code, install paths,\nBundle v3, Root policy, CLI, or Path 2/3 authority is changed.\nThe manifest enumerates every tracked scripts file at the pinned baseline.\nComponent destinations are proposals, not proof that a script is safe to move.\nController wheelhouse is a dual-use source shipped as manager/prepare-venv.py. Only known shipment\nclosures are checked, not all possible artifacts or dynamic imports. Product\ncapable means it may ship, not that every member ships. The factory Bootstrap,\nfull-copy runtime, PS kit, and Engine admission inputs remain owned by their\nexisting executable inventories. The OPP diagnostic source kit is separate.\nController and PPU share Python sources today; neither package splitting nor\nCatalog promotion is included here.\nA source move must preserve existing installed paths and consumers, update\nthe actual packager/CI input mapping and verify source and artifact identity.\nPath 2 currently admits Python under scripts/, pl/, software/ and the\nscripts/plasmactl Bash entrypoint; tools/ is not automatically admitted.\nDo not widen that authority, relocate the trusted entrypoint or duplicate\nbuild logic merely for directory cleanup. Path 3 retains its exact Work Order\nand sandbox; shared tools are called only where already authorized.\nMigration sequence: classify and verify first, then non-shipping tools;\nboard configurations; Controller packaging; PS control plane/Root; shared\nPython/Catalog only if justified. Existing entrypoints remain until a separately\napproved migration preserves callers. SWPC new physical paths and full\ndynamic dependency closure remain unverified.",
   "classification_evidence": {
@@ -482,5 +571,9 @@
     "scripts/bluepill_bundle_v3_firmware_build.py": "Module docstring: offline fixture builder.",
     "scripts/build-native-bluepill-wordport.sh": "Header: deterministic C library build.",
     "scripts/plasma_trusted_z2_ci_artifact.py": "Module docstring: trusted Dispatcher handoff helper."
-  }
+  },
+  "inventory_roots": [
+    "scripts",
+    "tools/engineering"
+  ]
 }
