@@ -1,7 +1,7 @@
-"""STM32F3 exact source-review staging; no runtime or physical admission.
+"""Exact STM32F3 source-only qualification for the unified OpenOCD engine.
 
-This adapter is deliberately separate from the default registry until a reviewed
-source lock exists. A research receipt or candidate route never grants L2.
+Only explicitly reviewed cohorts may contribute L2. Acquisition receipts and
+candidate routes alone never confer programming qualification.
 """
 from __future__ import annotations
 
@@ -22,6 +22,24 @@ BATCHES = {"F3-B1": 73, "F3-B2": 67, "F3-B3": 38, "F3-B4": 14}
 IDS = {"0x439": 42, "0x438": 36, "0x422": 47, "0x446": 39, "0x432": 28}
 SIZES = (16, 32, 64, 128, 256, 384, 512)
 OPERATIONS = ("probe", "erase", "program", "read", "verify")
+REVIEWED_COHORTS = {"STM32F302_low": 14}
+F302_PINS = {"UFQFPN/32": ["23", "24"], "LQFP/48": ["34", "37"],
+             "LQFP/64": ["46", "49"], "WLCSP/49": ["B3", "A1"]}
+PROGRAMMING_PROFILE = "data/ic-support/profiles/programming/stm32f3-f302x6x8-flash-v1.json"
+GEOMETRY_PROFILES = {size: f"data/ic-support/profiles/memory-geometry/stm32f3-{size}k-2kpage-v1.json"
+                     for size in (32, 64)}
+REVIEWED_PROFILE_BLOBS = {
+    PROGRAMMING_PROFILE: "222ec6a190945c0546cd33e3a08cf3343dd8ab46",
+    GEOMETRY_PROFILES[32]: "22fd74ed27ee55599019dde8dd556d852b30ecd4",
+    GEOMETRY_PROFILES[64]: "6cbce709b55d89210fe3e6899014602866f7a4cf",
+}
+REVIEWED_DOC_HASHES = {
+    "rm0365": "0304bf90c9dd9efc89e0072b0c41b5c408e5b09bf00c9901dbacc4887d2bda3b",
+    "ds_f302_low": "4a5d8aab2b0eafd345193dee19b630b19c3f3897642b211f4e8220b60d8ce240",
+    "errata_07": "b4f76595c1d76626e8898a4096d94fd2d4ade87c98720dd8489c58574be32a59",
+}
+BLOCKED = ["mass_erase", "full_bank_erase", "readout_unlock", "option_erase",
+           "option_write", "security_mutation", "otp_program"]
 
 
 class QualificationError(ValueError):
@@ -49,17 +67,14 @@ def geometry(size):
 
 
 class Stm32F3QualificationProvider:
-    """Read-only staging provider implementing the existing registry interface.
+    """Validate exact reviewed source evidence; retain remaining candidates as L1."""
 
-    Only a future separately reviewed admission packet may expose SUPPORTED.
-    The draft lock is never accepted as that packet, even if edited to list keys.
-    """
-
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, catalog=None):
         packet, lock = load(root, PACKET), load(root, LOCK)
         require(packet["status"] == "research_only_not_admission"
-                and lock["status"] == "acquisition_pinned_review_pending"
-                and lock["reviewed_exact_keys"] == [], "research/admission boundary")
+                and lock["status"] == "partial_reviewed_source_only"
+                and lock["source_lock_id"] == "plasma-openocd-stm32f3-5088-draft-v1",
+                "research/admission boundary")
         require(lock["candidate_packet"] == {"path": PACKET,
                 "git_blob_sha1": blob_sha((root / PACKET).read_bytes())}, "candidate packet blob drift")
         require(lock["provider"]["target_config"] == CFG
@@ -122,20 +137,106 @@ class Stm32F3QualificationProvider:
                     and profile["program_unit_bytes_candidate"] == 2
                     and profile["low_voltage"] == (r["batch"] == "F3-B4"),
                     "cohort/profile mismatch: " + r["icpn"])
+        reviewed = [r for r in records if r["cohort"] in REVIEWED_COHORTS]
+        require(Counter(r["cohort"] for r in reviewed) == REVIEWED_COHORTS
+                and lock["reviewed_exact_keys"] == [[VENDOR, r["icpn"]] for r in reviewed]
+                and set(lock["reviewed_cohorts"]) == set(REVIEWED_COHORTS)
+                and lock["reviewed_profiles"] == REVIEWED_PROFILE_BLOBS,
+                "reviewed exact cohort or profile set drift")
+        require(all(docs[k]["sha256"] == digest for k, digest in REVIEWED_DOC_HASHES.items()),
+                "reviewed PDF source drift")
+        group = lock["reviewed_cohorts"]["STM32F302_low"]
+        require(group["programming_profile_path"] == PROGRAMMING_PROFILE
+                and group["geometry_paths"] == list(GEOMETRY_PROFILES.values())
+                and group["pin_routes"] == F302_PINS
+                and group["reviewed_rev_ids"] == ["0x1001"]
+                and group["source_ids"] == list(REVIEWED_DOC_HASHES)
+                and profiles["STM32F302_low"]["pin_routes_candidate"] == F302_PINS
+                and group["runtime_limits"], "reviewed route/revision evidence drift")
+        loaded = {}
+        for path, digest in REVIEWED_PROFILE_BLOBS.items():
+            require(blob_sha((root / path).read_bytes()) == digest, "profile blob drift: " + path)
+            value = load(root, path)
+            require(value["status"] == "reviewed_source_only"
+                    and value["provider_source_lock_id"] == lock["source_lock_id"]
+                    and value["evidence"], "profile provenance drift")
+            loaded[path] = value
+        programming = loaded[PROGRAMMING_PROFILE]
+        data = programming["data"]
+        require(programming["kind"] == "programming"
+                and programming["scope"]["base_devices"] == list(dict.fromkeys(r["base_device"] for r in reviewed))
+                and programming["scope"]["exact_device_id"] == "0x439"
+                and data["expected_device_id"] == "0x439"
+                and data["reviewed_rev_ids"] == ["0x1001"]
+                and data["device_id_register"] == "0xE0042000"
+                and data["flash_size_register"] == "0x1FFFF7CC"
+                and data["supported_flash_sizes_bytes"] == [32768, 65536]
+                and data["page_size_bytes"] == 2048
+                and data["program_granularity_bytes"] == 2
+                and data["flash_size_read_fail_closed"] is True
+                and data["user_flash_size_override_as_authority"] is False
+                and data["required_protection"] == {"rdp_level": 0, "wrp_unprotected": True}
+                and data["electrical"]["vdd_programming_v"] == {"min": 2.4, "max": 3.6}
+                and data["required_operations"] == list(OPERATIONS)
+                and data["disallowed_operations"] == BLOCKED, "programming profile semantics")
+        for size, path in GEOMETRY_PROFILES.items():
+            g = loaded[path]["data"]
+            require(loaded[path]["kind"] == "memory_geometry"
+                    and g["main_flash_size_bytes"] == size * 1024
+                    and g["page_size_bytes"] == 2048 and g["page_count"] == size // 2
+                    and g["program_granularity_bytes"] == 2
+                    and int(g["main_flash_end"], 16) == 0x08000000 + size * 1024 - 1,
+                    "geometry profile semantics")
+        for r in reviewed:
+            require(r["package"] in F302_PINS
+                    and r["base_device"] in programming["scope"]["base_devices"],
+                    "reviewed package or base mismatch")
+            if catalog is not None:
+                row = catalog.resolve(VENDOR, r["icpn"])
+                require(row is not None and row.production_admitted
+                        and row.identity_state == "IDENTIFIED" and row.mapping_status == "mapped"
+                        and row.target_config == CFG and row.base_device == r["base_device"]
+                        and row.package + "/" + str(row.pin_count) == r["package"]
+                        and row.flash_size == str(r["flash_size_bytes"] // 1024) + " KiB",
+                        "production exact identity mismatch: " + r["icpn"])
         self._records = {r["icpn"]: r for r in records}
+        self._reviewed = {r["icpn"]: r for r in reviewed}
         self._profiles = profiles
+        self._programming = programming
+        self._geometry = {size: loaded[path] for size, path in GEOMETRY_PROFILES.items()}
+        self._provider = lock["provider"]
+        self._limits = group["runtime_limits"]
 
     @property
     def reviewed_exact_keys(self):
-        return ()
+        return tuple((VENDOR, key) for key in self._reviewed)
 
     def lookup(self, manufacturer, exact_icpn):
-        # Never claim the registry authority for an unreviewed research candidate.
-        return None
+        return self.describe(manufacturer, exact_icpn) if manufacturer == VENDOR and exact_icpn in self._reviewed else None
 
     def describe(self, manufacturer, exact_icpn):
         if manufacturer != VENDOR or exact_icpn not in self._records:
             return {"software_state": "UNKNOWN", "reviewed": False}
+        if exact_icpn in self._reviewed:
+            entry = self._reviewed[exact_icpn]
+            size = entry["flash_size_bytes"]
+            return {"schema_version": "1.0.0", "registry_id": "plasma-openocd-stm32f3-5088-v1",
+                    "software_state": "SUPPORTED", "reviewed": True,
+                    "provider": {"provider_id": self._provider["provider_id"],
+                                 "version": self._provider["version"],
+                                 "source_commit": self._provider["source_commit"],
+                                 "runtime_id": self._provider["engine_id_x86_64"],
+                                 "target_config": CFG, "flash_driver": "stm32f1x"},
+                    "operations": {op: {"state": "SUPPORTED", "scope": "host_only_source_review"} for op in OPERATIONS},
+                    "programming": {"programming_profile_id": self._programming["profile_id"],
+                                    "memory_geometry_profile_id": self._geometry[size // 1024]["profile_id"],
+                                    "debug_transport": ["SWD"],
+                                    "electrical": deepcopy(self._programming["data"]["electrical"]),
+                                    "flash_geometry": geometry(size),
+                                    "blocked_operations": list(BLOCKED),
+                                    "backend_constraints": list(self._limits)},
+                    "installed_runtime_attested": False, "hardware_runtime_ready": False,
+                    "physical_programming_qualified": False}
         return {"software_state": "CANDIDATE", "reviewed": False,
                 "operations": {}, "programming": None,
                 "installed_runtime_attested": False,
@@ -151,4 +252,20 @@ class Stm32F3QualificationProvider:
         return {"record": deepcopy(record), "programming_candidate": deepcopy(profile),
                 "pin_route_candidate": deepcopy(profile["pin_routes_candidate"].get(record["package"])),
                 "geometry_candidate": geometry(record["flash_size_bytes"]),
-                "admission": "BLOCKED_PENDING_TECHNICAL_REVIEW"}
+                "admission": ("REVIEWED_SOURCE_ONLY" if exact_icpn in self._reviewed
+                              else "BLOCKED_PENDING_TECHNICAL_REVIEW")}
+
+
+def get_default_stm32f3_qualification_provider():
+    from .device_catalog import DeviceCatalogIntegrityError, get_default_device_catalog
+    from .runtime_evidence_root import default_runtime_evidence_root, source_files_available
+
+    root = default_runtime_evidence_root()
+    files = (PACKET, LOCK, CATALOG, *REVIEWED_PROFILE_BLOBS)
+    if not source_files_available(root, files):
+        return None
+    try:
+        return Stm32F3QualificationProvider(root, get_default_device_catalog())
+    except (QualificationError, OSError, KeyError, TypeError, ValueError) as exc:
+        raise DeviceCatalogIntegrityError(str(exc)) from exc
+
