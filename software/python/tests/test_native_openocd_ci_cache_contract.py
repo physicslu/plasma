@@ -180,7 +180,13 @@ RECIPE = "scripts/build-plasma-openocd.sh"
 
 def engine_step(name: str) -> str:
     section = ENGINE_WORKFLOW.split("      - name: " + name + "\n", 1)[1]
-    return textwrap.dedent(section.split("\n      - ", 1)[0].split("        run: |\n", 1)[1])
+    run = section.split("        run: |\n", 1)[1]
+    lines = []
+    for line in run.splitlines():
+        if line.strip() and not line.startswith(" " * 10):
+            break
+        lines.append(line)
+    return textwrap.dedent("\n".join(lines)) + "\n"
 
 
 def replica_policy(repo: Path, event: str, base: str, head: str, request: bool = False) -> dict:
