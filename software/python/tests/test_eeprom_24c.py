@@ -126,3 +126,58 @@ def test_verify_mismatch_and_short_read():
     p.transfer = lambda messages: (b"", b"")
     with pytest.raises(RuntimeError, match="EEPROM_READ_RESPONSE_INVALID"):
         p.read(0, 1, deadline=1)
+
+
+def test_exact_datasheet_profile_bundle_binding_plan_and_provider():
+    """Offline real OPF identity/plan + simulated IIC, not a managed Site Job."""
+    from pathlib import Path
+    from plasma_opf import bundle_v3 as b
+    from plasma_opf.profile_v2 import (
+        build_execution_plan, profile_from_resource_set, installed_capabilities,
+    )
+    path = Path(__file__).resolve().parents[3] / "examples/opf-at24c02c-host-only-route.json"
+    route = b.load_route(path)
+    assert route.flash_profile is None
+    with pytest.raises(b.BundleBuildError, match="ROUTE_SITE_INTERFACE_UNSUPPORTED"):
+        _ = route.site_interface
+    image = bytes(range(256))
+    bundle = b.build_user_image_bundle(route, image)
+    resource, asset = b.identity_from_archive(bundle.archive)
+    assert resource == b.resource_set_descriptor(route)
+    assert b"openocd" not in b.canonical_json(resource).lower()
+    assert "target_config" not in resource["constraints"]
+    assert "flash_base" not in resource["constraints"]
+    profile = profile_from_resource_set(resource)
+    caps = installed_capabilities(route.provider_id, (
+        {"id": "programming", "operations": ["program", "verify"],
+         "segmented": False, "finalizations": ["NO_RESET"]},
+        {"id": "read", "operations": ["read"], "segmented": False,
+         "finalizations": ["NO_RESET"]},
+    ))
+    binding = b.job_image_binding(resource, asset, ppu_id="host-test", site_id=1,
+                                  operation="programming", operations=["program", "verify"])
+    plan = build_execution_plan(profile, caps, job_id="host-eeprom-test",
+                                job_binding=binding, asset_set_sha256=bundle.archive_sha256)
+    assert plan.data["provider_id"] == "eeprom-24c"
+    assert plan.data["target_finalization"]["requested"] == "NO_RESET"
+    p, fake = setup(EepromGeometry(**plan.data["provider_settings"]))
+    for step in plan.data["steps"]:
+        for op in step["operations"]:
+            if op == "program":
+                p.program(binding["range"]["address"], image, deadline=1)
+            elif op == "verify":
+                assert p.verify(binding["range"]["address"], image, deadline=1) == image
+            else:
+                pytest.fail("unexpected operation")
+    assert fake.memory == image
+    with pytest.raises(b.BundleBuildError, match="JOB_OPERATION_NOT_IN_PROFILE"):
+        b.job_image_binding(resource, ppu_id="host-test", site_id=1,
+                            operation="programming", operations=["erase"], address=0, length=256)
+    # Unaligned partial images are legitimate for EEPROM, unlike Flash.
+    partial = b.image_asset_descriptor(resource, b"xy", load_address=7)
+    assert b.job_image_binding(resource, partial, ppu_id="host-test", site_id=1,
+                               operation="programming", operations=["program"])["range"] == {
+                                   "address": 7, "length": 2}
+    altered = dict(resource, constraints=dict(resource["constraints"], memory_size=257))
+    with pytest.raises(b.BundleBuildError, match="RESOURCE_NEUTRAL_PROFILE_MISMATCH"):
+        b.parse_resource_set(altered)
