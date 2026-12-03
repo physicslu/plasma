@@ -156,11 +156,17 @@ jobs:
           fi
           echo "required=$required" >> "$GITHUB_OUTPUT"
           echo "Controller product wheelhouse acceptance required: $required" >> "$GITHUB_STEP_SUMMARY"
+      - name: Resolve and lock Controller dependency and build-backend wheels
+        if: steps.wheelhouse-scope.outputs.required == 'true'
+        run: >-
+          python scripts/control-station-wheelhouse.py resolve-inputs
+          --project software/python --output "${{ runner.temp }}/controller-resolved-inputs"
       - name: Build Controller candidate offline wheelhouse (connected publisher)
         if: steps.wheelhouse-scope.outputs.required == 'true'
         run: >-
           python scripts/control-station-wheelhouse.py build
           --project software/python --wheelhouse "${{ runner.temp }}/controller-wheelhouse"
+          --resolved-inputs "${{ runner.temp }}/controller-resolved-inputs"
       - name: Install Controller wheelhouse with OS network denied (host-only)
         if: steps.wheelhouse-scope.outputs.required == 'true'
         run: |

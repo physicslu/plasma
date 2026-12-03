@@ -28,7 +28,7 @@ from email.parser import BytesParser
 SWAGGER_ASSET_WHEEL_SHA256 = "60c8399fd7d3e3b01510e14468709e3dea1a0e773ef920372d057392d736a1f9"
 
 
-def lock_bytes(directory: Path) -> bytes:
+def lock_bytes(directory: Path, *, required: set[str] | None = None) -> bytes:
     records = {}
     for wheel in sorted(directory.glob("*.whl")):
         if not wheel.is_file() or wheel.is_symlink():
@@ -52,7 +52,8 @@ def lock_bytes(directory: Path) -> bytes:
         if name == "fastapi-offline" and digest != SWAGGER_ASSET_WHEEL_SHA256:
             raise ValueError("unapproved Swagger asset wheel digest")
         records[name] = f"{name}=={version} --hash=sha256:{digest}"
-    required = {"plasma-multichannel", "fastapi", "uvicorn", "pydantic-core", "fastapi-offline"}
+    if required is None:
+        required = {"plasma-multichannel", "fastapi", "uvicorn", "pydantic-core", "fastapi-offline"}
     if not required <= records.keys():
         raise ValueError(f"missing Controller wheels: {sorted(required - records.keys())}")
     return ("\n".join(records[name] for name in sorted(records)) + "\n").encode("ascii")
@@ -98,6 +99,149 @@ def wheel_license_inventory(directory: Path) -> tuple[dict, dict[str, bytes]]:
                 "license_files": license_paths,
             }
     return records, notices
+
+
+RUNTIME_INPUT_WHEELS = {"fastapi", "uvicorn", "pydantic-core", "fastapi-offline", "pyyaml"}
+
+
+def _input_requirements(project: Path) -> dict:
+    # The existing build backend remains authoritative. Do not introduce
+    # a second list of application or runtime dependencies.
+    import tomllib
+    config = tomllib.loads((project / "pyproject.toml").read_text(encoding="utf-8"))
+    build_system = config["build-system"]
+    if build_system.get("build-backend") != "setuptools.build_meta" or build_system.get("backend-path"):
+        raise ValueError("locked wheel build requires the canonical setuptools backend")
+    runtime = [*config["project"]["dependencies"], *config["project"]["optional-dependencies"]["controller"]]
+    backend = list(build_system["requires"])
+    # Explicit wheel support also covers the older permitted setuptools versions.
+    backend.append("wheel")
+    return {"runtime": runtime, "backend": backend}
+
+
+def _resolver_environment() -> dict:
+    # Match the connected publisher's configured index but prevent
+    # user-site/PYTHONPATH from silently altering the build interpreter.
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("PYTHON")}
+    env["PYTHONNOUSERSITE"] = "1"
+    return env
+
+
+def _resolved_manifest(project: Path, inputs: Path) -> dict:
+    requirements = _input_requirements(project)
+    groups = {"runtime": RUNTIME_INPUT_WHEELS, "backend": {"setuptools", "wheel"}}
+    locks = {}
+    for name, required in groups.items():
+        folder = inputs / name
+        if folder.is_symlink() or not folder.is_dir():
+            raise ValueError("missing resolved wheel inputs: " + name)
+        lock = folder / "requirements.lock"
+        expected = lock_bytes(folder, required=required)
+        if lock.is_symlink() or not lock.is_file() or lock.read_bytes() != expected:
+            raise ValueError("resolved input lock mismatch: " + name)
+        if any(not p.is_file() or p.is_symlink() or (p.name != "requirements.lock" and p.suffix != ".whl")
+               for p in folder.iterdir()):
+            raise ValueError("unexpected resolved wheel input file")
+        if b"plasma-multichannel==" in expected:
+            raise ValueError("application distribution cannot enter dependency inputs")
+        locks[name] = hashlib.sha256(expected).hexdigest()
+    return {"schema": "plasma.controller.resolved-inputs.v1",
+            "target": release_target(), "python_version": platform.python_version(),
+            "python_implementation": sys.implementation.name,
+            "pyproject_sha256": hashlib.sha256((project / "pyproject.toml").read_bytes()).hexdigest(),
+            "requirements": requirements, "locks_sha256": locks}
+
+
+def resolve_inputs(project: Path, inputs: Path) -> dict:
+    """Connected dependency resolution, before any application wheel is built.
+
+    This creates an immutable candidate input lock, not a claim that future
+    package-index resolutions will pick the same dependency versions.
+    """
+    inputs.mkdir(parents=True, exist_ok=False)
+    try:
+        requirements = _input_requirements(project)
+        for name, required in (("runtime", RUNTIME_INPUT_WHEELS), ("backend", {"setuptools", "wheel"})):
+            folder = inputs / name
+            folder.mkdir()
+            subprocess.run([sys.executable, "-m", "pip", "--disable-pip-version-check",
+                            "download", "--only-binary=:all:", "--dest", str(folder),
+                            *requirements[name]], check=True, env=_resolver_environment())
+            (folder / "requirements.lock").write_bytes(lock_bytes(folder, required=required))
+        manifest = _resolved_manifest(project, inputs)
+        (inputs / "resolved.json").write_text(json.dumps(manifest, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+        return manifest
+    except BaseException:
+        shutil.rmtree(inputs, ignore_errors=True)
+        raise
+
+
+def validate_resolved_inputs(project: Path, inputs: Path) -> dict:
+    manifest_file = inputs / "resolved.json"
+    if inputs.is_symlink() or manifest_file.is_symlink() or not manifest_file.is_file():
+        raise ValueError("missing resolved input manifest")
+    if {p.name for p in inputs.iterdir()} != {"runtime", "backend", "resolved.json"}:
+        raise ValueError("unexpected resolved input layout")
+    manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+    if manifest != _resolved_manifest(project, inputs):
+        raise ValueError("resolved wheel input identity mismatch")
+    return manifest
+
+
+def build_locked(project: Path, directory: Path, inputs: Path) -> None:
+    """Build the application wheel from verified, pre-resolved binary inputs."""
+    project, inputs = project.resolve(), inputs.resolve()
+    validate_resolved_inputs(project, inputs)
+    directory.mkdir(parents=True, exist_ok=False)
+    try:
+        with tempfile.TemporaryDirectory(prefix="plasma-controller-wheel-builder-") as temporary:
+            root = Path(temporary)
+            env_root = root / "venv"
+            venv.EnvBuilder(with_pip=True, system_site_packages=False).create(env_root)
+            python = env_root / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+            backend = inputs / "backend"
+            env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("PIP_", "PYTHON"))}
+            env["PIP_CONFIG_FILE"] = os.devnull
+            env["PIP_NO_INDEX"] = "1"
+            env["PYTHONNOUSERSITE"] = "1"
+            subprocess.run([str(python), "-I", "-B", "-m", "pip", "--disable-pip-version-check",
+                            "install", "--no-index", "--only-binary=:all:", "--require-hashes",
+                            "--find-links", str(backend), "-r", str(backend / "requirements.lock")],
+                           env=env, check=True)
+            # Clean staging prevents stale build/egg-info from affecting output.
+            import tomllib
+            config = tomllib.loads((project / "pyproject.toml").read_text(encoding="utf-8"))
+            source = root / "source"
+            source.mkdir()
+            for name in ("pyproject.toml", config["project"]["readme"]):
+                shutil.copyfile(project / name, source / name)
+            for package in config["tool"]["setuptools"]["packages"]:
+                if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", package):
+                    raise ValueError("unsupported package layout for locked build")
+                shutil.copytree(project / package, source / package,
+                                ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"))
+            subprocess.run([str(python), "-I", "-B", "-m", "pip", "--disable-pip-version-check",
+                            "wheel", "--no-index", "--no-deps", "--no-build-isolation",
+                            "--only-binary=:all:", "--wheel-dir", str(directory.resolve()), str(source)],
+                           env=env, check=True)
+        application = list(directory.glob("*.whl"))
+        if len(application) != 1 or not application[0].name.startswith("plasma_multichannel-"):
+            raise ValueError("locked build did not create exactly one application wheel")
+        for wheel in (inputs / "runtime").glob("*.whl"):
+            shutil.copyfile(wheel, directory / wheel.name)
+        (directory / "requirements.lock").write_bytes(lock_bytes(directory))
+        # Keep the existing final wheelhouse lock/installation contract.
+        # A resolved input changed during building must not be published.
+        validate_resolved_inputs(project, inputs)
+        resolved = (inputs / "runtime" / "requirements.lock").read_text(encoding="ascii").splitlines()
+        output = (directory / "requirements.lock").read_text(encoding="ascii").splitlines()
+        if set(output) - set(resolved) != {line for line in output if line.startswith("plasma-multichannel==")}:
+            raise ValueError("locked application build changed runtime dependencies")
+        if not set(resolved) <= set(output):
+            raise ValueError("locked application build omitted runtime dependency")
+    except BaseException:
+        shutil.rmtree(directory, ignore_errors=True)
+        raise
 
 
 def build(project: Path, directory: Path) -> None:
@@ -387,6 +531,10 @@ def main() -> None:
     builder = commands.add_parser("build")
     builder.add_argument("--project", type=Path, required=True)
     builder.add_argument("--wheelhouse", type=Path, required=True)
+    builder.add_argument("--resolved-inputs", type=Path)
+    resolver = commands.add_parser("resolve-inputs")
+    resolver.add_argument("--project", type=Path, required=True)
+    resolver.add_argument("--output", type=Path, required=True)
     installer = commands.add_parser("install")
     installer.add_argument("--wheelhouse", type=Path, required=True)
     installer.add_argument("--venv", type=Path, required=True)
@@ -402,7 +550,12 @@ def main() -> None:
     smoke_parser.add_argument("--launcher", type=Path)
     args = parser.parse_args()
     if args.command == "build":
-        build(args.project, args.wheelhouse)
+        if args.resolved_inputs is None:
+            build(args.project, args.wheelhouse)
+        else:
+            build_locked(args.project, args.wheelhouse, args.resolved_inputs)
+    elif args.command == "resolve-inputs":
+        print(json.dumps(resolve_inputs(args.project, args.output), sort_keys=True))
     elif args.command == "install":
         install(args.wheelhouse, args.venv)
     elif args.command == "prepare-release":

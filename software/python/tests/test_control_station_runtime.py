@@ -312,3 +312,52 @@ def test_native_rollback_fixture_targets_only_activation_boundary():
     ]
     with pytest.raises(RuntimeError, match="injection point changed"):
         fixture.inject_msi_failure("<Wix/>")
+
+
+def test_controller_resolved_inputs_bind_dependency_bytes_and_project(tmp_path: Path) -> None:
+    import shutil
+    tool_spec = importlib.util.spec_from_file_location(
+        "wheelhouse_input_fixture", ROOT / "scripts/control-station-wheelhouse.py")
+    assert tool_spec and tool_spec.loader
+    tool = importlib.util.module_from_spec(tool_spec)
+    tool_spec.loader.exec_module(tool)
+    project = tmp_path / "project"
+    project.mkdir()
+    shutil.copyfile(ROOT / "software/python/pyproject.toml", project / "pyproject.toml")
+    inputs = tmp_path / "inputs"
+    inputs.mkdir()
+    # Synthetic metadata-only wheels are for lock validation only; the
+    # existing connected CI publisher performs the real wheel build/install.
+    for group, names in (("runtime", tool.RUNTIME_INPUT_WHEELS - {"fastapi-offline"}),
+                         ("backend", {"setuptools", "wheel"})):
+        folder = inputs / group
+        folder.mkdir()
+        for name in sorted(names):
+            filename = name.replace("-", "_")
+            with zipfile.ZipFile(folder / f"{filename}-1.0-py3-none-any.whl", "w") as archive:
+                archive.writestr(f"{filename}-1.0.dist-info/METADATA",
+                                 f"Metadata-Version: 2.1\nName: {name}\nVersion: 1.0\n")
+    # The existing canonical validator pins the real Swagger wheel. Do not
+    # weaken that digest rule for a synthetic wheel.
+    required = set(tool.RUNTIME_INPUT_WHEELS)
+    with pytest.raises(ValueError, match="missing Controller wheels"):
+        tool.lock_bytes(inputs / "runtime", required=required)
+    # Test the generic lock parser with its actual complete synthetic input
+    # set; full resolver and pinned Swagger validation run in CI.
+    tool.RUNTIME_INPUT_WHEELS = required - {"fastapi-offline"}
+    for group, names in (("runtime", tool.RUNTIME_INPUT_WHEELS), ("backend", {"setuptools", "wheel"})):
+        folder = inputs / group
+        (folder / "requirements.lock").write_bytes(tool.lock_bytes(folder, required=names))
+    manifest = tool._resolved_manifest(project, inputs)
+    (inputs / "resolved.json").write_text(json.dumps(manifest), encoding="utf-8")
+    assert tool.validate_resolved_inputs(project, inputs) == manifest
+    wheel = next((inputs / "runtime").glob("*.whl"))
+    original = wheel.read_bytes()
+    wheel.write_bytes(original + b"corrupt")
+    with pytest.raises(ValueError, match="resolved input lock mismatch"):
+        tool.validate_resolved_inputs(project, inputs)
+    wheel.write_bytes(original)
+    with (project / "pyproject.toml").open("a", encoding="utf-8") as stream:
+        stream.write("\n# changed recipe\n")
+    with pytest.raises(ValueError, match="identity mismatch"):
+        tool.validate_resolved_inputs(project, inputs)

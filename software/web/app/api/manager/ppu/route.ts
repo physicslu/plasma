@@ -5,6 +5,9 @@ import {
   managerRoutingRequired,
   resolveManagerPpuAlias,
   validPpuAlias,
+  publicMockAliasAllowed,
+  publicMockDenied,
+  publicMockDemo,
 } from "../manager-bff";
 
 function responseHeaders(extra?: Record<string, string>): HeadersInit {
@@ -34,7 +37,7 @@ export async function GET(request: Request): Promise<Response> {
     managerApiBase();
     const ppuAlias = await resolveManagerPpuAlias(request);
     return Response.json(
-      { ok: true, managed: true, configured: true, ppu_alias: ppuAlias },
+      { ok: true, managed: true, configured: true, ppu_alias: ppuAlias, public_mock_demo: publicMockDemo() },
       { status: 200, headers: responseHeaders() },
     );
   } catch {
@@ -84,6 +87,7 @@ export async function POST(request: Request): Promise<Response> {
     );
   }
   const alias = record.ppu_alias.trim();
+  if (!publicMockAliasAllowed(alias)) return publicMockDenied();
 
   try {
     if (!await managerPpuAliasIsCommissioned(alias)) {

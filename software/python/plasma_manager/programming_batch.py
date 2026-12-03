@@ -1203,6 +1203,17 @@ class ProgrammingBatchCoordinator:
             # start is consumed and before any PPU is read or reserved.
             classes = {alias: self.workflow.ppu_class(alias) for alias in aliases}
             ppu_class = batch_ppu_class(classes)
+            batch_id = secrets.token_hex(16)
+            mock_settings_path = os.environ.get("PLASMA_MOCK_RUNTIME_PROFILE_PATH")
+            mock_runtime = None
+            if ppu_class == PPU_CLASS_MOCK and mock_settings_path:
+                from plasma_web.mock_runtime_settings import MockRuntimeSettingsController
+                try:
+                    mock_runtime = MockRuntimeSettingsController(
+                        mock_settings_path).execution_snapshot(batch_id)
+                except Exception as exc:
+                    raise ProgrammingError(503, "mock_runtime_settings_unavailable",
+                                           "Mock runtime settings could not be read") from exc
             # The token is an idempotency guard, never an authority, and it is
             # not issued under a PPU: every Target's own authority was checked
             # on its own just above (§5.3, §5.8). No Target Set ordering can
@@ -1223,7 +1234,7 @@ class ProgrammingBatchCoordinator:
                      for target in targets for site in target["site_ids"]]
             accepted_at = _now()
             batch = {
-                "schema": BATCH_SCHEMA, "batch_id": secrets.token_hex(16),
+                "schema": BATCH_SCHEMA, "batch_id": batch_id,
                 "start_id": start_id,
                 "targets": [dict(target, site_ids=list(target["site_ids"]))
                             for target in targets],
@@ -1238,6 +1249,7 @@ class ProgrammingBatchCoordinator:
                 # mock | physical | unknown. A MOCK Batch's counts are never
                 # production quantities (D4); a record without it predates M2.
                 "ppu_class": ppu_class,
+                "mock_runtime": mock_runtime,
                 "policy": policy, "state": "running",
                 "execution_status": "RUNNING", "outcome": None, "reason": None,
                 "stop_requested": False, "failure_domain": None, "units": units,
@@ -2066,9 +2078,16 @@ class ProgrammingBatchCoordinator:
                 # starting is a durable dispatch reservation. StopQueuing
                 # forbids subsequent reservations, never cancels committed work.
                 # Release the Journal lock before Start/spawn/remote I/O.
+                mock_kwargs = {}
+                if batch.get("mock_runtime"):
+                    mock_kwargs["mock_runtime"] = {
+                        **batch["mock_runtime"], "facility_id": "standalone-mock",
+                        "ppu_id": plan["job_binding"]["ppu_id"], "site_id": site,
+                        "round_index": cycle["index"] * 1000 + number,
+                    }
                 started = self.workflow.start(
                     alias, {"plan_id": plan["plan_id"], "confirm": "PROGRAM"},
-                    execution_owner_id=batch["batch_id"])["run"]
+                    execution_owner_id=batch["batch_id"], **mock_kwargs)["run"]
             except ProgrammingError as exc:
                 if exc.code == "manager_shared_control_failure":
                     with self._lock:

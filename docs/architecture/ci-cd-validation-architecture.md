@@ -400,3 +400,17 @@ runtime packager. On miss it retains canonical publication. macOS/Windows
 and Render/SWPC live preparation are unchanged; no cross-platform cache
 compatibility or live deployment claim. The ICPN workflow also exercises
 local cold-to-warm restore of actual product snapshot bytes on a miss.
+
+Controller C04 input locking: the existing wheelhouse producer now offers
+an explicit connected resolve-inputs operation. It resolves runtime and
+build-backend binary wheels into separate exact-hash locks before the
+application build. The optional locked build creates a temporary isolated
+builder, installs the locked backend without an index, builds the
+application from clean staging without dependency resolution/build
+isolation, then assembles the unchanged offline wheelhouse format and
+verifies dependency bytes. Existing build callers remain compatible.
+Python PS CI uses this path and retains its network-denied installation
+and Manager smoke. This is a pre-build lock for a resolved candidate, not
+yet a persistent cross-run dependency lock or C05 cache: an index
+resolution still occurs for each candidate until qualified input reuse
+is implemented. No dependency version or hash was invented.

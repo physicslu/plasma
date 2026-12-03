@@ -1450,6 +1450,18 @@ def test_u7_a_run_without_its_batch_reservation_is_blocked_before_any_job_post(t
     assert gateway.resource_reservation is None
 
 
+def test_physical_plan_refuses_mock_runtime_snapshot_before_job_submission(tmp_path):
+    workflow, _coordinator, gateway = make(tmp_path)
+    planned = workflow.plan(ALIAS, plan_body())["plan"]
+    with pytest.raises(ProgrammingError) as denied:
+        BundleProgrammingWorkflow.start(
+            workflow, ALIAS, {"plan_id": planned["plan_id"], "confirm": CONFIRM_TOKEN},
+            execution_owner_id="physical-batch", mock_runtime={"profile": {}})
+    assert denied.value.code == "mock_runtime_class_required"
+    assert planned["plan_id"] in workflow._plans
+    assert gateway.posts == []
+
+
 # ------------------------------------- Programming Profile v2 Phase 2 (Manager)
 #
 # The Manager derives the Profile from the Route's Resource Set, plans with the
