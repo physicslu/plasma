@@ -22,21 +22,199 @@ BATCHES = {"F3-B1": 73, "F3-B2": 67, "F3-B3": 38, "F3-B4": 14}
 IDS = {"0x439": 42, "0x438": 36, "0x422": 47, "0x446": 39, "0x432": 28}
 SIZES = (16, 32, 64, 128, 256, 384, 512)
 OPERATIONS = ("probe", "erase", "program", "read", "verify")
-REVIEWED_COHORTS = {"STM32F302_low": 14}
-F302_PINS = {"UFQFPN/32": ["23", "24"], "LQFP/48": ["34", "37"],
-             "LQFP/64": ["46", "49"], "WLCSP/49": ["B3", "A1"]}
-PROGRAMMING_PROFILE = "data/ic-support/profiles/programming/stm32f3-f302x6x8-flash-v1.json"
+REVIEWED_COHORTS = {"STM32F302_low":14,"STM32F301":24,"STM32F302_mid":21,"STM32F303_mid":23}
 GEOMETRY_PROFILES = {size: f"data/ic-support/profiles/memory-geometry/stm32f3-{size}k-2kpage-v1.json"
-                     for size in (32, 64)}
+                     for size in (32, 64, 128, 256)}
 REVIEWED_PROFILE_BLOBS = {
-    PROGRAMMING_PROFILE: "222ec6a190945c0546cd33e3a08cf3343dd8ab46",
-    GEOMETRY_PROFILES[32]: "22fd74ed27ee55599019dde8dd556d852b30ecd4",
-    GEOMETRY_PROFILES[64]: "6cbce709b55d89210fe3e6899014602866f7a4cf",
+    "data/ic-support/profiles/programming/stm32f3-f302x6x8-flash-v1.json": "222ec6a190945c0546cd33e3a08cf3343dd8ab46",
+    "data/ic-support/profiles/memory-geometry/stm32f3-32k-2kpage-v1.json": "f087619baeb7061dd6ac1ac1b42c9c93271649d9",
+    "data/ic-support/profiles/memory-geometry/stm32f3-64k-2kpage-v1.json": "059dacf20e8b36880119d8b1daa41c4467e61032",
+    "data/ic-support/profiles/programming/stm32f3-f301x6x8-flash-v1.json": "0a16f5ac875edea90547ac04701294f7d079896f",
+    "data/ic-support/profiles/programming/stm32f3-f302xbc-flash-v1.json": "31f55535a10f86ef7fa44ae0ac3287de237649a9",
+    "data/ic-support/profiles/programming/stm32f3-f303xbc-flash-v1.json": "53866a3061d37eb043ad18815fa05ee45f4ced4c",
+    "data/ic-support/profiles/memory-geometry/stm32f3-128k-2kpage-v1.json": "654ac8cfafc89c9e06bdcd0dcb51f45e6f5a373b",
+    "data/ic-support/profiles/memory-geometry/stm32f3-256k-2kpage-v1.json": "85b860677f64bee795176ee782f52e4af6f588e0"
 }
 REVIEWED_DOC_HASHES = {
     "rm0365": "0304bf90c9dd9efc89e0072b0c41b5c408e5b09bf00c9901dbacc4887d2bda3b",
     "ds_f302_low": "4a5d8aab2b0eafd345193dee19b630b19c3f3897642b211f4e8220b60d8ce240",
     "errata_07": "b4f76595c1d76626e8898a4096d94fd2d4ade87c98720dd8489c58574be32a59",
+    "rm0366": "5ee49c8c5a61b1e993d840f886026ed5378993b5aee48dd3b935ece73d8d9d99",
+    "ds_f301": "9ae9edf84cf1c039e26a373c9211f84081a3a587e4006f457aed1c822e16f769",
+    "errata_05": "d7b35d1bdbc28f2607ff640ebfaa4f4189bd459b80c0188cfc003b8de4120f31",
+    "ds_f302_mid": "10a072d58aca58c4a34a9013d9c3a32b333dfeaa677222e4784cfd22275483af",
+    "errata_03": "7bd37aeee47a5c78db5b7bc8f473dea12842c5244081002ac4b662cbc1be0512",
+    "rm0316": "0d4efd7c5fc50c56635a45e6bb20c7ad1709aac7d5adbb7a5c691f58bd93f124",
+    "ds_f303_mid": "46c415ce4e7e8ebdf8b2e7aff3e5c8735ee8f565064ab45d13604b94f5074528",
+    "errata_01": "4d118005fdf1d2d847cc82033463cfca80b2eae2bc42e352aea4cd00eb1492cf"
+}
+REVIEWED_COHORT_EVIDENCE = {
+    "STM32F302_low": {
+        "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f302x6x8-flash-v1.json",
+        "geometry_paths": [
+            "data/ic-support/profiles/memory-geometry/stm32f3-32k-2kpage-v1.json",
+            "data/ic-support/profiles/memory-geometry/stm32f3-64k-2kpage-v1.json"
+        ],
+        "reviewed_rev_ids": [
+            "0x1001"
+        ],
+        "pin_routes": {
+            "UFQFPN/32": [
+                "23",
+                "24"
+            ],
+            "LQFP/48": [
+                "34",
+                "37"
+            ],
+            "LQFP/64": [
+                "46",
+                "49"
+            ],
+            "WLCSP/49": [
+                "B3",
+                "A1"
+            ]
+        },
+        "source_ids": [
+            "rm0365",
+            "ds_f302_low",
+            "errata_07"
+        ],
+        "runtime_limits": [
+            "Exact capacity and DEV_ID/REV_ID required; no driver fallback or override authority",
+            "Halted main-Flash operations only; no whole-bank erase because pinned driver selects mass erase",
+            "RDP0 and WRP unprotected required; no option mutation or unlock",
+            "SWD only; VDD 2.4–3.6 V is a conservative qualification subset of the datasheet range, VDDA >= VDD; target clock and flash wait states valid",
+            "12 KiB work area within 16 KiB SRAM; no claim of installed runtime enforcement"
+        ]
+    },
+    "STM32F301": {
+        "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f301x6x8-flash-v1.json",
+        "geometry_paths": [
+            "data/ic-support/profiles/memory-geometry/stm32f3-32k-2kpage-v1.json",
+            "data/ic-support/profiles/memory-geometry/stm32f3-64k-2kpage-v1.json"
+        ],
+        "reviewed_rev_ids": [
+            "0x1001"
+        ],
+        "pin_routes": {
+            "LQFP/32": [
+                "23",
+                "24"
+            ],
+            "UFQFPN/32": [
+                "23",
+                "24"
+            ],
+            "LQFP/48": [
+                "34",
+                "37"
+            ],
+            "LQFP/64": [
+                "46",
+                "49"
+            ],
+            "WLCSP/49": [
+                "B3",
+                "A1"
+            ]
+        },
+        "source_ids": [
+            "rm0366",
+            "ds_f301",
+            "errata_05"
+        ],
+        "runtime_limits": [
+            "Exact capacity and DEV_ID/REV_ID required; no driver fallback or override authority",
+            "Halted main-Flash operations only; no whole-bank erase because pinned driver selects mass erase",
+            "RDP0 and WRP unprotected required; no option mutation or unlock",
+            "SWD only; VDD 2.4–3.6 V is a conservative qualification subset of the datasheet range, VDDA >= VDD; target clock and flash wait states valid",
+            "12 KiB work area within 16 KiB SRAM; no claim of installed runtime enforcement"
+        ]
+    },
+    "STM32F302_mid": {
+        "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f302xbc-flash-v1.json",
+        "geometry_paths": [
+            "data/ic-support/profiles/memory-geometry/stm32f3-128k-2kpage-v1.json",
+            "data/ic-support/profiles/memory-geometry/stm32f3-256k-2kpage-v1.json"
+        ],
+        "reviewed_rev_ids": [
+            "0x1001",
+            "0x1003"
+        ],
+        "pin_routes": {
+            "LQFP/48": [
+                "34",
+                "37"
+            ],
+            "LQFP/64": [
+                "46",
+                "49"
+            ],
+            "LQFP/100": [
+                "72",
+                "76"
+            ],
+            "WLCSP/100": [
+                "E3",
+                "C2"
+            ]
+        },
+        "source_ids": [
+            "rm0365",
+            "ds_f302_mid",
+            "errata_03"
+        ],
+        "runtime_limits": [
+            "Exact capacity and DEV_ID/REV_ID required; no driver fallback or override authority",
+            "Halted main-Flash operations only; no whole-bank erase because pinned driver selects mass erase",
+            "RDP0 and WRP unprotected required; no option mutation or unlock",
+            "SWD only; VDD 2.4–3.6 V is a conservative qualification subset of the datasheet range, VDDA >= VDD; target clock and flash wait states valid",
+            "OpenOCD loader and data confined to first 12 KiB of main SRAM; no CCM or work-area override (ES0231/ES0204 section 2.2.2; revision Z 16 KiB address-offset hazard; Y fixed); no installed runtime enforcement claim"
+        ]
+    },
+    "STM32F303_mid": {
+        "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f303xbc-flash-v1.json",
+        "geometry_paths": [
+            "data/ic-support/profiles/memory-geometry/stm32f3-128k-2kpage-v1.json",
+            "data/ic-support/profiles/memory-geometry/stm32f3-256k-2kpage-v1.json"
+        ],
+        "reviewed_rev_ids": [
+            "0x1001",
+            "0x1003"
+        ],
+        "pin_routes": {
+            "LQFP/48": [
+                "34",
+                "37"
+            ],
+            "LQFP/64": [
+                "46",
+                "49"
+            ],
+            "LQFP/100": [
+                "72",
+                "76"
+            ],
+            "WLCSP/100": [
+                "E3",
+                "C2"
+            ]
+        },
+        "source_ids": [
+            "rm0316",
+            "ds_f303_mid",
+            "errata_01"
+        ],
+        "runtime_limits": [
+            "Exact capacity and DEV_ID/REV_ID required; no driver fallback or override authority",
+            "Halted main-Flash operations only; no whole-bank erase because pinned driver selects mass erase",
+            "RDP0 and WRP unprotected required; no option mutation or unlock",
+            "SWD only; VDD 2.4–3.6 V is a conservative qualification subset of the datasheet range, VDDA >= VDD; target clock and flash wait states valid",
+            "OpenOCD loader and data confined to first 12 KiB of main SRAM; no CCM or work-area override (ES0231/ES0204 section 2.2.2; revision Z 16 KiB address-offset hazard; Y fixed); no installed runtime enforcement claim"
+        ]
+    }
 }
 BLOCKED = ["mass_erase", "full_bank_erase", "readout_unlock", "option_erase",
            "option_write", "security_mutation", "otp_program"]
@@ -145,14 +323,6 @@ class Stm32F3QualificationProvider:
                 "reviewed exact cohort or profile set drift")
         require(all(docs[k]["sha256"] == digest for k, digest in REVIEWED_DOC_HASHES.items()),
                 "reviewed PDF source drift")
-        group = lock["reviewed_cohorts"]["STM32F302_low"]
-        require(group["programming_profile_path"] == PROGRAMMING_PROFILE
-                and group["geometry_paths"] == list(GEOMETRY_PROFILES.values())
-                and group["pin_routes"] == F302_PINS
-                and group["reviewed_rev_ids"] == ["0x1001"]
-                and group["source_ids"] == list(REVIEWED_DOC_HASHES)
-                and profiles["STM32F302_low"]["pin_routes_candidate"] == F302_PINS
-                and group["runtime_limits"], "reviewed route/revision evidence drift")
         loaded = {}
         for path, digest in REVIEWED_PROFILE_BLOBS.items():
             require(blob_sha((root / path).read_bytes()) == digest, "profile blob drift: " + path)
@@ -161,24 +331,41 @@ class Stm32F3QualificationProvider:
                     and value["provider_source_lock_id"] == lock["source_lock_id"]
                     and value["evidence"], "profile provenance drift")
             loaded[path] = value
-        programming = loaded[PROGRAMMING_PROFILE]
-        data = programming["data"]
-        require(programming["kind"] == "programming"
-                and programming["scope"]["base_devices"] == list(dict.fromkeys(r["base_device"] for r in reviewed))
-                and programming["scope"]["exact_device_id"] == "0x439"
-                and data["expected_device_id"] == "0x439"
-                and data["reviewed_rev_ids"] == ["0x1001"]
-                and data["device_id_register"] == "0xE0042000"
-                and data["flash_size_register"] == "0x1FFFF7CC"
-                and data["supported_flash_sizes_bytes"] == [32768, 65536]
-                and data["page_size_bytes"] == 2048
-                and data["program_granularity_bytes"] == 2
-                and data["flash_size_read_fail_closed"] is True
-                and data["user_flash_size_override_as_authority"] is False
-                and data["required_protection"] == {"rdp_level": 0, "wrp_unprotected": True}
-                and data["electrical"]["vdd_programming_v"] == {"min": 2.4, "max": 3.6}
-                and data["required_operations"] == list(OPERATIONS)
-                and data["disallowed_operations"] == BLOCKED, "programming profile semantics")
+        programming_by_cohort = {}
+        for cohort, expected in REVIEWED_COHORT_EVIDENCE.items():
+            group = lock["reviewed_cohorts"][cohort]
+            candidate = profiles[cohort]
+            cohort_records = [r for r in reviewed if r["cohort"] == cohort]
+            require(all(group[key] == value for key, value in expected.items())
+                    and group["pin_routes"] == candidate["pin_routes_candidate"]
+                    and group["reviewed_rev_ids"] == candidate["revision_ids_observed"]
+                    and group["source_ids"] == [candidate[k] for k in ("reference_manual", "datasheet", "errata")],
+                    "reviewed route/revision evidence drift: " + cohort)
+            programming = loaded[group["programming_profile_path"]]
+            data = programming["data"]
+            sizes = sorted({r["flash_size_bytes"] for r in cohort_records})
+            require(programming["kind"] == "programming"
+                    and programming["scope"]["base_devices"] == list(dict.fromkeys(r["base_device"] for r in cohort_records))
+                    and programming["scope"]["exact_device_id"] == candidate["device_id"]
+                    and data["expected_device_id"] == candidate["device_id"]
+                    and data["reviewed_rev_ids"] == group["reviewed_rev_ids"]
+                    and data["device_id_register"] == "0xE0042000"
+                    and data["flash_size_register"] == "0x1FFFF7CC"
+                    and data["supported_flash_sizes_bytes"] == sizes
+                    and group["geometry_paths"] == [GEOMETRY_PROFILES[size // 1024] for size in sizes]
+                    and data["page_size_bytes"] == 2048
+                    and data["program_granularity_bytes"] == 2
+                    and data["flash_size_read_fail_closed"] is True
+                    and data["user_flash_size_override_as_authority"] is False
+                    and data["required_protection"] == {"rdp_level": 0, "wrp_unprotected": True}
+                    and data["electrical"]["vdd_programming_v"] == {"min": 2.4, "max": 3.6}
+                    and data["work_area"]["start"] == "0x20000000"
+                    and data["work_area"]["size_bytes"] == 12288
+                    and data["work_area"]["available_sram_bytes"] >= 16384
+                    and data["required_operations"] == list(OPERATIONS)
+                    and data["disallowed_operations"] == BLOCKED,
+                    "programming profile semantics: " + cohort)
+            programming_by_cohort[cohort] = programming
         for size, path in GEOMETRY_PROFILES.items():
             g = loaded[path]["data"]
             require(loaded[path]["kind"] == "memory_geometry"
@@ -188,7 +375,9 @@ class Stm32F3QualificationProvider:
                     and int(g["main_flash_end"], 16) == 0x08000000 + size * 1024 - 1,
                     "geometry profile semantics")
         for r in reviewed:
-            require(r["package"] in F302_PINS
+            group = REVIEWED_COHORT_EVIDENCE[r["cohort"]]
+            programming = programming_by_cohort[r["cohort"]]
+            require(r["package"] in group["pin_routes"]
                     and r["base_device"] in programming["scope"]["base_devices"],
                     "reviewed package or base mismatch")
             if catalog is not None:
@@ -202,10 +391,10 @@ class Stm32F3QualificationProvider:
         self._records = {r["icpn"]: r for r in records}
         self._reviewed = {r["icpn"]: r for r in reviewed}
         self._profiles = profiles
-        self._programming = programming
+        self._programming = programming_by_cohort
         self._geometry = {size: loaded[path] for size, path in GEOMETRY_PROFILES.items()}
         self._provider = lock["provider"]
-        self._limits = group["runtime_limits"]
+        self._limits = {cohort: group["runtime_limits"] for cohort, group in REVIEWED_COHORT_EVIDENCE.items()}
 
     @property
     def reviewed_exact_keys(self):
@@ -220,6 +409,8 @@ class Stm32F3QualificationProvider:
         if exact_icpn in self._reviewed:
             entry = self._reviewed[exact_icpn]
             size = entry["flash_size_bytes"]
+            cohort = entry["cohort"]
+            programming = self._programming[cohort]
             return {"schema_version": "1.0.0", "registry_id": "plasma-openocd-stm32f3-5088-v1",
                     "software_state": "SUPPORTED", "reviewed": True,
                     "provider": {"provider_id": self._provider["provider_id"],
@@ -228,14 +419,14 @@ class Stm32F3QualificationProvider:
                                  "runtime_id": self._provider["engine_id_x86_64"],
                                  "target_config": CFG, "flash_driver": "stm32f1x"},
                     "operations": {op: {"state": "SUPPORTED", "scope": "host_only_source_review"} for op in OPERATIONS},
-                    "programming": {"programming_profile_id": self._programming["profile_id"],
+                    "programming": {"programming_profile_id": programming["profile_id"],
                                     "memory_geometry_profile_id": self._geometry[size // 1024]["profile_id"],
                                     "debug_transport": ["SWD"],
-                                    "electrical": {k: deepcopy(v) for k, v in self._programming["data"]["electrical"].items()
+                                    "electrical": {k: deepcopy(v) for k, v in programming["data"]["electrical"].items()
                                                    if k != "vdda_must_be_at_least_vdd"},
                                     "flash_geometry": geometry(size),
                                     "blocked_operations": list(BLOCKED),
-                                    "backend_constraints": list(self._limits)},
+                                    "backend_constraints": list(self._limits[cohort])},
                     "installed_runtime_attested": False, "hardware_runtime_ready": False,
                     "physical_programming_qualified": False}
         return {"software_state": "CANDIDATE", "reviewed": False,

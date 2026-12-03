@@ -17,12 +17,12 @@ spec.loader.exec_module(q)
 class Stm32F3StagingTests(unittest.TestCase):
     def test_only_reviewed_cohort_admitted(self):
         provider = q.Stm32F3QualificationProvider(ROOT)
-        self.assertEqual(len(provider.reviewed_exact_keys), 14)
+        self.assertEqual(len(provider.reviewed_exact_keys), 82)
         packet = q.load(ROOT, q.PACKET)
         for record in packet["records"]:
             key = record["icpn"]
             with self.subTest(key=key):
-                reviewed = record["cohort"] == "STM32F302_low"
+                reviewed = record["cohort"] in {"STM32F301", "STM32F302_low", "STM32F302_mid", "STM32F303_mid"}
                 self.assertEqual(provider.lookup(q.VENDOR, key) is not None, reviewed)
                 self.assertEqual(provider.describe(q.VENDOR, key)["software_state"],
                                  "SUPPORTED" if reviewed else "CANDIDATE")
@@ -56,7 +56,7 @@ class Stm32F3StagingTests(unittest.TestCase):
                           and r["package"] == "WLCSP/49")
             evidence = provider.candidate_evidence(q.VENDOR, record["icpn"])
             self.assertEqual(evidence["pin_route_candidate"], expected)
-            self.assertIsNone(provider.lookup(q.VENDOR, record["icpn"]))
+            self.assertEqual(provider.lookup(q.VENDOR, record["icpn"]) is not None, cohort == "STM32F301")
 
     def test_lock_tamper_rejected(self):
         paths = (q.PACKET, q.LOCK, q.CATALOG, "release/plasma-openocd-engine.json",

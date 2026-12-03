@@ -28,6 +28,18 @@
         "Table 46 p.82 Flash timing",
         "Table 83 p.135 ordering"
       ]
+    },
+    {
+      "source_id": "st_rm0366_rev5_f3",
+      "sections": [
+        "p.46 Flash organization"
+      ]
+    },
+    {
+      "source_id": "st_ds9895_rev8_f3",
+      "sections": [
+        "p.82 2 KiB page and 16-bit programming"
+      ]
     }
   ],
   "data": {
