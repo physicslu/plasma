@@ -87,3 +87,38 @@ def test_artifact_upload_paths_use_actions_expressions_not_shell_expansion() -> 
     assert "plasma-python-$Z2_PYTHON_VERSION-linux-armv7l.tar.gz" not in text.split(
         "Upload qualified Plasma Python runtime candidate", 1
     )[1].split("z2-ps-kit:", 1)[0]
+
+
+def test_formal_release_archives_complete_sets_on_swpc_from_trusted_main_only() -> None:
+    """DEP-A06 (#1613): one SWPC job per existing release workflow, no new route.
+
+    Text-only on purpose: this file also runs on a clean PYNQ-like Python."""
+    import re
+
+    bootstrap = REPO_ROOT / ".github" / "workflows" / "ppu-bootstrap.yml"
+    expected = {WORKFLOW: ("z2-ps-kit", ["--member runtime", "plasma-z2-ps-kit-"]),
+                bootstrap: ("factory-bundle", ["--member bootstrap", "--member diagnostic"])}
+    for path, (producer, members) in expected.items():
+        text = path.read_text(encoding="utf-8")
+        assert text.count("runs-on: [self-hosted") == 1, path.name
+        job = text.split("\n  swpc-release-archive:\n", 1)[1].split("\n\n  ", 1)[0]
+        assert "    runs-on: [self-hosted, linux, x64, plasma-codex]\n" in job
+        assert f"    needs: {producer}\n" in job
+        producer_job = text.split(f"\n  {producer}:\n", 1)[1].split("\n    steps:\n", 1)[0]
+        assert "    outputs:\n      identity: ${{ steps." in producer_job
+        assert "github.ref == 'refs/heads/main' &&" in job
+        assert "pull_request" not in job
+        assert "    permissions:\n      contents: read\n" in job
+        assert "persist-credentials: false" in job
+        assert "upload-artifact" not in job
+        assert "scripts/product-release.py archive" in job
+        assert "--category releases" in job and "--target pynq-z2" in job
+        assert '--source-commit "$GITHUB_SHA"' in job
+        assert '--provenance run_id "$GITHUB_RUN_ID"' in job
+        for member in members:
+            assert member in job
+        accepted = re.findall(r"--member (\w+) \S+ (\S+)", job)
+        assert accepted and all(digest == "sidecar" for _kind, digest in accepted)
+        # No privilege, custom root, deployment or deletion.
+        for forbidden in ("sudo", "--root", "rm ", "plasmactl", "ssh ", "systemctl"):
+            assert forbidden not in job

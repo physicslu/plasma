@@ -792,46 +792,60 @@ def _render_base_systemd_units(
 
 
 def _ensure_service_account() -> None:
-    try:
-        user = pwd.getpwnam(SERVICE_USER)
-    except KeyError:
-        user = None
-    try:
-        group = grp.getgrnam(SERVICE_GROUP)
-    except KeyError:
-        group = None
-
-    if user is not None or group is not None:
-        if user is None or group is None or user.pw_gid != group.gr_gid:
+    def ensure(user_name: str, home: str) -> tuple[int, int]:
+        try:
+            user = pwd.getpwnam(user_name)
+        except KeyError:
+            user = None
+        try:
+            group = grp.getgrnam(user_name)
+        except KeyError:
+            group = None
+        if user is None and group is None:
+            try:
+                subprocess.run(
+                    ["useradd", "--system", "--no-create-home", "--home-dir", home,
+                     "--shell", "/usr/sbin/nologin", "--user-group", user_name],
+                    check=True,
+                )
+                user = pwd.getpwnam(user_name)
+                group = grp.getgrnam(user_name)
+            except (OSError, KeyError, subprocess.CalledProcessError) as exc:
+                raise Z2InstallerError(f"cannot create {user_name} service identity") from exc
+        if (user is None or group is None or user.pw_gid != group.gr_gid
+                or user.pw_uid == 0 or group.gr_gid == 0):
             raise Z2InstallerError(
-                "existing plasma user/group identity is incomplete or mismatched; refusing to mutate it"
+                f"existing {user_name} user/group identity is incomplete or mismatched; refusing to mutate it"
             )
-        return
+        return user.pw_uid, group.gr_gid
 
-    try:
-        subprocess.run(
-            [
-                "useradd",
-                "--system",
-                "--home-dir",
-                "/var/lib/plasma",
-                "--shell",
-                "/usr/sbin/nologin",
-                "--user-group",
-                SERVICE_USER,
-            ],
-            check=True,
-        )
-    except (OSError, subprocess.CalledProcessError) as exc:
-        raise Z2InstallerError(f"cannot create plasma service identity: {exc}") from exc
+    runtime = ensure(SERVICE_USER, "/var/lib/plasma")
+    package = ensure("plasma-package", "/nonexistent")
+    if runtime[0] == package[0] or runtime[1] == package[1]:
+        raise Z2InstallerError("Stage C package identity must be distinct from Runtime")
+    if any(group.gr_gid == runtime[1] and "plasma-package" in group.gr_mem
+           for group in grp.getgrall()):
+        raise Z2InstallerError("Stage C package account must not belong to Runtime group")
 
+
+def _repair_admission_socket_dac(path: Path, group_id: int) -> bool:
+    """Bootstrap can predate the plasma group. Repair only its root-owned
+    Unix socket, to the same 0660 policy used by AdmissionServer itself.
+    No restart, credential or authentication change is required."""
     try:
-        user = pwd.getpwnam(SERVICE_USER)
-        group = grp.getgrnam(SERVICE_GROUP)
-    except KeyError as exc:
-        raise Z2InstallerError("plasma service identity was not created") from exc
-    if user.pw_gid != group.gr_gid:
-        raise Z2InstallerError("created plasma user/group identity is inconsistent")
+        info = path.lstat()
+    except FileNotFoundError:
+        return False  # Bootstrap / G13 readiness is verified by the existing caller.
+    parent = path.parent.lstat()
+    if (not stat.S_ISDIR(parent.st_mode) or parent.st_uid != 0
+            or parent.st_mode & 0o022 or not stat.S_ISSOCK(info.st_mode)
+            or info.st_uid != 0):
+        raise Z2InstallerError("controller admission socket is not a trusted root-owned socket")
+    if info.st_gid == group_id and stat.S_IMODE(info.st_mode) == 0o660:
+        return False
+    os.chown(path, 0, group_id, follow_symlinks=False)
+    os.chmod(path, 0o660)
+    return True
 
 
 def _prepare_config_directory(path: Path) -> None:
@@ -871,6 +885,25 @@ def _systemctl(*args: str) -> None:
         raise Z2InstallerError(f"systemctl {' '.join(args)} failed: {exc}") from exc
 
 
+def _resource_readiness(gateway_host: str, opener) -> dict[str, object]:
+    """Read the already-existing site-scoped status; a resolver is mandatory
+    even with no Active Programming Resources yet. No Job or PL action."""
+    url = f"http://{gateway_host}:18080/api/status?site=1"
+    with opener.open(url, timeout=2.0) as response:
+        payload = json.loads(response.read(65537).decode("utf-8"))
+        if response.status != 200:
+            raise Z2InstallerError("INSTALL_RESOURCE_STATUS_UNAVAILABLE")
+    ppu = payload.get("ppu") if isinstance(payload, dict) else None
+    resources = ppu.get("active_resources") if isinstance(ppu, dict) else None
+    state = resources.get("state") if isinstance(resources, dict) else None
+    if state not in ("VERIFIED", "UNAVAILABLE"):
+        raise Z2InstallerError("INSTALL_RESOURCE_RESOLVER_NOT_WIRED")
+    # UNAVAILABLE is normal on a fresh PPU, before its Job resources are
+    # installed. Neither state proves provider, FPGA or DUT qualification.
+    return {"resolver": "WIRED", "resources": state,
+            "programming_qualification": "NOT_RUN"}
+
+
 def _health_ready(gateway_host: str, *, deadline_s: float = 30.0) -> dict[str, object]:
     """Probe the local Z2 Gateway without inheriting HTTP proxy settings."""
     url = f"http://{gateway_host}:18080/api/health/ready"
@@ -890,9 +923,10 @@ def _health_ready(gateway_host: str, *, deadline_s: float = 30.0) -> dict[str, o
                 and payload.get("gateway") == "alive"
                 and payload.get("execution") == "ready"
             ):
-                return payload
+                return {**payload, "installation_resources": _resource_readiness(gateway_host, opener)}
             last = f"HTTP {status}: {payload!r}"
-        except (OSError, urllib.error.URLError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+        except (OSError, urllib.error.URLError, json.JSONDecodeError, UnicodeDecodeError,
+                Z2InstallerError) as exc:
             last = str(exc)
         time.sleep(0.25)
     raise Z2InstallerError(f"Plasma Gateway readiness deadline exceeded: {last}")
@@ -1064,11 +1098,7 @@ def _rollback_activation(
         raise Z2InstallerError("rollback incomplete: " + "; ".join(errors))
 
 
-STAGE_C_PYTHON_UNITS = {
-    "plasma-package@.service": "package_unit",
-    "plasma-site-worker.service": "site_worker_unit",
-    "plasma-package-control.service": "package_control_helper_unit",
-}
+STAGE_C_SERVICES = ("plasma-package-control.service", "plasma-site-worker.service")
 
 
 def _stage_c_units_module():
@@ -1084,30 +1114,40 @@ def _stage_c_units_module():
 def render_stage_c_refresh(
     *, paths: InstallPaths, python_runtime: PythonRuntime
 ) -> list[tuple[Path, str, int]]:
-    """Re-render already-installed Stage C files for the validated Python.
-
-    Stage C (accounts, first unit install) is enabled by a separate operator
-    step; an install only keeps its interpreter in step with
-    ``--plasma-python`` so no unit keeps a stale versioned path.
-    """
-    if not (paths.systemd_root / "plasma-site-worker.service").is_file():
-        return []
+    """Render the complete managed Stage C service set, also on first install."""
     units = _stage_c_units_module()
-    python = str(python_runtime.path)
-    out = [
-        (paths.systemd_root / name, getattr(units, renderer)(python), 0o644)
-        for name, renderer in STAGE_C_PYTHON_UNITS.items()
-        if (paths.systemd_root / name).is_file()
-    ]
-    config = paths.config_root / "ppu-package-actions.json"
-    if config.is_file():
-        try:
-            current = json.loads(config.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as exc:
-            raise Z2InstallerError(f"unreadable Stage C config: {config}") from exc
-        site_worker = isinstance(current, dict) and current.get("site_worker_control_socket") is not None
-        out.append((config, units.package_actions_config(site_worker=site_worker, python=python), 0o640))
+    out = []
+    for name, content in units.render_all(str(python_runtime.path)).items():
+        p = Path(name)
+        if p.is_relative_to("/etc/systemd/system"):
+            destination = paths.systemd_root / p.relative_to("/etc/systemd/system")
+        elif p.is_relative_to("/etc/plasma"):
+            destination = paths.config_root / p.relative_to("/etc/plasma")
+        elif p.is_relative_to("/etc/tmpfiles.d"):
+            destination = paths.systemd_root.parent.parent / "tmpfiles.d" / p.name
+        else:
+            raise Z2InstallerError(f"unexpected Stage C file: {name}")
+        out.append((destination, content, 0o640 if p.suffix == ".json" else 0o644))
     return out
+
+
+def _prepare_stage_c_runtime(paths: InstallPaths) -> None:
+    """Create only the three directories declared by the Stage C tmpfiles
+    contract, before systemd applies ReadWritePaths. Boot uses tmpfiles."""
+    run_root = paths.config_root.parent.parent / "run"
+    uid = pwd.getpwnam(SERVICE_USER).pw_uid
+    gid = grp.getgrnam(SERVICE_GROUP).gr_gid
+    for name, mode, owner, group in (
+        ("plasma-package-specs", 0o755, uid, gid),
+        ("plasma-package", 0o755, 0, 0),
+        ("plasma-z2-swd05", 0o700, 0, 0),
+    ):
+        p = run_root / name
+        p.mkdir(parents=True, exist_ok=True)
+        if p.is_symlink() or not p.is_dir():
+            raise Z2InstallerError(f"untrusted Stage C runtime directory: {p}")
+        os.chown(p, owner, group)
+        p.chmod(mode)
 
 
 def _install_base_release(
@@ -1145,6 +1185,11 @@ def _install_base_release(
     )
 
     ensure_service_account()
+    _prepare_stage_c_runtime(paths)
+    _repair_admission_socket_dac(
+        paths.config_root.parent.parent / "run/plasma-bootstrap/controller-admission.sock",
+        grp.getgrnam(SERVICE_GROUP).gr_gid,
+    )
     paths.releases_root.mkdir(parents=True, exist_ok=True)
     paths.install_root.mkdir(parents=True, exist_ok=True)
     _prepare_config_directory(paths.config_root)
@@ -1176,18 +1221,18 @@ def _install_base_release(
     )
     _write_text_atomic(server_unit, units["plasma-server.service"])
     _write_text_atomic(gateway_unit, units["plasma-web.service"])
-    for path, text, mode in stage_c:
-        owner = path.stat()
-        _write_text_atomic(path, text, mode)
-        os.chown(path, owner.st_uid, owner.st_gid)
-    _atomic_symlink(paths.current, release_target)
-
     try:
+        for path, text, mode in stage_c:
+            _write_text_atomic(path, text, mode)
+            os.chown(path, 0, grp.getgrnam(SERVICE_GROUP).gr_gid if path.suffix == ".json" else 0)
+        _atomic_symlink(paths.current, release_target)
         systemctl("daemon-reload")
-        if stage_c:
-            # Keep the C-3 Worker / unit helper on the same Python as Runtime.
-            systemctl("restart", "plasma-package-control.service")
-            systemctl("restart", "plasma-site-worker.service")
+        # Existing Stage C services require a new interpreter/control plane.
+        # New ones start via the canonical server drop-in's Wants/After.
+        existing = {item.path.name for item in snapshots if item.existed}
+        for service in STAGE_C_SERVICES:
+            if service in existing:
+                systemctl("restart", service)
         systemctl("enable", "--now", "plasma-server.service")
         systemctl("enable", "--now", "plasma-web.service")
         if previous is not None:
@@ -1196,8 +1241,24 @@ def _install_base_release(
             systemctl("restart", "plasma-server.service")
             systemctl("restart", "plasma-web.service")
         readiness = dict(health_check(gateway_host))
+        for service in STAGE_C_SERVICES:
+            systemctl("is-active", "--quiet", service)
     except Exception as activation_exc:
         rollback_errors: list[str] = []
+        # Stop/remove only newly introduced Stage C unit files before the
+        # Coordinator's old-control-plane restart hook sees them.
+        for item in snapshots:
+            if not item.existed and item.path.name in STAGE_C_SERVICES:
+                try:
+                    if item.path.is_file():
+                        systemctl("stop", item.path.name)
+                        _restore_file(item)
+                except Exception as exc:
+                    rollback_errors.append(f"remove new Stage C service: {exc}")
+        try:
+            systemctl("daemon-reload")
+        except Exception as exc:
+            rollback_errors.append(f"daemon-reload Stage C rollback: {exc}")
         if on_rollback is not None:
             try:
                 on_rollback()
@@ -1238,10 +1299,14 @@ def _install_base_release(
             "releaselevel": python_runtime.releaselevel,
         },
         "gateway_host": gateway_host,
+        "stage_c": {"managed_files": [str(item[0]) for item in stage_c],
+                    "services_active": list(STAGE_C_SERVICES),
+                    "python": str(python_runtime.path)},
         "gateway_readiness": {
             "gateway": readiness.get("gateway"),
             "execution": readiness.get("execution"),
         },
+        "installation_resources": readiness.get("installation_resources", {"resolver": "NOT_VERIFIED"}),
         "site_desired_state": {
             "config_path": str(config_path),
             "gateway_write_root": str(paths.config_root),

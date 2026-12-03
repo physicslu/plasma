@@ -83,7 +83,14 @@ def from_config(site_manager: Any, config_path: Path) -> "PackageActionRuntime":
         worker = _load(control_plane, "ppu_site_worker.py")
         if getattr(worker, "PROTOCOL", None) != SITE_WORKER_PROTOCOL:
             raise RuntimeError("SITE_WORKER_PROTOCOL_MISMATCH")
-        site_worker = worker.SiteWorkerClient(Path(cfg["site_worker_control_socket"]))
+        socket_path = Path(cfg["site_worker_control_socket"])
+        if not socket_path.is_absolute():
+            raise RuntimeError("PACKAGE_ACTIONS_CONFIG_INVALID")
+        site_worker = worker.SiteWorkerClient(socket_path)
+        from plasma_interfaces.openocd import OpenOCDInterface
+        for interface in getattr(site_manager, "interfaces", {}).values():
+            if isinstance(interface, OpenOCDInterface):
+                interface.wire_site_worker(socket_path)
     return PackageActionRuntime(site_manager, control_plane=control_plane,
                                 product_root=Path(cfg["product_root"]), state_root=Path(cfg["state_root"]),
                                 owner_credential=None, spawner=spawner,

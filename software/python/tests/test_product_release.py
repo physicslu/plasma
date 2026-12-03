@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
+import stat
 import sys
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -332,3 +335,136 @@ def test_verify_rejects_cross_platform_archive_case_collision(tmp_path: Path) ->
 
     with pytest.raises(product_release.ReleaseError, match="cross-platform archive path collision"):
         product_release.verify_release(artifact)
+
+
+def test_swpc_archive_preserves_and_reuses_verified_bytes(tmp_path):
+    src = tmp_path / "source"
+    src.mkdir()
+    a = src / "runtime.tar.gz"
+    a.write_bytes(b"runtime one")
+    product_release._write_archive_sidecar(a)
+    b = src / "fpga.zip"
+    b.write_bytes(b"fpga")
+    digest = product_release._sha256_file(b)
+    (tmp_path / "deploy").mkdir()
+    kwargs = dict(root=tmp_path / "deploy", category="recovery",
+                  release_id=f"{PRODUCT_VERSION}-{GIT_SHA[:12]}",
+                  target="pynq-z2", source_commit=GIT_SHA,
+                  members=[("runtime", a, "sidecar"), ("fpga", b, digest)])
+    first = product_release.archive_artifacts(**kwargs)
+    second = product_release.archive_artifacts(**kwargs)
+    assert first == second
+    manifest = Path(first["manifest"])
+    assert manifest.is_file()
+    assert product_release._sha256_file(manifest) == first["manifest_sha256"]
+    directory = manifest.parent.parent
+    for member in first["artifacts"]:
+        stored = directory / member["path"]
+        assert product_release._sha256_file(stored) == member["sha256"]
+        assert product_release._verify_archive_sidecar(
+            stored, Path(str(stored) + ".sha256")) == member["sha256"]
+    assert a.read_bytes() == b"runtime one" and b.read_bytes() == b"fpga"
+    a.write_bytes(b"runtime two")
+    product_release._write_archive_sidecar(a)
+    third = product_release.archive_artifacts(**kwargs)
+    assert third["manifest"] != first["manifest"]
+    assert manifest.is_file()
+    assert len(list((directory / "fpga").glob("*/*.zip"))) == 1
+
+
+def test_swpc_archive_rejects_missing_tampered_and_unsafe_input(tmp_path):
+    a = tmp_path / "runtime.tar.gz"
+    a.write_bytes(b"original")
+    product_release._write_archive_sidecar(a)
+    (tmp_path / "deploy").mkdir()
+    kwargs = dict(root=tmp_path / "deploy", category="recovery",
+                  release_id=f"{PRODUCT_VERSION}-{GIT_SHA[:12]}",
+                  target="pynq-z2", source_commit=GIT_SHA,
+                  members=[("runtime", a, "sidecar")])
+    a.write_bytes(b"changed")
+    with pytest.raises(product_release.ReleaseError, match="SHA-256 mismatch"):
+        product_release.archive_artifacts(**kwargs)
+    assert not any(kwargs["root"].iterdir())
+    a.unlink()
+    with pytest.raises(product_release.ReleaseError, match="invalid artifact"):
+        product_release.archive_artifacts(**kwargs)
+    a.write_bytes(b"original")
+    with pytest.raises(product_release.ReleaseError, match="target"):
+        product_release.archive_artifacts(**{**kwargs, "target": "../unsafe"})
+    assert not any(kwargs["root"].iterdir())
+
+
+def test_swpc_archive_does_not_overwrite_corrupted_stored_bytes(tmp_path):
+    a = tmp_path / "runtime.tar.gz"
+    a.write_bytes(b"original")
+    product_release._write_archive_sidecar(a)
+    (tmp_path / "deploy").mkdir()
+    kwargs = dict(root=tmp_path / "deploy", category="recovery",
+                  release_id=f"{PRODUCT_VERSION}-{GIT_SHA[:12]}",
+                  target="pynq-z2", source_commit=GIT_SHA,
+                  members=[("runtime", a, "sidecar")])
+    first = product_release.archive_artifacts(**kwargs)
+    dest = Path(first["manifest"]).parent.parent / first["artifacts"][0]["path"]
+    dest.chmod(0o644)
+    dest.write_bytes(b"corrupt")
+    with pytest.raises(product_release.ReleaseError, match="immutable archive collision"):
+        product_release.archive_artifacts(**kwargs)
+    assert dest.read_bytes() == b"corrupt"
+
+
+def _archive_kwargs(tmp_path, **extra):
+    a = tmp_path / "plasma-z2-ps-kit.tar.gz"
+    a.write_bytes(b"kit bytes")
+    product_release._write_archive_sidecar(a)
+    return dict(root=tmp_path / "deploy", category="releases",
+                release_id=f"{PRODUCT_VERSION}-{GIT_SHA[:12]}", target="pynq-z2",
+                source_commit=GIT_SHA, members=[("runtime", a, "sidecar")], **extra)
+
+
+def test_swpc_archive_never_provisions_the_canonical_root(tmp_path):
+    kwargs = _archive_kwargs(tmp_path)
+    with pytest.raises(product_release.ReleaseError, match="archive root not provisioned"):
+        product_release.archive_artifacts(**kwargs)
+    assert not kwargs["root"].exists()
+    # The CLI reports the same closed failure (exit 2), not a traceback.
+    member = kwargs["members"][0]
+    assert product_release.main([
+        "archive", "--root", str(kwargs["root"]), "--category", "releases",
+        "--release-id", kwargs["release_id"], "--target", "pynq-z2",
+        "--source-commit", GIT_SHA, "--member", member[0], str(member[1]), "sidecar",
+    ]) == 2
+    assert not kwargs["root"].exists()
+
+
+def test_swpc_archive_reports_insufficient_space_before_copying(tmp_path, monkeypatch):
+    kwargs = _archive_kwargs(tmp_path)
+    kwargs["root"].mkdir()
+    monkeypatch.setattr(product_release.shutil, "disk_usage",
+                        lambda _p: SimpleNamespace(total=1, used=0, free=1024))
+    with pytest.raises(product_release.ReleaseError, match="insufficient archive free space"):
+        product_release.archive_artifacts(**kwargs)
+    assert not any(kwargs["root"].iterdir())
+
+
+def test_swpc_archive_keeps_root_group_policy_and_records_provenance(tmp_path):
+    kwargs = _archive_kwargs(tmp_path, provenance={
+        "workflow": "Z2 PS release candidate", "run_id": "46925170634"})
+    with pytest.raises(product_release.ReleaseError, match="provenance"):
+        product_release.archive_artifacts(**kwargs)
+    kwargs["provenance"] = {"workflow": "z2-ps-release.yml", "run_id": "46925170634",
+                            "run_attempt": "1", "repository": "physicslu/plasma"}
+    kwargs["root"].mkdir()
+    os.chmod(kwargs["root"], 0o2775)
+    old = os.umask(0o077)
+    try:
+        result = product_release.archive_artifacts(**kwargs)
+    finally:
+        os.umask(old)
+    manifest = Path(result["manifest"])
+    assert json.loads(manifest.read_text())["provenance"]["run_id"] == "46925170634"
+    stored = manifest.parent.parent / result["artifacts"][0]["path"]
+    for directory in (stored.parent, manifest.parent, kwargs["root"] / "releases"):
+        assert stat.S_IMODE(directory.stat().st_mode) == 0o2775
+    for published in (stored, Path(str(stored) + ".sha256"), manifest):
+        assert stat.S_IMODE(published.stat().st_mode) == 0o444
+    assert product_release.archive_artifacts(**kwargs) == result

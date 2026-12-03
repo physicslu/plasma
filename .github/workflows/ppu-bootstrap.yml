@@ -298,6 +298,8 @@ jobs:
   factory-bundle:
     needs: bootstrap-scripts
     runs-on: ubuntu-latest
+    outputs:
+      identity: ${{ steps.bundle.outputs.identity }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -390,6 +392,7 @@ jobs:
             cd "$RUNNER_TEMP"
             sha256sum "$(basename "$artifact")" > "$(basename "$artifact").sha256"
           )
+          printf 'identity=%s\n' "$identity" >> "$GITHUB_OUTPUT"
           printf 'artifact=%s\n' "$artifact" >> "$GITHUB_OUTPUT"
           printf 'sidecar=%s\n' "$artifact.sha256" >> "$GITHUB_OUTPUT"
           printf 'root=%s\n' "$root" >> "$GITHUB_OUTPUT"
@@ -425,6 +428,26 @@ jobs:
           test ! -e "$sandbox/var/lib/plasma-bootstrap/controller"
           test ! -e "$sandbox/var/lib/plasma-bootstrap/control-token"
 
+      - name: Build and verify independent OPP diagnostic source kit
+        shell: bash
+        run: |
+          set -euo pipefail
+          kit="$RUNNER_TEMP/opp-diag-kit"
+          python -B scripts/z2/plasma_opp_common_diag.py --prepare-kit "$kit"
+          (cd "$kit" && sha256sum -c SHA256SUMS)
+          tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/plasma-opp-diag-kit.tar.gz" opp-diag-kit
+          (cd "$RUNNER_TEMP" && sha256sum plasma-opp-diag-kit.tar.gz > plasma-opp-diag-kit.tar.gz.sha256)
+
+      - name: Upload independent OPP diagnostic source kit
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-opp-diag-kit
+          path: |
+            ${{ runner.temp }}/plasma-opp-diag-kit.tar.gz
+            ${{ runner.temp }}/plasma-opp-diag-kit.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Upload factory Bootstrap bundle
         uses: actions/upload-artifact@v4
         with:
@@ -435,6 +458,51 @@ jobs:
             ${{ runner.temp }}/bootstrap-install-evidence.json
           if-no-files-found: error
           retention-days: 14
+
+  # DEP-A06 (#1613): formal main release keeps a verified SWPC local copy of
+  # the factory Bootstrap bundle and the release-built diagnostic kit.
+  swpc-release-archive:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: factory-bundle
+    runs-on: [self-hosted, linux, x64, plasma-codex]
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download this run's factory Bootstrap bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: ppu-bootstrap-factory-bundle
+          path: ${{ runner.temp }}/swpc-archive-input
+      - name: Download this run's diagnostic kit
+        uses: actions/download-artifact@v4
+        with:
+          name: plasma-opp-diag-kit
+          path: ${{ runner.temp }}/swpc-archive-input
+      - name: Archive verified Bootstrap set under the canonical SWPC root
+        shell: bash
+        env:
+          BOOTSTRAP_IDENTITY: ${{ needs.factory-bundle.outputs.identity }}
+        run: |
+          set -euo pipefail
+          input="$RUNNER_TEMP/swpc-archive-input"
+          version="$(python3 -c 'import json; print(json.load(open("release/product.json"))["product_version"])')"
+          python3 scripts/product-release.py archive \
+            --category releases --release-id "$version-${GITHUB_SHA:0:12}" --target pynq-z2 \
+            --source-commit "$GITHUB_SHA" \
+            --member bootstrap "$input/plasma-ppu-bootstrap-$BOOTSTRAP_IDENTITY.tar.gz" sidecar \
+            --member diagnostic "$input/plasma-opp-diag-kit.tar.gz" sidecar \
+            --provenance repository "$GITHUB_REPOSITORY" \
+            --provenance workflow ppu-bootstrap.yml \
+            --provenance run_id "$GITHUB_RUN_ID" \
+            --provenance run_attempt "$GITHUB_RUN_ATTEMPT" \
+            | tee "$RUNNER_TEMP/swpc-archive.json"
+          { echo '```json'; cat "$RUNNER_TEMP/swpc-archive.json"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
   manager-bootstrap:
     runs-on: ubuntu-latest

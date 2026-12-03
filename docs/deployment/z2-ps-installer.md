@@ -430,3 +430,47 @@ production programmer readiness
 ```
 
 Controlled Server restart is implemented in software/release wiring; physical Z2 acceptance remains separate evidence.
+
+
+### DEP-A installation completeness (Issue #1613)
+
+The existing Runtime install consumes the complete Stage C renderer on first
+install as well as on upgrade. It provisions distinct `plasma` and
+`plasma-package` accounts, the Stage C units, managed package-actions JSON,
+and boot tmpfiles; no separate operator Stage C enablement is intended. The
+Stage C services start with the Server's existing dependency drop-in and use the
+validated, isolated PLASMA Python (not distro Python). Existing operator
+`ppu.yaml` remains preserved. When Bootstrap was started before the Runtime
+account existed, installation repairs its trusted root-owned admission socket
+to the existing root:plasma 0660 policy.
+
+The local installer additionally checks the site-scoped Resource resolver
+and active Stage C services. A new device may have no Active Programming
+Resources (`UNAVAILABLE`); a missing resolver (`UNSUPPORTED`) is an installation
+failure. This is not proof of Job provider qualification, physical Site count,
+FPGA identity or HIL. First-boot board/FPGA qualification remains distinct from the PS-only install.
+For the manufacturing/recovery image, the existing local root Bootstrap
+installer accepts `--factory-board pynq-z2` on a fresh canonical installation.
+It uses the existing protected provisioner to create the verified Root source,
+root entry, device-local target and empty private state directory; it refuses
+an existing Runtime or conflicting installed files. It never loads FPGA,
+writes an FPGA journal or qualifies a DUT. This is a factory-only input, not a
+Register/Update UI option.
+
+SWPC deployment artifact archive root: `/storage/plasma/deploy/` (owner
+approved). The existing `scripts/product-release.py archive` operation preserves
+an explicitly approved set by release ID, target and exact SHA-256; a verified
+manifest is published only after all requested bytes are present. The full PS
+Kit includes Python and OpenOCD. Archive PASS is byte-integrity evidence only,
+not a new release approval or authorization to deploy. The root is provisioned
+once by the SWPC owner (`root:root 0755` `/storage/plasma`, `gordon:plasma-codex-io
+2775` `deploy/`); the tool never creates it and fails closed when it is missing,
+unwritable or short of space. Published bytes are read-only (0444).
+
+Release publication: on a trusted `main` push/dispatch, the existing
+`z2-ps-release.yml` and `ppu-bootstrap.yml` workflows each run one
+`swpc-release-archive` job on the SWPC runner that archives this run's complete
+PS Kit, factory Bootstrap bundle and diagnostic kit under
+`releases/<release-id>/pynq-z2/` by the producer's detached sidecar, recording
+repository/workflow/run provenance. FPGA/Resource bundles have no CI release
+pipeline yet; archive an approved bundle with the same CLI and a pinned digest.
