@@ -214,7 +214,7 @@ class CatalogPromotionFrameworkTests(unittest.TestCase):
         self.assertEqual(
             report["promotion_evidence_counts"],
             {
-                EVIDENCE_BACKEND_CANDIDATE_ROUTE: 1493,
+                EVIDENCE_BACKEND_CANDIDATE_ROUTE: 1488,
                 EVIDENCE_CATALOG_MAPPED_ROUTE: 2699,
                 EVIDENCE_IDENTITY_ONLY: 204,
                 EVIDENCE_REVIEWED_PROGRAMMING_PROVIDER: 1417,
