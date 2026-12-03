@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Read-only RAO inventory contract; no import or execution of product code."""
+import ast
+import json
+import re
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+MANIFEST = ROOT / ".github/component-ownership.json"
+
+def require(condition, detail):
+    if not condition:
+        raise AssertionError(detail)
+
+def text(path):
+    return (ROOT / path).read_text(encoding="utf-8")
+
+def literal(name, source):
+    for node in ast.parse(source).body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id == name for target in node.targets
+        ):
+            return ast.literal_eval(node.value)
+    raise AssertionError("missing canonical inventory: " + name)
+
+def bootstrap_sources():
+    source = text("scripts/ppu-bootstrap-installer.py")
+    # Read the existing constants without importing target code. Keep the
+    # projection bound to the actual control_plane_files() implementation.
+    function = next(node for node in ast.parse(source).body
+                    if isinstance(node, ast.FunctionDef) and node.name == "control_plane_files")
+    expected = ast.parse(
+        'return (*REQUIRED_SCRIPTS, *B3_FILES, '
+        '*(f"pl/hil/{name}" for name in ROOT_PARSER_FILES), *PRIVILEGED_SOURCE_INPUTS)'
+    ).body[0]
+    returns = [node for node in ast.walk(function) if isinstance(node, ast.Return)]
+    require(len(returns) == 1 and ast.dump(returns[0]) == ast.dump(expected),
+            "Bootstrap inventory implementation changed; review projection")
+    relative = (*literal("REQUIRED_SCRIPTS", source), *literal("B3_FILES", source),
+                *("pl/hil/" + name for name in literal("ROOT_PARSER_FILES", source)),
+                *literal("PRIVILEGED_SOURCE_INPUTS", source))
+    require(len(relative) == len(set(relative)), "duplicate Bootstrap inventory")
+    return {p if p.startswith(("pl/", "software/")) else "scripts/" + p for p in relative}
+
+def ps_kit_sources():
+    source = text(".github/workflows/z2-ps-release.yml")
+    # Exact current kit copy convention; fail closed if the step is rewritten.
+    paths = set(re.findall(r'^\s+cp (scripts/[^\s]+) "\$root/scripts/[^"]+"$', source, re.M))
+    require("scripts/plasmactl" in paths and "scripts/ppu-z2-installer.py" in paths,
+            "PS kit source projection missing mandatory entries")
+    return paths
+
+def check(data, tracked, required):
+    require(data["schema"] == "plasma.repository.component-ownership.v1", "unknown schema")
+    groups = data["components"]
+    rows = data["inventory"]
+    paths = [row["source"] for row in rows]
+    require(len(paths) == len(set(paths)), "duplicate inventory path")
+    require(set(paths) == tracked,
+            f"inventory drift: missing={sorted(tracked-set(paths))}; stale={sorted(set(paths)-tracked)}")
+    by_path = {row["source"]: row["component"] for row in rows}
+    for row in rows:
+        require(row["component"] in groups, "unknown component: " + row["source"])
+    for path in required:
+        require(path in by_path, "shipped script absent: " + path)
+        require(groups[by_path[path]]["shipment_policy"] == "product-capable",
+                "non-product or unresolved tool in known shipment: " + path)
+
+def main():
+    data = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    tracked = {p for p in subprocess.check_output(
+        ["git", "ls-files", "-z", "--", "scripts"], cwd=ROOT
+    ).decode().split("\0") if p}
+    closure = bootstrap_sources()
+    for p in closure:
+        require((ROOT / p).is_file(), "missing canonical Bootstrap source: " + p)
+    runtime = text("scripts/ppu-runtime.py")
+    require("installer.control_plane_files()" in runtime, "PPU packager stopped using Bootstrap inventory")
+    engine = json.loads(text("release/plasma-openocd-engine.json"))
+    admission = engine["packaging"]["admission"]
+    required = {p for p in closure if p.startswith("scripts/")} | ps_kit_sources() | {admission}
+    check(data, tracked, required)
+    # Negative regression: a shipped script cannot be reclassified as an
+    # Engineering Tool and a newly tracked script cannot silently escape inventory.
+    import copy
+    bad = copy.deepcopy(data)
+    next(row for row in bad["inventory"] if row["source"] == "scripts/plasmactl")["component"] = "tools.engineering"
+    for candidate, files, label in (
+        (bad, tracked, "engineering shipment"),
+        (data, tracked | {"scripts/unclassified-probe.py"}, "unclassified source"),
+    ):
+        try:
+            check(candidate, files, required)
+        except AssertionError:
+            pass
+        else:
+            raise AssertionError("negative regression not rejected: " + label)
+    require(data["execution"]["path2"]["preserve_entry"] == "scripts/plasmactl", "CLI entrypoint changed")
+    dispatcher = text(data["execution"]["path2"]["dispatcher"])
+    require("scripts/plasmactl" in dispatcher and "(?:scripts|pl|software)/" in dispatcher,
+            "Path 2 entrypoint roots changed; review mapping")
+    unresolved = [row["source"] for row in data["inventory"] if row["component"] == "review"]
+    print(f"RAO ownership: PASS ({len(tracked)} tracked scripts; {len(closure)} Bootstrap inputs; "
+          f"{len(required)} known product-capable scripts; {len(unresolved)} migration holds)")
+    for path in unresolved:
+        print("MIGRATION_HOLD:", path)
+
+if __name__ == "__main__":
+    main()
