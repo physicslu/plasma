@@ -35,11 +35,13 @@ PPU = "ppu-runtime"
 CATALOG = "icpn-catalog"
 CONTROLLER_INPUTS = "controller-wheel-inputs"
 CONTROLLER_WHEELHOUSE = "controller-wheelhouse"
+CONSOLE = "console-product"
 TRUSTED_WORKFLOWS = {
     PPU: {".github/workflows/ppu-release.yml", ".github/workflows/z2-ps-release.yml"},
     CATALOG: {".github/workflows/python-icpn-sqlite.yml"},
     CONTROLLER_INPUTS: {".github/workflows/python-tests.yml"},
     CONTROLLER_WHEELHOUSE: {".github/workflows/python-tests.yml"},
+    CONSOLE: {".github/workflows/control-station-runtime.yml"},
 }
 
 
@@ -226,15 +228,79 @@ def controller_inputs(repo, component, resolved=None):
     return identity
 
 
+def console_environment(home):
+    # A dedicated cache profile cannot inherit arbitrary VITE_/PLASMA_,
+    # npm, Worker secrets or host settings. Other product build callers
+    # continue to use their existing environment.
+    return {"PATH": os.environ["PATH"], "HOME": str(home), "CI": "true",
+            "LANG": "C.UTF-8", "TZ": "UTC", "NPM_CONFIG_USERCONFIG": os.devnull,
+            "NPM_CONFIG_GLOBALCONFIG": os.devnull,
+            "PLASMA_COMPONENT_CACHE_BUILD": "1"}
+
+
+def console_inputs(repo):
+    require(platform.system() == "Linux" and platform.machine() == "x86_64",
+            "Console cache initially qualified only on Linux x86_64")
+    web = repo / "software/web"
+    require(not any(web.glob(".env*")), "local Web environment is not cache eligible")
+    require(not git(repo, "ls-files", "--others", "--exclude-standard", "--", "software/web").strip(),
+            "untracked Web source is not cache eligible")
+    paths = git(repo, "ls-files", "-z", "--", "software/web").decode().strip("\0").split("\0")
+    paths.extend(["release/product.json", "scripts/ci/component-artifact-cache.py",
+                  "scripts/control-station-runtime.py", ".github/workflows/control-station-runtime.yml"])
+    with tempfile.TemporaryDirectory(prefix="console-input-env-") as temporary:
+        env = console_environment(Path(temporary))
+        node = json.loads(subprocess.check_output(
+            ["node", "-p", "JSON.stringify(process.versions)"], env=env, timeout=30))
+        npm = subprocess.check_output(["npm", "--version"], env=env, cwd=web, timeout=30).decode().strip()
+    return {"schema": SCHEMA, "component": CONSOLE, "target": "linux-x86_64-product",
+            "files": committed_files(repo, paths), "profile": "isolated-product-build-v1",
+            "toolchain": {"node": node, "npm": npm, "libc": platform.libc_ver(),
+                          "os_release_sha256": file_digest(Path("/etc/os-release"))}}
+
+
+def build_console(repo, output):
+    # Keep the only existing product build script; use a clean source export
+    # to prevent generated or ignored source/config files entering the bundle.
+    # A detached checkout is required because the existing Build SHA must
+    # truthfully describe the actual build, not a later release commit.
+    require(not output.exists() and not output.is_symlink(), "refusing to overwrite Console output")
+    before = console_inputs(repo)
+    with tempfile.TemporaryDirectory(prefix="component-console-build-") as temporary:
+        root = Path(temporary)
+        checkout = root / "checkout"
+        home = root / "home"
+        home.mkdir()
+        subprocess.run(["git", "-C", str(repo), "clone", "--quiet", "--shared", "--no-checkout",
+                        str(repo), str(checkout)], check=True)
+        sha = git(repo, "rev-parse", "HEAD").decode().strip()
+        subprocess.run(["git", "-C", str(checkout), "checkout", "--quiet", "--detach", sha], check=True)
+        web = checkout / "software/web"
+        env = console_environment(home)
+        subprocess.run(["npm", "ci"], cwd=web, env=env, check=True, timeout=900)
+        subprocess.run(["npm", "run", "build:product"], cwd=web, env=env, check=True, timeout=900)
+        payload = web / "dist/standalone"
+        verify_component(payload, CONSOLE, repo, inputs=before, source_sha=sha)
+        require(console_inputs(repo) == before, "Console build inputs changed during build")
+        output.parent.mkdir(parents=True, exist_ok=True)
+        # Publish only a completely validated directory.
+        with tempfile.TemporaryDirectory(prefix=".console-payload-", dir=output.parent) as staging:
+            candidate = Path(staging) / "payload"
+            shutil.copytree(payload, candidate)
+            candidate.rename(output)
+
+
 def component_inputs(repo, component, resolved=None):
     if component == PPU:
         return ppu_inputs(repo)
     if component == CATALOG:
         return catalog_inputs(repo)
+    if component == CONSOLE:
+        return console_inputs(repo)
     return controller_inputs(repo, component, resolved)
 
 
-def verify_component(payload, component, repo=ROOT, inputs=None):
+def verify_component(payload, component, repo=ROOT, inputs=None, source_sha=None):
     if component == PPU:
         load_script(repo / "scripts/ppu-runtime.py", "component_restore_ppu").validate_runtime(payload)
     elif component == CATALOG:
@@ -252,6 +318,22 @@ def verify_component(payload, component, repo=ROOT, inputs=None):
                         "CatalogSqliteShadowRepository(Path(sys.argv[2])).read_product_snapshot(expected_revision=sys.argv[3])",
                         str(repo / "software/python"), str(payload / "product.sqlite3"),
                         metadata["revision_sha256"]], check=True)
+    elif component == CONSOLE:
+        tool = load_script(repo / "scripts/control-station-runtime.py", "component_console_verify")
+        tool._validate_standalone_console(payload)
+        provenance = json.loads((payload / "console-build-provenance.json").read_bytes())
+        version = json.loads((repo / "release/product.json").read_bytes())["product_version"]
+        sha = provenance.get("gitSha")
+        require(set(provenance) == {"productVersion", "mode", "gitSha", "shortSha", "releaseId", "source", "dirty"}
+                and isinstance(sha, str) and SHA40.fullmatch(sha)
+                and provenance["mode"] == "build" and provenance["dirty"] is False
+                and provenance["productVersion"] == version
+                and provenance["shortSha"] == sha[:12]
+                and provenance["releaseId"] == version + "-" + sha[:12]
+                and provenance["source"] == "git-checkout",
+                "invalid Console build provenance")
+        if source_sha is not None:
+            require(sha == source_sha, "Console build provenance differs from actual producer source")
     elif component in (CONTROLLER_INPUTS, CONTROLLER_WHEELHOUSE):
         tool = load_script(repo / "scripts/control-station-wheelhouse.py", "component_wheelhouse_verify")
         if component == CONTROLLER_INPUTS:
@@ -286,7 +368,7 @@ def seal(payload, destination, inputs, *, source_sha, repository, run_id, run_at
     require(SHA40.fullmatch(source_sha) and re.fullmatch(r"[^/]+/[^/]+", repository)
             and type(run_id) is int and run_id > 0 and type(run_attempt) is int and run_attempt > 0,
             "invalid producer identity")
-    verify_component(payload, inputs["component"], inputs=inputs)
+    verify_component(payload, inputs["component"], inputs=inputs, source_sha=source_sha)
     records = tree_records(payload)
     require(records, "empty payload")
     destination.mkdir(parents=True, exist_ok=False)
@@ -355,7 +437,7 @@ def unpack(sealed, output, inputs, *, source_sha, repository, run_id, run_attemp
             directory.chmod(mode)
         # The canonical component validator is also run before the output
         # becomes visible to the existing release producer.
-        verify_component(root, inputs["component"], inputs=inputs)
+        verify_component(root, inputs["component"], inputs=inputs, source_sha=source_sha)
         root.rename(output)
     return receipt
 
@@ -426,7 +508,7 @@ def restore(repo, inputs, output, receipt_path, repository):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("inputs", "restore", "seal", "verify"):
+    for name in ("inputs", "restore", "seal", "verify", "build-console"):
         cmd = sub.add_parser(name)
         cmd.add_argument("--component", choices=list(TRUSTED_WORKFLOWS), required=True)
         cmd.add_argument("--repo", type=Path, default=ROOT)
@@ -439,6 +521,11 @@ def main():
             cmd.add_argument("--sealed", type=Path, required=True)
     args = parser.parse_args()
     try:
+        if args.command == "build-console":
+            require(args.component == CONSOLE, "build-console requires Console component")
+            build_console(args.repo.resolve(), args.payload)
+            print("BUILT")
+            return 0
         if args.command == "verify":
             verify_component(args.payload, args.component, args.repo.resolve())
             print("VERIFIED")

@@ -438,3 +438,21 @@ publishes a trusted cache, and no live main hit is claimed. Other
 platforms and local deployment publishers retain their original path.
 The explicit dependency-refresh and CBO-1D promotion policy remain
 follow-on work; no perpetual freshness claim.
+
+C06 candidate: product standalone Console cache (Linux x86_64 only) uses
+the existing manual Controller packaging workflow, not the Cloudflare/Worker
+or Demo build. It binds committed Web source/lockfile, product manifest,
+recipe, Node/npm, host ABI, and a fixed isolated build profile. A miss
+builds the actual checkout in a disposable detached local clone, with a
+restricted environment and the canonical npm ci / build:product commands.
+The optional product build profile records the genuine embedded Console
+build identity in the validated payload; its receipt must agree with the
+original producer SHA. A hit preserves those exact bytes and the original
+Console build ID, while the containing Controller Release Identity v2
+continues to use the current release source. The Console tooltip labels
+the original ID as Console Build ID rather than implying that it is the
+current Controller release ID. No bundle rewriting. The same existing
+runtime packaging and offline smoke run on a hit or miss. Other platforms,
+Render, SWPC and Worker builds keep their existing behavior. Actual
+manual packaging cold/warm, size bounds and toolchain qualification
+remain to be observed; the source test alone is not runtime acceptance.

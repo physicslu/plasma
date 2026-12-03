@@ -38,11 +38,35 @@ jobs:
       - name: Install build/test dependencies
         run: python -m pip install './software/python[controller]' pytest
       - name: Install Web build dependencies
+        if: runner.os != 'Linux'
         working-directory: software/web
         run: npm ci
       - name: Build standalone Control Station Console
+        if: runner.os != 'Linux'
         working-directory: software/web
         run: npm run build:product
+      - name: Resolve verified Linux product Console artifact
+        if: runner.os == 'Linux'
+        id: console-cache
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$GITHUB_WORKSPACE/software/web/dist/standalone"
+          receipt="$RUNNER_TEMP/console-component-receipt.json"
+          cache=scripts/ci/component-artifact-cache.py
+          mode="$(python "$cache" restore --component console-product --payload "$root" --receipt "$receipt")"
+          if [[ "$mode" == MISS ]]; then
+            python "$cache" build-console --component console-product --payload "$root"
+            python "$cache" seal --component console-product --payload "$root" --receipt "$receipt" --sealed "$RUNNER_TEMP/console-component-sealed"
+          else
+            [[ "$mode" == HIT ]]
+          fi
+          key="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["build_inputs_sha256"])' "$receipt")"
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+          echo "Console product cache: $mode" >> "$GITHUB_STEP_SUMMARY"
       - name: Run Render managed-demo runtime acceptance
         if: runner.os == 'Linux'
         run: python scripts/tests/test-render-runtime.py
@@ -104,3 +128,48 @@ jobs:
           python scripts/control-station-runtime-acceptance.py
           --work-dir "${{ runner.temp }}/controller-wheel-candidate"
           --wheelhouse "${{ runner.temp }}/controller-wheelhouse"
+
+      - name: Verify Console cold-to-warm exact payload and original build identity
+        if: runner.os == 'Linux' && steps.console-cache.outputs.mode == 'MISS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import importlib.util, json, os, sys
+          from pathlib import Path
+          spec = importlib.util.spec_from_file_location("console_cache_fixture", "scripts/ci/component-artifact-cache.py")
+          cache = importlib.util.module_from_spec(spec)
+          sys.modules[spec.name] = cache
+          spec.loader.exec_module(cache)
+          root = Path(os.environ["RUNNER_TEMP"])
+          warm = root / "console-warm-fixture"
+          identity = dict(source_sha=os.environ["GITHUB_SHA"], repository=os.environ["GITHUB_REPOSITORY"],
+                          run_id=int(os.environ["GITHUB_RUN_ID"]), run_attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]))
+          cache.unpack(root / "console-component-sealed", warm,
+                       cache.component_inputs(cache.ROOT, cache.CONSOLE), **identity)
+          cold = cache.ROOT / "software/web/dist/standalone"
+          assert cache.tree_records(warm) == cache.tree_records(cold)
+          assert json.loads((warm / "console-build-provenance.json").read_bytes())["gitSha"] == os.environ["GITHUB_SHA"]
+          print("Console cold/warm exact bytes and original Build SHA PASS")
+          PY
+      - name: Upload Console component evidence
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-console-component-evidence-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/console-component-receipt.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Publish qualified Console component (trusted main only)
+        if: >
+          runner.os == 'Linux' && steps.console-cache.outputs.mode == 'MISS' &&
+          github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
+          github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-component-v1-console-product-${{ steps.console-cache.outputs.key }}
+          path: |
+            ${{ runner.temp }}/console-component-sealed/payload.tar
+            ${{ runner.temp }}/console-component-sealed/receipt.json
+          if-no-files-found: error
+          retention-days: 30
