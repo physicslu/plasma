@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "status": "acquisition_pinned_review_pending",
+  "status": "partial_reviewed_source_only",
   "source_lock_id": "plasma-openocd-stm32f3-5088-draft-v1",
   "candidate_packet": {
     "path": "data/ic-support/research/stm32f3-qualification-candidates-v1.json",
@@ -610,10 +610,115 @@
       "page_count": 256
     }
   ],
-  "reviewed_exact_keys": [],
+  "reviewed_exact_keys": [
+    [
+      "STMicroelectronics",
+      "STM32F302C6T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302C8T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302C8T7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302C8T7TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302C8Y6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302K6U6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302K8U6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302K8U6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302K8U7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302R6T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302R6T6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302R8T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302R8T6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302R8T7"
+    ]
+  ],
   "non_claims": {
     "l2_promoted": false,
     "physical_programming_qualified": false,
     "runtime_execution_authorized": false
+  },
+  "reviewed_profiles": {
+    "data/ic-support/profiles/programming/stm32f3-f302x6x8-flash-v1.json": "222ec6a190945c0546cd33e3a08cf3343dd8ab46",
+    "data/ic-support/profiles/memory-geometry/stm32f3-32k-2kpage-v1.json": "22fd74ed27ee55599019dde8dd556d852b30ecd4",
+    "data/ic-support/profiles/memory-geometry/stm32f3-64k-2kpage-v1.json": "6cbce709b55d89210fe3e6899014602866f7a4cf"
+  },
+  "reviewed_cohorts": {
+    "STM32F302_low": {
+      "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f302x6x8-flash-v1.json",
+      "geometry_paths": [
+        "data/ic-support/profiles/memory-geometry/stm32f3-32k-2kpage-v1.json",
+        "data/ic-support/profiles/memory-geometry/stm32f3-64k-2kpage-v1.json"
+      ],
+      "reviewed_rev_ids": [
+        "0x1001"
+      ],
+      "pin_routes": {
+        "UFQFPN/32": [
+          "23",
+          "24"
+        ],
+        "LQFP/48": [
+          "34",
+          "37"
+        ],
+        "LQFP/64": [
+          "46",
+          "49"
+        ],
+        "WLCSP/49": [
+          "B3",
+          "A1"
+        ]
+      },
+      "source_ids": [
+        "rm0365",
+        "ds_f302_low",
+        "errata_07"
+      ],
+      "runtime_limits": [
+        "Exact capacity and DEV_ID/REV_ID required; no driver fallback or override authority",
+        "Halted main-Flash operations only; no whole-bank erase because pinned driver selects mass erase",
+        "RDP0 and WRP unprotected required; no option mutation or unlock",
+        "SWD only; VDD 2.4–3.6 V is a conservative qualification subset of the datasheet range, VDDA >= VDD; target clock and flash wait states valid",
+        "12 KiB work area within 16 KiB SRAM; no claim of installed runtime enforcement"
+      ],
+      "review_notes": "RM0365 Rev 8 page excerpts from official acquisition and ST rendering; DS9896 Rev 8 table images reviewed; ES0247 Rev 8 revision Z and SWD workaround. Pinned OpenOCD CFG and stm32f1x blob fetched at exact commit; driver full-bank erase invokes mass erase and invalid capacity falls back to max, excluded by qualification scope."
+    }
   }
 }
