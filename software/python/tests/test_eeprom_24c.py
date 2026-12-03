@@ -386,3 +386,97 @@ def test_neutral_runtime_active_bundle_to_real_c3_socket():
             assert not list((folder / "images").glob("*.bin"))
         finally:
             server.close()
+
+
+def test_manager_to_ppu_neutral_eeprom_receipt(tmp_path):
+    """Real Manager plan/run/receipt, Gateway, SiteManager, Runtime and C-3.
+
+    Reuse the established in-process REST/protocol fixture. Bootstrap
+    observation and EEPROM electrical transport are synthetic; no hardware
+    or deployment and no simulated OpenOCD process may execute a Job.
+    """
+    import asyncio
+    import base64
+    from contextlib import contextmanager
+    import json
+    from pathlib import Path
+    import sys
+    import time
+    from plasma_opf import bundle_v3 as b
+    from .test_c3_rest_flash_cycle import Stack, run, short_tmp
+    from .test_bundle_programming_workflow import (
+        ALIAS, TEST_BATCH, FakeCoordinator, FakeGateway, make, plan_run,
+    )
+    from ppu_site_adapter_iic import IicEepromAdapter, IicJobSession
+    from ppu_site_worker_service import NotReadyAdapter
+
+    if not sys.platform.startswith("linux"):
+        pytest.skip("Linux C-3 contract")
+    root = Path(__file__).resolve().parents[3]
+    route_path = root / "examples/opf-at24c02c-host-only-route.json"
+    route = b.load_route(route_path)
+    image = bytes(range(256))
+    built = b.build_user_image_bundle(route, image)
+    routes_root = tmp_path / "routes"
+    routes_root.mkdir()
+    (routes_root / route_path.name).write_bytes(route_path.read_bytes())
+    fake = FakeEeprom(EepromGeometry(**route.programming_profile["provider"]["settings"]))
+    identity = {"status": "IMAGE", "image_id": "host-only-universal",
+                "boot_id": Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
+                "firmware_sha256": "a" * 64}
+    sessions = []
+
+    @contextmanager
+    def session(site):
+        assert site == 2
+        sessions.append(site)
+        s = IicJobSession(fake.transfer)
+        yield s
+        s.release_verified = True
+
+    async def scenario():
+        clock_start = time.monotonic()
+        adapter = IicEepromAdapter(
+            driver_abi="host-only-iic:1", session_factory=session,
+            identity=lambda: identity, startup_sealed_sites=lambda: set(),
+            platform=route.target, clock=lambda: clock_start + fake.now, sleep=fake.sleep)
+        with short_tmp() as directory:
+            async with Stack(Path(directory), site_target=route.icpn,
+                             adapter=NotReadyAdapter("NO_OPENOCD"),
+                             provider_adapters=(adapter,),
+                             bundle_options={"programming_bundle": built}) as stack:
+                loop = asyncio.get_running_loop()
+                active = stack.manager._resolve_active_resources()
+                coord = FakeCoordinator(active_sha=active["asset_set_sha256"])
+
+                class Relay(FakeGateway):
+                    def relay(self, method, path, *, headers, body, timeout_s, max_response_bytes):
+                        if method == "POST" and path == "/api/jobs":
+                            self.posts.append(json.loads(body))
+                        pending = asyncio.run_coroutine_threadsafe(
+                            stack.api(method, path, json.loads(body) if body else None), loop)
+                        status, payload = pending.result(timeout=20)
+                        if isinstance(payload, bytes):
+                            return status, {"Content-Type": "application/octet-stream"}, payload
+                        return self._resp(status, payload)
+
+                relay = Relay(image=image, coordinator=coord)
+                workflow, _, _ = make(tmp_path, coordinator=coord, gateway=relay)
+                workflow.routes_root = routes_root
+                body = {"site_id": 2, "icpn": route.icpn, "operations": ["program", "verify"],
+                        "image_base64": base64.b64encode(image).decode()}
+                planned, result = await asyncio.to_thread(plan_run, workflow, body)
+                assert result["outcome"] == "PASS", result
+                assert planned["route"]["site_interface"] is None
+                receipt = result["receipt"]
+                assert receipt["safe_off"] is True
+                assert receipt["expected_execution_plan_sha256"] == receipt["observed_execution_plan_sha256"]
+                assert receipt["readback_sha256"] == b.sha256_hex(image)
+                assert set(receipt["observed_steps"]) == {"program", "verify"}
+                assert fake.memory == image and sessions == [2]
+                assert len(relay.posts) == 1 and not stack.sim.argvs
+                assert not stack.core._sessions
+                await asyncio.to_thread(workflow.end_batch_resource, ALIAS, TEST_BATCH)
+                assert not { "B1_create", "B2", "B3" } & set(coord.calls)
+
+    run(scenario())
