@@ -11,7 +11,7 @@ test("PMode retries transient PPU status failures without requiring Production S
   assert.match(consoleSource, /ppuRetryDelayMs/);
   assert.doesNotMatch(consoleSource, /PPU_STATUS_REQUEST_TIMEOUT_MS/);
   // U10: Site status is the Manager Fleet observation; there is no direct Gateway status read.
-  assert.match(consoleSource, /const readStatus = async \(alias: string\) => managedPpuStatus\(await loadManagedTopology\(\), alias\);/);
+  assert.match(consoleSource, /const readStatus = async \(alias: string\) => managedPpuStatus\(visibleTopology\(await loadManagedTopology\(\)\), alias\);/);
   assert.doesNotMatch(consoleSource, /getPPUStatus/);
   assert.match(consoleSource, /STATUS ERROR .* RECONNECTING/);
   assert.match(consoleSource, /STATUS RESTORED/);

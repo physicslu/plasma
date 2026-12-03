@@ -1416,7 +1416,8 @@ class BundleProgrammingWorkflow:
                                    self._journal_failure or self._control_failure)
 
     def start(self, alias: str, body: Mapping[str, Any], *,
-              execution_owner_id: str | None = None) -> dict[str, Any]:
+              execution_owner_id: str | None = None,
+              mock_runtime: Mapping[str, Any] | None = None) -> dict[str, Any]:
         if not isinstance(body, Mapping) or set(body) != {"plan_id", "confirm"}:
             raise ProgrammingError(400, "invalid_request", "run requires only plan_id and confirm")
         if body["confirm"] != CONFIRM_TOKEN:
@@ -1446,6 +1447,11 @@ class BundleProgrammingWorkflow:
                                        "an incompatible programming run is in progress on this PPU")
             if execution_owner_id is not None:
                 plan.payload["execution_owner_id"] = execution_owner_id
+            if mock_runtime is not None:
+                if self.ppu_class(alias) != PPU_CLASS_MOCK or execution_owner_id is None:
+                    raise ProgrammingError(403, "mock_runtime_class_required",
+                                           "Mock runtime settings require a Mock Batch")
+                plan.payload["mock_runtime"] = dict(mock_runtime)
             # One plan, one run: a consumed plan can never be re-submitted.
             del self._plans[plan.plan_id]
             run = _Run(run_id=secrets.token_hex(16), alias=alias, site=plan.site,
@@ -1907,6 +1913,8 @@ class BundleProgrammingWorkflow:
             raise _StepFailure("RESOURCE_RESERVATION_MISSING", outcome="BLOCKED")
         payload["execution_owner_id"] = plan.payload["execution_owner_id"]
         payload["resource_reservation_token"] = session["reservation"]["token"]
+        if plan.payload.get("mock_runtime") is not None:
+            payload["mock_runtime"] = plan.payload["mock_runtime"]
         if plan.image is not None:
             payload["image_asset"] = plan.image_asset
             payload["asset_base64"] = base64.b64encode(plan.image).decode("ascii")
