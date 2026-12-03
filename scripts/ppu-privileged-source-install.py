@@ -116,6 +116,79 @@ def provision(
 
 
 
+# Explicit factory board selection is trusted local manufacturing input,
+# never inferred from an uploaded Bundle or a generic Zynq compatible string.
+FACTORY_TARGETS = {
+    "pynq-z2": {"platform": "linux-armv7", "board": "pynq-z2",
+                "fpga_part": "xc7z020clg400-1"},
+}
+
+
+def provision_factory(
+    board: str, *, factory_root: Path = FACTORY_ROOT,
+    destination: Path = DESTINATION,
+    state_dir: Path = JOURNAL.parent,
+    entry: Path = Path("/usr/local/libexec/plasma/z2-path2-root-entry"),
+    target: Path = Path("/etc/plasma/ppu-package-target.json"),
+    _test_uid: int | None = None,
+) -> dict:
+    """Complete the fresh-device Root prerequisites without executing FPGA
+    code. Same inputs on a retry are allowed; conflicts require the existing
+    controlled maintenance path. Never replace a previously installed Root."""
+    uid = 0 if _test_uid is None else _test_uid
+    if os.geteuid() != uid or board not in FACTORY_TARGETS:
+        raise ProvisionDenied("PRIVILEGED_FACTORY_BOARD_OR_ROOT_DENIED")
+    _trusted(factory_root, uid, folder=True)
+    _trusted(factory_root / "ppu_privileged_source.py", uid, folder=False)
+    source_entry = factory_root / "z2/plasma-path2-root-entry"
+    _trusted(source_entry, uid, folder=False)
+    if (factory_root.parent / "current").exists() or (factory_root.parent / "current").is_symlink():
+        raise ProvisionDenied("PRIVILEGED_FACTORY_RUNTIME_ALREADY_INSTALLED")
+    verifier = _verifier(factory_root)
+    payloads = (
+        (entry, source_entry.read_bytes(), 0o755),
+        (target, (json.dumps(FACTORY_TARGETS[board], sort_keys=True) + "\n").encode(), 0o600),
+    )
+    # Check all conflicts before publication. Use root-owned parents; never
+    # follow a symlink or change a pre-existing file's identity.
+    for path, content, mode in payloads:
+        if path.exists() or path.is_symlink():
+            _trusted(path, uid, folder=False)
+            if path.read_bytes() != content or stat.S_IMODE(path.stat().st_mode) != mode:
+                raise ProvisionDenied("PRIVILEGED_FACTORY_EXISTING_FILE_CONFLICT")
+    if state_dir.exists() or state_dir.is_symlink():
+        _trusted(state_dir, uid, folder=True)
+        if stat.S_IMODE(state_dir.stat().st_mode) != 0o700 or any(state_dir.iterdir()):
+            raise ProvisionDenied("PRIVILEGED_FACTORY_STATE_NOT_EMPTY")
+    if destination.exists() or destination.is_symlink():
+        verifier.verify_source(destination, expected_uid=uid)
+        for rel in verifier.CODE_FILES:
+            _trusted(factory_root / rel, uid, folder=False)
+            if (destination / rel).read_bytes() != (factory_root / rel).read_bytes():
+                raise ProvisionDenied("PRIVILEGED_FACTORY_EXISTING_ROOT_CONFLICT")
+    else:
+        provision(factory_root, destination, _test_uid=_test_uid)
+    for path, content, mode in payloads:
+        path.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+        _trusted(path.parent, uid, folder=True)
+        if not path.exists():
+            # Exclusive create; do not overwrite an existing profile/entry.
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(content)
+                stream.flush()
+                os.fchmod(stream.fileno(), mode)
+                os.fsync(stream.fileno())
+    state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    _trusted(state_dir, uid, folder=True)
+    if stat.S_IMODE(state_dir.stat().st_mode) != 0o700:
+        raise ProvisionDenied("PRIVILEGED_FACTORY_STATE_UNTRUSTED")
+    return {"result": "PROVISIONED_NOT_EXECUTED", "board": board,
+            "root": verifier.verify_source(destination, expected_uid=uid),
+            "entry": str(entry), "target": str(target), "state_dir": str(state_dir),
+            "fpga_loaded": False, "dut": "NOT_RUN"}
+
+
 def _need(ok: bool, code: str) -> None:
     if not ok:
         raise ProvisionDenied(code)
@@ -473,13 +546,128 @@ def rollback(factory_root: Path = FACTORY_ROOT,
                 "service_restarted": False, "dut": "NOT_RUN"}
 
 
+# DEP-A07 (#1613): Root maintenance service closure. Start order is the unit
+# dependency order; stop is its reverse. plasma-web Requires= plasma-server
+# and the activation helper (PartOf=plasma-web), so stopping the Runtime also
+# stops the Gateway: it must be captured and returned, not left inactive.
+MAINTENANCE_START_ORDER = (
+    "plasma-bootstrap.service", "plasma-package-control.service",
+    "plasma-site-worker.service", "plasma-server.service",
+    "plasma-runtime-activation.service", "plasma-web.service",
+)
+GATEWAY_SERVICE = "plasma-web.service"
+GATEWAY_READY_DEADLINE_S = 60.0
+
+
+def _unit_state(unit: str, run=subprocess.run) -> dict:
+    try:
+        r = run(["/bin/systemctl", "show", "--no-pager",
+                 "--property=LoadState,ActiveState,SubState,UnitFileState,Result,ExecStart",
+                 unit], text=True, capture_output=True, timeout=8)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ProvisionDenied("MAINTENANCE_SERVICE_STATE_UNVERIFIED") from exc
+    _need(r.returncode == 0, "MAINTENANCE_SERVICE_STATE_UNVERIFIED")
+    return dict(line.split("=", 1) for line in r.stdout.splitlines() if "=" in line)
+
+
+def _gateway_ready(exec_start: str, deadline_s: float = GATEWAY_READY_DEADLINE_S) -> dict:
+    """Same readiness contract as the Z2 installer, on the unit's own host."""
+    import time
+    import urllib.request
+    host = re.search(r"--host (\S+) --port 18080\b", exec_start or "")
+    _need(host is not None, "MAINTENANCE_GATEWAY_ENDPOINT_UNKNOWN")
+    url = f"http://{host.group(1)}:18080/api/health/ready"
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    deadline, last = time.monotonic() + deadline_s, "no response"
+    while time.monotonic() < deadline:
+        try:
+            with opener.open(url, timeout=2.0) as response:
+                payload = json.loads(response.read(65537).decode("utf-8"))
+                if (response.status == 200 and isinstance(payload, dict)
+                        and payload.get("ok") is True and payload.get("gateway") == "alive"
+                        and payload.get("execution") == "ready"):
+                    return {"gateway": "alive", "execution": "ready", "url": url}
+                last = f"HTTP {response.status}"
+        except (OSError, ValueError) as exc:
+            last = type(exc).__name__
+        time.sleep(0.5)
+    raise ProvisionDenied(f"MAINTENANCE_GATEWAY_NOT_READY:{last}")
+
+
+def maintain(operation: str, manifest_sha256: str, *, run=subprocess.run,
+             gateway_ready=_gateway_ready, log=lambda line: print(line, file=sys.stderr)) -> dict:
+    """Stop -> existing offline upgrade/rollback -> return the approved state.
+
+    The protected upgrade()/rollback() stay service-mutation-free and still
+    verify quiescence themselves. Only units that were active before
+    maintenance are started again (never an intentionally stopped, disabled
+    or masked one), in dependency order, and Gateway readiness is verified.
+    """
+    _need(operation in ("upgrade", "rollback"), "MAINTENANCE_OPERATION_INVALID")
+    before = {unit: _unit_state(unit, run) for unit in MAINTENANCE_START_ORDER}
+    restore = [unit for unit, state in before.items()
+               if state.get("ActiveState") == "active" and state.get("UnitFileState") != "masked"]
+    # Durable operator record before any mutation; the receipt repeats it.
+    log(json.dumps({"maintenance_pre_state": {u: before[u].get("ActiveState")
+                                               for u in MAINTENANCE_START_ORDER},
+                    "restore": restore}, sort_keys=True))
+    for unit in reversed(MAINTENANCE_START_ORDER):
+        if before[unit].get("ActiveState") != "inactive":
+            r = run(["/bin/systemctl", "stop", unit], text=True, capture_output=True, timeout=120)
+            _need(r.returncode == 0, f"MAINTENANCE_SERVICE_STOP_FAILED:{unit}")
+    try:
+        if operation == "upgrade":
+            receipt = upgrade(expected_current_manifest_sha256=manifest_sha256)
+        else:
+            receipt = rollback(expected_backup_manifest_sha256=manifest_sha256)
+        error = None
+    except Exception as exc:  # noqa: BLE001 - always attempt the return
+        # The Root function restored/kept a verified tree; return services to
+        # their prior state and still report the maintenance failure.
+        receipt, error = None, f"{type(exc).__name__}:{exc}"
+    started, failed = [], []
+    for unit in restore:
+        if _unit_state(unit, run).get("ActiveState") == "active":
+            started.append(unit)  # Already pulled in by a dependency.
+            continue
+        r = run(["/bin/systemctl", "start", unit], text=True, capture_output=True, timeout=120)
+        state = _unit_state(unit, run)
+        if r.returncode != 0 or state.get("ActiveState") != "active":
+            failed.append({"unit": unit, "active_state": state.get("ActiveState"),
+                           "result": state.get("Result"),
+                           "stderr": (r.stderr or "").strip()[-300:]})
+            break  # Dependents would fail too; report the first real cause.
+        started.append(unit)
+    readiness = None
+    if not failed and GATEWAY_SERVICE in restore:
+        try:
+            readiness = gateway_ready(before[GATEWAY_SERVICE].get("ExecStart", ""))
+        except ProvisionDenied as exc:
+            failed.append({"unit": GATEWAY_SERVICE, "readiness": str(exc)})
+    result = {"result": "MAINTENANCE_SERVICES_RESTORED" if not failed and error is None
+              else "MAINTENANCE_FAILED", "operation": operation,
+              "pre_state": {u: before[u].get("ActiveState") for u in MAINTENANCE_START_ORDER},
+              "restored": started, "startup_failures": failed,
+              "not_attempted": [u for u in restore if u not in started
+                                and u not in {f["unit"] for f in failed}],
+              "gateway_readiness": readiness, "root_receipt": receipt, "root_error": error,
+              "fpga_loaded": False, "dut": "NOT_RUN"}
+    return result
+
+
 def main(argv: list[str]) -> int:
-    if os.geteuid() != 0 or (argv and not (
+    maintenance = (len(argv) == 3 and argv[0] == "maintain"
+                   and argv[1] in ("upgrade", "rollback") and SHA64.fullmatch(argv[2]))
+    if os.geteuid() != 0 or (argv and not maintenance and not (
             len(argv) == 2 and argv[0] in ("upgrade", "rollback")
             and SHA64.fullmatch(argv[1]))):
         print("PRIVILEGED_PROVISION_ROOT_ONLY_FIXED_COMMAND", file=sys.stderr)
         return 2
     try:
+        if maintenance:
+            receipt = maintain(argv[1], argv[2])
+            print(json.dumps(receipt, sort_keys=True))
+            return 0 if receipt["result"] == "MAINTENANCE_SERVICES_RESTORED" else 2
         if not argv:
             receipt = provision()
         elif argv[0] == "upgrade":

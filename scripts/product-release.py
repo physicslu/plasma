@@ -13,6 +13,7 @@ import argparse
 import gzip
 import hashlib
 import json
+import os
 import re
 import shutil
 import stat
@@ -20,7 +21,6 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-import tomllib
 import unicodedata
 import zipfile
 from datetime import datetime, timezone
@@ -252,6 +252,7 @@ def _load_product_descriptor(repo_root: Path) -> dict[str, object]:
 
 def _component_versions(repo_root: Path, role: str) -> dict[str, str]:
     python_project = repo_root / "software" / "python" / "pyproject.toml"
+    import tomllib  # Build metadata only; archive also runs on SWPC Python 3.10.
     try:
         python_payload = tomllib.loads(python_project.read_text(encoding="utf-8"))
         python_version = str(python_payload["project"]["version"])
@@ -779,6 +780,166 @@ def build_release(
     return artifact
 
 
+# SWPC is the development/release host, not a second deployment route.
+DEFAULT_ARCHIVE_ROOT = Path("/storage/plasma/deploy")
+ARCHIVE_KINDS = frozenset({"bootstrap", "runtime", "python", "openocd", "fpga",
+                           "resources", "factory", "update", "controller", "manifest",
+                           "diagnostic"})
+ARCHIVE_CATEGORIES = frozenset({"releases", "recovery", "factory"})
+ARCHIVE_FREE_SPACE_RESERVE = 64 * 1024 * 1024
+
+
+def _archive_root(root: Path) -> Path:
+    """The canonical root is provisioned by the SWPC owner, never by this tool."""
+    if not root.is_absolute():
+        raise ReleaseError("archive root must be absolute")
+    for parent in (root, *root.parents):
+        if parent.is_symlink():
+            raise ReleaseError(f"archive directory symlink denied: {parent}")
+    if not root.is_dir():
+        raise ReleaseError(f"archive root not provisioned: {root}")
+    if not os.access(root, os.W_OK | os.X_OK):
+        raise ReleaseError(f"archive root not writable by uid {os.getuid()}: {root}")
+    return root
+
+
+def _archive_directory(root: Path, path: Path) -> Path:
+    """Create below the provisioned root only, with the root's own mode."""
+    mode = stat.S_IMODE(root.stat().st_mode)
+    for parent in reversed((path, *path.parents)):
+        if parent != root and root not in parent.parents:
+            continue
+        if parent.is_symlink():
+            raise ReleaseError(f"archive directory symlink denied: {parent}")
+        if not parent.exists():
+            parent.mkdir()
+            os.chmod(parent, mode)  # Not umask: keep the owner's group policy.
+        if not parent.is_dir():
+            raise ReleaseError(f"archive directory is not a directory: {parent}")
+    return path
+
+
+def archive_artifacts(
+    *, root: Path, category: str, release_id: str, target: str,
+    members: Sequence[tuple[str, Path, str]], source_commit: str,
+    provenance: Mapping[str, str] | None = None,
+) -> dict[str, object]:
+    """Persist an explicitly approved set of artifact bytes.
+
+    A member is (kind, file, trusted SHA256 or 'sidecar'). The release ID is
+    the deployment/recovery set identity, not proof that every member was
+    built from that source commit (e.g. a previously qualified FPGA image).
+    Callers retain producer verification and approval responsibility. This
+    function verifies the bytes, not publisher authenticity or deployment
+    compatibility. No source artifact is moved or removed.
+    """
+    if category not in ARCHIVE_CATEGORIES or not members:
+        raise ReleaseError("invalid archive category or empty member set")
+    source_commit = _validate_git_sha(source_commit)
+    version, sep, prefix = release_id.rpartition("-")
+    if not sep or not SEMVER_RE.fullmatch(version) or prefix != source_commit[:12]:
+        raise ReleaseError("release identity must match version and full source commit")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,79}", target) or ".." in target:
+        raise ReleaseError("invalid archive target")
+    items = []
+    for kind, path, expected in members:
+        if kind not in ARCHIVE_KINDS:
+            raise ReleaseError(f"unknown artifact kind: {kind}")
+        if (path.is_symlink() or not path.is_file() or
+                not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,239}", path.name)):
+            raise ReleaseError(f"invalid artifact file: {path}")
+        if expected == "sidecar":
+            expected = _verify_archive_sidecar(path, Path(str(path) + ".sha256"))
+        elif not re.fullmatch(r"[0-9a-f]{64}", expected) or _sha256_file(path) != expected:
+            raise ReleaseError(f"artifact SHA-256 mismatch: {path}")
+        items.append((kind, path, expected))
+    records = sorted([
+        {"kind": kind, "filename": path.name, "sha256": digest,
+         "bytes": path.stat().st_size,
+         "path": f"{kind}/{digest}/{path.name}"}
+        for kind, path, digest in items
+    ], key=lambda item: (item["kind"], item["filename"], item["sha256"]))
+    if len({item["path"] for item in records}) != len(records):
+        raise ReleaseError("duplicate archive member")
+    manifest = {
+        "schema": "plasma.release.archive.v1", "category": category,
+        "release_id": release_id, "target": target,
+        "source_commit": source_commit, "artifacts": records,
+        "verification": "artifact_bytes_sha256",
+    }
+    if provenance:
+        # Build provenance (e.g. CI run identity) is recorded, not trusted:
+        # bytes are still accepted only by their pinned or sidecar digest.
+        for key, value in provenance.items():
+            if (not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", key) or not isinstance(value, str)
+                    or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}", value)):
+                raise ReleaseError(f"invalid archive provenance entry: {key!r}")
+        manifest["provenance"] = dict(sorted(provenance.items()))
+    data = (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode()
+    set_sha = hashlib.sha256(data).hexdigest()
+    root = _archive_root(root)
+    target_dir = root / category / release_id / target
+    needed = sum(path.stat().st_size for _kind, path, digest in items
+                 if not (target_dir / _kind / digest / path.name).is_file())
+    free = shutil.disk_usage(root).free
+    if needed + ARCHIVE_FREE_SPACE_RESERVE > free:
+        raise ReleaseError(f"insufficient archive free space: need {needed} bytes "
+                           f"plus {ARCHIVE_FREE_SPACE_RESERVE} reserve, free {free}")
+    directory = _archive_directory(root, target_dir)
+    # Serialize index publication on SWPC. The lock is not an installer or
+    # deployment lock; it protects only the local immutable archive.
+    import fcntl
+    lock_path = directory / ".archive.lock"
+    # flock needs only a readable descriptor, so every provisioned writer of
+    # the shared root can take the same lock whoever created the file.
+    fd = os.open(lock_path, os.O_CREAT | os.O_RDONLY | os.O_NOFOLLOW, 0o644)
+    with os.fdopen(fd, "rb") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        for kind, source, digest in items:
+            dest_dir = _archive_directory(root, directory / kind / digest)
+            dest = dest_dir / source.name
+            if dest.exists() or dest.is_symlink():
+                if dest.is_symlink() or not dest.is_file() or _sha256_file(dest) != digest:
+                    raise ReleaseError(f"immutable archive collision: {dest}")
+            else:
+                # Stage on the same filesystem, validate the copied bytes,
+                # then publish without overwriting any preexisting file.
+                with tempfile.TemporaryDirectory(prefix=".archive-", dir=dest_dir) as tmp:
+                    staged = Path(tmp) / source.name
+                    shutil.copyfile(source, staged)
+                    if _sha256_file(staged) != digest:
+                        raise ReleaseError(f"archive copy SHA-256 mismatch: {source}")
+                    with staged.open("rb") as stream:
+                        os.fsync(stream.fileno())
+                    os.chmod(staged, 0o444)
+                    os.link(staged, dest)
+            sidecar = Path(str(dest) + ".sha256")
+            sidecar_bytes = f"{digest}  {dest.name}\n".encode()
+            _archive_publish_bytes(sidecar, sidecar_bytes)
+        # Immutable per-set manifest is the local index entry. A partial
+        # copy is not a published set. Different builds with the same release
+        # ID retain distinct digests; repeated bytes are reused.
+        manifest_path = _archive_directory(root, directory / "manifests") / f"{set_sha}.json"
+        _archive_publish_bytes(manifest_path, data)
+    return {"result": "PASS", "manifest": str(manifest_path),
+            "manifest_sha256": set_sha, **manifest}
+
+
+def _archive_publish_bytes(path: Path, content: bytes) -> None:
+    if path.exists() or path.is_symlink():
+        if path.is_symlink() or not path.is_file() or path.read_bytes() != content:
+            raise ReleaseError(f"immutable archive metadata collision: {path}")
+        return
+    with tempfile.TemporaryDirectory(prefix=".archive-", dir=path.parent) as tmp:
+        staged = Path(tmp) / path.name
+        with staged.open("wb") as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(staged, 0o444)
+        os.link(staged, path)
+
+
 def _print_result(payload: Mapping[str, object]) -> None:
     print(json.dumps(dict(payload), indent=2, sort_keys=True))
 
@@ -809,8 +970,27 @@ def main(argv: Sequence[str] | None = None) -> int:
     verify_parser.add_argument("--expect-architecture")
     verify_parser.add_argument("--expect-version")
 
+    archive_parser = subparsers.add_parser("archive", help="persist approved artifact bytes on SWPC")
+    archive_parser.add_argument("--root", type=Path, default=DEFAULT_ARCHIVE_ROOT)
+    archive_parser.add_argument("--category", choices=sorted(ARCHIVE_CATEGORIES), required=True)
+    archive_parser.add_argument("--release-id", required=True)
+    archive_parser.add_argument("--target", required=True)
+    archive_parser.add_argument("--source-commit", required=True)
+    archive_parser.add_argument("--member", nargs=3, action="append", required=True,
+                                metavar=("KIND", "PATH", "SHA256_OR_SIDECAR"))
+    archive_parser.add_argument("--provenance", nargs=2, action="append", default=[],
+                                metavar=("KEY", "VALUE"))
+
     args = parser.parse_args(argv)
     try:
+        if args.command == "archive":
+            _print_result(archive_artifacts(
+                root=args.root, category=args.category, release_id=args.release_id,
+                target=args.target, source_commit=args.source_commit,
+                members=[(kind, Path(path), digest) for kind, path, digest in args.member],
+                provenance=dict(args.provenance),
+            ))
+            return 0
         if args.command == "build":
             artifact = build_release(
                 repo_root=args.repo_root.resolve(),

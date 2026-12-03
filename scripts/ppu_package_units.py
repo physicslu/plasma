@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Stage C production integration: systemd / tmpfiles renderers.
 
-Pure text renderers only. Nothing here installs or enables units, and the
-existing Z2 installer does not reference this module yet (Z2 Gate step).
+Pure text renderers only. The existing Z2 installer consumes these files on
+first install and refreshes them on update.
 
 Identity model:
   plasma           Runtime (plasma-server.service, unchanged unit + drop-in)
@@ -173,7 +173,8 @@ def package_actions_config(*, site_worker: bool = True, python: str = PYTHON) ->
 def tmpfiles() -> str:
     """/etc/tmpfiles.d/plasma-package.conf: Runtime-owned, world-readable spec dir."""
     return (f"d {SPEC_DIR} 0755 {RUNTIME_USER} {RUNTIME_USER} -\n"
-            "d /run/plasma-package 0755 root root -\n")
+            "d /run/plasma-package 0755 root root -\n"
+            "d /run/plasma-z2-swd05 0700 root root -\n")
 
 
 def package_control_helper_unit(python: str = PYTHON) -> str:

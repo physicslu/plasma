@@ -76,6 +76,10 @@ class OpenOCDInterface(BaseInterface):
             )
         self._context = context
 
+    def wire_site_worker(self, socket_path: Path) -> None:
+        """Use the trusted platform configuration, not per-Site operator YAML."""
+        self._site_worker = SiteWorkerControlClient(socket_path)
+
     @property
     def site_worker_ready(self) -> bool:
         """Configured for the C-3 Site Worker product path."""

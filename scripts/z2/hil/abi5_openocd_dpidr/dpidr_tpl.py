@@ -27,6 +27,15 @@ if ok:
                  "-c","telnet port disabled","-c","swd newdap bp cpu",
                  "-c","dap create bp.dap -chain-position bp.cpu",
                  "-c","init","-c","echo PLASMA_DPREG0=[bp.dap dpreg 0]","-c","shutdown"]
+            # Universal Image: pass the Root receipt's SWD route (same rule as the
+            # Site adapter's admitted_route); fixed-pin Image: base/route "none".
+            rcpt=[json.loads(l.split("=",1)[1]) for l in a.stdout.splitlines()
+                  if l.startswith("PLASMA_SWD_SITE_ADMISSION=")]
+            base,route=(rcpt[0].get("pin_router_base"),rcpt[0].get("swd_route")) if len(rcpt)==1 else (None,None)
+            out["swd_route"]=[base,route]
+            if (base,route)!=("none","none"):
+                assert base=="0x%08X"%(0x43400000+(int(SITE)-1)*0x10000) and re.fullmatch(r"0x[0-9A-F]{12}",route or ""), "ADMISSION_RECEIPT_ROUTE_INVALID"
+                cmd[cmd.index(f"plasma_swd site {SITE}")+1:0]=["-c",f"plasma_swd route {route}"]
             out["openocd_argv"]=cmd
             t0=time.monotonic()
             try:

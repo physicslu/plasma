@@ -283,3 +283,31 @@ def test_runtime_server_reads_package_actions_env(tmp_path, monkeypatch):
     monkeypatch.delenv("PLASMA_PACKAGE_ACTIONS_CONFIG")
     rs.main()
     assert seen["package_actions"] is None
+
+
+def test_platform_wires_openocd_without_per_site_socket_configuration(tmp_path):
+    import pwd
+    from types import SimpleNamespace
+    from plasma_interfaces.openocd import OpenOCDInterface
+
+    control_plane, product = installed_control_plane(tmp_path)
+    socket_path = tmp_path / "worker.sock"
+    physical = OpenOCDInterface({})
+    legacy = OpenOCDInterface({"site_worker_socket": str(tmp_path / "obsolete.sock")})
+    # The physical Site no longer needs an installer-generated socket in its YAML.
+    assert not physical.site_worker_ready
+    manager = SimpleNamespace(interfaces={1: physical, 2: legacy})
+    cfg = {"schema": "plasma.ppu.package-actions-config.v1",
+           "control_plane": str(control_plane), "product_root": str(product),
+           "state_root": str(tmp_path / "state"), "python": sys.executable,
+           "package_user": pwd.getpwuid(os.getuid()).pw_name,
+           "helper_socket": str(tmp_path / "helper.sock"),
+           "site_worker_control_socket": str(socket_path)}
+    path = tmp_path / "pa.json"
+    path.write_text(json.dumps(cfg))
+    from_config(manager, path)
+    for interface in (physical, legacy):
+        assert interface.site_worker_ready
+        assert interface._site_worker.socket_path == socket_path
+        assert callable(interface.opf_flash_preflight)
+        assert callable(interface.opf_flash_executor)

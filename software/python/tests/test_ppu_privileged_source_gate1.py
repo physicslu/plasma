@@ -565,3 +565,206 @@ def test_root_upgrade_interrupted_rollback_missing_active_recovers(tmp_path, mon
     installer.rollback(factory, destination,
                        expected_backup_manifest_sha256=v1, _test_uid=os.getuid())
     assert _sha(destination) == v1
+
+
+def test_factory_provisions_complete_root_target_and_entry_without_fpga(tmp_path, monkeypatch):
+    installer, factory, destination = _installer_fixture(tmp_path, monkeypatch)
+    entry_source = factory / "z2/plasma-path2-root-entry"
+    entry_source.parent.mkdir()
+    shutil.copyfile(ROOT / "scripts/z2/plasma-path2-root-entry", entry_source)
+    entry_source.chmod(0o755)
+    kwargs = dict(factory_root=factory, destination=destination,
+                  state_dir=tmp_path / "state",
+                  entry=tmp_path / "libexec" / "root-entry",
+                  target=tmp_path / "etc" / "target.json", _test_uid=os.getuid())
+    first = installer.provision_factory("pynq-z2", **kwargs)
+    assert first["result"] == "PROVISIONED_NOT_EXECUTED"
+    assert first["fpga_loaded"] is False and first["dut"] == "NOT_RUN"
+    assert first == installer.provision_factory("pynq-z2", **kwargs)
+    assert json.loads(kwargs["target"].read_text()) == {
+        "platform": "linux-armv7", "board": "pynq-z2", "fpga_part": "xc7z020clg400-1"}
+    assert kwargs["target"].stat().st_mode & 0o777 == 0o600
+    assert kwargs["entry"].read_bytes() == entry_source.read_bytes()
+    assert kwargs["entry"].stat().st_mode & 0o777 == 0o755
+    for path in (kwargs["entry"], kwargs["target"]):
+        assert path.parent.stat().st_mode & 0o022 == 0
+    kwargs["entry"].parent.chmod(0o775)
+    with pytest.raises(installer.ProvisionDenied, match="SOURCE_UNTRUSTED"):
+        installer.provision_factory("pynq-z2", **kwargs)
+    assert kwargs["entry"].parent.stat().st_mode & 0o777 == 0o775
+    kwargs["entry"].parent.chmod(0o755)
+    assert kwargs["state_dir"].stat().st_mode & 0o777 == 0o700
+    assert list(kwargs["state_dir"].iterdir()) == []
+    kwargs["target"].write_text("{}")
+    with pytest.raises(installer.ProvisionDenied, match="EXISTING_FILE_CONFLICT"):
+        installer.provision_factory("pynq-z2", **kwargs)
+    assert kwargs["target"].read_text() == "{}"
+    with pytest.raises(installer.ProvisionDenied, match="BOARD_OR_ROOT_DENIED"):
+        installer.provision_factory("unknown", **kwargs)
+
+
+# ------------------------------------------------ DEP-A07 maintenance closure
+
+class FakeSystemd:
+    """Host-only model of the installed unit graph (no real systemctl)."""
+    REQUIRES = {"plasma-web.service": ("plasma-server.service",
+                                       "plasma-runtime-activation.service"),
+                "plasma-runtime-activation.service": ("plasma-server.service",)}
+    PART_OF = {"plasma-runtime-activation.service": "plasma-web.service"}
+    WEB_EXEC = ("{ path=/opt/plasma/python/3.12.13/bin/python3 ; argv[]=/opt/plasma/python/"
+                "3.12.13/bin/python3 /opt/plasma/current/ppu/ppu.pyz gateway --host "
+                "192.168.2.99 --port 18080 ; }")
+
+    def __init__(self, active, *, files=None, broken=()):
+        self.active = set(active)
+        self.files = files or {}
+        self.broken = set(broken)
+        self.calls = []
+
+    def _stop(self, unit):
+        self.active.discard(unit)
+        for other, needs in self.REQUIRES.items():
+            if unit in needs and other in self.active:
+                self._stop(other)
+        for other, owner in self.PART_OF.items():
+            if owner == unit and other in self.active:
+                self._stop(other)
+
+    def _start(self, unit):
+        if self.files.get(unit) == "masked" or unit in self.broken:
+            return False
+        if not all(self._start(dep) for dep in self.REQUIRES.get(unit, ())):
+            return False
+        self.active.add(unit)
+        return True
+
+    def __call__(self, argv, **_kw):
+        from types import SimpleNamespace
+        assert argv[0] == "/bin/systemctl"
+        verb, unit = argv[1], argv[-1]
+        if verb == "show":
+            state = "active" if unit in self.active else (
+                "failed" if unit in self.broken else "inactive")
+            text = (f"LoadState=loaded\nActiveState={state}\nSubState=x\n"
+                    f"UnitFileState={self.files.get(unit, 'enabled')}\nResult=success\n"
+                    f"ExecStart={self.WEB_EXEC if unit == 'plasma-web.service' else ''}\n")
+            return SimpleNamespace(returncode=0, stdout=text, stderr="")
+        self.calls.append((verb, unit))
+        if verb == "stop":
+            self._stop(unit)
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        ok = self._start(unit)
+        return SimpleNamespace(returncode=0 if ok else 1, stdout="",
+                               stderr="" if ok else f"Job for {unit} failed.")
+
+
+ALL_UNITS = ("plasma-bootstrap.service", "plasma-package-control.service",
+             "plasma-site-worker.service", "plasma-server.service",
+             "plasma-runtime-activation.service", "plasma-web.service")
+
+
+def _maintenance(monkeypatch, systemd, *, root_error=None, ready_error=None):
+    spec = importlib.util.spec_from_file_location(
+        "ppu_privileged_source_install_maint", ROOT / "scripts/ppu-privileged-source-install.py")
+    installer = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(installer)
+    seen = {}
+
+    def root_operation(**kwargs):
+        # The protected function still runs only when everything is down.
+        seen["active_during_root"] = set(systemd.active)
+        seen["kwargs"] = kwargs
+        if root_error:
+            raise installer.ProvisionDenied(root_error)
+        return {"result": "UPGRADED_NOT_EXECUTED"}
+    monkeypatch.setattr(installer, "upgrade", root_operation)
+    monkeypatch.setattr(installer, "rollback", root_operation)
+    probes = []
+
+    def ready(exec_start):
+        probes.append(exec_start)
+        if ready_error:
+            raise installer.ProvisionDenied(ready_error)
+        return {"gateway": "alive", "execution": "ready"}
+    receipt = installer.maintain("upgrade", "a" * 64, run=systemd, gateway_ready=ready,
+                                 log=lambda _line: None)
+    return installer, receipt, seen, probes
+
+
+def test_maintenance_restores_gateway_stopped_by_requires_and_verifies_ready(monkeypatch):
+    field = FakeSystemd(ALL_UNITS)
+    field._stop("plasma-server.service")  # field finding: Requires= took the Gateway down
+    assert not field.active & {"plasma-web.service", "plasma-runtime-activation.service"}
+    systemd = FakeSystemd(ALL_UNITS)
+    _i, receipt, seen, probes = _maintenance(monkeypatch, systemd)
+    assert seen["active_during_root"] == set()
+    assert seen["kwargs"] == {"expected_current_manifest_sha256": "a" * 64}
+    assert receipt["result"] == "MAINTENANCE_SERVICES_RESTORED"
+    assert systemd.active == set(ALL_UNITS)
+    starts = [unit for verb, unit in systemd.calls if verb == "start"]
+    assert starts == list(ALL_UNITS)
+    assert starts.index("plasma-server.service") < starts.index("plasma-web.service")
+    stops = [unit for verb, unit in systemd.calls if verb == "stop"]
+    assert stops[0] == "plasma-web.service" and stops[-1] == "plasma-bootstrap.service"
+    assert "--host 192.168.2.99 --port 18080" in probes[0]
+    assert receipt["gateway_readiness"]["execution"] == "ready"
+    assert receipt["pre_state"]["plasma-web.service"] == "active"
+    assert receipt["fpga_loaded"] is False and receipt["dut"] == "NOT_RUN"
+
+
+def test_maintenance_does_not_start_intentionally_stopped_or_masked_units(monkeypatch):
+    before = {"plasma-bootstrap.service", "plasma-site-worker.service", "plasma-server.service"}
+    systemd = FakeSystemd(before, files={"plasma-package-control.service": "disabled",
+                                         "plasma-web.service": "masked"})
+    _i, receipt, _seen, probes = _maintenance(monkeypatch, systemd)
+    assert receipt["result"] == "MAINTENANCE_SERVICES_RESTORED"
+    assert systemd.active == before
+    assert probes == [] and receipt["gateway_readiness"] is None
+    assert not any(verb == "start" and unit in ("plasma-web.service",
+                                                "plasma-package-control.service")
+                   for verb, unit in systemd.calls)
+
+
+def test_maintenance_reports_first_startup_failure_without_masking_it(monkeypatch):
+    systemd = FakeSystemd(ALL_UNITS)
+    systemd.broken.add("plasma-server.service")
+    _i, receipt, _seen, probes = _maintenance(monkeypatch, systemd)
+    assert receipt["result"] == "MAINTENANCE_FAILED"
+    failure = receipt["startup_failures"][0]
+    assert failure["unit"] == "plasma-server.service" and failure["active_state"] == "failed"
+    assert "failed" in failure["stderr"]
+    assert "plasma-web.service" in receipt["not_attempted"]
+    assert probes == []
+
+
+def test_maintenance_returns_services_after_root_refusal_and_reports_it(monkeypatch):
+    systemd = FakeSystemd(ALL_UNITS)
+    _i, receipt, _seen, _probes = _maintenance(
+        monkeypatch, systemd, root_error="PRIVILEGED_UPGRADE_CURRENT_SHA_MISMATCH")
+    assert receipt["result"] == "MAINTENANCE_FAILED"
+    assert "CURRENT_SHA_MISMATCH" in receipt["root_error"] and receipt["root_receipt"] is None
+    assert systemd.active == set(ALL_UNITS)
+
+
+def test_maintenance_gateway_not_ready_is_failure(monkeypatch):
+    systemd = FakeSystemd(ALL_UNITS)
+    _i, receipt, _seen, _probes = _maintenance(
+        monkeypatch, systemd, ready_error="MAINTENANCE_GATEWAY_NOT_READY:HTTP 503")
+    assert receipt["result"] == "MAINTENANCE_FAILED"
+    assert receipt["startup_failures"] == [
+        {"unit": "plasma-web.service", "readiness": "MAINTENANCE_GATEWAY_NOT_READY:HTTP 503"}]
+
+
+def test_maintenance_cli_is_root_only_fixed_shape(monkeypatch, capsys):
+    spec = importlib.util.spec_from_file_location(
+        "ppu_privileged_source_install_cli", ROOT / "scripts/ppu-privileged-source-install.py")
+    installer = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(installer)
+    monkeypatch.setattr(installer, "maintain", lambda *a, **k: pytest.fail("must not run"))
+    monkeypatch.setattr(installer.os, "geteuid", lambda: 1000)
+    assert installer.main(["maintain", "upgrade", "a" * 64]) == 2
+    monkeypatch.setattr(installer.os, "geteuid", lambda: 0)
+    for argv in (["maintain", "deploy", "a" * 64], ["maintain", "upgrade", "x"],
+                 ["maintain", "upgrade", "a" * 64, "--start-all"]):
+        assert installer.main(argv) == 2
+    assert "ROOT_ONLY_FIXED_COMMAND" in capsys.readouterr().err
