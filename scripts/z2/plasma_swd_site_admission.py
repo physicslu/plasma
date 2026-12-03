@@ -1,4 +1,4 @@
-"""Root-only Site admission records for SWD and bounded native IIC.
+"""Root-only ABI-v5 Site admission record for PS-local OpenOCD ``plasma_swd``.
 
 Runs on Z2 as root with the native ARMv7 Python 3.12.13. It grants nothing by
 itself: it re-runs the *protected, source-pinned* Root G5 live admission
@@ -21,7 +21,7 @@ touches the DUT. DUT voltage is neither measured nor attested here.
 current AXI policy (``UNPROVEN_ACCEPTED_FOR_SOURCE_BOUND_DEVELOPMENT``); the
 exact policy string is emitted in the receipt and is NOT a production proof.
 
-usage: plasma_swd_site_admission.py admit|revoke|admit-iic|revoke-iic <site>
+usage: plasma_swd_site_admission.py admit <site> | revoke <site>
 """
 from __future__ import annotations
 
@@ -38,7 +38,6 @@ PROTECTED_ROOT = Path("/opt/plasma/privileged/fpga-root")
 RECORD_DIR = Path("/run/plasma-z2-swd05")
 RECORD_TTL_S = 300
 SCHEMA = "plasma.swd.ps-admission.v4"
-IIC_SCHEMA = "plasma.iic.ps-admission.v1"
 AXI_POLICY = "UNPROVEN_ACCEPTED_FOR_SOURCE_BOUND_DEVELOPMENT"
 
 
@@ -94,8 +93,7 @@ def verify_protected_tree(root: Path = PROTECTED_ROOT) -> str:
     return hashlib.sha256(private.read_bytes()).hexdigest()
 
 
-def render_record(fields: dict, *, protocol: str = "swd") -> str:
-    need(protocol in ("swd", "iic"), "PROTOCOL_DENIED")
+def render_record(fields: dict) -> str:
     order = (
         "schema", "site_id", "boot_id", "trusted_code_sha256",
         "image_manifest_sha256", "loaded_image_sha256", "image_id",
@@ -105,8 +103,7 @@ def render_record(fields: dict, *, protocol: str = "swd") -> str:
         "recovery_available", "journal_dev", "journal_ino", "journal_size",
         "journal_mtime_ns", "record_expires_epoch",
         "code_manifest_dev", "code_manifest_ino", "code_manifest_size",
-        "code_manifest_mtime_ns", "pin_router_base") + (
-            ("swd_route",) if protocol == "swd" else ("iic_base", "iic_route"))
+        "code_manifest_mtime_ns", "pin_router_base", "swd_route")
     need(set(fields) == set(order), "RECORD_FIELDS_INCOMPLETE")
     out = []
     for key in order:
@@ -138,9 +135,8 @@ def _write_private(path: Path, text: str) -> None:
     os.replace(tmp, path)
 
 
-def admit(site: int, *, protocol: str = "swd") -> dict:
+def admit(site: int) -> dict:
     need(site in (1, 2), "SITE_INVALID")
-    need(protocol in ("swd", "iic"), "PROTOCOL_DENIED")
     need(os.geteuid() == 0, "ROOT_REQUIRED")
     started_ns = time.monotonic_ns()
     code_sha256 = verify_protected_tree()
@@ -152,26 +148,18 @@ def admit(site: int, *, protocol: str = "swd") -> dict:
          PROTECTED_ROOT / "pl/hil/fpga_image_root.py", "ROOT_MODULE_NOT_PROTECTED")
     root.trusted_local()
     release = root.read_image_manifest()
-    try:  # Exact Site resources from the protected Root policy.
+    try:  # ABI-v5 two-Site resources from the protected Root policy.
         guard.devmem_resources(release)
-        if protocol == "swd":
-            selected = route_fields(guard.site_router(release, site))
-        else:
-            iic, router, route = guard.site_iic(release, site)
-            selected = {"pin_router_base": f"0x{router:08X}",
-                        "iic_base": f"0x{iic:08X}",
-                        "iic_route": f"0x{route:012X}"}
+        router = guard.site_router(release, site)
     except guard.TargetSafetyDenied as exc:
-        raise SiteAdmissionDenied("RELEASE_NOT_ABI5_INDEPENDENT" if protocol == "swd"
-                                  else "RELEASE_NOT_IIC_ADMITTED") from exc
+        raise SiteAdmissionDenied("RELEASE_NOT_ABI5_INDEPENDENT") from exc
+    router_fields = route_fields(router)
     port = guard.RootZ2TargetPort(release=release)
     now = time.time()
     preflight_ns = time.monotonic_ns()
     # ADR-0007: fence SH + this Site's lock EX, so the other Site's running
     # OpenOCD stays compatible while reload and this Site's owner are refused.
     with port.exclusive(site=site):
-        need(site not in guard.site_admission_records(),
-             "SITE_ADMISSION_RECORD_PRESENT")
         lock_ns = time.monotonic_ns()
         state = root.read_state(release)
         need(state is not None and state["status"] == "IMAGE" and
@@ -195,7 +183,7 @@ def admit(site: int, *, protocol: str = "swd") -> dict:
              "ROOT_REPORT_NOT_DEVMEM_ADMITTED")
         js = _private_root_file(root.STATE)
         record = render_record({
-            "schema": SCHEMA if protocol == "swd" else IIC_SCHEMA, "site_id": site,
+            "schema": SCHEMA, "site_id": site,
             "boot_id": state["boot_id"], "trusted_code_sha256": code_sha256,
             "image_manifest_sha256": state["manifest_sha256"],
             "loaded_image_sha256": state["firmware_sha256"],
@@ -213,10 +201,10 @@ def admit(site: int, *, protocol: str = "swd") -> dict:
             "code_manifest_ino": source_info.st_ino,
             "code_manifest_size": source_info.st_size,
             "code_manifest_mtime_ns": source_info.st_mtime_ns,
-            **selected,
-        }, protocol=protocol)
+            **router_fields,
+        })
         guard.protected(RECORD_DIR, file=False)
-        target = RECORD_DIR / f"{protocol}-site{site}-admission"
+        target = RECORD_DIR / f"swd-site{site}-admission"
         _write_private(target, record)
         record_ns = time.monotonic_ns()
     return {
@@ -229,7 +217,7 @@ def admit(site: int, *, protocol: str = "swd") -> dict:
         "axi_isolation_policy": report["axi_isolation"],
         "production_qualification": report["production_qualification"],
         "voltage_source": "NOT_MEASURED",
-        **selected,
+        **router_fields,
         "record_expires_epoch": int(now) + RECORD_TTL_S,
         "timing_ms": {
             "preflight": round((preflight_ns - started_ns) / 1e6, 3),
@@ -243,10 +231,9 @@ def admit(site: int, *, protocol: str = "swd") -> dict:
     }
 
 
-def revoke(site: int, *, protocol: str = "swd") -> dict:
+def revoke(site: int) -> dict:
     need(site in (1, 2) and os.geteuid() == 0, "REVOKE_DENIED")
-    need(protocol in ("swd", "iic"), "PROTOCOL_DENIED")
-    target = RECORD_DIR / f"{protocol}-site{site}-admission"
+    target = RECORD_DIR / f"swd-site{site}-admission"
     existed = target.exists()
     if existed:
         _private_root_file(target)
@@ -256,19 +243,17 @@ def revoke(site: int, *, protocol: str = "swd") -> dict:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 2 or argv[0] not in ("admit", "revoke", "admit-iic", "revoke-iic") or argv[1] not in ("1", "2"):
-        print("usage: plasma_swd_site_admission.py admit|revoke|admit-iic|revoke-iic 1|2", file=sys.stderr)
+    if len(argv) != 2 or argv[0] not in ("admit", "revoke") or argv[1] not in ("1", "2"):
+        print("usage: plasma_swd_site_admission.py admit|revoke 1|2", file=sys.stderr)
         return 2
-    action, _, suffix = argv[0].partition("-")
-    protocol = "iic" if suffix == "iic" else "swd"
     try:
-        result = (admit if action == "admit" else revoke)(int(argv[1]), protocol=protocol)
+        result = (admit if argv[0] == "admit" else revoke)(int(argv[1]))
     except Exception as exc:  # report a stable denial code only
-        print(f"PLASMA_{protocol.upper()}_SITE_ADMISSION=" + json.dumps(
+        print("PLASMA_SWD_SITE_ADMISSION=" + json.dumps(
             {"result": "DENIED", "error": type(exc).__name__,
              "code": str(exc)[:160]}, sort_keys=True))
         return 1
-    print(f"PLASMA_{protocol.upper()}_SITE_ADMISSION=" + json.dumps(result, sort_keys=True))
+    print("PLASMA_SWD_SITE_ADMISSION=" + json.dumps(result, sort_keys=True))
     return 0
 
 
