@@ -109,9 +109,10 @@ class STM32F103RealOpenOCDSoftwareAcceptanceTests(unittest.TestCase):
         with self.assertRaises(acceptance.OpenOCDSoftwareAcceptanceError):
             acceptance.validate_markers(_marker_output(driver="not-stm32f1x"), contract)
 
-    def test_ci_runs_real_binary_acceptance_on_both_unified_engine_architectures(self) -> None:
+    def test_ci_runs_real_binary_acceptance_on_production_armv7(self) -> None:
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("architecture: [x86_64, armv7l]", workflow)
+        self.assertIn("architecture: [armv7l]", workflow)
+        self.assertNotIn("architecture: [x86_64, armv7l]", workflow)
         self.assertIn("check-pin", workflow)
         self.assertIn(
             "python3 /repo/data/ic-support/validate_stm32f103_openocd_real_binary.py --engine-root",

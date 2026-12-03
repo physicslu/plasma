@@ -503,8 +503,23 @@ def main() -> int:
         return [line.strip().split('"', 2)[1] for line in lines
                 if line.strip().startswith('- "')]
 
+    # The Engine workflow is reusable/manual only. The sole automatic caller
+    # owns the union of release and Engine inputs; its scope selects actual
+    # Engine qualification independently of ordinary Catalog changes.
+    engine_scope = engine_workflow.split("          patterns = (", 1)[1].split("          )", 1)[0]
+    engine = [line.strip().strip(",").strip('"') for line in engine_scope.splitlines() if line.strip()]
+    require(engine_workflow, "  workflow_call:", owner="Engine single producer")
+    forbid(engine_workflow, "  pull_request:", owner="Engine single producer")
+    forbid(engine_workflow, "  push:", owner="Engine single producer")
+    require(z2_release, "uses: ./.github/workflows/plasma-openocd-engine.yml",
+            owner="Z2 sole Engine producer")
+    forbid(z2_release, 'bash scripts/build-plasma-openocd.sh "$RUNNER_TEMP/compile"',
+           owner="Z2 no duplicate compile")
     for event in ("pull_request", "push"):
-        engine = event_paths(engine_workflow, event)
+        release = event_paths(z2_release, event)
+        for pattern in engine:
+            if pattern not in release:
+                raise SystemExit(f"{event}: Engine input not routed by Z2: {pattern}")
         catalog = event_paths(icpn_tests, event)
         cases = {
             "data/device-catalog/production/icpn-v1-manifest.json": (True, False),
@@ -512,6 +527,8 @@ def main() -> int:
             "data/ic-support/profiles/memory-geometry/stm32f103c8-64k-v0.json": (True, False),
             "release/plasma-openocd-engine.json": (True, True),
             "data/ic-support/target/new-target.cfg": (True, True),
+            "release/openocd-qualification/new-family-source-lock-v1.json": (True, False),
+            "release/openocd-qualification/stm32f103-xl-target-config-source-lock-v2.json": (True, True),
             "software/native/swd/new-driver.c": (False, True),
         }
         qualification = event_paths(openocd_qualification, event)
@@ -543,6 +560,7 @@ def main() -> int:
                         clone / "release/openocd-qualification")
         validator.ROOT = clone
         validator.validate()
+        assert validator.qualified_artifact_run() is not None
         evidence_file = clone / "release/openocd-qualification/engine-evidence-v1.json"
         original = evidence_file.read_text()
         evidence_file.unlink()
@@ -556,6 +574,7 @@ def main() -> int:
         changed = json.loads(original)
         changed["artifacts"]["armv7l"]["artifact_sha256"] = "0" * 64
         evidence_file.write_text(json.dumps(changed))
+        assert validator.qualified_artifact_run() is None
         try:
             validator.validate()
         except ValueError:
@@ -563,6 +582,25 @@ def main() -> int:
         else:
             raise SystemExit("mismatched Engine artifact accepted")
         evidence_file.write_text(original)
+        # Historical x86 must not force a current x86 pin rebuild, but its
+        # report bytes remain mandatory and immutable by digest.
+        pin_file = clone / "release/plasma-openocd-engine-artifacts.json"
+        original_pins = pin_file.read_text()
+        pins = json.loads(original_pins)
+        pins["artifacts"]["x86_64"]["artifact_sha256"] = "f" * 64
+        pin_file.write_text(json.dumps(pins))
+        validator.validate()
+        pin_file.write_text(original_pins)
+        historical = clone / "release/openocd-qualification/engine-evidence/x86_64.json"
+        original_historical = historical.read_bytes()
+        historical.write_bytes(original_historical + b" ")
+        try:
+            validator.validate()
+        except ValueError:
+            pass
+        else:
+            raise SystemExit("corrupt historical x86 evidence accepted")
+        historical.write_bytes(original_historical)
         changed = json.loads(original)
         changed["source_reviewed_capabilities"].pop()
         evidence_file.write_text(json.dumps(changed))

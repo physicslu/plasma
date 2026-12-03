@@ -12,7 +12,12 @@
       "evidence": {
         "path": "release/openocd-qualification/engine-evidence/x86_64.json",
         "sha256": "a0b50ae9b9f5047b03c826c565ab8b3e037cb36d0f4860bdba86d1065b45900b"
-      }
+      },
+      "role": "historical",
+      "source_run": "https://github.com/physicslu/plasma/actions/runs/47065471359",
+      "source_head": "869ae4159a2236f8a20358db4036fa0ad579e15d",
+      "engine_source_commit": "5088db4c9154ca833c6d558381074b33672e127a",
+      "acceptance_requirements_sha256": "41142a4c8b0c3e8ca1f6d5e3c78b88d8e97e65aab0e649a9ea0ae876ab30a742"
     },
     "armv7l": {
       "engine_id": "0.12.0+dev-5088db4c9154-a6f5c8d07442abea",
@@ -20,7 +25,8 @@
       "evidence": {
         "path": "release/openocd-qualification/engine-evidence/armv7l.json",
         "sha256": "9deaf08245d25884859d66e27bdbaa1e9023075aa51e4c2f216b9494b4fb07b9"
-      }
+      },
+      "role": "current"
     }
   },
   "source_reviewed_capabilities": [
