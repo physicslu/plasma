@@ -55,6 +55,107 @@ jobs:
           python-version: "3.12"
       - name: Check AI IC Support research diff whitespace
         run: git diff --check origin/main...HEAD
+      # Temporary F3 Gate 1 source acquisition; remove before Gate 2.
+      - name: Acquire F3 official PDF bytes (draft research only)
+        if: github.event_name == 'pull_request' && github.head_ref == 'agent/stm32f3-l2-qualification'
+        timeout-minutes: 9
+        run: |
+          python - <<'PY'
+          import concurrent.futures, hashlib, html, json, os, re, sys
+          from pathlib import Path
+          from urllib.parse import urljoin, urlsplit
+          from urllib.request import Request, urlopen
+          sys.path.insert(0, "data/ic-support/evidence")
+          from source_integrity import fetch_bytes
+          root = Path(os.environ["RUNNER_TEMP"]) / "f3-source-probe"
+          root.mkdir(exist_ok=True)
+          urls = {"rm0366":["https://www.st.com/resource/en/reference_manual/rm0366-stm32f301x68-and-stm32f318x8-advanced-armbased-32bit-mcus-stmicroelectronics.pdf","https://www.st.com/resource/en/reference_manual/dm00094350.pdf"],"rm0365":["https://www.st.com/resource/en/reference_manual/rm0365-stm32f302xbcde-and-stm32f302x68-advanced-armbased-32bit-mcus-stmicroelectronics.pdf","https://www.st.com/resource/en/reference_manual/dm00094349-stm32f302xb-c-d-e-and-stm32f302x6-8-advanced-arm-based-32Bit-mcus-stmicroelectronics.pdf"],"rm0316":["https://www.st.com/resource/en/reference_manual/rm0316-stm32f303xbcde-stm32f303x68-stm32f328x8-stm32f358xc-stm32f398xe-advanced-armbased-mcus-stmicroelectronics.pdf"],"rm0364":["https://www.st.com/resource/en/reference_manual/rm0364-stm32f334xx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf","https://www.st.com/resource/en/reference_manual/dm00093941.pdf"],"rm0313":["https://www.st.com/resource/en/reference_manual/rm0313-stm32f37xxx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf"],"pm0214":["https://www.st.com/resource/en/programming_manual/pm0214-stm32-cortexm4-mcus-and-mpus-programming-manual-stmicroelectronics.pdf"],"ds_f301":["https://www.st.com/resource/en/datasheet/stm32f301c8.pdf"],"ds_f302_low":["https://www.st.com/resource/en/datasheet/stm32f302c8.pdf"],"ds_f302_mid":["https://www.st.com/resource/en/datasheet/stm32f302rc.pdf"],"ds_f302_high":["https://www.st.com/resource/en/datasheet/stm32f302re.pdf"],"ds_f303_low":["https://www.st.com/resource/en/datasheet/stm32f303c8.pdf"],"ds_f303_mid":["https://www.st.com/resource/en/datasheet/stm32f303rc.pdf"],"ds_f303_high":["https://www.st.com/resource/en/datasheet/stm32f303re.pdf"],"ds_f334":["https://www.st.com/resource/en/datasheet/stm32f334c8.pdf"],"ds_f373":["https://www.st.com/resource/en/datasheet/stm32f373vc.pdf"],"ds_f318":["https://www.st.com/resource/en/datasheet/stm32f318c8.pdf"],"ds_f328":["https://www.st.com/resource/en/datasheet/stm32f328c8.pdf"],"ds_f358":["https://www.st.com/resource/en/datasheet/stm32f358cc.pdf"],"ds_f378":["https://www.st.com/resource/en/datasheet/stm32f378cc.pdf"],"ds_f398":["https://www.st.com/resource/en/datasheet/stm32f398ve.pdf"]}
+          pages = ["https://www.st.com/en/microcontrollers-microprocessors/stm32f301/documentation.html","https://www.st.com/en/microcontrollers-microprocessors/stm32f302/documentation.html","https://www.st.com/en/microcontrollers-microprocessors/stm32f303/documentation.html","https://www.st.com/en/microcontrollers-microprocessors/stm32f334/documentation.html","https://www.st.com/en/microcontrollers-microprocessors/stm32f373/documentation.html","https://www.st.com/en/microcontrollers-microprocessors/stm32f3x8/documentation.html"]
+          def official_pdf(url):
+              u = urlsplit(url)
+              return (u.scheme == "https" and u.hostname == "www.st.com"
+                      and u.path.startswith("/resource/en/") and u.path.lower().endswith(".pdf"))
+          def discover(page):
+              try:
+                  with urlopen(Request(page, headers={"User-Agent": "Mozilla/5.0"}), timeout=45) as response:
+                      if urlsplit(response.geturl()).hostname != "www.st.com":
+                          raise ValueError("unexpected discovery host")
+                      body = html.unescape(response.read().decode("utf-8", errors="replace"))
+                  matches = set()
+                  for path in re.findall(r'(?:https://www\.st\.com)?/resource/en/errata_sheet/[^"\'<>\s]+?\.pdf', body, re.I):
+                      url = urljoin(page, path)
+                      if official_pdf(url):
+                          matches.add(url)
+                  return {"page": page, "errata_urls": sorted(matches)}
+              except Exception as exc:
+                  return {"page": page, "error": str(exc), "errata_urls": []}
+          with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+              discoveries = list(pool.map(discover, pages))
+          for result in discoveries:
+              print("F3_DISCOVERY " + json.dumps(result, sort_keys=True), flush=True)
+          errata = sorted({url for result in discoveries for url in result["errata_urls"]})
+          # Bound discovery: documents beyond the F3 literature count need review.
+          if len(errata) > 40:
+              raise RuntimeError("unexpected errata discovery scope")
+          for i, url in enumerate(errata):
+              urls[f"errata_{i:02d}"] = [url]
+          def acquire(entry):
+              name, candidates = entry
+              errors = []
+              for url in candidates:
+                  try:
+                      if not official_pdf(url):
+                          raise ValueError("unexpected source URL")
+                      payload, final = fetch_bytes(url)
+                      if not official_pdf(final):
+                          raise ValueError("unexpected final PDF URL")
+                      (root / (name + ".pdf")).write_bytes(payload)
+                      return {"name": name, "url": url, "final_url": final,
+                              "sha256": hashlib.sha256(payload).hexdigest(), "bytes": len(payload)}
+                  except Exception as exc:
+                      errors.append(str(exc))
+              return {"name": name, "errors": errors}
+          with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+              results = list(pool.map(acquire, urls.items()))
+          for result in results:
+              print("F3_SOURCE_BYTES " + json.dumps(result, sort_keys=True), flush=True)
+          (root / "receipts.json").write_text(json.dumps({"sources": results, "discovery": discoveries}, indent=2) + "\n")
+          if any(not r.get("sha256") for r in results) or len(errata) < 14:
+              raise SystemExit("F3 PDF acquisition incomplete; receipts retained for review")
+          PY
+      - name: Inspect acquired F3 PDF covers and locate relevant pages (draft research only)
+        if: always() && github.event_name == 'pull_request' && github.head_ref == 'agent/stm32f3-l2-qualification'
+        timeout-minutes: 7
+        run: |
+          if ! command -v pdftotext >/dev/null; then
+            sudo apt-get -o Acquire::Retries=2 update -qq
+            sudo apt-get -o Acquire::Retries=2 install -y --no-install-recommends poppler-utils
+          fi
+          python - <<'PY'
+          import hashlib, json, os, re, subprocess
+          from pathlib import Path
+          root = Path(os.environ["RUNNER_TEMP"]) / "f3-source-probe"
+          results = json.loads((root / "receipts.json").read_text())["sources"]
+          incomplete = False
+          for result in results:
+              if not result.get("sha256"):
+                  incomplete = True
+                  continue
+              path = root / (result["name"] + ".pdf")
+              if hashlib.sha256(path.read_bytes()).hexdigest() != result["sha256"]:
+                  raise RuntimeError("downloaded PDF byte drift")
+              raw = subprocess.run(["pdftotext", "-layout", str(path), "-"], capture_output=True, check=True, timeout=60).stdout.decode("utf-8", errors="replace")
+              pages = raw.split("\f")
+              cover = pages[0]
+              versions = re.findall(r"(?:RM\d+|PM\d+|DS\d+|DocID\s*\d+|ES\d+)\s+Rev(?:ision)?\.?\s+\d+", cover, re.I)
+              markers = {}
+              for key, pattern in {"pin": r"PA13.*(?:SWDIO|JTMS)|PA14.*(?:SWCLK|JTCK)", "device_id": r"DEV_ID|REV_ID", "flash_size": r"1FFF\s*F7CC|Flash size data register", "geometry": r"2\s*(?:Kbytes|KB|KiB)|2048\s*bytes|Flash memory organization", "electrical": r"Flash memory characteristics|NPOR|VDDIO2", "protection": r"write protection|read protection|RDP", "ordering": r"Ordering information"}.items():
+                  markers[key] = [i + 1 for i, text in enumerate(pages) if re.search(pattern, text, re.I)][:40]
+              print("F3_SOURCE_COVER " + json.dumps({"name": result["name"], "sha256": result["sha256"], "cover_revision": versions, "cover_excerpt": cover[:1000], "page_candidates": markers}, sort_keys=True), flush=True)
+              incomplete |= not bool(versions)
+          if incomplete:
+              raise SystemExit("F3 source review incomplete")
+          PY
       - name: Validate IC Support pilot
         run: python data/ic-support/validate.py
       - name: Validate IC Support semantic invariants
@@ -300,6 +401,8 @@ jobs:
                 --output /evidence/stm32f4-unified-$ARCH.json
               python3 /repo/data/ic-support/validate_stm32f2_openocd_noinit.py --engine-root \$root \
                 --output /evidence/stm32f2-unified-$ARCH.json
+              python3 /repo/data/ic-support/validate_stm32f3_openocd_noinit.py --engine-root \$root \
+                --output /evidence/stm32f3-unified-$ARCH.json
               chown -R $(id -u):$(id -g) /evidence"
           cat "$RUNNER_TEMP"/evidence/*.json
       - uses: actions/upload-artifact@v4
