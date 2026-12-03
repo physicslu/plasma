@@ -289,3 +289,97 @@ def test_neutral_profile_c3_worker_reuses_job_guard_and_receipt(tmp_path, monkey
     closed = call("close_session", session_id=sid)
     assert closed["ok"]
     assert closed["result"]["sealed_sites"] == ([] if fault is None else [1])
+
+
+
+def test_neutral_runtime_active_bundle_to_real_c3_socket():
+    """Existing C-3 socket, binding and executor; only IIC hardware simulated."""
+    import asyncio
+    from contextlib import contextmanager
+    import os
+    from pathlib import Path
+    import sys
+    import tempfile
+    import time
+    from plasma_core.errors import PlasmaError
+    from plasma_interfaces.site_worker_c3 import SiteWorkerControlClient
+    from plasma_opf import bundle_v3 as b, profile_v2
+    from .test_ofe1b_resource_reuse_job_image import stage_bundle
+
+    if not sys.platform.startswith("linux"):
+        pytest.skip("Linux SO_PEERCRED")
+    root = Path(__file__).resolve().parents[3]
+    import ppu_asset_set
+    import ppu_site_worker as worker
+    from ppu_site_worker_service import NotReadyAdapter
+    from ppu_site_adapter_iic import IicEepromAdapter, IicJobSession
+    from ppu_opf_site_session import execute_neutral_memory
+
+    route = b.load_route(root / "examples/opf-at24c02c-host-only-route.json")
+    image = bytes(range(256))
+    built = b.build_user_image_bundle(route, image)
+    resource = b.resource_set_descriptor(route)
+    geometry = EepromGeometry(**route.programming_profile["provider"]["settings"])
+    fake = FakeEeprom(geometry)
+    clock_start = time.monotonic()
+    identity = {"status": "IMAGE", "image_id": "host-only",
+                "boot_id": Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
+                "firmware_sha256": "a" * 64}
+
+    @contextmanager
+    def session(site):
+        assert site == 1
+        s = IicJobSession(fake.transfer)
+        yield s
+        s.release_verified = True
+
+    adapter = IicEepromAdapter(driver_abi="host-only-iic:1", session_factory=session,
+                               identity=lambda: identity, startup_sealed_sites=lambda: set(),
+                               platform=route.target,
+                               clock=lambda: clock_start + fake.now, sleep=fake.sleep)
+    caps = profile_v2.installed_capabilities(route.provider_id, adapter.execution_procedures)
+    with tempfile.TemporaryDirectory(prefix="ip3b-") as directory:
+        folder = Path(directory)
+        stage_bundle(folder, built)
+        active = ppu_asset_set.read_active(folder)
+        core = worker.SiteWorkerCore(NotReadyAdapter("NO_OPENOCD"),
+                                    provider_adapters=(adapter,), runtime_pid=os.getpid,
+                                    lease_verifier=lambda job, kind: job in ("eeprom-pv", "eeprom-read"),
+                                    seal_dir=folder / "seals", image_root=folder / "images")
+        server = worker.SiteWorkerServer(core, folder / "control.sock", role="control")
+        server.start()
+        client = SiteWorkerControlClient(server.socket_path)
+
+        async def run_job(operation, job, data):
+            asset = b.image_asset_descriptor(resource, data) if data else None
+            binding = b.job_image_binding(resource, asset, ppu_id="host-test", site_id=1,
+                                          operation=operation,
+                                          operations=["program", "verify"] if data else None,
+                                          address=None if data else 0, length=None if data else 256)
+            echo = {**binding, "asset_set_sha256": built.archive_sha256, "generation": 1,
+                    "job_binding_sha256": b.sha256_hex(b.canonical_json(binding)),
+                    **profile_v2.managed_execution_identity(
+                        resource, caps, job_id=job, job_binding=binding,
+                        asset_set_sha256=built.archive_sha256, target_finalization="NO_RESET")}
+            kwargs = dict(product_root=folder, active_asset_set=active, job_id=job, site_id=1,
+                          target=route.icpn, operation=operation, image=data,
+                          image_root=folder / "images", job_deadline_monotonic=time.monotonic()+10,
+                          job_timeout_s=10)
+            with pytest.raises(PlasmaError, match="NEUTRAL_EXECUTION_PLAN_MISMATCH"):
+                await execute_neutral_memory(client, **kwargs,
+                    job_binding={**echo, "execution_plan_sha256": "0" * 64})
+            assert not client.call("status")["sessions"]
+            return await execute_neutral_memory(client, **kwargs, job_binding=echo)
+
+        try:
+            result = asyncio.run(run_job("programming", "eeprom-pv", image))
+            assert result["result"] == "PASS" and result["safe_off"]
+            assert result["opf_provider_package"] == route.provider_id
+            assert fake.memory == image
+            read = asyncio.run(run_job("read", "eeprom-read", b""))
+            assert read["data"] == image and read["safe_off"]
+            assert not client.call("status")["sessions"]
+            assert not list((folder / "seals").glob("*.sealed"))
+            assert not list((folder / "images").glob("*.bin"))
+        finally:
+            server.close()

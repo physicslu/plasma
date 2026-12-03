@@ -618,7 +618,11 @@ class SiteWorkerCore:
                         **({"provider_adapters": [
                             {"provider_package": key[0], "transport": key[1], "driver_abi": key[2],
                              "adapter": adapter.name, "supported_sites": sorted(adapter.supported_sites),
-                             "operations": sorted(adapter.operations)}
+                             "operations": sorted(adapter.operations),
+                             "execution_procedures": list(getattr(adapter, "execution_procedures", ())),
+                             "platform": dict(getattr(adapter, "platform", {})),
+                             "identity": dict(adapter.identity()),
+                             "not_ready": getattr(adapter, "not_ready", None)}
                             for key, adapter in sorted(self._provider_adapters.items())]}
                            if self._provider_adapters else {}),
                         "not_ready": getattr(self.adapter, "not_ready", None),

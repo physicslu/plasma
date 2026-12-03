@@ -82,14 +82,22 @@ class IicEepromAdapter:
     operations = frozenset({"programming", "read"})
     finalizations = ("NO_RESET",)
     supports_stage_events = True
+    execution_procedures = (
+        {"id": "programming", "operations": ["program", "verify"],
+         "segmented": False, "finalizations": ["NO_RESET"]},
+        {"id": "read", "operations": ["read"], "segmented": False,
+         "finalizations": ["NO_RESET"]},
+    )
 
     def __init__(self, *, driver_abi: str, session_factory: Callable,
                  identity: Callable, startup_sealed_sites: Callable,
+                 platform: dict[str, str] | None = None,
                  clock: Callable = time.monotonic, sleep: Callable = time.sleep):
         # ABI and all callbacks are installed Host configuration, not Job data.
         self.provider_bindings = frozenset({("eeprom-24c", "fpga", driver_abi)})
         self._session_factory = session_factory
         self._identity = identity
+        self.platform = dict(platform or {})
         self._startup_sealed_sites = startup_sealed_sites
         self.clock, self.sleep = clock, sleep
 
