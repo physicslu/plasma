@@ -550,7 +550,7 @@ while time.monotonic() < deadline:
             alias in current and current[alias].get("ppu_class") == "mock"
             and current[alias].get("observation", {}).get("state") == "current"
             and current[alias].get("transport_state") == "reachable"
-            and current[alias].get("topology", {}).get("site_count") == sites
+            and (current[alias].get("ppu") or {}).get("site_count") == sites
             for alias in aliases
         ):
             break
@@ -1001,7 +1001,7 @@ Usage: plasmactl-local-control-station COMMAND [OPTIONS]
 
 Linux reference deployment for the local Control Station role:
   Console/BFF + Manager, plus the built-in Mock fleet (default on): eight
-  simulated 8-Site PPU (alias mock-ppu-01) behind the same PPU boundary.
+  simulated 8-Site PPUs (aliases mock-ppu-01 through mock-ppu-08) behind the same PPU boundary.
 
 Commands:
   install   Build immutable runtime, write user-systemd units/config, do not start

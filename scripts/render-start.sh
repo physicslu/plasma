@@ -224,7 +224,7 @@ while time.monotonic() < deadline:
         if ({ppu.get("alias") for ppu in ppus} == expected and len(ppus) == 8
                 and all(ppu.get("ppu_class") == "mock"
                         and ppu.get("observation", {}).get("state") == "current"
-                        and ppu.get("topology", {}).get("site_count") == 8
+                        and (ppu.get("ppu") or {}).get("site_count") == 8
                         for ppu in ppus)):
             break
     except (OSError, URLError, TimeoutError, ValueError):

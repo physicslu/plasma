@@ -188,7 +188,7 @@ def main() -> None:
             fleet = json.loads(payload)
             assert {p["alias"] for p in fleet["ppus"]} == expected_aliases, fleet
             assert len(fleet["ppus"]) == 8 and all(
-                p["ppu_class"] == "mock" and p["topology"]["site_count"] == 8
+                p["ppu_class"] == "mock" and p["ppu"]["site_count"] == 8
                 for p in fleet["ppus"]), fleet
             print("[render-runtime] managed Mock fleet: 8 PPUs / 64 Sites")
 
@@ -245,6 +245,7 @@ def main() -> None:
             assert issued_status == 200, issued
             start_id = issued["start"]["start_id"]
             image = bytes(range(256)) * 256
+            batch_started_at = time.monotonic()
             batch_status, accepted = post_result(origin, programming + "/batches", {
                 "icpn": "STM32F103C8T6",
                 "targets": [{"ppu_alias": alias, "site_ids": list(range(1, 9))}
@@ -271,7 +272,7 @@ def main() -> None:
             _, _, payload = get(origin, programming + "/batches/" + batch_id + "/cycles?offset=0&limit=100")
             cycles = json.loads(payload)["records"]
             assert len(cycles) == 64 and all(isinstance(cycle.get("receipt"), dict) for cycle in cycles), cycles
-            print(f"[render-runtime] 64-Site E/P/V: PASS, receipts=64, batch={batch_id}")
+            print(f"[render-runtime] 64-Site E/P/V: PASS, receipts=64, batch={batch_id}, elapsed={time.monotonic() - batch_started_at:.3f}s")
 
             _, _, payload = get(origin, f"{managed}/api/mock/runtime")
             settings = json.loads(payload)["mock_runtime"]
@@ -290,7 +291,7 @@ def main() -> None:
                 "operations": ["erase", "program", "verify"],
                 "image_base64": base64.b64encode(image).decode("ascii"),
                 "image_filename": "public-demo-failure.bin", "repeat": 1,
-                "retry_limit": 0, "stop_policy": {"kind": "never"},
+                "retry_limit": 1, "stop_policy": {"kind": "never"},
                 "start_id": issued["start"]["start_id"],
             })
             assert fail_status == 202, failed
@@ -309,6 +310,9 @@ def main() -> None:
             else:
                 raise AssertionError("injected Mock Batch did not finish")
             assert injected["outcome"] == "FAIL", injected
+            attempts = injected["units"][0]["attempts"]
+            assert len(attempts) == 2 and all(attempt["outcome"] == "FAIL" for attempt in attempts), injected
+            print("[render-runtime] Mock 100% Program failure: initial attempt + one retry, both FAIL")
             assert injected["mock_runtime"]["profile"]["revision"] == changed["mock_runtime"]["revision"]
             print(f"[render-runtime] Mock settings error injection: FAIL, revision={settings['revision'] + 1}")
 
