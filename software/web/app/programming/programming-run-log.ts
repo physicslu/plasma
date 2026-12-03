@@ -1,8 +1,19 @@
-import type { ProgrammingRun } from "../engineering/bundle-programming-api";
+import type { ProgrammingBatch, ProgrammingRun } from "../engineering/bundle-programming-api";
 import { runVerdict } from "./managed-programming";
 import { safeOffLabel, type SafeOffState } from "./batch-statistics";
 
 const hex = (value: number) => `0x${value.toString(16).toUpperCase().padStart(8, "0")}`;
+
+/** Shared Manager observation text; each mode keeps its own Log severity and dedupe key. */
+export function timeSyncLogLines(batch: ProgrammingBatch) {
+  return Object.entries(batch.time_sync ?? {}).map(([alias, observation]) => ({
+    alias,
+    text: `[TIME SYNC] PPU ${alias} · ${observation.status} · ${observation.service ?? "service unknown"}${
+      observation.after_offset_ms == null ? "" : ` · offset ${observation.after_offset_ms} ms`}${
+      observation.warning_code ? ` · ${observation.warning_code}` : ""} · ${observation.elapsed_ms} ms`,
+    failed: observation.status !== "SYNCED" && observation.status !== "CORRECTED",
+  }));
+}
 
 /** SAFE_OFF as the Manager receipt reports it; never inferred from a PASS. */
 export function safeOffLogLabel(safeOff: boolean | null | undefined, finished: boolean,

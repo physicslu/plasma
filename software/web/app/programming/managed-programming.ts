@@ -48,6 +48,21 @@ export const MANAGED_JOB_POLICY = Object.freeze({ attempts: 1, auto_retry: "DISA
 export const MANAGED_POLL_MS = 1000;
 export const UNASSIGNED_FACILITY = "unassigned";
 
+export function siteLabel(siteId: number): string {
+  return `SITE-${String(siteId).padStart(2, "0")}`;
+}
+
+/** The same source limits and operator guidance in EMode and PMode. */
+export function sourceFileReadiness(source: ProgrammingSource, file: File | null): { label: string; reason: string } | null {
+  if (!file) return source === "bundle"
+    ? { label: "BUNDLE REQUIRED", reason: "Select your canonical Bundle v3 (.zip)." }
+    : { label: "IMAGE REQUIRED", reason: "Select a Programming Image (.bin)." };
+  const limit = source === "bundle" ? 1024 * 1024 + 256 * 1024 : 1024 * 1024;
+  return file.size <= 0 || file.size > limit
+    ? { label: "FILE INVALID", reason: `The selected file must be 1 to ${limit} bytes.` }
+    : null;
+}
+
 export type ManagedAvailabilityCode =
   | "ready"
   | "manager-unavailable"

@@ -18,14 +18,28 @@ const bff = await read("app/api/manager/bootstrap-bff.ts");
 const panel = await read("app/operator-ui/programming-job-panel.tsx");
 const selector = await read("app/operator-ui/programming-source-selector.tsx");
 const view = await read("app/operator-ui/programming-run-view.tsx");
+const runLog = await read("app/programming/programming-run-log.ts");
 
 test("both managed modes show one warning per PPU for a failed Batch time sync", () => {
-  assert.match(emode, /Object\.entries\(next\.time_sync \?\? \{\}\)/);
+  assert.match(runLog, /export function timeSyncLogLines\(batch: ProgrammingBatch\)/);
+  assert.match(runLog, /observation\.status !== "SYNCED" && observation\.status !== "CORRECTED"/);
+  assert.match(emode, /for \(const line of timeSyncLogLines\(next\)\)/);
   assert.match(emode, /loggedTimeSync\.current\.has\(key\)/);
-  assert.match(emode, /!\["SYNCED", "CORRECTED"\]\.includes\(observation\.status\)/);
-  assert.match(pmode, /Object\.entries\(batch\.time_sync \?\? \{\}\)/);
+  assert.match(pmode, /for \(const line of timeSyncLogLines\(batch\)\)/);
   assert.match(pmode, /loggedRecords\.current\.has\(key\)/);
-  assert.match(pmode, /observation\.status === "SYNCED" \|\| observation\.status === "CORRECTED" \? "INFO" : "WARN"/);
+  assert.match(pmode, /line\.failed \? "WARN" : "INFO"/);
+});
+
+test("both modes use one source-file readiness rule and PMode retains unknown starts", () => {
+  assert.match(core, /export function sourceFileReadiness\(source: ProgrammingSource, file: File \| null\)/);
+  assert.match(emode, /sourceFileReadiness\(source, file\)/);
+  assert.match(pmode, /sourceFileReadiness\(programmingSource, managedFile\)/);
+  assert.match(pmode, /function needsStartHold\(batch: ProgrammingBatch, snapshot: ServerBatchSnapshot\)/);
+  assert.match(pmode, /batch\.units\.some\(unit => unit\.outcome === "OUTCOME_UNKNOWN"\)/);
+  assert.match(pmode, /batch\.outcome === "PASS" && snapshot\.state !== "success"/);
+  assert.match(pmode, /recordObservedStart\(current, snapshot\)/);
+  assert.match(pmode, /recordObservedStart\(managerTruth, restored\)/);
+  assert.match(pmode, /recordObservedStart\(next, snapshot, true\)/);
 });
 
 test("formal Console routes EMode Programming to the Manager backend, never the Mock runtime", () => {
