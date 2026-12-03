@@ -31,6 +31,28 @@ stdout, the existing `stdout-sha256` verification remains available.
 GitHub-hosted mocks only prove the routing/sandbox contract; real SWPC
 observation is NOT_RUN until separately authorized and executed.
 
+### Owner-authorized GitHub Workflow dispatch (Gate 1 candidate)
+
+The proposed `workflow-dispatch` Path 2 capability reuses Issue #981 and
+the existing trusted Dispatcher. It accepts a structured Workflow filename,
+Ref, and Inputs object for reviewed build/package workflows in this repository.
+This is a deterministic hosted control-plane operation, not SWPC shell
+execution. The initial scope is PPU bootstrap, Z2 PS release, Controller
+runtime packaging and Windows/macOS installer packaging; deployment, hardware
+and the dispatcher itself are excluded.
+
+Acceptance requires owner/event/source/digest admission, validation of the
+target workflow and ref, typed bounded inputs, a trusted hosted Actions API
+call with job-scoped permissions (no token to SWPC, candidate code or Codex),
+one-shot replay protection, and truthful submission receipts distinct from
+downstream CI completion. Ambiguous submissions are not automatically retried.
+Reuse existing claims and tracking where practical. Test allowed and denied
+requests, replay and API failure with mocks; no live dispatch before Gate 2
+merge. Do not relax existing CPU-only/operator/Codex boundaries.
+
+This subsection describes the Gate 1 implementation target, not an already
+available capability. Finalize the contract with the implementation and tests.
+
 ## 2. Gate 1 Work Order and source binding
 
 Use the existing Owner-approved, bounded Work Order and trusted dispatcher. Bind the exact owner PR HEAD / source SHA, scoped commands, capability, acceptance, environment, and evidence. Issue #981 Development Dispatcher can admit the exact HEAD of an open same-repository owner PR while its trusted entrypoint remains on main. A user-supplied SHA alone does not authorize work. No per-task Workflow, Registry task ID, third approval Gate, new Runner or Stage/Profile layer is implied. After Gate 1, execute the authorized test/fix/retest loop; Gate 2 is only for merging a PR.
