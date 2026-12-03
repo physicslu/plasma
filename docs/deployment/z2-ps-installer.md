@@ -457,15 +457,16 @@ an existing Runtime or conflicting installed files. It never loads FPGA,
 writes an FPGA journal or qualifies a DUT. This is a factory-only input, not a
 Register/Update UI option.
 
-SWPC deployment artifact archive root: `/storage/projects/plasma/deploy/` (owner
-approved; moved from `/storage/plasma/deploy/` by SWPC-01 with byte-identical
-content, unchanged manifests and the old root frozen read-only). The existing `scripts/product-release.py archive` operation preserves
+SWPC deployment artifact archive root: `<swpc-project-root>/deploy/` (owner
+approved; the CLI default in `scripts/product-release.py`; moved from
+`/storage/plasma/deploy/` by SWPC-01 with byte-identical content, unchanged
+manifests and the old root frozen read-only). The existing `scripts/product-release.py archive` operation preserves
 an explicitly approved set by release ID, target and exact SHA-256; a verified
 manifest is published only after all requested bytes are present. The full PS
 Kit includes Python and OpenOCD. Archive PASS is byte-integrity evidence only,
 not a new release approval or authorization to deploy. The root is provisioned
-once by the SWPC owner (`gordon:gordon 0755` `/storage/projects/plasma`,
-`gordon:plasma-codex-io 2775` `deploy/`; no symlink in the root or its parents); the tool never creates it and fails closed when it is missing,
+once by the SWPC owner (owner-only `0755` project root, `plasma-codex-io` group
+`2775` `deploy/`; no symlink in the root or its parents); the tool never creates it and fails closed when it is missing,
 unwritable or short of space. Published bytes are read-only (0444).
 
 Release publication: on a trusted `main` push/dispatch, the existing
