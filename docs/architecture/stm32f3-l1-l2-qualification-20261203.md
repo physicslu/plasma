@@ -263,3 +263,70 @@ Exact HEAD `742453f3e959c6103ab03b30939f9c1b32ee21e9`, run 47030396542 job 14399
 | errata_13 | ES0297 Rev 5 | 409524 | `155e459a99dba0822f52ed550588288fbd7f52d152e71f4c723fe05e6251d414` |
 
 x86_64 and ARMv7 pinned noinit jobs on this HEAD completed successfully; x86_64 receipt confirms CFG SHA-256 `55ea3f22a6b3d61f6dc2d773637972542e415751a5f6a9e0928d85d186708aef`, negative transport PASS, no operations executed. All 192 remain L1 pending actual technical review and admission.
+
+## Second acquisition receipt and cohort review routing (2026-12-03)
+
+Exact HEAD `42a6a5b815feb72521958121b69a7c57286fad22`, [IC Support run 47030733816 / job 143994658191](https://github.com/physicslu/plasma/actions/runs/47030733816/job/143994658191): 34/34 official PDFs match the first acquisition digests listed above and 34/34 cover revisions now parse. x86_64 and ARMv7 noinit jobs succeeded. The dispatch-only final source-lock job was skipped. These are acquisition receipts, not the final programming qualification source lock.
+
+| Source | Observed cover | Final URL |
+| --- | --- | --- |
+| rm0366 | RM0366 Rev 5 | [official PDF](https://www.st.com/resource/en/reference_manual/rm0366-stm32f301x68-and-stm32f318x8-advanced-armbased-32bit-mcus-stmicroelectronics.pdf) |
+| rm0365 | RM0365 Rev 8 | [official PDF](https://www.st.com/resource/en/reference_manual/rm0365-stm32f302xbcde-and-stm32f302x68-advanced-armbased-32bit-mcus-stmicroelectronics.pdf) |
+| rm0316 | RM0316 Rev 10 | [official PDF](https://www.st.com/resource/en/reference_manual/rm0316-stm32f303xbcde-stm32f303x68-stm32f328x8-stm32f358xc-stm32f398xe-advanced-armbased-mcus-stmicroelectronics.pdf) |
+| rm0364 | RM0364 Rev 4 | [official PDF](https://www.st.com/resource/en/reference_manual/rm0364-stm32f334xx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf) |
+| rm0313 | RM0313 Rev 7 | [official PDF](https://www.st.com/resource/en/reference_manual/rm0313-stm32f37xxx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf) |
+| pm0214 | PM0214 Rev 10 | [official PDF](https://www.st.com/resource/en/programming_manual/pm0214-stm32-cortexm4-mcus-and-mpus-programming-manual-stmicroelectronics.pdf) |
+| ds_f301 | DS9895 Rev 8 | [official PDF](https://www.st.com/resource/en/datasheet/stm32f301c8.pdf) |
+| ds_f302_low | DS9896 Rev 8 | [official PDF](https://www.st.com/resource/en/datasheet/stm32f302c8.pdf) |
+| ds_f302_mid | DS9911 Rev 9 | [official PDF](https://www.st.com/resource/en/datasheet/stm32f302rc.pdf) |
+| ds_f302_high | DocID026900 Rev 4 | [official PDF](https://www.st.com/resource/en/datasheet/stm32f302re.pdf) |
+| ds_f303_low | DS9866 Rev 8 | [official PDF](https://www.st.com/resource/en/datasheet/stm32f303c8.pdf) |
+| ds_f303_mid | DS9118 Rev 14 | [official PDF](https://www.st.com/resource/en/datasheet/stm32f303rc.pdf) |
+| ds_f303_high | DocID026415 Rev 5 | [official PDF](https://www.st.com/resource/en/datasheet/stm32f303re.pdf) |
+| ds_f334 | DS9994 Rev 9 | [official PDF](https://www.st.com/resource/en/datasheet/stm32f334c8.pdf) |
+| ds_f373 | DocID022691 Rev 7 | [official PDF](https://www.st.com/resource/en/datasheet/stm32f373vc.pdf) |
+| ds_f318 | DS10315 Rev 7 | [official PDF](https://www.st.com/resource/en/datasheet/stm32f318c8.pdf) |
+| ds_f328 | DocID026351 Rev 3 | [official PDF](https://www.st.com/resource/en/datasheet/stm32f328c8.pdf) |
+| ds_f358 | DocID025540 Rev 4 | [official PDF](https://www.st.com/resource/en/datasheet/stm32f358cc.pdf) |
+| ds_f378 | DocID025608 Rev 4 | [official PDF](https://www.st.com/resource/en/datasheet/stm32f378cc.pdf) |
+| ds_f398 | DocID027227 Rev 2 | [official PDF](https://www.st.com/resource/en/datasheet/stm32f398ve.pdf) |
+| errata_00 | DocID022714 Rev 6 | [official PDF](https://www.st.com/resource/en/errata_sheet/es0189-stm32f373xx-device-limitations-stmicroelectronics.pdf) |
+| errata_01 | ES0204 Rev 11 | [official PDF](https://www.st.com/resource/en/errata_sheet/es0204-stm32f303xbc-device-errata-stmicroelectronics.pdf) |
+| errata_02 | DocID025497 Rev 4 | [official PDF](https://www.st.com/resource/en/errata_sheet/es0230-stm32f378xx-device-limitations-stmicroelectronics.pdf) |
+| errata_03 | ES0231 Rev 6 | [official PDF](https://www.st.com/resource/en/errata_sheet/es0231-stm32f302xbc-device-limitations-stmicroelectronics.pdf) |
+| errata_04 | ES0232 Rev 6 | [official PDF](https://www.st.com/resource/en/errata_sheet/es0232-stm32f358xc-device-limitations-stmicroelectronics.pdf) |
+| errata_05 | ES0237 - Rev 8 | [official PDF](https://www.st.com/resource/en/errata_sheet/es0237-stm32f301x6x8-device-errata-stmicroelectronics.pdf) |
+| errata_06 | ES0246 Rev 8 | [official PDF](https://www.st.com/resource/en/errata_sheet/es0246-stm32f303x6x8-rev-z-device-limitations-stmicroelectronics.pdf) |
+| errata_07 | ES0247 - Rev 8 | [official PDF](https://www.st.com/resource/en/errata_sheet/es0247-stm32f302x6x8-device-errata-stmicroelectronics.pdf) |
+| errata_08 | ES0257 - Rev 7 | [official PDF](https://www.st.com/resource/en/errata_sheet/es0257-stm32f318c8k8-device-errata-stmicroelectronics.pdf) |
+| errata_09 | ES0258 Rev 8 | [official PDF](https://www.st.com/resource/en/errata_sheet/es0258-stm32f334x4x6x8-rev-z-device-limitations-stmicroelectronics.pdf) |
+| errata_10 | ES0260 Rev 9 | [official PDF](https://www.st.com/resource/en/errata_sheet/es0260-stm32f328c8-rev-z-device-limitations-stmicroelectronics.pdf) |
+| errata_11 | ES0261 Rev 5 | [official PDF](https://www.st.com/resource/en/errata_sheet/es0261-stm32f303xd-stm32f303xe-rev-y-device-limitations-stmicroelectronics.pdf) |
+| errata_12 | ES0284 Rev 5 | [official PDF](https://www.st.com/resource/en/errata_sheet/es0284-stm32f302xd-and-stm32f302xe-rev-y-device-limitations-stmicroelectronics.pdf) |
+| errata_13 | ES0297 Rev 5 | [official PDF](https://www.st.com/resource/en/errata_sheet/es0297-stm32f398ve-rev-y-device-limitations-stmicroelectronics.pdf) |
+
+The following source routing covers all 192 exact candidates. PM0214 applies as a common Cortex-M4 programming reference. The mapping is based on observed document covers and canonical inventory; exact package, ordering, silicon-revision applicability and programming sections remain independently gated.
+
+| Batch | Cohort | ICPNs | RM | Datasheet | Errata |
+| --- | --- | ---: | --- | --- | --- |
+| F3-B1 | STM32F301 | 24 | rm0366 | ds_f301 | errata_05 |
+| F3-B1 | STM32F302x6/8 | 14 | rm0365 | ds_f302_low | errata_07 |
+| F3-B1 | STM32F303x6/8 | 11 | rm0316 | ds_f303_low | errata_06 |
+| F3-B1 | STM32F334 | 24 | rm0364 | ds_f334 | errata_09 |
+| F3-B2 | STM32F302xB/C | 21 | rm0365 | ds_f302_mid | errata_03 |
+| F3-B2 | STM32F303xB/C | 23 | rm0316 | ds_f303_mid | errata_01 |
+| F3-B2 | STM32F373 | 23 | rm0313 | ds_f373 | errata_00 |
+| F3-B3 | STM32F302xD/E | 16 | rm0365 | ds_f302_high | errata_12 |
+| F3-B3 | STM32F303xD/E | 22 | rm0316 | ds_f303_high | errata_11 |
+| F3-B4 | STM32F318 | 4 | rm0366 | ds_f318 | errata_08 |
+| F3-B4 | STM32F328 | 1 | rm0316 | ds_f328 | errata_10 |
+| F3-B4 | STM32F358 | 3 | rm0316 | ds_f358 | errata_04 |
+| F3-B4 | STM32F378 | 5 | rm0313 | ds_f378 | errata_02 |
+| F3-B4 | STM32F398 | 1 | rm0316 | ds_f398 | errata_13 |
+
+### Review boundary and implementation reuse
+
+- RM0365 pp.62/1050 and RM0316 pp.67/1102 support preliminary 2-KiB page / DEV_ID mapping. The current extraction does not establish all five manuals' complete geometry, programming and protection semantics. RM0366 p.80 and RM0316 p.102 establish external NPOR as a distinct low-voltage review concern. No inferred package pin mapping or silicon revision admission.
+- Existing F0/F1 page-geometry schema and stm32f1x source are reusable; F2 exact packet, independent profile-hash checks and registry registration provide the provider pattern. Per-cohort source/pin/electrical/errata evidence must be F3-specific. No generic family promotion.
+- Second acquisition yielded only four datasheet sources with same-line SWD pin matches and no bounded errata revision matches. Temporary branch-only probe now locates PA13/PA14 table columns separately from alternate-function text and errata revision/topic pages. This output is candidate evidence, not an automatic pass or an exact pin assignment.
+- Require reviewed pin table column alignment, exact usable SRAM/work area, voltage/reset/clock, REV_ID restrictions, flash geometry/protection, and exact capacity per candidate before final lock and L2 provider registration. Keep all 192 L1 until review and regression pass. No changes to production catalog, runtime, engine, driver or FPGA. Remove temporary acquisition before Gate 2.
