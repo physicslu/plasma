@@ -18,6 +18,7 @@ from .gateway_communication import ppu_response_budget_ms, request_with_gateway_
 from .gateway_settings import GatewayCommunicationPolicy, GatewaySettingsController
 from .ppu_network_settings import PPUNetworkSettingsController
 from .shared_image_mock_provider import SharedImageMockEngineeringPPUProvider
+from .mock_runtime_settings import MockRuntimeSettingsController
 
 
 FLEET_CONTRACT_VERSION = base.FLEET_CONTRACT_VERSION
@@ -81,6 +82,7 @@ class PlasmaWebHandler(base.PlasmaWebHandler):
     gateway_settings = GatewaySettingsController()
     ppu_network_settings = PPUNetworkSettingsController()
     engineering_status_retry_backoff_s = 1.0
+    managed_mock_settings: MockRuntimeSettingsController | None = None
 
     @staticmethod
     def _batch_path(path: str) -> list[str] | None:
@@ -119,6 +121,13 @@ class PlasmaWebHandler(base.PlasmaWebHandler):
     def _mock_provider(cls) -> SharedImageMockEngineeringPPUProvider | None:
         provider = cls.engineering_provider
         return provider if isinstance(provider, SharedImageMockEngineeringPPUProvider) else None
+
+    @classmethod
+    def _mock_settings_controller(cls) -> MockRuntimeSettingsController | None:
+        if cls.managed_mock_settings is not None:
+            return cls.managed_mock_settings
+        provider = cls._mock_provider()
+        return provider.mock_runtime if provider is not None else None
 
     @staticmethod
     def _validated_rest_owner(value: Any) -> str | None:
@@ -357,11 +366,11 @@ class PlasmaWebHandler(base.PlasmaWebHandler):
 
         if self._is_mock_runtime_path(parsed.path):
             try:
-                provider = self._mock_provider()
-                if provider is None:
+                controller = self._mock_settings_controller()
+                if controller is None:
                     self._mock_unavailable()
                     return
-                self._json(HTTPStatus.OK, _mock_runtime_payload(provider.mock_runtime_settings()))
+                self._json(HTTPStatus.OK, _mock_runtime_payload(controller.current()))
             except Exception as exc:
                 self._error(exc)
             return
@@ -423,14 +432,14 @@ class PlasmaWebHandler(base.PlasmaWebHandler):
 
         if self._is_mock_runtime_path(parsed.path):
             try:
-                provider = self._mock_provider()
-                if provider is None:
+                controller = self._mock_settings_controller()
+                if controller is None:
                     self._mock_unavailable()
                     return
                 body = self._body()
                 self._json(
                     HTTPStatus.OK,
-                    _mock_runtime_payload(provider.update_mock_runtime_settings(body)),
+                    _mock_runtime_payload(controller.update(body)),
                 )
             except Exception as exc:
                 self._error(exc)

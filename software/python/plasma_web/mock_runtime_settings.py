@@ -202,3 +202,17 @@ class MockRuntimeSettingsController:
         finally:
             if temporary.exists():
                 temporary.unlink()
+
+
+def initialize_demo_settings(path: Path) -> None:
+    """Seed only new demo state. Do not overwrite an operator's settings."""
+    controller = MockRuntimeSettingsController(path)
+    if path.is_file():
+        return
+    settings = controller.current()
+    settings["enabled"] = True
+    settings["default_image_size_bytes"] = 64 * 1024
+    for operation in settings["operations"].values():
+        operation["error_rate_per_mille"] = 0
+    controller.update({key: settings[key] for key in (
+        "enabled", "default_image_size_bytes", "operations", "seed")})

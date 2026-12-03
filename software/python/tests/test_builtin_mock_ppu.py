@@ -91,6 +91,21 @@ def test_launcher_commands_are_the_product_processes(tmp_path: Path) -> None:
     assert not any("scripts/mock-cd" in part for part in runtime + boot + gateway)
 
 
+def test_managed_mock_fleet_preserves_first_device_and_isolates_eight_ppus(tmp_path: Path) -> None:
+    spec = mock_ppu.MockPPUSpec(root=tmp_path / "mock", control_plane=SCRIPTS,
+                                socket_dir=tmp_path / "sockets", gateway_args=("--managed-mock-profile", "shared"))
+    fleet = mock_ppu.fleet_specs(spec, 8)
+    assert fleet[0] == spec
+    assert [p.alias for p in fleet] == [f"mock-ppu-{i:02d}" for i in range(1, 9)]
+    assert [p.host for p in fleet] == [f"127.0.80.{i}" for i in range(1, 9)]
+    assert sum(p.sites for p in fleet) == 64
+    for key in ("root", "machine_id", "runtime_socket", "admission_socket"):
+        assert len({p.paths()[key] for p in fleet}) == 8
+    assert all(not p.gateway_args for p in fleet[1:])
+    with pytest.raises(mock_ppu.MockPPUError):
+        mock_ppu.fleet_specs(spec, 9)
+
+
 def test_unix_socket_path_limit_is_enforced(tmp_path: Path) -> None:
     spec = mock_ppu.MockPPUSpec(root=tmp_path / ("x" * 120), control_plane=SCRIPTS)
     with pytest.raises(mock_ppu.MockPPUError, match="too long"):
@@ -351,6 +366,7 @@ def test_default_install_writes_and_enables_the_mock_ppu_unit(tmp_path: Path) ->
             f"--root {tmp_path}/state/mock-ppu --socket-dir %t/plasma-mock-ppu "
             f"--control-plane {tmp_path}/current/ppu-control-plane "
             "--alias mock-ppu-01 --sites 8 --manager-url http://127.0.0.1:18280") in text
+    assert "--fleet-size 8 --mock-runtime-profile" in text
     assert "After=plasma-local-manager.service" in text and "Restart=on-failure" in text
     assert "KillMode=mixed" in text
     assert "RuntimeDirectory=plasma-mock-ppu\nRuntimeDirectoryMode=0700" in text
