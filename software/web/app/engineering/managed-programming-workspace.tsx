@@ -10,7 +10,7 @@ import { BatchSummary } from "../operator-ui/batch-summary";
 import { OperatorPanelHeader } from "../operator-ui/operator-panel";
 import { ProgrammingJobPanel } from "../operator-ui/programming-job-panel";
 import { PROGRAMMING_SOURCE_ACCEPT } from "../operator-ui/programming-source-selector";
-import { programmingRunLogLines, safeOffLogLabel } from "../programming/programming-run-log";
+import { programmingRunLogLines, safeOffLogLabel, timeSyncLogLines } from "../programming/programming-run-log";
 import {
   batchStatistics, cycleHistoryLogLines, statisticsKpis, statisticsLogLine, statisticsMeta,
   type CycleHistoryRecord,
@@ -48,6 +48,8 @@ import {
   runStageLabel,
   runVerdict,
   siteCapability,
+  siteLabel,
+  sourceFileReadiness,
   type LockedInput,
   type ManagedAvailability,
   type ManagedBatchRequest,
@@ -91,10 +93,6 @@ import "./programming-workspace-v2.css";
 const TOPOLOGY_POLL_MS = 3000;
 const PLATFORM_POLL_MS = 5000;
 const MAX_LOG_ENTRIES = 1000;
-const MAX_SOURCE_BYTES: Record<ProgrammingSource, number> = {
-  image: 1024 * 1024,
-  bundle: 1024 * 1024 + 256 * 1024,
-};
 // Catalog Level is not a programming gate; the Programming Route decides.
 const PICKER_LEVELS: Array<1 | 2 | 3> = [1, 2, 3];
 // Three basic Operations, freely combined; the order is always E -> P -> V and
@@ -177,10 +175,6 @@ function writeStartHolds(next: Record<string, StartHold>) {
   } catch {
     // Storage unavailable: the hold still lives for this page.
   }
-}
-
-function siteLabel(siteId: number): string {
-  return `SITE-${String(siteId).padStart(2, "0")}`;
 }
 
 function formatElapsed(milliseconds: number | null): string {
@@ -484,14 +478,8 @@ export default function ManagedProgrammingWorkspace() {
         + "Site, so run them as separate Batches.");
     }
     if (!needsImage) return { ready: true, label: "BATCH READY", reason: "" };
-    if (!file) {
-      return source === "bundle"
-        ? notReady("BUNDLE REQUIRED", "Select your canonical Bundle v3 (.zip).")
-        : notReady("IMAGE REQUIRED", "Select a Programming Image (.bin).");
-    }
-    if (file.size <= 0 || file.size > MAX_SOURCE_BYTES[source]) {
-      return notReady("FILE INVALID", `The selected file must be 1 to ${MAX_SOURCE_BYTES[source]} bytes.`);
-    }
+    const sourceBlock = sourceFileReadiness(source, file);
+    if (sourceBlock) return notReady(sourceBlock.label, sourceBlock.reason);
     return { ready: true, label: "BATCH READY", reason: "" };
   })();
 
@@ -802,14 +790,11 @@ export default function ManagedProgrammingWorkspace() {
             void history.reader.sync().catch(() => { history.settled = -1; });
           }
           setBatch(next);
-          for (const [alias, observation] of Object.entries(next.time_sync ?? {})) {
-            const key = `${next.batch_id}:${alias}`;
+          for (const line of timeSyncLogLines(next)) {
+            const key = `${next.batch_id}:${line.alias}`;
             if (loggedTimeSync.current.has(key)) continue;
             loggedTimeSync.current.add(key);
-            appendLog(`[TIME SYNC] PPU ${alias} · ${observation.status} · ${observation.service ?? "service unknown"}${
-              observation.after_offset_ms == null ? "" : ` · offset ${observation.after_offset_ms} ms`}${
-              observation.warning_code ? ` · ${observation.warning_code}` : ""} · ${observation.elapsed_ms} ms`,
-              !["SYNCED", "CORRECTED"].includes(observation.status), "PPU");
+            appendLog(line.text, line.failed, "PPU");
           }
           setRun(next.current_run);
           setPhase(next.attempts.length ? "running" : "starting");
@@ -1045,8 +1030,6 @@ export default function ManagedProgrammingWorkspace() {
     }
   }
 
-  // The Batch verdict is the aggregate and never a Site's result.
-  const verdict = batch ? batchVerdict(batch).verdict : null;
   const elapsed = runContext ? (runContext.finishedAt ?? clock) - runContext.startedAt : null;
   const sourceLabel = source === "bundle" ? "Bundle" : "Image";
   const imageName = file?.name

@@ -21,7 +21,7 @@ import type {
   PPUStatus,
   SiteSnapshot,
 } from "../plasma-api";
-import { programmingRunLogLines } from "../programming/programming-run-log";
+import { programmingRunLogLines, timeSyncLogLines } from "../programming/programming-run-log";
 import {
   safeOffLabel,
   batchStatistics, cycleHistoryLogLines, snapshotStatistics, statisticsKpis, statisticsLogLine,
@@ -34,6 +34,7 @@ import {
   ManagedProgrammingBlocked, ManagedStartOutcomeUnknown,
   PROGRAMMING_OPERATION_LABELS, attemptVerdict, batchSiteVerdict, routeDeclaring, routeSequenceOperations,
   loadUnitRun, managedCycleHistory, runManagedBatch, runOfUnit, unitCycleLabel,
+  siteLabel, sourceFileReadiness,
   type ManagedTopology, type ProgrammingSource, type RoutesState,
 } from "../programming/managed-programming";
 import { getProgrammingBatch, getStartReconciliation, normalizeOperations,
@@ -207,10 +208,6 @@ function delay(ms: number): Promise<void> {
   return new Promise(resolve => window.setTimeout(resolve, ms));
 }
 
-function siteLabel(siteId: number): string {
-  return `SITE-${String(siteId).padStart(2, "0")}`;
-}
-
 function targetKey(facilityId: string, ppuId: string): string {
   return `${facilityId}::${ppuId}`;
 }
@@ -342,6 +339,13 @@ function clearManagedStart(): void {
   try { window.sessionStorage.removeItem(MANAGED_START_STORAGE_KEY); } catch { /* optional */ }
 }
 
+/** A terminal PASS without valid Site evidence is still a held Start. */
+function needsStartHold(batch: ProgrammingBatch, snapshot: ServerBatchSnapshot): boolean {
+  return batch.outcome == null || batch.outcome === "OUTCOME_UNKNOWN"
+    || batch.units.some(unit => unit.outcome === "OUTCOME_UNKNOWN")
+    || (batch.outcome === "PASS" && snapshot.state !== "success");
+}
+
 function formatBatchTime(snapshot: ServerBatchSnapshot | null, now: number): string {
   if (!snapshot) return "00:00:00";
   if (!snapshot.started_at) return snapshot.state === "queued" ? "00:00:00" : "UNKNOWN";
@@ -447,6 +451,18 @@ export default function FactoryConsoleV2() {
     }].slice(-500));
   }, []);
 
+  const recordObservedStart = useCallback((batch: ProgrammingBatch, snapshot: ServerBatchSnapshot, accepted = false) => {
+    if (needsStartHold(batch, snapshot)) {
+      // A read-only observation may have malformed identity; never persist it as a new Start.
+      if (!batch.start_id || (!accepted && !/^[0-9a-f]{32}$/.test(batch.start_id))) return;
+      writeManagedStart(batch.start_id);
+      setManagedStartHold(batch.start_id);
+    } else {
+      clearManagedStart();
+      setManagedStartHold(null);
+    }
+  }, []);
+
   /**
    * Never treat a Batch-level HTTP result as a Site PASS.
    *
@@ -455,14 +471,11 @@ export default function FactoryConsoleV2() {
    * Site's lines are logged together once it is loaded.
    */
   const logManagedBatch = useCallback((batch: ProgrammingBatch, topology: ManagedTopology | null) => {
-    for (const [alias, observation] of Object.entries(batch.time_sync ?? {})) {
-      const key = `${batch.batch_id}:time-sync:${alias}`;
+    for (const line of timeSyncLogLines(batch)) {
+      const key = `${batch.batch_id}:time-sync:${line.alias}`;
       if (loggedRecords.current.has(key)) continue;
-      loggedRecords.current.set(key, observation.status);
-      appendLog(`[TIME SYNC] PPU ${alias} · ${observation.status} · ${observation.service ?? "service unknown"}${
-        observation.after_offset_ms == null ? "" : ` · offset ${observation.after_offset_ms} ms`}${
-        observation.warning_code ? ` · ${observation.warning_code}` : ""} · ${observation.elapsed_ms} ms`,
-        observation.status === "SYNCED" || observation.status === "CORRECTED" ? "INFO" : "WARN");
+      loggedRecords.current.set(key, "");
+      appendLog(line.text, line.failed ? "WARN" : "INFO");
     }
     // Every settled Cycle of a Repeat Batch reaches the Factory Log from the
     // Manager's Cycle History by cursor - also Cycles that started and ended
@@ -660,19 +673,7 @@ export default function FactoryConsoleV2() {
           const snapshot = managedProductionSnapshot(current, topology);
           // Persist UNKNOWN/falsely reported PASS *before* a terminal snapshot
           // clears the ordinary active Batch ID. Reload must never unlock it.
-          if (current.outcome == null || current.outcome === "OUTCOME_UNKNOWN"
-              || current.units.some(unit => unit.outcome === "OUTCOME_UNKNOWN")
-              || (current.outcome === "PASS" && snapshot.state !== "success")) {
-            if (/^[0-9a-f]{32}$/.test(current.start_id)) {
-              writeManagedStart(current.start_id);
-              setManagedStartHold(current.start_id);
-            }
-          }
-          if (current.outcome != null && current.outcome !== "OUTCOME_UNKNOWN" && !current.units.some(unit => unit.outcome === "OUTCOME_UNKNOWN")
-              && !(current.outcome === "PASS" && snapshot.state !== "success")) {
-            clearManagedStart();
-            setManagedStartHold(null);
-          }
+          recordObservedStart(current, snapshot);
           applyBatchSnapshot(snapshot, sourceCatalog);
           logManagedBatch(current, topology);
           if (current.outcome != null) return;
@@ -692,7 +693,7 @@ export default function FactoryConsoleV2() {
       controller.abort();
       if (recoveryAbortRef.current === controller) recoveryAbortRef.current = null;
     }
-  }, [appendLog, applyBatchSnapshot, logManagedBatch]);
+  }, [appendLog, applyBatchSnapshot, logManagedBatch, recordObservedStart]);
 
   const loadSelectionRuntimes = useCallback(async (sourceCatalog: EngineeringTargetCatalog, selection: SelectionMap) => {
     const generation = ++runtimeRecoveryGenerationRef.current;
@@ -845,19 +846,7 @@ export default function FactoryConsoleV2() {
             setGatewayHealth("online");
             // The stored Batch can become UNKNOWN while the Browser was gone.
             // Recreate its immutable Start hold before terminal cleanup.
-            if (managerTruth.outcome == null || managerTruth.outcome === "OUTCOME_UNKNOWN"
-                || managerTruth.units.some(unit => unit.outcome === "OUTCOME_UNKNOWN")
-                || (managerTruth.outcome === "PASS" && restored.state !== "success")) {
-              if (/^[0-9a-f]{32}$/.test(managerTruth.start_id)) {
-                writeManagedStart(managerTruth.start_id);
-                setManagedStartHold(managerTruth.start_id);
-              }
-            }
-            if (managerTruth.outcome != null && managerTruth.outcome !== "OUTCOME_UNKNOWN" && !managerTruth.units.some(unit => unit.outcome === "OUTCOME_UNKNOWN")
-                && !(managerTruth.outcome === "PASS" && restored.state !== "success")) {
-              clearManagedStart();
-              setManagedStartHold(null);
-            }
+            recordObservedStart(managerTruth, restored);
             applyBatchSnapshot(restored, nextCatalog);
             setManagedBatchRecoveryId(null);
             logManagedBatch(managerTruth, restoredTopology);
@@ -901,7 +890,7 @@ export default function FactoryConsoleV2() {
       runtimeRecoveryGenerationRef.current += 1;
       endActivity();
     };
-  }, [appendLog, applyBatchSnapshot, beginActivity, endActivity, loadSelectionRuntimes, logManagedBatch, pollManagedBatch, setBatchSelection, workspaceHydrated]);
+  }, [appendLog, applyBatchSnapshot, beginActivity, endActivity, loadSelectionRuntimes, logManagedBatch, pollManagedBatch, recordObservedStart, setBatchSelection, workspaceHydrated]);
 
   // Managed: keep the Fleet observation current so capability is never judged on a stale view.
   useEffect(() => {
@@ -1035,7 +1024,6 @@ export default function FactoryConsoleV2() {
   const managedRoute = managedChosen && batchTargets.length
     ? routeDeclaring(managedRoutes?.routes ?? null, icpn, batchTargets[0].siteIds[0], managedChosen)
     : null;
-  const managedSourceLimit = programmingSource === "bundle" ? 1024 * 1024 + 256 * 1024 : 1024 * 1024;
   const managedReadiness = ((): { code: BatchReadinessCode; label: string; ready: boolean; reason: string } => {
     const blocked = (code: BatchReadinessCode, label: string, reason: string) => ({ code, label, ready: false, reason });
     if (serverBatchState === "stopping" || batchAborting) return { code: "cancelling", label: "CANCELLING", ready: false, reason: "" };
@@ -1062,14 +1050,9 @@ export default function FactoryConsoleV2() {
     if (!policyValid) return blocked("programming-unavailable", "POLICY INVALID", "Managed Repeat is 1; Retry must be 0–5; Stop threshold must be within the Target Set.");
     if (!managedChosen || !managedRoute) return blocked("no-op", "OPERATIONS INVALID",
       "Select a valid ordered E / P / V list (Erase + Verify without Program is unsupported) with one qualified Route.");
-    if (managedNeedsFile && !managedFile) {
-      return programmingSource === "bundle"
-        ? blocked("image-required", "BUNDLE REQUIRED", "Select your canonical Bundle v3 (.zip).")
-        : blocked("image-required", "IMAGE REQUIRED", "Select a Programming Image (.bin).");
-    }
-    if (managedNeedsFile && managedFile && (managedFile.size <= 0 || managedFile.size > managedSourceLimit)) {
-      return blocked("image-invalid", "FILE INVALID", `The selected file must be 1 to ${managedSourceLimit} bytes.`);
-    }
+    const sourceBlock = managedNeedsFile ? sourceFileReadiness(programmingSource, managedFile) : null;
+    if (sourceBlock) return blocked(sourceBlock.label === "FILE INVALID" ? "image-invalid" : "image-required",
+      sourceBlock.label, sourceBlock.reason);
     // Ready for the restricted sequential mode only; never a generic production READY.
     return { code: "batch-ready", label: MANAGED_PRODUCTION_MODE.readyLabel, ready: true, reason: "" };
   })();
@@ -1275,16 +1258,7 @@ export default function FactoryConsoleV2() {
           const snapshot = managedProductionSnapshot(next, managedTopology);
           applyBatchSnapshot(snapshot, catalog);
           logManagedBatch(next, managedTopology);
-          if (next.outcome == null || next.outcome === "OUTCOME_UNKNOWN" || next.units.some(unit => unit.outcome === "OUTCOME_UNKNOWN")
-              || (next.outcome === "PASS" && snapshot.state !== "success")) {
-            // An unknown transaction or invalid PASS evidence requires a hold.
-            // Do not silently release it on a terminal Batch or a page reload.
-            writeManagedStart(next.start_id);
-            setManagedStartHold(next.start_id);
-          } else {
-            clearManagedStart();
-            setManagedStartHold(null);
-          }
+          recordObservedStart(next, snapshot, true);
         },
         onPollError: message => {
           setBatchObservationState("reconnecting");
@@ -1348,11 +1322,8 @@ export default function FactoryConsoleV2() {
         const generation = ++pollGenerationRef.current;
         const topology = managedTopology ?? await loadManagedTopology();
         void pollManagedBatch(batch.batch_id, catalog, generation, topology);
-      } else if (batch.outcome === "OUTCOME_UNKNOWN"
-                 || batch.units.some(unit => unit.outcome === "OUTCOME_UNKNOWN")
-                 || (batch.outcome === "PASS" && snapshot.state !== "success")) {
-        writeManagedStart(held);
-        setManagedStartHold(held);
+      } else if (needsStartHold(batch, snapshot)) {
+        recordObservedStart(batch, snapshot, true);
         setOperatorWarning(`Manager Batch ${batch.batch_id} is not proven safe/complete. Reconcile its PPU Run or evidence before new work; never resubmit.`);
       } else {
         clearManagedStart();
