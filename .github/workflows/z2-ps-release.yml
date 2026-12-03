@@ -353,6 +353,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     needs: [z2-python-runtime, plasma-openocd-engine]
+    outputs:
+      identity: ${{ steps.release.outputs.identity }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -497,3 +499,44 @@ jobs:
             ${{ steps.kit.outputs.kit }}.sha256
           if-no-files-found: error
           retention-days: 14
+
+  # DEP-A06 (#1613): a formal main release keeps a verified SWPC local copy of
+  # the complete PS Kit (Python + Runtime + Unified OpenOCD), independent of
+  # Actions artifact retention. Trusted main only; never PR code on SWPC.
+  swpc-release-archive:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: z2-ps-kit
+    runs-on: [self-hosted, linux, x64, plasma-codex]
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download this run's complete Z2 PS kit
+        uses: actions/download-artifact@v4
+        with:
+          name: plasma-z2-ps-kit-${{ needs.z2-ps-kit.outputs.identity }}
+          path: ${{ runner.temp }}/swpc-archive-input
+      - name: Archive verified PS kit under the canonical SWPC root
+        shell: bash
+        env:
+          IDENTITY: ${{ needs.z2-ps-kit.outputs.identity }}
+        run: |
+          set -euo pipefail
+          kit="$RUNNER_TEMP/swpc-archive-input/plasma-z2-ps-kit-$IDENTITY.tar.gz"
+          # Producer sidecar is verified; the set manifest is published only
+          # after every stored copy is re-hashed. Missing root/space fails closed.
+          python3 scripts/product-release.py archive \
+            --category releases --release-id "$IDENTITY" --target pynq-z2 \
+            --source-commit "$GITHUB_SHA" \
+            --member runtime "$kit" sidecar \
+            --provenance repository "$GITHUB_REPOSITORY" \
+            --provenance workflow z2-ps-release.yml \
+            --provenance run_id "$GITHUB_RUN_ID" \
+            --provenance run_attempt "$GITHUB_RUN_ATTEMPT" \
+            | tee "$RUNNER_TEMP/swpc-archive.json"
+          { echo '```json'; cat "$RUNNER_TEMP/swpc-archive.json"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

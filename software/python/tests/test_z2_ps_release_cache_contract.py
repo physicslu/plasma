@@ -87,3 +87,40 @@ def test_artifact_upload_paths_use_actions_expressions_not_shell_expansion() -> 
     assert "plasma-python-$Z2_PYTHON_VERSION-linux-armv7l.tar.gz" not in text.split(
         "Upload qualified Plasma Python runtime candidate", 1
     )[1].split("z2-ps-kit:", 1)[0]
+
+
+def test_formal_release_archives_complete_sets_on_swpc_from_trusted_main_only() -> None:
+    """DEP-A06 (#1613): one SWPC job per existing release workflow, no new route."""
+    import yaml
+
+    bootstrap = REPO_ROOT / ".github" / "workflows" / "ppu-bootstrap.yml"
+    expected = {WORKFLOW: ("z2-ps-kit", ["--member runtime", "plasma-z2-ps-kit-"]),
+                bootstrap: ("factory-bundle", ["--member bootstrap", "--member diagnostic"])}
+    for path, (producer, members) in expected.items():
+        payload = yaml.safe_load(path.read_text(encoding="utf-8"))
+        jobs = payload["jobs"]
+        self_hosted = [name for name, job in jobs.items() if "self-hosted" in job["runs-on"]]
+        assert self_hosted == ["swpc-release-archive"], path.name
+        job = jobs["swpc-release-archive"]
+        assert job["runs-on"] == ["self-hosted", "linux", "x64", "plasma-codex"]
+        assert job["needs"] == producer and "identity" in jobs[producer]["outputs"]
+        assert "github.ref == 'refs/heads/main'" in job["if"]
+        assert "pull_request" not in job["if"]
+        assert job["permissions"] == {"contents": "read"}
+        steps = job["steps"]
+        assert steps[0]["with"]["persist-credentials"] is False
+        assert all("upload-artifact" not in step.get("uses", "") for step in steps)
+        script = steps[-1]["run"]
+        assert "scripts/product-release.py archive" in script
+        assert "--category releases" in script and "--target pynq-z2" in script
+        assert '--source-commit "$GITHUB_SHA"' in script
+        assert '--provenance run_id "$GITHUB_RUN_ID"' in script
+        for member in members:
+            assert member in script
+        # Accepted only by the producer's detached sidecar; no root, no sudo,
+        # no deployment, no deletion.
+        import re
+        accepted = re.findall(r"--member (\w+) \S+ (\S+)", script)
+        assert accepted and all(digest == "sidecar" for _kind, digest in accepted)
+        for forbidden in ("sudo", "--root", "rm ", "plasmactl", "ssh ", "systemctl"):
+            assert forbidden not in script

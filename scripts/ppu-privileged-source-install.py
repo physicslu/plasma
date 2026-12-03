@@ -546,13 +546,128 @@ def rollback(factory_root: Path = FACTORY_ROOT,
                 "service_restarted": False, "dut": "NOT_RUN"}
 
 
+# DEP-A07 (#1613): Root maintenance service closure. Start order is the unit
+# dependency order; stop is its reverse. plasma-web Requires= plasma-server
+# and the activation helper (PartOf=plasma-web), so stopping the Runtime also
+# stops the Gateway: it must be captured and returned, not left inactive.
+MAINTENANCE_START_ORDER = (
+    "plasma-bootstrap.service", "plasma-package-control.service",
+    "plasma-site-worker.service", "plasma-server.service",
+    "plasma-runtime-activation.service", "plasma-web.service",
+)
+GATEWAY_SERVICE = "plasma-web.service"
+GATEWAY_READY_DEADLINE_S = 60.0
+
+
+def _unit_state(unit: str, run=subprocess.run) -> dict:
+    try:
+        r = run(["/bin/systemctl", "show", "--no-pager",
+                 "--property=LoadState,ActiveState,SubState,UnitFileState,Result,ExecStart",
+                 unit], text=True, capture_output=True, timeout=8)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ProvisionDenied("MAINTENANCE_SERVICE_STATE_UNVERIFIED") from exc
+    _need(r.returncode == 0, "MAINTENANCE_SERVICE_STATE_UNVERIFIED")
+    return dict(line.split("=", 1) for line in r.stdout.splitlines() if "=" in line)
+
+
+def _gateway_ready(exec_start: str, deadline_s: float = GATEWAY_READY_DEADLINE_S) -> dict:
+    """Same readiness contract as the Z2 installer, on the unit's own host."""
+    import time
+    import urllib.request
+    host = re.search(r"--host (\S+) --port 18080\b", exec_start or "")
+    _need(host is not None, "MAINTENANCE_GATEWAY_ENDPOINT_UNKNOWN")
+    url = f"http://{host.group(1)}:18080/api/health/ready"
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    deadline, last = time.monotonic() + deadline_s, "no response"
+    while time.monotonic() < deadline:
+        try:
+            with opener.open(url, timeout=2.0) as response:
+                payload = json.loads(response.read(65537).decode("utf-8"))
+                if (response.status == 200 and isinstance(payload, dict)
+                        and payload.get("ok") is True and payload.get("gateway") == "alive"
+                        and payload.get("execution") == "ready"):
+                    return {"gateway": "alive", "execution": "ready", "url": url}
+                last = f"HTTP {response.status}"
+        except (OSError, ValueError) as exc:
+            last = type(exc).__name__
+        time.sleep(0.5)
+    raise ProvisionDenied(f"MAINTENANCE_GATEWAY_NOT_READY:{last}")
+
+
+def maintain(operation: str, manifest_sha256: str, *, run=subprocess.run,
+             gateway_ready=_gateway_ready, log=lambda line: print(line, file=sys.stderr)) -> dict:
+    """Stop -> existing offline upgrade/rollback -> return the approved state.
+
+    The protected upgrade()/rollback() stay service-mutation-free and still
+    verify quiescence themselves. Only units that were active before
+    maintenance are started again (never an intentionally stopped, disabled
+    or masked one), in dependency order, and Gateway readiness is verified.
+    """
+    _need(operation in ("upgrade", "rollback"), "MAINTENANCE_OPERATION_INVALID")
+    before = {unit: _unit_state(unit, run) for unit in MAINTENANCE_START_ORDER}
+    restore = [unit for unit, state in before.items()
+               if state.get("ActiveState") == "active" and state.get("UnitFileState") != "masked"]
+    # Durable operator record before any mutation; the receipt repeats it.
+    log(json.dumps({"maintenance_pre_state": {u: before[u].get("ActiveState")
+                                               for u in MAINTENANCE_START_ORDER},
+                    "restore": restore}, sort_keys=True))
+    for unit in reversed(MAINTENANCE_START_ORDER):
+        if before[unit].get("ActiveState") != "inactive":
+            r = run(["/bin/systemctl", "stop", unit], text=True, capture_output=True, timeout=120)
+            _need(r.returncode == 0, f"MAINTENANCE_SERVICE_STOP_FAILED:{unit}")
+    try:
+        if operation == "upgrade":
+            receipt = upgrade(expected_current_manifest_sha256=manifest_sha256)
+        else:
+            receipt = rollback(expected_backup_manifest_sha256=manifest_sha256)
+        error = None
+    except Exception as exc:  # noqa: BLE001 - always attempt the return
+        # The Root function restored/kept a verified tree; return services to
+        # their prior state and still report the maintenance failure.
+        receipt, error = None, f"{type(exc).__name__}:{exc}"
+    started, failed = [], []
+    for unit in restore:
+        if _unit_state(unit, run).get("ActiveState") == "active":
+            started.append(unit)  # Already pulled in by a dependency.
+            continue
+        r = run(["/bin/systemctl", "start", unit], text=True, capture_output=True, timeout=120)
+        state = _unit_state(unit, run)
+        if r.returncode != 0 or state.get("ActiveState") != "active":
+            failed.append({"unit": unit, "active_state": state.get("ActiveState"),
+                           "result": state.get("Result"),
+                           "stderr": (r.stderr or "").strip()[-300:]})
+            break  # Dependents would fail too; report the first real cause.
+        started.append(unit)
+    readiness = None
+    if not failed and GATEWAY_SERVICE in restore:
+        try:
+            readiness = gateway_ready(before[GATEWAY_SERVICE].get("ExecStart", ""))
+        except ProvisionDenied as exc:
+            failed.append({"unit": GATEWAY_SERVICE, "readiness": str(exc)})
+    result = {"result": "MAINTENANCE_SERVICES_RESTORED" if not failed and error is None
+              else "MAINTENANCE_FAILED", "operation": operation,
+              "pre_state": {u: before[u].get("ActiveState") for u in MAINTENANCE_START_ORDER},
+              "restored": started, "startup_failures": failed,
+              "not_attempted": [u for u in restore if u not in started
+                                and u not in {f["unit"] for f in failed}],
+              "gateway_readiness": readiness, "root_receipt": receipt, "root_error": error,
+              "fpga_loaded": False, "dut": "NOT_RUN"}
+    return result
+
+
 def main(argv: list[str]) -> int:
-    if os.geteuid() != 0 or (argv and not (
+    maintenance = (len(argv) == 3 and argv[0] == "maintain"
+                   and argv[1] in ("upgrade", "rollback") and SHA64.fullmatch(argv[2]))
+    if os.geteuid() != 0 or (argv and not maintenance and not (
             len(argv) == 2 and argv[0] in ("upgrade", "rollback")
             and SHA64.fullmatch(argv[1]))):
         print("PRIVILEGED_PROVISION_ROOT_ONLY_FIXED_COMMAND", file=sys.stderr)
         return 2
     try:
+        if maintenance:
+            receipt = maintain(argv[1], argv[2])
+            print(json.dumps(receipt, sort_keys=True))
+            return 0 if receipt["result"] == "MAINTENANCE_SERVICES_RESTORED" else 2
         if not argv:
             receipt = provision()
         elif argv[0] == "upgrade":
