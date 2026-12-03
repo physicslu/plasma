@@ -163,3 +163,7 @@ Acquire original PDFs, hash bytes, resolve RM0033 revision and REV_ID values, as
 ## Continuation after PR #1612
 
 PR #1612 merged as research-only baseline `e7b11d046de85e8c4f3765af1919543b5bf5ab52`. Owner authorized a separate Draft PR to complete F2 L2 admission, not to merge or operate hardware. Existing x86_64/ARMv7 noinit evidence is reused; no registry entry exists yet. Direct retry for ST DS6329 PDF returned curl exit 6 (DNS resolution failure); this is an executor network limitation, not an ST document validity finding. The existing bounded Hosted CI source probe is retargeted to the new branch to obtain original-byte hashes and cover evidence. No promotion is claimed until the source review and admission checks are complete. Remove the temporary probe before Gate 2.
+
+### Hosted source acquisition diagnostic
+
+On exact HEAD `592fb812c9c2461c3b8ed86b8771c2f66402a62f` (run 46937708380, job 143663573254), all six official PDF retrievals reached the PDF-text extraction call, which failed because `pdftotext` was absent. This is evidence of successful retrieval through the existing PDF signature and final-host checks, not a retained byte hash or reviewed revision. Separate byte receipts from cover parsing, install Poppler only if absent in the temporary hosted diagnostic, and keep the hash tied to the exact PDF inspected. All 105 remain L1 pending review and admission. Documentation, domain boundaries, and both architecture noinit jobs passed on that HEAD.
