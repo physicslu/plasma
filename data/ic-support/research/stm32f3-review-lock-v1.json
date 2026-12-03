@@ -574,7 +574,9 @@
           "A1"
         ]
       },
-      "revision_ids_observed": [],
+      "revision_ids_observed": [
+        "0x2000"
+      ],
       "status": "review_pending"
     },
     "STM32F398": {
@@ -1169,6 +1171,22 @@
     ],
     [
       "STMicroelectronics",
+      "STM32F318C8T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F318C8Y6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F318K8U6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F318K8U7"
+    ],
+    [
+      "STMicroelectronics",
       "STM32F328C8T6"
     ],
     [
@@ -1269,6 +1287,26 @@
     ],
     [
       "STMicroelectronics",
+      "STM32F378CCT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F378RCT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F378RCY6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F378VCH6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F378VCT6"
+    ],
+    [
+      "STMicroelectronics",
       "STM32F398VET6"
     ]
   ],
@@ -1294,7 +1332,9 @@
     "data/ic-support/profiles/programming/stm32f3-f302xde-flash-v1.json": "5d31e6eadf7283298af9aad608d71673e34cb195",
     "data/ic-support/profiles/programming/stm32f3-f328c8-flash-v1.json": "5d0819bbea4a83a003f04eda34f1d46afd5b24fc",
     "data/ic-support/profiles/programming/stm32f3-f358xc-flash-v1.json": "7bca39191715be4d6c044ee35f0a06a33010955f",
-    "data/ic-support/profiles/programming/stm32f3-f398ve-flash-v1.json": "e722144f95ba22feda22103356086b15cf5468e7"
+    "data/ic-support/profiles/programming/stm32f3-f398ve-flash-v1.json": "e722144f95ba22feda22103356086b15cf5468e7",
+    "data/ic-support/profiles/programming/stm32f3-f318x8-flash-v1.json": "b736da286f0d6af103b3346f0c4e183d17d4a931",
+    "data/ic-support/profiles/programming/stm32f3-f378xx-flash-v1.json": "353eb7cc6f5832bf6b846079d24b65d8b44a848a"
   },
   "reviewed_cohorts": {
     "STM32F302_low": {
@@ -1747,6 +1787,95 @@
         "No installed runtime enforcement or physical programming claim"
       ],
       "review_notes": "Pinned official PDF sources, RM0316 Rev10 p.1102 numeric DEV_ID/REV_ID. p.1 512 KiB Flash, 64 KiB main SRAM and 16 KiB CCM; p.15 power supply and NPOR; Table 12 pp.35,38 NPOR 37, PA13 72, PA14 76; Table 39 p.85 Flash timing. Table 1 p.1 revision Y and RM0316 reference; 2.1.2-2.1.4 p.9 minimum CPU clock 100 kHz, prefetch on, SWD and CCM protection. Existing pinned CFG/driver and memory geometry reused. Electrical requirements apply to future physical admission, not runtime execution authorization."
+    },
+    "STM32F318": {
+      "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f318x8-flash-v1.json",
+      "geometry_paths": [
+        "data/ic-support/profiles/memory-geometry/stm32f3-64k-2kpage-v1.json"
+      ],
+      "reviewed_rev_ids": [
+        "0x1001"
+      ],
+      "pin_routes": {
+        "UFQFPN/32": [
+          "23",
+          "24"
+        ],
+        "LQFP/48": [
+          "34",
+          "37"
+        ],
+        "WLCSP/49": [
+          "B3",
+          "A1"
+        ]
+      },
+      "source_ids": [
+        "rm0366",
+        "ds_f318",
+        "errata_08"
+      ],
+      "runtime_limits": [
+        "Exact capacity and DEV_ID/REV_ID required; no driver fallback or override authority",
+        "Halted main-Flash operations only; no whole-bank erase because pinned driver selects mass erase",
+        "RDP0 and WRP unprotected required; no option mutation or unlock",
+        "SWD only; VDD 1.656-1.944 V; SWD I/O matches VDD; no external VPP",
+        "12 KiB work area within 16 KiB main SRAM; exclusive halted loader; no enlargement",
+        "VDDA 1.65-3.6 V, >= VDD, supplied first; NPOR held low when VDDA applied, release high impedance after VDD stable",
+        "NPOR pins UFQFPN32=30, LQFP48=20, WLCSP49=G3",
+        "No low-power transitions or unrelated peripheral activity",
+        "No installed runtime enforcement or physical programming claim"
+      ],
+      "review_notes": "Pinned official RM, DS, errata PDFs and pinned CFG/driver reused. UM1786 Rev8 p.1136 independently identifies STM32F318 DEV_ID=0x439; supplemental manual content reviewed but not byte-pinned. p.1 64 KiB Flash and 16 KiB main SRAM; p.13 power supply, VDDA first, external NPOR; Table 13 p.35 exact SWD and NPOR pin routes; Table 42 p.71 program/erase timing. Table 1 p.1 Z=0x1001; Table 2 p.2 and section 2.2.2 pp.6-7 SWD workaround. Source only."
+    },
+    "STM32F378": {
+      "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f378xx-flash-v1.json",
+      "geometry_paths": [
+        "data/ic-support/profiles/memory-geometry/stm32f3-256k-2kpage-v1.json"
+      ],
+      "reviewed_rev_ids": [
+        "0x2000"
+      ],
+      "pin_routes": {
+        "LQFP/48": [
+          "34",
+          "37"
+        ],
+        "LQFP/64": [
+          "46",
+          "49"
+        ],
+        "LQFP/100": [
+          "72",
+          "76"
+        ],
+        "UFBGA/100": [
+          "A11",
+          "A10"
+        ],
+        "WLCSP/66": [
+          "C4",
+          "A1"
+        ]
+      },
+      "source_ids": [
+        "rm0313",
+        "ds_f378",
+        "errata_02"
+      ],
+      "runtime_limits": [
+        "Exact capacity and DEV_ID/REV_ID required; no driver fallback or override authority",
+        "Halted main-Flash operations only; no whole-bank erase because pinned driver selects mass erase",
+        "RDP0 and WRP unprotected required; no option mutation or unlock",
+        "SWD only; VDD 1.656-1.944 V; SWD I/O matches VDD; no external VPP",
+        "12 KiB work area within 32 KiB main SRAM; exclusive halted loader; no enlargement",
+        "VDDA 1.65-3.6 V, >= VDD and VDDSD rails; power VDDA before VDD and before or with VDDSD12/VDDSD3",
+        "VDDSD12 and VDDSD3 2.2-3.6 V; VDDSD3 before or simultaneous with VDDSD12; VREFSD+ below VDDSD3; all fitted supply and ground pins connected per datasheet; SDADC disabled",
+        "NPOR held low before power and until supplies stable; release high impedance; pins LQFP48=20, LQFP64=28, LQFP100=37, UFBGA100=L6, WLCSP66=G2",
+        "No low-power entry or unrelated peripheral activity; obey RCC peripheral enable delay if enabling peripherals",
+        "No installed runtime enforcement or physical programming claim"
+      ],
+      "review_notes": "Pinned official RM, DS, errata PDFs and pinned CFG/driver reused. UM1786 Rev8 p.1136 independently identifies STM32F378 DEV_ID=0x432; supplemental manual content reviewed but not byte-pinned. p.14 256 KiB Flash and 32 KiB SRAM; independent SDADC rails; pp.14-15 supply and NPOR; Table 11 pp.36,38 exact NPOR and SWD pins; pp.55-56 VDDA, VDDSD12, VDDSD3 and VREFSD+ sequencing; Table 43 p.78 Flash timing. Tables 1-2 p.1 revision B and exact device scope; references RM0313; section 2.1.3 p.10 SWD workaround. Source only."
     }
   }
 }

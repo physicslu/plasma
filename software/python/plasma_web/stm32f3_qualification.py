@@ -22,11 +22,13 @@ BATCHES = {"F3-B1": 73, "F3-B2": 67, "F3-B3": 38, "F3-B4": 14}
 IDS = {"0x439": 42, "0x438": 36, "0x422": 47, "0x446": 39, "0x432": 28}
 SIZES = (16, 32, 64, 128, 256, 384, 512)
 OPERATIONS = ("probe", "erase", "program", "read", "verify")
-REVIEWED_COHORTS = {"STM32F302_low": 14, "STM32F301": 24, "STM32F302_mid": 21, "STM32F303_mid": 23, "STM32F373": 21, "STM32F303_low": 11, "STM32F303_high": 22, "STM32F302_high": 16, "STM32F328": 1, "STM32F358": 3, "STM32F398": 1}
+REVIEWED_COHORTS = {"STM32F302_low": 14, "STM32F301": 24, "STM32F302_mid": 21, "STM32F303_mid": 23, "STM32F373": 21, "STM32F303_low": 11, "STM32F303_high": 22, "STM32F302_high": 16, "STM32F328": 1, "STM32F358": 3, "STM32F398": 1, "STM32F318": 4, "STM32F378": 5}
 EXCLUDED_EXACT = frozenset({"STM32F373V8H6", "STM32F373VBH6"})
 GEOMETRY_PROFILES = {size: f"data/ic-support/profiles/memory-geometry/stm32f3-{size}k-2kpage-v1.json"
                      for size in (32, 64, 128, 256, 384, 512)}
 REVIEWED_PROFILE_BLOBS = {
+    "data/ic-support/profiles/programming/stm32f3-f318x8-flash-v1.json": "b736da286f0d6af103b3346f0c4e183d17d4a931",
+    "data/ic-support/profiles/programming/stm32f3-f378xx-flash-v1.json": "353eb7cc6f5832bf6b846079d24b65d8b44a848a",
     "data/ic-support/profiles/programming/stm32f3-f328c8-flash-v1.json": "5d0819bbea4a83a003f04eda34f1d46afd5b24fc",
     "data/ic-support/profiles/programming/stm32f3-f358xc-flash-v1.json": "7bca39191715be4d6c044ee35f0a06a33010955f",
     "data/ic-support/profiles/programming/stm32f3-f398ve-flash-v1.json": "e722144f95ba22feda22103356086b15cf5468e7",
@@ -46,6 +48,10 @@ REVIEWED_PROFILE_BLOBS = {
     "data/ic-support/profiles/memory-geometry/stm32f3-256k-2kpage-v1.json": "85b860677f64bee795176ee782f52e4af6f588e0"
 }
 REVIEWED_DOC_HASHES = {
+    "ds_f318": "a196eb7f78058d3fc7217d80b8969ca399ab0bfc5837df466a6f456bb6aa5c6b",
+    "errata_08": "0d363d086d6bab6d639ed2121965af8f1a85179d7cbe69658ea578045436129a",
+    "ds_f378": "ef866d6cd48344342840d8d703b77091d4895eefd257379dd9ff8cccb31dbdbb",
+    "errata_02": "9d5afff8af0af1b463b7eb53ee0c9aca7047e4e53b41868e833b3c9efdee1f9c",
     "ds_f328": "4cc67cea34d0e0855bc426938aca2d3dc1010effbf8aa998a47682bf8da89a3b",
     "errata_10": "f8b8f59141b471c6436945b51be1e3d2c13487d0aeb802afab93d55565a29d21",
     "ds_f358": "a43070cb13b2b19539d869ed225457e72a4218714cb484ea80d13e84e11e630e",
@@ -74,6 +80,93 @@ REVIEWED_DOC_HASHES = {
     "errata_01": "4d118005fdf1d2d847cc82033463cfca80b2eae2bc42e352aea4cd00eb1492cf"
 }
 REVIEWED_COHORT_EVIDENCE = {
+    "STM32F318": {
+        "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f318x8-flash-v1.json",
+        "geometry_paths": [
+            "data/ic-support/profiles/memory-geometry/stm32f3-64k-2kpage-v1.json"
+        ],
+        "reviewed_rev_ids": [
+            "0x1001"
+        ],
+        "pin_routes": {
+            "UFQFPN/32": [
+                "23",
+                "24"
+            ],
+            "LQFP/48": [
+                "34",
+                "37"
+            ],
+            "WLCSP/49": [
+                "B3",
+                "A1"
+            ]
+        },
+        "source_ids": [
+            "rm0366",
+            "ds_f318",
+            "errata_08"
+        ],
+        "runtime_limits": [
+            "Exact capacity and DEV_ID/REV_ID required; no driver fallback or override authority",
+            "Halted main-Flash operations only; no whole-bank erase because pinned driver selects mass erase",
+            "RDP0 and WRP unprotected required; no option mutation or unlock",
+            "SWD only; VDD 1.656-1.944 V; SWD I/O matches VDD; no external VPP",
+            "12 KiB work area within 16 KiB main SRAM; exclusive halted loader; no enlargement",
+            "VDDA 1.65-3.6 V, >= VDD, supplied first; NPOR held low when VDDA applied, release high impedance after VDD stable",
+            "NPOR pins UFQFPN32=30, LQFP48=20, WLCSP49=G3",
+            "No low-power transitions or unrelated peripheral activity",
+            "No installed runtime enforcement or physical programming claim"
+        ]
+    },
+    "STM32F378": {
+        "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f378xx-flash-v1.json",
+        "geometry_paths": [
+            "data/ic-support/profiles/memory-geometry/stm32f3-256k-2kpage-v1.json"
+        ],
+        "reviewed_rev_ids": [
+            "0x2000"
+        ],
+        "pin_routes": {
+            "LQFP/48": [
+                "34",
+                "37"
+            ],
+            "LQFP/64": [
+                "46",
+                "49"
+            ],
+            "LQFP/100": [
+                "72",
+                "76"
+            ],
+            "UFBGA/100": [
+                "A11",
+                "A10"
+            ],
+            "WLCSP/66": [
+                "C4",
+                "A1"
+            ]
+        },
+        "source_ids": [
+            "rm0313",
+            "ds_f378",
+            "errata_02"
+        ],
+        "runtime_limits": [
+            "Exact capacity and DEV_ID/REV_ID required; no driver fallback or override authority",
+            "Halted main-Flash operations only; no whole-bank erase because pinned driver selects mass erase",
+            "RDP0 and WRP unprotected required; no option mutation or unlock",
+            "SWD only; VDD 1.656-1.944 V; SWD I/O matches VDD; no external VPP",
+            "12 KiB work area within 32 KiB main SRAM; exclusive halted loader; no enlargement",
+            "VDDA 1.65-3.6 V, >= VDD and VDDSD rails; power VDDA before VDD and before or with VDDSD12/VDDSD3",
+            "VDDSD12 and VDDSD3 2.2-3.6 V; VDDSD3 before or simultaneous with VDDSD12; VREFSD+ below VDDSD3; all fitted supply and ground pins connected per datasheet; SDADC disabled",
+            "NPOR held low before power and until supplies stable; release high impedance; pins LQFP48=20, LQFP64=28, LQFP100=37, UFBGA100=L6, WLCSP66=G2",
+            "No low-power entry or unrelated peripheral activity; obey RCC peripheral enable delay if enabling peripherals",
+            "No installed runtime enforcement or physical programming claim"
+        ]
+    },
     "STM32F328": {
         "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f328c8-flash-v1.json",
         "geometry_paths": [
