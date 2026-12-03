@@ -231,7 +231,8 @@ class Stm32F3QualificationProvider:
                     "programming": {"programming_profile_id": self._programming["profile_id"],
                                     "memory_geometry_profile_id": self._geometry[size // 1024]["profile_id"],
                                     "debug_transport": ["SWD"],
-                                    "electrical": deepcopy(self._programming["data"]["electrical"]),
+                                    "electrical": {k: deepcopy(v) for k, v in self._programming["data"]["electrical"].items()
+                                                   if k != "vdda_must_be_at_least_vdd"},
                                     "flash_geometry": geometry(size),
                                     "blocked_operations": list(BLOCKED),
                                     "backend_constraints": list(self._limits)},
