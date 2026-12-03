@@ -47,9 +47,20 @@ def test_web_validation_preserves_fast_and_e2e_event_boundaries() -> None:
 
     assert "name: Web validation" in entrypoint
     assert "  workflow_dispatch:\n" in entrypoint
-    assert "if: github.event_name != 'workflow_dispatch'" in entrypoint
-    assert "github.event_name == 'pull_request'" in entrypoint
-    assert "github.ref == 'refs/heads/main'" in entrypoint
+    source = entrypoint.split("  test:\n", 1)[1].split("  e2e:\n", 1)[0]
+    e2e = entrypoint.split("  e2e:\n", 1)[1]
+    integration = entrypoint.split("  integration-source:\n", 1)[1].split("  test:\n", 1)[0]
+    assert "needs: scope" in source
+    assert "if: needs.scope.outputs.web == 'true' && github.event_name != 'workflow_dispatch'" in source
+    assert "needs: scope" in e2e
+    assert "needs.scope.outputs.web == 'true' &&" in e2e
+    assert "github.event_name == 'workflow_dispatch'" in e2e
+    assert "github.event_name == 'pull_request'" in e2e
+    assert "github.event_name == 'push' && github.ref == 'refs/heads/main'" in e2e
+    assert "needs: scope" in integration
+    assert "if: needs.scope.outputs.web == 'false'" in integration
+    assert "node --test software/web/tests/source-integration.test.mjs" in integration
+    assert "npm " not in integration
     assert "Install visual regression CJK font" in entrypoint
     assert "Playwright E2E" in entrypoint
     assert "Upload visual regression diagnostics" in entrypoint

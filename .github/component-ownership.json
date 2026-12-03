@@ -1,6 +1,6 @@
 {
   "schema": "plasma.repository.component-ownership.v1",
-  "baseline_source_sha": "8f279aa7c837c5405d6bfc997eaedc5b29a638f8",
+  "baseline_source_sha": "a4606ace0c104a5e31f493cb68883c41387c324f",
   "status": "inventory; proposed migration only",
   "authority": {
     "bootstrap": "scripts/ppu-bootstrap-installer.py:control_plane_files",
@@ -8,7 +8,7 @@
     "factory": ".github/workflows/ppu-bootstrap.yml",
     "ps_kit": ".github/workflows/z2-ps-release.yml",
     "engine": "release/plasma-openocd-engine.json",
-    "cbo": "PR #1629; reuse executable packager closure; no path filter changes to product workflows",
+    "cbo": "PR #1629 merged at a4606ace0c104a5e31f493cb68883c41387c324f; reuse executable packager closure; no path filter changes to product workflows",
     "controller": "scripts/control-station-runtime.py"
   },
   "components": {

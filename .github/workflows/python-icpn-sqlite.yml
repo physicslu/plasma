@@ -42,6 +42,18 @@ on:
       - "software/python/tests/test_route_evidence_admission.py"
       - "software/python/tests/test_physical_compatibility_l3.py"
       - ".github/workflows/python-icpn-sqlite.yml"
+      - "software/python/plasma_core/ic_support.py"
+      - "software/python/plasma_web/route_evidence_admission.py"
+      - "software/python/plasma_web/catalog_promotion_framework.py"
+      - "software/python/plasma_web/nxp_manufacturer_device_evidence.py"
+      - "software/python/plasma_web/nxp_mcxa_route_evidence.py"
+      - "software/python/plasma_web/microchip_phase1_admission_guard.py"
+      - "software/python/plasma_web/microchip_pic32mx_route_evidence.py"
+      - "software/python/plasma_web/microchip_saml1x_route_evidence.py"
+      - "software/python/plasma_web/microchip_upstream_openocd_evidence.py"
+      - "software/python/plasma_web/c5_host_loader_guard.py"
+      - "software/python/plasma_web/h5_host_readback_guard.py"
+
   pull_request:
     paths:
       - "data/device-catalog/**"
@@ -80,6 +92,18 @@ on:
       - "software/python/tests/test_route_evidence_admission.py"
       - "software/python/tests/test_physical_compatibility_l3.py"
       - ".github/workflows/python-icpn-sqlite.yml"
+      - "software/python/plasma_core/ic_support.py"
+      - "software/python/plasma_web/route_evidence_admission.py"
+      - "software/python/plasma_web/catalog_promotion_framework.py"
+      - "software/python/plasma_web/nxp_manufacturer_device_evidence.py"
+      - "software/python/plasma_web/nxp_mcxa_route_evidence.py"
+      - "software/python/plasma_web/microchip_phase1_admission_guard.py"
+      - "software/python/plasma_web/microchip_pic32mx_route_evidence.py"
+      - "software/python/plasma_web/microchip_saml1x_route_evidence.py"
+      - "software/python/plasma_web/microchip_upstream_openocd_evidence.py"
+      - "software/python/plasma_web/c5_host_loader_guard.py"
+      - "software/python/plasma_web/h5_host_readback_guard.py"
+
   workflow_dispatch:
 
 concurrency:
