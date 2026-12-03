@@ -70,9 +70,9 @@ The target PPU does not need Git, npm, Node.js, Vite, or a source checkout to ru
 
 ## GitHub Actions release and installer bootstrap
 
-`.github/workflows/ppu-release.yml` validates the PPU runtime/release, Z2 bootstrap compatibility, Common Release Format integrity, the closed hardware boundary, ARMv7 userspace behavior and network acceptance.
+`.github/workflows/ppu-release.yml` is the sole canonical CI producer and validates the PPU runtime/release, Z2 bootstrap compatibility, Common Release Format integrity, the closed hardware boundary, ARMv7 userspace behavior and network acceptance. It is reusable/manual only; `.github/workflows/z2-ps-release.yml` is the sole automatic caller. The Kit consumes the same-run verified archive; Phase 1/2 CI receive the exact producer archive, sidecar and digest. No consumer fallback build is permitted. Standalone local acceptance without supplied artifact arguments retains its explicit local build.
 
-The P3 Z2 installer is an intentional **two-file bootstrap unit**. The versioned wrapper contains the P3 operational delta; the sibling core retains the audited P2 verification/install implementation. Publishing only the wrapper is invalid because the wrapper imports the sibling core by exact filename.
+The canonical Z2 installer is the **single-file** `ppu-z2-installer.py`. The versioned CI copy is byte-identical to that source; the retired installer core is not a live executable dependency.
 
 ```text
 Actions artifact:
@@ -85,7 +85,7 @@ plasma-ppu-z2-installer-<release-id>.py
 plasma-ppu-z2-installer-<release-id>.py.sha256
 ```
 
-CI compiles both bootstrap files under Python 3.10, verifies both detached digests, and executes the packaged wrapper with the packaged sibling core against the canonical PPU release. This is specifically intended to prevent a source-tree-only installer from being published as a valid deployment artifact.
+CI compiles the canonical installer under Python 3.10, verifies both detached digests, and executes the packaged single-file installer against the canonical PPU release. Producer job outputs bind repository, run ID/attempt, uploaded artifact ID/name, actual checkout SHA, PR head, release ID and archive digest. The consumer verifies the full source SHA, file set, manifest, platform, and installer bytes before packaging. The Actions artifact name retains its existing form on the first attempt; a rerun appends `-attempt-N` to avoid immutable artifact-name collisions. Release filenames and Release Identity v2 are unchanged.
 
 Pull-request artifacts remain PR validation evidence. For a Z2 deployment candidate, explicitly run the workflow against the intended `main` revision and retain version, full source SHA and artifact digest evidence.
 

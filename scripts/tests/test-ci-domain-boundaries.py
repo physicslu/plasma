@@ -180,7 +180,6 @@ def validate_p1_path_filter_contracts() -> None:
     for name, positive, occurrences in (
         ("mock-cd.yml", "software/python/**", 2),
         ("mock-cd-browser.yml", "software/python/**", 2),
-        ("ppu-release.yml", "software/python/plasma_web/**", 1),
         ("z2-ps-release.yml", "software/python/plasma_web/**", 2),
     ):
         source = read(name)
@@ -331,7 +330,6 @@ def validate_component_build_boundaries() -> None:
         "data/device-catalog/production/icpn-v1-manifest.json",
     )
     for name, events in (
-        ("ppu-release.yml", ("pull_request",)),
         ("z2-ps-release.yml", ("pull_request", "push")),
         ("ppu-bootstrap.yml", ("pull_request", "push")),
     ):
@@ -466,7 +464,7 @@ def main() -> int:
     # test and workflow path bound to the PPU release gate, and route workflow
     # changes through repository CI-boundary governance as well.
     require(
-        ppu_release,
+        z2_release,
         '".github/workflows/persistent-integration-host.yml"',
         owner="SW/PPU persistent L4 qualification",
     )
@@ -535,7 +533,7 @@ def main() -> int:
     require(python_tests, "python -m pytest -q software/python/tests", owner="SW/PPU Python/PS")
     require(pl_host, '"pl/**"', owner="SW/PPU PL host contracts")
     require(pl_host, "python3 -m pytest -q pl/tests", owner="SW/PPU PL host contracts")
-    require(ppu_release, '"scripts/ppu-release.py"', owner="SW/PPU PPU release")
+    require(z2_release, '"scripts/ppu-release.py"', owner="SW/PPU PPU release")
     require(ppu_release, '"scripts/ci/ppu-network-trigger.py"', owner="SW/PPU PPU network routing")
     require(ppu_release, "route-ppu-network:", owner="SW/PPU PPU network routing")
     require_count(
@@ -564,7 +562,19 @@ def main() -> int:
         '"scripts/ci/ppu-network-trigger.py"',
         owner="REPO PPU network routing governance",
     )
-    require(ppu_release, '"software/python/plasma_server/**"', owner="SW/PPU PPU release")
+    require(z2_release, '"software/python/plasma_server/**"', owner="SW/PPU PPU release")
+    require(ppu_release, "  workflow_call:", owner="PPU sole producer")
+    forbid(ppu_release, "  pull_request:", owner="PPU sole producer")
+    forbid(ppu_release, "  push:", owner="PPU sole producer")
+    require_count(z2_release, "uses: ./.github/workflows/ppu-release.yml", 1,
+                  owner="PPU sole automatic producer")
+    require_count(ppu_release, "python scripts/ppu-runtime.py build", 1, owner="PPU build once")
+    require_count(ppu_release, "python scripts/ppu-release.py", 1, owner="PPU package once")
+    forbid(z2_release, "python scripts/ppu-runtime.py build", owner="Kit consumer only")
+    forbid(z2_release, "python scripts/ppu-release.py", owner="Kit consumer only")
+    require_count(ppu_release, "--release-sha256", 2, owner="Network consumers")
+    require(z2_release, "needs.ppu-release.outputs.archive_sha256", owner="Kit digest binding")
+    require(z2_release, "needs.ppu-release.outputs.artifact_name", owner="Kit same-run artifact")
     require(z2_release, '"scripts/z2-python-runtime.py"', owner="SW/PPU Z2 release")
     require(z2_release, '"software/python/plasma_server/**"', owner="SW/PPU Z2 release")
 

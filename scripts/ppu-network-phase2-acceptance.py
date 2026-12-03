@@ -145,30 +145,48 @@ def _release_artifact_from_builder_output(
     return artifact
 
 
-def _build_release(repo: Path, work: Path, python: Path, git_sha: str, version: str) -> tuple[Path, Path, str]:
+def _build_release(repo: Path, work: Path, python: Path, git_sha: str, version: str, *,
+                   release_artifact: Path | None = None, release_sidecar: Path | None = None,
+                   release_sha256: str | None = None) -> tuple[Path, Path, str]:
     runtime = work / "build-runtime"
     release = work / "release"
     extracted = work / "extracted"
-    _run([str(python), "scripts/ppu-runtime.py", "build", "--output-dir", str(runtime)], cwd=repo)
-    _run([str(python), "scripts/ppu-runtime.py", "validate", str(runtime)], cwd=repo)
-    release_build = _run([str(python), "scripts/ppu-release.py", "--runtime-dir", str(runtime), "--output-dir", str(release), "--git-sha", git_sha], cwd=repo)
-    archive = _release_artifact_from_builder_output(
-        release_build.stdout,
-        repo=repo,
-        release_dir=release,
-    )
-    sidecar = Path(str(archive) + ".sha256")
+    supplied = (release_artifact is not None, release_sidecar is not None, release_sha256 is not None)
+    if any(supplied) and not all(supplied):
+        raise AcceptanceError("release reuse requires archive, sidecar and expected SHA-256")
+    if all(supplied):
+        assert release_artifact is not None and release_sidecar is not None
+        archive, sidecar = release_artifact.absolute(), release_sidecar.absolute()
+        if any(p.is_symlink() or not p.is_file() for p in (archive, sidecar)):
+            raise AcceptanceError("supplied canonical release or sidecar missing or unsafe")
+        if archive.name != f"plasma-ppu-{version}-{git_sha[:12]}-linux-armv7l.tar.gz":
+            raise AcceptanceError("supplied release identity mismatch")
+        if _sha256(archive) != release_sha256:
+            raise AcceptanceError("supplied release SHA-256 mismatch")
+    else:
+        _run([str(python), "scripts/ppu-runtime.py", "build", "--output-dir", str(runtime)], cwd=repo)
+        _run([str(python), "scripts/ppu-runtime.py", "validate", str(runtime)], cwd=repo)
+        release_build = _run([str(python), "scripts/ppu-release.py", "--runtime-dir", str(runtime), "--output-dir", str(release), "--git-sha", git_sha], cwd=repo)
+        archive = _release_artifact_from_builder_output(
+            release_build.stdout,
+            repo=repo,
+            release_dir=release,
+        )
+        sidecar = Path(str(archive) + ".sha256")
     if not sidecar.is_file():
         raise AcceptanceError(f"canonical ARMv7 release sidecar is missing: {sidecar}")
     parts = sidecar.read_text(encoding="utf-8").strip().split()
     actual_sha = _sha256(archive)
     if len(parts) != 2 or parts[0] != actual_sha or parts[1] != archive.name:
         raise AcceptanceError("release SHA-256 sidecar mismatch")
-    _run([
+    verified = _run([
         str(python), "scripts/product-release.py", "verify", str(archive), "--sidecar", str(sidecar),
         "--extract-to", str(extracted), "--expect-role", "ppu", "--expect-platform", "linux",
         "--expect-architecture", "armv7l", "--expect-version", version,
     ], cwd=repo)
+    manifest = json.loads(verified.stdout)
+    if manifest.get("git_sha") != git_sha or manifest.get("artifact_sha256") != _sha256(archive):
+        raise AcceptanceError("release manifest source/digest mismatch")
     clean_runtime = extracted / "plasma-release/runtime"
     _run([str(python), "scripts/ppu-runtime.py", "validate", str(clean_runtime)], cwd=repo)
     return clean_runtime, archive, actual_sha
@@ -325,14 +343,18 @@ def _host_mode(args: argparse.Namespace) -> int:
     repo = _repo_root(); python = _host_python(repo); git_sha = _git_sha(repo); version = _product_version(repo)
     work = (repo / args.work_dir).resolve() if not args.work_dir.is_absolute() else args.work_dir.resolve()
     report = (repo / args.report).resolve() if not args.report.is_absolute() else args.report.resolve()
+    for supplied in (args.release_artifact, args.release_sidecar):
+        if supplied is not None and supplied.resolve().is_relative_to(work):
+            raise AcceptanceError("release input must be outside the disposable work directory")
     if work.exists(): shutil.rmtree(work)
     work.mkdir(parents=True); report.parent.mkdir(parents=True, exist_ok=True)
     container_work = work / "container-work"; container_work.mkdir(); container_work.chmod(0o777)
     for directory in (container_work / "server-output", container_work / "gateway-output", container_work / "logs"):
         directory.mkdir(); directory.chmod(0o777)
     _write_ppu_config(container_work)
+    runtime, archive, release_sha = _build_release(repo, work, python, git_sha, version, release_artifact=args.release_artifact,
+        release_sidecar=args.release_sidecar, release_sha256=args.release_sha256)
     installed_binfmt = _docker_preflight()
-    runtime, archive, release_sha = _build_release(repo, work, python, git_sha, version)
     suffix = f"{os.getpid()}-{int(time.time())}"
     network = f"plasma-phase2-{suffix}"; ppu = f"plasma-phase2-ppu-{suffix}"; helper = f"plasma-phase2-helper-{suffix}"; probe = f"plasma-phase2-probe-{suffix}"
     script = Path(__file__).resolve(); checks: dict[str, str] = {}
@@ -516,7 +538,14 @@ def _helper_mode(args: argparse.Namespace) -> int:
 def main(argv: Sequence[str] | None = None) -> int:
     parser=argparse.ArgumentParser(description="Plasma PPU Network Phase 2 acceptance")
     parser.add_argument("--inside-ppu",action="store_true"); parser.add_argument("--helper",action="store_true"); parser.add_argument("--runtime-dir",type=Path,default=Path("/runtime")); parser.add_argument("--work-dir",type=Path,default=DEFAULT_WORK_REL); parser.add_argument("--report",type=Path,default=DEFAULT_REPORT_REL); parser.add_argument("--helper-socket",type=Path,default=Path("/work/network-helper.sock")); parser.add_argument("--interface",default="eth0"); parser.add_argument("--managed-initial-address",default=INITIAL_IP); parser.add_argument("--managed-prefix",type=int,default=24)
+    parser.add_argument("--release-artifact", type=Path)
+    parser.add_argument("--release-sidecar", type=Path)
+    parser.add_argument("--release-sha256")
     args=parser.parse_args(argv)
+    supplied = (args.release_artifact, args.release_sidecar, args.release_sha256)
+    if any(value is not None for value in supplied):
+        if not all(value is not None for value in supplied) or args.inside_ppu or args.helper:
+            parser.error("host release reuse requires archive, sidecar and expected SHA-256 together")
     try:
         if args.helper: return _helper_mode(args)
         if args.inside_ppu: return _inside_ppu(args)

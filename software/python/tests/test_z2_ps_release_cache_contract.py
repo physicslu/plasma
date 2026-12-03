@@ -75,7 +75,16 @@ def test_cache_is_not_the_release_distribution_boundary() -> None:
     assert "actions/upload-artifact@v4" in text
     assert "plasma-z2-python-${{ env.Z2_PYTHON_VERSION }}-linux-armv7l-${{ github.sha }}" in text
     assert "actions/download-artifact@v4" in text
-    assert "Build canonical PPU release" in text
+    assert "uses: ./.github/workflows/ppu-release.yml" in text
+    assert "Verify and reuse canonical PPU release" in text
+    assert "needs.ppu-release.outputs.archive_sha256" in text
+    assert "python scripts/ppu-runtime.py build" not in text
+    assert "python scripts/ppu-release.py" not in text
+    producer = (REPO_ROOT / ".github/workflows/ppu-release.yml").read_text()
+    assert producer.count("python scripts/ppu-runtime.py build") == 1
+    assert producer.count("python scripts/ppu-release.py") == 1
+    assert "  workflow_call:" in producer
+    assert "  pull_request:" not in producer and "  push:" not in producer
 
 
 def test_artifact_upload_paths_use_actions_expressions_not_shell_expansion() -> None:
