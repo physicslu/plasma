@@ -1750,7 +1750,8 @@ class BundleProgrammingWorkflow:
             self._update(run, state="submitting")
             started = self.monotonic() if os.environ.get("PLASMA_M0_TIMING") == "1" else None
             try:
-                ready = self._readiness(client, run.site, plan.route.site_interface,
+                ready = self._readiness(client, run.site,
+                                None if plan.route.flash_profile is None else plan.route.site_interface,
                                 plan.payload.get("execution_owner_id"), run.alias)
             finally:
                 if started is not None:
@@ -1769,6 +1770,14 @@ class BundleProgrammingWorkflow:
                     and report.get("resource_set_sha256") == plan.resource_set_sha256
                     and ready.get("ppu_id") == plan.binding["ppu_id"]):
                 raise _StepFailure("RESOURCE_IDENTITY_NOT_CONFIRMED")
+            if plan.route.flash_profile is None:
+                try:
+                    caps = profile_v2.parse_provider_execution_capabilities(
+                        report.get("execution_capabilities"))
+                except profile_v2.ProfileV2Error as exc:
+                    raise _StepFailure("PROVIDER_CAPABILITIES_NOT_CONFIRMED", outcome="BLOCKED") from exc
+                if plan.capabilities is None or caps.sha256 != plan.capabilities.sha256:
+                    raise _StepFailure("PROVIDER_CAPABILITIES_CHANGED", outcome="BLOCKED")
             self._step(run, "RESOURCE_REUSE", "PPU_VERIFIED",
                        asset_set_sha256=expected_set,
                        resource_set_sha256=plan.resource_set_sha256,

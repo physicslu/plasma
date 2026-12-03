@@ -138,6 +138,9 @@ def test_exact_datasheet_profile_bundle_binding_plan_and_provider():
     path = Path(__file__).resolve().parents[3] / "examples/opf-at24c02c-host-only-route.json"
     route = b.load_route(path)
     assert route.flash_profile is None
+    summary = route.summary()
+    assert summary["site_interface"] is None and summary["memory_size"] == 256
+    assert summary["memory_base"] == 0 and "target_config" not in summary
     with pytest.raises(b.BundleBuildError, match="ROUTE_SITE_INTERFACE_UNSUPPORTED"):
         _ = route.site_interface
     image = bytes(range(256))

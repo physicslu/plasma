@@ -151,18 +151,24 @@ class ProgrammingRoute:
             "route_id": self.route_id,
             "target": dict(self.target),
             "icpn": self.icpn,
-            "site_interface": self.site_interface,
+            # A neutral route is matched by an installed Provider capability,
+            # not by the historical name of its C-3 carrier interface.
+            "site_interface": None if self.flash_profile is None else self.site_interface,
             "provider": self.provider_id,
             "profile": self.profile_id,
             "operations": list(self.capabilities["operations"]),
             "driver_abi": self.capabilities["driver_abi"],
             "transport": self.capabilities["transport"],
             "max_image_bytes": self.max_image_bytes,
-            "target_config": self.flash_profile["target_config"],
-            "flash_base": self.flash_profile["flash_base"],
-            "flash_size": self.flash_profile["flash_size"],
+            **({"memory_base": self.programming_profile["memory"]["regions"][0]["address"],
+                "memory_size": self.programming_profile["memory"]["regions"][0]["size"]}
+               if self.flash_profile is None else {
+                   "target_config": self.flash_profile["target_config"],
+                   "flash_base": self.flash_profile["flash_base"],
+                   "flash_size": self.flash_profile["flash_size"]}),
             "completion_permitted": list(self.completion_permitted or COMPLETION_POLICIES[:1]),
-            "transport_clock_hz": (self.flash_profile.get("transport_settings") or {}).get("clock_hz"),
+            "transport_clock_hz": (None if self.flash_profile is None else
+                                   (self.flash_profile.get("transport_settings") or {}).get("clock_hz")),
             # The applied user Programming Profile (None: built-in, Route-derived).
             "programming_profile_sha256": (None if self.programming_profile is None
                                            else sha256_hex(canonical_json(self.programming_profile))),
