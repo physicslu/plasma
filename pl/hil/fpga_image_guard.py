@@ -39,9 +39,10 @@ GOLDEN_RECOVERY_SHA256 = "c6768695213c4a9725108351310dc2e23fa4029dbfe9120e155c67
 # to every selected window. "register-diagnostic" resources grant only the
 # PPU-exclusive diagnostic lease: no Site admission, lock or programming
 # (Sites 3/4 SWD included). "site-owner-route" (IP-2C) is the Pin Router of a
-# PROGRAMMING Site: only that Site's admitted SWD owner may map it, under the
-# same Site lock and reload fence, to commit/clear its SWD route; it grants
-# no native (UART/SPI/IIC) lease and no other Site. AMD native IP has no
+# PROGRAMMING Site: only that Site's admitted SWD or IIC owner may map it,
+# under the same Site lock and reload fence. IP-3A grants only the same-Site
+# IIC window for a separately admitted IIC session; its Router route/lease
+# still require the live C-core checks. AMD native IP has no
 # identity words here.
 # name: (type, site, base, size, ((offset, word), ...), access)
 MMIO_RESOURCES = {
@@ -64,6 +65,8 @@ MMIO_RESOURCES = {
     **{f"{name}-site{site}": (kind, site, base + (site - 1) * 0x10000, 0x10000,
                               words, "site-owner-route"
                               if kind == "pin-router" and site in (1, 2)
+                              else "site-owner-iic"
+                              if kind == "native-iic" and site in (1, 2)
                               else "register-diagnostic")
        for name, kind, base, words in (
            ("uart16550", "native-uart", 0x43100000, ()),
@@ -85,6 +88,9 @@ PROGRAMMING_SITES = (1, 2)
 # pad 1 = SWDIO (3), every other pad DISABLED. Kept in this protected tree
 # next to the windows it applies to; a Manifest cannot choose pads.
 SITE_SWD_ROUTES = {1: 0x000000000032, 2: 0x000000000032}
+# CIO0/CIO1 (pads 4/5) carry SCL/SDA on the PYNQ-Z2 Universal Image.
+# Route selectors C/D are Root facts, never supplied by an IC Provider.
+SITE_IIC_ROUTES = {1: 0x000000DC0000, 2: 0x000000DC0000}
 
 
 def _policy_disjoint() -> None:
@@ -400,19 +406,26 @@ def site_lock_path(site: int) -> Path:
 def site_admission_records() -> set[int]:
     """Sites holding an un-revoked Root admission record (any state)."""
     return {site for site in (1, 2)
-            if os.path.lexists(OWNER_DIR / f"swd-site{site}-admission")}
+            if any(os.path.lexists(OWNER_DIR / f"{kind}-site{site}-admission")
+                   for kind in ("swd", "iic"))}
 
 
 def _site_record(site: int) -> dict | None:
     """A root-private ``key=value`` admission record, or None if unusable."""
-    path = OWNER_DIR / f"swd-site{site}-admission"
     try:
+        paths = [OWNER_DIR / f"{kind}-site{site}-admission"
+                 for kind in ("swd", "iic")
+                 if os.path.lexists(OWNER_DIR / f"{kind}-site{site}-admission")]
+        if len(paths) != 1:
+            return None
+        path = paths[0]
         info = os.lstat(path)
         if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or
                 info.st_mode & 0o077 or info.st_size > 8192):
             return None
         fields = dict(line.split("=", 1)
                       for line in path.read_text().splitlines() if "=" in line)
+        fields["_protocol"] = path.name.split("-", 1)[0]
     except (OSError, ValueError, UnicodeDecodeError):
         return None
     return fields
@@ -484,9 +497,12 @@ def site_page(release, site: int) -> tuple[int, int]:
     return base, base + size
 
 
-def site_windows(release, site: int) -> tuple[tuple[int, int], ...]:
-    """[low, high) windows a Site's admitted SWD owner may map: its SWD page
-    and, when the Image declares it, the same Site's Pin Router window."""
+def site_windows(release, site: int, *, protocol: str = "swd") -> tuple[tuple[int, int], ...]:
+    """[low, high) windows of an admitted Site owner, by exact protocol."""
+    if protocol == "iic":
+        iic, router, _ = site_iic(release, site)
+        return ((iic, iic + 0x10000), (router, router + 0x10000))
+    need(protocol == "swd", "SITE_PROTOCOL_DENIED")
     low, high = site_page(release, site)
     windows = [(low, high)]
     router = site_router(release, site)
@@ -511,6 +527,28 @@ def site_router(release, site: int) -> tuple[int, int] | None:
     need(router[:2] == ("pin-router", site) and router[5] == "site-owner-route" and
          router[3] == 0x10000, "SITE_ROUTER_POLICY_INVALID")
     return router[2], SITE_SWD_ROUTES[site]
+
+
+def site_iic(release, site: int) -> tuple[int, int, int]:
+    """Root-policy (IIC base, Router base, route) for a programming Site.
+
+    This is resource selection, not live admission. A caller must still hold
+    the existing Root Site lock/fence and pass live same-boot admission before
+    any MMIO. Neither a diagnostic-only IIC nor a missing Router is usable.
+    """
+    need(site in PROGRAMMING_SITES, "SITE_IIC_DENIED")
+    try:
+        resources = devmem_resources(release)
+    except TargetSafetyDenied as exc:
+        raise TargetSafetyDenied("SITE_IIC_DENIED") from exc
+    iic = resources.get(f"axi-iic-site{site}")
+    router = resources.get(f"pin-router-site{site}")
+    need(iic is not None and iic[:2] == ("native-iic", site) and
+         iic[3] == 0x10000 and iic[5] == "site-owner-iic" and
+         router is not None and router[:2] == ("pin-router", site) and
+         router[3] == 0x10000 and router[5] == "site-owner-route",
+         "SITE_IIC_DENIED")
+    return iic[2], router[2], SITE_IIC_ROUTES[site]
 
 
 def cooperating_site_owners(*, release, admitting_site: int, boot_id: str,
@@ -545,6 +583,9 @@ def cooperating_site_owners(*, release, admitting_site: int, boot_id: str,
             valid = (record is not None and record.get("site_id") == str(other) and
                      record.get("boot_id") == boot_id and
                      record.get("root_image_session_id") == session_id and
+                     (record.get("_protocol") == "swd" or
+                      (record.get("_protocol") == "iic" and
+                       record.get("schema") == "plasma.iic.ps-admission.v1")) and
                      int(record.get("record_expires_epoch", "0")) > now)
         except ValueError:
             valid = False
@@ -645,7 +686,9 @@ def _devmem_unproven(pid: str, devmem_maps, owners: dict, release) -> tuple[str,
     """None when ``pid`` is a proven other-Site owner mapping only its page."""
     if pid not in owners:
         return "OWNER_UNPROVEN", "LOCK"
-    windows = site_windows(release, owners[pid])
+    record = _site_record(owners[pid])
+    protocol = "iic" if record and record.get("_protocol") == "iic" else "swd"
+    windows = site_windows(release, owners[pid], protocol=protocol)
     if not all(any(low <= offset and offset + size <= high for low, high in windows)
                for offset, size in devmem_maps):
         return "MAPPING_OUTSIDE_SITE_PAGE", "MAPS"

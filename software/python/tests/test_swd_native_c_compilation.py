@@ -1208,6 +1208,12 @@ def test_site_admission_record_fields_are_complete_and_validated():
     fields["schema"] = adm.SCHEMA
     text = adm.render_record(fields)
     assert [line.split("=", 1)[0] for line in text.splitlines()] == keys
+    iic_fields = {k: v for k, v in fields.items() if k != "swd_route"}
+    iic_fields.update(schema=adm.IIC_SCHEMA, iic_base="0x43300000",
+                      iic_route="0x000000DC0000")
+    iic_text = adm.render_record(iic_fields, protocol="iic")
+    assert "iic_base=0x43300000" in iic_text
+    assert "swd_route" not in iic_text
     # v4 Root-policy route facts: "none" (fixed-pin Image) or fixed-width hex.
     assert adm.SCHEMA == "plasma.swd.ps-admission.v4"
     assert adm.route_fields(None) == {"pin_router_base": "none", "swd_route": "none"}

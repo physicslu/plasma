@@ -170,6 +170,7 @@ class LinuxMMIO:
         owner_lock: str = "/run/lock/plasma-mmio.lock",
         readonly: bool = False,
         site_owner: int | None = None,
+        site_owner_protocol: str = "swd",
         inherited_owner_lock_fd: int | None = None,
     ) -> None:
         items = tuple(apertures)
@@ -205,11 +206,21 @@ class LinuxMMIO:
             from .swd_site import SITE_BASES
             if type(site_owner) is not int or site_owner not in SITE_BASES:
                 raise MMIOError("only two independent SWD Site locks exist")
-            if len(items) != 1 or items[0].base != SITE_BASES[site_owner]:
-                raise MMIOError("shared PPU lease requires exact single Site window")
+            if site_owner_protocol == "swd":
+                if len(items) != 1 or items[0].base != SITE_BASES[site_owner]:
+                    raise MMIOError("shared PPU lease requires exact single Site window")
+            elif site_owner_protocol == "iic":
+                from .axi_iic import site_apertures
+                if items != site_apertures(site_owner):
+                    raise MMIOError("IIC Site requires exact transport and Router apertures")
+            else:
+                raise MMIOError("Site protocol unsupported")
             if device == "/dev/mem" and owner_lock != "/run/lock/plasma-mmio.lock":
                 raise MMIOError("live Site must share canonical PPU Reload fence")
+        elif site_owner_protocol != "swd":
+            raise MMIOError("IIC Site protocol requires Site ownership")
         self.site_owner = site_owner
+        self.site_owner_protocol = site_owner_protocol
         self.inherited_owner_lock_fd = inherited_owner_lock_fd
         self.device, self.owner_lock, self.readonly = device, owner_lock, readonly
         self._mutex = RLock()
@@ -296,8 +307,9 @@ class LinuxMMIO:
                 raise MMIOError("Site identity must be one-based 1..8")
             if type(base) is not int or base not in self._apertures:
                 raise MMIOError("Site aperture must be explicitly configured")
-            if base in self._owners or any(owner.site_id == site_id
-                                           for owner in self._owners.values()):
+            if base in self._owners or (self.site_owner_protocol != "iic" and
+                                       any(owner.site_id == site_id
+                                           for owner in self._owners.values())):
                 raise MMIOError("Site ID/aperture already claimed")
             if self.site_owner is not None and site_id != self.site_owner:
                 raise MMIOError("Site ID is outside the acquired per-Site lock")

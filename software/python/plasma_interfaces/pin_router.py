@@ -152,6 +152,14 @@ class PinRouter:
         return int(self._r.capability)
 
     @property
+    def site_id(self) -> int:
+        return int(self._r.site_id)
+
+    @property
+    def base(self) -> int:
+        return int(self._r.base)
+
+    @property
     def version(self) -> int:
         return int(self._r.version)
 
