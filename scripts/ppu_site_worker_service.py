@@ -75,7 +75,8 @@ def default_adapter(record: Path = ENGINE_SELECTION, *, python: Path = PYTHON,
 
 
 def build(run_dir: Path = RUN, state_dir: Path = STATE, *, adapter=None,
-          runtime_pid=None, lease_verifier=None, control_gid=None, transport_gid=None):
+          runtime_pid=None, lease_verifier=None, control_gid=None, transport_gid=None,
+          provider_adapters=()):
     if os.geteuid() != 0 and adapter is None:
         raise SystemExit("SITE_WORKER_REQUIRES_ROOT")
     adapter = adapter or default_adapter()
@@ -83,7 +84,7 @@ def build(run_dir: Path = RUN, state_dir: Path = STATE, *, adapter=None,
         adapter,
         runtime_pid=runtime_pid or worker.systemd_main_pid("plasma-server.service"),
         lease_verifier=lease_verifier or worker.runtime_lease_verifier(RUNTIME_CONTROL),
-        seal_dir=state_dir / "seals")
+        seal_dir=state_dir / "seals", provider_adapters=tuple(provider_adapters))
     control = worker.SiteWorkerServer(
         core, run_dir / "control.sock", mode=0o660, role="control",
         group=grp.getgrnam("plasma").gr_gid if control_gid is None else control_gid)

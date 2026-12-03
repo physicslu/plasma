@@ -427,6 +427,7 @@ class _Session:
     flash_range: FlashRange | None = None
     profile: FlashProfile | MemoryProfile | None = None
     provider_route: Mapping[str, Any] | None = None
+    adapter: SiteTransportAdapter | None = None
 
 
 def proc_peer(pid: int, proc_root: Path = Path("/proc")) -> tuple[int, int]:
@@ -443,8 +444,21 @@ class SiteWorkerCore:
                  seal_dir: Path,
                  image_root: Path = Path("/run/plasma-server/normalized-images"),
                  clock: Callable[[], float] = time.monotonic,
-                 peer_groups: Callable[[int], tuple[int, int]] = proc_peer) -> None:
+                 peer_groups: Callable[[int], tuple[int, int]] = proc_peer,
+                 provider_adapters: tuple[SiteTransportAdapter, ...] = ()) -> None:
         self.adapter = adapter
+        # Only the trusted service composition may install adapters. A Job
+        # selects an existing exact binding, never an executable or callback.
+        self._adapters = (adapter, *provider_adapters)
+        self._provider_adapters = {}
+        for installed in self._adapters:
+            bindings = getattr(installed, "provider_bindings", ())
+            if installed is not adapter and not bindings:
+                raise ValueError("PROVIDER_ADAPTER_BINDINGS_REQUIRED")
+            for binding in bindings:
+                if binding in self._provider_adapters:
+                    raise ValueError("PROVIDER_ADAPTER_BINDING_DUPLICATE")
+                self._provider_adapters[binding] = installed
         # Immutable startup snapshot. An updated selection file cannot claim
         # that this already-running Worker switched its OpenOCD executable.
         self.engine_selection_sha256 = getattr(adapter, "engine_selection_sha256", None)
@@ -456,13 +470,18 @@ class SiteWorkerCore:
         self.peer_groups = peer_groups
         self.epoch = secrets.token_hex(16)
         self._lock = threading.Lock()
-        self._site_locks = {site: threading.Lock() for site in adapter.supported_sites}
+        self._site_locks = {site: threading.Lock()
+                            for site in set().union(*(a.supported_sites for a in self._adapters))}
         # Existing seals remain migration blockers; current external owners
         # are checked at admission and must not become historical seals.
         self._sessions: dict[str, _Session] = {}
         self._site_owners: dict[int, str] = {}
         self.seal_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         self._sealed: set[int] = set(self._persisted_seals())
+
+    def _external_owner_sites(self) -> set[int]:
+        # An ownership record from any installed protocol blocks all adapters.
+        return set().union(*(a.startup_sealed_sites() for a in self._adapters))
 
     # --- seals (persisted markers; cleared only by an operator recovery) ---------
     def _persisted_seals(self) -> list[int]:
@@ -595,7 +614,13 @@ class SiteWorkerCore:
                         "supported_sites": sorted(self.adapter.supported_sites),
                         "operations": sorted(self.adapter.operations),
                         "sealed_sites": sorted(self._sealed),
-                        "admission_record_sites": sorted(self.adapter.startup_sealed_sites()),
+                        "admission_record_sites": sorted(self._external_owner_sites()),
+                        **({"provider_adapters": [
+                            {"provider_package": key[0], "transport": key[1], "driver_abi": key[2],
+                             "adapter": adapter.name, "supported_sites": sorted(adapter.supported_sites),
+                             "operations": sorted(adapter.operations)}
+                            for key, adapter in sorted(self._provider_adapters.items())]}
+                           if self._provider_adapters else {}),
                         "not_ready": getattr(self.adapter, "not_ready", None),
                         "identity": dict(self.adapter.identity()),
                         "sessions": sessions,
@@ -759,6 +784,7 @@ class SiteWorkerCore:
         if package:
             _require(type(request["pgid"]) is int and request["pgid"] > 1
                      and type(request["uid"]) is int and request["uid"] > 0, "REQUEST_INVALID")
+        adapter = self.adapter
         raw_profile = request.get("profile")
         neutral = type(raw_profile) is dict and raw_profile.get("schema") == "plasma.programming-profile.v2"
         _require(not neutral or (not package and route is not None), "PROFILE_INVALID")
@@ -781,17 +807,20 @@ class SiteWorkerCore:
                 "descriptor_sha256", "options_schema_sha256", "options_sha256",
                 "operation", "transport")), "PROVIDER_ROUTE_INVALID")
             _require(type(route["site_id"]) is int and sites == [route["site_id"]]
-                     and route["operation"] in self.adapter.operations
                      and type(route["max_image_bytes"]) is int
                      and route["max_image_bytes"] > 0
                      and (route["driver_abi"] is None or type(route["driver_abi"]) is str)
                      and (route["fpga_package"] is None or type(route["fpga_package"]) is str),
                      "PROVIDER_ROUTE_INVALID")
             if neutral:
-                profile = parse_memory_profile(raw_profile, route, self.adapter)
-            elif getattr(self.adapter, "provider_bindings", ()):
+                binding = (route["provider_package"], route["transport"], route["driver_abi"])
+                adapter = self._provider_adapters.get(binding)
+                _require(adapter is not None, "PROVIDER_ADAPTER_MISMATCH")
+                profile = parse_memory_profile(raw_profile, route, adapter)
+            elif getattr(adapter, "provider_bindings", ()):
                 # A neutral-only adapter cannot silently execute a Flash route.
                 raise SiteWorkerDenied("PROVIDER_PROFILE_MISMATCH")
+            _require(route["operation"] in adapter.operations, "PROVIDER_ROUTE_INVALID")
             if route["operation"] in FLASH_OPERATIONS:
                 _require(profile is not None, "PROFILE_REQUIRED")
             deadline = request["deadline_monotonic"]
@@ -801,19 +830,19 @@ class SiteWorkerCore:
             _require(route is not None and type(expected_engine) is str
                      and re.fullmatch(r"[0-9a-f]{64}", expected_engine) is not None,
                      "WORKER_ENGINE_BINDING_INVALID")
-            _require(type(self.engine_selection_sha256) is str,
+            _require(adapter is self.adapter and type(self.engine_selection_sha256) is str,
                      "WORKER_ENGINE_UNVERIFIED")
             _require(expected_engine == self.engine_selection_sha256,
                      "WORKER_ENGINE_SELECTION_MISMATCH")
-        not_ready = getattr(self.adapter, "not_ready", None)
+        not_ready = getattr(adapter, "not_ready", None)
         _require(not not_ready, f"ENGINE_NOT_READY:{not_ready}")
-        _require(set(sites) <= self.adapter.supported_sites, "SITE_NOT_SUPPORTED")
+        _require(set(sites) <= adapter.supported_sites, "SITE_NOT_SUPPORTED")
         owner_kind = OWNER_PACKAGE if package else OWNER_REST_JOB
         _require(self.lease_verifier(job, owner_kind), "JOB_LEASE_NOT_HELD")
-        identity = dict(self.adapter.identity())
+        identity = dict(adapter.identity())
         with self._lock:
             _require(not (set(sites) & self._sealed), "SITE_SEALED")
-            _require(not (set(sites) & self.adapter.startup_sealed_sites()),
+            _require(not (set(sites) & self._external_owner_sites()),
                      "EXTERNAL_SITE_OWNER_PRESENT")
             _require(not (set(sites) & self._site_owners.keys()), "SITE_BUSY")
             if route is not None:
@@ -832,6 +861,7 @@ class SiteWorkerCore:
                          owner_kind=owner_kind, runtime_pid=pid)
             s.provider_route = dict(route) if route is not None else None
             s.profile = profile
+            s.adapter = adapter
             self._sessions[s.session_id] = s
             for site in sites:
                 self._site_owners[site] = s.session_id
@@ -867,11 +897,12 @@ class SiteWorkerCore:
     def _execute(self, s: _Session, site: int, op: str,
                  event_sink: Callable[[dict[str, Any]], None] | None = None, *,
                  finalization: str = "NO_RESET") -> dict[str, Any]:
-        _require(op in self.adapter.operations, "OPERATION_DENIED")
+        adapter = s.adapter
+        _require(adapter is not None and op in adapter.operations, "OPERATION_DENIED")
         # An explicit RESET_HALT / RESET_RUN runs only on an adapter that
         # declares it; refused here, before the operation guard or any I/O.
         _require(finalization == NO_RESET
-                 or finalization in getattr(self.adapter, "finalizations", ()),
+                 or finalization in getattr(adapter, "finalizations", ()),
                  "FINALIZATION_UNSUPPORTED")
         with self._lock:
             _require(not isinstance(s.profile, MemoryProfile) or finalization == NO_RESET,
@@ -895,7 +926,7 @@ class SiteWorkerCore:
                 _require(s.flash_range is not None and s.flash_range.operation == "read",
                          "RANGE_NOT_BOUND")
         _require(self.lease_verifier(s.job_id, s.owner_kind), "JOB_LEASE_NOT_HELD")
-        if dict(self.adapter.identity()) != s.identity:
+        if dict(adapter.identity()) != s.identity:
             with self._lock:
                 if self._sessions.get(s.session_id) is s:
                     s.closed = True
@@ -919,20 +950,20 @@ class SiteWorkerCore:
                                     "session_id": s.session_id, "sequence": sequence,
                                     "stage": stage, "state": state})
                 if op == PROGRAMMING:
-                    result = dict(self.adapter.run(
+                    result = dict(adapter.run(
                         site, op, deadline=s.expires, cancel=s.cancel, image=s.image,
                         flash_range=s.flash_range, operations=steps,
                         **({} if finalization == NO_RESET else {"finalization": finalization}),
                         **({"stage_event": emit_stage} if event_sink is not None
-                           and getattr(self.adapter, "supports_stage_events", False) else {})
+                           and getattr(adapter, "supports_stage_events", False) else {})
                     ))
                 elif op == "read":
-                    result = dict(self.adapter.run(
+                    result = dict(adapter.run(
                         site, op, deadline=s.expires, cancel=s.cancel,
                         flash_range=s.flash_range
                     ))
                 else:
-                    result = dict(self.adapter.run(
+                    result = dict(adapter.run(
                         site, op, deadline=s.expires, cancel=s.cancel
                     ))
             except TransportDenied as exc:
@@ -961,7 +992,7 @@ class SiteWorkerCore:
             # condition. If the observer crashes, an unchanged FPGA image and
             # safe release are not proven; persist a Site seal.
             try:
-                post_identity = dict(self.adapter.identity())
+                post_identity = dict(adapter.identity())
             except Exception:
                 self._seal(site, "FPGA_IDENTITY_OBSERVATION_FAILED", s)
                 raise SiteWorkerDenied(
@@ -997,7 +1028,7 @@ class SiteWorkerCore:
             # Serialize the final decision against close/restart invalidation.
             with self._lock:
                 _require(not s.closed and not s.cancel.is_set(), "SESSION_CLOSED")
-            return {"site": site, "operation": op, "adapter": self.adapter.name, **result}
+            return {"site": site, "operation": op, "adapter": adapter.name, **result}
         finally:
             try:
                 if safe_to_clear_guard:

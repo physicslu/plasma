@@ -242,9 +242,16 @@ def test_neutral_profile_c3_worker_reuses_job_guard_and_receipt(tmp_path, monkey
                       identity=lambda: {"host_only": True},
                       startup_sealed_sites=lambda: set(),
                       clock=lambda: clock_start + fake.now, sleep=fake.sleep)
-    core = worker.SiteWorkerCore(adapter, runtime_pid=os.getpid,
-                                lease_verifier=lambda j, kind: j == job,
-                                seal_dir=tmp_path / "seals", image_root=image_root)
+    # A separate legacy adapter remains the default; neutral jobs choose the
+    # exact registered IIC binding without loading or using an OpenOCD engine.
+    from ppu_site_worker_service import NotReadyAdapter, build
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    core, control, transport = build(run_dir, tmp_path, adapter=NotReadyAdapter("NO_OPENOCD"),
+                                     provider_adapters=(adapter,), runtime_pid=os.getpid,
+                                     lease_verifier=lambda j, kind: j == job,
+                                     control_gid=os.getgid(), transport_gid=os.getgid())
+    core.image_root = image_root
 
     def call(op, **fields):
         return core.handle({"protocol": worker.PROTOCOL, "op": op, **fields},
@@ -265,6 +272,7 @@ def test_neutral_profile_c3_worker_reuses_job_guard_and_receipt(tmp_path, monkey
         assert adapter.calls == 0
         return
     assert opened["ok"], opened
+    assert call("status")["result"]["provider_adapters"][0]["provider_package"] == "eeprom-24c"
     sid = opened["result"]["session_id"]
     bound = call("bind_image", session_id=sid, image_sha256=digest,
                  image_size=len(image), load_address=0)
@@ -274,6 +282,7 @@ def test_neutral_profile_c3_worker_reuses_job_guard_and_receipt(tmp_path, monkey
     assert adapter.calls == 1
     if fault is None:
         assert result["ok"] and result["result"]["result"] == "PASS"
+        assert result["result"]["adapter"] == adapter.name
         assert result["result"]["steps"]["program"]["image_sha256"] == digest
     else:
         assert not result["ok"] and result["error"].startswith("OUTCOME_UNKNOWN_SITE_SEALED:")
