@@ -33,9 +33,13 @@ SHA40 = re.compile(r"[0-9a-f]{40}\Z")
 MAX_BYTES = 128 * 1024 * 1024
 PPU = "ppu-runtime"
 CATALOG = "icpn-catalog"
+CONTROLLER_INPUTS = "controller-wheel-inputs"
+CONTROLLER_WHEELHOUSE = "controller-wheelhouse"
 TRUSTED_WORKFLOWS = {
     PPU: {".github/workflows/ppu-release.yml", ".github/workflows/z2-ps-release.yml"},
     CATALOG: {".github/workflows/python-icpn-sqlite.yml"},
+    CONTROLLER_INPUTS: {".github/workflows/python-tests.yml"},
+    CONTROLLER_WHEELHOUSE: {".github/workflows/python-tests.yml"},
 }
 
 
@@ -181,11 +185,56 @@ def catalog_inputs(repo):
                                          "license_sha256": digest(license_text.encode("utf-8"))}}}
 
 
-def component_inputs(repo, component):
-    return ppu_inputs(repo) if component == PPU else catalog_inputs(repo)
+def controller_inputs(repo, component, resolved=None):
+    # The resolver is an explicit frozen-input policy, not a floating
+    # "latest dependencies" guarantee. Expiry or recipe/target change
+    # causes a connected resolve. Do not reuse across host or Python ABI.
+    import importlib.metadata
+    import sysconfig
+    import tomllib
+    project = repo / "software/python"
+    tool = load_script(repo / "scripts/control-station-wheelhouse.py", "component_wheelhouse_inputs")
+    paths = ["scripts/control-station-wheelhouse.py", "scripts/ci/component-artifact-cache.py",
+             "software/python/pyproject.toml"]
+    target = tool.release_target()
+    require(target["platform"] == "linux" and target["architecture"] == "x86_64",
+            "Controller cache initially qualified only on Linux x86_64")
+    # Bind effective pip resolver configuration without disclosing its
+    # contents (an index configuration may contain credentials).
+    config = subprocess.check_output([sys.executable, "-m", "pip", "config", "list"],
+                                     env=tool._resolver_environment(), timeout=30)
+    identity = {"schema": SCHEMA, "component": component, "target": target,
+                "toolchain": {"python": sys.version, "abi": sys.implementation.cache_tag,
+                              "platform": sysconfig.get_platform(), "libc": platform.libc_ver(),
+                              "pip": importlib.metadata.version("pip")},
+                "resolver_config_sha256": digest(config),
+                "policy": "exact-binary-resolved-inputs-v1"}
+    if component == CONTROLLER_WHEELHOUSE:
+        require(resolved is not None, "wheelhouse requires verified resolved inputs")
+        manifest = tool.validate_resolved_inputs(project, resolved)
+        config = tomllib.loads((project / "pyproject.toml").read_text(encoding="utf-8"))
+        paths.append("software/python/" + config["project"]["readme"])
+        for package in config["tool"]["setuptools"]["packages"]:
+            prefix = "software/python/" + package
+            paths.extend(prefix + "/" + name for name, record in
+                         tree_records(repo / prefix, ignore_python_cache=True).items()
+                         if not record.get("directory"))
+        identity["resolved_inputs"] = manifest
+    else:
+        require(component == CONTROLLER_INPUTS and resolved is None, "invalid Controller input selection")
+    identity["files"] = committed_files(repo, paths)
+    return identity
 
 
-def verify_component(payload, component, repo=ROOT):
+def component_inputs(repo, component, resolved=None):
+    if component == PPU:
+        return ppu_inputs(repo)
+    if component == CATALOG:
+        return catalog_inputs(repo)
+    return controller_inputs(repo, component, resolved)
+
+
+def verify_component(payload, component, repo=ROOT, inputs=None):
     if component == PPU:
         load_script(repo / "scripts/ppu-runtime.py", "component_restore_ppu").validate_runtime(payload)
     elif component == CATALOG:
@@ -203,6 +252,23 @@ def verify_component(payload, component, repo=ROOT):
                         "CatalogSqliteShadowRepository(Path(sys.argv[2])).read_product_snapshot(expected_revision=sys.argv[3])",
                         str(repo / "software/python"), str(payload / "product.sqlite3"),
                         metadata["revision_sha256"]], check=True)
+    elif component in (CONTROLLER_INPUTS, CONTROLLER_WHEELHOUSE):
+        tool = load_script(repo / "scripts/control-station-wheelhouse.py", "component_wheelhouse_verify")
+        if component == CONTROLLER_INPUTS:
+            tool.validate_resolved_inputs(repo / "software/python", payload)
+        else:
+            records = tree_records(payload)
+            require(all("/" not in name and not record.get("directory") and
+                        (name == "requirements.lock" or name.endswith(".whl"))
+                        for name, record in records.items()), "unexpected wheelhouse members")
+            expected = tool.lock_bytes(payload)
+            require((payload / "requirements.lock").read_bytes() == expected,
+                    "wheelhouse lock mismatch")
+            if inputs is not None:
+                runtime_lock = b"\n".join(line for line in expected.splitlines()
+                                          if not line.startswith(b"plasma-multichannel==")) + b"\n"
+                require(digest(runtime_lock) == inputs["resolved_inputs"]["locks_sha256"]["runtime"],
+                        "wheelhouse does not match resolved runtime lock")
     else:
         raise CacheError("component verifier not implemented")
 
@@ -220,7 +286,7 @@ def seal(payload, destination, inputs, *, source_sha, repository, run_id, run_at
     require(SHA40.fullmatch(source_sha) and re.fullmatch(r"[^/]+/[^/]+", repository)
             and type(run_id) is int and run_id > 0 and type(run_attempt) is int and run_attempt > 0,
             "invalid producer identity")
-    verify_component(payload, inputs["component"])
+    verify_component(payload, inputs["component"], inputs=inputs)
     records = tree_records(payload)
     require(records, "empty payload")
     destination.mkdir(parents=True, exist_ok=False)
@@ -289,7 +355,7 @@ def unpack(sealed, output, inputs, *, source_sha, repository, run_id, run_attemp
             directory.chmod(mode)
         # The canonical component validator is also run before the output
         # becomes visible to the existing release producer.
-        verify_component(root, inputs["component"])
+        verify_component(root, inputs["component"], inputs=inputs)
         root.rename(output)
     return receipt
 
@@ -362,8 +428,9 @@ def main():
     sub = parser.add_subparsers(dest="command", required=True)
     for name in ("inputs", "restore", "seal", "verify"):
         cmd = sub.add_parser(name)
-        cmd.add_argument("--component", choices=[PPU, CATALOG], required=True)
+        cmd.add_argument("--component", choices=list(TRUSTED_WORKFLOWS), required=True)
         cmd.add_argument("--repo", type=Path, default=ROOT)
+        cmd.add_argument("--resolved-inputs", type=Path)
         if name != "inputs":
             cmd.add_argument("--payload", type=Path, required=True)
         if name in ("restore", "seal"):
@@ -376,7 +443,7 @@ def main():
             verify_component(args.payload, args.component, args.repo.resolve())
             print("VERIFIED")
             return 0
-        inputs = component_inputs(args.repo.resolve(), args.component)
+        inputs = component_inputs(args.repo.resolve(), args.component, args.resolved_inputs)
         if args.command == "inputs":
             print(key_for(inputs))
         elif args.command == "restore":

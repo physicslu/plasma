@@ -357,7 +357,7 @@ def validate_component_build_boundaries() -> None:
         for path in catalog:
             assert routes(catalog_paths, path), f"{event}: excluded PS module lacks Catalog owner: {path}"
     require_count(read("python-tests.yml"),
-                  "if: steps.wheelhouse-scope.outputs.required == 'true'", 4,
+                  "if: steps.wheelhouse-scope.outputs.required == 'true'", 6,
                   owner="Controller wheelhouse test scope")
     require(read("web-tests.yml"), "node --test software/web/tests/source-integration.test.mjs",
             owner="SWPC integration source-only Web contract")
@@ -389,6 +389,7 @@ def validate_component_job_scope() -> None:
         cases = (
             ("scripts/codex-cloud-worker.sh", False, False),
             ("scripts/mock-cd.py", False, False),
+            ("scripts/ci/component-artifact-cache.py", True, False),
             ("software/python/tests/test_unrelated.py", False, False),
             ("utilities/plasmactl/backends/plasmactl-integration", False, False),
             ("software/python/plasma_manager/asgi.py", True, False),

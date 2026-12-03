@@ -419,3 +419,22 @@ C04 regression correction: setuptools may contain nested vendored distribution
 metadata. The canonical wheel lock/license parser must select exactly one
 top-level distribution METADATA and continue rejecting ambiguous roots.
 The CI scope contract includes the new pre-build resolution step.
+
+C05 candidate extends the same qualified immutable artifact transport to
+two Controller components on hosted Linux x86_64: resolved binary
+runtime/backend inputs and the complete application wheelhouse. The former
+uses the recipe, platform, Python/pip and effective resolver configuration
+identity; it deliberately freezes the accepted resolved inputs for the
+artifact retention window (30 days) rather than silently selecting the
+latest index versions for unrelated commits. Expiry or input identity
+change invokes canonical connected resolution. The latter additionally
+binds the actual resolved lock digests and application source closure.
+Both cache candidates are verified by the canonical wheelhouse tool;
+the full wheelhouse must match the resolved runtime lock exactly.
+Existing OS-network-denied install and Manager ASGI smoke remain
+mandatory on hits and misses. Main publication follows the complete
+existing Python PS job and isolated cold/warm byte equality. No PR
+publishes a trusted cache, and no live main hit is claimed. Other
+platforms and local deployment publishers retain their original path.
+The explicit dependency-refresh and CBO-1D promotion policy remain
+follow-on work; no perpetual freshness claim.
