@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import signal
 import subprocess
 import sys
@@ -11,6 +12,8 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import ModuleType
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE_HARNESS = ROOT / "scripts" / "mock-cd.py"
@@ -23,6 +26,54 @@ def load_baseline_harness() -> ModuleType:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def verify_sse_admission(web_url: str, manager_url: str) -> None:
+    """Locate failures at the real HTTP boundary without printing credentials."""
+    service = os.environ.get("PLASMA_MANAGER_SSE_SERVICE_TOKEN")
+    reader = os.environ.get("PLASMA_CONTROLLER_SSE_READ_TOKEN")
+    if not service and not reader:
+        return
+    if not service or not reader:
+        raise RuntimeError("Mock SSE credentials incomplete")
+
+    def open_stage(stage, request):
+        try:
+            response = urlopen(request, timeout=10)
+        except HTTPError as exc:
+            raise RuntimeError(f"Mock SSE {stage}: HTTP {exc.code}") from None
+        except (URLError, TimeoutError) as exc:
+            raise RuntimeError(f"Mock SSE {stage}: {type(exc).__name__}") from None
+        print(f"MOCK_SSE_STAGE {stage} HTTP {response.status}", flush=True)
+        return response
+
+    def assert_resync(stage, response):
+        if response.status != 200 or response.headers.get_content_type() != "text/event-stream":
+            raise RuntimeError(f"Mock SSE {stage}: invalid response")
+        try:
+            for _ in range(8):
+                line = response.readline(8192).decode("utf-8").strip()
+                if line.startswith("data: "):
+                    event = json.loads(line[6:])
+                    if event.get("v") == 1 and "resync" in event.get("topics", []):
+                        print(f"MOCK_SSE_STAGE {stage} RESYNC PASS", flush=True)
+                        return
+                    break
+        except (TimeoutError, ValueError) as exc:
+            raise RuntimeError(f"Mock SSE {stage}: {type(exc).__name__}") from None
+        raise RuntimeError(f"Mock SSE {stage}: resync missing")
+
+    with open_stage("Manager stream", Request(manager_url + "/api/events",
+            headers={"Authorization": "Bearer " + service, "Accept": "text/event-stream"})) as response:
+        assert_resync("Manager stream", response)
+    with open_stage("BFF admission", Request(web_url + "/api/manager/events", data=b"",
+            headers={"Origin": web_url, "Authorization": "Bearer " + reader})) as response:
+        cookie = response.headers.get("Set-Cookie")
+        if response.status != 204 or not cookie:
+            raise RuntimeError("Mock SSE BFF admission: session cookie missing")
+    with open_stage("BFF stream", Request(web_url + "/api/manager/events",
+            headers={"Cookie": cookie.split(";", 1)[0], "Accept": "text/event-stream"})) as response:
+        assert_resync("BFF stream", response)
 
 
 def write_ci_mock_profile(path: Path) -> None:
@@ -236,6 +287,7 @@ def main() -> None:
             label="Web Fleet BFF",
         )
         cd.validate_web_fleet(web_fleet)
+        verify_sse_admission(f"http://127.0.0.1:{cd.WEB_PORT}", f"http://127.0.0.1:{cd.MANAGER_PORT}")
         cd.assert_local_routes()
         cd.assert_processes_alive(processes)
 

@@ -174,11 +174,11 @@ test("Engineering READ is whole-region Main Flash and Browser owns no numeric ra
   assert.doesNotMatch(sharedJob, /compatibilityFields|programmingJobCompatibility/);
 });
 
-test("Engineering retains Manager Fleet polling, STOP QUEUING and full audit evidence", async () => {
+test("Engineering uses Manager Fleet events with REST fallback, STOP QUEUING and full audit evidence", async () => {
   const workspace = await source(WORKSPACE);
 
   assert.match(workspace, /const TOPOLOGY_POLL_MS = 3000;/);
-  assert.match(workspace, /timer = setTimeout\(refresh, TOPOLOGY_POLL_MS\)/);
+  assert.match(workspace, /observeManagerEvents\(\["fleet"\], TOPOLOGY_POLL_MS, refresh, controller\.signal\)/);
   assert.match(workspace, /onAbort=\{stopQueuing\}/);
   // A running Manager Job is never cancelled from the Browser.
   assert.doesNotMatch(workspace, /Cancel SITE/);

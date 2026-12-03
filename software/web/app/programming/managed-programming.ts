@@ -7,6 +7,7 @@
 // retries a write and never decides PASS on its own: PASS needs the Manager
 // receipt with verified SAFE_OFF.
 
+import { managerEventRevision, waitForManagerEvents } from "../manager-events";
 import { getManagerPpuBootstrap, sha256Hex, type ManagerBootstrapStatus } from "../engineering/ppu-bootstrap-api";
 import {
   continueProgrammingBatch,
@@ -478,6 +479,8 @@ export async function runManagedRead(
   events: ManagedRunEvents = {},
   signal?: AbortSignal,
 ): Promise<ManagedReadResult> {
+  let observed = managerEventRevision();
+  let observationFailed = false;
   let startId: string;
   try {
     startId = await issueBatchStart(request.alias);
@@ -534,12 +537,16 @@ export async function runManagedRead(
   };
   observe(batch);
   while (batch.outcome == null) {
-    await new Promise(resolve => setTimeout(resolve, MANAGED_POLL_MS));
+    await waitForManagerEvents(["batch", "cycle"], observed, MANAGED_POLL_MS, signal,
+      observationFailed ? MANAGED_POLL_MS : undefined);
+    observed = managerEventRevision();
     if (signal?.aborted) break;
     try {
       batch = await getProgrammingBatch(batch.batch_id);
       observe(batch);
+      observationFailed = false;
     } catch (reason) {
+      observationFailed = true;
       if (reason instanceof ManagedStartOutcomeUnknown) throw reason;
       events.onPollError?.(`${errorParts(reason).message}; the Read was NOT resubmitted`);
     }
@@ -599,6 +606,8 @@ export async function runManagedBatch(
   events: ManagedBatchEvents = {},
   signal?: AbortSignal,
 ): Promise<ProgrammingBatch> {
+  let observed = managerEventRevision();
+  let observationFailed = false;
   let bytes: Uint8Array | null = null;
   if (request.file !== null) {
     try {
@@ -663,12 +672,16 @@ export async function runManagedBatch(
   }
   events.onBatch?.(batch);
   while (batch.outcome == null) {
-    await new Promise(resolve => setTimeout(resolve, MANAGED_POLL_MS));
+    await waitForManagerEvents(["batch", "cycle"], observed, MANAGED_POLL_MS, signal,
+      observationFailed ? MANAGED_POLL_MS : undefined);
+    observed = managerEventRevision();
     if (signal?.aborted) return batch;
     try {
       batch = await getProgrammingBatch(batch.batch_id);
       events.onBatch?.(batch);
+      observationFailed = false;
     } catch (reason) {
+      observationFailed = true;
       events.onPollError?.(`${errorParts(reason).message}; nothing was resubmitted`);
     }
   }

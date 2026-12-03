@@ -97,6 +97,27 @@ jobs:
         timeout-minutes: 10
         run: cd software/web/e2e && npx playwright install chromium
 
+      - name: Prepare disposable Mock SSE admission credentials
+        run: |
+          python - <<'PY'
+          import os
+          import secrets
+          from pathlib import Path
+          # The Worker dev runtime does not automatically inherit host env.
+          # A disposable, ignored Worker secrets file supplies only these test secrets.
+          values = {name: secrets.token_urlsafe(32) for name in
+                    ("PLASMA_MANAGER_SSE_SERVICE_TOKEN", "PLASMA_CONTROLLER_SSE_READ_TOKEN")}
+          path = Path("software/web/.dev.vars")
+          with path.open("x", encoding="utf-8") as stream:
+              for name, value in values.items():
+                  print(f"::add-mask::{value}")
+                  stream.write(f"{name}={value}\n")
+          path.chmod(0o600)
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as stream:
+              for name, value in values.items():
+                  stream.write(f"{name}={value}\n")
+          PY
+
       - name: Start persistent Mock CD stack
         env:
           MOCK_CD_ARTIFACT_DIR: ${{ github.workspace }}/artifacts/mock-cd-browser/stack
@@ -210,6 +231,7 @@ jobs:
             kill -9 "$pid" 2>/dev/null || true
             wait "$pid" 2>/dev/null || true
           fi
+          rm -f software/web/.dev.vars
           tail -n 120 artifacts/mock-cd-browser/stack-driver.log 2>/dev/null || true
 
       - name: Upload Mock CD browser acceptance artifact

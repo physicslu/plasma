@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { getManagerEventsStatus, managerTopicRevision, observeManagerEvents, subscribeManagerEventsStatus } from "../manager-events";
 import { beginBatchExecutionActivity } from "../batch-execution-activity";
 import type { DeviceSearchResult } from "../device-catalog-api";
 import { useI18n } from "../i18n";
@@ -221,6 +222,7 @@ function fromAvailability(availability: ManagedAvailability): Readiness | null {
 
 export default function ManagedProgrammingWorkspace() {
   const { locale } = useI18n();
+  const liveUpdates = useSyncExternalStore(subscribeManagerEventsStatus, getManagerEventsStatus, () => "polling" as const);
 
   const [connection, setConnection] = useState<ConnectionState>("connecting");
   const [topology, setTopology] = useState<ManagedTopology | null>(null);
@@ -322,8 +324,8 @@ export default function ManagedProgrammingWorkspace() {
 
   // Registry + Fleet: the only topology source.
   useEffect(() => {
+    const controller = new AbortController();
     let stopped = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
     let announced = false;
     async function refresh() {
       try {
@@ -347,14 +349,13 @@ export default function ManagedProgrammingWorkspace() {
         setConnection("offline");
         if (announced || logSequence.current === 0) appendLog(`[MANAGER] Registry unavailable · ${message}`, true, "NET");
         announced = false;
-      } finally {
-        if (!stopped) timer = setTimeout(refresh, TOPOLOGY_POLL_MS);
+        throw reason;
       }
     }
-    void refresh();
+    void observeManagerEvents(["fleet"], TOPOLOGY_POLL_MS, refresh, controller.signal);
     return () => {
       stopped = true;
-      if (timer) clearTimeout(timer);
+      controller.abort();
     };
   }, [appendLog, setSelectedAlias]);
 
@@ -737,8 +738,8 @@ export default function ManagedProgrammingWorkspace() {
     // Run receipts read by run_id log before the Site and Batch results.
     const pendingRunLogs: Promise<void>[] = [];
     // Cycle History: settled Cycles the live attempt list no longer holds.
-    const history: { reader: ReturnType<typeof managedCycleHistory> | null; settled: number } = {
-      reader: null, settled: -1,
+    const history: { reader: ReturnType<typeof managedCycleHistory> | null; settled: number; revision: number } = {
+      reader: null, settled: -1, revision: -1,
     };
     const logHistoryRecord = (record: CycleHistoryRecord, repeat: number, retryLimit: number) => {
       const label = siteLabel(record.site_id);
@@ -791,11 +792,14 @@ export default function ManagedProgrammingWorkspace() {
             const repeat = next.policy.repeat, retryLimit = next.policy.retry_limit;
             history.reader = managedCycleHistory(next.batch_id, record => logHistoryRecord(record, repeat, retryLimit));
           }
-          // Read only what was appended: on a newly settled Cycle or the end.
+          // Resync/ledger changes also drain the durable cursor when the settled count
+          // is unchanged (e.g. Continue records or an earlier failed history read).
           const settledNow = next.cycles?.settled ?? 0;
-          if (history.reader && (settledNow !== history.settled || next.outcome != null)) {
+          const cycleRevision = managerTopicRevision("cycle");
+          if (history.reader && (settledNow !== history.settled || cycleRevision !== history.revision || next.outcome != null)) {
             history.settled = settledNow;
-            void history.reader.sync().catch(() => undefined);
+            history.revision = cycleRevision;
+            void history.reader.sync().catch(() => { history.settled = -1; });
           }
           setBatch(next);
           for (const [alias, observation] of Object.entries(next.time_sync ?? {})) {
@@ -1079,7 +1083,7 @@ export default function ManagedProgrammingWorkspace() {
     : phase === "starting" ? "STARTING" : run && run.outcome == null ? runStageLabel(run) : readiness.label;
 
   return (
-    <section className="engineeringProgramming engineeringProgrammingV2" data-programming-backend="manager">
+    <section className="engineeringProgramming engineeringProgrammingV2" data-programming-backend="manager" data-manager-observation={liveUpdates}>
       <main className="productionProgrammingV2">
         <header className="productionProgrammingHeader engineeringProgrammingV2Header">
           <h1>SINGLE PPU PROGRAMMING</h1>
@@ -1315,7 +1319,7 @@ export default function ManagedProgrammingWorkspace() {
           <OperatorPanelHeader
             number={3}
             title="LIVE SITE STATUS"
-            meta={`${ppu?.displayName ?? "Selected PPU"} · ${ppu?.sites.length ?? 0} Sites · Selected ${siteIds.length} · parallel Site lanes · Manager Fleet polling ${TOPOLOGY_POLL_MS / 1000} s`}
+            meta={`${ppu?.displayName ?? "Selected PPU"} · ${ppu?.sites.length ?? 0} Sites · Selected ${siteIds.length} · parallel Site lanes · ${liveUpdates === "live" ? "Manager Fleet SSE" : `Manager Fleet polling ${TOPOLOGY_POLL_MS / 1000} s`}`}
           />
           <div className="channelTableWrap engineeringV2TableWrap" role="region" aria-label="Engineering Site selection">
             <table className="channelTable">

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import {
   batchRuns,
+  enableControllerLiveUpdates,
   imagePattern,
   managed,
   BATCHES_PATH,
@@ -82,7 +83,9 @@ async function openTwoPpuProductionSet(page: Page, operations: Operation[]) {
 
 test("real Production Mock shares one Programming Image across two PPUs for Erase Program Verify in ONE Manager Batch", async ({ page, request }) => {
   const traffic = observeManagedTraffic(page);
+  await enableControllerLiveUpdates(page);
   const job = await openTwoPpuProductionSet(page, ["erase", "program", "verify"]);
+  await expect(page.locator('main[data-programming-backend="manager"]')).toHaveAttribute("data-manager-observation", "live", { timeout: 20_000 });
   await programmingJobAction(job, "start").click();
 
   await expect.poll(() => traffic.batches.length, { timeout: 15_000 }).toBe(1);

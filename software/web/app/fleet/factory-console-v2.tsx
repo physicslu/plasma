@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { getManagerEventsStatus, managerEventRevision, managerTopicRevision, observeManagerEvents, subscribeManagerEventsStatus, waitForManagerEvents } from "../manager-events";
 import type { BatchReadinessCode } from "../batch-readiness";
 import { beginBatchExecutionActivity, notifyBatchExecutionActivityChanged } from "../batch-execution-activity";
 import type { DeviceSearchResult } from "../device-catalog-api";
@@ -370,6 +371,7 @@ function ppuState(sites: SiteRuntime[]): SiteRunState | "partial" {
 
 export default function FactoryConsoleV2() {
   const { locale } = useI18n();
+  const liveUpdates = useSyncExternalStore(subscribeManagerEventsStatus, getManagerEventsStatus, () => "polling" as const);
   const text = copy[locale];
   const {
     hydrated: workspaceHydrated,
@@ -424,13 +426,14 @@ export default function FactoryConsoleV2() {
   const logSequence = useRef(0);
   const activityReleaseRef = useRef<(() => void) | null>(null);
   const pollGenerationRef = useRef(0);
+  const recoveryAbortRef = useRef<AbortController | null>(null);
   const runtimeRecoveryGenerationRef = useRef(0);
   const terminalBatchRef = useRef<string | null>(null);
   // Site run lines read from the Manager by run_id; the TERMINAL line waits for them.
   const unitLogsRef = useRef<Promise<unknown>>(Promise.resolve());
   // Cycle History reader of the observed Repeat Batch (Batch Statistics v1).
   const cycleHistoryRef = useRef<{
-    batchId: string; settled: number; topology: ManagedTopology | null; sync: () => Promise<void>;
+    batchId: string; settled: number; revision: number; topology: ManagedTopology | null; sync: () => Promise<void>;
   } | null>(null);
   const initialProductionSet = useRef(productionSet);
   const initialBatchSelection = useRef(batchSelection);
@@ -477,15 +480,20 @@ export default function FactoryConsoleV2() {
             appendLog(line.text, line.failed ? "WARN" : "INFO");
           }
         });
-        history = { batchId: batch.batch_id, settled: -1, topology, sync: () => reader.sync() };
+        history = { batchId: batch.batch_id, settled: -1, revision: -1, topology, sync: () => reader.sync() };
         cycleHistoryRef.current = history;
       }
       if (topology) history.topology = topology;
       const settled = batch.cycles?.settled ?? 0;
-      if (settled !== history.settled || batch.outcome != null) {
+      const cycleRevision = managerTopicRevision("cycle");
+      if (settled !== history.settled || cycleRevision !== history.revision || batch.outcome != null) {
         history.settled = settled;
-        const read = history.sync().catch(() => appendLog(
-          "[CYCLE HISTORY] not loaded from the Manager; the Manager keeps it", "WARN"));
+        history.revision = cycleRevision;
+        const tracked = history;
+        const read = history.sync().catch(() => {
+          tracked.settled = -1;
+          appendLog("[CYCLE HISTORY] not loaded from the Manager; the Manager keeps it", "WARN");
+        });
         unitLogsRef.current = Promise.allSettled([unitLogsRef.current, read]);
       }
     }
@@ -572,6 +580,7 @@ export default function FactoryConsoleV2() {
     if (terminalBatchRef.current === snapshot.batch_id) return;
     terminalBatchRef.current = snapshot.batch_id;
     pollGenerationRef.current += 1;
+    recoveryAbortRef.current?.abort();
     const stats = snapshotStatistics({
       mock: snapshot.mock, sites: snapshot.sites, repeat: snapshot.execution_policy.repeat_count,
       replaceIc: snapshot.execution_policy.replace_ic_before_next_cycle !== false,
@@ -629,49 +638,60 @@ export default function FactoryConsoleV2() {
   const pollManagedBatch = useCallback(async (
     batchId: string, sourceCatalog: EngineeringTargetCatalog, generation: number, topology: ManagedTopology,
   ) => {
+    if (pollGenerationRef.current !== generation) return;
+    recoveryAbortRef.current?.abort();
+    const controller = new AbortController();
+    recoveryAbortRef.current = controller;
     let failures = 0;
-    for (let attempt = 0; attempt < POLL_LIMIT; attempt += 1) {
-      if (pollGenerationRef.current !== generation) return;
-      try {
-        const current = await getProgrammingBatch(batchId);
-        if (pollGenerationRef.current !== generation) return;
-        const heldStart = readManagedStart();
-        if (current.batch_id !== batchId || (heldStart && current.start_id !== heldStart)) {
-          throw new Error("Manager Batch/Start identity mismatch");
-        }
-        failures = 0;
-        setBatchObservationState("connected");
-        setGatewayHealth("online");
-        const snapshot = managedProductionSnapshot(current, topology);
-        // Persist UNKNOWN/falsely reported PASS *before* a terminal snapshot
-        // clears the ordinary active Batch ID. Reload must never unlock it.
-        if (current.outcome == null || current.outcome === "OUTCOME_UNKNOWN"
-            || current.units.some(unit => unit.outcome === "OUTCOME_UNKNOWN")
-            || (current.outcome === "PASS" && snapshot.state !== "success")) {
-          if (/^[0-9a-f]{32}$/.test(current.start_id)) {
-            writeManagedStart(current.start_id);
-            setManagedStartHold(current.start_id);
+    try {
+      for (let attempt = 0; attempt < POLL_LIMIT; attempt += 1) {
+        if (controller.signal.aborted || pollGenerationRef.current !== generation) return;
+        const observed = managerEventRevision();
+        try {
+          const current = await getProgrammingBatch(batchId);
+          if (pollGenerationRef.current !== generation) return;
+          const heldStart = readManagedStart();
+          if (current.batch_id !== batchId || (heldStart && current.start_id !== heldStart)) {
+            throw new Error("Manager Batch/Start identity mismatch");
           }
+          failures = 0;
+          setBatchObservationState("connected");
+          setGatewayHealth("online");
+          const snapshot = managedProductionSnapshot(current, topology);
+          // Persist UNKNOWN/falsely reported PASS *before* a terminal snapshot
+          // clears the ordinary active Batch ID. Reload must never unlock it.
+          if (current.outcome == null || current.outcome === "OUTCOME_UNKNOWN"
+              || current.units.some(unit => unit.outcome === "OUTCOME_UNKNOWN")
+              || (current.outcome === "PASS" && snapshot.state !== "success")) {
+            if (/^[0-9a-f]{32}$/.test(current.start_id)) {
+              writeManagedStart(current.start_id);
+              setManagedStartHold(current.start_id);
+            }
+          }
+          if (current.outcome != null && current.outcome !== "OUTCOME_UNKNOWN" && !current.units.some(unit => unit.outcome === "OUTCOME_UNKNOWN")
+              && !(current.outcome === "PASS" && snapshot.state !== "success")) {
+            clearManagedStart();
+            setManagedStartHold(null);
+          }
+          applyBatchSnapshot(snapshot, sourceCatalog);
+          logManagedBatch(current, topology);
+          if (current.outcome != null) return;
+        } catch (reason) {
+          failures += 1;
+          if (pollGenerationRef.current !== generation) return;
+          setBatchObservationState("reconnecting");
+          appendLog(`[BAT] MANAGER JOURNAL UNAVAILABLE · ${batchId} · ${reason instanceof Error ? reason.message : "unknown"} · no resubmission`, "WARN");
+          const backoff = Math.min(POLL_INTERVAL_MS * 2 ** Math.min(failures, 5), 5000);
+          await waitForManagerEvents(["batch", "cycle"], observed, backoff, controller.signal, backoff);
+          continue;
         }
-        if (current.outcome != null && current.outcome !== "OUTCOME_UNKNOWN" && !current.units.some(unit => unit.outcome === "OUTCOME_UNKNOWN")
-            && !(current.outcome === "PASS" && snapshot.state !== "success")) {
-          clearManagedStart();
-          setManagedStartHold(null);
-        }
-        applyBatchSnapshot(snapshot, sourceCatalog);
-        logManagedBatch(current, topology);
-        if (current.outcome != null) return;
-      } catch (reason) {
-        failures += 1;
-        if (pollGenerationRef.current !== generation) return;
-        setBatchObservationState("reconnecting");
-        appendLog(`[BAT] MANAGER JOURNAL UNAVAILABLE · ${batchId} · ${reason instanceof Error ? reason.message : "unknown"} · no resubmission`, "WARN");
-        await delay(Math.min(POLL_INTERVAL_MS * 2 ** Math.min(failures, 5), 5000));
-        continue;
+        await waitForManagerEvents(["batch", "cycle"], observed, POLL_INTERVAL_MS, controller.signal);
       }
-      await delay(POLL_INTERVAL_MS);
+      if (!controller.signal.aborted) appendLog(`[BAT] MANAGER OBSERVATION EXHAUSTED · ${batchId}; still held for read-only recovery`, "ERROR");
+    } finally {
+      controller.abort();
+      if (recoveryAbortRef.current === controller) recoveryAbortRef.current = null;
     }
-    appendLog(`[BAT] MANAGER OBSERVATION EXHAUSTED · ${batchId}; still held for read-only recovery`, "ERROR");
   }, [appendLog, applyBatchSnapshot, logManagedBatch]);
 
   const loadSelectionRuntimes = useCallback(async (sourceCatalog: EngineeringTargetCatalog, selection: SelectionMap) => {
@@ -877,6 +897,7 @@ export default function FactoryConsoleV2() {
     return () => {
       stopped = true;
       pollGenerationRef.current += 1;
+      recoveryAbortRef.current?.abort();
       runtimeRecoveryGenerationRef.current += 1;
       endActivity();
     };
@@ -885,14 +906,12 @@ export default function FactoryConsoleV2() {
   // Managed: keep the Fleet observation current so capability is never judged on a stale view.
   useEffect(() => {
     if (!catalog) return;
-    let stopped = false;
-    const timer = window.setInterval(() => {
-      void loadManagedTopology().then(next => { if (!stopped) setManagedTopology(next); }).catch(() => {});
-    }, 5000);
-    return () => {
-      stopped = true;
-      window.clearInterval(timer);
-    };
+    const controller = new AbortController();
+    void observeManagerEvents(["fleet"], 5000, async () => {
+      const next = await loadManagedTopology();
+      if (!controller.signal.aborted) setManagedTopology(next);
+    }, controller.signal);
+    return () => controller.abort();
   }, [catalog]);
 
   const serverBatchState = batchSnapshot?.state ?? null;
@@ -1406,7 +1425,7 @@ export default function FactoryConsoleV2() {
   const programmingUnavailable = !catalog && gatewayHealth === "online" && Boolean(providerError);
 
   return (
-    <main className="factoryConsoleV2" data-programming-backend="manager">
+    <main className="factoryConsoleV2" data-programming-backend="manager" data-manager-observation={liveUpdates}>
       <section className="factoryConsoleShell">
         <header className="factoryConsoleHeader">
           <h1>{text.title}</h1>

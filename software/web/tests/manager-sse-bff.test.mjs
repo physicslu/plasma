@@ -22,10 +22,15 @@ test("SSE session is read-only; real TCP relay streams and cancels", { timeout: 
   const url = origin + "/api/manager/events";
   let closeObserved;
   const closed = new Promise(resolve => { closeObserved = resolve; });
-  let upstreamAuth, upstreamPath;
+  let upstreamAuth, upstreamPath, redirect = false;
   const server = createServer((req, res) => {
     upstreamAuth = req.headers.authorization;
     upstreamPath = req.url;
+    if (redirect) {
+      res.writeHead(302, { Location: "/api/events/redirected" });
+      res.end();
+      return;
+    }
     res.on("close", closeObserved);
     res.writeHead(200, { "Content-Type": "text/event-stream" });
     res.write("event: invalidate\ndata: {\"v\":1,\"topics\":[\"resync\"]}\n\n");
@@ -80,6 +85,9 @@ test("SSE session is read-only; real TCP relay streams and cancels", { timeout: 
         timeout = setTimeout(() => reject(new Error("upstream not closed")), 5000);
       })]);
     } finally { clearTimeout(timeout); }
+    redirect = true;
+    assert.equal((await relayManagerEvents(new Request(url, { headers: { Cookie: cookie } }))).status, 502);
+    assert.equal(upstreamPath, "/api/events");
   } finally {
     server.closeAllConnections();
     await new Promise(resolve => server.close(resolve));

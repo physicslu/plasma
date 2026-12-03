@@ -505,7 +505,7 @@ export async function relayManagerEvents(request: Request): Promise<Response> {
   try {
     const response = await fetch(config.manager + "/api/events", {
       headers: { Accept: "text/event-stream", Authorization: "Bearer " + config.service },
-      cache: "no-store", redirect: "error", signal: upstream.signal,
+      cache: "no-store", redirect: "manual", signal: upstream.signal,
     });
     clearTimeout(headerTimer);
     if (!response.ok || responseMediaType(response) !== "text/event-stream" || !response.body) {

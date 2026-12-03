@@ -44,6 +44,15 @@ jobs:
         run: npm run lint
       - name: Build and source/SSR tests
         run: npm test
+      - name: Controller Phase 1C source LOC delta
+        if: github.event_name == 'pull_request' && github.head_ref == 'feature/controller-sse-phase1c'
+        env:
+          BASELINE: e607614f9011bbed51cf29d336f534108e59dfa6
+          CANDIDATE: ${{ github.event.pull_request.head.sha }}
+        working-directory: .
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASELINE" "$CANDIDATE"
+          python scripts/controller-source-loc.py --baseline "$BASELINE" --candidate "$CANDIDATE"
 
   e2e:
     if: >-

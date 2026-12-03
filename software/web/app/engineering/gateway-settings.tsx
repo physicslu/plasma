@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { disableManagerEvents, enableManagerEvents, getManagerEventsStatus, subscribeManagerEventsStatus } from "../manager-events";
 import {
   getGatewaySettings,
   updateGatewaySettings,
@@ -92,6 +93,20 @@ export default function GatewaySettingsPanel() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const sseStatus = useSyncExternalStore(subscribeManagerEventsStatus, getManagerEventsStatus, () => "polling" as const);
+  const sseInput = useRef<HTMLInputElement>(null);
+  const [sseBusy, setSseBusy] = useState(false);
+  const [sseError, setSseError] = useState(false);
+
+  async function enableSse() {
+    const token = sseInput.current?.value.trim() ?? "";
+    if (sseInput.current) sseInput.current.value = "";
+    setSseBusy(true);
+    setSseError(false);
+    try { await enableManagerEvents(token); }
+    catch { setSseError(true); }
+    finally { setSseBusy(false); }
+  }
 
   useEffect(() => {
     if (!hydrated) return;
@@ -190,6 +205,25 @@ export default function GatewaySettingsPanel() {
             {saving ? "Saving..." : "Apply Settings"}
           </button>
         </SettingsActions>
+      </SettingsCard>
+
+      <SettingsCard ariaLabel="Controller Live Updates" title="Controller Live Updates"
+        description={locale === "zh-TW" ? "SSE 僅通知狀態更新，不授予燒錄權限。未連線時使用原有唯讀輪詢。" : "SSE carries read-only invalidations. REST observation remains available when disconnected."}>
+        <SettingsGrid columns={2}>
+          <SettingsField label="SSE Read Token">
+            <input ref={sseInput} type="password" autoComplete="off" aria-label="SSE Read Token"
+              maxLength={128} disabled={sseBusy} />
+          </SettingsField>
+          <SettingsField label="Observation">
+            <span role="status" data-testid="controller-sse-status">{sseStatus === "live" ? "SSE LIVE" : sseStatus === "connecting" ? "SSE CONNECTING" : "REST POLLING"}</span>
+          </SettingsField>
+        </SettingsGrid>
+        {sseError && <SettingsMessage tone="error" role="alert">{locale === "zh-TW" ? "SSE 認證失敗或尚未設定，維持 REST 輪詢。" : "SSE admission unavailable or denied; REST polling remains active."}</SettingsMessage>}
+        <SettingsActions>
+          <button data-variant="primary" type="button" disabled={sseBusy} onClick={() => void enableSse()}>Enable SSE</button>
+          <button type="button" disabled={sseBusy} onClick={() => { disableManagerEvents(); setSseError(false); }}>Use REST polling</button>
+        </SettingsActions>
+        <p className="settingsHint">{locale === "zh-TW" ? "憑證只保留在目前分頁記憶體用於續期；重新載入可沿用尚未過期的 HttpOnly Cookie。此設定與 PPU 通訊政策無關。" : "The credential is held only in tab memory for renewal. Reload may reuse the unexpired HttpOnly cookie. This does not change PPU communication policy."}</p>
       </SettingsCard>
 
       <SettingsGuide

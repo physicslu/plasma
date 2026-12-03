@@ -337,6 +337,7 @@ def test_verify_rejects_cross_platform_archive_case_collision(tmp_path: Path) ->
         product_release.verify_release(artifact)
 
 
+@pytest.mark.skipif(os.name != "posix", reason="SWPC archive publication requires POSIX locking and file modes")
 def test_swpc_archive_preserves_and_reuses_verified_bytes(tmp_path):
     src = tmp_path / "source"
     src.mkdir()
@@ -394,6 +395,7 @@ def test_swpc_archive_rejects_missing_tampered_and_unsafe_input(tmp_path):
     assert not any(kwargs["root"].iterdir())
 
 
+@pytest.mark.skipif(os.name != "posix", reason="SWPC archive publication requires POSIX locking and file modes")
 def test_swpc_archive_does_not_overwrite_corrupted_stored_bytes(tmp_path):
     a = tmp_path / "runtime.tar.gz"
     a.write_bytes(b"original")
@@ -446,6 +448,7 @@ def test_swpc_archive_reports_insufficient_space_before_copying(tmp_path, monkey
     assert not any(kwargs["root"].iterdir())
 
 
+@pytest.mark.skipif(os.name != "posix", reason="SWPC archive publication requires POSIX locking and file modes")
 def test_swpc_archive_keeps_root_group_policy_and_records_provenance(tmp_path):
     kwargs = _archive_kwargs(tmp_path, provenance={
         "workflow": "Z2 PS release candidate", "run_id": "46925170634"})
