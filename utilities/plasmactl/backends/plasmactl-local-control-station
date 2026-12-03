@@ -465,6 +465,7 @@ Environment=PLASMA_FLEET_UI_ENABLED=1
 Environment=PLASMA_CONTROL_STATION_MODE=managed
 Environment=PLASMA_MANAGER_API_URL=http://$manager_host:$manager_port
 Environment=PLASMA_MANAGER_PPU_ALIAS=$ppu_alias
+$(if (( mock_ppu )); then printf 'Environment=PLASMA_MANAGER_MOCK_SETTINGS_ALIAS=%s' "$mock_ppu_alias"; fi)
 ExecStart=$node_bin $current_link/web/server.js
 Restart=on-failure
 RestartSec=3

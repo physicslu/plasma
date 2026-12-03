@@ -292,9 +292,30 @@ export async function relayManagerPpuRequest(request: Request, targetPath: strin
     });
   }
 
+  const incoming = new URL(request.url);
   let ppuAlias: string;
   try {
-    ppuAlias = await resolveManagerPpuAlias(request);
+    if (targetPath === "/api/mock/runtime" && incoming.searchParams.get("scope") === "mock-fleet") {
+      // Never let a physical PPU cookie choose the shared Mock settings owner.
+      const response = await fetch(`${managerApiBase()}/api/fleet`, {
+        cache: "no-store", signal: AbortSignal.timeout(MANAGER_SELECTION_TIMEOUT_MS),
+      });
+      if (!response.ok) throw new Error("Manager Mock Fleet unavailable");
+      const fleet = await response.json() as { ppus?: Array<{alias?: string; ppu_class?: string}> };
+      const aliases = (fleet.ppus ?? []).filter(ppu => ppu.ppu_class === "mock")
+        .map(ppu => ppu.alias ?? "").filter(validPpuAlias);
+      const configured = publicMockDemo() ? PUBLIC_MOCK_ALIAS
+        : process.env.PLASMA_MANAGER_MOCK_SETTINGS_ALIAS?.trim();
+      const selected = configured || (await resolveManagerPpuAlias(request).catch(() => ""));
+      const owner = configured ? configured : aliases.includes(selected) ? selected : aliases.sort()[0];
+      if (!owner || !aliases.includes(owner) || !publicMockAliasAllowed(owner)) {
+        throw new Error("No enrollment-proven Mock settings owner");
+      }
+      ppuAlias = owner;
+      incoming.searchParams.delete("scope");
+    } else {
+      ppuAlias = await resolveManagerPpuAlias(request);
+    }
   } catch {
     return json(503, {
       ok: false,
@@ -302,7 +323,6 @@ export async function relayManagerPpuRequest(request: Request, targetPath: strin
     });
   }
 
-  const incoming = new URL(request.url);
   const target = `/api/ppus/${encodeURIComponent(ppuAlias)}/gateway${targetPath}${incoming.search}`;
   const bodyAllowed = request.method !== "GET" && request.method !== "HEAD";
   return await relayManagerRequest(

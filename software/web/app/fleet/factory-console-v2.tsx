@@ -5,6 +5,7 @@ import { enablePublicMockEvents, getManagerEventsStatus, managerEventRevision, m
 import type { BatchReadinessCode } from "../batch-readiness";
 import { beginBatchExecutionActivity, notifyBatchExecutionActivityChanged } from "../batch-execution-activity";
 import type { DeviceSearchResult } from "../device-catalog-api";
+import type { MockRuntimeSettings } from "../mock-runtime-api";
 import { useI18n } from "../i18n";
 import { BatchSummary } from "../operator-ui/batch-summary";
 import { ProgrammingJobPanel } from "../operator-ui/programming-job-panel";
@@ -386,7 +387,7 @@ function ppuState(sites: SiteRuntime[]): SiteRunState | "partial" {
 }
 
 
-export default function FactoryConsoleV2({ mockOnly = false }: { mockOnly?: boolean }) {
+export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null }: { mockOnly?: boolean; mockSettings?: MockRuntimeSettings | null }) {
   const { locale } = useI18n();
   useEffect(() => {
     if (!mockOnly) return;
@@ -1072,7 +1073,7 @@ export default function FactoryConsoleV2({ mockOnly = false }: { mockOnly?: bool
   // Managed readiness: ONLINE and Programming capability are separate facts.
   const icpn = targetDevice?.icpn ?? targetDevice?.identifier ?? (mockOnly ? "STM32F103C8T6" : null);
   const mockGeneratedImage = mockOnly && programmingSource === "image" && !managedFile;
-  const mockImageBytes = 64 * 1024;
+  const mockImageBytes = mockSettings?.default_image_size_bytes ?? 64 * 1024;
   // Both modes use one ordered E / P / V Operations List (never flash_cycle).
   // Site presence/compatibility is separately certified by the PPU.
   const managedOperationOptions = routeSequenceOperations(managedRoutes?.routes ?? null, icpn, batchTargets[0]?.siteIds[0] ?? null);
@@ -1107,6 +1108,10 @@ export default function FactoryConsoleV2({ mockOnly = false }: { mockOnly?: bool
     if (!policyValid) return blocked("programming-unavailable", "POLICY INVALID", "Managed Repeat is 1; Retry must be 0–5; Stop threshold must be within the Target Set.");
     if (!managedChosen || !managedRoute) return blocked("no-op", "OPERATIONS INVALID",
       "Select a valid ordered E / P / V list (Erase + Verify without Program is unsupported) with one qualified Route.");
+    if (mockOnly && !mockSettings) return blocked("programming-unavailable", "MOCK SETTINGS UNAVAILABLE", "Wait for the managed Mock settings to load.");
+    if (mockGeneratedImage && managedNeedsFile && (mockImageBytes < 65536 || mockImageBytes > Math.min(1024 * 1024, managedRoute.flash_size) || mockImageBytes % 65536 !== 0)) {
+      return blocked("image-invalid", "MOCK IMAGE SIZE INVALID", "Set the generated image size within the Mock Programming Route (64 KiB to 1 MiB).");
+    }
     const sourceBlock = managedNeedsFile && !mockGeneratedImage ? sourceFileReadiness(programmingSource, managedFile) : null;
     if (sourceBlock) return blocked(sourceBlock.label === "FILE INVALID" ? "image-invalid" : "image-required",
       sourceBlock.label, sourceBlock.reason);
@@ -1606,7 +1611,7 @@ export default function FactoryConsoleV2({ mockOnly = false }: { mockOnly?: bool
               source={{ value: programmingSource, disabled: batchRunning, onChange: changeProgrammingSource }}
               image={{
                 name: managedFile?.name
-                  ?? (mockGeneratedImage ? "Generated · mock-default.bin · 64 KiB" : programmingSource === "bundle" ? "Select canonical Bundle v3 (.zip)…" : "Select programming image (.bin)…"),
+                  ?? (mockGeneratedImage ? `Generated · mock-default.bin · ${mockImageBytes / 1024} KiB` : programmingSource === "bundle" ? "Select canonical Bundle v3 (.zip)…" : "Select programming image (.bin)…"),
                 title: managedFile?.name,
                 source: managedFile ? `user_${programmingSource}` : mockGeneratedImage ? "mock_generated" : "none",
                 hint: mockGeneratedImage ? "Mock-only default image; optionally browse for a custom BIN." : programmingSource === "bundle"

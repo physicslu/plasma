@@ -41,6 +41,35 @@ test("public demo fixes PPU selection and denies registry, physical alias and ha
   }
 });
 
+test("Mock fleet settings scope ignores a selected physical PPU", async () => {
+  const before = process.env.PLASMA_MANAGER_MOCK_SETTINGS_ALIAS;
+  const fetchBefore = globalThis.fetch;
+  const forwarded = [];
+  try {
+    process.env.PLASMA_MANAGER_MOCK_SETTINGS_ALIAS = "mock-ppu-01";
+    globalThis.fetch = async url => {
+      forwarded.push(String(url));
+      return String(url).endsWith("/api/fleet")
+        ? Response.json({ ppus: [{ alias: "physical-ppu", ppu_class: "physical" },
+          { alias: "mock-ppu-01", ppu_class: "mock" }] })
+        : Response.json({ ok: true, mock_runtime: {} });
+    };
+    const response = await bff.relayManagerPpuRequest(new Request(
+      "http://127.0.0.1:10000/api/manager/ppu/api/mock/runtime?scope=mock-fleet", {
+        headers: { Cookie: "plasma-manager-ppu-alias=physical-ppu" },
+      }), "/api/mock/runtime");
+    assert.equal(response.status, 200);
+    assert.ok(forwarded.at(-1).endsWith("/api/ppus/mock-ppu-01/gateway/api/mock/runtime"));
+    process.env.PLASMA_MANAGER_MOCK_SETTINGS_ALIAS = "physical-ppu";
+    assert.equal((await bff.relayManagerPpuRequest(new Request(
+      "http://127.0.0.1:10000/api/manager/ppu/api/mock/runtime?scope=mock-fleet"), "/api/mock/runtime")).status, 503);
+  } finally {
+    globalThis.fetch = fetchBefore;
+    if (before === undefined) delete process.env.PLASMA_MANAGER_MOCK_SETTINGS_ALIAS;
+    else process.env.PLASMA_MANAGER_MOCK_SETTINGS_ALIAS = before;
+  }
+});
+
 test("standalone Mock PMode entry reuses Factory Console and advertises simulated evidence", async () => {
   const page = await readFile(new URL("../app/fleet/mock/page.tsx", import.meta.url), "utf8");
   const consoleSource = await readFile(new URL("../app/fleet/factory-console-v2.tsx", import.meta.url), "utf8");

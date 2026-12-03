@@ -144,9 +144,9 @@ function isInteger(value: number): boolean {
   return Number.isFinite(value) && Number.isInteger(value);
 }
 
-function validate(settings: MockRuntimeSettings): boolean {
+function validate(settings: MockRuntimeSettings, maxImageKiB = 4096): boolean {
   const imageKiB = settings.default_image_size_bytes / 1024;
-  if (!isInteger(imageKiB) || imageKiB < 64 || imageKiB > 4096 || imageKiB % 64 !== 0) return false;
+  if (!isInteger(imageKiB) || imageKiB < 64 || imageKiB > maxImageKiB || imageKiB % 64 !== 0) return false;
   if (settings.seed.mode === "fixed") {
     const seed = settings.seed.fixed_seed;
     if (seed === null || !Number.isSafeInteger(seed) || seed < 0) return false;
@@ -169,7 +169,12 @@ function operationLabel(operation: MockOperation): string {
   return operation[0].toUpperCase() + operation.slice(1);
 }
 
-export default function MockRuntimeSettingsPanel() {
+export default function MockRuntimeSettingsPanel({
+  mockFleet = false, onAppliedSettings,
+}: {
+  mockFleet?: boolean;
+  onAppliedSettings?: (settings: MockRuntimeSettings | null) => void;
+} = {}) {
   const { locale } = useI18n();
   const text = copy[locale];
   const guide = guideCopy[locale];
@@ -182,11 +187,13 @@ export default function MockRuntimeSettingsPanel() {
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!apiBase) return;
     let cancelled = false;
-    getMockRuntimeSettings(apiBase)
+    getMockRuntimeSettings(apiBase, mockFleet)
       .then(settings => {
         if (cancelled) return;
         setApplied(settings);
+        onAppliedSettings?.(settings);
         setDraft(cloneSettings(settings));
         setError(null);
         setNotice(null);
@@ -195,12 +202,14 @@ export default function MockRuntimeSettingsPanel() {
       .catch(reason => {
         if (cancelled) return;
         setError(reason instanceof Error ? reason.message : text.unavailable);
+        onAppliedSettings?.(null);
         setLoadedApiBase(apiBase);
       });
     return () => { cancelled = true; };
-  }, [apiBase, text.unavailable]);
+  }, [apiBase, mockFleet, onAppliedSettings, text.unavailable]);
 
-  const valid = useMemo(() => Boolean(draft && validate(draft)), [draft]);
+  const maxImageKiB = mockFleet ? 1024 : 4096;
+  const valid = useMemo(() => Boolean(draft && validate(draft, maxImageKiB)), [draft, maxImageKiB]);
 
   function updateOperation(operation: MockOperation, patch: Partial<MockOperationProfile>) {
     setDraft(current => current ? {
@@ -218,8 +227,9 @@ export default function MockRuntimeSettingsPanel() {
     setError(null);
     setNotice(null);
     try {
-      const next = await updateMockRuntimeSettings(apiBase, draft);
+      const next = await updateMockRuntimeSettings(apiBase, draft, mockFleet);
       setApplied(next);
+      onAppliedSettings?.(next);
       setDraft(cloneSettings(next));
       setNotice(text.saved);
     } catch (reason) {
@@ -260,7 +270,7 @@ export default function MockRuntimeSettingsPanel() {
             <input
               type="number"
               min={64}
-              max={4096}
+              max={maxImageKiB}
               step={64}
               value={draft.default_image_size_bytes / 1024}
               onChange={event => setDraft({
