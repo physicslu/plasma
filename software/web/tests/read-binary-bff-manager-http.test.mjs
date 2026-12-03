@@ -38,8 +38,13 @@ async function loadBff() {
       compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
     });
     await writeFile(join(workDir, `${name}.mjs`),
-      outputText.replace('"./manager-bff"', '"./manager-bff.mjs"'));
+      outputText.replace('"./manager-bff"', '"./manager-bff.mjs"')
+        .replace('"../../public-demo-session"', '"./public-demo-session.mjs"'));
   }
+  const sessionSource = await readFile(new URL("../app/public-demo-session.ts", import.meta.url), "utf8");
+  await writeFile(join(workDir, "public-demo-session.mjs"), ts.transpileModule(sessionSource, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  }).outputText);
   await copyFile(new URL("maintenance-capability.mjs", bffDir),
     join(workDir, "maintenance-capability.mjs"));
   const loaded = await import(pathToFileURL(join(workDir, "bootstrap-bff.mjs")).href);

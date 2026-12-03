@@ -29,12 +29,12 @@ if [[ ! "${mock_host}" =~ ^127\.0\.80\.([1-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]
   printf '[render-start] Mock PPU host must stay on dedicated 127.0.80.0/24 loopback\n' >&2
   exit 64
 fi
-if [[ ! "${flash_bytes}" =~ ^[0-9]+$ ]] || (( flash_bytes < 1 )); then
+if [[ ! "${flash_bytes}" =~ ^[0-9]+$ ]] || (( flash_bytes < 1 || flash_bytes > 1048576 )); then
   printf '[render-start] Invalid PLASMA_RENDER_FLASH_BYTES: %s\n' "${flash_bytes}" >&2
   exit 64
 fi
-if [[ "${engineering_enabled}" != "0" && "${engineering_enabled}" != "1" ]]; then
-  printf '[render-start] PLASMA_RENDER_ENGINEERING_MOCK must be 0 or 1\n' >&2
+if [[ "${engineering_enabled}" != "1" ]]; then
+  printf '[render-start] Public Mock settings require PLASMA_RENDER_ENGINEERING_MOCK=1\n' >&2
   exit 64
 fi
 if [[ "${PLASMA_RENDER_PPU_ALIAS:-${ppu_alias}}" != "${ppu_alias}" ]]; then
@@ -335,4 +335,11 @@ wait -n "${mock_pid}" "${manager_pid}" "${console_pid}"
 service_status=$?
 set -e
 printf '[render-start] A Plasma demo process exited with status %s\n' "${service_status}" >&2
+if (( service_status == 75 )); then
+  printf '[render-start] Visitor session ended; resetting the isolated Mock stack\n' >&2
+  cleanup
+  run_root=""
+  trap - EXIT
+  exec bash "${repo_root}/scripts/render-start.sh"
+fi
 exit "${service_status}"

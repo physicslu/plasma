@@ -1,4 +1,5 @@
 import { managerApiBase, managerRoutingRequired, publicMockAliasAllowed, publicMockDemo, publicMockDenied, validPpuAlias } from "./manager-bff";
+import { recordPublicDemoBatch, setPublicDemoSubmissionUncertain } from "../../public-demo-session";
 import {
   hasMaintenanceCapability,
   issueMaintenanceCapabilityCookie,
@@ -465,6 +466,8 @@ export async function relayManagerProgrammingRequest(
   try {
     managerRoutingRequired();
     const query = programmingReadQuery(request, normalizedResource);
+    const publicBatchStart = publicMockDemo() && normalizedResource === "batches" && request.method === "POST";
+    if (publicBatchStart) setPublicDemoSubmissionUncertain(true);
     const response = await fetch(`${managerApiBase()}/api/programming/${normalizedResource}${query}`, {
       method: request.method,
       headers: {
@@ -476,6 +479,7 @@ export async function relayManagerProgrammingRequest(
       signal: AbortSignal.timeout(BOOTSTRAP_TIMEOUT_MS),
     });
     const payload = await response.arrayBuffer();
+    if (publicBatchStart && response.status !== 202) setPublicDemoSubmissionUncertain(false);
     const mediaType = (response.headers.get("Content-Type") ?? "").toLowerCase();
     if (!mediaType.includes("application/json")) {
       return json(response.status >= 400 ? response.status : 502, {
@@ -486,6 +490,17 @@ export async function relayManagerProgrammingRequest(
           upstream_status: response.status,
         },
       });
+    }
+    if (publicBatchStart && response.status === 202) {
+      try {
+        const accepted = JSON.parse(new TextDecoder().decode(payload)) as { batch?: { batch_id?: string } };
+        if (!accepted.batch?.batch_id || !recordPublicDemoBatch(accepted.batch.batch_id)) throw new Error("batch id missing");
+        setPublicDemoSubmissionUncertain(false);
+      } catch {
+        return json(502, { ok: false, error: {
+          code: "public_demo_batch_untracked", message: "Accepted Mock Batch could not be tracked",
+        } });
+      }
     }
     return new Response(payload, { status: response.status, headers: responseHeaders(response) });
   } catch {

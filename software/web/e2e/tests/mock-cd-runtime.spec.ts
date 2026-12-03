@@ -47,6 +47,7 @@ test("standalone PMode Mock page lists only enrolled Mock PPUs and labels simula
   await expect(page.getByText("MOCK RESULT · Simulation only")).toBeVisible();
   await expect(page.locator(".productionTreePpu")).toHaveCount(2);
   await expect(page.locator(".productionTreePpu").first()).toContainText("MOCK ·");
+  await expect(page.getByLabel("Mock Runtime Settings")).toBeVisible();
 });
 
 test("Manager-managed PPU goes offline and recovers without reviving direct PPU Console ownership", async ({ page, request }) => {

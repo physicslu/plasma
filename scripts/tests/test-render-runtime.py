@@ -11,9 +11,10 @@ import subprocess
 import sys
 import tempfile
 import time
+from http.cookiejar import CookieJar
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.request import HTTPCookieProcessor, ProxyHandler, Request, build_opener, install_opener, urlopen
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
@@ -75,6 +76,7 @@ def child_memory_kib(supervisor_pid: int) -> int | None:
 
 
 def main() -> None:
+    install_opener(build_opener(HTTPCookieProcessor(CookieJar())))
     console_root = REPOSITORY_ROOT / "software/web/dist/standalone"
     if not (console_root / "server.js").is_file():
         raise SystemExit("Control Station runtime is missing; run npm run build:product in software/web")
@@ -115,6 +117,7 @@ def main() -> None:
         (artifact_root / "product-revision.json").write_text(published.stdout, encoding="utf-8")
         environment.update(PLASMA_RENDER_PRODUCT_CATALOG_DIR=str(artifact_root),
                            PLASMA_RENDER_STATE_ROOT=str(root / "state"),
+                           PLASMA_PUBLIC_DEMO_IDLE_MS="5000",
                            PLASMA_DEVICE_CATALOG_MANIFEST=str(root / "missing-manifest.json"),
                            PLASMA_IC_SUPPORT_ROOT=str(root / "missing-support"),
                            PLASMA_RUNTIME_EVIDENCE_ROOT=str(root / "missing-evidence"))
@@ -139,6 +142,15 @@ def main() -> None:
                     time.sleep(0.1)
             else:
                 raise RuntimeError("Managed Mock PPU path did not become ready")
+
+            other_visitor = build_opener(ProxyHandler({}))
+            try:
+                other_visitor.open(origin + "/api/manager/registry", timeout=10)
+            except HTTPError as exc:
+                assert exc.code == 423, exc.code
+            else:
+                raise AssertionError("second public visitor read the active Demo session")
+            print("[render-runtime] second visitor refused before Batch/history access")
 
             for route in ("/", "/demo", "/fleet", "/fleet/mock", "/engineering", "/ppu"):
                 status, content_type, payload = get(origin, route)
@@ -173,9 +185,8 @@ def main() -> None:
                                 headers={"Origin": origin})
             with urlopen(admission, timeout=10) as response:
                 assert response.status == 204
-                sse_cookie = response.headers["Set-Cookie"].split(";", 1)[0]
             stream_request = Request(origin + "/api/manager/events",
-                                     headers={"Cookie": sse_cookie, "Accept": "text/event-stream"})
+                                     headers={"Accept": "text/event-stream"})
             with urlopen(stream_request, timeout=10) as response:
                 assert response.status == 200 and response.headers.get_content_type() == "text/event-stream"
                 lines = []
@@ -251,6 +262,7 @@ def main() -> None:
             settings = json.loads(payload)["mock_runtime"]
             settings["enabled"] = True
             settings["operations"]["program"]["error_rate_per_mille"] = 1000
+            settings["operations"]["program"]["base_time_ms"] = 7000
             editable = {key: settings[key] for key in (
                 "enabled", "default_image_size_bytes", "operations", "seed")}
             changed_status, changed = post_result(origin, f"{managed}/api/mock/runtime", editable)
@@ -268,6 +280,10 @@ def main() -> None:
             })
             assert fail_status == 202, failed
             failed_id = failed["batch"]["batch_id"]
+            active_run = next((root / "state").glob("run.*"))
+            time.sleep(6)
+            assert process.poll() is None and active_run.exists(), "active Batch was reset on visitor idle"
+            print("[render-runtime] idle session held while Mock Job is active")
             deadline = time.monotonic() + 90
             while time.monotonic() < deadline:
                 _, _, payload = get(origin, programming + "/batches/" + failed_id)
@@ -285,6 +301,30 @@ def main() -> None:
             if memory_kib is not None:
                 print(f"[render-runtime] descendant RSS: {memory_kib / 1024:.1f} MiB")
                 assert memory_kib < 512 * 1024
+
+            old_run = next((root / "state").glob("run.*"))
+            deadline = time.monotonic() + 45
+            while time.monotonic() < deadline:
+                runs = list((root / "state").glob("run.*"))
+                if process.poll() is None and not old_run.exists() and len(runs) == 1:
+                    try:
+                        _, _, payload = get(origin, f"{managed}/api/health/ready")
+                        if json.loads(payload).get("execution") == "ready":
+                            break
+                    except (HTTPError, URLError, TimeoutError):
+                        pass
+                time.sleep(0.25)
+            else:
+                raise AssertionError("idle visitor session did not reset the Mock stack")
+            try:
+                get(origin, programming + "/batches/" + batch_id)
+            except HTTPError as exc:
+                assert exc.code == 404, exc.code
+            else:
+                raise AssertionError("prior visitor Batch survived the Mock stack reset")
+            _, _, payload = get(origin, f"{managed}/api/mock/runtime")
+            assert json.loads(payload)["mock_runtime"]["enabled"] is False
+            print("[render-runtime] idle session cleanup: new Manager and Mock Flash, old Batch absent")
         except BaseException:
             logs.seek(0)
             print(logs.read(), file=sys.stderr)

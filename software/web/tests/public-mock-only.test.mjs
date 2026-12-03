@@ -48,3 +48,18 @@ test("standalone Mock PMode entry reuses Factory Console and advertises simulate
   assert.match(consoleSource, /ppuClass === "mock"/);
   assert.match(consoleSource, /MOCK RESULT · Simulation only/);
 });
+
+test("public visitor session is exclusive and its cookie is server-issued", async () => {
+  const sessionSource = await readFile(new URL("../app/public-demo-session.ts", import.meta.url), "utf8");
+  const sessionCode = ts.transpileModule(sessionSource, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
+  }).outputText;
+  const sessions = await import("data:text/javascript;base64," + Buffer.from(sessionCode).toString("base64"));
+  const first = sessions.admitPublicDemoVisitor(undefined);
+  assert.equal(first.allowed, true);
+  assert.ok(first.id);
+  assert.equal(sessions.admitPublicDemoVisitor(undefined).status, 423);
+  assert.equal(sessions.admitPublicDemoVisitor("forged").status, 423);
+  assert.equal(sessions.admitPublicDemoVisitor(first.id).allowed, true);
+  assert.match(sessions.publicDemoSessionCookie(first.id, true), /HttpOnly; SameSite=Strict; Max-Age=1800; Secure$/);
+});
