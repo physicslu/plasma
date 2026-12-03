@@ -241,6 +241,7 @@ async function relayManagerRequest(
     }
   }
 
+  let releaseMutation: (() => void) | undefined;
   try {
     const headers = forwardedHeaders(request);
     headers.delete("X-Plasma-Catalog-Publisher");
@@ -248,6 +249,13 @@ async function relayManagerRequest(
       const publisherToken = process.env.PLASMA_CATALOG_PUBLISH_TOKEN;
       if (!publisherToken) return json(503, { ok: false, error: { message: "Catalog publisher is not configured" } });
       headers.set("X-Plasma-Catalog-Publisher", publisherToken);
+    }
+    if (publicMockDemo() && bodyAllowed) {
+      // Load the demo-only gate only on a public mutation, not on product reads.
+      const { beginPublicDemoMutation, publicDemoMutationDenied } = await import("../../public-demo-session");
+      const lease = beginPublicDemoMutation(request);
+      if (!lease) return publicDemoMutationDenied();
+      releaseMutation = lease;
     }
     const response = await fetch(`${managerBase}${target}`, {
       method: request.method,
@@ -269,6 +277,8 @@ async function relayManagerRequest(
       ok: false,
       error: { code: "manager_unavailable", message: "Manager command path is unavailable" },
     });
+  } finally {
+    releaseMutation?.();
   }
 }
 

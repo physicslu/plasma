@@ -49,7 +49,11 @@ test("standalone Mock PMode entry reuses Factory Console and advertises simulate
   assert.match(consoleSource, /MOCK RESULT · Simulation only/);
 });
 
-test("public visitor session is exclusive and its cookie is server-issued", async () => {
+test("public visitor session is exclusive and its cookie is server-issued", async (t) => {
+  t.after(() => {
+    clearTimeout(globalThis.__plasmaPublicDemoSession?.timer);
+    delete globalThis.__plasmaPublicDemoSession;
+  });
   const sessionSource = await readFile(new URL("../app/public-demo-session.ts", import.meta.url), "utf8");
   const sessionCode = ts.transpileModule(sessionSource, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
@@ -62,4 +66,73 @@ test("public visitor session is exclusive and its cookie is server-issued", asyn
   assert.equal(sessions.admitPublicDemoVisitor("forged").status, 423);
   assert.equal(sessions.admitPublicDemoVisitor(first.id).allowed, true);
   assert.match(sessions.publicDemoSessionCookie(first.id, true), /HttpOnly; SameSite=Strict; Max-Age=1800; Secure$/);
+});
+
+test("idle reset excludes late and in-flight mutations and preserves unknown outcomes", async (t) => {
+  const savedIdle = process.env.PLASMA_PUBLIC_DEMO_IDLE_MS;
+  const savedManager = process.env.PLASMA_MANAGER_API_URL;
+  process.env.PLASMA_PUBLIC_DEMO_IDLE_MS = "5000";
+  process.env.PLASMA_MANAGER_API_URL = "http://127.0.0.1:18180";
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 0 });
+  t.after(() => {
+    clearTimeout(globalThis.__plasmaPublicDemoSession?.timer);
+    delete globalThis.__plasmaPublicDemoSession;
+    if (savedIdle === undefined) delete process.env.PLASMA_PUBLIC_DEMO_IDLE_MS;
+    else process.env.PLASMA_PUBLIC_DEMO_IDLE_MS = savedIdle;
+    if (savedManager === undefined) delete process.env.PLASMA_MANAGER_API_URL;
+    else process.env.PLASMA_MANAGER_API_URL = savedManager;
+  });
+  const sessionSource = await readFile(new URL("../app/public-demo-session.ts", import.meta.url), "utf8");
+  const sessionCode = ts.transpileModule(sessionSource, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
+  }).outputText;
+  const sessions = await import("data:text/javascript;base64," + Buffer.from(sessionCode).toString("base64") + "#idle-race");
+  const exit = t.mock.method(process, "exit", () => {});
+  const flush = () => new Promise(setImmediate);
+  const first = sessions.admitPublicDemoVisitor(undefined);
+  const request = new Request("http://127.0.0.1:10000/api/manager/programming/batches", {
+    method: "POST", headers: { Cookie: `plasma-demo-session=${first.id}` },
+  });
+  const forged = new Request(request.url, { method: "POST", headers: { Cookie: "plasma-demo-session=forged" } });
+  assert.equal(sessions.beginPublicDemoMutation(forged), null);
+  const lease = sessions.beginPublicDemoMutation(request);
+  assert.equal(typeof lease, "function");
+  assert.equal(sessions.recordPublicDemoBatch("a".repeat(32)), true);
+  let resolveLookup;
+  const fetchMock = t.mock.method(globalThis, "fetch", () => new Promise(resolve => { resolveLookup = resolve; }));
+
+  // An already forwarded mutation prevents even starting the idle lookup.
+  t.mock.timers.tick(5000);
+  assert.equal(fetchMock.mock.callCount(), 0);
+  assert.equal(exit.mock.callCount(), 0);
+  lease();
+  lease(); // idempotent release
+  sessions.setPublicDemoSubmissionUncertain(true);
+  t.mock.timers.tick(5000);
+  assert.equal(fetchMock.mock.callCount(), 0);
+  sessions.setPublicDemoSubmissionUncertain(false);
+
+  // The manager lookup is deliberately paused across the admission attempt.
+  t.mock.timers.tick(5000);
+  assert.equal(fetchMock.mock.callCount(), 1);
+  assert.equal(sessions.admitPublicDemoVisitor(first.id).status, 503);
+  assert.equal(sessions.beginPublicDemoMutation(request), null);
+  resolveLookup(Response.json({ batch: { state: "finished", outcome: "OUTCOME_UNKNOWN" } }));
+  await flush();
+  assert.equal(exit.mock.callCount(), 0);
+  assert.equal(sessions.admitPublicDemoVisitor(first.id).allowed, true);
+
+  t.mock.timers.tick(5000);
+  resolveLookup(Response.json({ batch: { state: "finished" } }));
+  await flush();
+  assert.equal(exit.mock.callCount(), 0);
+  t.mock.timers.tick(5000);
+  resolveLookup(new Response(null, { status: 503 }));
+  await flush();
+  assert.equal(exit.mock.callCount(), 0);
+  t.mock.timers.tick(5000);
+  resolveLookup(Response.json({ batch: { state: "finished", outcome: "PASS" } }));
+  await flush();
+  assert.equal(exit.mock.callCount(), 1);
+  assert.deepEqual(exit.mock.calls[0].arguments, [75]);
 });

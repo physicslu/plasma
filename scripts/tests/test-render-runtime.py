@@ -143,14 +143,21 @@ def main() -> None:
             else:
                 raise RuntimeError("Managed Mock PPU path did not become ready")
 
-            other_visitor = build_opener(ProxyHandler({}))
+            other_visitor = build_opener(ProxyHandler({}), HTTPCookieProcessor(CookieJar()))
             try:
                 other_visitor.open(origin + "/api/manager/registry", timeout=10)
             except HTTPError as exc:
                 assert exc.code == 423, exc.code
             else:
                 raise AssertionError("second public visitor read the active Demo session")
-            print("[render-runtime] second visitor refused before Batch/history access")
+            try:
+                other_visitor.open(Request(origin + f"{managed}/api/mock/runtime",
+                                           b"{}", {"Content-Type": "application/json"}, method="POST"), timeout=10)
+            except HTTPError as exc:
+                assert exc.code == 423, exc.code
+            else:
+                raise AssertionError("second public visitor mutated active Mock settings")
+            print("[render-runtime] second visitor refused before Batch/history access and settings mutation")
 
             for route in ("/", "/demo", "/fleet", "/fleet/mock", "/engineering", "/ppu"):
                 status, content_type, payload = get(origin, route)
@@ -307,6 +314,8 @@ def main() -> None:
             while time.monotonic() < deadline:
                 runs = list((root / "state").glob("run.*"))
                 if process.poll() is None and not old_run.exists() and len(runs) == 1:
+                    # Use the previously refused browser, not the old session cookie.
+                    install_opener(other_visitor)
                     try:
                         _, _, payload = get(origin, f"{managed}/api/health/ready")
                         if json.loads(payload).get("execution") == "ready":

@@ -1,5 +1,5 @@
 import { managerApiBase, managerRoutingRequired, publicMockAliasAllowed, publicMockDemo, publicMockDenied, validPpuAlias } from "./manager-bff";
-import { recordPublicDemoBatch, setPublicDemoSubmissionUncertain } from "../../public-demo-session";
+import { beginPublicDemoMutation, publicDemoMutationDenied, recordPublicDemoBatch, setPublicDemoSubmissionUncertain } from "../../public-demo-session";
 import {
   hasMaintenanceCapability,
   issueMaintenanceCapabilityCookie,
@@ -194,6 +194,7 @@ export async function relayManagerBootstrapRequest(
     }
   }
 
+  let releaseMutation: (() => void) | undefined;
   try {
     managerRoutingRequired();
     const suffix = normalizedAction ? `/${normalizedAction}` : "";
@@ -207,6 +208,11 @@ export async function relayManagerBootstrapRequest(
           error: { code: "bootstrap_request_too_large", message: "Bootstrap browser request exceeds BFF limit" },
         });
       }
+    }
+    if (publicMockDemo() && request.method === "POST") {
+      const lease = beginPublicDemoMutation(request);
+      if (!lease) return publicDemoMutationDenied();
+      releaseMutation = lease;
     }
     const response = await fetch(target, {
       method: request.method,
@@ -258,6 +264,8 @@ export async function relayManagerBootstrapRequest(
       ok: false,
       error: { code: "manager_unavailable", message: "Manager Bootstrap path is unavailable" },
     });
+  } finally {
+    releaseMutation?.();
   }
 }
 
@@ -463,12 +471,19 @@ export async function relayManagerProgrammingRequest(
     }
   }
 
+  let releaseMutation: (() => void) | undefined;
   try {
     managerRoutingRequired();
     const query = programmingReadQuery(request, normalizedResource);
     const publicBatchStart = publicMockDemo() && normalizedResource === "batches" && request.method === "POST";
+    const target = `${managerApiBase()}/api/programming/${normalizedResource}${query}`;
+    if (publicMockDemo() && request.method !== "GET") {
+      const lease = beginPublicDemoMutation(request);
+      if (!lease) return publicDemoMutationDenied();
+      releaseMutation = lease;
+    }
     if (publicBatchStart) setPublicDemoSubmissionUncertain(true);
-    const response = await fetch(`${managerApiBase()}/api/programming/${normalizedResource}${query}`, {
+    const response = await fetch(target, {
       method: request.method,
       headers: {
         Accept: "application/json",
@@ -479,7 +494,6 @@ export async function relayManagerProgrammingRequest(
       signal: AbortSignal.timeout(BOOTSTRAP_TIMEOUT_MS),
     });
     const payload = await response.arrayBuffer();
-    if (publicBatchStart && response.status !== 202) setPublicDemoSubmissionUncertain(false);
     const mediaType = (response.headers.get("Content-Type") ?? "").toLowerCase();
     if (!mediaType.includes("application/json")) {
       return json(response.status >= 400 ? response.status : 502, {
@@ -490,6 +504,16 @@ export async function relayManagerProgrammingRequest(
           upstream_status: response.status,
         },
       });
+    }
+    // Only a definitive JSON 4xx refusal can release a failed submission.
+    // Transport errors, 5xx and malformed/ambiguous replies retain the latch.
+    if (publicBatchStart && response.status >= 400 && response.status < 500 && response.status !== 408) {
+      try {
+        const refused = JSON.parse(new TextDecoder().decode(payload)) as { ok?: boolean; error?: { code?: string } };
+        if (refused.ok === false && typeof refused.error?.code === "string") {
+          setPublicDemoSubmissionUncertain(false);
+        }
+      } catch { /* Malformed refusal: retain the uncertain submission. */ }
     }
     if (publicBatchStart && response.status === 202) {
       try {
@@ -508,5 +532,7 @@ export async function relayManagerProgrammingRequest(
       ok: false,
       error: { code: "manager_unavailable", message: "Manager programming path is unavailable" },
     });
+  } finally {
+    releaseMutation?.();
   }
 }
