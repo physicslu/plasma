@@ -33,7 +33,7 @@
     {
       "source_id": "st_ds9129_rev7_f3",
       "sections": [
-        "Table 2 p.11 density and SRAM; UFBGA100 only 256 KiB",
+        "Table 2 p.11 density and SRAM; obsolete UFBGA100 footnote superseded by ST September 2026 correction",
         "Table 11 p.38 exact SWD package pins",
         "Table 45 p.79 halfword programming and 2 KiB erase",
         "Table 82 p.130 ordering scheme"
@@ -44,6 +44,12 @@
       "sections": [
         "Tables 1-2 p.1 revision B and nine base devices",
         "sections 2.1.1-2.1.3 pp.9-10 standby, peripheral clock delay and SWD workaround"
+      ]
+    },
+    {
+      "source_id": "st_f373_docid022691_table2_correction_202609",
+      "sections": [
+        "ST technical moderator, STM32 MCU datasheets: Expected preliminary updates, September 2026 entry for DocID022691 Rev 7 Table 2: UFBGA100 is available for 64, 128 and 256 KiB. The obsolete 256-KiB-only footnote is to be removed. Reviewed 2026-12-03; mutable HTML supplemental source, not byte-pinned."
       ]
     }
   ],

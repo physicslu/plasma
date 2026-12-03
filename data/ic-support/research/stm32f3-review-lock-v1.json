@@ -1255,7 +1255,15 @@
     ],
     [
       "STMicroelectronics",
+      "STM32F373V8H6"
+    ],
+    [
+      "STMicroelectronics",
       "STM32F373V8T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373VBH6"
     ],
     [
       "STMicroelectronics",
@@ -1324,7 +1332,7 @@
     "data/ic-support/profiles/programming/stm32f3-f303xbc-flash-v1.json": "53866a3061d37eb043ad18815fa05ee45f4ced4c",
     "data/ic-support/profiles/memory-geometry/stm32f3-128k-2kpage-v1.json": "654ac8cfafc89c9e06bdcd0dcb51f45e6f5a373b",
     "data/ic-support/profiles/memory-geometry/stm32f3-256k-2kpage-v1.json": "85b860677f64bee795176ee782f52e4af6f588e0",
-    "data/ic-support/profiles/programming/stm32f3-f373xx-flash-v1.json": "074aa0b22e9a15bb5245b9cf76bf80852bc941a6",
+    "data/ic-support/profiles/programming/stm32f3-f373xx-flash-v1.json": "e6bc5b6e8d16360c43ad7a8e358958006a28415e",
     "data/ic-support/profiles/programming/stm32f3-f303x6x8-flash-v1.json": "e97afe9e02a67449192c5df2e675ec47ce9bdfc4",
     "data/ic-support/profiles/programming/stm32f3-f303xde-flash-v1.json": "df16019a4c327d69314523fce3a6515026b584a8",
     "data/ic-support/profiles/memory-geometry/stm32f3-384k-2kpage-v1.json": "573ffdda36fc488639cd35d16a2e26f9b95107db",
@@ -1546,13 +1554,17 @@
         "RDP0 and WRP unprotected required; no option mutation or unlock",
         "SWD only; VDD 2.4–3.6 V is a conservative qualification subset of the datasheet range, VDDA >= VDD; target clock and flash wait states valid",
         "12 KiB work area fits minimum 16 KiB main SRAM; no low-power entry or unrelated peripheral activity; ES0189 RCC peripheral-enable delay applies if peripherals are enabled",
-        "UFBGA100 only for 256 KiB density within this qualification scope; no installed runtime enforcement claim"
+        "UFBGA100 available for 64/128/256 KiB per ST September 2026 Table 2 correction; no installed runtime enforcement claim"
       ],
-      "review_notes": "DS9129 DocID022691 Rev7 pp.11,38,79,130 visually checked; ES0189 DocID022714 Rev6 pp.1,9-10 checked; RM0313 Rev7 pinned extraction p.868 maps B to 0x2000. Pinned OpenOCD stm32f1x case 0x432 independently confirms 2 KiB page geometry. ST CMSIS stm32f373xc.h at 402c039a0a6d73c31303a05e6a1d6b8b59474fa1 blob 72675ad525c937c21ce28485b2b79602e79e0052 corroborates register addresses. Source only.",
-      "excluded_exact_icpns": [
-        "STM32F373V8H6",
-        "STM32F373VBH6"
-      ]
+      "review_notes": "DS9129 DocID022691 Rev7 pp.11,38,79,130 visually checked; ES0189 DocID022714 Rev6 pp.1,9-10 checked; RM0313 Rev7 pinned extraction p.868 maps B to 0x2000. Pinned OpenOCD stm32f1x case 0x432 independently confirms 2 KiB page geometry. ST CMSIS stm32f373xc.h at 402c039a0a6d73c31303a05e6a1d6b8b59474fa1 blob 72675ad525c937c21ce28485b2b79602e79e0052 corroborates register addresses. Source only. ST technical moderator, STM32 MCU datasheets: Expected preliminary updates, September 2026 entry for DocID022691 Rev 7 Table 2: UFBGA100 is available for 64, 128 and 256 KiB. The obsolete 256-KiB-only footnote is to be removed. Reviewed 2026-12-03; mutable HTML supplemental source, not byte-pinned.",
+      "supplemental_source": {
+        "source_id": "st_f373_docid022691_table2_correction_202609",
+        "url": "https://community.st.com/stm32-mcus-60/stm32-mcu-datasheets-expected-preliminary-updates-127810",
+        "reviewed_on": "2026-12-03",
+        "update_date": "2026-09",
+        "scope": "DocID022691 Rev 7 Table 2; UFBGA100 64/128/256 KiB",
+        "integrity": "not_content_pinned"
+      }
     },
     "STM32F303_low": {
       "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f303x6x8-flash-v1.json",

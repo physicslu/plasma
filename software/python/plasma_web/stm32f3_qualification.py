@@ -22,8 +22,7 @@ BATCHES = {"F3-B1": 73, "F3-B2": 67, "F3-B3": 38, "F3-B4": 14}
 IDS = {"0x439": 42, "0x438": 36, "0x422": 47, "0x446": 39, "0x432": 28}
 SIZES = (16, 32, 64, 128, 256, 384, 512)
 OPERATIONS = ("probe", "erase", "program", "read", "verify")
-REVIEWED_COHORTS = {"STM32F302_low": 14, "STM32F301": 24, "STM32F302_mid": 21, "STM32F303_mid": 23, "STM32F373": 21, "STM32F303_low": 11, "STM32F303_high": 22, "STM32F302_high": 16, "STM32F328": 1, "STM32F358": 3, "STM32F398": 1, "STM32F318": 4, "STM32F378": 5}
-EXCLUDED_EXACT = frozenset({"STM32F373V8H6", "STM32F373VBH6"})
+REVIEWED_COHORTS = {"STM32F302_low": 14, "STM32F301": 24, "STM32F302_mid": 21, "STM32F303_mid": 23, "STM32F373": 23, "STM32F303_low": 11, "STM32F303_high": 22, "STM32F302_high": 16, "STM32F328": 1, "STM32F358": 3, "STM32F398": 1, "STM32F318": 4, "STM32F378": 5}
 GEOMETRY_PROFILES = {size: f"data/ic-support/profiles/memory-geometry/stm32f3-{size}k-2kpage-v1.json"
                      for size in (32, 64, 128, 256, 384, 512)}
 REVIEWED_PROFILE_BLOBS = {
@@ -37,7 +36,7 @@ REVIEWED_PROFILE_BLOBS = {
     "data/ic-support/profiles/programming/stm32f3-f303xde-flash-v1.json": "df16019a4c327d69314523fce3a6515026b584a8",
     "data/ic-support/profiles/memory-geometry/stm32f3-384k-2kpage-v1.json": "573ffdda36fc488639cd35d16a2e26f9b95107db",
     "data/ic-support/profiles/memory-geometry/stm32f3-512k-2kpage-v1.json": "61fd37d02e53ba5e9fc8ef2d365415276207de6b",
-    "data/ic-support/profiles/programming/stm32f3-f373xx-flash-v1.json": "074aa0b22e9a15bb5245b9cf76bf80852bc941a6",
+    "data/ic-support/profiles/programming/stm32f3-f373xx-flash-v1.json": "e6bc5b6e8d16360c43ad7a8e358958006a28415e",
     "data/ic-support/profiles/programming/stm32f3-f302x6x8-flash-v1.json": "222ec6a190945c0546cd33e3a08cf3343dd8ab46",
     "data/ic-support/profiles/memory-geometry/stm32f3-32k-2kpage-v1.json": "f087619baeb7061dd6ac1ac1b42c9c93271649d9",
     "data/ic-support/profiles/memory-geometry/stm32f3-64k-2kpage-v1.json": "059dacf20e8b36880119d8b1daa41c4467e61032",
@@ -434,12 +433,16 @@ REVIEWED_COHORT_EVIDENCE = {
             "RDP0 and WRP unprotected required; no option mutation or unlock",
             "SWD only; VDD 2.4–3.6 V is a conservative qualification subset of the datasheet range, VDDA >= VDD; target clock and flash wait states valid",
             "12 KiB work area fits minimum 16 KiB main SRAM; no low-power entry or unrelated peripheral activity; ES0189 RCC peripheral-enable delay applies if peripherals are enabled",
-            "UFBGA100 only for 256 KiB density within this qualification scope; no installed runtime enforcement claim"
+            "UFBGA100 available for 64/128/256 KiB per ST September 2026 Table 2 correction; no installed runtime enforcement claim"
         ],
-        "excluded_exact_icpns": [
-            "STM32F373V8H6",
-            "STM32F373VBH6"
-        ]
+        "supplemental_source": {
+            "source_id": "st_f373_docid022691_table2_correction_202609",
+            "url": "https://community.st.com/stm32-mcus-60/stm32-mcu-datasheets-expected-preliminary-updates-127810",
+            "reviewed_on": "2026-12-03",
+            "update_date": "2026-09",
+            "scope": "DocID022691 Rev 7 Table 2; UFBGA100 64/128/256 KiB",
+            "integrity": "not_content_pinned"
+        }
     },
     "STM32F302_low": {
         "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f302x6x8-flash-v1.json",
@@ -707,11 +710,7 @@ class Stm32F3QualificationProvider:
                     and profile["program_unit_bytes_candidate"] == 2
                     and profile["low_voltage"] == (r["batch"] == "F3-B4"),
                     "cohort/profile mismatch: " + r["icpn"])
-        reviewed = [r for r in records if r["cohort"] in REVIEWED_COHORTS
-                    and r["icpn"] not in EXCLUDED_EXACT]
-        require(EXCLUDED_EXACT == {r["icpn"] for r in records if r["cohort"] == "STM32F373"
-                                  and r["package"] == "UFBGA/100" and r["flash_size_bytes"] != 262144},
-                "F373 conflicting package/density exclusion drift")
+        reviewed = [r for r in records if r["cohort"] in REVIEWED_COHORTS]
         require(Counter(r["cohort"] for r in reviewed) == REVIEWED_COHORTS
                 and lock["reviewed_exact_keys"] == [[VENDOR, r["icpn"]] for r in reviewed]
                 and set(lock["reviewed_cohorts"]) == set(REVIEWED_COHORTS)

@@ -2433,6 +2433,23 @@
         "stm32f3_host_only_programming_qualification"
       ],
       "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_f373_docid022691_table2_correction_202609",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DocID022691 Table 2 preliminary correction",
+      "revision": "2026-09",
+      "title": "STM32 MCU datasheets: Expected preliminary updates",
+      "authority": "manufacturer_official",
+      "url": "https://community.st.com/stm32-mcus-60/stm32-mcu-datasheets-expected-preliminary-updates-127810",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
     }
   ]
 }
