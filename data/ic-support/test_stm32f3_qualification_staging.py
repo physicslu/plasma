@@ -17,12 +17,12 @@ spec.loader.exec_module(q)
 class Stm32F3StagingTests(unittest.TestCase):
     def test_only_reviewed_cohort_admitted(self):
         provider = q.Stm32F3QualificationProvider(ROOT)
-        self.assertEqual(len(provider.reviewed_exact_keys), 152)
+        self.assertEqual(len(provider.reviewed_exact_keys), 157)
         packet = q.load(ROOT, q.PACKET)
         for record in packet["records"]:
             key = record["icpn"]
             with self.subTest(key=key):
-                reviewed = (record["cohort"] in {"STM32F301", "STM32F302_low", "STM32F302_mid", "STM32F303_mid", "STM32F373", "STM32F303_low", "STM32F303_high", "STM32F302_high"}
+                reviewed = (record["cohort"] in {"STM32F301", "STM32F302_low", "STM32F302_mid", "STM32F303_mid", "STM32F373", "STM32F303_low", "STM32F303_high", "STM32F302_high", "STM32F328", "STM32F358", "STM32F398"}
                             and record["icpn"] not in {"STM32F373V8H6", "STM32F373VBH6"})
                 self.assertEqual(provider.lookup(q.VENDOR, key) is not None, reviewed)
                 self.assertEqual(provider.describe(q.VENDOR, key)["software_state"],
@@ -65,6 +65,23 @@ class Stm32F3StagingTests(unittest.TestCase):
             evidence = provider.candidate_evidence(q.VENDOR, key)
             self.assertEqual(evidence["pin_route_candidate"], ["A11", "A10"])
             self.assertIsNotNone(provider.lookup(q.VENDOR, key))
+
+    def test_low_voltage_requires_distinct_electrical_scope(self):
+        provider = q.Stm32F3QualificationProvider(ROOT)
+        for key in ("STM32F328C8T6", "STM32F358CCT6", "STM32F358RCT6",
+                    "STM32F358VCT6", "STM32F398VET6"):
+            with self.subTest(icpn=key):
+                result = provider.lookup(q.VENDOR, key)
+                electrical = result["programming"]["electrical"]
+                self.assertEqual(electrical["vdd_programming_v"], {"min": 1.656, "max": 1.944})
+                self.assertEqual(electrical["swd_io_supply_v"], electrical["vdd_programming_v"])
+                self.assertTrue(electrical["npor_hold_low_until_vdd_stable"])
+                self.assertEqual(electrical["swd_io_supply"], "VDD")
+                self.assertFalse(result["hardware_runtime_ready"])
+                self.assertFalse(result["physical_programming_qualified"])
+        standard = provider.lookup(q.VENDOR, "STM32F302C6T6")["programming"]["electrical"]
+        self.assertEqual(standard["vdd_programming_v"], {"min": 2.4, "max": 3.6})
+        self.assertFalse(standard.get("npor_hold_low_until_vdd_stable", False))
 
     def test_lock_tamper_rejected(self):
         paths = (q.PACKET, q.LOCK, q.CATALOG, "release/plasma-openocd-engine.json",

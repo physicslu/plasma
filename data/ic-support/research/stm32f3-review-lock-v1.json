@@ -495,7 +495,9 @@
           "37"
         ]
       },
-      "revision_ids_observed": [],
+      "revision_ids_observed": [
+        "0x1001"
+      ],
       "status": "review_pending"
     },
     "STM32F358": {
@@ -597,7 +599,9 @@
           "76"
         ]
       },
-      "revision_ids_observed": [],
+      "revision_ids_observed": [
+        "0x1003"
+      ],
       "status": "review_pending"
     }
   },
@@ -1165,6 +1169,22 @@
     ],
     [
       "STMicroelectronics",
+      "STM32F328C8T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F358CCT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F358RCT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F358VCT6"
+    ],
+    [
+      "STMicroelectronics",
       "STM32F373C8T6"
     ],
     [
@@ -1246,6 +1266,10 @@
     [
       "STMicroelectronics",
       "STM32F373VCT7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F398VET6"
     ]
   ],
   "non_claims": {
@@ -1267,7 +1291,10 @@
     "data/ic-support/profiles/programming/stm32f3-f303xde-flash-v1.json": "df16019a4c327d69314523fce3a6515026b584a8",
     "data/ic-support/profiles/memory-geometry/stm32f3-384k-2kpage-v1.json": "573ffdda36fc488639cd35d16a2e26f9b95107db",
     "data/ic-support/profiles/memory-geometry/stm32f3-512k-2kpage-v1.json": "61fd37d02e53ba5e9fc8ef2d365415276207de6b",
-    "data/ic-support/profiles/programming/stm32f3-f302xde-flash-v1.json": "5d31e6eadf7283298af9aad608d71673e34cb195"
+    "data/ic-support/profiles/programming/stm32f3-f302xde-flash-v1.json": "5d31e6eadf7283298af9aad608d71673e34cb195",
+    "data/ic-support/profiles/programming/stm32f3-f328c8-flash-v1.json": "5d0819bbea4a83a003f04eda34f1d46afd5b24fc",
+    "data/ic-support/profiles/programming/stm32f3-f358xc-flash-v1.json": "7bca39191715be4d6c044ee35f0a06a33010955f",
+    "data/ic-support/profiles/programming/stm32f3-f398ve-flash-v1.json": "e722144f95ba22feda22103356086b15cf5468e7"
   },
   "reviewed_cohorts": {
     "STM32F302_low": {
@@ -1618,6 +1645,108 @@
         "UFBGA100 A11/A10 is not the WLCSP100 E3/C2 route; no installed runtime enforcement claim"
       ],
       "review_notes": "DocID026900 Rev4 Table 2 p.13, Figure 8 p.38, Table 13 p.46 and Table 43 p.89 visually reviewed. ES0284 Rev5 Table 1 p.1 explicitly refers to RM0316 for REV_ID; RM0316 Rev10 p.1102 maps Y to 0x1003; RM0365 Rev8 p.1050 gives DEV_ID 0x446. ES0284 p.9 sets minimum CPU frequency and prefetch conditions and SWD workaround. CMSIS stm32f302xe.h at 402c039a0a6d73c31303a05e6a1d6b8b59474fa1 blob ad9175ff8bf5abd735e6ccb5bb68045ca6031c7c corroborates register addresses. Source-only."
+    },
+    "STM32F328": {
+      "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f328c8-flash-v1.json",
+      "geometry_paths": [
+        "data/ic-support/profiles/memory-geometry/stm32f3-64k-2kpage-v1.json"
+      ],
+      "reviewed_rev_ids": [
+        "0x1001"
+      ],
+      "pin_routes": {
+        "LQFP/48": [
+          "34",
+          "37"
+        ]
+      },
+      "source_ids": [
+        "rm0316",
+        "ds_f328",
+        "errata_10"
+      ],
+      "runtime_limits": [
+        "Exact capacity and DEV_ID/REV_ID required; no driver fallback or override authority",
+        "Halted main-Flash operations only; no whole-bank erase because pinned driver selects mass erase",
+        "RDP0 and WRP unprotected required; no option mutation or unlock",
+        "SWD only; VDD 1.656-1.944 V, VDDA 1.65-3.6 V and >= VDD, apply VDDA first; NPOR held low before VDDA until VDD stable, then release to high impedance; SWD I/O matches VDD; no external VPP",
+        "12 KiB work area within 12 KiB main SRAM; no CCM or enlargement; exclusive halted loader",
+        "ES0260 section 2.1.4: no DMA access to Flash; halt/reset user code, no concurrent CPU/DMA Flash access",
+        "NPOR pin 20 for LQFP48; no CCM access",
+        "No installed runtime enforcement or physical programming claim"
+      ],
+      "review_notes": "Pinned official PDF sources, RM0316 Rev10 p.1102 numeric DEV_ID/REV_ID. p.1 and p.10 64 KiB flash, 12 KiB main SRAM and 4 KiB CCM; pp.13-14 power supply and external NPOR; Table 12 p.31 NPOR pin 20; p.33 SWDIO/SWCLK pins 34/37; Table 39 p.70 halfword program and 2 KiB erase. Table 1 p.1 revision Z; RM0316 p.1102 numeric REV_ID; 2.1.2-2.1.4 p.8 SWD, CCM protection and concurrent CPU/DMA flash read restriction. Existing pinned CFG/driver and memory geometry reused. Electrical requirements apply to future physical admission, not runtime execution authorization."
+    },
+    "STM32F358": {
+      "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f358xc-flash-v1.json",
+      "geometry_paths": [
+        "data/ic-support/profiles/memory-geometry/stm32f3-256k-2kpage-v1.json"
+      ],
+      "reviewed_rev_ids": [
+        "0x1001",
+        "0x1003"
+      ],
+      "pin_routes": {
+        "LQFP/48": [
+          "34",
+          "37"
+        ],
+        "LQFP/64": [
+          "46",
+          "49"
+        ],
+        "LQFP/100": [
+          "72",
+          "76"
+        ]
+      },
+      "source_ids": [
+        "rm0316",
+        "ds_f358",
+        "errata_04"
+      ],
+      "runtime_limits": [
+        "Exact capacity and DEV_ID/REV_ID required; no driver fallback or override authority",
+        "Halted main-Flash operations only; no whole-bank erase because pinned driver selects mass erase",
+        "RDP0 and WRP unprotected required; no option mutation or unlock",
+        "SWD only; VDD 1.656-1.944 V, VDDA 1.65-3.6 V and >= VDD, apply VDDA first; NPOR held low before VDDA until VDD stable, then release to high impedance; SWD I/O matches VDD; no external VPP",
+        "12 KiB work area within 40 KiB main SRAM; no CCM or enlargement; exclusive halted loader",
+        "ES0232 section 2.2.2: revision Z loader and buffer stay within first 12 KiB of main SRAM; no CCM or work-area enlargement",
+        "NPOR pins LQFP48=20, LQFP64=28, LQFP100=37",
+        "No installed runtime enforcement or physical programming claim"
+      ],
+      "review_notes": "Pinned official PDF sources, RM0316 Rev10 p.1102 numeric DEV_ID/REV_ID. p.1 256 KiB Flash and 40 KiB main SRAM; 8 KiB CCM excluded; p.14 power supply and NPOR; Table 13 pp.36,38 NPOR and SWD package routes; Table 45 p.78 Flash timing. Tables 1-2 p.1 device scope and REV_ID Z/Y/1; 2.2.2 p.9 revision Z SRAM 16 KiB offset restriction; 2.2.4-2.2.5 p.10 SWD and persistent CCM protection. Existing pinned CFG/driver and memory geometry reused. Electrical requirements apply to future physical admission, not runtime execution authorization."
+    },
+    "STM32F398": {
+      "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f398ve-flash-v1.json",
+      "geometry_paths": [
+        "data/ic-support/profiles/memory-geometry/stm32f3-512k-2kpage-v1.json"
+      ],
+      "reviewed_rev_ids": [
+        "0x1003"
+      ],
+      "pin_routes": {
+        "LQFP/100": [
+          "72",
+          "76"
+        ]
+      },
+      "source_ids": [
+        "rm0316",
+        "ds_f398",
+        "errata_13"
+      ],
+      "runtime_limits": [
+        "Exact capacity and DEV_ID/REV_ID required; no driver fallback or override authority",
+        "Halted main-Flash operations only; no whole-bank erase because pinned driver selects mass erase",
+        "RDP0 and WRP unprotected required; no option mutation or unlock",
+        "SWD only; VDD 1.656-1.944 V, VDDA 1.65-3.6 V and >= VDD, apply VDDA first; NPOR held low before VDDA until VDD stable, then release to high impedance; SWD I/O matches VDD; no external VPP",
+        "12 KiB work area within 64 KiB main SRAM; no CCM or enlargement; exclusive halted loader",
+        "ES0297 section 2.1.2: CPU clock >=100 kHz and prefetch always on during qualified operations; pinned reset-init enables PRFTBE and 64 MHz; reject incompatible reset/clock paths",
+        "NPOR pin 37 for LQFP100; no CCM access",
+        "No installed runtime enforcement or physical programming claim"
+      ],
+      "review_notes": "Pinned official PDF sources, RM0316 Rev10 p.1102 numeric DEV_ID/REV_ID. p.1 512 KiB Flash, 64 KiB main SRAM and 16 KiB CCM; p.15 power supply and NPOR; Table 12 pp.35,38 NPOR 37, PA13 72, PA14 76; Table 39 p.85 Flash timing. Table 1 p.1 revision Y and RM0316 reference; 2.1.2-2.1.4 p.9 minimum CPU clock 100 kHz, prefetch on, SWD and CCM protection. Existing pinned CFG/driver and memory geometry reused. Electrical requirements apply to future physical admission, not runtime execution authorization."
     }
   }
 }

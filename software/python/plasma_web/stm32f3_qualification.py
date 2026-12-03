@@ -22,11 +22,14 @@ BATCHES = {"F3-B1": 73, "F3-B2": 67, "F3-B3": 38, "F3-B4": 14}
 IDS = {"0x439": 42, "0x438": 36, "0x422": 47, "0x446": 39, "0x432": 28}
 SIZES = (16, 32, 64, 128, 256, 384, 512)
 OPERATIONS = ("probe", "erase", "program", "read", "verify")
-REVIEWED_COHORTS = {"STM32F302_low": 14, "STM32F301": 24, "STM32F302_mid": 21, "STM32F303_mid": 23, "STM32F373": 21, "STM32F303_low": 11, "STM32F303_high": 22, "STM32F302_high": 16}
+REVIEWED_COHORTS = {"STM32F302_low": 14, "STM32F301": 24, "STM32F302_mid": 21, "STM32F303_mid": 23, "STM32F373": 21, "STM32F303_low": 11, "STM32F303_high": 22, "STM32F302_high": 16, "STM32F328": 1, "STM32F358": 3, "STM32F398": 1}
 EXCLUDED_EXACT = frozenset({"STM32F373V8H6", "STM32F373VBH6"})
 GEOMETRY_PROFILES = {size: f"data/ic-support/profiles/memory-geometry/stm32f3-{size}k-2kpage-v1.json"
                      for size in (32, 64, 128, 256, 384, 512)}
 REVIEWED_PROFILE_BLOBS = {
+    "data/ic-support/profiles/programming/stm32f3-f328c8-flash-v1.json": "5d0819bbea4a83a003f04eda34f1d46afd5b24fc",
+    "data/ic-support/profiles/programming/stm32f3-f358xc-flash-v1.json": "7bca39191715be4d6c044ee35f0a06a33010955f",
+    "data/ic-support/profiles/programming/stm32f3-f398ve-flash-v1.json": "e722144f95ba22feda22103356086b15cf5468e7",
     "data/ic-support/profiles/programming/stm32f3-f302xde-flash-v1.json": "5d31e6eadf7283298af9aad608d71673e34cb195",
     "data/ic-support/profiles/programming/stm32f3-f303x6x8-flash-v1.json": "e97afe9e02a67449192c5df2e675ec47ce9bdfc4",
     "data/ic-support/profiles/programming/stm32f3-f303xde-flash-v1.json": "df16019a4c327d69314523fce3a6515026b584a8",
@@ -43,6 +46,12 @@ REVIEWED_PROFILE_BLOBS = {
     "data/ic-support/profiles/memory-geometry/stm32f3-256k-2kpage-v1.json": "85b860677f64bee795176ee782f52e4af6f588e0"
 }
 REVIEWED_DOC_HASHES = {
+    "ds_f328": "4cc67cea34d0e0855bc426938aca2d3dc1010effbf8aa998a47682bf8da89a3b",
+    "errata_10": "f8b8f59141b471c6436945b51be1e3d2c13487d0aeb802afab93d55565a29d21",
+    "ds_f358": "a43070cb13b2b19539d869ed225457e72a4218714cb484ea80d13e84e11e630e",
+    "errata_04": "0df0d2ffa697a6dd15aa8a0d03ace8f72a046ad291cbcb06d1078f690f98f012",
+    "ds_f398": "c4b4910e869f8a359db2c40fd6f9efb13162ed0d54768e58accf5d6dcf05b66d",
+    "errata_13": "155e459a99dba0822f52ed550588288fbd7f52d152e71f4c723fe05e6251d414",
     "ds_f302_high": "9adaf87c56f80b2f997aec465b921ab798d9b878752a5b190b32b6032f770f22",
     "errata_12": "7968ea3e9fcc7a96b06962bd9c81af752873aa2d533eaf65f207bb11548b2417",
     "ds_f303_low": "a2ef8412ae529745ef0a2ef0b77484e9b0156724e7cf10fc3f357101d0767f11",
@@ -65,6 +74,105 @@ REVIEWED_DOC_HASHES = {
     "errata_01": "4d118005fdf1d2d847cc82033463cfca80b2eae2bc42e352aea4cd00eb1492cf"
 }
 REVIEWED_COHORT_EVIDENCE = {
+    "STM32F328": {
+        "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f328c8-flash-v1.json",
+        "geometry_paths": [
+            "data/ic-support/profiles/memory-geometry/stm32f3-64k-2kpage-v1.json"
+        ],
+        "reviewed_rev_ids": [
+            "0x1001"
+        ],
+        "pin_routes": {
+            "LQFP/48": [
+                "34",
+                "37"
+            ]
+        },
+        "source_ids": [
+            "rm0316",
+            "ds_f328",
+            "errata_10"
+        ],
+        "runtime_limits": [
+            "Exact capacity and DEV_ID/REV_ID required; no driver fallback or override authority",
+            "Halted main-Flash operations only; no whole-bank erase because pinned driver selects mass erase",
+            "RDP0 and WRP unprotected required; no option mutation or unlock",
+            "SWD only; VDD 1.656-1.944 V, VDDA 1.65-3.6 V and >= VDD, apply VDDA first; NPOR held low before VDDA until VDD stable, then release to high impedance; SWD I/O matches VDD; no external VPP",
+            "12 KiB work area within 12 KiB main SRAM; no CCM or enlargement; exclusive halted loader",
+            "ES0260 section 2.1.4: no DMA access to Flash; halt/reset user code, no concurrent CPU/DMA Flash access",
+            "NPOR pin 20 for LQFP48; no CCM access",
+            "No installed runtime enforcement or physical programming claim"
+        ]
+    },
+    "STM32F358": {
+        "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f358xc-flash-v1.json",
+        "geometry_paths": [
+            "data/ic-support/profiles/memory-geometry/stm32f3-256k-2kpage-v1.json"
+        ],
+        "reviewed_rev_ids": [
+            "0x1001",
+            "0x1003"
+        ],
+        "pin_routes": {
+            "LQFP/48": [
+                "34",
+                "37"
+            ],
+            "LQFP/64": [
+                "46",
+                "49"
+            ],
+            "LQFP/100": [
+                "72",
+                "76"
+            ]
+        },
+        "source_ids": [
+            "rm0316",
+            "ds_f358",
+            "errata_04"
+        ],
+        "runtime_limits": [
+            "Exact capacity and DEV_ID/REV_ID required; no driver fallback or override authority",
+            "Halted main-Flash operations only; no whole-bank erase because pinned driver selects mass erase",
+            "RDP0 and WRP unprotected required; no option mutation or unlock",
+            "SWD only; VDD 1.656-1.944 V, VDDA 1.65-3.6 V and >= VDD, apply VDDA first; NPOR held low before VDDA until VDD stable, then release to high impedance; SWD I/O matches VDD; no external VPP",
+            "12 KiB work area within 40 KiB main SRAM; no CCM or enlargement; exclusive halted loader",
+            "ES0232 section 2.2.2: revision Z loader and buffer stay within first 12 KiB of main SRAM; no CCM or work-area enlargement",
+            "NPOR pins LQFP48=20, LQFP64=28, LQFP100=37",
+            "No installed runtime enforcement or physical programming claim"
+        ]
+    },
+    "STM32F398": {
+        "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f398ve-flash-v1.json",
+        "geometry_paths": [
+            "data/ic-support/profiles/memory-geometry/stm32f3-512k-2kpage-v1.json"
+        ],
+        "reviewed_rev_ids": [
+            "0x1003"
+        ],
+        "pin_routes": {
+            "LQFP/100": [
+                "72",
+                "76"
+            ]
+        },
+        "source_ids": [
+            "rm0316",
+            "ds_f398",
+            "errata_13"
+        ],
+        "runtime_limits": [
+            "Exact capacity and DEV_ID/REV_ID required; no driver fallback or override authority",
+            "Halted main-Flash operations only; no whole-bank erase because pinned driver selects mass erase",
+            "RDP0 and WRP unprotected required; no option mutation or unlock",
+            "SWD only; VDD 1.656-1.944 V, VDDA 1.65-3.6 V and >= VDD, apply VDDA first; NPOR held low before VDDA until VDD stable, then release to high impedance; SWD I/O matches VDD; no external VPP",
+            "12 KiB work area within 64 KiB main SRAM; no CCM or enlargement; exclusive halted loader",
+            "ES0297 section 2.1.2: CPU clock >=100 kHz and prefetch always on during qualified operations; pinned reset-init enables PRFTBE and 64 MHz; reject incompatible reset/clock paths",
+            "NPOR pin 37 for LQFP100; no CCM access",
+            "No installed runtime enforcement or physical programming claim"
+        ]
+    },
     "STM32F302_high": {
         "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f302xde-flash-v1.json",
         "geometry_paths": [
@@ -539,6 +647,9 @@ class Stm32F3QualificationProvider:
             programming = loaded[group["programming_profile_path"]]
             data = programming["data"]
             sizes = sorted({r["flash_size_bytes"] for r in cohort_records})
+            low_voltage = candidate["low_voltage"]
+            electrical = data["electrical"]
+            expected_vdd = {"min": 1.656, "max": 1.944} if low_voltage else {"min": 2.4, "max": 3.6}
             require(programming["kind"] == "programming"
                     and programming["scope"]["base_devices"] == list(dict.fromkeys(r["base_device"] for r in cohort_records))
                     and programming["scope"]["exact_device_id"] == candidate["device_id"]
@@ -553,7 +664,13 @@ class Stm32F3QualificationProvider:
                     and data["flash_size_read_fail_closed"] is True
                     and data["user_flash_size_override_as_authority"] is False
                     and data["required_protection"] == {"rdp_level": 0, "wrp_unprotected": True}
-                    and data["electrical"]["vdd_programming_v"] == {"min": 2.4, "max": 3.6}
+                    and electrical["vdd_programming_v"] == expected_vdd
+                    and electrical["vdda_must_be_at_least_vdd"] is True
+                    and electrical["swd_io_supply"] == "VDD"
+                    and electrical["swd_probe_level_must_match_supply"] is True
+                    and electrical["external_vpp_required"] is False
+                    and electrical.get("npor_hold_low_until_vdd_stable", False) is low_voltage
+                    and (not low_voltage or electrical["swd_io_supply_v"] == expected_vdd)
                     and data["work_area"]["start"] == "0x20000000"
                     and data["work_area"]["size_bytes"] == 12288
                     and data["work_area"]["available_sram_bytes"] >= data["work_area"]["size_bytes"]
