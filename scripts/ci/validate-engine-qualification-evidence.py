@@ -91,7 +91,9 @@ def validate() -> None:
                 f"{arch} evidence digest mismatch")
         report = read(output["path"])
         require(report.get("result") == "PASS" and report.get("target_arch") == arch
-                and report.get("engine_id") == pin["engine_id"],
+                and report.get("engine_id") == pin["engine_id"]
+                and report.get("qualification_scope") ==
+                "Host-only software acceptance; no Site, FPGA, DUT or IC qualification; existing L2/L3 evidence is not transferred",
                 f"{arch} Engine report mismatch")
         checks = report.get("checks", {})
         required = REQUIRED | ({"armv7l_shared_library_allowlist"} if arch == "armv7l" else set())
