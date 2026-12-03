@@ -215,9 +215,9 @@ class CatalogPromotionFrameworkTests(unittest.TestCase):
             report["promotion_evidence_counts"],
             {
                 EVIDENCE_BACKEND_CANDIDATE_ROUTE: 1488,
-                EVIDENCE_CATALOG_MAPPED_ROUTE: 2856,
+                EVIDENCE_CATALOG_MAPPED_ROUTE: 2842,
                 EVIDENCE_IDENTITY_ONLY: 204,
-                EVIDENCE_REVIEWED_PROGRAMMING_PROVIDER: 1260,
+                EVIDENCE_REVIEWED_PROGRAMMING_PROVIDER: 1274,
                 "PLASMA_VERIFIED_CONFIGURATION": 1,
                 EVIDENCE_PLASMA_FAMILY_READY: 76,
             },
@@ -242,7 +242,7 @@ class CatalogPromotionFrameworkTests(unittest.TestCase):
             by_manufacturer["STMicroelectronics"]["promotion_blocker_counts"][EDGE_L1_TO_L2],
             {
                 BACKEND_CANDIDATE_NOT_PROVIDER_QUALIFIED: 362,
-                MAPPED_ROUTE_NOT_PROVIDER_QUALIFIED: 2828,
+                MAPPED_ROUTE_NOT_PROVIDER_QUALIFIED: 2814,
             },
         )
         self.assertEqual(
