@@ -1,8 +1,8 @@
 {
   "schema": "plasma.openocd.engine-qualification-evidence.v1",
   "result": "PASS",
-  "source_run": "https://github.com/physicslu/plasma/actions/runs/47061008476",
-  "source_head": "c46bd1029cf960a811dadf404fb20439efc4fe32",
+  "source_run": "https://github.com/physicslu/plasma/actions/runs/47065471359",
+  "source_head": "869ae4159a2236f8a20358db4036fa0ad579e15d",
   "engine_source_commit": "5088db4c9154ca833c6d558381074b33672e127a",
   "qualification_scope": "Host-only software acceptance; registry presence for source-reviewed target/driver pairs; STM32F103 C8/XL noinit parse; no physical or per-IC qualification",
   "artifacts": {
