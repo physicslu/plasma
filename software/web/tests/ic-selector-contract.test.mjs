@@ -160,7 +160,8 @@ test("IC Selector reports total filtered matches and uses a balanced desktop det
   const api = await source("../app/device-catalog-api.ts");
 
   assert.match(api, /total_count:\s*number/);
-  assert.match(selector, /setTotalCount\(payload\.total_count\)/);
+  assert.match(selector, /setSearchResult\(payload\)/);
+  assert.match(selector, /total_count: totalCount/);
   assert.match(selector, /顯示/);
   assert.match(selector, /共/);
   assert.match(styles, /\.icSelector\s*\{[\s\S]*?grid-template-columns:\s*minmax\(0, 1fr\) minmax\(0, 1fr\)/);
@@ -270,7 +271,8 @@ test("recent search history only displays for blank queries and confirms without
   assert.match(selector, /removeSearch\(readSearchHistory\(history\), item\)/);
   const update = selector.split("function updateQuery")[1].split("function updateLevelFilter")[0];
   assert.doesNotMatch(update, /confirmSearch|saveSearchHistory|onSelect/);
-  assert.match(update, /setLocalResults\(\[\]\)/);
+  assert.match(update, /resetSearch\(\)/);
+  assert.match(selector, /setSearchResult\(EMPTY_RESULTS\)/);
   assert.match(styles, /\.icSelectorHistory/);
 });
 
