@@ -1,0 +1,99 @@
+{
+  "schema": "plasma.openocd.engine-qualification-evidence.v1",
+  "result": "PASS",
+  "source_run": "https://github.com/physicslu/plasma/actions/runs/46885070270",
+  "source_head": "73fe9c8c662b860767c20c05df501293f65e0a9f",
+  "engine_source_commit": "5088db4c9154ca833c6d558381074b33672e127a",
+  "qualification_scope": "Host-only software acceptance; registry presence for source-reviewed target/driver pairs; STM32F103 C8/XL noinit parse; no physical or per-IC qualification",
+  "artifacts": {
+    "x86_64": {
+      "engine_id": "0.12.0+dev-5088db4c9154-10104501d1712952",
+      "artifact_sha256": "e1ec78e849fa821ed81a5abf3641aa68df802d2fc5508ad747277f8711ea3a77",
+      "evidence": {
+        "path": "release/openocd-qualification/engine-evidence/x86_64.json",
+        "sha256": "a0b50ae9b9f5047b03c826c565ab8b3e037cb36d0f4860bdba86d1065b45900b"
+      }
+    },
+    "armv7l": {
+      "engine_id": "0.12.0+dev-5088db4c9154-a6f5c8d07442abea",
+      "artifact_sha256": "bb4fd0e83127c1bf181b9b6762a076741766b69a42d94cdee711caee2262dea0",
+      "evidence": {
+        "path": "release/openocd-qualification/engine-evidence/armv7l.json",
+        "sha256": "9deaf08245d25884859d66e27bdbaa1e9023075aa51e4c2f216b9494b4fb07b9"
+      }
+    }
+  },
+  "source_reviewed_capabilities": [
+    {
+      "path": "release/openocd-qualification/plasma-openocd-5088db4c9154-stm32f1-source-lock-v2.json",
+      "target_config": {
+        "path": "tcl/target/stm32f1x.cfg",
+        "git_blob_sha1": "9e22a4a86a525df2b5b6287eda93aa48fc1e07ab"
+      },
+      "flash_driver": {
+        "path": "src/flash/nor/stm32f1x.c",
+        "git_blob_sha1": "f512a26e9c6607ec1e1485908723d6dfd570dedc"
+      }
+    },
+    {
+      "path": "release/openocd-qualification/plasma-openocd-stm32f0-5088-remaining-source-lock-v1.json",
+      "target_config": {
+        "path": "tcl/target/stm32f0x.cfg",
+        "git_blob_sha1": "7bb5d07f197e24ef2d378a0a3a84443b2a46f183"
+      },
+      "flash_driver": {
+        "path": "src/flash/nor/stm32f1x.c",
+        "git_blob_sha1": "f512a26e9c6607ec1e1485908723d6dfd570dedc"
+      }
+    },
+    {
+      "path": "release/openocd-qualification/plasma-openocd-stm32f0-5088-source-lock-v1.json",
+      "target_config": {
+        "path": "tcl/target/stm32f0x.cfg",
+        "git_blob_sha1": "7bb5d07f197e24ef2d378a0a3a84443b2a46f183"
+      },
+      "flash_driver": {
+        "path": "src/flash/nor/stm32f1x.c",
+        "git_blob_sha1": "f512a26e9c6607ec1e1485908723d6dfd570dedc"
+      }
+    },
+    {
+      "path": "release/openocd-qualification/plasma-openocd-stm32f2-5088-source-lock-v1.json",
+      "target_config": {
+        "path": "tcl/target/stm32f2x.cfg",
+        "git_blob_sha1": "09625bf3e113334b303776cc8b575ee54d4fac0a"
+      },
+      "flash_driver": {
+        "path": "src/flash/nor/stm32f2x.c",
+        "git_blob_sha1": "5276d323c98e4c1c67ac4826b238e9f65f2c309f"
+      }
+    },
+    {
+      "path": "release/openocd-qualification/plasma-openocd-stm32f4-5088-source-lock-v1.json",
+      "target_config": {
+        "path": "tcl/target/stm32f4x.cfg",
+        "git_blob_sha1": "a65ca4012855a084effc0106f6c4d989d16f59fb"
+      },
+      "flash_driver": {
+        "path": "src/flash/nor/stm32f2x.c",
+        "git_blob_sha1": "5276d323c98e4c1c67ac4826b238e9f65f2c309f"
+      }
+    },
+    {
+      "path": "release/openocd-qualification/plasma-openocd-stm32g0-5088-source-lock-v1.json",
+      "target_config": {
+        "path": "tcl/target/stm32g0x.cfg",
+        "git_blob_sha1": "957b2891c5617d4bb0ec7799b04743a37a7cc3c5"
+      },
+      "flash_driver": {
+        "path": "src/flash/nor/stm32l4x.c",
+        "git_blob_sha1": "efdbccb3c189acc661633b005e2c11ba02950379"
+      }
+    }
+  ],
+  "extension": {
+    "path": "data/ic-support/target/plasma_stm32f103xl.cfg",
+    "sha256": "d6adb59ac0e4b7ff17dd27fe963ca8d5f4d77ffbd9709748a9842a12cbf31373"
+  },
+  "acceptance_requirements_sha256": "41142a4c8b0c3e8ca1f6d5e3c78b88d8e97e65aab0e649a9ea0ae876ab30a742"
+}

@@ -7,6 +7,9 @@ on:
     branches: [main]
     paths:
       - "data/device-catalog/**"
+      - "data/ic-support/profiles/programming/**"
+      - "data/ic-support/profiles/memory-geometry/**"
+      - "data/ic-support/target/**"
       - "software/python/plasma_web/device_catalog*.py"
       - "software/python/plasma_web/catalog_sqlite*.py"
       - "software/python/plasma_web/legacy_device_selector.py"
@@ -20,6 +23,8 @@ on:
       - "software/python/plasma_web/openocd_software_qualification.py"
       - "software/python/plasma_web/nxp_kl25_qualification.py"
       - "release/plasma-openocd-engine.json"
+      - "release/plasma-openocd-engine-artifacts.json"
+      - "scripts/ci/validate-engine-qualification-evidence.py"
       - "release/openocd-qualification/**"
       - "release/physical-compatibility/**"
       - "software/python/plasma_core/manufacturer_device_basic.py"
@@ -40,6 +45,9 @@ on:
   pull_request:
     paths:
       - "data/device-catalog/**"
+      - "data/ic-support/profiles/programming/**"
+      - "data/ic-support/profiles/memory-geometry/**"
+      - "data/ic-support/target/**"
       - "software/python/plasma_web/device_catalog*.py"
       - "software/python/plasma_web/catalog_sqlite*.py"
       - "software/python/plasma_web/legacy_device_selector.py"
@@ -53,6 +61,8 @@ on:
       - "software/python/plasma_web/openocd_software_qualification.py"
       - "software/python/plasma_web/nxp_kl25_qualification.py"
       - "release/plasma-openocd-engine.json"
+      - "release/plasma-openocd-engine-artifacts.json"
+      - "scripts/ci/validate-engine-qualification-evidence.py"
       - "release/openocd-qualification/**"
       - "release/physical-compatibility/**"
       - "software/python/plasma_core/manufacturer_device_basic.py"
@@ -93,5 +103,7 @@ jobs:
           cache-dependency-path: software/python/pyproject.toml
       - name: Install Python tests
         run: python -m pip install -e "./software/python[dev]"
+      - name: Validate reusable SHA-pinned Engine evidence
+        run: python scripts/ci/validate-engine-qualification-evidence.py
       - name: Run ICPN SQLite pytest suite
         run: python -m pytest -q software/python/tests --plasma-ci-suite=icpn-sqlite --durations=30
