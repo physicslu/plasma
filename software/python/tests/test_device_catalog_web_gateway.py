@@ -404,7 +404,7 @@ class DeviceCatalogWebGatewayTests(unittest.TestCase):
                 self.assertFalse(basic["programming_profile_authority"])
                 self.assertIsNone(result["selected_profile"])
 
-    def test_f2_basic_profile_is_exposed_without_programming_authority(self) -> None:
+    def test_f2_basic_profile_and_l2_qualification_remain_independent(self) -> None:
         status, payload = self.request("/api/devices/search?q=STM32F205RBT6&limit=1")
         self.assertEqual(status, 200)
         self.assertEqual(payload["count"], 1)
@@ -423,6 +423,10 @@ class DeviceCatalogWebGatewayTests(unittest.TestCase):
         self.assertFalse(basic["hardware_runtime_ready"])
         self.assertFalse(basic["physical_programming_qualified"])
         self.assertIsNone(result["selected_profile"])
+        qualification = result["programming_qualification"]
+        self.assertEqual(qualification["state"], "SUPPORTED")
+        self.assertEqual(qualification["catalog_level"], 2)
+        self.assertFalse(qualification["execution_authorized"])
 
     def test_remaining_st_m1_batch_is_exposed_without_programming_authority(self) -> None:
         cases = (
