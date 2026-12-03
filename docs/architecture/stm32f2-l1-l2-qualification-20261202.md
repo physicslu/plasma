@@ -1,17 +1,17 @@
 # STM32F2 source qualification research (2026-12-02)
 
-Gate 1 owner-approved: ChatGPT Direct, host-only; baseline `62f535471b12aada4f3ce0f1239a4d1c91cb1ca7`. This is incomplete research, not qualification admission. All 105 remain L1. Do not merge as a completed L2 task.
+Gate 1 owner-approved: ChatGPT Direct, host-only; baseline `62f535471b12aada4f3ce0f1239a4d1c91cb1ca7`. Historical research baseline: all 105 were L1. The continuation below records source-locked candidate evidence on Draft PR #1617; qualification provider admission and exact-HEAD CI remain pending.
 
 ## Observed source evidence
 
-- [DS6329 Rev 18](https://www.st.com/resource/en/datasheet/stm32f205rg.pdf): Table 8, p.53; ordering section p.167. Original PDF byte hash NOT VERIFIED.
-- [DS6697 / DocID17050 Rev 13](https://www.st.com/resource/en/datasheet/stm32f217ig.pdf): Table 7, pp.53–54; ordering section p.167. Original PDF byte hash NOT VERIFIED.
-- [PM0059 Rev 5](https://www.st.com/resource/en/programming_manual/pm0059-stm32f205215-stm32f207217-flash-programming-manual-stmicroelectronics.pdf): Table 2 p.7, Table 4 p.12, section 2.5.4. Original PDF byte hash NOT VERIFIED.
-- [ES0005 Rev 12](https://www.st.com/resource/en/errata_sheet/es0005-stm32f205207xx-and-stm32f215217xx-device-limitations-stmicroelectronics.pdf): Table 1/2 p.1; 2.1.5 JTAG limitation. Original PDF byte hash NOT VERIFIED.
-- [PM0056 Rev 7](https://www.st.com/resource/en/programming_manual/pm0056-stm32f10xxx20xxx21xxxl1xxxx-cortexm3-programming-manual-stmicroelectronics.pdf): cover; Cortex-M3 scope. Original PDF byte hash NOT VERIFIED.
-- [RM0033 Rev 10 (indexed; full PDF unavailable)](https://www.st.com/resource/en/reference_manual/rm0033-stm32f205xx-stm32f2x5xx-and-stm32f207xx-stm32f21xxx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf): indexed p.1307: DEV_ID 0x411; full revision review pending. Original PDF byte hash NOT VERIFIED.
+- [DS6329 Rev 18](https://www.st.com/resource/en/datasheet/stm32f205rg.pdf): Table 8, p.53; ordering section p.167. Original byte receipt recorded in the continuation below.
+- [DS6697 / DocID17050 Rev 13](https://www.st.com/resource/en/datasheet/stm32f217ig.pdf): Table 7, pp.53–54; ordering section p.167. Original byte receipt recorded in the continuation below.
+- [PM0059 Rev 5](https://www.st.com/resource/en/programming_manual/pm0059-stm32f205215-stm32f207217-flash-programming-manual-stmicroelectronics.pdf): Table 2 p.7, Table 4 p.12, section 2.5.4. Original byte receipt recorded in the continuation below.
+- [ES0005 Rev 12](https://www.st.com/resource/en/errata_sheet/es0005-stm32f205207xx-and-stm32f215217xx-device-limitations-stmicroelectronics.pdf): Table 1/2 p.1; 2.1.5 JTAG limitation. Original byte receipt recorded in the continuation below.
+- [PM0056 Rev 7](https://www.st.com/resource/en/programming_manual/pm0056-stm32f10xxx20xxx21xxxl1xxxx-cortexm3-programming-manual-stmicroelectronics.pdf): cover; Cortex-M3 scope. Original byte receipt recorded in the continuation below.
+- [RM0033 Rev 10](https://www.st.com/resource/en/reference_manual/rm0033-stm32f205xx-stm32f2x5xx-and-stm32f207xx-stm32f21xxx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf): p.1307: DEV_ID 0x411 and REV_ID. Original byte receipt recorded in the continuation below.
 
-Raw official PDF acquisition failed in the current executor; RM0033 full document was not accessible. No digest is invented. The document revisions and pin tables above were observed in rendered ST pages; full byte-lock and applicability review remain necessary. The ST document catalogue lists RM0033 Rev 9 while indexed PDF pages identify Rev 10; resolve against the actual PDF before admission.
+Historical acquisition failure resolved by the Hosted CI receipts below; RM0033 downloaded cover confirms Rev 10.
 
 ## Inventory
 
@@ -154,8 +154,37 @@ Candidate layout: four 16 KiB, one 64 KiB, remaining 128 KiB sectors truncated a
 
 - Exact HEAD `f87cd38a3edead5dcdaa47fdc6b589b4a187680f`: F2 noinit passed on x86_64 and ARMv7 in run 46907434188, including negative dummy transport; no Flash operation. The CFG Git blob matched the pinned source.
 - PM0059 Rev 5 Table 4 shows x16 at 2.1–2.7 V, x32 at 2.7–3.6 V and x8 at 1.8–2.1 V (maximum listed parallelism). Qualification must establish the conservative halfword program and byte erase conditions against the locked documents; no external VPP.
-- RM0033 Rev 10 (May 2025) is indexed at the updated official URL above. Raw PDF and complete revision applicability remain unverified.
+- RM0033 Rev 10 (May 2025) is indexed at the updated official URL above. Raw bytes and revision subsequently verified in run 47002947095.
 
 ## Remaining gates within approved implementation
 
 Acquire original PDFs, hash bytes, resolve RM0033 revision and REV_ID values, assess complete relevant errata/protection, exact ordering and capacity applicability; create F2 source lock and profiles/loader only when evidence supports them. Run existing offline pinned engine noinit acceptance on both architectures, then exact admission/SQLite/product parity regressions and full applicable CI. No deployment, hardware, runtime admission or L3.
+
+## Continuation after PR #1612
+
+PR #1612 merged as research-only baseline `e7b11d046de85e8c4f3765af1919543b5bf5ab52`. Owner authorized a separate Draft PR to complete F2 L2 admission, not to merge or operate hardware. Existing x86_64/ARMv7 noinit evidence is reused; no registry entry exists yet. Direct retry for ST DS6329 PDF returned curl exit 6 (DNS resolution failure); this is an executor network limitation, not an ST document validity finding. The existing bounded Hosted CI source probe is retargeted to the new branch to obtain original-byte hashes and cover evidence. No promotion is claimed until the source review and admission checks are complete. Remove the temporary probe before Gate 2.
+
+### Hosted source acquisition diagnostic
+
+On exact HEAD `592fb812c9c2461c3b8ed86b8771c2f66402a62f` (run 46937708380, job 143663573254), all six official PDF retrievals reached the PDF-text extraction call, which failed because `pdftotext` was absent. This is evidence of successful retrieval through the existing PDF signature and final-host checks, not a retained byte hash or reviewed revision. Separate byte receipts from cover parsing, install Poppler only if absent in the temporary hosted diagnostic, and keep the hash tied to the exact PDF inspected. All 105 remain L1 pending review and admission. Documentation, domain boundaries, and both architecture noinit jobs passed on that HEAD.
+
+## Source-lock resolution (PR #1617)
+
+Run 47002947095 job 143900263729, exact acquisition HEAD `24e6976e65c8b7471ee1b6c0f8e023f9925ce597`: all six PDF byte receipts and cover revisions passed; full digests recorded in `release/openocd-qualification/plasma-openocd-5088-stm32f2-20261203-v1.json` and `release/openocd-qualification/plasma-openocd-stm32f2-5088-source-lock-v1.json`. The transient network probe is removed from normal CI. The Source Lock binds the packet, one programming profile, five geometry profiles, pinned OpenOCD CFG/driver/loader, and all six document hashes.
+
+| Source | Revision | Bytes | SHA-256 |
+| --- | --- | ---: | --- |
+| RM0033 | RM0033 Rev 10 | 17472784 | `2a8c7abda8eee02ef2c5228717375a5ddce8f2aa9546a3e6b2a1b66205b3282d` |
+| PM0059 | DocID15687 Rev 5 | 385024 | `73cab37290a3d085d66c421f84af29b4d4d6bb629144fe05703b3717c7209637` |
+| PM0056 | PM0056 Rev 7 | 2071547 | `5518dd7166f9aa0579a4d6924a780bcba0000a03107e671d7418f6769a52911a` |
+| DS6329 | DS6329 Rev 18 | 2940142 | `774f5ff3acf8fdf57aaed4543da017f03576473abffe24b205a70d748752add5` |
+| DS6697 | DocID17050 Rev 13 | 2827848 | `081e0a9e956467f5ad369a141a0406f830f20051841ac0398f1e929f0afd621f` |
+| ES0005 | ES0005 Rev 12 | 551570 | `e74e11e81504eaed6df11c2bbeb7819ec7481cc451969732e9363ca7fbf4934a` |
+
+Reviewed DEV_ID 0x411; REV_ID set 0x2001, 0x2003, 0x2007, 0x200F, 0x201F, 0x203F (RM0033 section 32.6.1 and ES0005 Tables 1–2). Older A/Z/B are outside this reviewed scope. PM0059 sections 2.5 and 2.8 establish sector numbering and halfword/byte operations; the two datasheet programming tables permit x16 at 2.1–3.6 V and x8 at 1.8–3.6 V. Adopt the conservative 2.4–3.6 V range, no VPP. ES0005 2.1.5 identifies SWD as the workaround for affected four-wire JTAG; 2.1.14 affects RDP2 outside this scope. Require RDP0 and unprotected sectors. The pinned loader source declares Cortex-M3 and uses Thumb halfword writes, status polling and error checks. Main Flash only, reset/halted target, no Stop/Standby, no user code or DMA, no OTP/option mutation. Actual power, revision/capacity checks and execution admission remain runtime responsibilities; no HIL or L3 claim.
+
+105 exact candidates are represented by 1 programming profile and 5 single-bank geometries (sector counts 5/6/8/10/12). Reused schema, product projection, SQLite sector validation and pinned Engine; 768 KiB layout is new. Admission, integration and exact implementation HEAD CI are pending; this evidence-only commit does not promote the catalog. No deployment, live Catalog publication, physical programming, runtime or FPGA changes.
+
+## Admission implementation
+
+The F2 Qualification Provider now reads the exact 105-record packet and verifies its Source Lock, immutable engine identity, all six document SHA-256 values, profile hashes, canonical CSV/manifest identity, series and package applicability, exact capacity, DEV_ID/REV_ID contract and independent single-bank sector geometry. It supplies source-only L2 evidence through the existing Programming Qualification Registry. Expected branch reconciliation: L0/L1/L2/L3 = 204/4345/1259/77 (formerly 204/4450/1154/77); 105 exact promotions, unchanged L3. Regression coverage includes exact keys, product projection parity, source lock and identity tampering, isolated SQLite stage/publish/rollback, and prior L2/L3 preservation. Exact implementation HEAD CI is pending, not represented as PASS. No deployment, live Catalog publication, physical programming, runtime or FPGA changes.

@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "source_lock_id": "plasma-openocd-stm32f2-5088-v1",
+  "provider": {
+    "provider_id": "plasma-openocd",
+    "version": "0.12.0+dev",
+    "source_repository": "https://github.com/openocd-org/openocd.git",
+    "source_commit": "5088db4c9154ca833c6d558381074b33672e127a",
+    "engine_id_x86_64": "0.12.0+dev-5088db4c9154-10104501d1712952",
+    "artifact_sha256_x86_64": "e1ec78e849fa821ed81a5abf3641aa68df802d2fc5508ad747277f8711ea3a77",
+    "target_config": "tcl/target/stm32f2x.cfg",
+    "flash_driver": "src/flash/nor/stm32f2x.c"
+  },
+  "files": {
+    "target_config": {
+      "path": "tcl/target/stm32f2x.cfg",
+      "git_blob_sha1": "09625bf3e113334b303776cc8b575ee54d4fac0a",
+      "sha256": "244d3ed8cf5046a90c5dfdc7845ee491935a06f8ea1fae9aa531122956bed7a1"
+    },
+    "flash_driver": {
+      "path": "src/flash/nor/stm32f2x.c",
+      "git_blob_sha1": "5276d323c98e4c1c67ac4826b238e9f65f2c309f",
+      "sha256": "7b79fe90aa4ef873eb333a21b656665669abf33f70fc4a883bb1605e938a326a"
+    },
+    "block_write_loader": {
+      "path": "contrib/loaders/flash/stm32/stm32f2x.inc",
+      "git_blob_sha1": "3da2940ebb3268a77e515475e88ec6cb1ac2af24",
+      "sha256": "e665dbfa1386e1352685ad741b8187376c40f61f94acfbf819acc1be4803f9f3"
+    }
+  },
+  "reviewed_contract": [
+    "Cortex-M3 SWD and single-bank DEV_ID 0x411; max 1024 KiB; no DB1M or PCROP assumptions",
+    "Exact capacity from 0x1FFF7A22 required; driver fallback excluded",
+    "Same pinned halfword loader compiled for Cortex-M3; x8 tail and sector erase",
+    "ES0005 Rev 12 covers all 38 base devices; SWD workaround and RDP2 exclusion",
+    "No physical or runtime attestation"
+  ],
+  "official_document_sha256": {
+    "rm0033": "2a8c7abda8eee02ef2c5228717375a5ddce8f2aa9546a3e6b2a1b66205b3282d",
+    "pm0059": "73cab37290a3d085d66c421f84af29b4d4d6bb629144fe05703b3717c7209637",
+    "pm0056": "5518dd7166f9aa0579a4d6924a780bcba0000a03107e671d7418f6769a52911a",
+    "ds6329": "774f5ff3acf8fdf57aaed4543da017f03576473abffe24b205a70d748752add5",
+    "ds6697": "081e0a9e956467f5ad369a141a0406f830f20051841ac0398f1e929f0afd621f",
+    "es0005": "e74e11e81504eaed6df11c2bbeb7819ec7481cc451969732e9363ca7fbf4934a"
+  },
+  "qualification_packet": {
+    "path": "release/openocd-qualification/plasma-openocd-5088-stm32f2-20261203-v1.json",
+    "sha256": "8708c72de9d288cf2696568caa8466b03bf6db3298e567991a363a7fe2757924"
+  },
+  "profiles": {
+    "data/ic-support/profiles/programming/stm32f2-f20x21x-flash-v1.json": "f37c80b5c07b61abfc4fa42fbd1c69a2c0cabc8e30c27ba9ca1f74daba8be95d",
+    "data/ic-support/profiles/memory-geometry/stm32f2-128k-sector-v1.json": "c7f5d2856bcfbfabef48c0a1c2de066f7074dd0fd6d39faac6f33c8716381842",
+    "data/ic-support/profiles/memory-geometry/stm32f2-256k-sector-v1.json": "9dd6ada83739b5b3fd1e0001abee72c6fb08af1c38fe0fd602176d3af5799399",
+    "data/ic-support/profiles/memory-geometry/stm32f2-512k-sector-v1.json": "9c63b1f5578508fdc1470296d979fb1fef434a964f7001980b7d926c7f8fb485",
+    "data/ic-support/profiles/memory-geometry/stm32f2-768k-sector-v1.json": "445bc95b21771070e6ffc5d0ce53b321a3c89053474a3881ea309b9bc7e91d91",
+    "data/ic-support/profiles/memory-geometry/stm32f2-1024k-sector-v1.json": "05038ab9722d947114bc1d3969fbc827671a28481833c3b0f825c8d40f2eddde"
+  },
+  "non_claims": {
+    "installed_runtime_attested": false,
+    "physical_programming_qualified": false
+  }
+}
