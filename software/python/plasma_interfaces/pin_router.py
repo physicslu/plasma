@@ -69,6 +69,21 @@ def build_library(output: Path, source: Path, compiler: Optional[str] = None) ->
     return output
 
 
+def validate_armv7_library(path: Path) -> None:
+    """Static ARM EABI shared-object check; loading/layout proof stays separate."""
+    import struct
+
+    with Path(path).open("rb") as stream:
+        header = stream.read(52)
+    if (len(header) != 52 or header[:7] != b"\x7fELF\x01\x01\x01"
+            or struct.unpack_from("<HHI", header, 16) != (3, 40, 1)):
+        raise ValueError("PIN_ROUTER_ARM_ELF_INVALID")
+    flags = struct.unpack_from("<I", header, 36)[0]
+    # EABI v5, hard-float ABI (not soft-float).
+    if flags & 0xFF000000 != 0x05000000 or flags & 0x600 != 0x400:
+        raise ValueError("PIN_ROUTER_ARM_ABI_INVALID")
+
+
 def load_library(path: Path) -> ctypes.CDLL:
     lib = ctypes.CDLL(str(path))
     lib.plasma_pin_router_layout.restype = c_uint

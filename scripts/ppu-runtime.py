@@ -337,7 +337,11 @@ def _manifest(*, python_requirement: str, pyyaml_version: str,
     }
 
 
-def build_runtime(*, repo_root: Path, output_dir: Path) -> Path:
+PIN_ROUTER_LIBRARY = "ppu/native/libplasma_pin_router.so"
+
+
+def build_runtime(*, repo_root: Path, output_dir: Path,
+                  pin_router_compiler: str | None = None) -> Path:
     repo_root = repo_root.resolve()
     output_dir = output_dir.resolve()
     if output_dir.exists():
@@ -350,6 +354,14 @@ def build_runtime(*, repo_root: Path, output_dir: Path) -> Path:
             (repo_root / "software" / "python" / RUNTIME_SITE_WORKER_CLIENT).read_text(encoding="utf-8"),
             "PROTOCOL")
         worker_protocol = _build_control_plane(repo_root, output_dir / CONTROL_PLANE_DIR)
+        if pin_router_compiler is not None:
+            native = _load_script(repo_root / "software/python/plasma_interfaces/pin_router.py",
+                                  "plasma_pin_router_build")
+            library = output_dir / PIN_ROUTER_LIBRARY
+            library.parent.mkdir(parents=True)
+            native.build_library(library, repo_root / native.SOURCE_RELATIVE,
+                                 compiler=pin_router_compiler)
+            native.validate_armv7_library(library)
         if client_protocol != worker_protocol:
             raise PPURuntimePackagingError(
                 f"Site Worker protocol mismatch: Runtime {client_protocol!r} vs Worker {worker_protocol!r}")
@@ -456,6 +468,16 @@ def validate_runtime(runtime_dir: Path) -> dict[str, object]:
     if any(boundary.get(key) is not False for key in ("loads_fpga", "accesses_pl", "changes_target_power", "programs_real_ic")):
         raise PPURuntimePackagingError("PPU runtime must keep the PL/target hardware boundary closed")
     _validate_control_plane(runtime_dir, manifest, app)
+    library = runtime_dir / PIN_ROUTER_LIBRARY
+    if library.exists() or library.is_symlink():
+        native = _load_script(REPO_ROOT / "software/python/plasma_interfaces/pin_router.py",
+                              "plasma_pin_router_validate")
+        if library.is_symlink() or not library.is_file():
+            raise PPURuntimePackagingError("PIN_ROUTER_LIBRARY_UNTRUSTED")
+        try:
+            native.validate_armv7_library(library)
+        except ValueError as exc:
+            raise PPURuntimePackagingError(str(exc)) from exc
     return manifest
 
 
@@ -482,12 +504,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     build = sub.add_parser("build")
     build.add_argument("--output-dir", required=True, type=Path)
     build.add_argument("--repo-root", type=Path, default=REPO_ROOT)
+    build.add_argument("--pin-router-compiler", help="ARMv7 hard-float cross compiler")
     validate = sub.add_parser("validate")
     validate.add_argument("runtime_dir", type=Path)
     args = parser.parse_args(argv)
     try:
         if args.command == "build":
-            print(build_runtime(repo_root=args.repo_root, output_dir=args.output_dir))
+            print(build_runtime(repo_root=args.repo_root, output_dir=args.output_dir,
+                                pin_router_compiler=args.pin_router_compiler))
         else:
             validate_runtime(args.runtime_dir)
             print(args.runtime_dir.resolve())
