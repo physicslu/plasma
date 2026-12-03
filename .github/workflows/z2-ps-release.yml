@@ -34,6 +34,7 @@ on:
       - "docs/deployment/z2-ps-installer.md"
       - "docs/deployment/plasmactl-deployment-profiles.md"
       - "release/**"
+      - "!release/openocd-qualification/**"
       - "software/python/pyproject.toml"
       - "software/python/plasma_core/**"
       - "software/python/plasma_interfaces/**"
@@ -56,6 +57,13 @@ on:
       - "software/python/tests/test_plasmactl_deployment_profiles.py"
       - "software/python/tests/test_unified_engine_deployment_transaction.py"
       - "software/python/tests/unified_engine_fixture.py"
+      - "release/plasma-openocd-engine.json"
+      - "release/plasma-openocd-engine-artifacts.json"
+      - "scripts/ci/validate-engine-qualification-evidence.py"
+      - "data/ic-support/target/**"
+      - "release/openocd-qualification/stm32f103-xl-target-config-source-lock-v2.json"
+      - "software/python/tests/test_native_openocd_ci_cache_contract.py"
+      - ".github/workflows/plasma-openocd-engine.yml"
   pull_request:
     paths:
       - ".github/workflows/z2-ps-release.yml"
@@ -86,6 +94,7 @@ on:
       - "docs/deployment/z2-ps-installer.md"
       - "docs/deployment/plasmactl-deployment-profiles.md"
       - "release/**"
+      - "!release/openocd-qualification/**"
       - "software/python/pyproject.toml"
       - "software/python/plasma_core/**"
       - "software/python/plasma_interfaces/**"
@@ -108,6 +117,14 @@ on:
       - "software/python/tests/test_plasmactl_deployment_profiles.py"
       - "software/python/tests/test_unified_engine_deployment_transaction.py"
       - "software/python/tests/unified_engine_fixture.py"
+      - "release/plasma-openocd-engine.json"
+      - "release/plasma-openocd-engine-artifacts.json"
+      - "scripts/ci/validate-engine-qualification-evidence.py"
+      - "data/ic-support/target/**"
+      - "release/openocd-qualification/stm32f103-xl-target-config-source-lock-v2.json"
+      - "software/python/tests/test_native_openocd_ci_cache_contract.py"
+      - ".github/workflows/plasma-openocd-engine.yml"
+
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -120,9 +137,6 @@ env:
   Z2_PYTHON_VERSION: "3.12.13"
   Z2_PYTHON_SOURCE_SHA256: "c08bc65a81971c1dd5783182826503369466c7e67374d1646519adf05207b684"
   Z2_PYTHON_CACHE_SCHEMA: "v1"
-  # Unified engine (ADR-0011): compile inputs in release/plasma-openocd-engine.json,
-  # the Kit artifact must equal release/plasma-openocd-engine-artifacts.json.
-  BINFMT_IMAGE: docker.io/tonistiigi/binfmt@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
 
 jobs:
   z2-python-runtime:
@@ -230,124 +244,11 @@ jobs:
           retention-days: 14
 
   plasma-openocd-engine:
-    # ADR-0011 / U2: the Kit carries exactly the pinned Unified PLASMA OpenOCD
-    # engine for ARMv7. Reuse order: the pinned artifact itself (no compile,
-    # no repackage) -> the sealed compile with the same build_inputs_sha256
-    # (repackage only, never recompile) -> compile. Whatever the path, the
-    # result must be byte-identical to release/plasma-openocd-engine-artifacts.json.
-    # The retired Generic engine is no longer built or shipped here.
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
-    env:
-      ARCH: armv7l
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Engine identity (compile inputs and pinned artifact)
-        id: key
-        run: |
-          set -euo pipefail
-          bi="$(python scripts/openocd-runtime.py engine-inputs \
-            --inputs release/plasma-openocd-engine.json --architecture "$ARCH" \
-            | python -c 'import json,sys; print(json.load(sys.stdin)["build_inputs_sha256"])')"
-          read -r pinned_bi pinned_artifact < <(python -c '
-          import json, sys
-          pin = json.load(open("release/plasma-openocd-engine-artifacts.json"))["artifacts"][sys.argv[1]]
-          print(pin["build_inputs_sha256"], pin["artifact_sha256"])' "$ARCH")
-          if [ "$bi" != "$pinned_bi" ]; then
-            echo "::error::engine compile inputs changed ($bi) but the pin still names $pinned_bi"
-            exit 1
-          fi
-          echo "build_inputs_sha256=$bi" >> "$GITHUB_OUTPUT"
-          echo "artifact_sha256=$pinned_artifact" >> "$GITHUB_OUTPUT"
-
-      - name: Restore the pinned engine artifact
-        id: artifact-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: ${{ runner.temp }}/engine
-          key: plasma-openocd-engine-artifact-v1-armv7l-${{ steps.key.outputs.artifact_sha256 }}
-
-      - name: Restore the sealed compile for repackaging
-        id: compile-cache
-        if: steps.artifact-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/restore@v4
-        with:
-          path: ${{ runner.temp }}/compile
-          key: plasma-openocd-compile-v1-armv7l-${{ steps.key.outputs.build_inputs_sha256 }}-${{ github.run_id }}
-          restore-keys: |
-            plasma-openocd-compile-v1-armv7l-${{ steps.key.outputs.build_inputs_sha256 }}-
-
-      - name: Set up QEMU for an ARMv7 compile
-        if: steps.artifact-cache.outputs.cache-hit != 'true' && steps.compile-cache.outputs.cache-matched-key == ''
-        uses: docker/setup-qemu-action@v4
-        with:
-          image: ${{ env.BINFMT_IMAGE }}
-          platforms: arm
-
-      - name: Compile only when no sealed compile exists
-        if: steps.artifact-cache.outputs.cache-hit != 'true' && steps.compile-cache.outputs.cache-matched-key == ''
-        run: bash scripts/build-plasma-openocd.sh "$RUNNER_TEMP/compile" "$ARCH"
-
-      - name: Package the sealed compile in the pinned image
-        if: steps.artifact-cache.outputs.cache-hit != 'true'
-        run: |
-          set -euo pipefail
-          bash scripts/package-plasma-openocd.sh "$RUNNER_TEMP/compile" "$RUNNER_TEMP/pkg"
-          mkdir -p "$RUNNER_TEMP/engine"
-          cp "$RUNNER_TEMP"/pkg/engine/* "$RUNNER_TEMP/engine/"
-
-      - name: Verify the engine and require the exact pin
-        id: engine
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          artifacts=("$RUNNER_TEMP"/engine/plasma-openocd-*-linux-"$ARCH".tar.gz)
-          test "${#artifacts[@]}" -eq 1
-          artifact="${artifacts[0]}"
-          test -f "$artifact.sha256"
-          python scripts/openocd-runtime.py verify "$artifact" --sidecar "$artifact.sha256"
-          python scripts/openocd-runtime.py check-pin "$artifact" --sidecar "$artifact.sha256" \
-            --pins release/plasma-openocd-engine-artifacts.json
-          engine_id="$(basename "$artifact" "-linux-$ARCH.tar.gz")"
-          engine_id="${engine_id#plasma-openocd-}"
-          echo "engine_id=$engine_id" >> "$GITHUB_OUTPUT"
-          echo "reuse: artifact=${{ steps.artifact-cache.outputs.cache-hit }} compile=${{ steps.compile-cache.outputs.cache-matched-key }}"
-
-      - name: Save the sealed compile
-        if: >-
-          steps.artifact-cache.outputs.cache-hit != 'true' &&
-          steps.compile-cache.outputs.cache-matched-key == '' &&
-          (github.event_name == 'push' ||
-           (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ runner.temp }}/compile
-          key: plasma-openocd-compile-v1-armv7l-${{ steps.key.outputs.build_inputs_sha256 }}-${{ github.run_id }}
-
-      - name: Save the pinned engine artifact
-        if: >-
-          steps.artifact-cache.outputs.cache-hit != 'true' &&
-          (github.event_name == 'push' ||
-           (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ runner.temp }}/engine
-          key: plasma-openocd-engine-artifact-v1-armv7l-${{ steps.key.outputs.artifact_sha256 }}
-
-      - name: Upload the Kit-pinned Unified engine
-        uses: actions/upload-artifact@v4
-        with:
-          name: plasma-openocd-${{ steps.engine.outputs.engine_id }}-linux-armv7l-${{ github.sha }}
-          path: |
-            ${{ runner.temp }}/engine/plasma-openocd-*-linux-armv7l.tar.gz
-            ${{ runner.temp }}/engine/plasma-openocd-*-linux-armv7l.tar.gz.sha256
-          if-no-files-found: error
-          retention-days: 14
+    # One producer for both the Engine and the Kit. Reuse the exact same-run
+    # pin-verified artifact; never start a second source build in this workflow.
+    uses: ./.github/workflows/plasma-openocd-engine.yml
+    with:
+      reproducibility: false
 
   z2-ps-kit:
     runs-on: ubuntu-latest

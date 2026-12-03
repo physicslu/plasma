@@ -2,6 +2,10 @@
 from __future__ import annotations
 
 import json
+import importlib.util
+import shutil
+import tempfile
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 
@@ -276,6 +280,7 @@ def main() -> int:
     z2_release = read("z2-ps-release.yml")
     ai_support = read("ic-support-validation.yml")
     openocd_qualification = read("openocd-software-qualification.yml")
+    engine_workflow = read("plasma-openocd-engine.yml")
     ppu_network_trigger = (ROOT / "scripts/ci/ppu-network-trigger.py").read_text(encoding="utf-8")
 
     # Device Catalog owns user-selectable ICPN inventory. A data-only catalog
@@ -487,6 +492,122 @@ def main() -> int:
         3,
         owner="REPO OpenOCD qualification governance",
     )
+
+    def event_paths(workflow: str, event: str) -> list[str]:
+        section = workflow.split(f"  {event}:", 1)[1]
+        lines = []
+        for line in section.splitlines()[1:]:
+            if line.startswith("  ") and not line.startswith("    "):
+                break
+            lines.append(line)
+        return [line.strip().split('"', 2)[1] for line in lines
+                if line.strip().startswith('- "')]
+
+    # The Engine workflow is reusable/manual only. The sole automatic caller
+    # owns the union of release and Engine inputs; its scope selects actual
+    # Engine qualification independently of ordinary Catalog changes.
+    engine_scope = engine_workflow.split("          patterns = (", 1)[1].split("          )", 1)[0]
+    engine = [line.strip().strip(",").strip('"') for line in engine_scope.splitlines() if line.strip()]
+    require(engine_workflow, "  workflow_call:", owner="Engine single producer")
+    forbid(engine_workflow, "  pull_request:", owner="Engine single producer")
+    forbid(engine_workflow, "  push:", owner="Engine single producer")
+    require(z2_release, "uses: ./.github/workflows/plasma-openocd-engine.yml",
+            owner="Z2 sole Engine producer")
+    forbid(z2_release, 'bash scripts/build-plasma-openocd.sh "$RUNNER_TEMP/compile"',
+           owner="Z2 no duplicate compile")
+    for event in ("pull_request", "push"):
+        release = event_paths(z2_release, event)
+        for pattern in engine:
+            if pattern not in release:
+                raise SystemExit(f"{event}: Engine input not routed by Z2: {pattern}")
+        catalog = event_paths(icpn_tests, event)
+        cases = {
+            "data/device-catalog/production/icpn-v1-manifest.json": (True, False),
+            "data/ic-support/profiles/programming/stm32f1-xl-density-flash-v0.json": (True, False),
+            "data/ic-support/profiles/memory-geometry/stm32f103c8-64k-v0.json": (True, False),
+            "release/plasma-openocd-engine.json": (True, True),
+            "data/ic-support/target/new-target.cfg": (True, True),
+            "release/openocd-qualification/new-family-source-lock-v1.json": (True, False),
+            "release/openocd-qualification/stm32f103-xl-target-config-source-lock-v2.json": (True, True),
+            "software/native/swd/new-driver.c": (False, True),
+        }
+        qualification = event_paths(openocd_qualification, event)
+        for path, (catalog_expected, engine_expected) in cases.items():
+            catalog_seen = any(fnmatchcase(path, pattern) for pattern in catalog + qualification)
+            engine_seen = any(fnmatchcase(path, pattern) for pattern in engine)
+            if (catalog_seen, engine_seen) != (catalog_expected, engine_expected):
+                raise SystemExit(f"{event} routing mismatch: {path}: "
+                                 f"{catalog_seen}, {engine_seen}")
+    require(engine_workflow, "  workflow_dispatch:", owner="Engine manual dispatch")
+    require(icpn_tests, "Validate reusable SHA-pinned Engine evidence",
+            owner="Catalog evidence consumer")
+
+    # Exercise the actual Catalog evidence consumer with isolated corruptions.
+    validator_path = ROOT / "scripts/ci/validate-engine-qualification-evidence.py"
+    spec = importlib.util.spec_from_file_location("engine_evidence", validator_path)
+    assert spec and spec.loader
+    validator = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(validator)
+    with tempfile.TemporaryDirectory() as temp:
+        clone = Path(temp)
+        for relative in ("release/plasma-openocd-engine.json",
+                         "release/plasma-openocd-engine-artifacts.json",
+                         "data/ic-support/target/plasma_stm32f103xl.cfg"):
+            destination = clone / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / relative, destination)
+        shutil.copytree(ROOT / "release/openocd-qualification",
+                        clone / "release/openocd-qualification")
+        validator.ROOT = clone
+        validator.validate()
+        evidence_file = clone / "release/openocd-qualification/engine-evidence-v1.json"
+        original = evidence_file.read_text()
+        evidence_file.unlink()
+        try:
+            validator.validate()
+        except (ValueError, FileNotFoundError):
+            pass
+        else:
+            raise SystemExit("missing Engine evidence accepted")
+        evidence_file.write_text(original)
+        changed = json.loads(original)
+        changed["artifacts"]["armv7l"]["artifact_sha256"] = "0" * 64
+        evidence_file.write_text(json.dumps(changed))
+        try:
+            validator.validate()
+        except ValueError:
+            pass
+        else:
+            raise SystemExit("mismatched Engine artifact accepted")
+        evidence_file.write_text(original)
+        # Historical x86 must not force a current x86 pin rebuild, but its
+        # report bytes remain mandatory and immutable by digest.
+        pin_file = clone / "release/plasma-openocd-engine-artifacts.json"
+        original_pins = pin_file.read_text()
+        pins = json.loads(original_pins)
+        pins["artifacts"]["x86_64"]["artifact_sha256"] = "f" * 64
+        pin_file.write_text(json.dumps(pins))
+        validator.validate()
+        pin_file.write_text(original_pins)
+        historical = clone / "release/openocd-qualification/engine-evidence/x86_64.json"
+        original_historical = historical.read_bytes()
+        historical.write_bytes(original_historical + b" ")
+        try:
+            validator.validate()
+        except ValueError:
+            pass
+        else:
+            raise SystemExit("corrupt historical x86 evidence accepted")
+        historical.write_bytes(original_historical)
+        changed = json.loads(original)
+        changed["source_reviewed_capabilities"].pop()
+        evidence_file.write_text(json.dumps(changed))
+        try:
+            validator.validate()
+        except ValueError:
+            pass
+        else:
+            raise SystemExit("missing Target CFG/Flash Driver capability accepted")
 
     print("CI workstream/domain-boundary contract PASS")
     return 0

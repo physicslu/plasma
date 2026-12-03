@@ -2,9 +2,10 @@ name: PLASMA Unified OpenOCD Engine (build, reproducibility, qualification)
 
 # ADR-0011 / U1. ARMv7 is the single Production Engine. Reuse the exact
 # pinned artifact, then the sealed compile for identical compile inputs.
-# Routine CI uses one replica; upstream/toolchain PR changes and explicit
-# reproducibility dispatch force two independent cold replicas. Cached equality
-# is not fresh reproducibility. Every path must verify the pin and qualify ARMv7.
+# All automatic CI uses one replica; only explicit reproducibility dispatch
+# forces two independent cold replicas. Cached equality is not fresh
+# reproducibility. The Z2 release workflow calls this sole producer; the exact
+# pin is always verified, with fresh qualification on Engine changes/cache miss.
 # Fixed distro x86 OpenOCD is a separate dummy/RPC test tool in Python CI.
 # Never touches a PPU, FPGA or DUT.
 
@@ -16,34 +17,12 @@ on:
         type: boolean
         required: false
         default: false
-  pull_request:
-    paths:
-      - "release/plasma-openocd-engine.json"
-      - "release/plasma-openocd-engine-artifacts.json"
-      - "scripts/build-plasma-openocd.sh"
-      - "scripts/package-plasma-openocd.sh"
-      - "scripts/openocd-runtime.py"
-      - "scripts/ci/inject-plasma-openocd5088-native.py"
-      - "scripts/z2/plasma_swd_site_admission.py"
-      - "software/native/swd/**"
-      - "software/native/pin_router/**"
-      - "data/ic-support/target/plasma_stm32f103xl.cfg"
-      - "software/python/tests/test_plasma_openocd_engine_v3.py"
-      - ".github/workflows/plasma-openocd-engine.yml"
-  push:
-    branches: [main]
-    paths:
-      - "release/plasma-openocd-engine.json"
-      - "release/plasma-openocd-engine-artifacts.json"
-      - "scripts/build-plasma-openocd.sh"
-      - "scripts/package-plasma-openocd.sh"
-      - "scripts/openocd-runtime.py"
-      - "scripts/ci/inject-plasma-openocd5088-native.py"
-      - "scripts/z2/plasma_swd_site_admission.py"
-      - "software/native/swd/**"
-      - "software/native/pin_router/**"
-      - "data/ic-support/target/plasma_stm32f103xl.cfg"
-      - ".github/workflows/plasma-openocd-engine.yml"
+  workflow_call:
+    inputs:
+      reproducibility:
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -58,6 +37,7 @@ jobs:
     outputs:
       replicas: ${{ steps.policy.outputs.replicas }}
       force_repro: ${{ steps.policy.outputs.force_repro }}
+      qualification: ${{ steps.policy.outputs.qualification }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -68,54 +48,66 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           REQUEST_REPRO: ${{ inputs.reproducibility == true }}
         run: |
           python3 - <<'PY'
-          import json, os, re, subprocess
-          from pathlib import Path
+          import fnmatch, json, os, re, subprocess
+
+          # One canonical Engine-qualification path set. Family Source Locks
+          # are reviewed Catalog evidence; only the XL lock consumed directly
+          # by the Engine qualifier is a fresh Engine qualification trigger.
+          patterns = (
+              "release/plasma-openocd-engine.json",
+              "release/plasma-openocd-engine-artifacts.json",
+              "scripts/build-plasma-openocd.sh",
+              "scripts/package-plasma-openocd.sh",
+              "scripts/openocd-runtime.py",
+              "scripts/ppu_site_engine.py",
+              "scripts/ci/validate-engine-qualification-evidence.py",
+              "scripts/ci/inject-plasma-openocd5088-native.py",
+              "scripts/z2/plasma_swd_site_admission.py",
+              "software/native/swd/**",
+              "software/native/pin_router/**",
+              "data/ic-support/target/**",
+              "release/openocd-qualification/stm32f103-xl-target-config-source-lock-v2.json",
+              "software/python/tests/test_plasma_openocd_engine_v3.py",
+              "software/python/tests/test_native_openocd_ci_cache_contract.py",
+              "software/python/tests/test_openocd_release_cache_contract.py",
+              ".github/workflows/plasma-openocd-engine.yml",
+          )
 
           def git(*args):
-              return subprocess.check_output(["git", *args], stderr=subprocess.PIPE)
-
-          def signature(data):
-              spec = json.loads(data)
-              c = spec["compile"]
-              # Same ARMv7 upstream/toolchain fields used by engine_build_inputs.
-              # Native driver, packaging, qualification and x86 packaging image
-              # changes alone do not require two independent ARMv7 compiles.
-              return (spec["upstream"], c["images"]["armv7l"], c["apt_packages"],
-                      c["prefix"], c["configure_flags"], c["cflags"])
+              return subprocess.check_output(["git", *args], stderr=subprocess.PIPE).decode()
 
           event = os.environ["EVENT_NAME"]
           requested = event == "workflow_dispatch" and os.environ["REQUEST_REPRO"] == "true"
-          force = requested
-          reason = "explicit-reproducibility" if requested else "routine"
-          if event == "pull_request":
+          # Source/toolchain/recipe changes affect cache identity, not replica count.
+          replicas = ["a", "b"] if requested else ["a"]
+          qualification = True  # unknown or manual scope fails closed
+          try:
               head = os.environ["PR_HEAD_SHA"]
               base = os.environ["BASE_SHA"]
-              if not re.fullmatch(r"[0-9a-f]{40}", head):
-                  raise SystemExit("Missing exact PR head for replica policy")
-              parents = git("rev-list", "--parents", "-n", "1", "HEAD").decode().split()
-              if len(parents) == 3 and parents[2] == head:
-                  compare = parents[1]  # actual tested main, not stale event base
-              elif parents[0] == head and re.fullmatch(r"[0-9a-f]{40}", base):
-                  compare = git("merge-base", base, head).decode().strip()
-              else:
-                  raise SystemExit("Cannot identify tested PR baseline")
-              spec = "release/plasma-openocd-engine.json"
-              recipe = "scripts/build-plasma-openocd.sh"
-              old = signature(git("show", f"{compare}:{spec}"))
-              new = signature(Path(spec).read_bytes())
-              if old != new or git("show", f"{compare}:{recipe}") != Path(recipe).read_bytes():
-                  force, reason = True, "upstream-toolchain-or-build-recipe-change"
-          # Main push reuses the PR's accepted policy/evidence; explicit dispatch
-          # remains available for independent reproducibility on any chosen ref.
-          replicas = ["a", "b"] if force else ["a"]
+              compare = None
+              if event == "pull_request" and re.fullmatch(r"[0-9a-f]{40}", head):
+                  parents = git("rev-list", "--parents", "-n", "1", "HEAD").split()
+                  if len(parents) == 3 and parents[2] == head:
+                      compare = parents[1]
+                  elif parents[0] == head and re.fullmatch(r"[0-9a-f]{40}", base):
+                      compare = git("merge-base", base, head).strip()
+              elif event == "push" and re.fullmatch(r"[0-9a-f]{40}", base):
+                  compare = base
+              if compare:
+                  changed = git("diff", "--name-only", "--no-renames", compare, "HEAD").splitlines()
+                  qualification = any(fnmatch.fnmatchcase(p, pattern)
+                                      for p in changed for pattern in patterns)
+          except (subprocess.CalledProcessError, OSError):
+              qualification = True
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               print("replicas=" + json.dumps(replicas, separators=(",", ":")), file=out)
-              print("force_repro=" + str(force).lower(), file=out)
-          print(f"ARMv7 replica policy: {replicas}; {reason}")
+              print("force_repro=" + str(requested).lower(), file=out)
+              print("qualification=" + str(qualification).lower(), file=out)
+          print(f"ARMv7 replica policy: {replicas}; explicit={requested}; qualification={qualification}")
           PY
 
   unit:
@@ -269,6 +261,8 @@ jobs:
 
   compare:
     needs: [scope, build]
+    outputs:
+      artifact_reused: ${{ steps.compare.outputs.artifact_reused }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -334,6 +328,8 @@ jobs:
           echo "artifact_sha256=$(sha256sum "$a" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           mkdir -p "$RUNNER_TEMP/engine"
           cp "$a" "$a.sha256" "$RUNNER_TEMP/engine/"
+          engine_id="$(basename "$a" "-linux-$ARCH.tar.gz")"
+          echo "engine_id=${engine_id#plasma-openocd-}" >> "$GITHUB_OUTPUT"
       - name: Retrieve pin-verified cold compile
         if: steps.compare.outputs.cold == 'true'
         uses: actions/download-artifact@v4
@@ -367,8 +363,19 @@ jobs:
           path: ${{ runner.temp }}/engine
           key: plasma-openocd-engine-artifact-v1-armv7l-${{ steps.compare.outputs.artifact_sha256 }}
 
+      - name: Upload the Kit-pinned Unified engine
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-openocd-${{ steps.compare.outputs.engine_id }}-linux-armv7l-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/engine/plasma-openocd-*-linux-armv7l.tar.gz
+            ${{ runner.temp }}/engine/plasma-openocd-*-linux-armv7l.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 14
+
   qualify:
-    needs: [build, compare]
+    needs: [scope, build, compare]
+    if: needs.scope.outputs.qualification == 'true' || needs.compare.outputs.artifact_reused != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 150
     strategy:

@@ -199,7 +199,7 @@ jobs:
 
   unified-engine-software-qualification:
     # ADR-0011: Host-only software qualification runs on the formal, pinned
-    # Unified PLASMA OpenOCD Engine (Manifest v3) for both architectures. The
+    # Unified PLASMA OpenOCD Engine (Manifest v3) on production ARMv7. The
     # engine is reused, never recompiled here: pinned artifact cache, else the
     # sealed compile with the same build_inputs_sha256 is repackaged. Whatever
     # the path, check-pin must pass. dummy/remote_bitbang + noinit only;
@@ -210,7 +210,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        architecture: [x86_64, armv7l]
+        architecture: [armv7l]
     env:
       ARCH: ${{ matrix.architecture }}
       BINFMT_IMAGE: docker.io/tonistiigi/binfmt@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0

@@ -127,8 +127,8 @@ def test_python_ci_never_builds_or_caches_openocd_executable() -> None:
     assert "scripts/build-plasma-openocd.sh" in engine
     assert "scripts/openocd-runtime.py qualify" in engine
     release = (ROOT / ".github/workflows/z2-ps-release.yml").read_text()
-    assert "Restore the pinned engine artifact" in release
-    assert "Restore the sealed compile for repackaging" in release
+    assert "uses: ./.github/workflows/plasma-openocd-engine.yml" in release
+    assert 'bash scripts/build-plasma-openocd.sh "$RUNNER_TEMP/compile"' not in release
 
 
 def test_product_workflow_reuses_exact_release_cache_and_never_compiles_x86() -> None:
@@ -153,7 +153,7 @@ def test_product_workflow_reuses_exact_release_cache_and_never_compiles_x86() ->
     assert "replica: ${{ fromJSON(needs.scope.outputs.replicas) }}" in engine
     assert engine.count("needs.scope.outputs.force_repro != 'true'") == 2
     assert "no fresh independent reproducibility claim" in engine
-    assert "needs: [build, compare]" in engine
+    assert "needs: [scope, build, compare]" in engine
     for name in ("Save pin-verified sealed compile", "Save pinned ARMv7 artifact"):
         section = engine.split("      - name: " + name, 1)[1].split("\n      - name:", 1)[0]
         assert "github.ref == 'refs/heads/main'" in section
@@ -211,8 +211,8 @@ def engine_history(history: tuple[Path, str]) -> tuple[Path, str, dict]:
 @pytest.mark.parametrize("change,expected", [
     ("native", False), ("test", False), ("admission", False),
     ("packaging", False), ("qualification", False), ("x86-image", False),
-    ("upstream", True), ("arm-image", True), ("apt", True),
-    ("flags", True), ("recipe", True),
+    ("upstream", False), ("arm-image", False), ("apt", False),
+    ("flags", False), ("recipe", False),
 ])
 def test_replica_policy_on_actual_synthetic_merge(engine_history, change, expected) -> None:
     repo, base, spec = engine_history
@@ -242,18 +242,23 @@ def test_replica_policy_on_actual_synthetic_merge(engine_history, change, expect
     policy = replica_policy(repo, "pull_request", base, head)
     assert json.loads(policy["replicas"]) == (["a", "b"] if expected else ["a"])
     assert policy["force_repro"] == str(expected).lower()
-    # A protected-main push does not repeat independent PR verification.
-    assert replica_policy(repo, "push", base, "") == {"replicas": '["a"]', "force_repro": "false"}
+    # PR/push never request a second replica, even on changed toolchain inputs.
+    pushed = replica_policy(repo, "push", base, "")
+    assert pushed["replicas"] == '["a"]' and pushed["force_repro"] == "false"
+    if change in ("native", "admission", "recipe", "upstream", "arm-image", "apt", "flags"):
+        assert policy["qualification"] == "true"
 
 
 def test_replica_policy_explicit_dispatch_and_unknown_pr(engine_history) -> None:
     repo, base, _ = engine_history
     assert replica_policy(repo, "workflow_dispatch", "", "", True) == {
-        "replicas": '["a","b"]', "force_repro": "true"}
+        "replicas": '["a","b"]', "force_repro": "true", "qualification": "true"}
     assert replica_policy(repo, "workflow_dispatch", "", "", False) == {
-        "replicas": '["a"]', "force_repro": "false"}
-    with pytest.raises(subprocess.CalledProcessError):
-        replica_policy(repo, "pull_request", base, "0" * 40)
+        "replicas": '["a"]', "force_repro": "false", "qualification": "true"}
+    unknown = replica_policy(repo, "pull_request", base, "0" * 40)
+    assert unknown == {"replicas": '["a"]', "force_repro": "false", "qualification": "true"}
+    assert replica_policy(repo, "push", base, "", True)["replicas"] == '["a"]'
+    assert replica_policy(repo, "pull_request", base, base, True)["replicas"] == '["a"]'
 
 
 @pytest.mark.parametrize("force,mode_a,mode_b,same,ok", [
