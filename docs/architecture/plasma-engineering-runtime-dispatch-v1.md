@@ -272,6 +272,12 @@ Initially only software cases are accepted:
   `z2-privileged`) remain denied. Approval of this PR does not permit
   hardware access, even read-only inventory.
 
+## Hosted packaging dispatch
+
+An owner-authenticated dynamic Work Order may select `path2-cli` / `workflow-dispatch`, with `scope: hosted`, `pr_number: 0`, an exact `source_sha` matching the event's trusted main SHA, and a structured `workflow_dispatch` object containing `workflow`, `ref`, and `inputs`. Only the five reviewed packaging workflows are accepted, `ref` must be `main`, and inputs must be an empty object because those workflows declare none. No candidate code or dispatch token goes to SWPC. A first-attempt atomic claim prevents replay; a failed or ambiguous claim is never retried.
+
+GitHub's dispatch API accepts a branch or tag ref; an arbitrary commit SHA is not assumed to be accepted. The hosted job checks that main still equals the approved SHA immediately before its single POST. Main may move between this check and GitHub resolving the ref: the API provides no atomic source-SHA precondition, so the accepted dispatch is not proof that the downstream run used the approved commit. Inspect the downstream run's actual SHA before relying on its artifacts. HTTP 200 (with run details) and HTTP 204 both acknowledge submission; an accepted response is admission only; explicit client denial is DENIED, while transport errors, throttling and server failures are UNKNOWN and must never be blindly resent.
+
 ## Admission, claims and replay
 
 1. PR and push trigger **hosted `offline-contract` only**; never schedule SWPC.

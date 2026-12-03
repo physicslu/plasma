@@ -1476,7 +1476,7 @@ class GenericWorkOrderContracts(unittest.TestCase):
             "objective": "Perform the owner approved bounded engineering task.",
             "acceptance": "Record actual test commands and observed results.",
         }
-        if path == "path2-cli":
+        if path == "path2-cli" and kwargs.get("capability") != "workflow-dispatch":
             order["scope"] = "host-only"
             baseline = dev.task_by_id(self.registry, "nine-nine-path2")
             order.update({key: baseline[key] for key in (
@@ -1525,6 +1525,28 @@ class GenericWorkOrderContracts(unittest.TestCase):
             self.assertEqual(task["objective"], order["objective"])
             self.assertEqual(task["acceptance"], order["acceptance"])
 
+
+    def test_hosted_route_authorization_and_replay(self):
+        order = self._order("path2-cli", capability="workflow-dispatch",
+                            scope="hosted", pr_number=0, source_sha="a" * 40,
+                            workflow_dispatch={"workflow": "ppu-bootstrap.yml", "ref": "main", "inputs": {}})
+        event = self._event(order)
+        req = dev.request(event, self._context())
+        task = dev.task_for_request(self.registry, req, event)
+        self.assertEqual(task["workflow_dispatch"], order["workflow_dispatch"])
+        approval = dev.authorize(event, self._context(), self.registry)
+        self.assertEqual(approval["execution_path"], "path2-cli")
+        self.assertEqual(approval["task_id"], dev.DYNAMIC_TASKS["path2-cli"])
+        self.assertEqual(approval["execution_capability"], "workflow-dispatch")
+        self.assertIn("/workflow-246801-", approval["claim_ref"])
+        with self.assertRaisesRegex(dev.Denied, "REPLAY"):
+            dev.authorize(event, self._context() | {"GITHUB_RUN_ATTEMPT": "2"}, self.registry)
+        with self.assertRaisesRegex(dev.Denied, "SOURCE_MISMATCH"):
+            dev.request(self._event(order | {"source_sha": "b" * 40}), self._context())
+        for change in ({"pr_number": 1}, {"scope": "host-only"},
+                       {"workflow_dispatch": {"workflow": "ppu-bootstrap.yml", "ref": "main", "inputs": {"x": "y"}}}):
+            with self.subTest(change=change), self.assertRaises(dev.Denied):
+                dev.parse_dynamic_work_order(self._event(order | change))
 
     def test_simple_host_queries_use_existing_path2_without_codex(self):
         """Host-only CLI: owner event, exact script, bwrap, real output evidence."""
@@ -1578,7 +1600,7 @@ class GenericWorkOrderContracts(unittest.TestCase):
         self.assertIn("--dev", argv)
         self.assertIn("/work/scripts/plasma_host_observe.py", argv)
         self.assertEqual(argv[-1], "hostname")
-        self.assertNotIn("codex", " ".join(argv))
+        self.assertFalse(any(Path(arg).name == "codex" for arg in argv))
         self.assertEqual(kwargs["timeout"], 20)
 
     def test_quick_cost_status_does_not_mask_real_codex_failure(self):
@@ -2802,6 +2824,22 @@ class Path3SessionResumeHostOnlyProbe(unittest.TestCase):
         self.assertIn("scripts/tests/test_plasma_development_dispatch.py",
                       workflow)
         self.assertNotIn("plasma-path3-session-resume.yml", workflow)
+
+
+class StructuredWorkflowDispatchValidation(unittest.TestCase):
+    def test_reviewed_targets_accept_only_main_and_empty_inputs(self):
+        for target in dev.REVIEWED_DISPATCH_WORKFLOWS:
+            request = {"workflow": target, "ref": "main", "inputs": {}}
+            self.assertEqual(dev.validate_workflow_dispatch(request), request)
+
+    def test_unreviewed_targets_refs_and_inputs_are_denied(self):
+        good = {"workflow": "ppu-bootstrap.yml", "ref": "main", "inputs": {}}
+        for update in ({"workflow": "plasma-engineering-runtime-dispatch.yml"},
+                       {"workflow": "deploy.yml"}, {"ref": "a" * 40},
+                       {"ref": "../main"}, {"inputs": {"unexpected": "x"}},
+                       {"inputs": []}, {"extra": True}):
+            with self.subTest(update=update), self.assertRaises(dev.Denied):
+                dev.validate_workflow_dispatch(good | update)
 
 
 if __name__ == "__main__":

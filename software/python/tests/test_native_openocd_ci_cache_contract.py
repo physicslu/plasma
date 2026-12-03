@@ -1,4 +1,4 @@
-"""Native OpenOCD CI scope and exact host-cache contracts.
+"""Native ARMv7 CI scope and no duplicate OpenOCD binary build.
 
 Use real temporary Git histories and execute the workflow's scope shell.
 No OpenOCD build, network, device or product ARMv7 cache access is needed.
@@ -57,7 +57,7 @@ def scope(repo: Path, base: str, head: str, event: str) -> str:
     output.write_text("")
     summary.write_text("")
     script = textwrap.dedent(
-        step("Scope native OpenOCD source build").split("        run: |\n", 1)[1]
+        step("Scope ARMv7 native ABI checks").split("        run: |\n", 1)[1]
     )
     subprocess.run(
         ["bash", "-c", script], cwd=repo, check=True,
@@ -103,38 +103,28 @@ def test_recipe_change_triggers_but_python_job_change_does_not(
         "name: Python PS source tests", "name: Python PS source tests (updated)", 1))
     assert scope(repo, base, unrelated, "pull_request") == "required=false"
     native = commit(repo, WORKFLOW, SOURCE.replace(
-        "timeout-minutes: 45", "timeout-minutes: 46", 1))
+        "timeout-minutes: 15", "timeout-minutes: 16", 1))
     assert scope(repo, unrelated, native, "pull_request") == "required=true"
 
 
-def test_cache_is_exact_host_source_and_recipe_bound() -> None:
-    key = step("Resolve exact native host binary cache identity")
-    for value in ("OPENOCD_SHA", "RUNNER_OS", "RUNNER_ARCH", "ImageVersion",
-                  "git ls-tree HEAD software/native/swd software/native/pin_router",
-                  "scripts/ci/inject-plasma-openocd5088-native.py",
-                  "swd-openocd-native:", "gcc --version", "dpkg-query", "sha256sum"):
-        assert value in key
-    restore = step("Restore exact native host binary cache")
-    assert "actions/cache/restore@v4" in restore
-    assert "native-openocd-host-v1-" in restore
-    assert "restore-keys:" not in restore
-    assert "steps.native-key.outputs.digest" in restore
-    assert "armv7l" not in restore
-
-
-def test_hit_skips_build_not_verification_and_only_main_saves() -> None:
-    build = step("Configure and build exact-source native OpenOCD")
-    assert "steps.native-cache.outputs.cache-hit != 'true'" in build
-    assert "readelf -h src/openocd" in build
-    verify = step("Verify and select exact native host binary")
-    assert "sha256sum --strict -c" in verify and "readelf -h" in verify
-    for name in ("ARMv7 native v5 MMIO word width and DMB inspection",
-                 "Verify selectable SWD adapter but no unowned device admission"):
-        assert "steps.scope.outputs.required == 'true'" in step(name)
-        assert "native-cache.outputs.cache-hit" not in step(name)
-    save = step("Save validated native host binary cache")
-    assert "success()" in save and "cache-hit != 'true'" in save
-    assert "github.event_name == 'push'" in save
-    assert "github.ref == 'refs/heads/main'" in save
-    assert "actions/cache/save@v4" in save
-    assert "steps.native-key.outputs.digest" in save
+def test_python_ci_never_builds_or_caches_openocd_executable() -> None:
+    for forbidden in ("openocd-pinned", "./configure", "make -j",
+                      "actions/cache/restore", "actions/cache/save",
+                      "inject-plasma-openocd5088-native.py --openocd",
+                      "src/openocd", "PLASMA_TEST_OPENOCD"):
+        assert forbidden not in JOB
+    compiler = step("Install ARMv7 cross compiler only")
+    assert "gcc-arm-linux-gnueabihf" in compiler
+    assert "autoconf" not in compiler
+    arm = step("ARMv7 native v5 MMIO word width and DMB inspection")
+    for required in ("arm-linux-gnueabihf-gcc", "arm-linux-gnueabihf-objdump",
+                     "dmb", "ldr", "str", "plasma_swd_ps_mapping.c",
+                     "current PL/AXI facts: UNPROVEN", "HIL: NOT_RUN"):
+        assert required in arm
+    assert "steps.scope.outputs.required == 'true'" in arm
+    engine = (ROOT / ".github/workflows/plasma-openocd-engine.yml").read_text()
+    assert "scripts/build-plasma-openocd.sh" in engine
+    assert "scripts/openocd-runtime.py qualify" in engine
+    release = (ROOT / ".github/workflows/z2-ps-release.yml").read_text()
+    assert "Restore the pinned engine artifact" in release
+    assert "Restore the sealed compile for repackaging" in release

@@ -177,6 +177,30 @@ def task_by_id(registry: object, task_id: str) -> dict:
     return task
 
 
+# Only reviewed build/package workflows are candidates for structured dispatch.
+# Their current workflow_dispatch declarations accept no inputs.
+REVIEWED_DISPATCH_WORKFLOWS = frozenset({
+    "ppu-bootstrap.yml", "z2-ps-release.yml", "control-station-runtime.yml",
+    "windows-control-station-installer.yml", "macos-control-station-installer.yml",
+})
+
+
+def validate_workflow_dispatch(value: object) -> dict:
+    """Validate the bounded request without executing or contacting GitHub."""
+    require(type(value) is dict and set(value) == {"workflow", "ref", "inputs"},
+            "WORKFLOW_DISPATCH_FIELDS_DENIED")
+    require(type(value["workflow"]) is str and
+            value["workflow"] in REVIEWED_DISPATCH_WORKFLOWS,
+            "WORKFLOW_DISPATCH_TARGET_DENIED")
+    # GitHub dispatch accepts branch/tag names. Only main is reviewed here;
+    # its SHA is checked immediately before POST, but may move afterward.
+    require(value["ref"] == "main",
+            "WORKFLOW_DISPATCH_REF_DENIED")
+    require(type(value["inputs"]) is dict and not value["inputs"],
+            "WORKFLOW_DISPATCH_INPUTS_DENIED")
+    return value
+
+
 def parse_dynamic_work_order(event: object) -> dict:
     """Owner's single Issue comment is the Work Order; no registry edit.
 
@@ -213,7 +237,7 @@ def parse_dynamic_work_order(event: object) -> dict:
                                "timeout_seconds", "project", "operation",
                                "toolchain", "board_repo_sha",
                                 "monitor_summary", "codex_execution",
-                               "codex_profile", "artifact_source", "monitor_phase"},
+                               "codex_profile", "artifact_source", "monitor_phase", "workflow_dispatch"},
             "WORK_ORDER_FIELDS_DENIED")
     require(order["schema"] == WORK_ORDER_SCHEMA,
             "WORK_ORDER_SCHEMA_DENIED")
@@ -242,7 +266,16 @@ def parse_dynamic_work_order(event: object) -> dict:
     base = {"schema", "objective", "acceptance", "scope",
             "execution_path", "capability"}
     optional_ref = {"pr_number", "source_sha"}
-    if path == "path3-codex":
+    if capability == "workflow-dispatch":
+        require(path == "path2-cli" and
+                set(order) == base | {"pr_number", "source_sha", "workflow_dispatch"} and
+                scope == "hosted" and order["pr_number"] == 0 and
+                type(order["pr_number"]) is int and
+                type(order["source_sha"]) is str and
+                SHA40.fullmatch(order["source_sha"]) is not None,
+                "WORKFLOW_DISPATCH_SCOPE_DENIED")
+        validate_workflow_dispatch(order["workflow_dispatch"])
+    elif path == "path3-codex":
         quick = order.get("codex_profile") == QUICK_PROFILE
         allowed = (base - {"scope"}) | optional_ref | {
             "monitor_summary", "codex_execution", "codex_profile",
@@ -382,6 +415,8 @@ def parse_dynamic_work_order(event: object) -> dict:
         require(type(order.get("source_sha")) is str and
                 SHA40.fullmatch(order["source_sha"]) is not None,
                 "WORK_ORDER_SOURCE_DENIED")
+    elif capability == "workflow-dispatch":
+        pass  # Exact main source is bound to the event in request().
     elif order.get("native_preflight") == NATIVE_PREFLIGHT:
         # Separate owner-scoped bootstrap: exact event main, Path 2 only.
         require(type(order.get("source_sha")) is str and
@@ -421,6 +456,8 @@ def task_for_request(registry: object, req: dict, event: object) -> dict:
         "acceptance": order["acceptance"],
         "work_order_sha256": req["work_order_sha256"],
     }
+    if "workflow_dispatch" in order:
+        task["workflow_dispatch"] = order["workflow_dispatch"]
     if "monitor_summary" in order:
         task["monitor_summary"] = order["monitor_summary"]
     if "monitor_phase" in order:
@@ -482,6 +519,8 @@ def request(event: object, context: dict) -> dict:
             "COMMAND_DENIED")
     if body.startswith(WORK_ORDER_PREFIX):
         order = parse_dynamic_work_order(event)
+        if order["capability"] == "workflow-dispatch":
+            require(order["source_sha"] == sha, "WORKFLOW_DISPATCH_SOURCE_MISMATCH")
         if (order.get("native_preflight") == NATIVE_PREFLIGHT and
                 order["pr_number"] == 0):
             require(order["source_sha"] == sha,
@@ -581,6 +620,10 @@ def authorize(event: object, context: dict, registry: object,
             "claim_ref": (f"refs/heads/plasma-engineering-claims/{ISSUE}/"
                           f"a2-{req['comment_id']}-{work_sha[:16]}-r1"),
         }
+    if task.get("capability") == "workflow-dispatch":
+        require(context.get("GITHUB_RUN_ATTEMPT") == "1", "WORKFLOW_DISPATCH_REPLAY_DENIED")
+        a2_claim = {"claim_ref": (f"refs/heads/plasma-engineering-claims/{ISSUE}/"
+                     f"workflow-{req['comment_id']}-{req['work_order_sha256'][:16]}-r1")}
     if task.get("capability") in ("vivado-host-build", "operator-cli"):
         # Owner-approved immutable PR SHA is admissible before merge.
         # verify_pr() above has already checked the live same-repo owner PR,
@@ -595,7 +638,9 @@ def authorize(event: object, context: dict, registry: object,
     # No freeform Work Order command, stdout or candidate data enters the pane.
     monitor_stage = ""
     if task["execution_path"] == "path2-cli":
-        if task.get("native_preflight") == NATIVE_PREFLIGHT:
+        if task.get("capability") == "workflow-dispatch":
+            monitor_stage = "Hosted workflow dispatch"
+        elif task.get("native_preflight") == NATIVE_PREFLIGHT:
             monitor_stage = "Native preflight"
         elif task.get("capability") == "operator-cli":
             monitor_stage = "Guarded CLI"
@@ -610,6 +655,7 @@ def authorize(event: object, context: dict, registry: object,
         **req,
         "pinned_sha": req["source_sha"],
         "execution_path": task["execution_path"],
+        **({"workflow_dispatch": task["workflow_dispatch"]} if "workflow_dispatch" in task else {}),
         "execution_capability": (
             "z2-cpu-only" if req["task_id"] == "hil-a2-cpu-only"
             else task.get("capability", "cpu-only")
@@ -984,6 +1030,7 @@ def worker_admission(req: dict, args, registry: object,
     require(args.workspace.is_dir()
             and args.workspace.resolve() != ROOT.resolve(), "WORKSPACE_DENIED")
     task = task_for_request(registry, req, event)
+    require(task.get("capability") != "workflow-dispatch", "HOSTED_WORKFLOW_SWPC_DENIED")
     if req["task_id"] in DYNAMIC_TASKS.values():
         require(args.work_order_sha256 == req["work_order_sha256"],
                 "WORK_ORDER_WORKER_BINDING_DENIED")

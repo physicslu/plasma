@@ -176,22 +176,18 @@ jobs:
         run: python -m pytest -q software/python/tests --plasma-ci-suite=general --durations=30
 
 
-  # Existing hosted source-test workflow; source-locked native OpenOCD
-  # adapter registration is tested without a self-hosted host or DUT.
+  # Product OpenOCD integration and adapter admission are qualified by the
+  # canonical Unified Engine workflow. This job only verifies ARMv7 C objects;
+  # never fetch, configure, or build a second x86 OpenOCD executable here.
   swd-openocd-native:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env:
-      OPENOCD_SHA: 5088db4c9154ca833c6d558381074b33672e127a
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Scope native OpenOCD source build
+      - name: Scope ARMv7 native ABI checks
         id: scope
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -234,85 +230,13 @@ jobs:
             fi
           fi
           echo "required=$required" >> "$GITHUB_OUTPUT"
-          echo "Native OpenOCD validation required: $required (comparison: ${comparison:-unknown})" >> "$GITHUB_STEP_SUMMARY"
-          if [ "$required" = false ]; then
-            echo "Native OpenOCD source build required: false (outside native scope)" >> "$GITHUB_STEP_SUMMARY"
-          fi
-      - name: Install upstream OpenOCD build requirements
+          echo "ARMv7 native ABI checks required: $required (comparison: ${comparison:-unknown})" >> "$GITHUB_STEP_SUMMARY"
+      - name: Install ARMv7 cross compiler only
         if: steps.scope.outputs.required == 'true'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
-            autoconf automake libtool pkg-config make gcc git \
-            libusb-1.0-0-dev libftdi1-dev libhidapi-dev \
             gcc-arm-linux-gnueabihf binutils-arm-linux-gnueabihf libc6-dev-armhf-cross
-      - name: Resolve exact native host binary cache identity
-        id: native-key
-        if: steps.scope.outputs.required == 'true'
-        run: |
-          set -euo pipefail
-          digest="$({
-            printf '%s\n' "$OPENOCD_SHA" "$RUNNER_OS" "$RUNNER_ARCH" "${ImageOS:-unknown}" "${ImageVersion:-unknown}"
-            git ls-tree HEAD software/native/swd software/native/pin_router scripts/ci/inject-plasma-openocd5088-native.py
-            sed -n '/^  swd-openocd-native:/,$p' .github/workflows/python-tests.yml
-            gcc --version
-            dpkg-query -W -f='${Package}=${Version}\n' | LC_ALL=C sort
-          } | sha256sum | cut -d' ' -f1)"
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
-      - name: Restore exact native host binary cache
-        id: native-cache
-        if: steps.scope.outputs.required == 'true'
-        uses: actions/cache/restore@v4
-        with:
-          path: ${{ runner.temp }}/native-openocd-host-cache
-          key: native-openocd-host-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.native-key.outputs.digest }}
-      - name: Fetch exact original OpenOCD and inject reviewed PLASMA files
-        if: steps.scope.outputs.required == 'true'
-        run: |
-          set -euo pipefail
-          git init "${RUNNER_TEMP}/openocd-pinned"
-          git -C "${RUNNER_TEMP}/openocd-pinned" remote add origin https://github.com/openocd-org/openocd.git
-          git -C "${RUNNER_TEMP}/openocd-pinned" fetch --no-tags --depth 1 origin "${OPENOCD_SHA}"
-          git -C "${RUNNER_TEMP}/openocd-pinned" checkout --detach FETCH_HEAD
-          git -C "${RUNNER_TEMP}/openocd-pinned" submodule update --init --depth 1 jimtcl
-          python scripts/ci/inject-plasma-openocd5088-native.py \
-            --openocd "${RUNNER_TEMP}/openocd-pinned" --plasma "${GITHUB_WORKSPACE}"
-      - name: Configure and build exact-source native OpenOCD
-        if: steps.scope.outputs.required == 'true' && steps.native-cache.outputs.cache-hit != 'true'
-        run: |
-          set -euo pipefail
-          cd "${RUNNER_TEMP}/openocd-pinned"
-          ./bootstrap
-          ./configure --disable-werror --enable-internal-jimtcl --disable-internal-libjaylink
-          make -j2
-          test -x src/openocd
-          # Cache only the host ELF, not arbitrary build directories or the ARMv7 Kit.
-          readelf -h src/openocd >/dev/null
-          cache="$RUNNER_TEMP/native-openocd-host-cache"
-          mkdir -p "$cache"
-          install -m 0755 src/openocd "$cache/openocd"
-          (cd "$cache" && sha256sum openocd > openocd.sha256)
-      - name: Verify and select exact native host binary
-        if: steps.scope.outputs.required == 'true'
-        env:
-          CACHE_HIT: ${{ steps.native-cache.outputs.cache-hit }}
-        run: |
-          set -euo pipefail
-          cache="$RUNNER_TEMP/native-openocd-host-cache"
-          test -d "$cache" && test ! -L "$cache"
-          test -f "$cache/openocd" && test ! -L "$cache/openocd"
-          test -f "$cache/openocd.sha256" && test ! -L "$cache/openocd.sha256"
-          # Require a manifest for exactly the one expected file.
-          grep -Ex '[0-9a-f]{64}  openocd' "$cache/openocd.sha256"
-          test "$(wc -l < "$cache/openocd.sha256")" -eq 1
-          (cd "$cache" && sha256sum --strict -c openocd.sha256)
-          readelf -h "$cache/openocd" >/dev/null
-          install -m 0755 "$cache/openocd" "$RUNNER_TEMP/openocd-pinned/src/openocd"
-          if [ "$CACHE_HIT" = true ]; then
-            echo "Native OpenOCD source build required: false (exact host cache hit)" >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "Native OpenOCD source build required: true (host cache miss; built)" >> "$GITHUB_STEP_SUMMARY"
-          fi
       - name: ARMv7 native v5 MMIO word width and DMB inspection
         if: steps.scope.outputs.required == 'true'
         run: |
@@ -345,45 +269,3 @@ jobs:
           sha256sum "${RUNNER_TEMP}/plasma-v5-ps-mapping.o"
           echo "C Root identity comparison: compile PASS; current PL/AXI facts: UNPROVEN" >> "${GITHUB_STEP_SUMMARY}"
           echo "Device mapping attributes / AXI completion / HIL: NOT_RUN" >> "${GITHUB_STEP_SUMMARY}"
-      - name: Verify selectable SWD adapter but no unowned device admission
-        if: steps.scope.outputs.required == 'true'
-        run: |
-          set -euo pipefail
-          cd "${RUNNER_TEMP}/openocd-pinned"
-          set +e
-          src/openocd -s tcl -d2 -c 'adapter list' -c shutdown \
-            > "${RUNNER_TEMP}/plasma-openocd-list.log" 2>&1
-          list_status=$?
-          src/openocd -s tcl -d2 -c 'adapter driver plasma_swd' -c 'transport select swd' -c shutdown \
-            > "${RUNNER_TEMP}/plasma-openocd-select.log" 2>&1
-          select_status=$?
-          src/openocd -s tcl -d2 -c 'adapter driver plasma_swd' -c 'transport select swd' -c init -c shutdown \
-            > "${RUNNER_TEMP}/plasma-openocd-no-owner.log" 2>&1
-          unowned_status=$?
-          set -e
-          echo "list_status=${list_status} select_status=${select_status} unowned_status=${unowned_status}"
-          cat "${RUNNER_TEMP}/plasma-openocd-list.log"
-          cat "${RUNNER_TEMP}/plasma-openocd-select.log"
-          cat "${RUNNER_TEMP}/plasma-openocd-no-owner.log"
-          if [ "${list_status}" -ne 0 ] || [ "${select_status}" -ne 0 ]; then
-            echo 'FAIL: source-locked selectable OpenOCD adapter CLI' >&2
-            exit 1
-          fi
-          if ! grep -q plasma_swd "${RUNNER_TEMP}/plasma-openocd-list.log"; then
-            echo 'FAIL: plasma_swd not listed as a native driver' >&2
-            exit 1
-          fi
-          if [ "${unowned_status}" -eq 0 ]; then
-            echo 'FAIL: unleased native SWD adapter initialized' >&2
-            exit 1
-          fi
-          echo PLASMA_OPENOCD5088_EXACT_SOURCE_BUILD_AND_NO_OWNER_DENY_PASS
-      - name: Save validated native host binary cache
-        if: >-
-          success() && steps.scope.outputs.required == 'true' &&
-          steps.native-cache.outputs.cache-hit != 'true' &&
-          github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ runner.temp }}/native-openocd-host-cache
-          key: native-openocd-host-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.native-key.outputs.digest }}
