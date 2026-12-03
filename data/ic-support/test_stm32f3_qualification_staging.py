@@ -17,12 +17,12 @@ spec.loader.exec_module(q)
 class Stm32F3StagingTests(unittest.TestCase):
     def test_only_reviewed_cohort_admitted(self):
         provider = q.Stm32F3QualificationProvider(ROOT)
-        self.assertEqual(len(provider.reviewed_exact_keys), 103)
+        self.assertEqual(len(provider.reviewed_exact_keys), 136)
         packet = q.load(ROOT, q.PACKET)
         for record in packet["records"]:
             key = record["icpn"]
             with self.subTest(key=key):
-                reviewed = (record["cohort"] in {"STM32F301", "STM32F302_low", "STM32F302_mid", "STM32F303_mid", "STM32F373"}
+                reviewed = (record["cohort"] in {"STM32F301", "STM32F302_low", "STM32F302_mid", "STM32F303_mid", "STM32F373", "STM32F303_low", "STM32F303_high"}
                             and record["icpn"] not in {"STM32F373V8H6", "STM32F373VBH6"})
                 self.assertEqual(provider.lookup(q.VENDOR, key) is not None, reviewed)
                 self.assertEqual(provider.describe(q.VENDOR, key)["software_state"],
@@ -57,7 +57,7 @@ class Stm32F3StagingTests(unittest.TestCase):
                           and r["package"] == "WLCSP/49")
             evidence = provider.candidate_evidence(q.VENDOR, record["icpn"])
             self.assertEqual(evidence["pin_route_candidate"], expected)
-            self.assertEqual(provider.lookup(q.VENDOR, record["icpn"]) is not None, cohort == "STM32F301")
+            self.assertIsNotNone(provider.lookup(q.VENDOR, record["icpn"]))
 
     def test_lock_tamper_rejected(self):
         paths = (q.PACKET, q.LOCK, q.CATALOG, "release/plasma-openocd-engine.json",

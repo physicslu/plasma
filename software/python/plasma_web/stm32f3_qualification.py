@@ -22,11 +22,15 @@ BATCHES = {"F3-B1": 73, "F3-B2": 67, "F3-B3": 38, "F3-B4": 14}
 IDS = {"0x439": 42, "0x438": 36, "0x422": 47, "0x446": 39, "0x432": 28}
 SIZES = (16, 32, 64, 128, 256, 384, 512)
 OPERATIONS = ("probe", "erase", "program", "read", "verify")
-REVIEWED_COHORTS = {"STM32F302_low": 14, "STM32F301": 24, "STM32F302_mid": 21, "STM32F303_mid": 23, "STM32F373": 21}
+REVIEWED_COHORTS = {"STM32F302_low": 14, "STM32F301": 24, "STM32F302_mid": 21, "STM32F303_mid": 23, "STM32F373": 21, "STM32F303_low": 11, "STM32F303_high": 22}
 EXCLUDED_EXACT = frozenset({"STM32F373V8H6", "STM32F373VBH6"})
 GEOMETRY_PROFILES = {size: f"data/ic-support/profiles/memory-geometry/stm32f3-{size}k-2kpage-v1.json"
-                     for size in (32, 64, 128, 256)}
+                     for size in (32, 64, 128, 256, 384, 512)}
 REVIEWED_PROFILE_BLOBS = {
+    "data/ic-support/profiles/programming/stm32f3-f303x6x8-flash-v1.json": "e97afe9e02a67449192c5df2e675ec47ce9bdfc4",
+    "data/ic-support/profiles/programming/stm32f3-f303xde-flash-v1.json": "df16019a4c327d69314523fce3a6515026b584a8",
+    "data/ic-support/profiles/memory-geometry/stm32f3-384k-2kpage-v1.json": "573ffdda36fc488639cd35d16a2e26f9b95107db",
+    "data/ic-support/profiles/memory-geometry/stm32f3-512k-2kpage-v1.json": "61fd37d02e53ba5e9fc8ef2d365415276207de6b",
     "data/ic-support/profiles/programming/stm32f3-f373xx-flash-v1.json": "074aa0b22e9a15bb5245b9cf76bf80852bc941a6",
     "data/ic-support/profiles/programming/stm32f3-f302x6x8-flash-v1.json": "222ec6a190945c0546cd33e3a08cf3343dd8ab46",
     "data/ic-support/profiles/memory-geometry/stm32f3-32k-2kpage-v1.json": "f087619baeb7061dd6ac1ac1b42c9c93271649d9",
@@ -38,6 +42,10 @@ REVIEWED_PROFILE_BLOBS = {
     "data/ic-support/profiles/memory-geometry/stm32f3-256k-2kpage-v1.json": "85b860677f64bee795176ee782f52e4af6f588e0"
 }
 REVIEWED_DOC_HASHES = {
+    "ds_f303_low": "a2ef8412ae529745ef0a2ef0b77484e9b0156724e7cf10fc3f357101d0767f11",
+    "errata_06": "45f4c65267856101c30b8e7db8d6cc242bb511cc8ec76d9d18668487b52474f5",
+    "ds_f303_high": "5009ea08fac5eb658a49a2a777342f76ddcb94a3277eef398f944872f647062c",
+    "errata_11": "cdee5ab39c850ad8f5758c8ea0d753cf6e9ccf337c65118adea0f0991a93ccad",
     "rm0313": "ac19ca36a6d134701ba7ee587df82cea19d9aca38d9e4f4ce671c93915a67387",
     "ds_f373": "fd00ebf096b21764702ea8171724732890f01b884834bfa6f42ed2853a305866",
     "errata_00": "188a891b7d121e1996ab509444759faf730f5be8548c3ebea91acfbd504f9c0d",
@@ -54,6 +62,93 @@ REVIEWED_DOC_HASHES = {
     "errata_01": "4d118005fdf1d2d847cc82033463cfca80b2eae2bc42e352aea4cd00eb1492cf"
 }
 REVIEWED_COHORT_EVIDENCE = {
+    "STM32F303_low": {
+        "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f303x6x8-flash-v1.json",
+        "geometry_paths": [
+            "data/ic-support/profiles/memory-geometry/stm32f3-32k-2kpage-v1.json",
+            "data/ic-support/profiles/memory-geometry/stm32f3-64k-2kpage-v1.json"
+        ],
+        "reviewed_rev_ids": [
+            "0x1001"
+        ],
+        "pin_routes": {
+            "LQFP/32": [
+                "23",
+                "24"
+            ],
+            "LQFP/48": [
+                "34",
+                "37"
+            ],
+            "LQFP/64": [
+                "46",
+                "49"
+            ],
+            "WLCSP/49": [
+                "C2",
+                "A1"
+            ]
+        },
+        "source_ids": [
+            "rm0316",
+            "ds_f303_low",
+            "errata_06"
+        ],
+        "runtime_limits": [
+            "Exact capacity and DEV_ID/REV_ID required; no driver fallback or override authority",
+            "Halted main-Flash operations only; no whole-bank erase because pinned driver selects mass erase",
+            "RDP0 and WRP unprotected required; no option mutation or unlock",
+            "SWD only; VDD 2.4–3.6 V is a conservative qualification subset of the datasheet range, VDDA >= VDD; target clock and flash wait states valid",
+            "12 KiB work area within 12 KiB main SRAM; no CCM or work-area enlargement; halted exclusive loader scope",
+            "No installed runtime enforcement claim"
+        ]
+    },
+    "STM32F303_high": {
+        "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f303xde-flash-v1.json",
+        "geometry_paths": [
+            "data/ic-support/profiles/memory-geometry/stm32f3-384k-2kpage-v1.json",
+            "data/ic-support/profiles/memory-geometry/stm32f3-512k-2kpage-v1.json"
+        ],
+        "reviewed_rev_ids": [
+            "0x1003"
+        ],
+        "pin_routes": {
+            "LQFP/64": [
+                "46",
+                "49"
+            ],
+            "LQFP/100": [
+                "72",
+                "76"
+            ],
+            "LQFP/144": [
+                "105",
+                "109"
+            ],
+            "UFBGA/100": [
+                "A11",
+                "A10"
+            ],
+            "WLCSP/100": [
+                "E3",
+                "C2"
+            ]
+        },
+        "source_ids": [
+            "rm0316",
+            "ds_f303_high",
+            "errata_11"
+        ],
+        "runtime_limits": [
+            "Exact capacity and DEV_ID/REV_ID required; no driver fallback or override authority",
+            "Halted main-Flash operations only; no whole-bank erase because pinned driver selects mass erase",
+            "RDP0 and WRP unprotected required; no option mutation or unlock",
+            "SWD only; VDD 2.4–3.6 V is a conservative qualification subset of the datasheet range, VDDA >= VDD; target clock and flash wait states valid",
+            "12 KiB work area within 64 KiB main SRAM; no CCM or work-area enlargement; halted exclusive loader scope",
+            "ES0261: CPU clock >= 100 kHz and prefetch buffer always enabled during qualified operations; pinned CFG reset-init enables PRFTBE and 64 MHz clock; reject incompatible reset/clock paths",
+            "No installed runtime enforcement claim"
+        ]
+    },
     "STM32F373": {
         "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f373xx-flash-v1.json",
         "geometry_paths": [
@@ -416,7 +511,7 @@ class Stm32F3QualificationProvider:
                     and data["electrical"]["vdd_programming_v"] == {"min": 2.4, "max": 3.6}
                     and data["work_area"]["start"] == "0x20000000"
                     and data["work_area"]["size_bytes"] == 12288
-                    and data["work_area"]["available_sram_bytes"] >= 16384
+                    and data["work_area"]["available_sram_bytes"] >= data["work_area"]["size_bytes"]
                     and data["required_operations"] == list(OPERATIONS)
                     and data["disallowed_operations"] == BLOCKED,
                     "programming profile semantics: " + cohort)

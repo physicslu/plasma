@@ -108,12 +108,12 @@ class ProgrammingQualificationRegistryTests(unittest.TestCase):
 
     def test_default_registry_preserves_st_77_and_adds_f4_l2_without_downgrading_l3(self):
         registry = get_default_programming_qualification_registry()
-        self.assertEqual(registry.summary["reviewed_exact_icpns"], 1440)
-        self.assertEqual(registry.summary["catalog_level_2_programmable_exact_icpns"], 1439)
+        self.assertEqual(registry.summary["reviewed_exact_icpns"], 1473)
+        self.assertEqual(registry.summary["catalog_level_2_programmable_exact_icpns"], 1472)
         self.assertEqual(registry.summary["catalog_level_3_verified_exact_icpns"], 77)
         self.assertEqual(registry.summary["catalog_level_3_direct_hil_exact_icpns"], 1)
         self.assertEqual(registry.summary["catalog_level_3_family_ready_exact_icpns"], 76)
-        self.assertEqual(registry.summary["catalog_level_counts"], {"0": 204, "1": 4242, "2": 1362, "3": 77})
+        self.assertEqual(registry.summary["catalog_level_counts"], {"0": 204, "1": 4209, "2": 1395, "3": 77})
 
         blue_pill = registry.describe("STMicroelectronics", "STM32F103C8T6")
         self.assertEqual(blue_pill["catalog_level"], 3)
@@ -313,8 +313,8 @@ def test_stm32g0_four_batches_exact_source_qualification_and_negative_admission(
         assert provider.lookup("STMicroelectronics", icpn) is None
     for icpn in ("STM32G0B1", "STM32G0B1CB", "STM32G0B1CBT6-NONEXISTENT"):
         assert registry.describe("STMicroelectronics", icpn)["catalog_level"] not in (2, 3)
-    assert registry.summary["catalog_level_counts"] == {"0": 204, "1": 4242,
-                                                          "2": 1362, "3": 77}
+    assert registry.summary["catalog_level_counts"] == {"0": 204, "1": 4209,
+                                                          "2": 1395, "3": 77}
 
 
 def test_stm32f4_387_exact_sector_and_admission() -> None:
@@ -543,17 +543,17 @@ def test_stm32f2_packet_and_official_source_lock_fail_closed(tmp_path: Path) -> 
         Stm32F2QualificationProvider(catalog, tmp_path)
 
 
-def test_stm32f3_reviewed_four_cohorts_exact_admission() -> None:
+def test_stm32f3_reviewed_cohorts_exact_admission() -> None:
     from plasma_web.stm32f3_qualification import Stm32F3QualificationProvider, PACKET
     root = Path(__file__).resolve().parents[3]
     catalog = get_default_device_catalog()
     provider = Stm32F3QualificationProvider(root, catalog)
     registry = get_default_programming_qualification_registry()
     records = json.loads((root / PACKET).read_text())["records"]
-    assert len(provider.reviewed_exact_keys) == 103
+    assert len(provider.reviewed_exact_keys) == 136
     for record in records:
         key = record["icpn"]
-        reviewed = (record["cohort"] in {"STM32F301", "STM32F302_low", "STM32F302_mid", "STM32F303_mid", "STM32F373"}
+        reviewed = (record["cohort"] in {"STM32F301", "STM32F302_low", "STM32F302_mid", "STM32F303_mid", "STM32F373", "STM32F303_low", "STM32F303_high"}
                             and record["icpn"] not in {"STM32F373V8H6", "STM32F373VBH6"})
         result = registry.describe("STMicroelectronics", key)
         assert result["catalog_level"] == (2 if reviewed else 1)
