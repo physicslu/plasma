@@ -2,6 +2,9 @@
 """Read-only RAO inventory contract; no import or execution of product code."""
 import ast
 import hashlib
+import os
+import shutil
+import tempfile
 import sys
 import json
 import re
@@ -143,18 +146,120 @@ def main():
     dispatcher = text(data["execution"]["path2"]["dispatcher"])
     require("scripts/plasmactl" in dispatcher and "(?:scripts|pl|software)/" in dispatcher,
             "Path 2 entrypoint roots changed; review mapping")
-    for mapping in data["migration"]["pilot"]["mappings"]:
+    batches = [data["migration"]["pilot"], data["migration"]["batch2"]]
+    mappings = [row for batch in batches for row in batch["mappings"]]
+    require(len({row["legacy"] for row in mappings}) == len(mappings), "duplicate migration mapping")
+    require({row["source"] for row in data["inventory"] if row.get("entrypoint_kind") == "compatibility"}
+            == {row["legacy"] for row in mappings}, "unmapped compatibility entry")
+    for mapping in mappings:
         old, new = mapping["legacy"], mapping["canonical"]
         row = next(x for x in data["inventory"] if x["source"] == old)
         require(row.get("canonical_source") == new, "migration mapping mismatch")
         require(not (ROOT / old).is_symlink() and not (ROOT / new).is_symlink(),
                 "Path 2 compatibility must be a regular file")
         require(new in text(old), "fixed canonical entrypoint missing")
+    batch2_regression(data["migration"]["batch2"])
     unresolved = [row["source"] for row in data["inventory"] if row["component"] == "review"]
     print(f"RAO ownership: PASS ({len(tracked)} tracked source/entrypoint files; {len(closure)} Bootstrap inputs; "
           f"{len(required)} known product-capable scripts; {len(unresolved)} migration holds)")
     for path in unresolved:
         print("MIGRATION_HOLD:", path)
+
+def batch2_regression(batch):
+    # Never execute provisioners, remote observers or HIL tools here. Check the
+    # actual implementations and fixed wrappers, then use existing hosted tests
+    # for their behavior. The Cloud test below uses only temporary fake tools.
+    for mapping in batch["mappings"]:
+        old, new = mapping["legacy"], mapping["canonical"]
+        for path in (old, new):
+            if path.endswith(".py"):
+                compile(text(path), path, "exec")
+            else:
+                subprocess.run(["bash", "-n", str(ROOT / path)], check=True, timeout=5)
+            require((ROOT / path).stat().st_mode & 0o777 == int(mapping["mode"][-3:], 8),
+                    "entrypoint mode mismatch: " + path)
+        source = text(old)
+        if old.endswith(".py"):
+            expected = ('#!/usr/bin/env python3\n'
+                        '"""Fixed legacy entrypoint for the same-checkout engineering implementation."""\n'
+                        'from pathlib import Path as _Path\n\n'
+                        f'_canonical = _Path(__file__).resolve().parents[1] / "{new}"\n'
+                        '__file__ = str(_canonical)\n'
+                        'exec(compile(_canonical.read_bytes(), __file__, "exec"))\n')
+        else:
+            expected = ('#!/usr/bin/env bash\n'
+                        '# RAO-3A-2: fixed legacy entrypoint, same-checkout implementation.\n'
+                        'set -Eeuo pipefail\n'
+                        'script_path="$(readlink -f "${BASH_SOURCE[0]}")"\n'
+                        'repo="$(cd "$(dirname "$script_path")/.." && pwd)"\n'
+                        f'exec bash "$repo/{new}" "$@"\n')
+        require(source == expected, "compatibility entrypoint changed: " + old)
+    for route in batch["routing"]:
+        source = text(route["workflow"])
+        for old, new in route["pairs"]:
+            require(source.count(f'- "{old}"') == source.count(f'- "{new}"') > 0,
+                    "canonical trigger parity missing: " + new)
+    # The legacy Work Order deliberately continues to name the real, unmoved
+    # login helper. Do not substitute a wrapper into its source allowance.
+    order = json.loads(text("specs/engineering-dispatch/work-orders/hil-a2-cpu-only-r1.json"))
+    require("scripts/plasma-codex-z2-login.py" in order["scope"]["allow_repo_paths"],
+            "HIL A2 source allowance changed; review migration hold")
+    cloud_regression(batch["mappings"])
+    print(f'RAO-3A-2: {len(batch["mappings"])} fixed entrypoints, syntax, modes, routing and Cloud fixture PASS')
+
+
+def cloud_regression(mappings):
+    # Full setup/maintenance/test CLI equivalence without real package installs,
+    # external commands, SWPC, devices or network. All inputs are temporary.
+    with tempfile.TemporaryDirectory(prefix="rao-cloud-") as td:
+        root = Path(td) / "checkout"
+        outside = Path(td)
+        bin_dir = outside / "bin"
+        bin_dir.mkdir()
+        log = outside / "calls"
+        fixture = '#!/usr/bin/env bash\nprintf "%s|%s|%s\\n" "${0##*/}" "$PWD" "$*" >> "$RAO_CLOUD_LOG"\n'
+        for name in ("fake-python", "node", "npm"):
+            path = bin_dir / name
+            path.write_text(fixture, encoding="utf-8")
+            path.chmod(0o755)
+        python = root / "software/python/.venv/bin/python"
+        python.parent.mkdir(parents=True)
+        python.write_text(fixture, encoding="utf-8")
+        python.chmod(0o755)
+        vinext = root / "software/web/node_modules/.bin/vinext"
+        vinext.parent.mkdir(parents=True)
+        vinext.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        vinext.chmod(0o755)
+        tests = root / "scripts/tests"
+        tests.mkdir(parents=True)
+        for name in ("test-repository-secret-safety.sh", "test-plasmactl-config.sh"):
+            (tests / name).write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        cloud = [row for row in mappings if "/cloud/" in row["canonical"]]
+        for row in cloud:
+            for relative in (row["legacy"], row["canonical"]):
+                path = root / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(ROOT / relative, path)
+        env = dict(os.environ, PATH=str(bin_dir) + ":/usr/bin:/bin",
+                   PLASMA_CLOUD_PYTHON="fake-python", RAO_CLOUD_LOG=str(log))
+        for row in cloud:
+            def run(relative):
+                log.write_text("", encoding="utf-8")
+                result = subprocess.run(["bash", str(root / relative)], cwd=outside,
+                                        env=env, capture_output=True, timeout=15)
+                return result.returncode, result.stdout, result.stderr, log.read_text()
+            legacy, canonical = run(row["legacy"]), run(row["canonical"])
+            require(legacy == canonical and legacy[0] == 0 and not legacy[2],
+                    "Cloud compatibility regression: " + row["legacy"])
+            require(str(root / "software/web") + "|" in legacy[3],
+                    "Cloud Web cwd drift")
+            if row["legacy"].endswith("test.sh"):
+                require(str(root) + "|-m pytest -q software/python/tests pl/tests" in legacy[3],
+                        "Cloud pytest cwd drift")
+            else:
+                require(str(root / "software/python") + "[dev]" in legacy[3],
+                        "Cloud Python project path drift")
+
 
 def pilot_regression():
     data = json.loads(MANIFEST.read_text(encoding="utf-8"))
