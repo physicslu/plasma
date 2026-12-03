@@ -359,3 +359,44 @@ sources. Existing Catalog tests still run before candidate publication. The
 snapshot verifier reads the artifact against its trusted revision and never
 updates a Manager database. Controller/Render consumer integration and the
 Wheelhouse, Console and PL contracts remain in progress.
+
+### CBO-1D — owner-approved CI deduplication (follow-on to CBO-1C)
+
+Merge approval remains the second and final owner gate. A successful merge
+closes the PR; post-merge publication is not a new approval or completion gate.
+PR acceptance is the authoritative validation path. For an already accepted
+merge tree, do not repeat identical build/test work on branch push and main
+push. Evidence reuse is conditional on the exact tested checkout/tree,
+workflow and input identities, successful required jobs, trusted producer,
+and immutable artifact digests. Preserve manual, scheduled, hardware and
+explicit research workflows and validation that has no equivalent PR
+evidence. Branch pushes without a PR require a deliberate routing decision;
+do not silently disable uncovered validation.
+
+Observed duplicate example: PR #1632's tested merge tree and actual main
+merge share tree d725fe3ad7a3ca8d63e0116a836789e642fa7925; both executed
+seven workflows successfully. The post-merge runs also have main-only
+archive/cache responsibilities. CBO-1D must separate those responsibilities
+from repeated validation and integrate CBO-1C's trusted artifact promotion.
+A PR artifact does not become trusted merely by being named main: promotion
+must bind the actual merged PR and validated source tree, verify original
+producer run/job/attempt/artifact identities, and execute only the existing
+authorized publisher. Preserve original producer provenance and current
+Release Identity; if identity depends on the commit SHA, repack or perform
+the affected necessary check rather than falsely relabeling an old artifact.
+
+Work remaining: inventory all workflow event/branch/path routes and distinguish
+pure validation, mixed validation/publication, manual and unique jobs;
+remove duplicate entrypoints only where coverage is proven; integrate
+publication/archives with CBO-1C and validate merge-tree match/mismatch,
+missing evidence, direct-main changes and untrusted artifacts. No third Gate,
+deployment or physical operations. This is an approved follow-on scope, not a
+claim that duplicate triggers have already been removed.
+
+Catalog consumer: the existing manual Control Station Linux packaging job
+can resolve a verified exact-input snapshot before entering its isolated
+loopback namespace, then supply the artifact and revision to the canonical
+runtime packager. On miss it retains canonical publication. macOS/Windows
+and Render/SWPC live preparation are unchanged; no cross-platform cache
+compatibility or live deployment claim. The ICPN workflow also exercises
+local cold-to-warm restore of actual product snapshot bytes on a miss.

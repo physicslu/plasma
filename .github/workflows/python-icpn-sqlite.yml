@@ -165,6 +165,41 @@ jobs:
           key="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["build_inputs_sha256"])' "$RUNNER_TEMP/catalog-component-receipt.json")"
           echo "key=$key" >> "$GITHUB_OUTPUT"
 
+      - name: Exercise real cold-to-warm Catalog payload (isolated fixture)
+        if: steps.catalog-cache.outputs.mode == 'MISS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import importlib.util, json, os, sys
+          from pathlib import Path
+          spec = importlib.util.spec_from_file_location("catalog_cache_fixture", "scripts/ci/component-artifact-cache.py")
+          cache = importlib.util.module_from_spec(spec)
+          sys.modules[spec.name] = cache
+          spec.loader.exec_module(cache)
+          root = Path(os.environ["RUNNER_TEMP"])
+          cold = root / "catalog-component"
+          warm = root / "catalog-component-warm-fixture"
+          sealed = root / "catalog-component-sealed"
+          receipt = json.loads((sealed / "receipt.json").read_bytes())
+          inputs = cache.catalog_inputs(cache.ROOT)
+          identity = dict(source_sha=os.environ["GITHUB_SHA"],
+                          repository=os.environ["GITHUB_REPOSITORY"],
+                          run_id=int(os.environ["GITHUB_RUN_ID"]),
+                          run_attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]))
+          assert cache.unpack(sealed, warm, inputs, **identity) == receipt
+          assert cache.tree_records(cold) == cache.tree_records(warm)
+          # Wrong source identity must not materialize a product snapshot.
+          bad = root / "catalog-component-wrong-producer"
+          try:
+              cache.unpack(sealed, bad, inputs, **dict(identity, source_sha="0"*40))
+          except cache.CacheError:
+              assert not bad.exists()
+          else:
+              raise AssertionError("wrong producer accepted")
+          print("Catalog cold/warm exact snapshot bytes + wrong producer rejection PASS")
+          PY
+
       - name: Verify product Catalog snapshot and retain original provenance
         run: python scripts/ci/component-artifact-cache.py verify --component icpn-catalog --payload "$RUNNER_TEMP/catalog-component"
 

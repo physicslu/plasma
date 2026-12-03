@@ -10,6 +10,7 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   runtime-package:
@@ -62,13 +63,41 @@ jobs:
         run: >-
           python scripts/control-station-wheelhouse.py build
           --project software/python --wheelhouse "${{ runner.temp }}/controller-wheelhouse"
+      # Restore outside the isolated network namespace. The release assembler
+      # consumes only a verified snapshot/revision pair, not a mutable database.
+      # Other host/ABI combinations retain the existing canonical publisher.
+      - name: Resolve trusted Catalog snapshot for Linux Controller packaging
+        if: runner.os == 'Linux'
+        id: catalog-cache
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mode="$(python scripts/ci/component-artifact-cache.py restore --component icpn-catalog \
+            --payload "$RUNNER_TEMP/controller-catalog-component" \
+            --receipt "$RUNNER_TEMP/controller-catalog-receipt.json")"
+          [[ "$mode" == HIT || "$mode" == MISS ]]
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "Controller Catalog snapshot: $mode" >> "$GITHUB_STEP_SUMMARY"
       - name: Build and clean-extract Controller wheel release (Linux isolated loopback)
         if: runner.os == 'Linux'
+        env:
+          CATALOG_MODE: ${{ steps.catalog-cache.outputs.mode }}
         run: |
+          set -euo pipefail
+          catalog_args=()
+          if [[ "$CATALOG_MODE" == HIT ]]; then
+            root="$RUNNER_TEMP/controller-catalog-component"
+            revision="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["revision_sha256"])' "$root/product-revision.json")"
+            catalog_args=(--catalog-artifact "$root/product.sqlite3" --catalog-revision "$revision")
+          else
+            [[ "$CATALOG_MODE" == MISS ]]
+          fi
           sudo unshare --net -- bash -c 'ip link set lo up; exec "$@"' _ \
             "$(command -v python)" scripts/control-station-runtime-acceptance.py \
             --work-dir "$RUNNER_TEMP/controller-wheel-candidate" \
-            --wheelhouse "$RUNNER_TEMP/controller-wheelhouse"
+            --wheelhouse "$RUNNER_TEMP/controller-wheelhouse" "${catalog_args[@]}"
       - name: Build and clean-extract Controller wheel release (platform smoke only)
         if: runner.os != 'Linux'
         run: >-

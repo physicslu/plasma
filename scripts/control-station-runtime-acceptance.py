@@ -43,9 +43,15 @@ def _git_sha(repo_root: Path) -> str:
     return completed.stdout.strip()
 
 
-def run_acceptance(*, repo_root: Path, work_dir: Path, wheelhouse: Path) -> dict[str, object]:
+def run_acceptance(*, repo_root: Path, work_dir: Path, wheelhouse: Path,
+                   catalog_artifact: Path | None = None,
+                   catalog_revision: str | None = None) -> dict[str, object]:
     repo_root = repo_root.resolve()
     work_dir = work_dir.resolve()
+    if (catalog_artifact is None) != (catalog_revision is None):
+        raise AcceptanceError("Catalog artifact and trusted revision must be supplied together")
+    if catalog_artifact is not None and catalog_artifact.resolve().is_relative_to(work_dir):
+        raise AcceptanceError("Catalog artifact must be outside disposable acceptance work directory")
     if work_dir.exists():
         shutil.rmtree(work_dir)
     work_dir.mkdir(parents=True)
@@ -74,6 +80,8 @@ def run_acceptance(*, repo_root: Path, work_dir: Path, wheelhouse: Path) -> dict
         standalone_console=standalone,
         output_dir=work_dir / "runtime",
         wheelhouse=wheelhouse,
+        catalog_artifact=catalog_artifact,
+        catalog_revision=catalog_revision,
     )
 
     build_timestamp = (
@@ -126,6 +134,7 @@ def run_acceptance(*, repo_root: Path, work_dir: Path, wheelhouse: Path) -> dict
         "console": "vinext-standalone",
         "manager": "offline-wheelhouse-venv",
         "source_tree_runtime_dependency": False,
+        "catalog_input": "verified-supplied-snapshot" if catalog_artifact is not None else "canonical-publisher",
     }
 
 
@@ -135,9 +144,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--work-dir", type=Path, required=True)
     parser.add_argument("--wheelhouse", type=Path, required=True,
                         help="qualify the platform-specific wheel release; not product publication")
+    parser.add_argument("--catalog-artifact", type=Path)
+    parser.add_argument("--catalog-revision")
     args = parser.parse_args(argv)
     try:
-        result = run_acceptance(repo_root=args.repo_root, work_dir=args.work_dir, wheelhouse=args.wheelhouse)
+        result = run_acceptance(repo_root=args.repo_root, work_dir=args.work_dir, wheelhouse=args.wheelhouse,
+                                catalog_artifact=args.catalog_artifact, catalog_revision=args.catalog_revision)
     except Exception as exc:
         print(f"control-station-runtime-acceptance: {exc}", file=sys.stderr)
         return 2

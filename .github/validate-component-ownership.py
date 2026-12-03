@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Read-only RAO inventory contract; no import or execution of product code."""
 import ast
+import hashlib
+import sys
 import json
 import re
 import subprocess
@@ -88,6 +90,17 @@ def check(data, tracked, required):
     by_path = {row["source"]: row["component"] for row in rows}
     for row in rows:
         require(row["component"] in groups, "unknown component: " + row["source"])
+    for row in rows:
+        if row.get("entrypoint_kind") == "compatibility":
+            target = row.get("canonical_source")
+            require(row["source"].startswith("scripts/") and
+                    isinstance(target, str) and target.startswith("tools/engineering/") and
+                    target in by_path and by_path[target] == row["component"],
+                    "invalid compatibility target: " + row["source"])
+            require(next(x for x in rows if x["source"] == target).get("entrypoint_kind") == "canonical",
+                    "compatibility target is not canonical")
+            require(groups[row["component"]]["shipment_policy"] == "not-product",
+                    "engineering compatibility entry has product shipment role")
     for path in required:
         require(path in by_path, "shipped script absent: " + path)
         require(groups[by_path[path]]["shipment_policy"] == "product-capable",
@@ -96,8 +109,9 @@ def check(data, tracked, required):
 def main():
     data = json.loads(MANIFEST.read_text(encoding="utf-8"))
     tracked = {p for p in subprocess.check_output(
-        ["git", "ls-files", "-z", "--", "scripts"], cwd=ROOT
+        ["git", "ls-files", "-z", "--", "scripts", "tools/engineering"], cwd=ROOT
     ).decode().split("\0") if p}
+    require(data["inventory_roots"] == ["scripts", "tools/engineering"], "inventory roots changed")
     closure = bootstrap_sources()
     for p in closure:
         require((ROOT / p).is_file(), "missing canonical Bootstrap source: " + p)
@@ -129,11 +143,57 @@ def main():
     dispatcher = text(data["execution"]["path2"]["dispatcher"])
     require("scripts/plasmactl" in dispatcher and "(?:scripts|pl|software)/" in dispatcher,
             "Path 2 entrypoint roots changed; review mapping")
+    for mapping in data["migration"]["pilot"]["mappings"]:
+        old, new = mapping["legacy"], mapping["canonical"]
+        row = next(x for x in data["inventory"] if x["source"] == old)
+        require(row.get("canonical_source") == new, "migration mapping mismatch")
+        require(not (ROOT / old).is_symlink() and not (ROOT / new).is_symlink(),
+                "Path 2 compatibility must be a regular file")
+        require(new in text(old), "fixed canonical entrypoint missing")
     unresolved = [row["source"] for row in data["inventory"] if row["component"] == "review"]
-    print(f"RAO ownership: PASS ({len(tracked)} tracked scripts; {len(closure)} Bootstrap inputs; "
+    print(f"RAO ownership: PASS ({len(tracked)} tracked source/entrypoint files; {len(closure)} Bootstrap inputs; "
           f"{len(required)} known product-capable scripts; {len(unresolved)} migration holds)")
     for path in unresolved:
         print("MIGRATION_HOLD:", path)
 
+def pilot_regression():
+    data = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    registry = json.loads(text("specs/engineering-dispatch/development-tasks-v1.json"))
+    # Read the pinned expected byte-stream identities from the existing registry.
+    tasks = registry["tasks"]
+    mappings = data["migration"]["pilot"]["mappings"]
+    for mapping in mappings:
+        old, new = mapping["legacy"], mapping["canonical"]
+        if old.endswith("local-ai-harness"):
+            for path in (old, new):
+                subprocess.run(["bash", "scripts/tests/test-local-ai-harness.sh", str(ROOT / path)],
+                               cwd=ROOT, check=True, timeout=60)
+            continue
+        if old.endswith("plasma_path3_session_resume_probe.py"):
+            args = ["--help"]  # never execute the manual Codex diagnostic
+        else:
+            args = []
+        def run(path):
+            return subprocess.run([sys.executable, "-I", "-S", str(ROOT / path), *args],
+                                  cwd=ROOT, capture_output=True, timeout=10, check=False)
+        legacy, canonical = run(old), run(new)
+        require((legacy.returncode, legacy.stdout, legacy.stderr) ==
+                (canonical.returncode, canonical.stdout, canonical.stderr),
+                "CLI regression: " + old)
+        require(legacy.returncode == 0 and not legacy.stderr, "CLI failed: " + old)
+        if not args:
+            task = next(x for x in tasks.values() if x.get("script") == old)
+            require(hashlib.sha256(legacy.stdout).hexdigest() == task["expected_stdout_sha256"],
+                    "Path 2 registered stdout digest changed: " + old)
+    # Existing synthetic executor test imports the legacy module; no real Codex.
+    subprocess.run([sys.executable, "-B", "scripts/tests/test_plasma_development_dispatch.py",
+                    "Path3SessionResumeHostOnlyProbe"], cwd=ROOT, check=True, timeout=90)
+    print("RAO-3A-1 pilot CLI and synthetic Import regressions: PASS")
+
+
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] == ["--pilot-regression"]:
+        pilot_regression()
+    else:
+        require(not sys.argv[1:], "unknown argument")
+        main()
