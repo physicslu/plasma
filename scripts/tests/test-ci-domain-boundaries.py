@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import ast
 import json
+import os
+import subprocess
+import textwrap
 import importlib.util
 import shutil
 import tempfile
@@ -284,10 +287,16 @@ def validate_component_build_boundaries() -> None:
     def paths_for(workflow: str, event: str) -> list[str]:
         section = workflow.split(f"  {event}:\n", 1)[1]
         result = []
+        in_paths = False
         for line in section.splitlines():
             if line and not line.startswith("    "):
                 break
-            if line.strip().startswith('- "'):
+            if line == "    paths:":
+                in_paths = True
+                continue
+            if line.startswith("    ") and not line.startswith("      "):
+                in_paths = False
+            if in_paths and line.strip().startswith('- "'):
                 result.append(line.strip().split('"', 2)[1])
         return result
 
@@ -342,20 +351,85 @@ def validate_component_build_boundaries() -> None:
                         raise SystemExit(f"{name}/{event}: actual payload input not routed: {path}")
     for event in ("pull_request", "push"):
         paths = paths_for(read("web-tests.yml"), event)
+        assert "**" not in paths, "branch globs are not path globs"
         assert routes(paths, "utilities/plasmactl/backends/plasmactl-integration")
-        assert not routes(paths, "scripts/plasmactl")
+        assert not routes(paths, "scripts/plasmactl"), (event, paths)
         assert routes(paths, "software/web/app/devices/ic-selector.tsx")
+        catalog_paths = paths_for(read("python-icpn-sqlite.yml"), event)
+        for path in catalog:
+            assert routes(catalog_paths, path), f"{event}: excluded PS module lacks Catalog owner: {path}"
     require_count(read("python-tests.yml"),
                   "if: steps.wheelhouse-scope.outputs.required == 'true'", 3,
                   owner="Controller wheelhouse test scope")
     require(read("web-tests.yml"), "node --test software/web/tests/source-integration.test.mjs",
             owner="SWPC integration source-only Web contract")
 
+
+def validate_component_job_scope() -> None:
+    """Execute the actual Workflow shell routers on synthetic Git commits."""
+    def shell(workflow: str, step: str) -> str:
+        section = read(workflow).split(f"      - name: {step}\n", 1)[1]
+        block = section.split("        run: |\n", 1)[1]
+        lines = []
+        for line in block.splitlines():
+            if line and not line.startswith("          "):
+                break
+            lines.append(line)
+        return textwrap.dedent("\n".join(lines))
+
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        env = dict(os.environ, GIT_AUTHOR_NAME="CI fixture",
+                   GIT_AUTHOR_EMAIL="ci@example.invalid", GIT_COMMITTER_NAME="CI fixture",
+                   GIT_COMMITTER_EMAIL="ci@example.invalid")
+        def git(*args: str) -> str:
+            return subprocess.check_output(["git", *args], cwd=root, env=env, text=True).strip()
+        git("init", "-q")
+        git("commit", "--allow-empty", "-qm", "base")
+        base = git("rev-parse", "HEAD")
+        output = root / "scope-output"
+        cases = (
+            ("scripts/codex-cloud-worker.sh", False, False),
+            ("scripts/mock-cd.py", False, False),
+            ("software/python/tests/test_unrelated.py", False, False),
+            ("utilities/plasmactl/backends/plasmactl-integration", False, False),
+            ("software/python/plasma_manager/asgi.py", True, False),
+            ("software/python/plasma_server/mock_ppu.py", True, False),
+            ("software/python/plasma_web/catalog_sqlite_repository.py", True, False),
+            ("software/web/app/devices/ic-selector.tsx", False, True),
+        )
+        wheel = shell("python-tests.yml", "Scope Controller wheelhouse acceptance")
+        web = shell("web-tests.yml", "Scope Web build versus integration-source contract")
+        for path, wheel_expected, web_expected in cases:
+            git("reset", "--hard", base)
+            target = root / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("fixture")
+            git("add", path)
+            git("commit", "-qm", path)
+            for code, key, expected in ((wheel, "required", wheel_expected), (web, "web", web_expected)):
+                output.write_text("")
+                summary = root / "step-summary"
+                subprocess.run(["bash", "-c", code], cwd=root,
+                               env=dict(env, EVENT_NAME="push", BASE_SHA=base, PR_HEAD_SHA="",
+                                        GITHUB_OUTPUT=str(output), GITHUB_STEP_SUMMARY=str(summary)), check=True)
+                actual = output.read_text().strip()
+                assert actual == f"{key}={str(expected).lower()}", (path, actual)
+        # Unavailable comparison must fail closed to full validation.
+        for code, key in ((wheel, "required"), (web, "web")):
+            output.write_text("")
+            subprocess.run(["bash", "-c", code], cwd=root,
+                           env=dict(env, EVENT_NAME="push", BASE_SHA="0"*40, PR_HEAD_SHA="",
+                                    GITHUB_OUTPUT=str(output), GITHUB_STEP_SUMMARY=str(root / "step-summary")), check=True)
+            assert output.read_text().strip() == f"{key}=true"
+
+
 def main() -> int:
     validate_catalog_family_trigger_parity()
     validate_workstream_registry()
     validate_p1_path_filter_contracts()
     validate_component_build_boundaries()
+    validate_component_job_scope()
 
     python_tests = read("python-tests.yml")
     pl_host = read("pl-z2-swd-gpio.yml")

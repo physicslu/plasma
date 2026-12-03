@@ -200,6 +200,7 @@ jobs:
           )
           ci_boundaries = any(
               path in ci_boundary_exact
+              or path.startswith("utilities/plasmactl/backends/")
               or path.startswith(".github/workflows/device-catalog-")
               for path in changed
           )
