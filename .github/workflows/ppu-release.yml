@@ -143,6 +143,8 @@ jobs:
 
       - name: Build PPU runtime on exact-input cache miss
         if: steps.runtime-cache.outputs.mode == 'MISS'
+        env:
+          EXPECTED_COMPONENT_KEY: ${{ steps.runtime-cache.outputs.key }}
         shell: bash
         run: |
           set -euo pipefail
@@ -151,6 +153,7 @@ jobs:
           python scripts/ci/component-artifact-cache.py seal --component ppu-runtime \
             --payload "$runtime" --receipt "$RUNNER_TEMP/ppu-component-receipt.json" \
             --sealed "$RUNNER_TEMP/ppu-component-sealed"
+          python -c 'import json,os,sys; assert json.load(open(sys.argv[1]))["build_inputs_sha256"] == os.environ["EXPECTED_COMPONENT_KEY"]' "$RUNNER_TEMP/ppu-component-receipt.json"
 
       - name: Validate PPU runtime regardless of cache result
         shell: bash

@@ -32,8 +32,10 @@ SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 SHA40 = re.compile(r"[0-9a-f]{40}\Z")
 MAX_BYTES = 128 * 1024 * 1024
 PPU = "ppu-runtime"
+CATALOG = "icpn-catalog"
 TRUSTED_WORKFLOWS = {
     PPU: {".github/workflows/ppu-release.yml", ".github/workflows/z2-ps-release.yml"},
+    CATALOG: {".github/workflows/python-icpn-sqlite.yml"},
 }
 
 
@@ -146,6 +148,65 @@ def ppu_inputs(repo):
                                          "license_sha256": digest(license_text.encode("utf-8"))}}}
 
 
+def catalog_inputs(repo):
+    # Reuse the actual publisher export closure. Be conservative until the
+    # publisher's transitive evidence/import closure has a narrower contract.
+    import sqlite3
+    import tomllib
+    publisher = load_script(repo / "scripts/control-station-runtime.py", "component_catalog_publisher")
+    package_root = repo / "software/python"
+    project = tomllib.loads((package_root / "pyproject.toml").read_text(encoding="utf-8"))
+    paths = ["scripts/control-station-runtime.py", "scripts/ci/component-artifact-cache.py",
+             "software/python/pyproject.toml"]
+    for package in project["tool"]["setuptools"]["packages"]:
+        prefix = "software/python/" + package
+        paths.extend(prefix + "/" + name for name, record in
+                     tree_records(repo / prefix, ignore_python_cache=True).items()
+                     if not record.get("directory"))
+    with tempfile.TemporaryDirectory(prefix="component-catalog-inputs-") as temporary:
+        exported = Path(temporary)
+        publisher._export_canonical_catalog(repo, exported)
+        data = tree_records(exported)
+    # The Python publisher uses the actual current checkout and its installed
+    # dependencies. Keep dependency evidence conservative (no network solve).
+    ppu = load_script(repo / "scripts/ppu-runtime.py", "component_catalog_yaml")
+    version, license_text = ppu._pyyaml_license()
+    return {"schema": SCHEMA, "component": CATALOG, "target": "sqlite-product-v5",
+            "files": committed_files(repo, paths), "exported_inputs": data,
+            "toolchain": {"python": sys.version, "abi": sys.implementation.cache_tag,
+                          "os": platform.system(), "machine": platform.machine(),
+                          "sqlite": sqlite3.sqlite_version, "libc": platform.libc_ver()},
+            "dependencies": {"PyYAML": {"version": version,
+                                         "files": tree_records(ppu._yaml_package_dir(), ignore_python_cache=True),
+                                         "license_sha256": digest(license_text.encode("utf-8"))}}}
+
+
+def component_inputs(repo, component):
+    return ppu_inputs(repo) if component == PPU else catalog_inputs(repo)
+
+
+def verify_component(payload, component, repo=ROOT):
+    if component == PPU:
+        load_script(repo / "scripts/ppu-runtime.py", "component_restore_ppu").validate_runtime(payload)
+    elif component == CATALOG:
+        require(set(tree_records(payload)) == {"product.sqlite3", "product-revision.json"},
+                "unexpected Catalog artifact members")
+        metadata = json.loads((payload / "product-revision.json").read_bytes())
+        require(set(metadata) == {"revision_sha256"} and
+                type(metadata["revision_sha256"]) is str and SHA256.fullmatch(metadata["revision_sha256"]),
+                "invalid Catalog revision identity")
+        # Invoke the existing read-only product schema, integrity and revision
+        # verifier. Never activate or replace an existing Manager database.
+        subprocess.run([sys.executable, "-I", "-B", "-c",
+                        "import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); "
+                        "from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository; "
+                        "CatalogSqliteShadowRepository(Path(sys.argv[2])).read_product_snapshot(expected_revision=sys.argv[3])",
+                        str(repo / "software/python"), str(payload / "product.sqlite3"),
+                        metadata["revision_sha256"]], check=True)
+    else:
+        raise CacheError("component verifier not implemented")
+
+
 def key_for(inputs):
     return digest(encoded(inputs))
 
@@ -159,6 +220,7 @@ def seal(payload, destination, inputs, *, source_sha, repository, run_id, run_at
     require(SHA40.fullmatch(source_sha) and re.fullmatch(r"[^/]+/[^/]+", repository)
             and type(run_id) is int and run_id > 0 and type(run_attempt) is int and run_attempt > 0,
             "invalid producer identity")
+    verify_component(payload, inputs["component"])
     records = tree_records(payload)
     require(records, "empty payload")
     destination.mkdir(parents=True, exist_ok=False)
@@ -227,10 +289,7 @@ def unpack(sealed, output, inputs, *, source_sha, repository, run_id, run_attemp
             directory.chmod(mode)
         # The canonical component validator is also run before the output
         # becomes visible to the existing release producer.
-        if inputs["component"] == PPU:
-            load_script(ROOT / "scripts/ppu-runtime.py", "component_restore_ppu").validate_runtime(root)
-        else:
-            raise CacheError("component restore validator not implemented")
+        verify_component(root, inputs["component"])
         root.rename(output)
     return receipt
 
@@ -246,7 +305,7 @@ def trusted_run(run, repository, component):
             (run.get("repository") or {}).get("full_name") == repository and
             str(run.get("path", "")).split("@", 1)[0] in TRUSTED_WORKFLOWS[component] and
             isinstance(run.get("head_sha"), str) and SHA40.fullmatch(run["head_sha"]) and
-            type(run.get("run_attempt")) is int and run["run_attempt"] > 0)
+            type(run.get("run_attempt")) is int and run["run_attempt"] == 1)
 
 
 def restore(repo, inputs, output, receipt_path, repository):
@@ -264,7 +323,8 @@ def restore(repo, inputs, output, receipt_path, repository):
         run = json.loads(gh(f"repos/{repository}/actions/runs/{run_id}"))
         if not trusted_run(run, repository, inputs["component"]):
             continue
-        require(run["id"] == run_id, "producer run identity mismatch")
+        require(run["id"] == run_id and (item.get("workflow_run") or {}).get("head_sha") == run["head_sha"],
+                "producer run identity mismatch")
         ancestry = subprocess.run(["git", "-C", str(repo), "merge-base", "--is-ancestor",
                                    run["head_sha"], "HEAD"], check=False)
         require(ancestry.returncode == 0, "producer is not an ancestor of this checkout")
@@ -300,18 +360,23 @@ def restore(repo, inputs, output, receipt_path, repository):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("inputs", "restore", "seal"):
+    for name in ("inputs", "restore", "seal", "verify"):
         cmd = sub.add_parser(name)
-        cmd.add_argument("--component", choices=[PPU], required=True)
+        cmd.add_argument("--component", choices=[PPU, CATALOG], required=True)
         cmd.add_argument("--repo", type=Path, default=ROOT)
         if name != "inputs":
             cmd.add_argument("--payload", type=Path, required=True)
+        if name in ("restore", "seal"):
             cmd.add_argument("--receipt", type=Path, required=True)
         if name == "seal":
             cmd.add_argument("--sealed", type=Path, required=True)
     args = parser.parse_args()
     try:
-        inputs = ppu_inputs(args.repo.resolve())
+        if args.command == "verify":
+            verify_component(args.payload, args.component, args.repo.resolve())
+            print("VERIFIED")
+            return 0
+        inputs = component_inputs(args.repo.resolve(), args.component)
         if args.command == "inputs":
             print(key_for(inputs))
         elif args.command == "restore":

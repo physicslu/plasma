@@ -352,6 +352,10 @@ cold/warm fixture does not publish a trusted cache. The first trusted main
 candidate must still complete its run before reuse. No cross-platform reuse,
 manual device operations, new publishing authority or change to Root policy.
 
-Catalog, Controller wheelhouse, Console and PL contracts are subsequent
-CBO-1C work in the same owner-approved scope; no cache bypass is claimed for
-those components until their input and verifier contracts are exercised.
+The independent ICPN SQLite workflow can use the same exact-key transport for
+an immutable schema-v5 product snapshot. Its conservative input inventory
+reuses the publisher's committed data/evidence export and all Python package
+sources. Existing Catalog tests still run before candidate publication. The
+snapshot verifier reads the artifact against its trusted revision and never
+updates a Manager database. Controller/Render consumer integration and the
+Wheelhouse, Console and PL contracts remain in progress.
