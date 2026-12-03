@@ -5,6 +5,7 @@ No OpenOCD build, network, device or product ARMv7 cache access is needed.
 """
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -137,7 +138,7 @@ def test_product_workflow_reuses_exact_release_cache_and_never_compiles_x86() ->
     order = [engine.index(name) for name in (
         "Restore the pinned ARMv7 engine artifact",
         "Restore sealed ARMv7 compile by exact input identity",
-        "Compile without cache (independent cold replica)",
+        "Compile ARMv7 on cold miss or explicit reproducibility",
         "Verify candidate and record actual reuse mode",
     )]
     assert order == sorted(order)
@@ -146,10 +147,14 @@ def test_product_workflow_reuses_exact_release_cache_and_never_compiles_x86() ->
     assert "steps.artifact-cache.outputs.cache-hit != 'true' && steps.compile-cache.outputs.cache-matched-key == ''" in engine
     assert "steps.key.outputs.pin_matches == 'true'" in engine
     assert "PINNED_ARTIFACT_REUSED" in engine and "SEALED_COMPILE_REUSED" in engine
-    assert 'if [ "$mode_a" = COLD_COMPILE ] && [ "$mode_b" = COLD_COMPILE ]' in engine
+    assert 'test "$mode_a" = COLD_COMPILE' in engine
+    assert 'test "$mode_b" = COLD_COMPILE' in engine
+    assert 'test ! -e "$secondary"' in engine
+    assert "replica: ${{ fromJSON(needs.scope.outputs.replicas) }}" in engine
+    assert engine.count("needs.scope.outputs.force_repro != 'true'") == 2
     assert "no fresh independent reproducibility claim" in engine
     assert "needs: [build, compare]" in engine
-    for name in ("Save independently verified sealed compile", "Save pinned ARMv7 artifact"):
+    for name in ("Save pin-verified sealed compile", "Save pinned ARMv7 artifact"):
         section = engine.split("      - name: " + name, 1)[1].split("\n      - name:", 1)[0]
         assert "github.ref == 'refs/heads/main'" in section
         assert "actions/cache/save@v4" in section
@@ -166,3 +171,126 @@ def test_fixed_x86_rpc_tool_is_independent_of_product_pins() -> None:
     assert "test_openocd_rpc_worker_real.py" in rpc
     assert "build-plasma-openocd.sh" not in rpc
     assert "plasma-openocd-engine-artifacts.json" not in rpc
+
+
+ENGINE_WORKFLOW = (ROOT / ".github/workflows/plasma-openocd-engine.yml").read_text()
+ENGINE_SPEC = "release/plasma-openocd-engine.json"
+RECIPE = "scripts/build-plasma-openocd.sh"
+
+
+def engine_step(name: str) -> str:
+    section = ENGINE_WORKFLOW.split("      - name: " + name + "\n", 1)[1]
+    return textwrap.dedent(section.split("\n      - ", 1)[0].split("        run: |\n", 1)[1])
+
+
+def replica_policy(repo: Path, event: str, base: str, head: str, request: bool = False) -> dict:
+    output = repo.parent / "replica-output"
+    output.write_text("")
+    subprocess.run(["bash", "-c", engine_step("Decide ARMv7 replica policy")],
+                   cwd=repo, check=True,
+                   env=dict(os.environ, EVENT_NAME=event, BASE_SHA=base, PR_HEAD_SHA=head,
+                            REQUEST_REPRO=str(request).lower(), GITHUB_OUTPUT=str(output)))
+    return dict(line.split("=", 1) for line in output.read_text().splitlines())
+
+
+@pytest.fixture
+def engine_history(history: tuple[Path, str]) -> tuple[Path, str, dict]:
+    repo, _ = history
+    spec = json.loads((ROOT / ENGINE_SPEC).read_text())
+    commit(repo, ENGINE_SPEC, json.dumps(spec))
+    base = commit(repo, RECIPE, "# baseline recipe\n")
+    return repo, base, spec
+
+
+@pytest.mark.parametrize("change,expected", [
+    ("native", False), ("test", False), ("admission", False),
+    ("packaging", False), ("qualification", False), ("x86-image", False),
+    ("upstream", True), ("arm-image", True), ("apt", True),
+    ("flags", True), ("recipe", True),
+])
+def test_replica_policy_on_actual_synthetic_merge(engine_history, change, expected) -> None:
+    repo, base, spec = engine_history
+    git(repo, "checkout", "-b", "candidate")
+    if change in ("native", "test", "admission", "recipe"):
+        path = {"native": "software/native/swd/probe.c",
+                "test": "software/python/tests/probe.py",
+                "admission": "scripts/z2/plasma_swd_site_admission.py",
+                "recipe": RECIPE}[change]
+        head = commit(repo, path, "changed\n")
+    else:
+        if change in ("packaging", "qualification"):
+            spec[change]["probe"] = "delta"
+        elif change == "upstream":
+            spec["upstream"]["commit"] = "a" * 40
+        elif change in ("x86-image", "arm-image"):
+            arch = "x86_64" if change == "x86-image" else "armv7l"
+            spec["compile"]["images"][arch] += "-changed"
+        elif change == "apt":
+            spec["compile"]["apt_packages"].append("probe")
+        elif change == "flags":
+            spec["compile"]["cflags"] += " -O3"
+        head = commit(repo, ENGINE_SPEC, json.dumps(spec))
+    git(repo, "checkout", "main")
+    commit(repo, "docs/unrelated-main.md", "other merged work\n")
+    git(repo, "merge", "--no-ff", "candidate", "-m", "synthetic merge")
+    policy = replica_policy(repo, "pull_request", base, head)
+    assert json.loads(policy["replicas"]) == (["a", "b"] if expected else ["a"])
+    assert policy["force_repro"] == str(expected).lower()
+    # A protected-main push does not repeat independent PR verification.
+    assert replica_policy(repo, "push", base, "") == {"replicas": '["a"]', "force_repro": "false"}
+
+
+def test_replica_policy_explicit_dispatch_and_unknown_pr(engine_history) -> None:
+    repo, base, _ = engine_history
+    assert replica_policy(repo, "workflow_dispatch", "", "", True) == {
+        "replicas": '["a","b"]', "force_repro": "true"}
+    assert replica_policy(repo, "workflow_dispatch", "", "", False) == {
+        "replicas": '["a"]', "force_repro": "false"}
+    with pytest.raises(subprocess.CalledProcessError):
+        replica_policy(repo, "pull_request", base, "0" * 40)
+
+
+@pytest.mark.parametrize("force,mode_a,mode_b,same,ok", [
+    (False, "PINNED_ARTIFACT_REUSED", None, True, True),
+    (False, "SEALED_COMPILE_REUSED", None, True, True),
+    (False, "COLD_COMPILE", None, True, True),
+    (False, "COLD_COMPILE", "COLD_COMPILE", True, False),
+    (True, "COLD_COMPILE", "COLD_COMPILE", True, True),
+    (True, "COLD_COMPILE", None, True, False),
+    (True, "PINNED_ARTIFACT_REUSED", "COLD_COMPILE", True, False),
+    (True, "COLD_COMPILE", "SEALED_COMPILE_REUSED", True, False),
+    (True, "COLD_COMPILE", "COLD_COMPILE", False, False),
+])
+def test_compare_requires_independent_outputs_only_when_requested(
+    tmp_path, force, mode_a, mode_b, same, ok,
+) -> None:
+    # Exercise the actual workflow shell policy with a stand-in verifier.
+    # Real artifact verification/check-pin is independently tested in v3.
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    python = fake / "python"
+    python.write_text("#!/bin/sh\nprintf '%s\\n' \"$2\" >> \"$VERIFY_TRACE\"\nexit 0\n")
+    python.chmod(0o755)
+    trace = tmp_path / "trace"
+    out = tmp_path / "output"
+    for replica, mode in (("a", mode_a), ("b", mode_b)):
+        if mode is None:
+            continue
+        directory = tmp_path / "repro" / f"plasma-openocd-armv7l-{replica}"
+        directory.mkdir(parents=True)
+        artifact = directory / "plasma-openocd-test-linux-armv7l.tar.gz"
+        artifact.write_bytes(b"same" if same or replica == "a" else b"different")
+        Path(str(artifact) + ".sha256").write_text("stand-in\n")
+        (directory / "build-mode.txt").write_text(mode + "\n")
+    result = subprocess.run(
+        ["bash", "-c", engine_step("Verify pinned primary and any required independent replica")],
+        env=dict(os.environ, PATH=f"{fake}:{os.environ['PATH']}", ARCH="armv7l",
+                 FORCE_REPRO=str(force).lower(), RUNNER_TEMP=str(tmp_path),
+                 GITHUB_OUTPUT=str(out), VERIFY_TRACE=str(trace)),
+        capture_output=True, text=True)
+    assert (result.returncode == 0) is ok, result.stderr
+    if ok:
+        assert trace.read_text().splitlines() == ["verify", "check-pin"] * (2 if force else 1)
+        assert ("cold=true" in out.read_text()) == (mode_a == "COLD_COMPILE")
+        assert ("independent cold replicas identical" in result.stdout) is force
+

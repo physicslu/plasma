@@ -17,7 +17,7 @@ PLASMA currently maintains two OpenOCD Engines:
 ## Decision
 
 1. **One Production Engine.** PLASMA OpenOCD = OpenOCD upstream + PLASMA Native Adapter Driver + `plasma_*` extension CFG, and it is a functional superset of the Generic engine.
-2. **One build contract.** There is one upstream baseline, one source tree, one build pipeline and one artifact contract. These produce per-architecture binaries: x86_64 for Host-only work and ARMv7 for PPU production.
+2. **One build contract.** There is one upstream baseline, one source tree, one build pipeline and one artifact contract for ARMv7 PPU production. The build script retains the ability to produce x86_64 artifacts for explicit offline investigation, but routine CI uses a separately pinned upstream x86 OpenOCD test tool for dummy/Tcl RPC only; the historical x86 Unified Engine pin remains historical evidence, not a current production qualification claim. See the CI lifecycle amendment below.
 3. **Lifecycle.** The #1584 lifecycle applies to the Unified engine: reproducible, content-addressed, fully pinned, immutable, relocatable and air-gapped install, with a structured pre-install refusal.
 4. **Rebuild triggers.** A rebuild is triggered only by real Engine build inputs. A change to the Admission script repackages the engine (giving a new `engine_id`) but never recompiles it.
 5. **Selection.** Root-owned Engine selection stays the only selection authority. There is no automatic fallback and no guessing from directory names.
@@ -53,3 +53,9 @@ PLASMA is in development, so no backward compatibility with the Generic engine o
   - KL25 stays L1 CANDIDATE. Its Host-only parse uses the real SWD-capable `remote_bitbang` adapter under `noinit`, and the JTAG-only dummy adapter is kept as a negative control. The official CFG is unchanged.
   - Rollback to a pre-Unified Runtime restores that Runtime's own control plane and the previous selection-record bytes.
 - **Deferred:** U5 (independent engine release); #1585 is separate.
+
+## CI lifecycle amendment (PR #1626)
+
+- Routine ARMv7 Engine CI uses one replica: exact pinned artifact cache, then sealed compile cache for the current build-input identity, then one cold build if both miss. Every artifact must match the pin and pass current air-gapped ARMv7 qualification. Main-only cache publication remains pin-verified; no cache reuse is represented as fresh independent reproducibility.
+- PR changes to the ARMv7 upstream baseline, submodule, compiler image, packages, prefix, configure flags, CFLAGS or build recipe require two independent cold replicas (both caches bypassed). Native-driver-only, test, admission, CFG and packaging changes do not impose dual compilation. Explicit workflow dispatch with `reproducibility=true` also forces two independent cold builds and identical pinned outputs. A protected main push uses routine CI rather than repeating the PR's independent proof. Historic evidence is retained; newly changed inputs still require the corresponding actual qualification.
+- The separately SHA256-pinned x86 RPC tool does not qualify current PLASMA native drivers. Current driver integration and ownership-denial checks belong to ARMv7 Engine qualification; the prior x86 qualification artifact is historical only. No change to runtime deployment, IC support levels, hardware admission or the two owner approval gates.
