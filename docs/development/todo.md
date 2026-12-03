@@ -6,6 +6,26 @@ An item leaves this register only when its backend invariant, recovery semantics
 
 ## High Priority
 
+### Manager Performance — PPU-level Job Status Aggregation and Deterministic Admission Tests
+
+**Status:** TODO / DESIGN NOT IMPLEMENTED — owner requested 2026-12-03 following RAO-3A-2 (#1635). **Priority:** P1 performance/scale follow-up, subject to measured impact. This documentation entry does not authorize implementation, a protocol change, deployment or hardware operation.
+
+**Verified baseline:** At main `cf59648cb685edc7043062113566e715de7b63a6`, `software/python/plasma_manager/programming_batch.py` uses a single Manager Batch with shared immutable preparation, PPU-scoped Resource Reservation, and independent Site lanes (`_run_units`). `software/python/plasma_manager/programming.py` still submits individual Jobs (`_submit_once`, `POST /api/jobs` with one `site_id`) and polls individual Job status (`_poll_job`, `GET /api/status?job=<job_id>`, default interval 1 s). Manager Batch is not a PPU bulk-submission or status aggregation protocol. Audit actual Gateway capabilities and all consumers before selecting the least-complex implementation.
+
+**Scale model:** 8 PPU × 8 Site = 64 simultaneous Job lanes as a design target, not qualified hardware capacity. At one status request per active Job per second, 64 requests/s nominal; one aggregate status request per PPU per second would reduce this to 8 requests/s (87.5% fewer status requests), or 80 requests/s at 100 ms polling. These are idealized counts, excluding admission, submission, retries, transfer, Fleet, resource and recovery traffic, not measured performance.
+
+**Proposed scope for separate Gate 1:**
+
+- Evaluate reuse of existing PPU Gateway status/read contracts first; if needed, design one bounded, authenticated PPU-level multi-Job status read, keyed by Job ID and Site identity, preserving terminal evidence and error semantics. Define freshness/sequence, maximum response size, retention, partial/missing results and compatibility explicitly.
+- Coalesce same-PPU polling in Manager using one bounded observation service per active PPU, fan out validated per-Job status to independent Site lanes; do not introduce a PPU-wide Cycle barrier or move global Batch scheduling into PPU. Evaluate an event-driven transport only if measured polling performance warrants it.
+- Preserve independent Site admission/release, Resource Reservation, Job Binding, exact terminal outcome, SAFE_OFF, durable accounting, cancellation, timeout and OUTCOME_UNKNOWN/no-blind-resend behavior. Shared stale/missing/wrong-identity results must not authorize hardware or mark a Job PASS; a PPU observation failure must not corrupt another PPU's status. Do not conflate Fleet summary with authoritative Job status.
+- Keep single-Job submission semantics by default. Separately benchmark whether a multi-Job submission API is justified; do not add it merely because the status path is aggregated.
+- Measure status request rate, response size, Manager/PPU CPU/memory, p50/p95/p99 terminal-to-next-submit latency, throughput, fairness and failure recovery at 1/2/4/8 PPU × 1/2/4/8 Sites, including short Jobs; select polling interval from evidence instead of hard-coding a 100 ms product target.
+
+**Current timing-test debt:** RAO-3A-2 candidate `1c5fbba6a6e01891fca65cfba72ddd294afe697e`, Python CI [run 47133757185](https://github.com/physicslu/plasma/actions/runs/47133757185), attempt 1: `test_programming_site_admission.py::test_t7_a_two_second_old_snapshot_does_not_hold_a_released_site` failed its first-terminal-to-third-submit bound (2.630433371 s versus 2.5 s = 2 × 1 s Job polling + 0.5 s tolerance), although all three Cycles passed. Attempt 2 passed on the unchanged HEAD. The test was unchanged, and the Manager modules were identical to synchronized main; this is evidence of a timing-sensitive failure, not proof of runner load or absence of an upstream regression. Separate deterministic functional admission tests (controlled clock/sleep, preserve stale-Fleet rejection and authoritative Site release assertions) from measured latency/throughput acceptance. Do not simply relax the threshold or hide the failure.
+
+**Closure:** Separate approved design and implementation PR, deterministic positive/negative and fault-injection tests (multiple simultaneous Jobs, mixed terminal states, missing/stale/wrong identity, PPU disconnect, cancellation, UNKNOWN, restart/reconcile, slow peer), scale benchmark with before/after evidence, and synchronized Manager/Gateway/operator documentation. Real SWPC/PPU/HIL performance remains NOT_RUN until separately authorized and measured. No WBS count change, CI trigger optimization, or implementation in this TODO record.
+
 ### Unified PLASMA OpenOCD Engine — Final Consolidation (Gate 1 2026-11-30, U3+U4+U6)
 
 **Status:** U1 (#1588) and U2 (#1590, deployed, HIL H0–H7 PASS) merged. Final Consolidation is implemented in a Draft PR: Generic and Legacy Native product paths removed; validators, Catalog provider (`plasma-openocd` 0.12.0+dev 5088db4c), L2 source lock (v2 re-binds v1), KL25 CFG lock and L3 (v2 re-binds the U2 HIL) moved to the Unified engine. Design: [§21](../architecture/plasma-unified-openocd-engine-gate1.md), [ADR-0011](../adr/0011-unified-plasma-openocd-engine.md).
