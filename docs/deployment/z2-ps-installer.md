@@ -462,5 +462,15 @@ approved). The existing `scripts/product-release.py archive` operation preserves
 an explicitly approved set by release ID, target and exact SHA-256; a verified
 manifest is published only after all requested bytes are present. The full PS
 Kit includes Python and OpenOCD. Archive PASS is byte-integrity evidence only,
-not a new release approval or authorization to deploy. Automatic release
-publication/retention integration is tracked in #1613.
+not a new release approval or authorization to deploy. The root is provisioned
+once by the SWPC owner (`root:root 0755` `/storage/plasma`, `gordon:plasma-codex-io
+2775` `deploy/`); the tool never creates it and fails closed when it is missing,
+unwritable or short of space. Published bytes are read-only (0444).
+
+Release publication: on a trusted `main` push/dispatch, the existing
+`z2-ps-release.yml` and `ppu-bootstrap.yml` workflows each run one
+`swpc-release-archive` job on the SWPC runner that archives this run's complete
+PS Kit, factory Bootstrap bundle and diagnostic kit under
+`releases/<release-id>/pynq-z2/` by the producer's detached sidecar, recording
+repository/workflow/run provenance. FPGA/Resource bundles have no CI release
+pipeline yet; archive an approved bundle with the same CLI and a pinned digest.
