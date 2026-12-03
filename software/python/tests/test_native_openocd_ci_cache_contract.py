@@ -128,3 +128,41 @@ def test_python_ci_never_builds_or_caches_openocd_executable() -> None:
     release = (ROOT / ".github/workflows/z2-ps-release.yml").read_text()
     assert "Restore the pinned engine artifact" in release
     assert "Restore the sealed compile for repackaging" in release
+
+
+def test_product_workflow_reuses_exact_release_cache_and_never_compiles_x86() -> None:
+    engine = (ROOT / ".github/workflows/plasma-openocd-engine.yml").read_text()
+    assert engine.count("architecture: [armv7l]") == 3
+    assert "architecture: [x86_64" not in engine
+    order = [engine.index(name) for name in (
+        "Restore the pinned ARMv7 engine artifact",
+        "Restore sealed ARMv7 compile by exact input identity",
+        "Compile without cache (independent cold replica)",
+        "Verify candidate and record actual reuse mode",
+    )]
+    assert order == sorted(order)
+    assert "plasma-openocd-engine-artifact-v1-armv7l-" in engine
+    assert "plasma-openocd-compile-v1-armv7l-${{ steps.key.outputs.build_inputs_sha256 }}-" in engine
+    assert "steps.artifact-cache.outputs.cache-hit != 'true' && steps.compile-cache.outputs.cache-matched-key == ''" in engine
+    assert "steps.key.outputs.pin_matches == 'true'" in engine
+    assert "PINNED_ARTIFACT_REUSED" in engine and "SEALED_COMPILE_REUSED" in engine
+    assert 'if [ "$mode_a" = COLD_COMPILE ] && [ "$mode_b" = COLD_COMPILE ]' in engine
+    assert "no fresh independent reproducibility claim" in engine
+    assert "needs: [build, compare]" in engine
+    for name in ("Save independently verified sealed compile", "Save pinned ARMv7 artifact"):
+        section = engine.split("      - name: " + name, 1)[1].split("\n      - name:", 1)[0]
+        assert "github.ref == 'refs/heads/main'" in section
+        assert "actions/cache/save@v4" in section
+
+
+def test_fixed_x86_rpc_tool_is_independent_of_product_pins() -> None:
+    rpc = SOURCE.split("      - name: Test real Tcl RPC using pinned Ubuntu x86 OpenOCD\n", 1)[1]
+    rpc = rpc.split("\n      - name:", 1)[0]
+    assert "version=0.12.0-1build2" in rpc
+    assert "expected=a4af4cfc6f280c508d3053141f2cb5fdf05e0f06e3158fade4e1612bf260c317" in rpc
+    assert "sha256sum --strict -c -" in rpc
+    assert 'apt-get download "openocd:amd64=$version"' in rpc
+    assert "grep -w dummy" in rpc
+    assert "test_openocd_rpc_worker_real.py" in rpc
+    assert "build-plasma-openocd.sh" not in rpc
+    assert "plasma-openocd-engine-artifacts.json" not in rpc
