@@ -25,6 +25,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   route-ppu-network:
@@ -125,13 +126,35 @@ jobs:
           software/python/tests/test_manager_ps_only_topology.py
           software/python/tests/test_product_release.py
 
-      - name: Build and validate PPU runtime
+      - name: Restore trusted exact-input PPU runtime component
+        id: runtime-cache
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          key="$(python scripts/ci/component-artifact-cache.py inputs --component ppu-runtime)"
+          mode="$(python scripts/ci/component-artifact-cache.py restore --component ppu-runtime \
+            --payload "$RUNNER_TEMP/plasma-ppu-runtime" --receipt "$RUNNER_TEMP/ppu-component-receipt.json")"
+          [[ "$mode" == HIT || "$mode" == MISS ]]
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "PPU Runtime component cache: $mode ($key)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build PPU runtime on exact-input cache miss
+        if: steps.runtime-cache.outputs.mode == 'MISS'
         shell: bash
         run: |
           set -euo pipefail
           runtime="$RUNNER_TEMP/plasma-ppu-runtime"
           python scripts/ppu-runtime.py build --output-dir "$runtime"
-          python scripts/ppu-runtime.py validate "$runtime"
+          python scripts/ci/component-artifact-cache.py seal --component ppu-runtime \
+            --payload "$runtime" --receipt "$RUNNER_TEMP/ppu-component-receipt.json" \
+            --sealed "$RUNNER_TEMP/ppu-component-sealed"
+
+      - name: Validate PPU runtime regardless of cache result
+        shell: bash
+        run: python scripts/ppu-runtime.py validate "$RUNNER_TEMP/plasma-ppu-runtime"
 
       - name: Build canonical linux-armv7l PPU release
         id: release
@@ -347,6 +370,7 @@ jobs:
         with:
           name: plasma-ppu-acceptance-${{ steps.release.outputs.identity }}-attempt-${{ github.run_attempt }}
           path: |
+            ${{ runner.temp }}/ppu-component-receipt.json
             ${{ runner.temp }}/plasma-ppu-environment-fingerprint.json
             ${{ runner.temp }}/plasma-ppu-network-phase1.json
             ${{ runner.temp }}/plasma-ppu-network-phase2.json
@@ -369,3 +393,20 @@ jobs:
             ${{ steps.release.outputs.installer_sidecar }}
           if-no-files-found: error
           retention-days: 14
+
+      # Publish an immutable candidate only after the existing full PPU
+      # acceptance. The restore path additionally requires successful main run
+      # completion and independent GitHub artifact metadata/digest.
+      - name: Publish qualified PPU runtime component (trusted main only)
+        if: >
+          steps.runtime-cache.outputs.mode == 'MISS' &&
+          github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-component-v1-ppu-runtime-${{ steps.runtime-cache.outputs.key }}
+          path: |
+            ${{ runner.temp }}/ppu-component-sealed/payload.tar
+            ${{ runner.temp }}/ppu-component-sealed/receipt.json
+          if-no-files-found: error
+          retention-days: 30

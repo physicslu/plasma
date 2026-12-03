@@ -188,3 +188,62 @@ def test_validate_runtime_accepts_runtime_without_catalog_manifest_section(tmp_p
     output = tmp_path / "runtime"
     runtime.build_runtime(repo_root=ROOT, output_dir=output)
     assert runtime.validate_runtime(output)["role"] == "ppu"
+
+
+def test_component_cache_cold_warm_cross_commit_and_corruption(tmp_path: Path, monkeypatch) -> None:
+    cache_path = ROOT / "scripts/ci/component-artifact-cache.py"
+    spec = importlib.util.spec_from_file_location("ppu_component_cache_test", cache_path)
+    assert spec and spec.loader
+    cache = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cache)
+    # Real producer bytes and canonical validator; test fixture does not
+    # publish anything into GitHub Actions or formal product storage.
+    inputs = cache.ppu_inputs(ROOT)
+    cold = tmp_path / "cold"
+    runtime.build_runtime(repo_root=ROOT, output_dir=cold)
+    producer = "a" * 40
+    sealed = tmp_path / "sealed"
+    identity = dict(source_sha=producer, repository="physicslu/plasma", run_id=1, run_attempt=1)
+    receipt = cache.seal(cold, sealed, inputs, **identity)
+    warm = tmp_path / "warm"
+    monkeypatch.setattr(runtime, "build_runtime", lambda **kw: pytest.fail("warm path rebuilt"))
+    restored = cache.unpack(sealed, warm, inputs, **identity)
+    assert restored == receipt
+    assert cache.tree_records(warm) == cache.tree_records(cold)
+    # A different release commit is not a different component input. The
+    # actual full checkout SHA remains a distinct producer receipt field.
+    assert cache.key_for(inputs) == receipt["build_inputs_sha256"]
+    with pytest.raises(cache.CacheError, match="identity mismatch"):
+        cache.unpack(sealed, tmp_path / "wrong-producer", inputs,
+                     **dict(identity, source_sha="b" * 40))
+    changed = {**inputs, "target": "linux-x86_64"}
+    with pytest.raises(cache.CacheError, match="identity mismatch"):
+        cache.unpack(sealed, tmp_path / "wrong-target", changed, **identity)
+    changed = {**inputs, "files": {**inputs["files"], "synthetic.py": {"sha256": "0"*64, "mode": 420}}}
+    assert cache.key_for(changed) != cache.key_for(inputs)
+    with pytest.raises(cache.CacheError, match="identity mismatch"):
+        cache.unpack(sealed, tmp_path / "stale-input", changed, **identity)
+    with (sealed / "payload.tar").open("ab") as stream:
+        stream.write(b"corruption")
+    with pytest.raises(cache.CacheError, match="digest mismatch"):
+        cache.unpack(sealed, tmp_path / "corrupt", inputs, **identity)
+    assert not (tmp_path / "corrupt").exists()
+
+
+def test_component_cache_rejects_untrusted_producer_runs() -> None:
+    cache_path = ROOT / "scripts/ci/component-artifact-cache.py"
+    spec = importlib.util.spec_from_file_location("ppu_component_cache_trust_test", cache_path)
+    assert spec and spec.loader
+    cache = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cache)
+    repository = "physicslu/plasma"
+    run = {"status": "completed", "conclusion": "success", "head_branch": "main",
+           "event": "push", "head_repository": {"full_name": repository},
+           "repository": {"full_name": repository}, "path": ".github/workflows/z2-ps-release.yml",
+           "head_sha": "a"*40, "run_attempt": 1}
+    assert cache.trusted_run(run, repository, cache.PPU)
+    for change in ({"event": "pull_request"}, {"head_branch": "agent/pr"},
+                   {"conclusion": "failure"}, {"status": "in_progress"},
+                   {"head_repository": {"full_name": "other/plasma"}},
+                   {"path": ".github/workflows/mock-cd.yml"}):
+        assert not cache.trusted_run({**run, **change}, repository, cache.PPU)

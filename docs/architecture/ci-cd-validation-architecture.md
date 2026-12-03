@@ -327,3 +327,31 @@ platform-specific package acceptance remains explicit. CBO-1B unifies the PPU pr
 ### CBO-1B single PPU producer
 
 The existing Z2 PS workflow owns the union of the former automatic PPU and Z2 inputs. Its original Z2 paths retain Kit scope; the marked PPU-only additions select acceptance without unnecessary Python/Engine/Kit jobs. Unknown diff identity and manual Z2 dispatch select the full Kit. The existing PPU release workflow is reusable/manual only; standalone dispatch remains explicit. The PPU producer builds and qualifies once, then publishes immutable same-run bytes. ARMv7, Network Phase 1/2 and the Kit use those bytes (tests may still create isolated packager fixtures). The Kit verifies exact source SHA, producer identity and digest. No deployment, new Root authority, or cross-run cache follows from a CI PASS.
+
+### CBO-1C — exact-input component cache (PPU candidate)
+
+The engineering-only component helper derives the PPU input identity from the
+existing package and Catalog-only exclusion inventory, canonical Bootstrap
+closure, actual PyYAML files/license, recipe and build host toolchain. It checks
+copied repository bytes against the checkout rather than using Git SHA as the
+cache key. The cached object is the Runtime payload, not a release archive;
+the existing single producer creates a fresh Release Identity v2 and all
+same-run consumers continue to verify its exact archive digest.
+
+Use the existing Actions immutable artifacts as a bounded cross-run cache:
+only the existing PPU producer may publish after its acceptance, on trusted
+main, first run attempt. Restore looks up an exact input key and independently
+validates the producing repository, workflow, completed successful main run,
+ancestor source, artifact ID and GitHub-provided ZIP digest before opening the
+sealed TAR. Missing or expired eligible artifacts are misses; malformed or
+inconsistent trusted artifacts fail closed. Every restore runs the canonical
+Runtime verifier; the normal current-release tests, QEMU and kit qualification
+remain mandatory. The receipt retains the original source SHA, run and digest,
+and is separate engineering evidence, not a new deployed format. The PR
+cold/warm fixture does not publish a trusted cache. The first trusted main
+candidate must still complete its run before reuse. No cross-platform reuse,
+manual device operations, new publishing authority or change to Root policy.
+
+Catalog, Controller wheelhouse, Console and PL contracts are subsequent
+CBO-1C work in the same owner-approved scope; no cache bypass is claimed for
+those components until their input and verifier contracts are exercised.
