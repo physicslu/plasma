@@ -5,7 +5,7 @@ import test from "node:test";
 const source = await readFile(new URL("../app/fleet/factory-console-v2.tsx", import.meta.url), "utf8");
 
 test("PMode admits Target IC through the Manager Programming Route, not a Browser capability resolver (U10)", () => {
-  assert.match(source, /const icpn = targetDevice\?\.icpn \?\? targetDevice\?\.identifier \?\? null;/);
+  assert.match(source, /const icpn = targetDevice\?\.icpn \?\? targetDevice\?\.identifier \?\? \(mockOnly \? "STM32F103C8T6" : null\);/);
   assert.match(source, /if \(!icpn\) return blocked\("no-target", "NO TARGET", "Select a Target IC\."\);/);
   assert.match(source, /const blocker = managedBatchBlocker\(managedTopology, managedRoutes\.routes, icpn,/);
   assert.doesNotMatch(source, /resolveProgrammingCapabilities|syntheticProgrammingImageAvailable|allowSyntheticMockImage/);
