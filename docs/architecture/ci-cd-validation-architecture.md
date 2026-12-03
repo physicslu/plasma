@@ -473,3 +473,20 @@ contract fixtures, not synthesis/timing/HIL evidence. No automatic Vivado
 cache bypass, producer trust promotion, build dispatch, or FPGA load is
 introduced. Until exact source-bound hardware identity and actual trusted
 host toolchain/producer evidence allow reuse, retain canonical run_generic.
+
+C06/C07 acceptance entrypoint: retain explicit full platform Controller
+runtime packaging and use the existing workflow for Linux-only PR
+qualification of changes to the narrowly enumerated packaging recipes
+and component helper. No main push trigger or new workflow; ordinary
+Web, Manager and ICPN source/data changes do not trigger this packaging
+matrix. On Console cold miss the real sealed payload is restored, compared
+byte for byte, and used for the existing Render runtime and clean-extract
+Controller release acceptance. Linux Controller packaging also consumes
+the existing verified C05 dependency/complete-wheelhouse artifacts or
+uses the canonical locked build on a miss. The Catalog consumer uses a
+trusted HIT or an isolated canonical publisher/restore fixture on MISS,
+then supplies the actual snapshot/revision pair to the current release
+assembler. Only the designated component producers may publish trusted
+cache artifacts; the secondary packaging consumer and PR cannot do so.
+Manual macOS/Windows acceptance, Render/SWPC live deployment, actual
+trusted-main HIT and future CBO-1D publication promotion remain separate.

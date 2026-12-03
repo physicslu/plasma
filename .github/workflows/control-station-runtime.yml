@@ -1,8 +1,18 @@
 name: Control Station runtime packaging acceptance
 
-# Explicit packaging acceptance: opt in through Actions > Run workflow.
+# Full platform packaging remains explicit. Only changes to the packaging
+# recipe itself require Linux host-only PR acceptance; no main push fanout.
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/control-station-runtime.yml"
+      - "scripts/ci/component-artifact-cache.py"
+      - "scripts/control-station-runtime-acceptance.py"
+      - "scripts/control-station-runtime.py"
+      - "scripts/control-station-wheelhouse.py"
+      - "software/web/scripts/build-product.mjs"
+      - "software/web/scripts/validate-product-runtime.mjs"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -17,16 +27,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os:
-          - ubuntu-latest
-          - macos-latest
-          - windows-latest
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest","macos-latest","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
 
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -67,68 +75,6 @@ jobs:
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
           echo "key=$key" >> "$GITHUB_OUTPUT"
           echo "Console product cache: $mode" >> "$GITHUB_STEP_SUMMARY"
-      - name: Run Render managed-demo runtime acceptance
-        if: runner.os == 'Linux'
-        run: python scripts/tests/test-render-runtime.py
-      - name: Run runtime packaging regression tests
-        run: >-
-          python -m pytest -q
-          software/python/tests/test_control_station_runtime.py
-          software/python/tests/test_control_station_release.py
-          software/python/tests/test_product_release.py
-          software/python/tests/test_render_deployment.py
-      - name: Verify packaged Manager Selector and committed Catalog (Linux)
-        if: runner.os == 'Linux'
-        run: >-
-          python -m pytest -q
-          software/python/tests/test_manager_device_selector.py::test_packaged_manager_serves_selector_from_its_own_catalog
-          software/python/tests/test_manager_device_selector.py::test_catalog_export_is_raw_git_blob_bytes_even_with_autocrlf
-      - name: Build platform-specific Controller release wheels
-        run: >-
-          python scripts/control-station-wheelhouse.py build
-          --project software/python --wheelhouse "${{ runner.temp }}/controller-wheelhouse"
-      # Restore outside the isolated network namespace. The release assembler
-      # consumes only a verified snapshot/revision pair, not a mutable database.
-      # Other host/ABI combinations retain the existing canonical publisher.
-      - name: Resolve trusted Catalog snapshot for Linux Controller packaging
-        if: runner.os == 'Linux'
-        id: catalog-cache
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          mode="$(python scripts/ci/component-artifact-cache.py restore --component icpn-catalog \
-            --payload "$RUNNER_TEMP/controller-catalog-component" \
-            --receipt "$RUNNER_TEMP/controller-catalog-receipt.json")"
-          [[ "$mode" == HIT || "$mode" == MISS ]]
-          echo "mode=$mode" >> "$GITHUB_OUTPUT"
-          echo "Controller Catalog snapshot: $mode" >> "$GITHUB_STEP_SUMMARY"
-      - name: Build and clean-extract Controller wheel release (Linux isolated loopback)
-        if: runner.os == 'Linux'
-        env:
-          CATALOG_MODE: ${{ steps.catalog-cache.outputs.mode }}
-        run: |
-          set -euo pipefail
-          catalog_args=()
-          if [[ "$CATALOG_MODE" == HIT ]]; then
-            root="$RUNNER_TEMP/controller-catalog-component"
-            revision="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["revision_sha256"])' "$root/product-revision.json")"
-            catalog_args=(--catalog-artifact "$root/product.sqlite3" --catalog-revision "$revision")
-          else
-            [[ "$CATALOG_MODE" == MISS ]]
-          fi
-          sudo unshare --net -- bash -c 'ip link set lo up; exec "$@"' _ \
-            "$(command -v python)" scripts/control-station-runtime-acceptance.py \
-            --work-dir "$RUNNER_TEMP/controller-wheel-candidate" \
-            --wheelhouse "$RUNNER_TEMP/controller-wheelhouse" "${catalog_args[@]}"
-      - name: Build and clean-extract Controller wheel release (platform smoke only)
-        if: runner.os != 'Linux'
-        run: >-
-          python scripts/control-station-runtime-acceptance.py
-          --work-dir "${{ runner.temp }}/controller-wheel-candidate"
-          --wheelhouse "${{ runner.temp }}/controller-wheelhouse"
-
       - name: Verify Console cold-to-warm exact payload and original build identity
         if: runner.os == 'Linux' && steps.console-cache.outputs.mode == 'MISS'
         shell: bash
@@ -151,7 +97,121 @@ jobs:
           assert cache.tree_records(warm) == cache.tree_records(cold)
           assert json.loads((warm / "console-build-provenance.json").read_bytes())["gitSha"] == os.environ["GITHUB_SHA"]
           print("Console cold/warm exact bytes and original Build SHA PASS")
+          # Run the existing Render and clean-extract release acceptance on
+          # the restored bytes, not only on the original cold-build directory.
+          cold.rename(root / "console-cold-fixture")
+          warm.rename(cold)
           PY
+      - name: Run Render managed-demo runtime acceptance
+        if: runner.os == 'Linux'
+        run: python scripts/tests/test-render-runtime.py
+      - name: Run runtime packaging regression tests
+        run: >-
+          python -m pytest -q
+          software/python/tests/test_control_station_runtime.py
+          software/python/tests/test_control_station_release.py
+          software/python/tests/test_product_release.py
+          software/python/tests/test_render_deployment.py
+      - name: Verify packaged Manager Selector and committed Catalog (Linux)
+        if: runner.os == 'Linux'
+        run: >-
+          python -m pytest -q
+          software/python/tests/test_manager_device_selector.py::test_packaged_manager_serves_selector_from_its_own_catalog
+          software/python/tests/test_manager_device_selector.py::test_catalog_export_is_raw_git_blob_bytes_even_with_autocrlf
+      - name: Build platform-specific Controller release wheels
+        if: runner.os != 'Linux'
+        run: >-
+          python scripts/control-station-wheelhouse.py build
+          --project software/python --wheelhouse "${{ runner.temp }}/controller-wheelhouse"
+      - name: Resolve qualified Controller wheel components (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cache=scripts/ci/component-artifact-cache.py
+          inputs="$RUNNER_TEMP/controller-resolved-inputs"
+          wheels="$RUNNER_TEMP/controller-wheelhouse"
+          mode="$(python "$cache" restore --component controller-wheel-inputs --payload "$inputs" --receipt "$RUNNER_TEMP/controller-inputs-receipt.json")"
+          if [[ "$mode" == MISS ]]; then
+            python scripts/control-station-wheelhouse.py resolve-inputs --project software/python --output "$inputs"
+          else
+            [[ "$mode" == HIT ]]
+          fi
+          echo "Controller input cache consumer: $mode" >> "$GITHUB_STEP_SUMMARY"
+          mode="$(python "$cache" restore --component controller-wheelhouse --resolved-inputs "$inputs" --payload "$wheels" --receipt "$RUNNER_TEMP/controller-wheelhouse-receipt.json")"
+          if [[ "$mode" == MISS ]]; then
+            python scripts/control-station-wheelhouse.py build --project software/python --wheelhouse "$wheels" --resolved-inputs "$inputs"
+          else
+            [[ "$mode" == HIT ]]
+          fi
+          echo "Controller wheelhouse cache consumer: $mode" >> "$GITHUB_STEP_SUMMARY"
+      # Restore outside the isolated network namespace. The release assembler
+      # consumes only a verified snapshot/revision pair, not a mutable database.
+      # Other host/ABI combinations retain the existing canonical publisher.
+      - name: Resolve trusted Catalog snapshot for Linux Controller packaging
+        if: runner.os == 'Linux'
+        id: catalog-cache
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mode="$(python scripts/ci/component-artifact-cache.py restore --component icpn-catalog \
+            --payload "$RUNNER_TEMP/controller-catalog-component" \
+            --receipt "$RUNNER_TEMP/controller-catalog-receipt.json")"
+          [[ "$mode" == HIT || "$mode" == MISS ]]
+          if [[ "$mode" == MISS ]]; then
+            # Isolated consumer fixture: use the canonical Publisher and
+            # the real sealed restore route; never publish a trusted cache
+            # from this secondary consumer workflow.
+            cold="$RUNNER_TEMP/controller-catalog-cold"
+            mkdir "$cold"
+            python scripts/control-station-runtime.py publish-catalog --output "$cold/product.sqlite3" > "$cold/product-revision.json"
+            python scripts/ci/component-artifact-cache.py seal --component icpn-catalog \
+              --payload "$cold" --receipt "$RUNNER_TEMP/controller-catalog-receipt.json" \
+              --sealed "$RUNNER_TEMP/controller-catalog-sealed"
+            python - <<'PY'
+          import importlib.util, os, sys
+          from pathlib import Path
+          spec = importlib.util.spec_from_file_location("controller_catalog_fixture", "scripts/ci/component-artifact-cache.py")
+          cache = importlib.util.module_from_spec(spec)
+          sys.modules[spec.name] = cache
+          spec.loader.exec_module(cache)
+          root = Path(os.environ["RUNNER_TEMP"])
+          cold = root / "controller-catalog-cold"
+          warm = root / "controller-catalog-component"
+          cache.unpack(root / "controller-catalog-sealed", warm, cache.catalog_inputs(cache.ROOT),
+                       source_sha=os.environ["GITHUB_SHA"], repository=os.environ["GITHUB_REPOSITORY"],
+                       run_id=int(os.environ["GITHUB_RUN_ID"]), run_attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]))
+          assert cache.tree_records(cold) == cache.tree_records(warm)
+          print("Controller Catalog restored consumer fixture PASS")
+          PY
+          fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "Controller Catalog snapshot: $mode" >> "$GITHUB_STEP_SUMMARY"
+      - name: Build and clean-extract Controller wheel release (Linux isolated loopback)
+        if: runner.os == 'Linux'
+        env:
+          CATALOG_MODE: ${{ steps.catalog-cache.outputs.mode }}
+        run: |
+          set -euo pipefail
+          [[ "$CATALOG_MODE" == HIT || "$CATALOG_MODE" == MISS ]]
+          root="$RUNNER_TEMP/controller-catalog-component"
+          revision="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["revision_sha256"])' "$root/product-revision.json")"
+          catalog_args=(--catalog-artifact "$root/product.sqlite3" --catalog-revision "$revision")
+          sudo unshare --net -- bash -c 'ip link set lo up; exec "$@"' _ \
+            "$(command -v python)" scripts/control-station-runtime-acceptance.py \
+            --work-dir "$RUNNER_TEMP/controller-wheel-candidate" \
+            --wheelhouse "$RUNNER_TEMP/controller-wheelhouse" "${catalog_args[@]}"
+      - name: Build and clean-extract Controller wheel release (platform smoke only)
+        if: runner.os != 'Linux'
+        run: >-
+          python scripts/control-station-runtime-acceptance.py
+          --work-dir "${{ runner.temp }}/controller-wheel-candidate"
+          --wheelhouse "${{ runner.temp }}/controller-wheelhouse"
+
       - name: Upload Console component evidence
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@v4

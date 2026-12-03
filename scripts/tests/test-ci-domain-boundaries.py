@@ -213,11 +213,10 @@ def validate_p1_path_filter_contracts() -> None:
     ):
         forbid(read(name), "docs/README.md", owner=f"P1 docs trigger: {name}")
 
-    # Packaging acceptance must be explicit, never transitively triggered by
-    # ordinary Web/Manager/ICPN changes. Product release format stays gated on
-    # the narrow release manifest/source contract.
+    # Full installer acceptance stays explicit. The Controller runtime
+    # packaging recipe alone needs Linux PR acceptance; ordinary Web,
+    # Manager and Catalog changes must not fan out into packaging.
     for name in (
-        "control-station-runtime.yml",
         "macos-control-station-installer.yml",
         "windows-control-station-installer.yml",
     ):
@@ -225,6 +224,25 @@ def validate_p1_path_filter_contracts() -> None:
         require(source, "  workflow_dispatch:", owner=f"Explicit packaging: {name}")
         forbid(source, "  push:", owner=f"Explicit packaging: {name}")
         forbid(source, "  pull_request:", owner=f"Explicit packaging: {name}")
+
+    source = read("control-station-runtime.yml")
+    require(source, "  workflow_dispatch:", owner="Controller explicit full platform packaging")
+    forbid(source, "  push:", owner="Controller packaging: no post-merge duplication")
+    header = source.split("\nconcurrency:", 1)[0]
+    pr_paths = {line.strip().split('"', 2)[1]
+                for line in header.split("  pull_request:\n", 1)[1].splitlines()
+                if line.strip().startswith('- "')}
+    assert pr_paths == {
+        ".github/workflows/control-station-runtime.yml",
+        "scripts/ci/component-artifact-cache.py",
+        "scripts/control-station-runtime-acceptance.py",
+        "scripts/control-station-runtime.py",
+        "scripts/control-station-wheelhouse.py",
+        "software/web/scripts/build-product.mjs",
+        "software/web/scripts/validate-product-runtime.mjs",
+    }, ("Controller packaging PR recipe scope", pr_paths)
+    require(source, "github.event_name == 'pull_request' && '[\"ubuntu-latest\"]'",
+            owner="Controller packaging Linux-only PR acceptance")
 
     source = read("product-release.yml")
     trigger_count = sum(
