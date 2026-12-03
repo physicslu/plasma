@@ -1,4 +1,4 @@
-import { managerApiBase, managerRoutingRequired, validPpuAlias } from "./manager-bff";
+import { managerApiBase, managerRoutingRequired, publicMockAliasAllowed, publicMockDemo, publicMockDenied, validPpuAlias } from "./manager-bff";
 import {
   hasMaintenanceCapability,
   issueMaintenanceCapabilityCookie,
@@ -166,6 +166,8 @@ export async function relayManagerBootstrapRequest(
 ): Promise<Response> {
   const normalizedAlias = alias.trim();
   const normalizedAction = action.replace(/^\/+|\/+$/g, "");
+  if (publicMockDemo() && (!publicMockAliasAllowed(normalizedAlias) ||
+      (request.method !== "GET" && normalizedAction !== "enrollment"))) return publicMockDenied();
   if (!validPpuAlias(normalizedAlias)) {
     return json(400, {
       ok: false,
@@ -348,6 +350,10 @@ export async function relayManagerProgrammingRequest(
   resource: string,
 ): Promise<Response> {
   const normalizedResource = resource.replace(/^\/+|\/+$/g, "");
+  if (publicMockDemo() && request.method !== "GET" &&
+      !(/^(batches|batches\/[0-9a-f]{32}\/(stop|continue)|starts|starts\/[0-9a-f]{32}\/void)$/.test(normalizedResource))) {
+    return publicMockDenied();
+  }
   if (!programmingResourceAllowed(request.method, normalizedResource)) {
     return json(404, {
       ok: false,
@@ -369,6 +375,19 @@ export async function relayManagerProgrammingRequest(
           message: "Bootstrap browser request exceeds BFF limit",
         },
       });
+    }
+    if (publicMockDemo() && normalizedResource === "batches") {
+      let batch: { repeat?: unknown; retry_limit?: unknown; targets?: unknown };
+      try { batch = JSON.parse(new TextDecoder().decode(body)); }
+      catch { return publicMockDenied(); }
+      const targets = batch.targets;
+      if (!Array.isArray(targets) || targets.length !== 1 ||
+          targets[0]?.ppu_alias !== "render-demo-ppu" ||
+          !Array.isArray(targets[0]?.site_ids) || targets[0].site_ids.length > 8 ||
+          typeof batch.repeat !== "number" || batch.repeat < 1 || batch.repeat > 20 ||
+          typeof batch.retry_limit !== "number" || batch.retry_limit < 0 || batch.retry_limit > 2) {
+        return publicMockDenied();
+      }
     }
     let aliases: string[] | null | "unreadable";
     try {
@@ -404,6 +423,7 @@ export async function relayManagerProgrammingRequest(
         },
       });
     }
+    if (publicMockDemo() && aliases.some(alias => !publicMockAliasAllowed(alias))) return publicMockDenied();
     try {
       for (const alias of aliases) {
         if (!hasMaintenanceCapability(request, alias)) return maintenanceCapabilityRequired();

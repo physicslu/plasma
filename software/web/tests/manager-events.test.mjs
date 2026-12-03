@@ -82,6 +82,18 @@ test("one native-stream owner, authenticated admission, topic filtering, in-flig
   assert.equal(m.getManagerEventsStatus(), "polling");
 });
 
+test("public Mock page obtains read-only SSE admission without exposing a browser token", async t => {
+  const { m, streams, posts } = await rig(t);
+  await m.enablePublicMockEvents();
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].url, "/api/manager/events");
+  assert.equal(posts[0].options.headers.Authorization, undefined);
+  streams[0].emit(["resync"]);
+  assert.equal(m.getManagerEventsStatus(), "live");
+  await m.enablePublicMockEvents();
+  assert.equal(streams.length, 1);
+});
+
 test("lost stream wakes REST observers, reconnect resyncs, expired or denied admission fails closed", async t => {
   const { m, streams, storage } = await rig(t);
   await m.enableManagerEvents("r".repeat(40));

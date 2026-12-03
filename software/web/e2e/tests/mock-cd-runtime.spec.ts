@@ -41,6 +41,14 @@ test("Control Station root and retired /ppu route never expose the legacy Site M
   await expect(page.getByText("PPU CONTROL", { exact: true })).toHaveCount(0);
 });
 
+test("standalone PMode Mock page lists only enrolled Mock PPUs and labels simulated results", async ({ page }) => {
+  await page.goto("/fleet/mock");
+  await expect(page.locator("main[data-mock-only=true]")).toBeVisible();
+  await expect(page.getByText("MOCK RESULT · Simulation only")).toBeVisible();
+  await expect(page.locator(".productionTreePpu")).toHaveCount(2);
+  await expect(page.locator(".productionTreePpu").first()).toContainText("MOCK ·");
+});
+
 test("Manager-managed PPU goes offline and recovers without reviving direct PPU Console ownership", async ({ page, request }) => {
   const alias = managed.ppuB;
   const traffic = observeManagedTraffic(page);

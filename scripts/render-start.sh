@@ -2,29 +2,33 @@
 set -Eeuo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-python_dir="${repo_root}/software/python"
-config_path="${python_dir}/config/render-demo.yaml"
 console_root="${repo_root}/software/web/dist/standalone"
 state_root="${PLASMA_RENDER_STATE_ROOT:-/tmp/plasma-render}"
+run_root=""
 public_port="${PORT:-10000}"
 gateway_port="${PLASMA_RENDER_GATEWAY_PORT:-18080}"
+server_port="${PLASMA_RENDER_SERVER_PORT:-18082}"
+mock_host="${PLASMA_RENDER_MOCK_HOST:-127.0.80.1}"
 manager_port="${PLASMA_RENDER_MANAGER_PORT:-18180}"
-ppu_alias="${PLASMA_RENDER_PPU_ALIAS:-render-demo-ppu}"
+ppu_alias="render-demo-ppu"
 flash_bytes="${PLASMA_RENDER_FLASH_BYTES:-1048576}"
 engineering_enabled="${PLASMA_RENDER_ENGINEERING_MOCK:-1}"
 catalog_dir="${PLASMA_RENDER_PRODUCT_CATALOG_DIR:-${repo_root}/software/web/dist/product-catalog}"
-server_pid=""
-gateway_pid=""
+mock_pid=""
 manager_pid=""
 console_pid=""
 
-for port_name in public_port gateway_port manager_port; do
+for port_name in public_port gateway_port server_port manager_port; do
   port_value="${!port_name}"
   if [[ ! "${port_value}" =~ ^[0-9]+$ ]] || (( port_value < 1 || port_value > 65535 )); then
     printf '[render-start] Invalid %s: %s\n' "${port_name}" "${port_value}" >&2
     exit 64
   fi
 done
+if [[ ! "${mock_host}" =~ ^127\.0\.80\.([1-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-4])$ ]]; then
+  printf '[render-start] Mock PPU host must stay on dedicated 127.0.80.0/24 loopback\n' >&2
+  exit 64
+fi
 if [[ ! "${flash_bytes}" =~ ^[0-9]+$ ]] || (( flash_bytes < 1 )); then
   printf '[render-start] Invalid PLASMA_RENDER_FLASH_BYTES: %s\n' "${flash_bytes}" >&2
   exit 64
@@ -33,10 +37,17 @@ if [[ "${engineering_enabled}" != "0" && "${engineering_enabled}" != "1" ]]; the
   printf '[render-start] PLASMA_RENDER_ENGINEERING_MOCK must be 0 or 1\n' >&2
   exit 64
 fi
-if [[ ! "${ppu_alias}" =~ ^[A-Za-z0-9._-]{1,128}$ ]]; then
-  printf '[render-start] PLASMA_RENDER_PPU_ALIAS is invalid\n' >&2
+if [[ "${PLASMA_RENDER_PPU_ALIAS:-${ppu_alias}}" != "${ppu_alias}" ]]; then
+  printf '[render-start] Public Demo PPU alias is fixed\n' >&2
   exit 64
 fi
+python - "${state_root}" <<'PY'
+import sys
+from pathlib import Path
+root = Path(sys.argv[1]).resolve()
+if not root.is_relative_to(Path("/tmp")) or root == Path("/tmp"):
+    raise SystemExit("[render-start] Public Demo state must stay beneath /tmp")
+PY
 if [[ ! -f "${console_root}/server.js" ]]; then
   printf '[render-start] Missing built Control Station runtime: %s/server.js\n' "${console_root}" >&2
   exit 69
@@ -49,26 +60,54 @@ fi
 unset PLASMA_DEVICE_CATALOG_MANIFEST PLASMA_IC_SUPPORT_ROOT PLASMA_RUNTIME_EVIDENCE_ROOT
 export PLASMA_CATALOG_PRODUCT_ONLY=1
 export PLASMA_PROGRAMMING_ROUTES_ROOT="${repo_root}/data/opf/programming-routes"
+export NO_PROXY="127.0.0.1,${mock_host},localhost,${NO_PROXY:-}"
+export no_proxy="${NO_PROXY}"
+export PLASMA_MANAGER_SSE_SERVICE_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+export PLASMA_CONTROLLER_SSE_READ_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+if [[ -n "${RENDER_EXTERNAL_URL:-}" ]]; then
+  export PLASMA_CONTROL_STATION_PUBLIC_ORIGIN="${RENDER_EXTERNAL_URL}"
+fi
 
 
 cleanup() {
-  for pid_name in console_pid manager_pid gateway_pid server_pid; do
+  for pid_name in console_pid mock_pid manager_pid; do
     pid="${!pid_name}"
     if [[ -n "${pid}" ]] && kill -0 "${pid}" 2>/dev/null; then
       kill "${pid}" 2>/dev/null || true
     fi
   done
-  wait "${console_pid}" "${manager_pid}" "${gateway_pid}" "${server_pid}" 2>/dev/null || true
+  wait "${console_pid}" "${mock_pid}" "${manager_pid}" 2>/dev/null || true
+  if [[ -n "${run_root}" ]]; then
+    python - "${run_root}" <<'PY'
+import shutil
+import sys
+shutil.rmtree(sys.argv[1])
+PY
+  fi
 }
 trap cleanup EXIT
 trap 'exit 0' INT TERM
 
-mkdir -p "${state_root}/output" "${state_root}/logs" "${state_root}/engineering"
-manager_config="${state_root}/manager.yaml"
-observation_db="${state_root}/manager-observations.sqlite3"
+mkdir -p "${state_root}"
+chmod 700 "${state_root}"
+run_root="$(mktemp -d "${state_root}/run.XXXXXXXX")"
+mkdir -p "${run_root}/logs" "${run_root}/engineering" "${run_root}/manager-state"
+export PLASMA_MOCK_RUNTIME_PROFILE_PATH="${run_root}/engineering/mock-runtime.yaml"
+python - <<'PY'
+import os
+from plasma_web.mock_runtime_settings import MockRuntimeSettingsController
+
+controller = MockRuntimeSettingsController(os.environ["PLASMA_MOCK_RUNTIME_PROFILE_PATH"])
+settings = controller.current()
+settings["enabled"] = False
+controller.update({key: settings[key] for key in (
+    "enabled", "default_image_size_bytes", "operations", "seed")})
+PY
+manager_config="${run_root}/manager.yaml"
+observation_db="${run_root}/manager-observations.sqlite3"
 # A missing database can be seeded only from the trusted build artifact.
 # Existing state is never silently replaced or migrated.
-export PLASMA_CATALOG_SQLITE_DB="${state_root}/catalog.sqlite3"
+export PLASMA_CATALOG_SQLITE_DB="${run_root}/catalog.sqlite3"
 python - "${catalog_dir}" <<'PY'
 import json
 import os
@@ -91,79 +130,12 @@ if record is None or qualifications[("nxp", "mcxa185vlh")]["catalog_level"] != 0
     raise SystemExit("[render-start] internal Level 0 identity missing")
 PY
 
-printf '[render-start] Starting localhost-only Plasma Protocol v3.3 Server\n'
-python -m plasma_server.server --config "${config_path}" &
-server_pid=$!
-
-python - "${server_pid}" <<'PY'
-import os
-import socket
-import sys
-import time
-
-server_pid = int(sys.argv[1])
-deadline = time.monotonic() + 15
-while time.monotonic() < deadline:
-    try:
-        os.kill(server_pid, 0)
-        with socket.create_connection(("127.0.0.1", 9900), timeout=0.5):
-            break
-    except OSError:
-        time.sleep(0.1)
-else:
-    raise SystemExit("[render-start] Plasma Server did not become ready on 127.0.0.1:9900")
-PY
-
-gateway_args=(
-  -m plasma_web.gateway
-  --host 127.0.0.1
-  --port "${gateway_port}"
-  --plasma-host 127.0.0.1
-  --plasma-port 9900
-  --output-root "${state_root}/output"
-)
-if [[ "${engineering_enabled}" == "1" ]]; then
-  gateway_args+=(
-    --engineering-mock
-    --engineering-mock-root "${state_root}/engineering"
-    --engineering-mock-flash-size "${flash_bytes}"
-  )
-fi
-
-printf '[render-start] Starting loopback-only Mock PPU Plasma Gateway on 127.0.0.1:%s\n' "${gateway_port}"
-python "${gateway_args[@]}" &
-gateway_pid=$!
-
-python - "${gateway_pid}" "${gateway_port}" <<'PY'
-import json
-import os
-import sys
-import time
-from urllib.error import URLError
-from urllib.request import urlopen
-
-gateway_pid = int(sys.argv[1])
-port = int(sys.argv[2])
-deadline = time.monotonic() + 20
-while time.monotonic() < deadline:
-    try:
-        os.kill(gateway_pid, 0)
-        with urlopen(f"http://127.0.0.1:{port}/api/health/ready", timeout=1) as response:
-            payload = json.loads(response.read())
-        if payload.get("execution") == "ready":
-            break
-    except (OSError, URLError, TimeoutError, json.JSONDecodeError):
-        time.sleep(0.1)
-else:
-    raise SystemExit("[render-start] Mock PPU Plasma Gateway did not become ready")
-PY
-
-python - "${manager_config}" "${manager_port}" "${observation_db}" "${ppu_alias}" "${gateway_port}" <<'PY'
+python - "${manager_config}" "${manager_port}" "${observation_db}" "${run_root}/manager-state/registry.json" <<'PY'
 import sys
 from pathlib import Path
 import yaml
 
-path, manager_port, observation_db, alias, gateway_port = sys.argv[1:]
+path, manager_port, observation_db, registry_state = sys.argv[1:]
 payload = {
     "manager": {
         "host": "127.0.0.1",
@@ -171,8 +143,9 @@ payload = {
         "request_timeout_s": 10.0,
         "poll_interval_s": 2.0,
         "observation_db_path": observation_db,
+        "registry_state_path": registry_state,
     },
-    "ppus": [{"alias": alias, "endpoint": f"http://127.0.0.1:{int(gateway_port)}"}],
+    "ppus": [],
 }
 Path(path).write_text(yaml.safe_dump(payload, sort_keys=False), encoding="utf-8")
 PY
@@ -200,6 +173,55 @@ while time.monotonic() < deadline:
         time.sleep(0.1)
 else:
     raise SystemExit("[render-start] Plasma Manager did not become ready")
+PY
+
+# The product launcher provisions a Mock-only Active Set and starts the real
+# Runtime, Bootstrap and Gateway. Enrollment binds class=mock to the Manager.
+printf '[render-start] Starting Built-in Mock PPU on %s:%s\n' "${mock_host}" "${gateway_port}"
+mock_args=()
+if [[ "${engineering_enabled}" == "1" ]]; then
+  mock_args+=(--gateway-arg=--engineering-mock
+              --gateway-arg=--engineering-mock-root
+              "--gateway-arg=${run_root}/engineering"
+              --gateway-arg=--engineering-mock-profile
+              "--gateway-arg=${PLASMA_MOCK_RUNTIME_PROFILE_PATH}"
+              --gateway-arg=--engineering-mock-flash-size
+              "--gateway-arg=${flash_bytes}")
+fi
+python -m plasma_server.mock_ppu serve \
+  --root "${run_root}/mock-ppu" \
+  --control-plane "${repo_root}/scripts" \
+  --alias "${ppu_alias}" --ppu-id "${ppu_alias}" --sites 8 \
+  --host "${mock_host}" --gateway-port "${gateway_port}" --server-port "${server_port}" \
+  --manager-url "http://127.0.0.1:${manager_port}" \
+  --log-dir "${run_root}/logs" "${mock_args[@]}" &
+mock_pid=$!
+
+python - "${manager_port}" "${ppu_alias}" "${mock_pid}" <<'PY'
+import json
+import os
+import sys
+import time
+from urllib.error import URLError
+from urllib.request import urlopen
+
+port, alias, pid = int(sys.argv[1]), sys.argv[2], int(sys.argv[3])
+deadline = time.monotonic() + 90
+while time.monotonic() < deadline:
+    try:
+        os.kill(pid, 0)
+        with urlopen(f"http://127.0.0.1:{port}/api/fleet", timeout=2) as response:
+            fleet = json.load(response)
+        ppus = fleet.get("ppus", [])
+        if (len(ppus) == 1 and ppus[0].get("alias") == alias
+                and ppus[0].get("ppu_class") == "mock"
+                and ppus[0].get("observation", {}).get("state") == "current"):
+            break
+    except (OSError, URLError, TimeoutError, ValueError):
+        pass
+    time.sleep(0.3)
+else:
+    raise SystemExit("[render-start] Built-in Mock PPU enrollment did not become ready")
 PY
 
 # PR-C2: the Device Selector is owned by Plasma Manager (Console BFF ->
@@ -299,6 +321,7 @@ export PLASMA_FLEET_UI_ENABLED="1"
 export PLASMA_CONTROL_STATION_MODE="managed"
 export PLASMA_MANAGER_API_URL="http://127.0.0.1:${manager_port}"
 export PLASMA_MANAGER_PPU_ALIAS="${ppu_alias}"
+export PLASMA_PUBLIC_MOCK_DEMO="1"
 export PLASMA_DEPLOYMENT_IDENTITY_ENABLED="1"
 export PLASMA_DEPLOYMENT_IDENTITY_SERVICE="plasma-public-demo"
 
@@ -308,7 +331,7 @@ node "${console_root}/server.js" &
 console_pid=$!
 
 set +e
-wait -n "${server_pid}" "${gateway_pid}" "${manager_pid}" "${console_pid}"
+wait -n "${mock_pid}" "${manager_pid}" "${console_pid}"
 service_status=$?
 set -e
 printf '[render-start] A Plasma demo process exited with status %s\n' "${service_status}" >&2

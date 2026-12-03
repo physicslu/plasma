@@ -151,7 +151,7 @@ async function admit(token: string, expected: number): Promise<boolean> {
   const timeout = setTimeout(() => controller.abort(), CONNECT_TIMEOUT_MS);
   try {
     const response = await fetch(EVENTS_PATH, {
-      method: "POST", headers: { Authorization: "Bearer " + token },
+      method: "POST", headers: token ? { Authorization: "Bearer " + token } : {},
       credentials: "same-origin", cache: "no-store", redirect: "error", signal: controller.signal,
     });
     return enabled && generation === expected && response.status === 204;
@@ -166,7 +166,7 @@ function scheduleRenewal(expected: number) {
   clearTimeout(renew);
   renew = setTimeout(async () => {
     const token = readToken;
-    if (!enabled || generation !== expected || !token) return;
+    if (!enabled || generation !== expected || token === null) return;
     const accepted = await admit(token, expected);
     if (generation !== expected) return;
     if (!accepted) { disableManagerEvents(); return; }
@@ -189,6 +189,23 @@ export async function enableManagerEvents(token: string): Promise<void> {
   }
   // Memory only for renewal in this tab. The server sets the HttpOnly cookie.
   readToken = token;
+  rememberConsent(true);
+  connect(expected);
+  scheduleRenewal(expected);
+}
+
+/** The public Mock-only BFF grants the same read-only SSE cookie without a
+ * browser credential. The server enables this only for its fixed Mock PPU. */
+export async function enablePublicMockEvents(): Promise<void> {
+  if (enabled && readToken !== null) return;
+  if (enabled) disconnect(false);
+  enabled = true;
+  const expected = generation;
+  setStatus("connecting");
+  const accepted = await admit("", expected);
+  if (generation !== expected) return;
+  if (!accepted) { disableManagerEvents(); return; }
+  readToken = "";
   rememberConsent(true);
   connect(expected);
   scheduleRenewal(expected);

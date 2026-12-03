@@ -11,12 +11,13 @@ Browser
   -> https://<service>.onrender.com
   -> Control Station Console/BFF on 0.0.0.0:$PORT
        -> Plasma Manager on 127.0.0.1:18180
-            -> render-demo-ppu Plasma Gateway on 127.0.0.1:18080
-                 -> Plasma Protocol v3.3 Server on 127.0.0.1:9900
-                      -> 8 Mock Sites
+            -> enrolled Built-in Mock PPU Gateway on 127.0.80.1:18080
+                 -> PPU Bootstrap on 127.0.80.1:18081
+                 -> Plasma Runtime on 127.0.80.1:18082
+                      -> 8 Mock Sites and Virtual Flash
 ```
 
-The public listener is the Console/BFF only. The Manager, Plasma Gateway, and Protocol server remain loopback-only inside the Render service.
+The public listener is the Console/BFF only. The Manager and all three Mock PPU processes remain loopback-only inside the Render service. The product launcher provisions the Mock Active Set and enrolls with the Manager; the Manager verifies its Mock class before the Console opens.
 
 This removes the former demo-only architecture in which the browser connected directly to a public Plasma Gateway serving static assets. The demo now exercises the same managed browser route as the product:
 
@@ -51,6 +52,7 @@ Set the following environment variables:
 | `NODE_VERSION` | `22.22.0` | Build and run the standalone Console/BFF. |
 | `PYTHONUNBUFFERED` | `1` | Emit Python service logs immediately. |
 | `PLASMA_RENDER_PPU_ALIAS` | `render-demo-ppu` | Fixed Manager registry alias for the local Mock PPU. |
+| `PLASMA_PUBLIC_MOCK_DEMO` | `1` | Public Mock-only BFF policy; startup forces this value. |
 | `PLASMA_RENDER_ENGINEERING_MOCK` | `1` | Enable the existing Engineering Mock provider. |
 | `PLASMA_RENDER_FLASH_BYTES` | `1048576` | Allocate 1 MiB of Mock Flash per Engineering Site. |
 
@@ -71,12 +73,15 @@ The legacy `dist-render` static SPA build is no longer part of the deployed publ
 
 `scripts/render-start.sh` performs the following sequence:
 
-1. verifies the approved Product Catalog artifact and seeds a fresh schema-v5 SQLite database before opening the public listener; existing state is not silently replaced, and unsupported legacy databases require explicit clean replacement. Runtime source/evidence roots are unset;
-2. starts the Protocol v3.3 Server on loopback;
-3. starts the Mock PPU Plasma Gateway on loopback and waits for execution readiness;
-4. generates an immutable one-PPU Manager registry for `render-demo-ppu`;
-5. starts Plasma Manager on loopback;
-6. starts the Control Station Console/BFF on Render `$PORT` with Managed Mode enabled.
+1. creates a fresh private run directory beneath `/tmp`, verifies the approved Product Catalog artifact and seeds an isolated SQLite database; runtime source/evidence roots are unset;
+2. starts the Manager on loopback with an empty, isolated Registry and observation database;
+3. starts `plasma_server.mock_ppu serve`, which provisions and supervises Runtime, Bootstrap and Gateway, then registers and enrolls itself;
+4. requires exactly one current Manager Fleet entry with alias `render-demo-ppu` and enrollment-proven class `mock`;
+5. starts the Control Station Console/BFF on Render `$PORT` in managed, public Mock-only mode. On orderly shutdown, the run directory is removed; a new start has fresh Virtual Flash, Registry, credentials, assets and statistics.
+
+The `/fleet/mock` page reuses the PMode Factory Console and filters the Manager topology to enrolled Mock PPUs. The public BFF fixes its PPU alias, refuses registry, network, catalog and PPU configuration mutations, and accepts Batch writes only for that Mock alias. These restrictions do not create per-visitor Batch or history isolation.
+
+The startup creates separate random Manager SSE service and BFF read tokens in memory. `/fleet/mock` obtains the read-only BFF SSE session automatically; its native EventSource reconnects and REST remains authoritative. On Render, `RENDER_EXTERNAL_URL` supplies the canonical HTTPS origin for the SSE admission check. [Render documents this runtime variable](https://render.com/docs/environment-variables).
 
 The Console/BFF receives:
 
@@ -99,7 +104,7 @@ software/python/.venv/bin/python scripts/tests/test-render-runtime.py
 The acceptance requires:
 
 - Console/BFF product pages are served from the public origin;
-- Manager registry contains exactly the configured demo PPU;
+- Manager registry contains exactly the enrolled built-in Mock PPU;
 - `/api/manager/ppu/api/status` reports `render-demo-ppu` with eight Sites;
 - Engineering Mock inventory remains available through the managed PPU route;
 - a SITE 1 Mock programming Job can be submitted and reaches `success` through Console/BFF -> Manager -> Gateway;

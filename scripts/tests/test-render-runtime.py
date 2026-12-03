@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import base64
 import os
 import socket
 import subprocess
@@ -40,16 +41,35 @@ def post(origin: str, path: str, payload: dict[str, object]) -> dict[str, object
         return json.loads(response.read())
 
 
-def child_memory_kib(supervisor_pid: int) -> int | None:
-    children_path = Path(f"/proc/{supervisor_pid}/task/{supervisor_pid}/children")
+def post_result(origin: str, path: str, payload: dict[str, object]) -> tuple[int, dict[str, object]]:
+    request = Request(origin + path, json.dumps(payload).encode(),
+                      {"Content-Type": "application/json"}, method="POST")
     try:
-        children = children_path.read_text().split()
+        with urlopen(request, timeout=120) as response:
+            return response.status, json.loads(response.read())
+    except HTTPError as exc:
+        return exc.code, json.loads(exc.read())
+
+
+def child_memory_kib(supervisor_pid: int) -> int | None:
+    try:
         total = 0
-        for pid in children:
+        pending = [supervisor_pid]
+        seen = set()
+        while pending:
+            parent = pending.pop()
+            if parent in seen:
+                continue
+            seen.add(parent)
+            children = Path(f"/proc/{parent}/task/{parent}/children").read_text().split()
+            pending.extend(int(pid) for pid in children)
+            if parent == supervisor_pid:
+                continue
+            pid = parent
             status = Path(f"/proc/{pid}/status").read_text()
             line = next(item for item in status.splitlines() if item.startswith("VmRSS:"))
             total += int(line.split()[1])
-        return total if children else None
+        return total if len(seen) > 1 else None
     except (OSError, StopIteration, ValueError):
         return None
 
@@ -61,6 +81,7 @@ def main() -> None:
 
     public_port = reserve_port()
     gateway_port = reserve_port()
+    server_port = reserve_port()
     manager_port = reserve_port()
     origin = f"http://127.0.0.1:{public_port}"
     managed = "/api/manager/ppu"
@@ -68,14 +89,16 @@ def main() -> None:
         **os.environ,
         "PORT": str(public_port),
         "PLASMA_RENDER_GATEWAY_PORT": str(gateway_port),
+        "PLASMA_RENDER_SERVER_PORT": str(server_port),
+        "PLASMA_RENDER_MOCK_HOST": "127.0.80.98",
         "PLASMA_RENDER_MANAGER_PORT": str(manager_port),
         "PLASMA_RENDER_PPU_ALIAS": "render-demo-ppu",
         "PYTHONUNBUFFERED": "1",
         "PLASMA_RENDER_ENGINEERING_MOCK": "1",
         "PLASMA_RENDER_FLASH_BYTES": str(1024 * 1024),
         "PATH": f"{Path(sys.executable).parent}{os.pathsep}{os.environ['PATH']}",
-        "NO_PROXY": "127.0.0.1,localhost",
-        "no_proxy": "127.0.0.1,localhost",
+        "NO_PROXY": "127.0.0.1,127.0.80.98,localhost",
+        "no_proxy": "127.0.0.1,127.0.80.98,localhost",
     }
 
     with tempfile.TemporaryDirectory(prefix="render-product-") as temporary, tempfile.TemporaryFile(mode="w+t") as logs:
@@ -117,7 +140,7 @@ def main() -> None:
             else:
                 raise RuntimeError("Managed Mock PPU path did not become ready")
 
-            for route in ("/", "/demo", "/fleet", "/engineering", "/ppu"):
+            for route in ("/", "/demo", "/fleet", "/fleet/mock", "/engineering", "/ppu"):
                 status, content_type, payload = get(origin, route)
                 assert status == 200 and content_type == "text/html"
                 assert b"<html" in payload.lower()
@@ -141,7 +164,28 @@ def main() -> None:
             status = json.loads(payload)
             assert status["ppu"]["ppu_id"] == "render-demo-ppu"
             assert len(status["sites"]) == 8
+            _, _, payload = get(origin, "/api/fleet")
+            fleet = json.loads(payload)
+            assert len(fleet["ppus"]) == 1 and fleet["ppus"][0]["ppu_class"] == "mock", fleet
             print("[render-runtime] managed PPU: public-demo / render-demo-ppu / 8 Sites")
+
+            admission = Request(origin + "/api/manager/events", data=b"", method="POST",
+                                headers={"Origin": origin})
+            with urlopen(admission, timeout=10) as response:
+                assert response.status == 204
+                sse_cookie = response.headers["Set-Cookie"].split(";", 1)[0]
+            stream_request = Request(origin + "/api/manager/events",
+                                     headers={"Cookie": sse_cookie, "Accept": "text/event-stream"})
+            with urlopen(stream_request, timeout=10) as response:
+                assert response.status == 200 and response.headers.get_content_type() == "text/event-stream"
+                lines = []
+                for _ in range(4):
+                    line = response.readline().decode("utf-8")
+                    lines.append(line)
+                    if '"resync"' in line:
+                        break
+                assert any('"resync"' in line for line in lines), lines
+            print("[render-runtime] public Mock SSE: read-only admission and RESYNC")
 
             _, _, payload = get(origin, f"{managed}/api/engineering/targets")
             catalog = json.loads(payload)
@@ -158,18 +202,94 @@ def main() -> None:
             try:
                 post(origin, f"{managed}/api/jobs", {"site_id": 1, "operation": "erase"})
             except HTTPError as exc:
-                assert exc.code == 404, exc.code
+                assert exc.code == 403, exc.code
             else:
                 raise AssertionError("direct managed Job was accepted outside a Manager Batch")
             print("[render-runtime] direct managed Job refused (U7)")
 
+            denied, _ = post_result(origin, "/api/manager/registry", {
+                "alias": "physical-ppu", "endpoint": "http://127.0.0.1:18080"})
+            assert denied == 403, denied
+            denied, _ = post_result(origin, "/api/manager/ppu/api/settings/sites/1", {"interface": "openocd"})
+            assert denied == 403, denied
+            print("[render-runtime] public registry and Site writes refused")
+
+            programming = "/api/manager/programming"
+            issued_status, issued = post_result(origin, programming + "/starts?ppu_alias=render-demo-ppu",
+                                                {"kind": "batch"})
+            assert issued_status == 200, issued
+            start_id = issued["start"]["start_id"]
+            image = bytes(range(256)) * 16
+            batch_status, accepted = post_result(origin, programming + "/batches", {
+                "icpn": "STM32F103C8T6",
+                "targets": [{"ppu_alias": "render-demo-ppu", "site_ids": [1, 2]}],
+                "operations": ["erase", "program", "verify"],
+                "image_base64": base64.b64encode(image).decode("ascii"),
+                "image_filename": "public-demo-acceptance.bin", "repeat": 1,
+                "retry_limit": 0, "stop_policy": {"kind": "never"},
+                "start_id": start_id,
+            })
+            assert batch_status == 202, accepted
+            batch_id = accepted["batch"]["batch_id"]
+            deadline = time.monotonic() + 90
+            while time.monotonic() < deadline:
+                _, _, payload = get(origin, programming + "/batches/" + batch_id)
+                batch = json.loads(payload)["batch"]
+                if batch["state"] == "finished":
+                    break
+                time.sleep(0.25)
+            else:
+                raise AssertionError("public Demo Batch did not finish")
+            assert batch["outcome"] == "PASS" and len(batch["units"]) == 2, batch
+            assert all(unit["outcome"] == "PASS" for unit in batch["units"]), batch
+            _, _, payload = get(origin, programming + "/batches/" + batch_id + "/cycles?offset=0&limit=20")
+            cycles = json.loads(payload)["records"]
+            assert len(cycles) == 2 and all(isinstance(cycle.get("receipt"), dict) for cycle in cycles), cycles
+            print(f"[render-runtime] two-Site E/P/V: PASS, receipts=2, batch={batch_id}")
+
+            _, _, payload = get(origin, f"{managed}/api/mock/runtime")
+            settings = json.loads(payload)["mock_runtime"]
+            settings["enabled"] = True
+            settings["operations"]["program"]["error_rate_per_mille"] = 1000
+            editable = {key: settings[key] for key in (
+                "enabled", "default_image_size_bytes", "operations", "seed")}
+            changed_status, changed = post_result(origin, f"{managed}/api/mock/runtime", editable)
+            assert changed_status == 200 and changed["mock_runtime"]["revision"] > settings["revision"]
+            _, issued = post_result(origin, programming + "/starts?ppu_alias=render-demo-ppu",
+                                    {"kind": "batch"})
+            fail_status, failed = post_result(origin, programming + "/batches", {
+                "icpn": "STM32F103C8T6",
+                "targets": [{"ppu_alias": "render-demo-ppu", "site_ids": [1]}],
+                "operations": ["erase", "program", "verify"],
+                "image_base64": base64.b64encode(image).decode("ascii"),
+                "image_filename": "public-demo-failure.bin", "repeat": 1,
+                "retry_limit": 0, "stop_policy": {"kind": "never"},
+                "start_id": issued["start"]["start_id"],
+            })
+            assert fail_status == 202, failed
+            failed_id = failed["batch"]["batch_id"]
+            deadline = time.monotonic() + 90
+            while time.monotonic() < deadline:
+                _, _, payload = get(origin, programming + "/batches/" + failed_id)
+                injected = json.loads(payload)["batch"]
+                if injected["state"] == "finished":
+                    break
+                time.sleep(0.25)
+            else:
+                raise AssertionError("injected Mock Batch did not finish")
+            assert injected["outcome"] == "FAIL", injected
+            assert injected["mock_runtime"]["profile"]["revision"] == changed["mock_runtime"]["revision"]
+            print(f"[render-runtime] Mock settings error injection: FAIL, revision={settings['revision'] + 1}")
+
             memory_kib = child_memory_kib(process.pid)
             if memory_kib is not None:
-                print(f"[render-runtime] direct child RSS: {memory_kib / 1024:.1f} MiB")
+                print(f"[render-runtime] descendant RSS: {memory_kib / 1024:.1f} MiB")
                 assert memory_kib < 512 * 1024
         except BaseException:
             logs.seek(0)
             print(logs.read(), file=sys.stderr)
+            for child_log in sorted((root / "state").glob("run.*/logs/*.log")):
+                print(f"[{child_log.name}]\n{child_log.read_text(errors='replace')}", file=sys.stderr)
             raise
         finally:
             process.terminate()
