@@ -217,7 +217,7 @@ def _quiescent() -> None:
         raise ProvisionDenied("PRIVILEGED_UPGRADE_OPENOCD_UNVERIFIED") from exc
     _need(running.returncode == 1, "PRIVILEGED_UPGRADE_OPENOCD_PRESENT")
     _need(ADMISSIONS.is_dir() and not ADMISSIONS.is_symlink()
-          and not list(ADMISSIONS.glob("swd-site*-admission")),
+          and not any(ADMISSIONS.glob("*-site*-admission")),
           "PRIVILEGED_UPGRADE_ADMISSION_OWNER_PRESENT")
 
 

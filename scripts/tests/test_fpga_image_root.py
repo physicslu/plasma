@@ -1829,10 +1829,12 @@ class MMIOResourceAdmissionTests(unittest.TestCase):
                                ("axi-iic", 0x43300000), ("pin-router", 0x43400000)):
                 item = guard.MMIO_RESOURCES[f"{name}-site{site}"]
                 self.assertEqual(item[1:4], (site, base + (site - 1) * 0x10000, 0x10000))
-                # IP-2C: only a programming Site's Pin Router is a Site-owner
-                # companion window; Sites 3/4 and native IP stay diagnostic.
+                # IP-3A: IIC on programming Sites is a dedicated transport;
+                # other native IP and Sites 3/4 remain diagnostic.
                 self.assertEqual(item[5], "site-owner-route"
                                  if name == "pin-router" and site in (1, 2)
+                                 else "site-owner-iic"
+                                 if name == "axi-iic" and site in (1, 2)
                                  else "register-diagnostic")
                 self.assertEqual(bool(item[4]), name == "pin-router")
 
@@ -1930,6 +1932,35 @@ class UniversalImageResourceAdmissionTests(unittest.TestCase):
             legacy = self.parse(data)
             self.assertIsNone(guard.site_router(legacy, 2))
             self.assertEqual(guard.site_windows(legacy, 2), ((0x43C02000, 0x43C03000),))
+
+    def test_ip3a_iic_resource_requires_exact_same_site_router(self):
+        release = self.parse(self.candidate())
+        self.assertEqual(guard.site_iic(release, 1),
+                         (0x43300000, 0x43400000, 0xDC0000))
+        self.assertEqual(guard.site_iic(release, 2),
+                         (0x43310000, 0x43410000, 0xDC0000))
+        self.assertEqual(guard.site_windows(release, 2, protocol="iic"),
+                         ((0x43310000, 0x43320000), (0x43410000, 0x43420000)))
+        with patch.object(guard, "_site_record", return_value={"_protocol": "iic"}):
+            self.assertIsNone(guard._devmem_unproven(
+                "7", [(0x43310000, 0x10000), (0x43410000, 0x10000)],
+                {"7": 2}, release))
+            self.assertEqual(guard._devmem_unproven(
+                "7", [(0x43C02000, 0x1000)], {"7": 2}, release),
+                ("MAPPING_OUTSIDE_SITE_PAGE", "MAPS"))
+        for site in (3, 4):
+            with self.assertRaisesRegex(guard.TargetSafetyDenied, "SITE_IIC_DENIED"):
+                guard.site_iic(release, site)
+        for mask in (1, 3):  # SWD-only or SWD+UART has no IIC window.
+            with self.assertRaisesRegex(guard.TargetSafetyDenied, "SITE_IIC_DENIED"):
+                guard.site_iic(self.parse(self.candidate(n=2, mask=mask)), 1)
+
+    def test_iic_record_blocks_reload_and_same_site_admission(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with patch.object(guard, "OWNER_DIR", Path(folder)):
+                self.assertEqual(guard.site_admission_records(), set())
+                (Path(folder) / "iic-site1-admission").write_text("pending")
+                self.assertEqual(guard.site_admission_records(), {1})
 
     def test_ip2c_owner_may_map_only_its_own_site_router(self):
         release = self.parse(self.candidate())

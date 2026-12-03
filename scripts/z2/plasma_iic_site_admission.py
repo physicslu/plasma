@@ -1,0 +1,128 @@
+"""Root-only IIC Site admission using the existing protected FPGA Root path.
+
+This separate entry point preserves the SHA-pinned SWD OpenOCD engine.
+It only issues/revokes a short-lived record; it never maps MMIO or drives DUT.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+import time
+
+import plasma_swd_site_admission as shared
+
+SCHEMA = "plasma.iic.ps-admission.v1"
+
+
+def render_record(fields: dict) -> str:
+    """Use the SWD record fields and replace only protocol-specific routing."""
+    router = fields["pin_router_base"]
+    swd_fields = dict(fields)
+    iic_base, iic_route = swd_fields.pop("iic_base"), swd_fields.pop("iic_route")
+    swd_fields.update(schema=shared.SCHEMA, swd_route="0x000000000000")
+    lines = shared.render_record(swd_fields).splitlines()
+    lines = [f"schema={SCHEMA}" if line.startswith("schema=") else line
+             for line in lines if not line.startswith("swd_route=")]
+    lines.extend((f"iic_base={iic_base}", f"iic_route={iic_route}"))
+    shared.need(router.startswith("0x"), "ROUTER_POLICY_INVALID")
+    return "\n".join(lines) + "\n"
+
+
+def admit(site: int) -> dict:
+    shared.need(site in (1, 2) and os.geteuid() == 0, "IIC_ROOT_SITE_REQUIRED")
+    code_sha = shared.verify_protected_tree()
+    source_info = shared._private_root_file(
+        shared.PROTECTED_ROOT / ".plasma-privileged-code.json")
+    sys.path.insert(0, str(shared.PROTECTED_ROOT))
+    from pl.hil import fpga_image_guard as guard  # noqa: E402
+    from pl.hil import fpga_image_root as root  # noqa: E402
+    shared.need(Path(root.__file__).resolve() ==
+                shared.PROTECTED_ROOT / "pl/hil/fpga_image_root.py",
+                "ROOT_MODULE_NOT_PROTECTED")
+    root.trusted_local()
+    release = root.read_image_manifest()
+    iic, router, route = guard.site_iic(release, site)
+    port = guard.RootZ2TargetPort(release=release)
+    with port.exclusive(site=site):
+        shared.need(site not in guard.site_admission_records(),
+                    "SITE_ADMISSION_RECORD_PRESENT")
+        state = root.read_state(release)
+        shared.need(state is not None and state["status"] == "IMAGE" and
+                    state["image"] == release.firmware_name and
+                    state["manifest_sha256"] == root.manifest_sha256() and
+                    state["firmware_sha256"] == release.firmware_sha256,
+                    "ROOT_JOURNAL_NOT_HELD_IMAGE")
+        port.bind_site_session(boot_id=state["boot_id"],
+                               session_id=state["session_id"])
+        report = root.live_site_admission_report(port, release)
+        shared.need(report["target_boot_id"] == state["boot_id"] and
+                    report["mmio_backend"] == "devmem" and
+                    report["axi_isolation"] == shared.AXI_POLICY and
+                    report["bin_sha256"] == release.firmware_sha256,
+                    "ROOT_REPORT_NOT_DEVMEM_ADMITTED")
+        js = shared._private_root_file(root.STATE)
+        expires = int(time.time()) + shared.RECORD_TTL_S
+        fields = {
+            "schema": SCHEMA, "site_id": site, "boot_id": state["boot_id"],
+            "trusted_code_sha256": code_sha,
+            "image_manifest_sha256": state["manifest_sha256"],
+            "loaded_image_sha256": state["firmware_sha256"],
+            "image_id": state["image_id"],
+            "root_image_session_id": state["session_id"],
+            "abi_version": 5, "site_bitmap": release.site_bitmap,
+            "trusted_code_verified": 1, "manager_operating": 1,
+            "active_image_attested": 1, "axi_isolation_proven": 1,
+            "owner_scan_complete": 1, "recovery_available": 1,
+            "journal_dev": js.st_dev, "journal_ino": js.st_ino,
+            "journal_size": js.st_size, "journal_mtime_ns": js.st_mtime_ns,
+            "record_expires_epoch": expires,
+            "code_manifest_dev": source_info.st_dev,
+            "code_manifest_ino": source_info.st_ino,
+            "code_manifest_size": source_info.st_size,
+            "code_manifest_mtime_ns": source_info.st_mtime_ns,
+            "pin_router_base": f"0x{router:08X}",
+            "iic_base": f"0x{iic:08X}", "iic_route": f"0x{route:012X}",
+        }
+        record = render_record(fields)
+        guard.protected(shared.RECORD_DIR, file=False)
+        target = shared.RECORD_DIR / f"iic-site{site}-admission"
+        shared._write_private(target, record)
+    return {"result": "SITE_ADMISSION_RECORD_ISSUED", "site_id": site,
+            "record": str(target), "record_sha256": hashlib.sha256(record.encode()).hexdigest(),
+            "boot_id": state["boot_id"], "root_image_session_id": state["session_id"],
+            "iic_base": fields["iic_base"], "pin_router_base": fields["pin_router_base"],
+            "iic_route": fields["iic_route"], "record_expires_epoch": expires,
+            "voltage_source": "NOT_MEASURED"}
+
+
+def revoke(site: int) -> dict:
+    shared.need(site in (1, 2) and os.geteuid() == 0, "IIC_REVOKE_DENIED")
+    target = shared.RECORD_DIR / f"iic-site{site}-admission"
+    existed = target.exists()
+    if existed:
+        shared._private_root_file(target)
+        target.unlink()
+    return {"result": "SITE_ADMISSION_RECORD_REVOKED", "site_id": site,
+            "existed": existed}
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) != 2 or argv[0] not in ("admit", "revoke") or argv[1] not in ("1", "2"):
+        print("usage: plasma_iic_site_admission.py admit|revoke 1|2", file=sys.stderr)
+        return 2
+    try:
+        result = (admit if argv[0] == "admit" else revoke)(int(argv[1]))
+    except Exception as exc:
+        print("PLASMA_IIC_SITE_ADMISSION=" + json.dumps(
+            {"result": "DENIED", "error": type(exc).__name__,
+             "code": str(exc)[:160]}, sort_keys=True))
+        return 1
+    print("PLASMA_IIC_SITE_ADMISSION=" + json.dumps(result, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
