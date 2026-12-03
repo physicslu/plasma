@@ -231,8 +231,9 @@ test("EMode Batch Policy: Repeat / Retry / Stop Policy are decided by the Manage
   assert.doesNotMatch(emode, /abortLabel="ABORT"|cancelJob|\/cancel/);
   assert.match(emode, /stopProgrammingBatch\(/);
   assert.doesNotMatch(emode, /siteRetryLimit|site_retry_limit|repeat_count/);
-  // PASS is counted once per Batch, from the Batch verdict.
-  assert.match(emode, /const verdict = batch \? batchVerdict\(batch\)\.verdict : null;/);
+  // The terminal Log uses the Manager Batch verdict; the Site rows use their own verdicts.
+  assert.match(emode, /const \{ verdict, reason \} = batchVerdict\(final\);/);
+  assert.match(emode, /batchSiteVerdict\(batch, unit, runOfUnit\(batch, unit\)\)\.verdict/);
 });
 
 test("Image is the default Source; switching clears file, plan and validation state only", () => {
