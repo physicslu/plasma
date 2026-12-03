@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import ast
 import json
 import importlib.util
 import shutil
@@ -268,10 +269,93 @@ def validate_p1_path_filter_contracts() -> None:
     )
 
 
+
+def validate_component_build_boundaries() -> None:
+    """Match product triggers against the actual packaged source closure."""
+    def declared_tuple(path: str, name: str) -> tuple:
+        module = ast.parse((ROOT / path).read_text(encoding="utf-8"))
+        for node in module.body:
+            if isinstance(node, ast.Assign) and any(
+                isinstance(target, ast.Name) and target.id == name for target in node.targets
+            ):
+                return ast.literal_eval(node.value)
+        raise AssertionError(name)
+
+    def paths_for(workflow: str, event: str) -> list[str]:
+        section = workflow.split(f"  {event}:\n", 1)[1]
+        result = []
+        for line in section.splitlines():
+            if line and not line.startswith("    "):
+                break
+            if line.strip().startswith('- "'):
+                result.append(line.strip().split('"', 2)[1])
+        return result
+
+    def routes(patterns: list[str], path: str) -> bool:
+        selected = False
+        for pattern in patterns:
+            if fnmatchcase(path, pattern.lstrip("!")):
+                selected = not pattern.startswith("!")
+        return selected
+
+    installer = "scripts/ppu-bootstrap-installer.py"
+    control = (
+        ["scripts/" + name for name in declared_tuple(installer, "REQUIRED_SCRIPTS")]
+        + ["scripts/" + name for name in declared_tuple(installer, "B3_FILES")]
+        + ["pl/hil/" + name for name in declared_tuple(installer, "ROOT_PARSER_FILES")]
+        + [name if name.startswith("software/") else "scripts/" + name
+           for name in declared_tuple(installer, "PRIVILEGED_SOURCE_INPUTS")]
+    )
+    catalog = ["software/python/" + name for name in
+               declared_tuple("scripts/ppu-runtime.py", "CATALOG_ONLY_MODULES")]
+    negatives = (
+        "utilities/plasmactl/backends/plasmactl-swpc-z2like",
+        "utilities/plasmactl/backends/plasmactl-swpc-z2like-orchestrator",
+        "utilities/plasmactl/backends/plasmactl-local-control-station",
+        "scripts/codex-cloud-worker.sh",
+        "scripts/mock-cd.py",
+        "scripts/mock-cd-browser-stack.py",
+        "scripts/render-build.sh",
+        "render.yaml",
+        "release/openocd-qualification/new-family-source-lock.json",
+        "release/physical-compatibility/catalog-only.json",
+        "data/device-catalog/production/icpn-v1-manifest.json",
+    )
+    for name, events in (
+        ("ppu-release.yml", ("pull_request",)),
+        ("z2-ps-release.yml", ("pull_request", "push")),
+        ("ppu-bootstrap.yml", ("pull_request", "push")),
+    ):
+        source = read(name)
+        for event in events:
+            paths = paths_for(source, event)
+            for path in control:
+                if not routes(paths, path):
+                    raise SystemExit(f"{name}/{event}: shipped control-plane input not routed: {path}")
+            for path in negatives + tuple(catalog):
+                if routes(paths, path):
+                    raise SystemExit(f"{name}/{event}: non-payload input triggers release: {path}")
+            if name != "ppu-bootstrap.yml":
+                for path in ("release/product.json", "software/python/plasma_server/mock_ppu.py",
+                             "software/python/plasma_interfaces/linux_mmio.py"):
+                    if not routes(paths, path):
+                        raise SystemExit(f"{name}/{event}: actual payload input not routed: {path}")
+    for event in ("pull_request", "push"):
+        paths = paths_for(read("web-tests.yml"), event)
+        assert routes(paths, "utilities/plasmactl/backends/plasmactl-integration")
+        assert not routes(paths, "scripts/plasmactl")
+        assert routes(paths, "software/web/app/devices/ic-selector.tsx")
+    require_count(read("python-tests.yml"),
+                  "if: steps.wheelhouse-scope.outputs.required == 'true'", 3,
+                  owner="Controller wheelhouse test scope")
+    require(read("web-tests.yml"), "node --test software/web/tests/source-integration.test.mjs",
+            owner="SWPC integration source-only Web contract")
+
 def main() -> int:
     validate_catalog_family_trigger_parity()
     validate_workstream_registry()
     validate_p1_path_filter_contracts()
+    validate_component_build_boundaries()
 
     python_tests = read("python-tests.yml")
     pl_host = read("pl-z2-swd-gpio.yml")

@@ -24,6 +24,8 @@ on:
       - "software/python/**"
       - "software/web/**"
       - ".github/workflows/python-tests.yml"
+      - ".github/workflows/web-tests.yml"
+      - ".github/workflows/ppu-bootstrap.yml"
       - ".github/workflows/python-batch-stress.yml"
       - ".github/workflows/python-icpn-sqlite.yml"
       - ".github/workflows/ic-support-validation.yml"
@@ -67,6 +69,8 @@ on:
       - "software/python/**"
       - "software/web/**"
       - ".github/workflows/python-tests.yml"
+      - ".github/workflows/web-tests.yml"
+      - ".github/workflows/ppu-bootstrap.yml"
       - ".github/workflows/python-batch-stress.yml"
       - ".github/workflows/python-icpn-sqlite.yml"
       - ".github/workflows/ic-support-validation.yml"
@@ -172,6 +176,8 @@ jobs:
               "scripts/ci/ppu-network-trigger.py",
               ".github/workflows/control-station-runtime.yml",
               ".github/workflows/python-tests.yml",
+              ".github/workflows/web-tests.yml",
+              ".github/workflows/ppu-bootstrap.yml",
               ".github/workflows/ic-support-validation.yml",
               ".github/workflows/ppu-release.yml",
               ".github/workflows/z2-ps-release.yml",

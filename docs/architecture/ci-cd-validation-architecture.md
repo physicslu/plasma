@@ -287,3 +287,41 @@ data/device-catalog/production/icpn-v1-manifest.json
 - [IC Support Runtime Resolver Foundation](ic-support-runtime-resolver.md)
 - [Product Deployment Foundation](../deployment/product-deployment-foundation.md)
 - [Product Release Format v1](../deployment/product-release-format.md)
+
+## Component build domains (CBO-1A)
+
+Build routing is narrower than the four existing CI workstreams; those
+workstream owners are unchanged. A trigger may select a source/compatibility
+test without authorizing a production build or deployment.
+
+| Domain | Actual input boundary | Producer / acceptance |
+| --- | --- | --- |
+| Console / IC Selector UI | Web sources, npm lock, Node and build config | Web validation; explicit Controller packaging |
+| Manager | Shared Python distribution, Python ABI, platform, dependency resolution | Controller wheelhouse; explicit packaging |
+| ICPN | Catalog data, source-reviewed qualification, SQLite publisher/schema | Catalog / ICPN SQLite CI; independent publication |
+| PS Runtime | PPU packages minus the explicit Catalog-only exclusion list; full-copy control plane | PPU release and Z2 PS kit (single producer deferred) |
+| Bootstrap | Factory control-plane source inventory and diagnostic kit | Bootstrap regression and factory bundle |
+| FPGA Root | Privileged code closure, protected entry and verifier/installer | Bootstrap and full-copy payload validation; separate installed Root identity |
+| CPython | Source pin, version, toolchain and build recipe | Z2 PS release; exact build cache |
+| OpenOCD | Native/compiler inputs and separate packaging/qualification inputs | Existing reusable Engine workflow; #1626 |
+| PL | Project RTL, XDC, IP/BD, Tcl, board and Vivado | PL host CI; explicit authorized host build |
+| Engineering Tools | SWPC-specific operators, runner, dispatcher and archive tools | Existing tool/contract tests; no product build unless actually shipped or a build input |
+| Demo Mock | Demo-only configuration and harness vs shared product Mock implementation | Mock CD / browser and explicit demo build; shared shipped code remains a product input |
+| Test Infrastructure | Fixtures, tests, CI harnesses and source contracts | Relevant existing test owner; build only if needed to exercise the affected contract |
+
+The Z2 kit ships only the Z2 PS backend of plasmactl, not every backend.
+PPU Runtime excludes the exact Catalog-only modules declared by its existing
+packager. The existing Bootstrap installer control-plane inventory is the
+authority for positive release triggers; do not drop full-copy dependencies
+when narrowing paths. The product Mock PPU currently lives in the shared
+Python distribution and PPU package tree: it is not yet a physically separate
+demo artifact, and cannot be excluded by its filename. No demo behavior or
+packaging format is changed here.
+
+The Controller wheelhouse acceptance runs only on distribution or relevant
+packaging inputs; generic source/CLI regression still runs. Web's integration
+backend source contract can run alone without the Web build. Unknown Git
+diff identity defaults to validation, not skipping. Release-only and
+platform-specific package acceptance remains explicit. Artifact caching and
+single-producer changes beyond the already accepted Engine contract are
+separate later CBO work, not claims of this trigger change.

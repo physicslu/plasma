@@ -45,7 +45,6 @@ on:
       - "pl/hil/fpga_image_guard.py"
       - "pl/hil/fpga_image_admission.py"
       - "utilities/plasmactl/backends/plasmactl-z2-ps"
-      - "utilities/plasmactl/backends/**"
       - "scripts/ppu_runtime_local_readiness.py"
       - "docs/deployment/ppu-bootstrap-factory-and-hil.md"
       - "docs/deployment/port-profile-matrix.md"
@@ -100,6 +99,9 @@ on:
       - "scripts/plasma_wordport_program.py"
       - "software/python/tests/test_z2_bootstrap_deployment_call_graph.py"
       - "software/python/tests/test_z2_hil_artifact_provenance_contract.py"
+      - "software/python/plasma_interfaces/__init__.py"
+      - "software/python/plasma_interfaces/linux_mmio.py"
+
   push:
     branches: [main]
     paths:
@@ -144,7 +146,6 @@ on:
       - "pl/hil/fpga_image_guard.py"
       - "pl/hil/fpga_image_admission.py"
       - "utilities/plasmactl/backends/plasmactl-z2-ps"
-      - "utilities/plasmactl/backends/**"
       - "scripts/ppu_runtime_local_readiness.py"
       - "docs/deployment/ppu-bootstrap-factory-and-hil.md"
       - "docs/deployment/port-profile-matrix.md"
@@ -199,6 +200,8 @@ on:
       - "scripts/plasma_wordport_program.py"
       - "software/python/tests/test_z2_bootstrap_deployment_call_graph.py"
       - "software/python/tests/test_z2_hil_artifact_provenance_contract.py"
+      - "software/python/plasma_interfaces/__init__.py"
+      - "software/python/plasma_interfaces/linux_mmio.py"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
