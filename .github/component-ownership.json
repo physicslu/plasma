@@ -332,11 +332,11 @@
       "canonical_source": "tools/engineering/monitoring/plasma_engineering_activity.py"
     },
     {"source": "scripts/plasma_engineering_claim_canary.py", "component": "tools.engineering"},
-    {"source": "scripts/plasma_engineering_dispatch_gate1b.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma_engineering_dispatch_gate1b.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/contracts/plasma_engineering_dispatch_gate1b.py"},
     {"source": "scripts/plasma_engineering_dispatch_gate1c.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/contracts/plasma_engineering_dispatch_gate1c.py"},
     {"source": "scripts/plasma_engineering_dispatch_gate1d.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/contracts/plasma_engineering_dispatch_gate1d.py"},
     {"source": "scripts/plasma_engineering_dispatch_v1.py", "component": "tools.engineering"},
-    {"source": "scripts/plasma_engineering_gate1_executor.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma_engineering_gate1_executor.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/contracts/plasma_engineering_gate1_executor.py"},
     {
       "source": "scripts/plasma_engineering_hil.py",
       "component": "tools.engineering",
@@ -350,8 +350,8 @@
       "canonical_source": "tools/engineering/monitoring/plasma_engineering_monitor.py"
     },
     {"source": "scripts/plasma_engineering_runtime_v1.py", "component": "tools.engineering"},
-    {"source": "scripts/plasma_engineering_software_pr_broker.py", "component": "tools.engineering"},
-    {"source": "scripts/plasma_engineering_software_pr_pilot.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma_engineering_software_pr_broker.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/contracts/plasma_engineering_software_pr_broker.py"},
+    {"source": "scripts/plasma_engineering_software_pr_pilot.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/contracts/plasma_engineering_software_pr_pilot.py"},
     {"source": "scripts/plasma_hil_a2_cpu_only.py", "component": "tools.diagnostics"},
     {"source": "scripts/plasma_hil_timing.py", "component": "tools.diagnostics"},
     {"source": "scripts/plasma_host_observe.py", "component": "tools.diagnostics"},
@@ -623,7 +623,11 @@
       "entrypoint_kind": "canonical"
     },
     {"source":"tools/engineering/contracts/plasma_engineering_dispatch_gate1c.py","component":"tools.engineering","entrypoint_kind":"canonical"},
-    {"source":"tools/engineering/contracts/plasma_engineering_dispatch_gate1d.py","component":"tools.engineering","entrypoint_kind":"canonical"}
+    {"source":"tools/engineering/contracts/plasma_engineering_dispatch_gate1d.py","component":"tools.engineering","entrypoint_kind":"canonical"},
+    {"source":"tools/engineering/contracts/plasma_engineering_dispatch_gate1b.py","component":"tools.engineering","entrypoint_kind":"canonical"},
+    {"source":"tools/engineering/contracts/plasma_engineering_gate1_executor.py","component":"tools.engineering","entrypoint_kind":"canonical"},
+    {"source":"tools/engineering/contracts/plasma_engineering_software_pr_pilot.py","component":"tools.engineering","entrypoint_kind":"canonical"},
+    {"source":"tools/engineering/contracts/plasma_engineering_software_pr_broker.py","component":"tools.engineering","entrypoint_kind":"canonical"}
   ],
   "source_to_artifact": {
     "bootstrap": {
@@ -1148,7 +1152,7 @@
     },
     "batch3": {
       "id": "RAO-3A-3",
-      "scope": "M02 first bounded subset; two offline contract implementations; no execution authority change",
+      "scope": "M02 six offline contract implementations; live Claim Canary held for trusted-path review; no execution authority change",
       "baseline_source_sha": "cb3123e63b3a9a71b94fb46006a5e08800cee5a7",
       "callsite_inventory": "Known searchable callsites; external SWPC callers not verified",
       "mappings": [
@@ -1177,6 +1181,55 @@
             "scripts/tests/test_plasma_engineering_claim_canary.py",
             ".github/workflows/plasma-engineering-claim-canary.yml",
             ".github/workflows/plasma-engineering-claim-canary-contract.yml"
+          ],
+          "removal": "RAO-4 only after caller and signed-path retirement"
+        },
+        {
+          "legacy": "scripts/plasma_engineering_dispatch_gate1b.py",
+          "canonical": "tools/engineering/contracts/plasma_engineering_dispatch_gate1b.py",
+          "mode": "100644",
+          "baseline_blob_sha": "7eb40e500ea22f44cc7e9e6460abf1fc5317d19e",
+          "callers": [
+            "scripts/tests/test_plasma_engineering_dispatch_gate1b.py",
+            ".github/workflows/plasma-engineering-dispatch-gate1b-contract.yml",
+            "docs/architecture/plasma-engineering-dispatch-v1.md"
+          ],
+          "removal": "RAO-4 only after caller and signed-path retirement"
+        },
+        {
+          "legacy": "scripts/plasma_engineering_gate1_executor.py",
+          "canonical": "tools/engineering/contracts/plasma_engineering_gate1_executor.py",
+          "mode": "100644",
+          "baseline_blob_sha": "44aa802f4f2b594632093bcecd00998809883c89",
+          "callers": [
+            "scripts/tests/test_plasma_engineering_gate1_executor.py",
+            ".github/workflows/plasma-engineering-gate1-executor-contract.yml",
+            "docs/architecture/plasma-engineering-dispatch-v1.md"
+          ],
+          "removal": "RAO-4 only after caller and signed-path retirement"
+        },
+        {
+          "legacy": "scripts/plasma_engineering_software_pr_pilot.py",
+          "canonical": "tools/engineering/contracts/plasma_engineering_software_pr_pilot.py",
+          "mode": "100644",
+          "baseline_blob_sha": "db974133ac7ac4582375e74d31f4cb4a525ef0a0",
+          "callers": [
+            "scripts/tests/test_plasma_engineering_software_pr_pilot.py",
+            ".github/workflows/plasma-engineering-software-pr-pilot-contract.yml",
+            "docs/development/plasma-engineering-software-pr-pilot.md",
+            "scripts/plasma_engineering_software_pr_broker.py"
+          ],
+          "removal": "RAO-4 only after caller and signed-path retirement"
+        },
+        {
+          "legacy": "scripts/plasma_engineering_software_pr_broker.py",
+          "canonical": "tools/engineering/contracts/plasma_engineering_software_pr_broker.py",
+          "mode": "100644",
+          "baseline_blob_sha": "26342121d86dfd607e5ee059fe8ab42e5d30ffd6",
+          "callers": [
+            "scripts/tests/test_plasma_engineering_software_pr_broker.py",
+            ".github/workflows/plasma-engineering-software-pr-pilot-contract.yml",
+            "docs/development/plasma-engineering-software-pr-pilot.md"
           ],
           "removal": "RAO-4 only after caller and signed-path retirement"
         }
@@ -1215,6 +1268,37 @@
             [
               "scripts/plasma_engineering_dispatch_gate1d.py",
               "tools/engineering/contracts/plasma_engineering_dispatch_gate1d.py"
+            ]
+          ]
+        },
+        {
+          "workflow": ".github/workflows/plasma-engineering-dispatch-gate1b-contract.yml",
+          "pairs": [
+            [
+              "scripts/plasma_engineering_dispatch_gate1b.py",
+              "tools/engineering/contracts/plasma_engineering_dispatch_gate1b.py"
+            ]
+          ]
+        },
+        {
+          "workflow": ".github/workflows/plasma-engineering-gate1-executor-contract.yml",
+          "pairs": [
+            [
+              "scripts/plasma_engineering_gate1_executor.py",
+              "tools/engineering/contracts/plasma_engineering_gate1_executor.py"
+            ]
+          ]
+        },
+        {
+          "workflow": ".github/workflows/plasma-engineering-software-pr-pilot-contract.yml",
+          "pairs": [
+            [
+              "scripts/plasma_engineering_software_pr_pilot.py",
+              "tools/engineering/contracts/plasma_engineering_software_pr_pilot.py"
+            ],
+            [
+              "scripts/plasma_engineering_software_pr_broker.py",
+              "tools/engineering/contracts/plasma_engineering_software_pr_broker.py"
             ]
           ]
         }

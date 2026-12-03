@@ -111,7 +111,7 @@ class BrokerTests(unittest.TestCase):
             self.verify(receipt=bad)
 
     def test_no_credential_or_actual_github_api(self):
-        text = (ROOT / "scripts/plasma_engineering_software_pr_broker.py").read_text()
+        text = (ROOT / "tools/engineering/contracts/plasma_engineering_software_pr_broker.py").read_text()
         self.assertNotIn("urllib.request", text)
         self.assertNotIn("subprocess.run", text)
         self.assertNotIn("GITHUB_TOKEN", text)
