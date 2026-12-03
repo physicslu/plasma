@@ -27,6 +27,8 @@ test("public demo fixes PPU selection and denies registry, physical alias and ha
       "http://127.0.0.1:10000/api/manager/registry", { method: "POST", body: "{}" },
     ))).status, 403);
     assert.equal((await bff.relayManagerPpuAliasRequest(new Request(url), "physical-ppu", "/api/status")).status, 403);
+    for (const alias of ["render-demo-ppu", ...Array.from({ length: 7 }, (_, i) => `render-demo-ppu-0${i + 2}`)]) assert.equal(bff.publicMockAliasAllowed(alias), true);
+    for (const alias of ["render-demo-ppu-01", "render-demo-ppu-09", "render-demo-ppu-08-extra"]) assert.equal(bff.publicMockAliasAllowed(alias), false);
     assert.equal((await bff.relayManagerPpuAliasRequest(new Request(url, {
       method: "POST", body: "{}",
     }), "render-demo-ppu", "/api/settings/sites/1")).status, 403);

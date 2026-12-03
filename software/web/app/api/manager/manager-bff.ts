@@ -19,7 +19,7 @@ export function publicMockDenied(): Response {
 }
 
 export function publicMockAliasAllowed(alias: string): boolean {
-  return !publicMockDemo() || alias === PUBLIC_MOCK_ALIAS;
+  return !publicMockDemo() || alias === PUBLIC_MOCK_ALIAS || /^render-demo-ppu-0[2-8]$/.test(alias);
 }
 const MANAGED_BINARY_GET_PATHS = [
   /^\/api\/jobs\/[^/]+\/files\/[^/]+$/,
