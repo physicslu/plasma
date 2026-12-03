@@ -32,6 +32,6 @@ test("Browser has no direct Gateway status watchdog: PMode status is the Manager
 
   assert.doesNotMatch(pmodConsole, /PPU_STATUS_REQUEST_TIMEOUT_MS/);
   assert.doesNotMatch(pmodRecovery, /PPU_STATUS_REQUEST_TIMEOUT_MS/);
-  assert.match(pmodConsole, /managedPpuStatus\(await loadManagedTopology\(\), alias\)/);
+  assert.match(pmodConsole, /managedPpuStatus\(visibleTopology\(await loadManagedTopology\(\)\), alias\)/);
   assert.doesNotMatch(pmodConsole, /getPPUStatus/);
 });

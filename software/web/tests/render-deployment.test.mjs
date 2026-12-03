@@ -14,9 +14,10 @@ test("Render build uses the canonical standalone Control Station runtime", async
 test("public Render demo composes Console BFF -> Manager -> loopback Mock PPU Gateway", async () => {
   const start = await readFile(new URL("../../../scripts/render-start.sh", import.meta.url), "utf8");
 
-  assert.match(start, /python -m plasma_server\.server/);
-  assert.match(start, /-m plasma_web\.gateway/);
-  assert.match(start, /--host 127\.0\.0\.1/);
+  assert.match(start, /python -m plasma_server\.mock_ppu serve/);
+  assert.match(start, /PLASMA_RENDER_MOCK_HOST:-127\.0\.80\.1/);
+  assert.match(start, /"ppus": \[\]/);
+  assert.match(start, /PLASMA_PUBLIC_MOCK_DEMO="1"/);
   assert.match(start, /python -m plasma_manager\.asgi/);
   assert.match(start, /PLASMA_CONTROL_STATION_MODE="managed"/);
   assert.match(start, /PLASMA_MANAGER_API_URL="http:\/\/127\.0\.0\.1:/);

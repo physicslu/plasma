@@ -22,8 +22,9 @@ class SharedImageMockEngineeringPPUProvider(MockEngineeringPPUProvider):
         *,
         flash_size_bytes: int = 4 * 1024 * 1024,
         mock_profile_path: str | Path | None = None,
+        compact_topology: bool = False,
     ) -> None:
-        super().__init__(root, flash_size_bytes=flash_size_bytes)
+        super().__init__(root, flash_size_bytes=flash_size_bytes, compact_topology=compact_topology)
         self.mock_runtime = MockRuntimeSettingsController(mock_profile_path)
 
     def mock_runtime_settings(self) -> dict[str, Any]:

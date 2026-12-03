@@ -46,6 +46,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
 
       - uses: actions/setup-python@v5
         with:
@@ -71,6 +73,18 @@ jobs:
           MOCK_CD_ARTIFACT_DIR: ${{ github.workspace }}/artifacts/mock-cd
           MOCK_CD_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         run: python scripts/mock-cd.py
+
+      - name: Run focused public Mock runtime acceptance when affected
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          changed="$(git diff --name-only HEAD^1 HEAD)"
+          if grep -Eq '^(software/web/(app/public-demo-session\.ts|proxy\.ts|app/api/manager/)|scripts/(render-start\.sh|tests/test-render-runtime\.py)|render\.yaml|\.github/workflows/mock-cd\.yml)' <<< "$changed"; then
+            (cd software/web && npm run build:product)
+            python scripts/tests/test-render-runtime.py
+          else
+            echo "Public Mock runtime delta not present"
+          fi
 
       - name: Publish acceptance summary
         if: ${{ always() }}

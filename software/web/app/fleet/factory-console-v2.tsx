@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { getManagerEventsStatus, managerEventRevision, managerTopicRevision, observeManagerEvents, subscribeManagerEventsStatus, waitForManagerEvents } from "../manager-events";
+import { enablePublicMockEvents, getManagerEventsStatus, managerEventRevision, managerTopicRevision, observeManagerEvents, subscribeManagerEventsStatus, waitForManagerEvents } from "../manager-events";
 import type { BatchReadinessCode } from "../batch-readiness";
 import { beginBatchExecutionActivity, notifyBatchExecutionActivityChanged } from "../batch-execution-activity";
 import type { DeviceSearchResult } from "../device-catalog-api";
@@ -238,6 +238,19 @@ function normalizeSelection(selection: SelectionMap): SelectionMap {
   return next;
 }
 
+function selectionWithinCatalog(selection: SelectionMap, catalog: EngineeringTargetCatalog): SelectionMap {
+  const visible: SelectionMap = {};
+  for (const facility of catalog.facilities) {
+    for (const ppu of facility.ppus) {
+      const siteIds = selection[facility.facility_id]?.[ppu.ppu_id] ?? [];
+      if (!siteIds.length) continue;
+      visible[facility.facility_id] ??= {};
+      visible[facility.facility_id][ppu.ppu_id] = siteIds.filter(id => id >= 1 && id <= ppu.site_count);
+    }
+  }
+  return normalizeSelection(visible);
+}
+
 function selectionCounts(selection: SelectionMap) {
   const facilities = Object.keys(selection).filter(facilityId => Object.keys(selection[facilityId] ?? {}).length > 0);
   const ppus = facilities.flatMap(facilityId => Object.keys(selection[facilityId] ?? {}));
@@ -373,8 +386,16 @@ function ppuState(sites: SiteRuntime[]): SiteRunState | "partial" {
 }
 
 
-export default function FactoryConsoleV2() {
+export default function FactoryConsoleV2({ mockOnly = false }: { mockOnly?: boolean }) {
   const { locale } = useI18n();
+  useEffect(() => {
+    if (!mockOnly) return;
+    void fetch("/api/manager/ppu", { cache: "no-store" }).then(async response => {
+      if (response.ok && (await response.json()).public_mock_demo === true) {
+        await enablePublicMockEvents();
+      }
+    }).catch(() => { /* REST reconciliation remains authoritative. */ });
+  }, [mockOnly]);
   const liveUpdates = useSyncExternalStore(subscribeManagerEventsStatus, getManagerEventsStatus, () => "polling" as const);
   const text = copy[locale];
   const {
@@ -411,6 +432,14 @@ export default function FactoryConsoleV2() {
   // Formal Control Station: Manager Registry / Fleet / Programming Routes and
   // Manager programming runs.
   const [managedTopology, setManagedTopology] = useState<ManagedTopology | null>(null);
+  const visibleTopology = useCallback((topology: ManagedTopology): ManagedTopology => {
+    if (!mockOnly) return topology;
+    const ppus = topology.ppus.filter(ppu => ppu.ppuClass === "mock");
+    const aliases = new Set(ppus.map(ppu => ppu.alias));
+    return { ...topology, ppus, facilities: topology.facilities.map(facility => ({
+      ...facility, ppus: facility.ppus.filter(ppu => aliases.has(ppu.alias)),
+    })).filter(facility => facility.ppus.length > 0) };
+  }, [mockOnly]);
   const [managedRoutes, setManagedRoutes] = useState<RoutesState | null>(null);
   const [programmingSource, setProgrammingSource] = useJobSetting<ProgrammingSource>("pmode.source", "image");
   const [managedFile, setManagedFile] = useJobSetting<File | null>("pmode.file", null);
@@ -707,7 +736,7 @@ export default function FactoryConsoleV2() {
     }
 
     // Site status is the Manager Fleet observation of that Alias.
-    const readStatus = async (alias: string) => managedPpuStatus(await loadManagedTopology(), alias);
+    const readStatus = async (alias: string) => managedPpuStatus(visibleTopology(await loadManagedTopology()), alias);
 
     const runtimeForStatus = (item: (typeof targets)[number], status: PPUStatus): PPURuntime => {
       const selected = new Set(item.siteIds);
@@ -777,7 +806,7 @@ export default function FactoryConsoleV2() {
       appendLog(`[PPU] STATUS ERROR · ${item.target.display_name} · RECONNECTING`, "WARN");
       void recoverTarget(item, 1);
     });
-  }, [appendLog, text.loadFailed]);
+  }, [appendLog, text.loadFailed, visibleTopology]);
 
   useEffect(() => {
     if (!workspaceHydrated) return;
@@ -789,7 +818,7 @@ export default function FactoryConsoleV2() {
       setManagedStartHold(readManagedStart());
       setManagedBatchRecoveryId(readManagedBatch());
       try {
-        const restoredTopology = await loadManagedTopology();
+        const restoredTopology = visibleTopology(await loadManagedTopology());
         const routes = restoredTopology.ppus[0]
           ? await loadProgrammingRoutes(restoredTopology.ppus[0].alias)
           : { routes: [], error: null };
@@ -867,10 +896,15 @@ export default function FactoryConsoleV2() {
           }
         }
 
-        const restoredSet = normalizeSelection(cloneSelection(initialProductionSet.current));
+        const restoredSet = mockOnly
+          ? selectionWithinCatalog(initialProductionSet.current, nextCatalog)
+          : normalizeSelection(cloneSelection(initialProductionSet.current));
         if (selectionCounts(restoredSet).sites > 0) {
           await loadSelectionRuntimes(nextCatalog, restoredSet);
-          if (selectionCounts(initialBatchSelection.current).sites === 0) setBatchSelection(restoredSet);
+          const restoredBatch = mockOnly
+            ? selectionWithinCatalog(initialBatchSelection.current, nextCatalog)
+            : initialBatchSelection.current;
+          if (selectionCounts(restoredBatch).sites === 0) setBatchSelection(restoredSet);
           appendLog(`[SET] RESTORED · ${selectionCounts(restoredSet).ppus} PPUs · ${selectionCounts(restoredSet).sites} Sites`);
         }
       } catch (error) {
@@ -890,18 +924,18 @@ export default function FactoryConsoleV2() {
       runtimeRecoveryGenerationRef.current += 1;
       endActivity();
     };
-  }, [appendLog, applyBatchSnapshot, beginActivity, endActivity, loadSelectionRuntimes, logManagedBatch, pollManagedBatch, recordObservedStart, setBatchSelection, workspaceHydrated]);
+  }, [appendLog, applyBatchSnapshot, beginActivity, endActivity, loadSelectionRuntimes, logManagedBatch, mockOnly, pollManagedBatch, recordObservedStart, setBatchSelection, visibleTopology, workspaceHydrated]);
 
   // Managed: keep the Fleet observation current so capability is never judged on a stale view.
   useEffect(() => {
     if (!catalog) return;
     const controller = new AbortController();
     void observeManagerEvents(["fleet"], 5000, async () => {
-      const next = await loadManagedTopology();
+      const next = visibleTopology(await loadManagedTopology());
       if (!controller.signal.aborted) setManagedTopology(next);
     }, controller.signal);
     return () => controller.abort();
-  }, [catalog]);
+  }, [catalog, visibleTopology]);
 
   const serverBatchState = batchSnapshot?.state ?? null;
   const serverBatchRunning = serverBatchState === "queued" || serverBatchState === "running" || serverBatchState === "stopping";
@@ -944,9 +978,12 @@ export default function FactoryConsoleV2() {
     return () => window.clearInterval(timer);
   }, [batchSnapshot?.batch_id, batchSnapshot?.started_at, batchSnapshot?.finished_at, serverBatchRunning]);
 
-  const draftCounts = useMemo(() => selectionCounts(draftSelection), [draftSelection]);
-  const productionSetCounts = useMemo(() => selectionCounts(productionSet), [productionSet]);
-  const batchCounts = useMemo(() => selectionCounts(batchSelection), [batchSelection]);
+  const draftCounts = useMemo(() => selectionCounts(mockOnly && catalog
+    ? selectionWithinCatalog(draftSelection, catalog) : draftSelection), [catalog, draftSelection, mockOnly]);
+  const productionSetCounts = useMemo(() => selectionCounts(mockOnly && catalog
+    ? selectionWithinCatalog(productionSet, catalog) : productionSet), [catalog, mockOnly, productionSet]);
+  const batchCounts = useMemo(() => selectionCounts(mockOnly && catalog
+    ? selectionWithinCatalog(batchSelection, catalog) : batchSelection), [batchSelection, catalog, mockOnly]);
   const serverBatchMembership = useMemo(
     () => batchSnapshot ? selectionFromBatch(batchSnapshot) : {},
     [batchSnapshot],
@@ -1136,7 +1173,8 @@ export default function FactoryConsoleV2() {
 
   async function applyProductionSet() {
     if (!catalog || !draftCounts.sites || batchRunning) return;
-    const snapshot = normalizeSelection(cloneSelection(draftSelection));
+    const snapshot = mockOnly ? selectionWithinCatalog(draftSelection, catalog)
+      : normalizeSelection(cloneSelection(draftSelection));
     setProductionSet(snapshot);
     setBatchSelection(snapshot);
     setBatchCommandState("idle");
@@ -1320,7 +1358,7 @@ export default function FactoryConsoleV2() {
         setManagedStartHold(held);
         beginActivity();
         const generation = ++pollGenerationRef.current;
-        const topology = managedTopology ?? await loadManagedTopology();
+        const topology = managedTopology ?? visibleTopology(await loadManagedTopology());
         void pollManagedBatch(batch.batch_id, catalog, generation, topology);
       } else if (needsStartHold(batch, snapshot)) {
         recordObservedStart(batch, snapshot, true);
@@ -1396,8 +1434,9 @@ export default function FactoryConsoleV2() {
   const programmingUnavailable = !catalog && gatewayHealth === "online" && Boolean(providerError);
 
   return (
-    <main className="factoryConsoleV2" data-programming-backend="manager" data-manager-observation={liveUpdates}>
+    <main className="factoryConsoleV2" data-programming-backend="manager" data-manager-observation={liveUpdates} data-mock-only={mockOnly}>
       <section className="factoryConsoleShell">
+        {mockOnly && <section className="factoryConsoleNotice" role="status"><b>MOCK RESULT · Simulation only</b><span>No physical programming qualification. All Jobs and Receipts come from the Mock PPU through the Manager.</span></section>}
         <header className="factoryConsoleHeader">
           <h1>{text.title}</h1>
           <div className={`factoryProvider ${gatewayTone}`} aria-label="Factory communication health">
