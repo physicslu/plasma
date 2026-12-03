@@ -173,9 +173,24 @@
     {"source": "scripts/ci/stm32f103_low_density_candidate.py", "component": "catalog.tools"},
     {"source": "scripts/ci/validate-engine-qualification-evidence.py", "component": "catalog.tools"},
     {"source": "scripts/ci/validate-icpn-catalog-admission-separation.py", "component": "catalog.tools"},
-    {"source": "scripts/codex-cloud-maintenance.sh", "component": "tools.engineering"},
-    {"source": "scripts/codex-cloud-setup.sh", "component": "tools.engineering"},
-    {"source": "scripts/codex-cloud-test.sh", "component": "tools.engineering"},
+    {
+      "source": "scripts/codex-cloud-maintenance.sh",
+      "component": "tools.engineering",
+      "entrypoint_kind": "compatibility",
+      "canonical_source": "tools/engineering/cloud/codex-cloud-maintenance.sh"
+    },
+    {
+      "source": "scripts/codex-cloud-setup.sh",
+      "component": "tools.engineering",
+      "entrypoint_kind": "compatibility",
+      "canonical_source": "tools/engineering/cloud/codex-cloud-setup.sh"
+    },
+    {
+      "source": "scripts/codex-cloud-test.sh",
+      "component": "tools.engineering",
+      "entrypoint_kind": "compatibility",
+      "canonical_source": "tools/engineering/cloud/codex-cloud-test.sh"
+    },
     {"source": "scripts/control-station-installer-rollback-fixture.py", "component": "tests"},
     {"source": "scripts/control-station-release.py", "component": "tools.packaging"},
     {"source": "scripts/control-station-runtime-acceptance.py", "component": "tools.qualification"},
@@ -221,28 +236,88 @@
     {"source": "scripts/persistent-integration-host-preflight.py", "component": "tools.qualification"},
     {"source": "scripts/persistent-integration-host-readiness.py", "component": "tools.qualification"},
     {"source": "scripts/persistent-integration-qualification-summary.py", "component": "tools.qualification"},
-    {"source": "scripts/plasma-codex-hardware-parity.py", "component": "tools.engineering"},
-    {"source": "scripts/plasma-codex-hil-tool-inventory-contract.py", "component": "tools.engineering"},
-    {"source": "scripts/plasma-codex-hil-tool-inventory.py", "component": "tools.engineering"},
-    {"source": "scripts/plasma-codex-host-provision.sh", "component": "tools.engineering"},
+    {
+      "source": "scripts/plasma-codex-hardware-parity.py",
+      "component": "tools.engineering",
+      "entrypoint_kind": "compatibility",
+      "canonical_source": "tools/engineering/provisioning/plasma-codex-hardware-parity.py"
+    },
+    {
+      "source": "scripts/plasma-codex-hil-tool-inventory-contract.py",
+      "component": "tools.engineering",
+      "entrypoint_kind": "compatibility",
+      "canonical_source": "tools/engineering/diagnostics/plasma-codex-hil-tool-inventory-contract.py"
+    },
+    {
+      "source": "scripts/plasma-codex-hil-tool-inventory.py",
+      "component": "tools.engineering",
+      "entrypoint_kind": "compatibility",
+      "canonical_source": "tools/engineering/diagnostics/plasma-codex-hil-tool-inventory.py"
+    },
+    {
+      "source": "scripts/plasma-codex-host-provision.sh",
+      "component": "tools.engineering",
+      "entrypoint_kind": "compatibility",
+      "canonical_source": "tools/engineering/provisioning/plasma-codex-host-provision.sh"
+    },
     {"source": "scripts/plasma-codex-pilot-acceptance.py", "component": "tools.engineering"},
     {"source": "scripts/plasma-codex-pilot-contract.py", "component": "tools.engineering"},
     {"source": "scripts/plasma-codex-pilot-inner.sh", "component": "tools.engineering"},
     {"source": "scripts/plasma-codex-pilot.sh", "component": "tools.engineering"},
-    {"source": "scripts/plasma-codex-swpc-preflight.py", "component": "tools.engineering"},
-    {"source": "scripts/plasma-codex-worker-readiness.py", "component": "tools.engineering"},
+    {
+      "source": "scripts/plasma-codex-swpc-preflight.py",
+      "component": "tools.engineering",
+      "entrypoint_kind": "compatibility",
+      "canonical_source": "tools/engineering/diagnostics/plasma-codex-swpc-preflight.py"
+    },
+    {
+      "source": "scripts/plasma-codex-worker-readiness.py",
+      "component": "tools.engineering",
+      "entrypoint_kind": "compatibility",
+      "canonical_source": "tools/engineering/provisioning/plasma-codex-worker-readiness.py"
+    },
     {"source": "scripts/plasma-codex-z2-login-contract.py", "component": "tools.engineering"},
     {"source": "scripts/plasma-codex-z2-login-inner.sh", "component": "tools.engineering"},
     {"source": "scripts/plasma-codex-z2-login.py", "component": "tools.engineering"},
     {"source": "scripts/plasma-codex-z2-login.sh", "component": "tools.engineering"},
-    {"source": "scripts/plasma-codex-z2-readiness-contract.py", "component": "tools.engineering"},
-    {"source": "scripts/plasma-codex-z2-readiness-inner.sh", "component": "tools.engineering"},
-    {"source": "scripts/plasma-codex-z2-readiness.py", "component": "tools.engineering"},
-    {"source": "scripts/plasma-codex-z2-readiness.sh", "component": "tools.engineering"},
-    {"source": "scripts/plasma-engineering-monitor.sh", "component": "tools.engineering"},
+    {
+      "source": "scripts/plasma-codex-z2-readiness-contract.py",
+      "component": "tools.engineering",
+      "entrypoint_kind": "compatibility",
+      "canonical_source": "tools/engineering/diagnostics/plasma-codex-z2-readiness-contract.py"
+    },
+    {
+      "source": "scripts/plasma-codex-z2-readiness-inner.sh",
+      "component": "tools.engineering",
+      "entrypoint_kind": "compatibility",
+      "canonical_source": "tools/engineering/diagnostics/plasma-codex-z2-readiness-inner.sh"
+    },
+    {
+      "source": "scripts/plasma-codex-z2-readiness.py",
+      "component": "tools.engineering",
+      "entrypoint_kind": "compatibility",
+      "canonical_source": "tools/engineering/diagnostics/plasma-codex-z2-readiness.py"
+    },
+    {
+      "source": "scripts/plasma-codex-z2-readiness.sh",
+      "component": "tools.engineering",
+      "entrypoint_kind": "compatibility",
+      "canonical_source": "tools/engineering/diagnostics/plasma-codex-z2-readiness.sh"
+    },
+    {
+      "source": "scripts/plasma-engineering-monitor.sh",
+      "component": "tools.engineering",
+      "entrypoint_kind": "compatibility",
+      "canonical_source": "tools/engineering/monitoring/plasma-engineering-monitor.sh"
+    },
     {"source": "scripts/plasma_ab_burn_in.py", "component": "tools.diagnostics"},
     {"source": "scripts/plasma_codex_benchmark_usage.py", "component": "tools.engineering"},
-    {"source": "scripts/plasma_codex_device_permission_diagnostic.py", "component": "tools.engineering"},
+    {
+      "source": "scripts/plasma_codex_device_permission_diagnostic.py",
+      "component": "tools.engineering",
+      "entrypoint_kind": "compatibility",
+      "canonical_source": "tools/engineering/diagnostics/plasma_codex_device_permission_diagnostic.py"
+    },
     {"source": "scripts/plasma_codex_native_preflight.py", "component": "tools.engineering"},
     {"source": "scripts/plasma_codex_postmerge_dispatch.py", "component": "tools.engineering"},
     {"source": "scripts/plasma_codex_software_mvp.py", "component": "tools.engineering"},
@@ -251,15 +326,30 @@
     {"source": "scripts/plasma_development_dispatch.py", "component": "tools.engineering"},
     {"source": "scripts/plasma_development_stage_transport.py", "component": "tools.engineering"},
     {"source": "scripts/plasma_dispatch_run_tracking.cjs", "component": "tools.engineering"},
-    {"source": "scripts/plasma_engineering_activity.py", "component": "tools.engineering"},
+    {
+      "source": "scripts/plasma_engineering_activity.py",
+      "component": "tools.engineering",
+      "entrypoint_kind": "compatibility",
+      "canonical_source": "tools/engineering/monitoring/plasma_engineering_activity.py"
+    },
     {"source": "scripts/plasma_engineering_claim_canary.py", "component": "tools.engineering"},
     {"source": "scripts/plasma_engineering_dispatch_gate1b.py", "component": "tools.engineering"},
     {"source": "scripts/plasma_engineering_dispatch_gate1c.py", "component": "tools.engineering"},
     {"source": "scripts/plasma_engineering_dispatch_gate1d.py", "component": "tools.engineering"},
     {"source": "scripts/plasma_engineering_dispatch_v1.py", "component": "tools.engineering"},
     {"source": "scripts/plasma_engineering_gate1_executor.py", "component": "tools.engineering"},
-    {"source": "scripts/plasma_engineering_hil.py", "component": "tools.engineering"},
-    {"source": "scripts/plasma_engineering_monitor.py", "component": "tools.engineering"},
+    {
+      "source": "scripts/plasma_engineering_hil.py",
+      "component": "tools.engineering",
+      "entrypoint_kind": "compatibility",
+      "canonical_source": "tools/engineering/diagnostics/plasma_engineering_hil.py"
+    },
+    {
+      "source": "scripts/plasma_engineering_monitor.py",
+      "component": "tools.engineering",
+      "entrypoint_kind": "compatibility",
+      "canonical_source": "tools/engineering/monitoring/plasma_engineering_monitor.py"
+    },
     {"source": "scripts/plasma_engineering_runtime_v1.py", "component": "tools.engineering"},
     {"source": "scripts/plasma_engineering_software_pr_broker.py", "component": "tools.engineering"},
     {"source": "scripts/plasma_engineering_software_pr_pilot.py", "component": "tools.engineering"},
@@ -424,6 +514,66 @@
     {"source": "scripts/z2/plasma_opp_common_diag.py", "component": "tools.diagnostics"},
     {"source": "scripts/z2/plasma_swd_site_admission.py", "component": "ppu.ps.providers"},
     {
+      "source": "tools/engineering/cloud/codex-cloud-maintenance.sh",
+      "component": "tools.engineering",
+      "entrypoint_kind": "canonical"
+    },
+    {
+      "source": "tools/engineering/cloud/codex-cloud-setup.sh",
+      "component": "tools.engineering",
+      "entrypoint_kind": "canonical"
+    },
+    {
+      "source": "tools/engineering/cloud/codex-cloud-test.sh",
+      "component": "tools.engineering",
+      "entrypoint_kind": "canonical"
+    },
+    {
+      "source": "tools/engineering/diagnostics/plasma-codex-hil-tool-inventory-contract.py",
+      "component": "tools.engineering",
+      "entrypoint_kind": "canonical"
+    },
+    {
+      "source": "tools/engineering/diagnostics/plasma-codex-hil-tool-inventory.py",
+      "component": "tools.engineering",
+      "entrypoint_kind": "canonical"
+    },
+    {
+      "source": "tools/engineering/diagnostics/plasma-codex-swpc-preflight.py",
+      "component": "tools.engineering",
+      "entrypoint_kind": "canonical"
+    },
+    {
+      "source": "tools/engineering/diagnostics/plasma-codex-z2-readiness-contract.py",
+      "component": "tools.engineering",
+      "entrypoint_kind": "canonical"
+    },
+    {
+      "source": "tools/engineering/diagnostics/plasma-codex-z2-readiness-inner.sh",
+      "component": "tools.engineering",
+      "entrypoint_kind": "canonical"
+    },
+    {
+      "source": "tools/engineering/diagnostics/plasma-codex-z2-readiness.py",
+      "component": "tools.engineering",
+      "entrypoint_kind": "canonical"
+    },
+    {
+      "source": "tools/engineering/diagnostics/plasma-codex-z2-readiness.sh",
+      "component": "tools.engineering",
+      "entrypoint_kind": "canonical"
+    },
+    {
+      "source": "tools/engineering/diagnostics/plasma_codex_device_permission_diagnostic.py",
+      "component": "tools.engineering",
+      "entrypoint_kind": "canonical"
+    },
+    {
+      "source": "tools/engineering/diagnostics/plasma_engineering_hil.py",
+      "component": "tools.engineering",
+      "entrypoint_kind": "canonical"
+    },
+    {
       "source": "tools/engineering/experiments/plasma_auto4_branch_probe.py",
       "component": "tools.engineering",
       "entrypoint_kind": "canonical"
@@ -440,6 +590,36 @@
     },
     {
       "source": "tools/engineering/local-ai/local-ai-harness",
+      "component": "tools.engineering",
+      "entrypoint_kind": "canonical"
+    },
+    {
+      "source": "tools/engineering/monitoring/plasma-engineering-monitor.sh",
+      "component": "tools.engineering",
+      "entrypoint_kind": "canonical"
+    },
+    {
+      "source": "tools/engineering/monitoring/plasma_engineering_activity.py",
+      "component": "tools.engineering",
+      "entrypoint_kind": "canonical"
+    },
+    {
+      "source": "tools/engineering/monitoring/plasma_engineering_monitor.py",
+      "component": "tools.engineering",
+      "entrypoint_kind": "canonical"
+    },
+    {
+      "source": "tools/engineering/provisioning/plasma-codex-hardware-parity.py",
+      "component": "tools.engineering",
+      "entrypoint_kind": "canonical"
+    },
+    {
+      "source": "tools/engineering/provisioning/plasma-codex-host-provision.sh",
+      "component": "tools.engineering",
+      "entrypoint_kind": "canonical"
+    },
+    {
+      "source": "tools/engineering/provisioning/plasma-codex-worker-readiness.py",
       "component": "tools.engineering",
       "entrypoint_kind": "canonical"
     }
@@ -552,6 +732,416 @@
           ],
           "mode": "100644",
           "removal": "RAO-4 only after all callers and signed Work Order path contracts are retired or migrated"
+        }
+      ]
+    },
+    "batch2": {
+      "id": "RAO-3A-2",
+      "scope": "18 engineering tools in four independent groups; retained original callers, original modes and authorization contracts; no CBO optimization",
+      "baseline_source_sha": "246785482a2694bfbd296a5aefe1bbaf82221cde",
+      "callsite_inventory": "unique-basename repository search, pinned source and representative static/behavioral tests; no exhaustive untracked SWPC or historical external scope claim",
+      "mappings": [
+        {
+          "legacy": "scripts/codex-cloud-maintenance.sh",
+          "canonical": "tools/engineering/cloud/codex-cloud-maintenance.sh",
+          "mode": "100755",
+          "callers": [
+            "docs/development/codex-cloud-environment.md",
+            "docs/development/plasma-development-common.md"
+          ],
+          "removal": "RAO-4 only after caller and signed-path retirement"
+        },
+        {
+          "legacy": "scripts/codex-cloud-setup.sh",
+          "canonical": "tools/engineering/cloud/codex-cloud-setup.sh",
+          "mode": "100755",
+          "callers": [
+            "scripts/codex-cloud-maintenance.sh",
+            "scripts/codex-cloud-test.sh",
+            "docs/development/codex-cloud-environment.md",
+            "docs/development/plasma-development-common.md",
+            ".github/workflows/persistent-integration-host.yml",
+            ".github/workflows/python-tests.yml"
+          ],
+          "removal": "RAO-4 only after caller and signed-path retirement"
+        },
+        {
+          "legacy": "scripts/codex-cloud-test.sh",
+          "canonical": "tools/engineering/cloud/codex-cloud-test.sh",
+          "mode": "100755",
+          "callers": [
+            "docs/development/codex-cloud-environment.md",
+            "docs/development/plasma-development-common.md",
+            "software/python/tests/test_runtime_acceptance_framework.py",
+            "software/python/tests/test_static_ipv4_fault_injection_lab.py",
+            ".github/workflows/persistent-integration-host.yml",
+            ".github/workflows/python-tests.yml"
+          ],
+          "removal": "RAO-4 only after caller and signed-path retirement"
+        },
+        {
+          "legacy": "scripts/plasma-engineering-monitor.sh",
+          "canonical": "tools/engineering/monitoring/plasma-engineering-monitor.sh",
+          "mode": "100644",
+          "callers": [
+            "docs/development/plasma-engineering-ssh-tmux-monitor.md",
+            "scripts/tests/test_plasma_engineering_monitor.py",
+            ".github/workflows/plasma-engineering-runtime-dispatch.yml"
+          ],
+          "removal": "RAO-4 only after caller and signed-path retirement"
+        },
+        {
+          "legacy": "scripts/plasma_engineering_activity.py",
+          "canonical": "tools/engineering/monitoring/plasma_engineering_activity.py",
+          "mode": "100644",
+          "callers": [
+            "scripts/plasma_engineering_monitor.py",
+            "scripts/tests/test_plasma_engineering_monitor.py",
+            ".github/workflows/plasma-engineering-runtime-dispatch.yml"
+          ],
+          "removal": "RAO-4 only after caller and signed-path retirement"
+        },
+        {
+          "legacy": "scripts/plasma_engineering_monitor.py",
+          "canonical": "tools/engineering/monitoring/plasma_engineering_monitor.py",
+          "mode": "100644",
+          "callers": [
+            "scripts/plasma-engineering-monitor.sh",
+            "docs/development/plasma-path3-direct-hardware-tools.md",
+            "scripts/tests/test_plasma_engineering_monitor.py",
+            ".github/workflows/plasma-engineering-runtime-dispatch.yml"
+          ],
+          "removal": "RAO-4 only after caller and signed-path retirement"
+        },
+        {
+          "legacy": "scripts/plasma-codex-hardware-parity.py",
+          "canonical": "tools/engineering/provisioning/plasma-codex-hardware-parity.py",
+          "mode": "100644",
+          "callers": [
+            "docs/development/plasma-codex-hardware-parity.md",
+            "docs/development/plasma-path3-direct-hardware-tools.md",
+            "scripts/tests/test-plasma-codex-hardware-parity.py",
+            ".github/workflows/plasma-codex-hardware-parity.yml",
+            ".github/workflows/plasma-engineering-runtime-dispatch.yml"
+          ],
+          "removal": "RAO-4 only after caller and signed-path retirement"
+        },
+        {
+          "legacy": "scripts/plasma-codex-host-provision.sh",
+          "canonical": "tools/engineering/provisioning/plasma-codex-host-provision.sh",
+          "mode": "100644",
+          "callers": [
+            ".github/workflows/plasma-codex-worker-provisioning.yml"
+          ],
+          "removal": "RAO-4 only after caller and signed-path retirement"
+        },
+        {
+          "legacy": "scripts/plasma-codex-worker-readiness.py",
+          "canonical": "tools/engineering/provisioning/plasma-codex-worker-readiness.py",
+          "mode": "100644",
+          "callers": [
+            ".github/workflows/plasma-codex-worker-provisioning.yml"
+          ],
+          "removal": "RAO-4 only after caller and signed-path retirement"
+        },
+        {
+          "legacy": "scripts/plasma-codex-hil-tool-inventory-contract.py",
+          "canonical": "tools/engineering/diagnostics/plasma-codex-hil-tool-inventory-contract.py",
+          "mode": "100644",
+          "callers": [
+            ".github/workflows/plasma-codex-hil-tool-inventory.yml"
+          ],
+          "removal": "RAO-4 only after caller and signed-path retirement"
+        },
+        {
+          "legacy": "scripts/plasma-codex-hil-tool-inventory.py",
+          "canonical": "tools/engineering/diagnostics/plasma-codex-hil-tool-inventory.py",
+          "mode": "100644",
+          "callers": [
+            "scripts/plasma-codex-hil-tool-inventory-contract.py",
+            ".github/workflows/plasma-codex-hil-tool-inventory.yml"
+          ],
+          "removal": "RAO-4 only after caller and signed-path retirement"
+        },
+        {
+          "legacy": "scripts/plasma-codex-swpc-preflight.py",
+          "canonical": "tools/engineering/diagnostics/plasma-codex-swpc-preflight.py",
+          "mode": "100644",
+          "callers": [
+            ".github/workflows/plasma-codex-swpc-preflight.yml"
+          ],
+          "removal": "RAO-4 only after caller and signed-path retirement"
+        },
+        {
+          "legacy": "scripts/plasma_codex_device_permission_diagnostic.py",
+          "canonical": "tools/engineering/diagnostics/plasma_codex_device_permission_diagnostic.py",
+          "mode": "100644",
+          "callers": [
+            "docs/development/plasma-codex-device-permission-diagnostic.md",
+            "scripts/tests/test_plasma_codex_device_permission_diagnostic.py",
+            ".github/workflows/plasma-codex-device-permission-diagnostic.yml"
+          ],
+          "removal": "RAO-4 only after caller and signed-path retirement"
+        },
+        {
+          "legacy": "scripts/plasma-codex-z2-readiness-contract.py",
+          "canonical": "tools/engineering/diagnostics/plasma-codex-z2-readiness-contract.py",
+          "mode": "100644",
+          "callers": [
+            ".github/workflows/plasma-codex-z2-readiness.yml"
+          ],
+          "removal": "RAO-4 only after caller and signed-path retirement"
+        },
+        {
+          "legacy": "scripts/plasma-codex-z2-readiness-inner.sh",
+          "canonical": "tools/engineering/diagnostics/plasma-codex-z2-readiness-inner.sh",
+          "mode": "100644",
+          "callers": [
+            "scripts/plasma-codex-z2-readiness.sh",
+            "scripts/plasma-codex-z2-readiness-contract.py",
+            ".github/workflows/plasma-codex-z2-readiness.yml"
+          ],
+          "removal": "RAO-4 only after caller and signed-path retirement"
+        },
+        {
+          "legacy": "scripts/plasma-codex-z2-readiness.py",
+          "canonical": "tools/engineering/diagnostics/plasma-codex-z2-readiness.py",
+          "mode": "100644",
+          "callers": [
+            "scripts/plasma-codex-z2-readiness-inner.sh",
+            "scripts/plasma-codex-z2-readiness-contract.py",
+            "scripts/tests/test-plasma-codex-z2-readiness.py",
+            ".github/workflows/plasma-codex-z2-readiness.yml"
+          ],
+          "removal": "RAO-4 only after caller and signed-path retirement"
+        },
+        {
+          "legacy": "scripts/plasma-codex-z2-readiness.sh",
+          "canonical": "tools/engineering/diagnostics/plasma-codex-z2-readiness.sh",
+          "mode": "100644",
+          "callers": [
+            "scripts/plasma-codex-z2-readiness-contract.py",
+            ".github/workflows/plasma-codex-z2-readiness.yml"
+          ],
+          "removal": "RAO-4 only after caller and signed-path retirement"
+        },
+        {
+          "legacy": "scripts/plasma_engineering_hil.py",
+          "canonical": "tools/engineering/diagnostics/plasma_engineering_hil.py",
+          "mode": "100644",
+          "callers": [
+            "utilities/plasmactl/README.md",
+            "utilities/plasmactl/src/plasma_cli/operations.py",
+            "docs/development/unified-cli-integration-gate1-20261118.md",
+            "docs/development/bluepill-site2-flash-execution-20261115.md",
+            "software/python/tests/test_plasma_engineering_hil.py",
+            "utilities/plasmactl/tests/test_operations.py"
+          ],
+          "removal": "RAO-4 only after caller and signed-path retirement"
+        }
+      ],
+      "deferred": [
+        {
+          "source": "scripts/experiments/plasma_candidate_dispatcher_branch_smoke.py",
+          "reason": "trusted /work sandbox fixture and #1607 shared Dispatcher regression"
+        },
+        {
+          "source": "scripts/plasma-codex-pilot-acceptance.py",
+          "reason": "historical literal source-byte and evidence quote contract; retain full pilot group"
+        },
+        {
+          "source": "scripts/plasma-codex-pilot-contract.py",
+          "reason": "historical literal source-byte and evidence quote contract; retain full pilot group"
+        },
+        {
+          "source": "scripts/plasma-codex-pilot-inner.sh",
+          "reason": "historical literal source-byte and evidence quote contract; retain full pilot group"
+        },
+        {
+          "source": "scripts/plasma-codex-pilot.sh",
+          "reason": "historical literal source-byte and evidence quote contract; retain full pilot group"
+        },
+        {
+          "source": "scripts/plasma-codex-z2-login-contract.py",
+          "reason": "HIL A2 immutable Work Order allow_repo_paths includes login helper; keep its complete group unchanged"
+        },
+        {
+          "source": "scripts/plasma-codex-z2-login-inner.sh",
+          "reason": "HIL A2 immutable Work Order allow_repo_paths includes login helper; keep its complete group unchanged"
+        },
+        {
+          "source": "scripts/plasma-codex-z2-login.py",
+          "reason": "HIL A2 immutable Work Order allow_repo_paths includes login helper; keep its complete group unchanged"
+        },
+        {
+          "source": "scripts/plasma-codex-z2-login.sh",
+          "reason": "HIL A2 immutable Work Order allow_repo_paths includes login helper; keep its complete group unchanged"
+        },
+        {
+          "source": "scripts/plasma_codex_benchmark_usage.py",
+          "reason": "open PR #1607 modifies this source"
+        },
+        {
+          "source": "scripts/plasma_codex_native_preflight.py",
+          "reason": "main-only exact Work Order dispatch invokes this module"
+        },
+        {
+          "source": "scripts/plasma_codex_postmerge_dispatch.py",
+          "reason": "owner-only historical live/publisher admission and exact source path evidence"
+        },
+        {
+          "source": "scripts/plasma_codex_software_mvp.py",
+          "reason": "owner-only historical live/publisher admission and exact source path evidence"
+        },
+        {
+          "source": "scripts/plasma_development_codex_sandbox.py",
+          "reason": "Dispatcher / authorization / executor / transport / trusted artifact or persistent lease dependency"
+        },
+        {
+          "source": "scripts/plasma_development_dispatch.py",
+          "reason": "Dispatcher / authorization / executor / transport / trusted artifact or persistent lease dependency"
+        },
+        {
+          "source": "scripts/plasma_development_stage_transport.py",
+          "reason": "Dispatcher / authorization / executor / transport / trusted artifact or persistent lease dependency"
+        },
+        {
+          "source": "scripts/plasma_dispatch_run_tracking.cjs",
+          "reason": "Dispatcher / authorization / executor / transport / trusted artifact or persistent lease dependency"
+        },
+        {
+          "source": "scripts/plasma_engineering_claim_canary.py",
+          "reason": "Dispatcher / authorization / executor / transport / trusted artifact or persistent lease dependency"
+        },
+        {
+          "source": "scripts/plasma_engineering_dispatch_gate1b.py",
+          "reason": "Dispatcher / authorization / executor / transport / trusted artifact or persistent lease dependency"
+        },
+        {
+          "source": "scripts/plasma_engineering_dispatch_gate1c.py",
+          "reason": "Dispatcher / authorization / executor / transport / trusted artifact or persistent lease dependency"
+        },
+        {
+          "source": "scripts/plasma_engineering_dispatch_gate1d.py",
+          "reason": "Dispatcher / authorization / executor / transport / trusted artifact or persistent lease dependency"
+        },
+        {
+          "source": "scripts/plasma_engineering_dispatch_v1.py",
+          "reason": "Dispatcher / authorization / executor / transport / trusted artifact or persistent lease dependency"
+        },
+        {
+          "source": "scripts/plasma_engineering_gate1_executor.py",
+          "reason": "Dispatcher / authorization / executor / transport / trusted artifact or persistent lease dependency"
+        },
+        {
+          "source": "scripts/plasma_engineering_runtime_v1.py",
+          "reason": "Dispatcher / authorization / executor / transport / trusted artifact or persistent lease dependency"
+        },
+        {
+          "source": "scripts/plasma_engineering_software_pr_broker.py",
+          "reason": "Dispatcher / authorization / executor / transport / trusted artifact or persistent lease dependency"
+        },
+        {
+          "source": "scripts/plasma_engineering_software_pr_pilot.py",
+          "reason": "Work Order admission and broker/core identity dependency"
+        },
+        {
+          "source": "scripts/plasma_hosted_workflow_dispatch.cjs",
+          "reason": "Dispatcher / authorization / executor / transport / trusted artifact or persistent lease dependency"
+        },
+        {
+          "source": "scripts/plasma_path2_persistent_lease.py",
+          "reason": "Dispatcher / authorization / executor / transport / trusted artifact or persistent lease dependency"
+        },
+        {
+          "source": "scripts/plasma_trusted_z2_ci_artifact.py",
+          "reason": "Dispatcher / authorization / executor / transport / trusted artifact or persistent lease dependency"
+        }
+      ],
+      "preserved_dependency": [
+        "scripts/plasma-codex-z2-login.py",
+        "specs/engineering-dispatch/work-orders/hil-a2-cpu-only-r1.json"
+      ],
+      "routing": [
+        {
+          "workflow": ".github/workflows/python-tests.yml",
+          "pairs": [
+            [
+              "scripts/codex-cloud-*.sh",
+              "tools/engineering/cloud/codex-cloud-*.sh"
+            ]
+          ]
+        },
+        {
+          "workflow": ".github/workflows/plasma-engineering-runtime-dispatch.yml",
+          "pairs": [
+            [
+              "scripts/plasma_engineering_monitor.py",
+              "tools/engineering/monitoring/plasma_engineering_monitor.py"
+            ],
+            [
+              "scripts/plasma_engineering_activity.py",
+              "tools/engineering/monitoring/plasma_engineering_activity.py"
+            ]
+          ]
+        },
+        {
+          "workflow": ".github/workflows/plasma-codex-worker-provisioning.yml",
+          "pairs": [
+            [
+              "scripts/plasma-codex-host-provision.sh",
+              "tools/engineering/provisioning/plasma-codex-host-provision.sh"
+            ],
+            [
+              "scripts/plasma-codex-worker-readiness.py",
+              "tools/engineering/provisioning/plasma-codex-worker-readiness.py"
+            ]
+          ]
+        },
+        {
+          "workflow": ".github/workflows/plasma-codex-hardware-parity.yml",
+          "pairs": [
+            [
+              "scripts/plasma-codex-hardware-parity.py",
+              "tools/engineering/provisioning/plasma-codex-hardware-parity.py"
+            ]
+          ]
+        },
+        {
+          "workflow": ".github/workflows/plasma-codex-hil-tool-inventory.yml",
+          "pairs": [
+            [
+              "scripts/plasma-codex-hil-tool-inventory*.py",
+              "tools/engineering/diagnostics/plasma-codex-hil-tool-inventory*.py"
+            ]
+          ]
+        },
+        {
+          "workflow": ".github/workflows/plasma-codex-swpc-preflight.yml",
+          "pairs": [
+            [
+              "scripts/plasma-codex-swpc-preflight.py",
+              "tools/engineering/diagnostics/plasma-codex-swpc-preflight.py"
+            ]
+          ]
+        },
+        {
+          "workflow": ".github/workflows/plasma-codex-device-permission-diagnostic.yml",
+          "pairs": [
+            [
+              "scripts/plasma_codex_device_permission_diagnostic.py",
+              "tools/engineering/diagnostics/plasma_codex_device_permission_diagnostic.py"
+            ]
+          ]
+        },
+        {
+          "workflow": ".github/workflows/plasma-codex-z2-readiness.yml",
+          "pairs": [
+            [
+              "scripts/plasma-codex-z2-readiness*",
+              "tools/engineering/diagnostics/plasma-codex-z2-readiness*"
+            ]
+          ]
         }
       ]
     }

@@ -357,7 +357,7 @@ def validate_component_build_boundaries() -> None:
         for path in catalog:
             assert routes(catalog_paths, path), f"{event}: excluded PS module lacks Catalog owner: {path}"
     require_count(read("python-tests.yml"),
-                  "if: steps.wheelhouse-scope.outputs.required == 'true'", 3,
+                  "if: steps.wheelhouse-scope.outputs.required == 'true'", 4,
                   owner="Controller wheelhouse test scope")
     require(read("web-tests.yml"), "node --test software/web/tests/source-integration.test.mjs",
             owner="SWPC integration source-only Web contract")

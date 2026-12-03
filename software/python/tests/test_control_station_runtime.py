@@ -361,3 +361,22 @@ def test_controller_resolved_inputs_bind_dependency_bytes_and_project(tmp_path: 
         stream.write("\n# changed recipe\n")
     with pytest.raises(ValueError, match="identity mismatch"):
         tool.validate_resolved_inputs(project, inputs)
+
+
+def test_wheel_lock_ignores_nested_vendor_metadata_and_rejects_ambiguous_root(tmp_path: Path) -> None:
+    tool_spec = importlib.util.spec_from_file_location(
+        "wheelhouse_vendor_fixture", ROOT / "scripts/control-station-wheelhouse.py")
+    assert tool_spec and tool_spec.loader
+    tool = importlib.util.module_from_spec(tool_spec)
+    tool_spec.loader.exec_module(tool)
+    wheel = tmp_path / "setuptools-84.2.1-py3-none-any.whl"
+    with zipfile.ZipFile(wheel, "w") as archive:
+        archive.writestr("setuptools-84.2.1.dist-info/METADATA", "Name: setuptools\nVersion: 84.2.1\n")
+        archive.writestr("setuptools/_vendor/packaging-26.4.dist-info/METADATA", "Name: packaging\nVersion: 26.4\n")
+    lock = tool.lock_bytes(tmp_path, required={"setuptools"})
+    assert lock.startswith(b"setuptools==84.2.1 --hash=sha256:")
+    assert b"packaging==" not in lock
+    with zipfile.ZipFile(wheel, "a") as archive:
+        archive.writestr("other-1.0.dist-info/METADATA", "Name: other\nVersion: 1.0\n")
+    with pytest.raises(ValueError, match="invalid wheel metadata"):
+        tool.lock_bytes(tmp_path, required={"setuptools"})

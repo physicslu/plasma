@@ -7,6 +7,7 @@ on:
     paths:
       - ".github/workflows/plasma-codex-device-permission-diagnostic.yml"
       - "scripts/plasma_codex_device_permission_diagnostic.py"
+      - "tools/engineering/diagnostics/plasma_codex_device_permission_diagnostic.py"
       - "scripts/tests/test_plasma_codex_device_permission_diagnostic.py"
       - "docs/development/plasma-codex-device-permission-diagnostic.md"
   push:
@@ -14,6 +15,7 @@ on:
     paths:
       - ".github/workflows/plasma-codex-device-permission-diagnostic.yml"
       - "scripts/plasma_codex_device_permission_diagnostic.py"
+      - "tools/engineering/diagnostics/plasma_codex_device_permission_diagnostic.py"
       - "scripts/tests/test_plasma_codex_device_permission_diagnostic.py"
       - "docs/development/plasma-codex-device-permission-diagnostic.md"
   workflow_dispatch:

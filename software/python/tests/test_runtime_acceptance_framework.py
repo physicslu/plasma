@@ -62,5 +62,5 @@ def test_runtime_acceptance_evidence_is_not_repository_source() -> None:
 
 
 def test_runtime_acceptance_is_not_invoked_by_normal_cloud_ci() -> None:
-    cloud_test = (REPO / "scripts" / "codex-cloud-test.sh").read_text(encoding="utf-8")
+    cloud_test = (REPO / "tools" / "engineering" / "cloud" / "codex-cloud-test.sh").read_text(encoding="utf-8")
     assert "runtime_acceptance/run.py" not in cloud_test

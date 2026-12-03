@@ -1762,7 +1762,7 @@ if op in ("new-session", "new-window"):
         shell = ROOT / "scripts/plasma-engineering-monitor.sh"
         self.assertEqual(subprocess.run(["bash", "-n", str(shell)],
                                         check=False).returncode, 0)
-        script = shell.read_text()
+        script = (ROOT / "tools/engineering/monitoring/plasma-engineering-monitor.sh").read_text()
         self.assertIn("plasma-monitor", script)
         self.assertIn("tmux break-pane -d", script)
         self.assertIn('tmux new-window -d -t "$session:2"', script)

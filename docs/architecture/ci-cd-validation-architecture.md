@@ -414,3 +414,8 @@ and Manager smoke. This is a pre-build lock for a resolved candidate, not
 yet a persistent cross-run dependency lock or C05 cache: an index
 resolution still occurs for each candidate until qualified input reuse
 is implemented. No dependency version or hash was invented.
+
+C04 regression correction: setuptools may contain nested vendored distribution
+metadata. The canonical wheel lock/license parser must select exactly one
+top-level distribution METADATA and continue rejecting ambiguous roots.
+The CI scope contract includes the new pre-build resolution step.

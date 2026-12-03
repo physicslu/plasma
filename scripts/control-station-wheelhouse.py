@@ -28,16 +28,27 @@ from email.parser import BytesParser
 SWAGGER_ASSET_WHEEL_SHA256 = "60c8399fd7d3e3b01510e14468709e3dea1a0e773ef920372d057392d736a1f9"
 
 
+def _distribution_metadata(archive: zipfile.ZipFile, wheel: Path) -> tuple[str, object]:
+    # Wheels may contain vendored distributions (notably setuptools).
+    # Only a unique top-level distribution metadata file identifies the wheel.
+    members = [name for name in archive.namelist()
+               if re.fullmatch(r"[^/\\]+\.dist-info/METADATA", name)]
+    if len(members) != 1:
+        raise ValueError(f"invalid wheel metadata: {wheel.name}")
+    member = members[0]
+    metadata = BytesParser().parsebytes(archive.read(member))
+    if not metadata.get("Name") or not metadata.get("Version"):
+        raise ValueError(f"incomplete wheel metadata: {wheel.name}")
+    return member, metadata
+
+
 def lock_bytes(directory: Path, *, required: set[str] | None = None) -> bytes:
     records = {}
     for wheel in sorted(directory.glob("*.whl")):
         if not wheel.is_file() or wheel.is_symlink():
             raise ValueError(f"wheel must be a regular local file: {wheel.name}")
         with zipfile.ZipFile(wheel) as archive:
-            members = [n for n in archive.namelist() if n.endswith(".dist-info/METADATA")]
-            if len(members) != 1:
-                raise ValueError(f"invalid wheel metadata: {wheel.name}")
-            metadata = BytesParser().parsebytes(archive.read(members[0]))
+            _, metadata = _distribution_metadata(archive, wheel)
         name = re.sub(r"[-_.]+", "-", metadata["Name"]).lower()
         version = metadata["Version"]
         if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", name):
@@ -67,14 +78,11 @@ def wheel_license_inventory(directory: Path) -> tuple[dict, dict[str, bytes]]:
     records, notices = {}, {}
     for wheel in sorted(directory.glob("*.whl")):
         with zipfile.ZipFile(wheel) as archive:
-            members = [name for name in archive.namelist() if name.endswith(".dist-info/METADATA")]
-            if len(members) != 1:
-                raise ValueError(f"invalid wheel metadata: {wheel.name}")
-            metadata = BytesParser().parsebytes(archive.read(members[0]))
+            member, metadata = _distribution_metadata(archive, wheel)
             name = re.sub(r"[-_.]+", "-", metadata["Name"]).lower()
             if name == "plasma-multichannel":
                 continue
-            dist_root = members[0].rsplit("/", 1)[0] + "/"
+            dist_root = member.rsplit("/", 1)[0] + "/"
             license_paths = []
             for member in sorted(archive.namelist()):
                 if not member.startswith(dist_root) or member.endswith("/"):
