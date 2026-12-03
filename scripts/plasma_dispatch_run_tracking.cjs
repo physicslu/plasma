@@ -23,6 +23,7 @@ async function track({github, context, core, env}) {
   const number = String(runNumber);
   const path = env.TRACK_PATH;
   const phase = env.TRACK_PHASE;
+  const hosted = path === "path2-cli" && env.TRACK_CAPABILITY === "workflow-dispatch";
   if (repo.owner !== "physicslu" || repo.repo !== "plasma" ||
       eventName !== "issue_comment" || actor !== "physicslu" ||
       payload.action !== "created" || issue.number !== ISSUE || issue.pull_request ||
@@ -38,7 +39,8 @@ async function track({github, context, core, env}) {
     throw new Error("TRACKING_IDENTITY_DENIED");
   }
   const result = phase === "FINAL" ?
-    (path === "path2-cli" ? env.TRACK_PATH2_RESULT : env.TRACK_PATH3_RESULT) : null;
+    (hosted ? env.TRACK_HOSTED_RESULT :
+      path === "path2-cli" ? env.TRACK_PATH2_RESULT : env.TRACK_PATH3_RESULT) : null;
   if (phase === "FINAL" && !Object.hasOwn(FINAL, result)) {
     throw new Error("TRACKING_RESULT_DENIED");
   }
@@ -54,7 +56,7 @@ async function track({github, context, core, env}) {
     trusted_sha: sha,
     source_sha: env.TRACK_PINNED_SHA,
     execution_path: path,
-    execution_job: PATHS[path],
+    execution_job: hosted ? "development-hosted-dispatch" : PATHS[path],
     status,
     execution_job_result: result,
     run_url: url,

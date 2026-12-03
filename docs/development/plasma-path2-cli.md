@@ -31,10 +31,11 @@ stdout, the existing `stdout-sha256` verification remains available.
 GitHub-hosted mocks only prove the routing/sandbox contract; real SWPC
 observation is NOT_RUN until separately authorized and executed.
 
-### Owner-authorized GitHub Workflow dispatch (Gate 1 candidate)
+### Owner-authorized GitHub Workflow dispatch
 
-The proposed `workflow-dispatch` Path 2 capability reuses Issue #981 and
-the existing trusted Dispatcher. It accepts a structured Workflow filename,
+The `workflow-dispatch` capability uses the existing `path2-cli` execution
+path and Issue #981 trusted Dispatcher. Use `scope: hosted`, `pr_number: 0`,
+and `source_sha` equal to the trusted event main SHA. It accepts a structured Workflow filename,
 Ref, and Inputs object for reviewed build/package workflows in this repository.
 This is a deterministic hosted control-plane operation, not SWPC shell
 execution. The initial scope is PPU bootstrap, Z2 PS release, Controller
@@ -50,8 +51,12 @@ Reuse existing claims and tracking where practical. Test allowed and denied
 requests, replay and API failure with mocks; no live dispatch before Gate 2
 merge. Do not relax existing CPU-only/operator/Codex boundaries.
 
-This subsection describes the Gate 1 implementation target, not an already
-available capability. Finalize the contract with the implementation and tests.
+The initial allowlist accepts `ref: main` and an empty `inputs` object;
+the five reviewed packaging workflows declare no inputs. A GitHub-hosted
+job checks main SHA immediately before POST, but the API cannot atomically
+pin a movable branch. Verify the downstream run SHA before artifact use.
+HTTP 200 and 204 acknowledge submission only, not build completion.
+This capability is not available on main until Gate 2 merge.
 
 ## 2. Gate 1 Work Order and source binding
 
