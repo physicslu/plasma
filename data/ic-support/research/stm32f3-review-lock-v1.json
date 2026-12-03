@@ -407,7 +407,9 @@
           "A10"
         ]
       },
-      "revision_ids_observed": [],
+      "revision_ids_observed": [
+        "0x2000"
+      ],
       "status": "review_pending"
     },
     "STM32F318": {
@@ -938,6 +940,90 @@
     [
       "STMicroelectronics",
       "STM32F303VCY6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373C8T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373C8T6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373CBT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373CBT7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373CCT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373CCT6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373CCT7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373R8T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373R8T6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373RBT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373RBT7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373RCT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373RCT6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373V8T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373VBT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373VBT7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373VCH6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373VCH7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373VCT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373VCT6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373VCT7"
     ]
   ],
   "non_claims": {
@@ -953,7 +1039,8 @@
     "data/ic-support/profiles/programming/stm32f3-f302xbc-flash-v1.json": "31f55535a10f86ef7fa44ae0ac3287de237649a9",
     "data/ic-support/profiles/programming/stm32f3-f303xbc-flash-v1.json": "53866a3061d37eb043ad18815fa05ee45f4ced4c",
     "data/ic-support/profiles/memory-geometry/stm32f3-128k-2kpage-v1.json": "654ac8cfafc89c9e06bdcd0dcb51f45e6f5a373b",
-    "data/ic-support/profiles/memory-geometry/stm32f3-256k-2kpage-v1.json": "85b860677f64bee795176ee782f52e4af6f588e0"
+    "data/ic-support/profiles/memory-geometry/stm32f3-256k-2kpage-v1.json": "85b860677f64bee795176ee782f52e4af6f588e0",
+    "data/ic-support/profiles/programming/stm32f3-f373xx-flash-v1.json": "074aa0b22e9a15bb5245b9cf76bf80852bc941a6"
   },
   "reviewed_cohorts": {
     "STM32F302_low": {
@@ -1125,6 +1212,53 @@
         "OpenOCD loader and data confined to first 12 KiB of main SRAM; no CCM or work-area override (ES0231/ES0204 section 2.2.2; revision Z 16 KiB address-offset hazard; Y fixed); no installed runtime enforcement claim"
       ],
       "review_notes": "Pinned official PDFs; pp.1,11-12,14 capacity and SRAM; Table 13 p.41 package-specific SWD pins; Table 47 p.82 Flash characteristics; p.142 ordering. Tables 1-2 p.1 revisions Z and Y/1; 2.2.2 p.9 SRAM access workaround; 2.2.4-2.2.5 p.10 SWD workaround and CCM protection. ST CMSIS device header stm32f303xc.h at 402c039a0a6d73c31303a05e6a1d6b8b59474fa1 blob 189bc664c8acfa5938c09aa6f7e33b51a19ff9c5 independently corroborates 0x1FFFF7CC and 0xE0042000. Existing pinned stm32f1x/CFG review reused. Host-only; physical or runtime enforcement not asserted."
+    },
+    "STM32F373": {
+      "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f373xx-flash-v1.json",
+      "geometry_paths": [
+        "data/ic-support/profiles/memory-geometry/stm32f3-64k-2kpage-v1.json",
+        "data/ic-support/profiles/memory-geometry/stm32f3-128k-2kpage-v1.json",
+        "data/ic-support/profiles/memory-geometry/stm32f3-256k-2kpage-v1.json"
+      ],
+      "reviewed_rev_ids": [
+        "0x2000"
+      ],
+      "pin_routes": {
+        "LQFP/48": [
+          "34",
+          "37"
+        ],
+        "LQFP/64": [
+          "46",
+          "49"
+        ],
+        "LQFP/100": [
+          "72",
+          "76"
+        ],
+        "UFBGA/100": [
+          "A11",
+          "A10"
+        ]
+      },
+      "source_ids": [
+        "rm0313",
+        "ds_f373",
+        "errata_00"
+      ],
+      "runtime_limits": [
+        "Exact capacity and DEV_ID/REV_ID required; no driver fallback or override authority",
+        "Halted main-Flash operations only; no whole-bank erase because pinned driver selects mass erase",
+        "RDP0 and WRP unprotected required; no option mutation or unlock",
+        "SWD only; VDD 2.4–3.6 V is a conservative qualification subset of the datasheet range, VDDA >= VDD; target clock and flash wait states valid",
+        "12 KiB work area fits minimum 16 KiB main SRAM; no low-power entry or unrelated peripheral activity; ES0189 RCC peripheral-enable delay applies if peripherals are enabled",
+        "UFBGA100 only for 256 KiB density within this qualification scope; no installed runtime enforcement claim"
+      ],
+      "review_notes": "DS9129 DocID022691 Rev7 pp.11,38,79,130 visually checked; ES0189 DocID022714 Rev6 pp.1,9-10 checked; RM0313 Rev7 pinned extraction p.868 maps B to 0x2000. Pinned OpenOCD stm32f1x case 0x432 independently confirms 2 KiB page geometry. ST CMSIS stm32f373xc.h at 402c039a0a6d73c31303a05e6a1d6b8b59474fa1 blob 72675ad525c937c21ce28485b2b79602e79e0052 corroborates register addresses. Source only.",
+      "excluded_exact_icpns": [
+        "STM32F373V8H6",
+        "STM32F373VBH6"
+      ]
     }
   }
 }

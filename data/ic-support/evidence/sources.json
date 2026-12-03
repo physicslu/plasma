@@ -2093,6 +2093,57 @@
         "stm32f3_host_only_programming_qualification"
       ],
       "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_rm0313_rev7_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "RM0313",
+      "revision": "7",
+      "title": "RM0313 Rev 7 STM32F373 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/reference_manual/rm0313-stm32f37xxx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_ds9129_rev7_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS9129",
+      "revision": "7",
+      "title": "DocID022691 Rev 7 STM32F373 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f373vc.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_es0189_rev6_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0189",
+      "revision": "6",
+      "title": "DocID022714 Rev 6 STM32F373 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0189-stm32f373xx-device-limitations-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
     }
   ]
 }

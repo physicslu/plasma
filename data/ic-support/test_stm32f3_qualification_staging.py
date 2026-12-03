@@ -17,12 +17,13 @@ spec.loader.exec_module(q)
 class Stm32F3StagingTests(unittest.TestCase):
     def test_only_reviewed_cohort_admitted(self):
         provider = q.Stm32F3QualificationProvider(ROOT)
-        self.assertEqual(len(provider.reviewed_exact_keys), 82)
+        self.assertEqual(len(provider.reviewed_exact_keys), 103)
         packet = q.load(ROOT, q.PACKET)
         for record in packet["records"]:
             key = record["icpn"]
             with self.subTest(key=key):
-                reviewed = record["cohort"] in {"STM32F301", "STM32F302_low", "STM32F302_mid", "STM32F303_mid"}
+                reviewed = (record["cohort"] in {"STM32F301", "STM32F302_low", "STM32F302_mid", "STM32F303_mid", "STM32F373"}
+                            and record["icpn"] not in {"STM32F373V8H6", "STM32F373VBH6"})
                 self.assertEqual(provider.lookup(q.VENDOR, key) is not None, reviewed)
                 self.assertEqual(provider.describe(q.VENDOR, key)["software_state"],
                                  "SUPPORTED" if reviewed else "CANDIDATE")

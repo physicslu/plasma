@@ -22,10 +22,12 @@ BATCHES = {"F3-B1": 73, "F3-B2": 67, "F3-B3": 38, "F3-B4": 14}
 IDS = {"0x439": 42, "0x438": 36, "0x422": 47, "0x446": 39, "0x432": 28}
 SIZES = (16, 32, 64, 128, 256, 384, 512)
 OPERATIONS = ("probe", "erase", "program", "read", "verify")
-REVIEWED_COHORTS = {"STM32F302_low":14,"STM32F301":24,"STM32F302_mid":21,"STM32F303_mid":23}
+REVIEWED_COHORTS = {"STM32F302_low": 14, "STM32F301": 24, "STM32F302_mid": 21, "STM32F303_mid": 23, "STM32F373": 21}
+EXCLUDED_EXACT = frozenset({"STM32F373V8H6", "STM32F373VBH6"})
 GEOMETRY_PROFILES = {size: f"data/ic-support/profiles/memory-geometry/stm32f3-{size}k-2kpage-v1.json"
                      for size in (32, 64, 128, 256)}
 REVIEWED_PROFILE_BLOBS = {
+    "data/ic-support/profiles/programming/stm32f3-f373xx-flash-v1.json": "074aa0b22e9a15bb5245b9cf76bf80852bc941a6",
     "data/ic-support/profiles/programming/stm32f3-f302x6x8-flash-v1.json": "222ec6a190945c0546cd33e3a08cf3343dd8ab46",
     "data/ic-support/profiles/memory-geometry/stm32f3-32k-2kpage-v1.json": "f087619baeb7061dd6ac1ac1b42c9c93271649d9",
     "data/ic-support/profiles/memory-geometry/stm32f3-64k-2kpage-v1.json": "059dacf20e8b36880119d8b1daa41c4467e61032",
@@ -36,6 +38,9 @@ REVIEWED_PROFILE_BLOBS = {
     "data/ic-support/profiles/memory-geometry/stm32f3-256k-2kpage-v1.json": "85b860677f64bee795176ee782f52e4af6f588e0"
 }
 REVIEWED_DOC_HASHES = {
+    "rm0313": "ac19ca36a6d134701ba7ee587df82cea19d9aca38d9e4f4ce671c93915a67387",
+    "ds_f373": "fd00ebf096b21764702ea8171724732890f01b884834bfa6f42ed2853a305866",
+    "errata_00": "188a891b7d121e1996ab509444759faf730f5be8548c3ebea91acfbd504f9c0d",
     "rm0365": "0304bf90c9dd9efc89e0072b0c41b5c408e5b09bf00c9901dbacc4887d2bda3b",
     "ds_f302_low": "4a5d8aab2b0eafd345193dee19b630b19c3f3897642b211f4e8220b60d8ce240",
     "errata_07": "b4f76595c1d76626e8898a4096d94fd2d4ade87c98720dd8489c58574be32a59",
@@ -49,6 +54,52 @@ REVIEWED_DOC_HASHES = {
     "errata_01": "4d118005fdf1d2d847cc82033463cfca80b2eae2bc42e352aea4cd00eb1492cf"
 }
 REVIEWED_COHORT_EVIDENCE = {
+    "STM32F373": {
+        "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f373xx-flash-v1.json",
+        "geometry_paths": [
+            "data/ic-support/profiles/memory-geometry/stm32f3-64k-2kpage-v1.json",
+            "data/ic-support/profiles/memory-geometry/stm32f3-128k-2kpage-v1.json",
+            "data/ic-support/profiles/memory-geometry/stm32f3-256k-2kpage-v1.json"
+        ],
+        "reviewed_rev_ids": [
+            "0x2000"
+        ],
+        "pin_routes": {
+            "LQFP/48": [
+                "34",
+                "37"
+            ],
+            "LQFP/64": [
+                "46",
+                "49"
+            ],
+            "LQFP/100": [
+                "72",
+                "76"
+            ],
+            "UFBGA/100": [
+                "A11",
+                "A10"
+            ]
+        },
+        "source_ids": [
+            "rm0313",
+            "ds_f373",
+            "errata_00"
+        ],
+        "runtime_limits": [
+            "Exact capacity and DEV_ID/REV_ID required; no driver fallback or override authority",
+            "Halted main-Flash operations only; no whole-bank erase because pinned driver selects mass erase",
+            "RDP0 and WRP unprotected required; no option mutation or unlock",
+            "SWD only; VDD 2.4–3.6 V is a conservative qualification subset of the datasheet range, VDDA >= VDD; target clock and flash wait states valid",
+            "12 KiB work area fits minimum 16 KiB main SRAM; no low-power entry or unrelated peripheral activity; ES0189 RCC peripheral-enable delay applies if peripherals are enabled",
+            "UFBGA100 only for 256 KiB density within this qualification scope; no installed runtime enforcement claim"
+        ],
+        "excluded_exact_icpns": [
+            "STM32F373V8H6",
+            "STM32F373VBH6"
+        ]
+    },
     "STM32F302_low": {
         "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f302x6x8-flash-v1.json",
         "geometry_paths": [
@@ -315,7 +366,11 @@ class Stm32F3QualificationProvider:
                     and profile["program_unit_bytes_candidate"] == 2
                     and profile["low_voltage"] == (r["batch"] == "F3-B4"),
                     "cohort/profile mismatch: " + r["icpn"])
-        reviewed = [r for r in records if r["cohort"] in REVIEWED_COHORTS]
+        reviewed = [r for r in records if r["cohort"] in REVIEWED_COHORTS
+                    and r["icpn"] not in EXCLUDED_EXACT]
+        require(EXCLUDED_EXACT == {r["icpn"] for r in records if r["cohort"] == "STM32F373"
+                                  and r["package"] == "UFBGA/100" and r["flash_size_bytes"] != 262144},
+                "F373 conflicting package/density exclusion drift")
         require(Counter(r["cohort"] for r in reviewed) == REVIEWED_COHORTS
                 and lock["reviewed_exact_keys"] == [[VENDOR, r["icpn"]] for r in reviewed]
                 and set(lock["reviewed_cohorts"]) == set(REVIEWED_COHORTS)
