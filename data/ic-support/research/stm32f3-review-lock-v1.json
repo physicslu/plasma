@@ -1,0 +1,619 @@
+{
+  "schema_version": 1,
+  "status": "acquisition_pinned_review_pending",
+  "source_lock_id": "plasma-openocd-stm32f3-5088-draft-v1",
+  "candidate_packet": {
+    "path": "data/ic-support/research/stm32f3-qualification-candidates-v1.json",
+    "git_blob_sha1": "7ca3e28e1966a906b50a1533118e6770bf689452"
+  },
+  "provider": {
+    "provider_id": "plasma-openocd",
+    "version": "0.12.0+dev",
+    "source_commit": "5088db4c9154ca833c6d558381074b33672e127a",
+    "engine_id_x86_64": "0.12.0+dev-5088db4c9154-10104501d1712952",
+    "artifact_sha256_x86_64": "e1ec78e849fa821ed81a5abf3641aa68df802d2fc5508ad747277f8711ea3a77",
+    "target_config": "tcl/target/stm32f3x.cfg",
+    "flash_driver": "stm32f1x"
+  },
+  "provider_files": {
+    "target_config": {
+      "git_blob_sha1": "e616c20f89655a654d1ed44905c3f3a492d74c8d",
+      "sha256": "55ea3f22a6b3d61f6dc2d773637972542e415751a5f6a9e0928d85d186708aef"
+    },
+    "flash_driver": {
+      "git_blob_sha1": "f512a26e9c6607ec1e1485908723d6dfd570dedc",
+      "sha256": "358ace3e33f3859c89e89192be56af7f89c7bba01f34d0944eb5af6b016b6626"
+    }
+  },
+  "official_document_sha256": {
+    "rm0366": "5ee49c8c5a61b1e993d840f886026ed5378993b5aee48dd3b935ece73d8d9d99",
+    "rm0365": "0304bf90c9dd9efc89e0072b0c41b5c408e5b09bf00c9901dbacc4887d2bda3b",
+    "rm0316": "0d4efd7c5fc50c56635a45e6bb20c7ad1709aac7d5adbb7a5c691f58bd93f124",
+    "rm0364": "c4b6095b6dd3979837a2eccce322e9c4b070241b946584e1b0e0a64008a4985f",
+    "rm0313": "ac19ca36a6d134701ba7ee587df82cea19d9aca38d9e4f4ce671c93915a67387",
+    "pm0214": "fb54012a46c674a26dee56bc8cdfa281315f78634f18998001144980b08d1b03",
+    "ds_f301": "9ae9edf84cf1c039e26a373c9211f84081a3a587e4006f457aed1c822e16f769",
+    "ds_f302_low": "4a5d8aab2b0eafd345193dee19b630b19c3f3897642b211f4e8220b60d8ce240",
+    "ds_f302_mid": "10a072d58aca58c4a34a9013d9c3a32b333dfeaa677222e4784cfd22275483af",
+    "ds_f302_high": "9adaf87c56f80b2f997aec465b921ab798d9b878752a5b190b32b6032f770f22",
+    "ds_f303_low": "a2ef8412ae529745ef0a2ef0b77484e9b0156724e7cf10fc3f357101d0767f11",
+    "ds_f303_mid": "46c415ce4e7e8ebdf8b2e7aff3e5c8735ee8f565064ab45d13604b94f5074528",
+    "ds_f303_high": "5009ea08fac5eb658a49a2a777342f76ddcb94a3277eef398f944872f647062c",
+    "ds_f334": "4727fd8b6c87c9e0780998ac347f98900e6f1573e534780b405584b38acafbf9",
+    "ds_f373": "fd00ebf096b21764702ea8171724732890f01b884834bfa6f42ed2853a305866",
+    "ds_f318": "a196eb7f78058d3fc7217d80b8969ca399ab0bfc5837df466a6f456bb6aa5c6b",
+    "ds_f328": "4cc67cea34d0e0855bc426938aca2d3dc1010effbf8aa998a47682bf8da89a3b",
+    "ds_f358": "a43070cb13b2b19539d869ed225457e72a4218714cb484ea80d13e84e11e630e",
+    "ds_f378": "ef866d6cd48344342840d8d703b77091d4895eefd257379dd9ff8cccb31dbdbb",
+    "ds_f398": "c4b4910e869f8a359db2c40fd6f9efb13162ed0d54768e58accf5d6dcf05b66d",
+    "errata_00": "188a891b7d121e1996ab509444759faf730f5be8548c3ebea91acfbd504f9c0d",
+    "errata_01": "4d118005fdf1d2d847cc82033463cfca80b2eae2bc42e352aea4cd00eb1492cf",
+    "errata_02": "9d5afff8af0af1b463b7eb53ee0c9aca7047e4e53b41868e833b3c9efdee1f9c",
+    "errata_03": "7bd37aeee47a5c78db5b7bc8f473dea12842c5244081002ac4b662cbc1be0512",
+    "errata_04": "0df0d2ffa697a6dd15aa8a0d03ace8f72a046ad291cbcb06d1078f690f98f012",
+    "errata_05": "d7b35d1bdbc28f2607ff640ebfaa4f4189bd459b80c0188cfc003b8de4120f31",
+    "errata_06": "45f4c65267856101c30b8e7db8d6cc242bb511cc8ec76d9d18668487b52474f5",
+    "errata_07": "b4f76595c1d76626e8898a4096d94fd2d4ade87c98720dd8489c58574be32a59",
+    "errata_08": "0d363d086d6bab6d639ed2121965af8f1a85179d7cbe69658ea578045436129a",
+    "errata_09": "d67b5cc928e38c283cad8620bf48682d4218320a06da9173dd58efdde35f5d7e",
+    "errata_10": "f8b8f59141b471c6436945b51be1e3d2c13487d0aeb802afab93d55565a29d21",
+    "errata_11": "cdee5ab39c850ad8f5758c8ea0d753cf6e9ccf337c65118adea0f0991a93ccad",
+    "errata_12": "7968ea3e9fcc7a96b06962bd9c81af752873aa2d533eaf65f207bb11548b2417",
+    "errata_13": "155e459a99dba0822f52ed550588288fbd7f52d152e71f4c723fe05e6251d414"
+  },
+  "programming_candidates": {
+    "STM32F301": {
+      "reference_manual": "rm0366",
+      "datasheet": "ds_f301",
+      "errata": "errata_05",
+      "device_id": "0x439",
+      "flash_size_register_candidate": "0x1FFFF7CC",
+      "device_id_register_candidate": "0xE0042000",
+      "program_unit_bytes_candidate": 2,
+      "page_size_bytes_candidate": 2048,
+      "low_voltage": false,
+      "supported_flash_sizes_bytes_candidate": [
+        32768,
+        65536
+      ],
+      "pin_table_pages_candidate": [
+        41
+      ],
+      "pin_routes_candidate": {
+        "LQFP/32": [
+          "23",
+          "24"
+        ],
+        "UFQFPN/32": [
+          "23",
+          "24"
+        ],
+        "LQFP/48": [
+          "34",
+          "37"
+        ],
+        "LQFP/64": [
+          "46",
+          "49"
+        ],
+        "WLCSP/49": [
+          "B3",
+          "A1"
+        ]
+      },
+      "revision_ids_observed": [
+        "0x1001"
+      ],
+      "status": "review_pending"
+    },
+    "STM32F302_low": {
+      "reference_manual": "rm0365",
+      "datasheet": "ds_f302_low",
+      "errata": "errata_07",
+      "device_id": "0x439",
+      "flash_size_register_candidate": "0x1FFFF7CC",
+      "device_id_register_candidate": "0xE0042000",
+      "program_unit_bytes_candidate": 2,
+      "page_size_bytes_candidate": 2048,
+      "low_voltage": false,
+      "supported_flash_sizes_bytes_candidate": [
+        32768,
+        65536
+      ],
+      "pin_table_pages_candidate": [
+        39
+      ],
+      "pin_routes_candidate": {
+        "UFQFPN/32": [
+          "23",
+          "24"
+        ],
+        "LQFP/48": [
+          "34",
+          "37"
+        ],
+        "LQFP/64": [
+          "46",
+          "49"
+        ],
+        "WLCSP/49": [
+          "B3",
+          "A1"
+        ]
+      },
+      "revision_ids_observed": [
+        "0x1001"
+      ],
+      "status": "review_pending"
+    },
+    "STM32F302_mid": {
+      "reference_manual": "rm0365",
+      "datasheet": "ds_f302_mid",
+      "errata": "errata_03",
+      "device_id": "0x422",
+      "flash_size_register_candidate": "0x1FFFF7CC",
+      "device_id_register_candidate": "0xE0042000",
+      "program_unit_bytes_candidate": 2,
+      "page_size_bytes_candidate": 2048,
+      "low_voltage": false,
+      "supported_flash_sizes_bytes_candidate": [
+        131072,
+        262144
+      ],
+      "pin_table_pages_candidate": [
+        41
+      ],
+      "pin_routes_candidate": {
+        "LQFP/48": [
+          "34",
+          "37"
+        ],
+        "LQFP/64": [
+          "46",
+          "49"
+        ],
+        "LQFP/100": [
+          "72",
+          "76"
+        ],
+        "WLCSP/100": [
+          "E3",
+          "C2"
+        ]
+      },
+      "revision_ids_observed": [
+        "0x1001",
+        "0x1003"
+      ],
+      "status": "review_pending"
+    },
+    "STM32F302_high": {
+      "reference_manual": "rm0365",
+      "datasheet": "ds_f302_high",
+      "errata": "errata_12",
+      "device_id": "0x446",
+      "flash_size_register_candidate": "0x1FFFF7CC",
+      "device_id_register_candidate": "0xE0042000",
+      "program_unit_bytes_candidate": 2,
+      "page_size_bytes_candidate": 2048,
+      "low_voltage": false,
+      "supported_flash_sizes_bytes_candidate": [
+        393216,
+        524288
+      ],
+      "pin_table_pages_candidate": [],
+      "pin_routes_candidate": {},
+      "revision_ids_observed": [],
+      "status": "review_pending"
+    },
+    "STM32F303_low": {
+      "reference_manual": "rm0316",
+      "datasheet": "ds_f303_low",
+      "errata": "errata_06",
+      "device_id": "0x438",
+      "flash_size_register_candidate": "0x1FFFF7CC",
+      "device_id_register_candidate": "0xE0042000",
+      "program_unit_bytes_candidate": 2,
+      "page_size_bytes_candidate": 2048,
+      "low_voltage": false,
+      "supported_flash_sizes_bytes_candidate": [
+        32768,
+        65536
+      ],
+      "pin_table_pages_candidate": [
+        38,
+        39
+      ],
+      "pin_routes_candidate": {
+        "LQFP/32": [
+          "23",
+          "24"
+        ],
+        "LQFP/48": [
+          "34",
+          "37"
+        ],
+        "LQFP/64": [
+          "46",
+          "49"
+        ],
+        "WLCSP/49": [
+          "C2",
+          "A1"
+        ]
+      },
+      "revision_ids_observed": [],
+      "status": "review_pending"
+    },
+    "STM32F303_mid": {
+      "reference_manual": "rm0316",
+      "datasheet": "ds_f303_mid",
+      "errata": "errata_01",
+      "device_id": "0x422",
+      "flash_size_register_candidate": "0x1FFFF7CC",
+      "device_id_register_candidate": "0xE0042000",
+      "program_unit_bytes_candidate": 2,
+      "page_size_bytes_candidate": 2048,
+      "low_voltage": false,
+      "supported_flash_sizes_bytes_candidate": [
+        131072,
+        262144
+      ],
+      "pin_table_pages_candidate": [
+        41
+      ],
+      "pin_routes_candidate": {
+        "LQFP/48": [
+          "34",
+          "37"
+        ],
+        "LQFP/64": [
+          "46",
+          "49"
+        ],
+        "LQFP/100": [
+          "72",
+          "76"
+        ],
+        "WLCSP/100": [
+          "E3",
+          "C2"
+        ]
+      },
+      "revision_ids_observed": [
+        "0x1001",
+        "0x1003"
+      ],
+      "status": "review_pending"
+    },
+    "STM32F303_high": {
+      "reference_manual": "rm0316",
+      "datasheet": "ds_f303_high",
+      "errata": "errata_11",
+      "device_id": "0x446",
+      "flash_size_register_candidate": "0x1FFFF7CC",
+      "device_id_register_candidate": "0xE0042000",
+      "program_unit_bytes_candidate": 2,
+      "page_size_bytes_candidate": 2048,
+      "low_voltage": false,
+      "supported_flash_sizes_bytes_candidate": [
+        393216,
+        524288
+      ],
+      "pin_table_pages_candidate": [
+        49
+      ],
+      "pin_routes_candidate": {
+        "LQFP/64": [
+          "46",
+          "49"
+        ],
+        "LQFP/100": [
+          "72",
+          "76"
+        ],
+        "LQFP/144": [
+          "105",
+          "109"
+        ],
+        "UFBGA/100": [
+          "A11",
+          "A10"
+        ],
+        "WLCSP/100": [
+          "E3",
+          "C2"
+        ]
+      },
+      "revision_ids_observed": [],
+      "status": "review_pending"
+    },
+    "STM32F334": {
+      "reference_manual": "rm0364",
+      "datasheet": "ds_f334",
+      "errata": "errata_09",
+      "device_id": "0x438",
+      "flash_size_register_candidate": "0x1FFFF7CC",
+      "device_id_register_candidate": "0xE0042000",
+      "program_unit_bytes_candidate": 2,
+      "page_size_bytes_candidate": 2048,
+      "low_voltage": false,
+      "supported_flash_sizes_bytes_candidate": [
+        16384,
+        32768,
+        65536
+      ],
+      "pin_table_pages_candidate": [
+        40
+      ],
+      "pin_routes_candidate": {
+        "LQFP/32": [
+          "23",
+          "24"
+        ],
+        "UFQFPN/32": [
+          "23",
+          "24"
+        ],
+        "LQFP/48": [
+          "34",
+          "37"
+        ],
+        "LQFP/64": [
+          "46",
+          "49"
+        ],
+        "WLCSP/49": [
+          "C2",
+          "A1"
+        ]
+      },
+      "revision_ids_observed": [],
+      "status": "review_pending"
+    },
+    "STM32F373": {
+      "reference_manual": "rm0313",
+      "datasheet": "ds_f373",
+      "errata": "errata_00",
+      "device_id": "0x432",
+      "flash_size_register_candidate": "0x1FFFF7CC",
+      "device_id_register_candidate": "0xE0042000",
+      "program_unit_bytes_candidate": 2,
+      "page_size_bytes_candidate": 2048,
+      "low_voltage": false,
+      "supported_flash_sizes_bytes_candidate": [
+        65536,
+        131072,
+        262144
+      ],
+      "pin_table_pages_candidate": [
+        38
+      ],
+      "pin_routes_candidate": {
+        "LQFP/48": [
+          "34",
+          "37"
+        ],
+        "LQFP/64": [
+          "46",
+          "49"
+        ],
+        "LQFP/100": [
+          "72",
+          "76"
+        ],
+        "UFBGA/100": [
+          "A11",
+          "A10"
+        ]
+      },
+      "revision_ids_observed": [],
+      "status": "review_pending"
+    },
+    "STM32F318": {
+      "reference_manual": "rm0366",
+      "datasheet": "ds_f318",
+      "errata": "errata_08",
+      "device_id": "0x439",
+      "flash_size_register_candidate": "0x1FFFF7CC",
+      "device_id_register_candidate": "0xE0042000",
+      "program_unit_bytes_candidate": 2,
+      "page_size_bytes_candidate": 2048,
+      "low_voltage": true,
+      "supported_flash_sizes_bytes_candidate": [
+        65536
+      ],
+      "pin_table_pages_candidate": [
+        35
+      ],
+      "pin_routes_candidate": {
+        "UFQFPN/32": [
+          "23",
+          "24"
+        ],
+        "LQFP/48": [
+          "34",
+          "37"
+        ],
+        "WLCSP/49": [
+          "B3",
+          "A1"
+        ]
+      },
+      "revision_ids_observed": [
+        "0x1001"
+      ],
+      "status": "review_pending"
+    },
+    "STM32F328": {
+      "reference_manual": "rm0316",
+      "datasheet": "ds_f328",
+      "errata": "errata_10",
+      "device_id": "0x438",
+      "flash_size_register_candidate": "0x1FFFF7CC",
+      "device_id_register_candidate": "0xE0042000",
+      "program_unit_bytes_candidate": 2,
+      "page_size_bytes_candidate": 2048,
+      "low_voltage": true,
+      "supported_flash_sizes_bytes_candidate": [
+        65536
+      ],
+      "pin_table_pages_candidate": [
+        33
+      ],
+      "pin_routes_candidate": {
+        "LQFP/48": [
+          "34",
+          "37"
+        ]
+      },
+      "revision_ids_observed": [],
+      "status": "review_pending"
+    },
+    "STM32F358": {
+      "reference_manual": "rm0316",
+      "datasheet": "ds_f358",
+      "errata": "errata_04",
+      "device_id": "0x422",
+      "flash_size_register_candidate": "0x1FFFF7CC",
+      "device_id_register_candidate": "0xE0042000",
+      "program_unit_bytes_candidate": 2,
+      "page_size_bytes_candidate": 2048,
+      "low_voltage": true,
+      "supported_flash_sizes_bytes_candidate": [
+        262144
+      ],
+      "pin_table_pages_candidate": [
+        38
+      ],
+      "pin_routes_candidate": {
+        "LQFP/48": [
+          "34",
+          "37"
+        ],
+        "LQFP/64": [
+          "46",
+          "49"
+        ],
+        "LQFP/100": [
+          "72",
+          "76"
+        ]
+      },
+      "revision_ids_observed": [
+        "0x1001",
+        "0x1003"
+      ],
+      "status": "review_pending"
+    },
+    "STM32F378": {
+      "reference_manual": "rm0313",
+      "datasheet": "ds_f378",
+      "errata": "errata_02",
+      "device_id": "0x432",
+      "flash_size_register_candidate": "0x1FFFF7CC",
+      "device_id_register_candidate": "0xE0042000",
+      "program_unit_bytes_candidate": 2,
+      "page_size_bytes_candidate": 2048,
+      "low_voltage": true,
+      "supported_flash_sizes_bytes_candidate": [
+        262144
+      ],
+      "pin_table_pages_candidate": [
+        38
+      ],
+      "pin_routes_candidate": {
+        "LQFP/48": [
+          "34",
+          "37"
+        ],
+        "LQFP/64": [
+          "46",
+          "49"
+        ],
+        "LQFP/100": [
+          "72",
+          "76"
+        ],
+        "UFBGA/100": [
+          "A11",
+          "A10"
+        ],
+        "WLCSP/66": [
+          "C4",
+          "A1"
+        ]
+      },
+      "revision_ids_observed": [],
+      "status": "review_pending"
+    },
+    "STM32F398": {
+      "reference_manual": "rm0316",
+      "datasheet": "ds_f398",
+      "errata": "errata_13",
+      "device_id": "0x446",
+      "flash_size_register_candidate": "0x1FFFF7CC",
+      "device_id_register_candidate": "0xE0042000",
+      "program_unit_bytes_candidate": 2,
+      "page_size_bytes_candidate": 2048,
+      "low_voltage": true,
+      "supported_flash_sizes_bytes_candidate": [
+        524288
+      ],
+      "pin_table_pages_candidate": [
+        38
+      ],
+      "pin_routes_candidate": {
+        "LQFP/100": [
+          "72",
+          "76"
+        ]
+      },
+      "revision_ids_observed": [],
+      "status": "review_pending"
+    }
+  },
+  "geometry_candidates": [
+    {
+      "flash_size_bytes": 16384,
+      "page_size_bytes": 2048,
+      "page_count": 8
+    },
+    {
+      "flash_size_bytes": 32768,
+      "page_size_bytes": 2048,
+      "page_count": 16
+    },
+    {
+      "flash_size_bytes": 65536,
+      "page_size_bytes": 2048,
+      "page_count": 32
+    },
+    {
+      "flash_size_bytes": 131072,
+      "page_size_bytes": 2048,
+      "page_count": 64
+    },
+    {
+      "flash_size_bytes": 262144,
+      "page_size_bytes": 2048,
+      "page_count": 128
+    },
+    {
+      "flash_size_bytes": 393216,
+      "page_size_bytes": 2048,
+      "page_count": 192
+    },
+    {
+      "flash_size_bytes": 524288,
+      "page_size_bytes": 2048,
+      "page_count": 256
+    }
+  ],
+  "reviewed_exact_keys": [],
+  "non_claims": {
+    "l2_promoted": false,
+    "physical_programming_qualified": false,
+    "runtime_execution_authorized": false
+  }
+}
