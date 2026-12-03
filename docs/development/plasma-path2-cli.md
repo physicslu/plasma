@@ -31,6 +31,33 @@ stdout, the existing `stdout-sha256` verification remains available.
 GitHub-hosted mocks only prove the routing/sandbox contract; real SWPC
 observation is NOT_RUN until separately authorized and executed.
 
+### Owner-authorized GitHub Workflow dispatch
+
+The `workflow-dispatch` capability uses the existing `path2-cli` execution
+path and Issue #981 trusted Dispatcher. Use `scope: hosted`, `pr_number: 0`,
+and `source_sha` equal to the trusted event main SHA. It accepts a structured Workflow filename,
+Ref, and Inputs object for reviewed build/package workflows in this repository.
+This is a deterministic hosted control-plane operation, not SWPC shell
+execution. The initial scope is PPU bootstrap, Z2 PS release, Controller
+runtime packaging and Windows/macOS installer packaging; deployment, hardware
+and the dispatcher itself are excluded.
+
+Acceptance requires owner/event/source/digest admission, validation of the
+target workflow and ref, typed bounded inputs, a trusted hosted Actions API
+call with job-scoped permissions (no token to SWPC, candidate code or Codex),
+one-shot replay protection, and truthful submission receipts distinct from
+downstream CI completion. Ambiguous submissions are not automatically retried.
+Reuse existing claims and tracking where practical. Test allowed and denied
+requests, replay and API failure with mocks; no live dispatch before Gate 2
+merge. Do not relax existing CPU-only/operator/Codex boundaries.
+
+The initial allowlist accepts `ref: main` and an empty `inputs` object;
+the five reviewed packaging workflows declare no inputs. A GitHub-hosted
+job checks main SHA immediately before POST, but the API cannot atomically
+pin a movable branch. Verify the downstream run SHA before artifact use.
+HTTP 200 and 204 acknowledge submission only, not build completion.
+This capability is not available on main until Gate 2 merge.
+
 ## 2. Gate 1 Work Order and source binding
 
 Use the existing Owner-approved, bounded Work Order and trusted dispatcher. Bind the exact owner PR HEAD / source SHA, scoped commands, capability, acceptance, environment, and evidence. Issue #981 Development Dispatcher can admit the exact HEAD of an open same-repository owner PR while its trusted entrypoint remains on main. A user-supplied SHA alone does not authorize work. No per-task Workflow, Registry task ID, third approval Gate, new Runner or Stage/Profile layer is implied. After Gate 1, execute the authorized test/fix/retest loop; Gate 2 is only for merging a PR.
