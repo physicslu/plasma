@@ -48,6 +48,10 @@ test("standalone PMode Mock page lists only enrolled Mock PPUs and labels simula
   await expect(page.locator(".productionTreePpu")).toHaveCount(2);
   await expect(page.locator(".productionTreePpu").first()).toContainText("MOCK ·");
   await expect(page.getByLabel("Mock Runtime Settings")).toBeVisible();
+  // Fresh Mock mode has defaults without an IC selection or uploaded file.
+  await expect(page.locator('[data-image-source="mock_generated"]')).toContainText("64 KiB");
+  await expect(page.locator(".productionTreePpu").filter({ hasText: managed.ppuA })).toContainText(`${managed.ppuASites}/${managed.ppuASites} Sites`);
+  await expect(page.locator(".productionTreePpu").filter({ hasText: managed.ppuB })).toContainText(`${managed.ppuBSites}/${managed.ppuBSites} Sites`);
 });
 
 test("Manager-managed PPU goes offline and recovers without reviving direct PPU Console ownership", async ({ page, request }) => {

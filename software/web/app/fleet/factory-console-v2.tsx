@@ -400,32 +400,38 @@ export default function FactoryConsoleV2({ mockOnly = false }: { mockOnly?: bool
   const text = copy[locale];
   const {
     hydrated: workspaceHydrated,
-    pmodDraftSelection: draftSelection,
-    setPmodDraftSelection: setDraftSelection,
-    pmodProductionSet: productionSet,
-    setPmodProductionSet: setProductionSet,
-    pmodBatchSelection: batchSelection,
-    setPmodBatchSelection: setBatchSelection,
-    pmodSelectorCollapsed: selectorCollapsed,
-    setPmodSelectorCollapsed: setSelectorCollapsed,
+    pmodDraftSelection, setPmodDraftSelection,
+    pmodProductionSet, setPmodProductionSet,
+    pmodBatchSelection, setPmodBatchSelection,
+    pmodSelectorCollapsed, setPmodSelectorCollapsed,
   } = useWorkspaceSession();
+  const jobMode = mockOnly ? "pmodeMock" : "pmode";
+  // Mock preferences must never become physical PMode defaults.
+  const [mockDraft, setMockDraft] = useJobSetting<SelectionMap>("pmodeMock.draft", {});
+  const [mockSet, setMockSet] = useJobSetting<SelectionMap>("pmodeMock.set", {});
+  const [mockBatch, setMockBatch] = useJobSetting<SelectionMap>("pmodeMock.selection", {});
+  const [mockCollapsed, setMockCollapsed] = useJobSetting("pmodeMock.collapsed", false);
+  const [draftSelection, setDraftSelection] = mockOnly ? [mockDraft, setMockDraft] : [pmodDraftSelection, setPmodDraftSelection];
+  const [productionSet, setProductionSet] = mockOnly ? [mockSet, setMockSet] : [pmodProductionSet, setPmodProductionSet];
+  const [batchSelection, setBatchSelection] = mockOnly ? [mockBatch, setMockBatch] : [pmodBatchSelection, setPmodBatchSelection];
+  const [selectorCollapsed, setSelectorCollapsed] = mockOnly ? [mockCollapsed, setMockCollapsed] : [pmodSelectorCollapsed, setPmodSelectorCollapsed];
 
   const [catalog, setCatalog] = useState<EngineeringTargetCatalog | null>(null);
   const [providerError, setProviderError] = useState<string | null>(null);
   const [gatewayHealth, setGatewayHealth] = useState<GatewayHealthState>("connecting");
   const [runtimes, setRuntimes] = useState<Record<string, PPURuntime>>({});
-  const [targetDevice, setTargetDevice] = useJobSetting<DeviceSearchResult | null>("pmode.targetDevice", null);
+  const [targetDevice, setTargetDevice] = useJobSetting<DeviceSearchResult | null>(`${jobMode}.targetDevice`, null);
   const [operatorWarning, setOperatorWarning] = useState<string | null>(null);
   const [batchCommandState, setBatchCommandState] = useState<BatchCommandState>("idle");
   const [batchObservationState, setBatchObservationState] = useState<BatchObservationState>("connected");
   const [batchSnapshot, setBatchSnapshot] = useState<ServerBatchSnapshot | null>(null);
   const [clockNow, setClockNow] = useState(() => Date.now());
-  const [repeatCount, setRepeatCount] = useJobSetting("pmode.repeatCount", "1");
-  const [replaceIc, setReplaceIc] = useJobSetting("pmode.replaceIc", true);
+  const [repeatCount, setRepeatCount] = useJobSetting(`${jobMode}.repeatCount`, "1");
+  const [replaceIc, setReplaceIc] = useJobSetting(`${jobMode}.replaceIc`, true);
   // Manual Repeat: Sites the operator marked "IC replaced", per pause.
   const [replacedMarks, setReplacedMarks] = useState<ReadonlySet<string>>(new Set());
-  const [siteRetryLimit, setSiteRetryLimit] = useJobSetting("pmode.siteRetryLimit", "3");
-  const [failedSiteThreshold, setFailedSiteThreshold] = useJobSetting("pmode.failedSiteThreshold", "");
+  const [siteRetryLimit, setSiteRetryLimit] = useJobSetting(`${jobMode}.siteRetryLimit`, mockOnly ? "0" : "3");
+  const [failedSiteThreshold, setFailedSiteThreshold] = useJobSetting(`${jobMode}.failedSiteThreshold`, "");
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [programmingJobCollapsed, setProgrammingJobCollapsed] = useState(false);
 
@@ -441,13 +447,13 @@ export default function FactoryConsoleV2({ mockOnly = false }: { mockOnly?: bool
     })).filter(facility => facility.ppus.length > 0) };
   }, [mockOnly]);
   const [managedRoutes, setManagedRoutes] = useState<RoutesState | null>(null);
-  const [programmingSource, setProgrammingSource] = useJobSetting<ProgrammingSource>("pmode.source", "image");
-  const [managedFile, setManagedFile] = useJobSetting<File | null>("pmode.file", null);
-  const [managedOperations, setManagedOperations] = useJobSetting<SequenceOperation[]>("pmode.operations", ["erase", "program", "verify"]);
+  const [programmingSource, setProgrammingSource] = useJobSetting<ProgrammingSource>(`${jobMode}.source`, "image");
+  const [managedFile, setManagedFile] = useJobSetting<File | null>(`${jobMode}.file`, null);
+  const [managedOperations, setManagedOperations] = useJobSetting<SequenceOperation[]>(`${jobMode}.operations`, ["erase", "program", "verify"]);
   // Programming Profile v2: PMode selects and views a saved Profile (EMode edits
   // it); the Manager freezes the selected revision at Batch start.
-  const [profileSelection, setProfileSelection] = useJobSetting<ProfileSelection | null>("pmode.profile", null);
-  const [finalization, setFinalization] = useJobSetting<CompletionPolicy>("pmode.finalization", "NO_RESET");
+  const [profileSelection, setProfileSelection] = useJobSetting<ProfileSelection | null>(`${jobMode}.profile`, null);
+  const [finalization, setFinalization] = useJobSetting<CompletionPolicy>(`${jobMode}.finalization`, "NO_RESET");
   const [profileViews, setProfileViews] = useState<ProgrammingProfileView[]>([]);
   const [managedStartHold, setManagedStartHold] = useState<string | null>(null);
   const [managedBatchRecoveryId, setManagedBatchRecoveryId] = useState<string | null>(null);
@@ -896,9 +902,21 @@ export default function FactoryConsoleV2({ mockOnly = false }: { mockOnly?: bool
           }
         }
 
-        const restoredSet = mockOnly
+        let restoredSet = mockOnly
           ? selectionWithinCatalog(initialProductionSet.current, nextCatalog)
           : normalizeSelection(cloneSelection(initialProductionSet.current));
+        // Initialize only a fresh, reconciled Mock workspace. Never clear an
+        // UNKNOWN Start or overwrite a restored Batch with default selection.
+        if (mockOnly && !selectionCounts(restoredSet).sites && !readManagedStart() && !readManagedBatch()) {
+          restoredSet = Object.fromEntries(nextCatalog.facilities.map(facility => [
+            facility.facility_id,
+            Object.fromEntries(facility.ppus.map(ppu => [ppu.ppu_id, allSiteIds(ppu)])),
+          ]));
+          setDraftSelection(restoredSet);
+          setProductionSet(restoredSet);
+          setBatchSelection(restoredSet);
+          appendLog(`[SET] MOCK DEFAULT · ${selectionCounts(restoredSet).ppus} PPUs · ${selectionCounts(restoredSet).sites} Sites`);
+        }
         if (selectionCounts(restoredSet).sites > 0) {
           await loadSelectionRuntimes(nextCatalog, restoredSet);
           const restoredBatch = mockOnly
@@ -924,7 +942,7 @@ export default function FactoryConsoleV2({ mockOnly = false }: { mockOnly?: bool
       runtimeRecoveryGenerationRef.current += 1;
       endActivity();
     };
-  }, [appendLog, applyBatchSnapshot, beginActivity, endActivity, loadSelectionRuntimes, logManagedBatch, mockOnly, pollManagedBatch, recordObservedStart, setBatchSelection, visibleTopology, workspaceHydrated]);
+  }, [appendLog, applyBatchSnapshot, beginActivity, endActivity, loadSelectionRuntimes, logManagedBatch, mockOnly, pollManagedBatch, recordObservedStart, setBatchSelection, setDraftSelection, setProductionSet, visibleTopology, workspaceHydrated]);
 
   // Managed: keep the Fleet observation current so capability is never judged on a stale view.
   useEffect(() => {
@@ -1052,7 +1070,9 @@ export default function FactoryConsoleV2({ mockOnly = false }: { mockOnly?: bool
       : "Gateway CONNECTING";
 
   // Managed readiness: ONLINE and Programming capability are separate facts.
-  const icpn = targetDevice?.icpn ?? targetDevice?.identifier ?? null;
+  const icpn = targetDevice?.icpn ?? targetDevice?.identifier ?? (mockOnly ? "STM32F103C8T6" : null);
+  const mockGeneratedImage = mockOnly && programmingSource === "image" && !managedFile;
+  const mockImageBytes = 64 * 1024;
   // Both modes use one ordered E / P / V Operations List (never flash_cycle).
   // Site presence/compatibility is separately certified by the PPU.
   const managedOperationOptions = routeSequenceOperations(managedRoutes?.routes ?? null, icpn, batchTargets[0]?.siteIds[0] ?? null);
@@ -1087,7 +1107,7 @@ export default function FactoryConsoleV2({ mockOnly = false }: { mockOnly?: bool
     if (!policyValid) return blocked("programming-unavailable", "POLICY INVALID", "Managed Repeat is 1; Retry must be 0–5; Stop threshold must be within the Target Set.");
     if (!managedChosen || !managedRoute) return blocked("no-op", "OPERATIONS INVALID",
       "Select a valid ordered E / P / V list (Erase + Verify without Program is unsupported) with one qualified Route.");
-    const sourceBlock = managedNeedsFile ? sourceFileReadiness(programmingSource, managedFile) : null;
+    const sourceBlock = managedNeedsFile && !mockGeneratedImage ? sourceFileReadiness(programmingSource, managedFile) : null;
     if (sourceBlock) return blocked(sourceBlock.label === "FILE INVALID" ? "image-invalid" : "image-required",
       sourceBlock.label, sourceBlock.reason);
     // Ready for the restricted sequential mode only; never a generic production READY.
@@ -1243,7 +1263,7 @@ export default function FactoryConsoleV2({ mockOnly = false }: { mockOnly?: bool
   async function executeManagedBatch() {
     if (!catalog || batchRunning || managedStartLock.current) return;
     if (!managedReadiness.ready || !icpn || !managedChosen || !managedRoute || !batchTargets.length
-        || (managedNeedsFile && !managedFile)) {
+        || (managedNeedsFile && !managedFile && !mockGeneratedImage)) {
       setOperatorWarning(`${managedReadiness.label} · ${managedReadiness.reason}`);
       appendLog(`[BAT] BLOCKED · ${managedReadiness.label} · ${managedReadiness.reason}`, "WARN");
       return;
@@ -1254,11 +1274,16 @@ export default function FactoryConsoleV2({ mockOnly = false }: { mockOnly?: bool
     const primary = targets[0];
     const profile = selectedProfileOf(profileViews, profileSelection);
     const profileFields = { profile: profile?.reference ?? null, targetFinalization: finalization };
+    // Generate ordinary binary input, never an alternate execution path.
+    const imageFile = managedFile ?? (mockGeneratedImage && managedNeedsFile
+      ? new File([Uint8Array.from({ length: mockImageBytes }, (_, index) => (index * 17 + 3) & 255)],
+          "mock-default.bin", { type: "application/octet-stream" })
+      : null);
     // The Route constrains the operation and erase range, not a physical Site.
-    const request = managedNeedsFile && managedFile
+    const request = managedNeedsFile && imageFile
       ? {
         alias: primary.ppu_alias, siteIds: primary.site_ids, targets,
-        icpn, operations: managedChosen, source: programmingSource, file: managedFile,
+        icpn, operations: managedChosen, source: programmingSource, file: imageFile,
         retryLimit: retryValue ?? 0, repeat: repeatValue ?? 1, replaceIc, ...profileFields,
         stopPolicy: thresholdValue == null ? { kind: "never" as const }
           : { kind: "failed_sites" as const, threshold: thresholdValue },
@@ -1562,6 +1587,7 @@ export default function FactoryConsoleV2({ mockOnly = false }: { mockOnly?: bool
               onTargetChange={setTargetDevice}
               targetDisabled={batchRunning}
               targetLabel={text.targetIc}
+              targetPlaceholder={mockOnly ? "Mock Default · STM32F103C8T6 (optional override)" : undefined}
               targetLevels={[1, 2, 3]}
               profile={(
                 <ProgrammingProfileSelector
@@ -1580,10 +1606,10 @@ export default function FactoryConsoleV2({ mockOnly = false }: { mockOnly?: bool
               source={{ value: programmingSource, disabled: batchRunning, onChange: changeProgrammingSource }}
               image={{
                 name: managedFile?.name
-                  ?? (programmingSource === "bundle" ? "Select canonical Bundle v3 (.zip)…" : "Select programming image (.bin)…"),
+                  ?? (mockGeneratedImage ? "Generated · mock-default.bin · 64 KiB" : programmingSource === "bundle" ? "Select canonical Bundle v3 (.zip)…" : "Select programming image (.bin)…"),
                 title: managedFile?.name,
-                source: managedFile ? `user_${programmingSource}` : "none",
-                hint: programmingSource === "bundle"
+                source: managedFile ? `user_${programmingSource}` : mockGeneratedImage ? "mock_generated" : "none",
+                hint: mockGeneratedImage ? "Mock-only default image; optionally browse for a custom BIN." : programmingSource === "bundle"
                   ? "Your own canonical Bundle v3. The Manager verifies it against the qualified Programming Route."
                   : "Binary Programming Image (.bin). The Manager builds the canonical Bundle v3.",
                 browseLabel: text.browse,
