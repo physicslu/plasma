@@ -49,6 +49,8 @@ software/web/dist/
 software/web/dist-render/
 
 # Local secrets and credentials
+.dev.vars
+.dev.vars.*
 .env
 .env.*
 !.env.example

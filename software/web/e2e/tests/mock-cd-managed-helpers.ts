@@ -251,6 +251,9 @@ export async function enableControllerLiveUpdates(page: Page) {
   await page.getByRole("button", { name: /系統設定|System Configuration/ }).first().click();
   await page.getByRole("button", { name: "Plasma Gateway", exact: true }).click();
   await page.getByLabel("SSE Read Token", { exact: true }).fill(credential);
+  const admission = page.waitForResponse(response => new URL(response.url()).pathname === "/api/manager/events" && response.request().method() === "POST");
   await page.getByRole("button", { name: "Enable SSE", exact: true }).click();
+  const result = await admission;
+  expect(result.status(), "SSE admission HTTP status").toBe(204);
   await expect(page.getByTestId("controller-sse-status")).toHaveText("SSE LIVE", { timeout: 20_000 });
 }

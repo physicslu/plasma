@@ -104,10 +104,10 @@ jobs:
           import secrets
           from pathlib import Path
           # The Worker dev runtime does not automatically inherit host env.
-          # A disposable, ignored dotenv file supplies only these test secrets.
+          # A disposable, ignored Worker secrets file supplies only these test secrets.
           values = {name: secrets.token_urlsafe(32) for name in
                     ("PLASMA_MANAGER_SSE_SERVICE_TOKEN", "PLASMA_CONTROLLER_SSE_READ_TOKEN")}
-          path = Path("software/web/.env.local")
+          path = Path("software/web/.dev.vars")
           with path.open("x", encoding="utf-8") as stream:
               for name, value in values.items():
                   print(f"::add-mask::{value}")
@@ -231,7 +231,7 @@ jobs:
             kill -9 "$pid" 2>/dev/null || true
             wait "$pid" 2>/dev/null || true
           fi
-          rm -f software/web/.env.local
+          rm -f software/web/.dev.vars
           tail -n 120 artifacts/mock-cd-browser/stack-driver.log 2>/dev/null || true
 
       - name: Upload Mock CD browser acceptance artifact

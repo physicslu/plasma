@@ -97,7 +97,7 @@ test("lost stream wakes REST observers, reconnect resyncs, expired or denied adm
   assert.equal(m.getManagerEventsStatus(), "live");
   assert.ok(m.managerTopicRevision("cycle") > since);
   globalThis.fetch = async () => new Response(null, { status: 401 });
-  await assert.rejects(m.enableManagerEvents("x".repeat(40)), /admission unavailable/);
+  await assert.rejects(m.enableManagerEvents("x".repeat(40)), /SSE read session unavailable or denied/);
   assert.equal(m.getManagerEventsStatus(), "polling");
   assert.equal(storage.size, 0);
   assert.equal(streams[1].closed, true);

@@ -73,7 +73,7 @@ test("EMode System Configuration > Plasma Gateway edits shared server-owned time
 
   await expect.poll(() => submitted).toEqual({ ppu_request_timeout_ms: 20_000, ppu_retry_count: 5 });
   await expect(page.getByText("REV 2", { exact: true })).toBeVisible();
-  await expect(page.getByRole("status")).toContainText("Plasma Gateway 設定已儲存");
+  await expect(page.getByRole("status").filter({ hasText: "Plasma Gateway 設定已儲存" })).toBeVisible();
 });
 
 test("Plasma Gateway and Mock Runtime share the same System Configuration visual contract", async ({ page }) => {
