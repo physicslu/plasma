@@ -48,6 +48,8 @@ on:
       - "!scripts/tests/test-documentation-integrity.py"
       - "!scripts/tests/test-ci-domain-boundaries.py"
       - "scripts/codex-cloud-*.sh"
+      - "tools/engineering/cloud/codex-cloud-*.sh"
+      - "tools/engineering/diagnostics/plasma_engineering_hil.py"
       - ".github/workflows/python-tests.yml"
   pull_request:
     paths:
@@ -94,6 +96,8 @@ on:
       - "!scripts/tests/test-documentation-integrity.py"
       - "!scripts/tests/test-ci-domain-boundaries.py"
       - "scripts/codex-cloud-*.sh"
+      - "tools/engineering/cloud/codex-cloud-*.sh"
+      - "tools/engineering/diagnostics/plasma_engineering_hil.py"
       - ".github/workflows/python-tests.yml"
 
 concurrency:

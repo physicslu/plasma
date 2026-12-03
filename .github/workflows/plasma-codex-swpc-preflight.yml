@@ -8,11 +8,13 @@ on:
     paths:
       - ".github/workflows/plasma-codex-swpc-preflight.yml"
       - "scripts/plasma-codex-swpc-preflight.py"
+      - "tools/engineering/diagnostics/plasma-codex-swpc-preflight.py"
   push:
     branches: [main]
     paths:
       - ".github/workflows/plasma-codex-swpc-preflight.yml"
       - "scripts/plasma-codex-swpc-preflight.py"
+      - "tools/engineering/diagnostics/plasma-codex-swpc-preflight.py"
 
 permissions:
   contents: read

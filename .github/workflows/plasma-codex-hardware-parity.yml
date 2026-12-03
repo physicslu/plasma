@@ -6,6 +6,7 @@ on:
     paths:
       - ".github/workflows/plasma-codex-hardware-parity.yml"
       - "scripts/plasma-codex-hardware-parity.py"
+      - "tools/engineering/provisioning/plasma-codex-hardware-parity.py"
       - "scripts/tests/test-plasma-codex-hardware-parity.py"
       - "docs/development/plasma-codex-hardware-parity.md"
   push:
@@ -13,6 +14,7 @@ on:
     paths:
       - ".github/workflows/plasma-codex-hardware-parity.yml"
       - "scripts/plasma-codex-hardware-parity.py"
+      - "tools/engineering/provisioning/plasma-codex-hardware-parity.py"
       - "scripts/tests/test-plasma-codex-hardware-parity.py"
       - "docs/development/plasma-codex-hardware-parity.md"
 
