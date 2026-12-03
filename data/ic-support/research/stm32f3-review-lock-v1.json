@@ -11,7 +11,7 @@
     "version": "0.12.0+dev",
     "source_commit": "5088db4c9154ca833c6d558381074b33672e127a",
     "engine_id_x86_64": "0.12.0+dev-5088db4c9154-10104501d1712952",
-    "artifact_sha256_x86_64": "e1ec78e849fa821ed81a5abf3641aa68df802d2fc5508ad747277f8711ea3a77",
+    "artifact_sha256_x86_64": "ab10b1306fab516a5c227fb0e48682778e4370909078823c7bb69a66947e95de",
     "target_config": "tcl/target/stm32f3x.cfg",
     "flash_driver": "stm32f1x"
   },
