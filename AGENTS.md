@@ -125,6 +125,8 @@ Report: exact SHA, Path, executor/Runner, run/job ID (if any), observed result, 
 
 Do not read or publish private prompts, SSH credentials, API tokens, raw Codex transcripts, operator home directories or unrelated files. Credentials stay in the owner-controlled private store (see Embedded contract). No hardware access without approved Gate 1 scope.
 
+SWPC project root (SWPC-01): `/storage/projects/plasma/` holds only `repo/` (owner main checkout; keep clean on `main`), `worktrees/` (all new worktrees; not `/tmp`), `build/`, `cache/`, `deploy/` (Archive Root; write only via `scripts/product-release.py archive`), `evidence/`, `backup/` (never write) and `tmp/`. Never add a symlink to the root or its parents.
+
 Root AGENTS.md is deliberately concise to fit the default Codex project instruction budget. This does **not** relax any constraint present in the full domain or Path contracts.
 
 <!-- CODEGRAPH_START -->

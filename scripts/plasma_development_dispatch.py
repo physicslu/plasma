@@ -61,7 +61,7 @@ MONITOR_SENSITIVE = re.compile(
 # Fixed trusted-main Path 2 observation; NOT an arbitrary-script capability.
 NATIVE_PREFLIGHT = "codex-native-install-v1"
 EXPECTED_RUNNER = "SWPC-plasma-codex"
-LOCAL_CS_OWNER_REPO = Path("/storage/projects/plasma")
+LOCAL_CS_OWNER_REPO = Path("/storage/projects/plasma/repo")
 TASK_ID = re.compile(r"[a-z][a-z0-9-]{2,63}\Z")
 SHA40 = re.compile(r"[a-f0-9]{40}\Z")
 SHA256 = re.compile(r"[a-f0-9]{64}\Z")

@@ -781,7 +781,7 @@ def build_release(
 
 
 # SWPC is the development/release host, not a second deployment route.
-DEFAULT_ARCHIVE_ROOT = Path("/storage/plasma/deploy")
+DEFAULT_ARCHIVE_ROOT = Path("/storage/projects/plasma/deploy")
 ARCHIVE_KINDS = frozenset({"bootstrap", "runtime", "python", "openocd", "fpga",
                            "resources", "factory", "update", "controller", "manifest",
                            "diagnostic"})
