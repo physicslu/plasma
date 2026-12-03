@@ -456,3 +456,20 @@ runtime packaging and offline smoke run on a hit or miss. Other platforms,
 Render, SWPC and Worker builds keep their existing behavior. Actual
 manual packaging cold/warm, size bounds and toolchain qualification
 remain to be observed; the source test alone is not runtime acceptance.
+
+C08 host-only PL contract: the current generic Path 2 Vivado build passes
+PLASMA_SOURCE_SHA into Tcl. In particular z2-swd-independent verify_hwh.py
+requires the hardware-visible BUILD_ID derived from the original SHA and
+pairs the BIN/manifest Image ID with that SHA. Therefore source-independent
+PL closure equality is not sufficient for a cross-commit build bypass.
+The read-only inventory derives a conservative full PL closure using the
+existing authenticate_host_inputs and project contract, binds the reviewed
+driver, board repository and independently observed full toolchain identity,
+and includes source SHA in the actual build key. Candidate inspection checks
+matching identities, original receipt, BIT/HWH/report and log digests and
+the existing paired-image verifier. Results are review-required or rebuild,
+not trusted publication or Root admission. The hosted tests are synthetic
+contract fixtures, not synthesis/timing/HIL evidence. No automatic Vivado
+cache bypass, producer trust promotion, build dispatch, or FPGA load is
+introduced. Until exact source-bound hardware identity and actual trusted
+host toolchain/producer evidence allow reuse, retain canonical run_generic.
