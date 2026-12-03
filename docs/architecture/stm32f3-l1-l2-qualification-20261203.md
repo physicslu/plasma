@@ -220,3 +220,46 @@ ST official F3 literature index: https://www.st.com/en/microcontrollers-micropro
 ## Remaining acceptance
 
 Complete source acquisition and review exact ordering, SWDIO/SWCLK pins, voltage/NPOR, SRAM/work area and errata/REV_ID for every candidate; compare reference manual main-Flash geometry and protection to pinned driver. Record explicit exclusions if unsupported. Then create source-locked programming and page profiles, integrate existing registry, run exact admission/product/SQLite/negative regressions and final CI. Both architectures noinit must report config-only PASS with no operations executed. Preserve previous L2/L3. No Gate 2 readiness before actual applicable checks pass.
+
+## First hosted acquisition result
+
+Exact HEAD `742453f3e959c6103ab03b30939f9c1b32ee21e9`, run 47030396542 job 143993535643: 34/34 original PDFs downloaded, SHA-256 and byte lengths emitted. Covers parsed 31/34; ES0237, ES0247 and ES0257 use a hyphen before Rev and were missed by the original pattern. All 14 distinct Errata URLs agree with the ST series/density documentation listings. This is not section applicability approval. Repeat only the fixed source set, verify same hash on re-acquisition and correct cover parser; emit bounded page/line candidates for manual review.
+
+| Source | Cover revision observed | Bytes | SHA-256 |
+| --- | --- | ---: | --- |
+| rm0366 | RM0366 Rev 5 | 11352520 | `5ee49c8c5a61b1e993d840f886026ed5378993b5aee48dd3b935ece73d8d9d99` |
+| rm0365 | RM0365 Rev 8 | 12909320 | `0304bf90c9dd9efc89e0072b0c41b5c408e5b09bf00c9901dbacc4887d2bda3b` |
+| rm0316 | RM0316 Rev 10 | 13654055 | `0d4efd7c5fc50c56635a45e6bb20c7ad1709aac7d5adbb7a5c691f58bd93f124` |
+| rm0364 | RM0364 Rev 4 | 13283104 | `c4b6095b6dd3979837a2eccce322e9c4b070241b946584e1b0e0a64008a4985f` |
+| rm0313 | RM0313 Rev 7 | 12094655 | `ac19ca36a6d134701ba7ee587df82cea19d9aca38d9e4f4ce671c93915a67387` |
+| pm0214 | PM0214 Rev 10 | 2732268 | `fb54012a46c674a26dee56bc8cdfa281315f78634f18998001144980b08d1b03` |
+| ds_f301 | DS9895 Rev 8 | 2009039 | `9ae9edf84cf1c039e26a373c9211f84081a3a587e4006f457aed1c822e16f769` |
+| ds_f302_low | DS9896 Rev 8 | 2037038 | `4a5d8aab2b0eafd345193dee19b630b19c3f3897642b211f4e8220b60d8ce240` |
+| ds_f302_mid | DS9911 Rev 9 | 2177812 | `10a072d58aca58c4a34a9013d9c3a32b333dfeaa677222e4784cfd22275483af` |
+| ds_f302_high | DocID026900 Rev 4 | 2381748 | `9adaf87c56f80b2f997aec465b921ab798d9b878752a5b190b32b6032f770f22` |
+| ds_f303_low | DS9866 Rev 8 | 2613246 | `a2ef8412ae529745ef0a2ef0b77484e9b0156724e7cf10fc3f357101d0767f11` |
+| ds_f303_mid | DS9118 Rev 14 | 2208566 | `46c415ce4e7e8ebdf8b2e7aff3e5c8735ee8f565064ab45d13604b94f5074528` |
+| ds_f303_high | DocID026415 Rev 5 | 2390805 | `5009ea08fac5eb658a49a2a777342f76ddcb94a3277eef398f944872f647062c` |
+| ds_f334 | DS9994 Rev 9 | 2662988 | `4727fd8b6c87c9e0780998ac347f98900e6f1573e534780b405584b38acafbf9` |
+| ds_f373 | DocID022691 Rev 7 | 1865141 | `fd00ebf096b21764702ea8171724732890f01b884834bfa6f42ed2853a305866` |
+| ds_f318 | DS10315 Rev 7 | 1838777 | `a196eb7f78058d3fc7217d80b8969ca399ab0bfc5837df466a6f456bb6aa5c6b` |
+| ds_f328 | DocID026351 Rev 3 | 1600372 | `4cc67cea34d0e0855bc426938aca2d3dc1010effbf8aa998a47682bf8da89a3b` |
+| ds_f358 | DocID025540 Rev 4 | 2190163 | `a43070cb13b2b19539d869ed225457e72a4218714cb484ea80d13e84e11e630e` |
+| ds_f378 | DocID025608 Rev 4 | 1800593 | `ef866d6cd48344342840d8d703b77091d4895eefd257379dd9ff8cccb31dbdbb` |
+| ds_f398 | DocID027227 Rev 2 | 1945193 | `c4b4910e869f8a359db2c40fd6f9efb13162ed0d54768e58accf5d6dcf05b66d` |
+| errata_00 | DocID022714 Rev 6 | 429463 | `188a891b7d121e1996ab509444759faf730f5be8548c3ebea91acfbd504f9c0d` |
+| errata_01 | ES0204 Rev 11 | 528162 | `4d118005fdf1d2d847cc82033463cfca80b2eae2bc42e352aea4cd00eb1492cf` |
+| errata_02 | DocID025497 Rev 4 | 421582 | `9d5afff8af0af1b463b7eb53ee0c9aca7047e4e53b41868e833b3c9efdee1f9c` |
+| errata_03 | ES0231 Rev 6 | 520350 | `7bd37aeee47a5c78db5b7bc8f473dea12842c5244081002ac4b662cbc1be0512` |
+| errata_04 | ES0232 Rev 6 | 525591 | `0df0d2ffa697a6dd15aa8a0d03ace8f72a046ad291cbcb06d1078f690f98f012` |
+| errata_05 | parser incomplete | 339886 | `d7b35d1bdbc28f2607ff640ebfaa4f4189bd459b80c0188cfc003b8de4120f31` |
+| errata_06 | ES0246 Rev 8 | 458352 | `45f4c65267856101c30b8e7db8d6cc242bb511cc8ec76d9d18668487b52474f5` |
+| errata_07 | parser incomplete | 340413 | `b4f76595c1d76626e8898a4096d94fd2d4ade87c98720dd8489c58574be32a59` |
+| errata_08 | parser incomplete | 340053 | `0d363d086d6bab6d639ed2121965af8f1a85179d7cbe69658ea578045436129a` |
+| errata_09 | ES0258 Rev 8 | 487887 | `d67b5cc928e38c283cad8620bf48682d4218320a06da9173dd58efdde35f5d7e` |
+| errata_10 | ES0260 Rev 9 | 452232 | `f8b8f59141b471c6436945b51be1e3d2c13487d0aeb802afab93d55565a29d21` |
+| errata_11 | ES0261 Rev 5 | 386329 | `cdee5ab39c850ad8f5758c8ea0d753cf6e9ccf337c65118adea0f0991a93ccad` |
+| errata_12 | ES0284 Rev 5 | 379038 | `7968ea3e9fcc7a96b06962bd9c81af752873aa2d533eaf65f207bb11548b2417` |
+| errata_13 | ES0297 Rev 5 | 409524 | `155e459a99dba0822f52ed550588288fbd7f52d152e71f4c723fe05e6251d414` |
+
+x86_64 and ARMv7 pinned noinit jobs on this HEAD completed successfully; x86_64 receipt confirms CFG SHA-256 `55ea3f22a6b3d61f6dc2d773637972542e415751a5f6a9e0928d85d186708aef`, negative transport PASS, no operations executed. All 192 remain L1 pending actual technical review and admission.
