@@ -1000,7 +1000,7 @@ usage() {
 Usage: plasmactl-local-control-station COMMAND [OPTIONS]
 
 Linux reference deployment for the local Control Station role:
-  Console/BFF + Manager, plus the built-in Mock PPU (default on): one
+  Console/BFF + Manager, plus the built-in Mock fleet (default on): eight
   simulated 8-Site PPU (alias mock-ppu-01) behind the same PPU boundary.
 
 Commands:

@@ -19,7 +19,7 @@ Current profiles:
 | Profile | Purpose | Service ownership | Release model | Hardware claim |
 |---|---|---|---|---|
 | `integration` | SWPC development/integration host | user systemd | repository/runtime environment | none |
-| `local-control-station` | Linux reference Control Station: Console/BFF + Manager + built-in Mock PPU (default on, `--no-mock-ppu`) | user systemd | immutable user-local release | none (Mock PPU is simulated) |
+| `local-control-station` | Linux reference Control Station: Console/BFF + Manager + built-in managed Mock fleet (8 PPUs × 8 Sites; default on, `--no-mock-ppu`) | user systemd | immutable user-local release | none (Mock PPU is simulated) |
 | `swpc-z2like` | x86_64 PS-only PPU surrogate | system systemd | immutable `/opt/plasma/releases/<release-id>` | PS-surrogate software only |
 | `z2-ps` | Real PYNQ-Z2 ARMv7 PS-only PPU | system systemd | GitHub-built Python runtime + immutable PPU release | PS runtime/local diagnostic only |
 
@@ -431,3 +431,7 @@ plasmactl verify fleet
 ```
 
 It validates Manager/Fleet observation. It is not a substitute for `verify local-control-station`, `verify swpc-z2like`, `verify z2-ps`, or Managed PS Loopback, and none of these is a substitute for PL/Site/real-IC acceptance.
+
+### Managed Mock fleet
+
+The Linux local-control-station default provisions eight distinct mock PPU aliases (`mock-ppu-01` through `mock-ppu-08`), each with eight Sites and isolated Runtime/Bootstrap state. The existing first PPU identity is retained. The Manager owns one Batch and its per-Site runs; Mock Settings use the fleet's shared profile and are snapshotted at Batch admission. `/fleet/mock` offers a Mock-only default ICPN (`STM32F103C8T6`), a generated 64 KiB image (configurable in 64 KiB increments up to 1 MiB), and selected enabled Mock Sites, but does not automatically START. Physical PMode remains explicit-target/image only. All results are simulated, never HIL acceptance. Render qualification additionally requires its existing 512 MiB memory guard.
