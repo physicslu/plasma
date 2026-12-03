@@ -146,7 +146,7 @@ def main():
     dispatcher = text(data["execution"]["path2"]["dispatcher"])
     require("scripts/plasmactl" in dispatcher and "(?:scripts|pl|software)/" in dispatcher,
             "Path 2 entrypoint roots changed; review mapping")
-    batches = [data["migration"]["pilot"], data["migration"]["batch2"]]
+    batches = [data["migration"]["pilot"], data["migration"]["batch2"], data["migration"]["batch3"]]
     mappings = [row for batch in batches for row in batch["mappings"]]
     require(len({row["legacy"] for row in mappings}) == len(mappings), "duplicate migration mapping")
     require({row["source"] for row in data["inventory"] if row.get("entrypoint_kind") == "compatibility"}
@@ -159,13 +159,14 @@ def main():
                 "Path 2 compatibility must be a regular file")
         require(new in text(old), "fixed canonical entrypoint missing")
     batch2_regression(data["migration"]["batch2"])
+    batch2_regression(data["migration"]["batch3"], run_cloud=False)
     unresolved = [row["source"] for row in data["inventory"] if row["component"] == "review"]
     print(f"RAO ownership: PASS ({len(tracked)} tracked source/entrypoint files; {len(closure)} Bootstrap inputs; "
           f"{len(required)} known product-capable scripts; {len(unresolved)} migration holds)")
     for path in unresolved:
         print("MIGRATION_HOLD:", path)
 
-def batch2_regression(batch):
+def batch2_regression(batch, *, run_cloud=True):
     # Never execute provisioners, remote observers or HIL tools here. Check the
     # actual implementations and fixed wrappers, then use existing hosted tests
     # for their behavior. The Cloud test below uses only temporary fake tools.
@@ -204,8 +205,19 @@ def batch2_regression(batch):
     order = json.loads(text("specs/engineering-dispatch/work-orders/hil-a2-cpu-only-r1.json"))
     require("scripts/plasma-codex-z2-login.py" in order["scope"]["allow_repo_paths"],
             "HIL A2 source allowance changed; review migration hold")
-    cloud_regression(batch["mappings"])
-    print(f'RAO-3A-2: {len(batch["mappings"])} fixed entrypoints, syntax, modes, routing and Cloud fixture PASS')
+    if run_cloud:
+        cloud_regression(batch["mappings"])
+        print(f'RAO-3A-2: {len(batch["mappings"])} fixed entrypoints, syntax, modes, routing and Cloud fixture PASS')
+    else:
+        for mapping in batch["mappings"]:
+            def help_result(relative):
+                result = subprocess.run([sys.executable, "-B", str(ROOT / relative), "--help"],
+                                        cwd=ROOT, capture_output=True, timeout=10)
+                return result.returncode, result.stdout, result.stderr
+            legacy, canonical = help_result(mapping["legacy"]), help_result(mapping["canonical"])
+            require(legacy == canonical and legacy[0] == 0 and not legacy[2],
+                    "offline CLI help parity: " + mapping["legacy"])
+        print(f'{batch["id"]}: {len(batch["mappings"])} fixed entrypoints, syntax, modes, routing and CLI help PASS')
 
 
 def cloud_regression(mappings):

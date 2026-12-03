@@ -8,6 +8,8 @@ on:
     paths:
       - ".github/workflows/plasma-engineering-claim-canary.yml"
       - "scripts/plasma_engineering_claim_canary.py"
+      - "scripts/plasma_engineering_dispatch_gate1d.py"
+      - "tools/engineering/contracts/plasma_engineering_dispatch_gate1d.py"
       - "scripts/tests/test_plasma_engineering_claim_canary.py"
       - "docs/development/plasma-engineering-claim-canary.md"
   push:
@@ -15,6 +17,8 @@ on:
     paths:
       - ".github/workflows/plasma-engineering-claim-canary.yml"
       - "scripts/plasma_engineering_claim_canary.py"
+      - "scripts/plasma_engineering_dispatch_gate1d.py"
+      - "tools/engineering/contracts/plasma_engineering_dispatch_gate1d.py"
       - "scripts/tests/test_plasma_engineering_claim_canary.py"
       - "docs/development/plasma-engineering-claim-canary.md"
 

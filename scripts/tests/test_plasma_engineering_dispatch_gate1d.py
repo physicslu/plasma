@@ -158,7 +158,7 @@ class Gate1DContracts(unittest.TestCase):
                     "runs-on: [self-hosted","contents: write",
                     "OPENAI_API_KEY:","GITHUB_TOKEN:"):
             self.assertNotIn(bad,text)
-        src=(ROOT/"scripts/plasma_engineering_dispatch_gate1d.py").read_text()
+        src=(ROOT/"tools/engineering/contracts/plasma_engineering_dispatch_gate1d.py").read_text()
         for bad in ("import requests","urllib.request","subprocess.run(",
                     "os.system(","delete_ref(","create_branch("):
             self.assertNotIn(bad,src)

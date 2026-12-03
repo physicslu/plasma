@@ -333,8 +333,8 @@
     },
     {"source": "scripts/plasma_engineering_claim_canary.py", "component": "tools.engineering"},
     {"source": "scripts/plasma_engineering_dispatch_gate1b.py", "component": "tools.engineering"},
-    {"source": "scripts/plasma_engineering_dispatch_gate1c.py", "component": "tools.engineering"},
-    {"source": "scripts/plasma_engineering_dispatch_gate1d.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma_engineering_dispatch_gate1c.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/contracts/plasma_engineering_dispatch_gate1c.py"},
+    {"source": "scripts/plasma_engineering_dispatch_gate1d.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/contracts/plasma_engineering_dispatch_gate1d.py"},
     {"source": "scripts/plasma_engineering_dispatch_v1.py", "component": "tools.engineering"},
     {"source": "scripts/plasma_engineering_gate1_executor.py", "component": "tools.engineering"},
     {
@@ -621,7 +621,9 @@
       "source": "tools/engineering/provisioning/plasma-codex-worker-readiness.py",
       "component": "tools.engineering",
       "entrypoint_kind": "canonical"
-    }
+    },
+    {"source":"tools/engineering/contracts/plasma_engineering_dispatch_gate1c.py","component":"tools.engineering","entrypoint_kind":"canonical"},
+    {"source":"tools/engineering/contracts/plasma_engineering_dispatch_gate1d.py","component":"tools.engineering","entrypoint_kind":"canonical"}
   ],
   "source_to_artifact": {
     "bootstrap": {
@@ -1139,6 +1141,80 @@
             [
               "scripts/plasma-codex-z2-readiness*",
               "tools/engineering/diagnostics/plasma-codex-z2-readiness*"
+            ]
+          ]
+        }
+      ]
+    },
+    "batch3": {
+      "id": "RAO-3A-3",
+      "scope": "M02 first bounded subset; two offline contract implementations; no execution authority change",
+      "baseline_source_sha": "cb3123e63b3a9a71b94fb46006a5e08800cee5a7",
+      "callsite_inventory": "Known searchable callsites; external SWPC callers not verified",
+      "mappings": [
+        {
+          "legacy": "scripts/plasma_engineering_dispatch_gate1c.py",
+          "canonical": "tools/engineering/contracts/plasma_engineering_dispatch_gate1c.py",
+          "mode": "100644",
+          "baseline_blob_sha": "311cd9d72403053a4b3e03ff44bd1eee92c06aaa",
+          "callers": [
+            "scripts/tests/test_plasma_engineering_dispatch_gate1c.py",
+            ".github/workflows/plasma-engineering-dispatch-gate1c-contract.yml",
+            "docs/architecture/plasma-engineering-dispatch-v1.md"
+          ],
+          "removal": "RAO-4 only after caller and signed-path retirement"
+        },
+        {
+          "legacy": "scripts/plasma_engineering_dispatch_gate1d.py",
+          "canonical": "tools/engineering/contracts/plasma_engineering_dispatch_gate1d.py",
+          "mode": "100644",
+          "baseline_blob_sha": "cff2bcabf2de4d57f9b9c55e385b6255cc1fa793",
+          "callers": [
+            "scripts/tests/test_plasma_engineering_dispatch_gate1d.py",
+            ".github/workflows/plasma-engineering-dispatch-gate1d-contract.yml",
+            "docs/architecture/plasma-engineering-dispatch-v1.md",
+            "scripts/plasma_engineering_claim_canary.py",
+            "scripts/tests/test_plasma_engineering_claim_canary.py",
+            ".github/workflows/plasma-engineering-claim-canary.yml",
+            ".github/workflows/plasma-engineering-claim-canary-contract.yml"
+          ],
+          "removal": "RAO-4 only after caller and signed-path retirement"
+        }
+      ],
+      "routing": [
+        {
+          "workflow": ".github/workflows/plasma-engineering-dispatch-gate1c-contract.yml",
+          "pairs": [
+            [
+              "scripts/plasma_engineering_dispatch_gate1c.py",
+              "tools/engineering/contracts/plasma_engineering_dispatch_gate1c.py"
+            ]
+          ]
+        },
+        {
+          "workflow": ".github/workflows/plasma-engineering-dispatch-gate1d-contract.yml",
+          "pairs": [
+            [
+              "scripts/plasma_engineering_dispatch_gate1d.py",
+              "tools/engineering/contracts/plasma_engineering_dispatch_gate1d.py"
+            ]
+          ]
+        },
+        {
+          "workflow": ".github/workflows/plasma-engineering-claim-canary.yml",
+          "pairs": [
+            [
+              "scripts/plasma_engineering_dispatch_gate1d.py",
+              "tools/engineering/contracts/plasma_engineering_dispatch_gate1d.py"
+            ]
+          ]
+        },
+        {
+          "workflow": ".github/workflows/plasma-engineering-claim-canary-contract.yml",
+          "pairs": [
+            [
+              "scripts/plasma_engineering_dispatch_gate1d.py",
+              "tools/engineering/contracts/plasma_engineering_dispatch_gate1d.py"
             ]
           ]
         }

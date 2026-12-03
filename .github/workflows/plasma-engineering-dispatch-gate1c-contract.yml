@@ -7,6 +7,7 @@ on:
     paths:
       - ".github/workflows/**"
       - "scripts/plasma_engineering_dispatch_gate1c.py"
+      - "tools/engineering/contracts/plasma_engineering_dispatch_gate1c.py"
       - "scripts/tests/test_plasma_engineering_dispatch_gate1c.py"
       - "specs/engineering-dispatch/**"
       - "docs/architecture/plasma-engineering-dispatch-v1.md"
@@ -15,6 +16,7 @@ on:
     paths:
       - ".github/workflows/**"
       - "scripts/plasma_engineering_dispatch_gate1c.py"
+      - "tools/engineering/contracts/plasma_engineering_dispatch_gate1c.py"
       - "scripts/tests/test_plasma_engineering_dispatch_gate1c.py"
       - "specs/engineering-dispatch/**"
       - "docs/architecture/plasma-engineering-dispatch-v1.md"
