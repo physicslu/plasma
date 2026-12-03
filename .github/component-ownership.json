@@ -8,7 +8,8 @@
     "factory": ".github/workflows/ppu-bootstrap.yml",
     "ps_kit": ".github/workflows/z2-ps-release.yml",
     "engine": "release/plasma-openocd-engine.json",
-    "cbo": "PR #1629; reuse executable packager closure; no path filter changes to product workflows"
+    "cbo": "PR #1629; reuse executable packager closure; no path filter changes to product workflows",
+    "controller": "scripts/control-station-runtime.py"
   },
   "components": {
     "ppu.ps.bootstrap": {
@@ -130,1009 +131,277 @@
       "owner": "engineering",
       "destination": null,
       "shipment_policy": "unresolved"
+    },
+    "controller.install": {
+      "classification": "dual-use-build-and-target-installer",
+      "owner": "controller",
+      "destination": "controller/utilities/install",
+      "shipment_policy": "product-capable"
+    },
+    "tools.build.native": {
+      "classification": "build-tool",
+      "owner": "engineering",
+      "destination": "tools/build/native",
+      "shipment_policy": "not-product"
+    },
+    "tools.diagnostics.target": {
+      "classification": "target-side-engineering-recovery",
+      "owner": "engineering",
+      "destination": "tools/diagnostics/target",
+      "shipment_policy": "not-product"
     }
   },
   "inventory": [
-    {
-      "source": "scripts/armv7-barrier-hil-a-contract.py",
-      "component": "tools.qualification"
-    },
-    {
-      "source": "scripts/armv7-barrier-hil-a1-hosted.sh",
-      "component": "tools.qualification"
-    },
-    {
-      "source": "scripts/armv7-barrier-hil-a1.py",
-      "component": "tools.qualification"
-    },
-    {
-      "source": "scripts/bluepill-wordport-session.py",
-      "component": "tools.diagnostics"
-    },
-    {
-      "source": "scripts/bluepill_bundle_v3_firmware_build.py",
-      "component": "tools.build.pl"
-    },
-    {
-      "source": "scripts/build-native-bluepill-wordport.sh",
-      "component": "tools.build.pl"
-    },
-    {
-      "source": "scripts/build-plasma-openocd.sh",
-      "component": "tools.build.openocd"
-    },
-    {
-      "source": "scripts/build-z2-python-runtime.sh",
-      "component": "tools.build.cpython"
-    },
-    {
-      "source": "scripts/ci-environment-fingerprint.py",
-      "component": "tools.diagnostics"
-    },
-    {
-      "source": "scripts/ci/device-catalog-production-invariants.py",
-      "component": "catalog.tools"
-    },
-    {
-      "source": "scripts/ci/device-catalog-trigger-governance.py",
-      "component": "catalog.tools"
-    },
-    {
-      "source": "scripts/ci/icpn_stm32_governance_shadow.py",
-      "component": "catalog.tools"
-    },
-    {
-      "source": "scripts/ci/icpn_stm32_metadata_replay_dispatch.py",
-      "component": "catalog.tools"
-    },
-    {
-      "source": "scripts/ci/icpn_stm32c0_stage_dispatch.py",
-      "component": "catalog.tools"
-    },
-    {
-      "source": "scripts/ci/inject-plasma-openocd5088-native.py",
-      "component": "tools.build.openocd"
-    },
-    {
-      "source": "scripts/ci/ppu-network-trigger.py",
-      "component": "ci"
-    },
-    {
-      "source": "scripts/ci/runtime-data-root-contract.py",
-      "component": "ci"
-    },
-    {
-      "source": "scripts/ci/stm32f103_low_density_candidate.py",
-      "component": "catalog.tools"
-    },
-    {
-      "source": "scripts/ci/validate-engine-qualification-evidence.py",
-      "component": "catalog.tools"
-    },
-    {
-      "source": "scripts/ci/validate-icpn-catalog-admission-separation.py",
-      "component": "catalog.tools"
-    },
-    {
-      "source": "scripts/codex-cloud-maintenance.sh",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/codex-cloud-setup.sh",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/codex-cloud-test.sh",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/control-station-installer-rollback-fixture.py",
-      "component": "review"
-    },
-    {
-      "source": "scripts/control-station-release.py",
-      "component": "tools.packaging"
-    },
-    {
-      "source": "scripts/control-station-runtime-acceptance.py",
-      "component": "tools.qualification"
-    },
-    {
-      "source": "scripts/control-station-runtime-smoke.py",
-      "component": "review"
-    },
-    {
-      "source": "scripts/control-station-runtime.py",
-      "component": "tools.packaging"
-    },
-    {
-      "source": "scripts/control-station-wheelhouse.py",
-      "component": "tools.build.controller"
-    },
-    {
-      "source": "scripts/controller-source-loc.py",
-      "component": "tools.diagnostics"
-    },
-    {
-      "source": "scripts/device-catalog-backend-provenance.py",
-      "component": "catalog.tools"
-    },
-    {
-      "source": "scripts/device-catalog-family-ci.py",
-      "component": "catalog.tools"
-    },
-    {
-      "source": "scripts/experiments/plasma_auto4_branch_probe.py",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/experiments/plasma_candidate_dispatcher_branch_smoke.py",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/experiments/plasma_three_path_nine_nine.py",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/hil-a15-armv7-qemu.py",
-      "component": "tools.qualification"
-    },
-    {
-      "source": "scripts/hil-a15-contract.py",
-      "component": "tools.qualification"
-    },
-    {
-      "source": "scripts/hil-a15-gh-hosted-qemu.sh",
-      "component": "tools.qualification"
-    },
-    {
-      "source": "scripts/ic-support-kl25-live.sh",
-      "component": "catalog.tools"
-    },
-    {
-      "source": "scripts/local-ai-harness",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/macos-control-station-installer-acceptance.py",
-      "component": "tools.qualification"
-    },
-    {
-      "source": "scripts/macos-control-station-pkg.py",
-      "component": "tools.packaging"
-    },
-    {
-      "source": "scripts/manager-network-commissioning-crash-injector.py",
-      "component": "tools.qualification"
-    },
-    {
-      "source": "scripts/microchip-phase1-swpc-vault-handoff-v1.py",
-      "component": "catalog.tools"
-    },
-    {
-      "source": "scripts/mock-cd-browser-stack.py",
-      "component": "demo.tools"
-    },
-    {
-      "source": "scripts/mock-cd.py",
-      "component": "demo.tools"
-    },
-    {
-      "source": "scripts/openocd-runtime.py",
-      "component": "ppu.ps.install"
-    },
-    {
-      "source": "scripts/opf_path2_contract_check.py",
-      "component": "tools.qualification"
-    },
-    {
-      "source": "scripts/opf_platform_bundle_v3_build.py",
-      "component": "tools.packaging"
-    },
-    {
-      "source": "scripts/package-plasma-openocd.sh",
-      "component": "tools.packaging"
-    },
-    {
-      "source": "scripts/persistent-integration-host-preflight.py",
-      "component": "tools.qualification"
-    },
-    {
-      "source": "scripts/persistent-integration-host-readiness.py",
-      "component": "tools.qualification"
-    },
-    {
-      "source": "scripts/persistent-integration-qualification-summary.py",
-      "component": "tools.qualification"
-    },
-    {
-      "source": "scripts/plasma-codex-hardware-parity.py",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma-codex-hil-tool-inventory-contract.py",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma-codex-hil-tool-inventory.py",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma-codex-host-provision.sh",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma-codex-pilot-acceptance.py",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma-codex-pilot-contract.py",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma-codex-pilot-inner.sh",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma-codex-pilot.sh",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma-codex-swpc-preflight.py",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma-codex-worker-readiness.py",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma-codex-z2-login-contract.py",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma-codex-z2-login-inner.sh",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma-codex-z2-login.py",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma-codex-z2-login.sh",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma-codex-z2-readiness-contract.py",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma-codex-z2-readiness-inner.sh",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma-codex-z2-readiness.py",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma-codex-z2-readiness.sh",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma-engineering-monitor.sh",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma_ab_burn_in.py",
-      "component": "tools.diagnostics"
-    },
-    {
-      "source": "scripts/plasma_codex_benchmark_usage.py",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma_codex_device_permission_diagnostic.py",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma_codex_native_preflight.py",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma_codex_postmerge_dispatch.py",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma_codex_software_mvp.py",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma_cs_deploy_preflight.py",
-      "component": "tools.qualification"
-    },
-    {
-      "source": "scripts/plasma_development_codex_sandbox.py",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma_development_dispatch.py",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma_development_stage_transport.py",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma_dispatch_run_tracking.cjs",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma_engineering_activity.py",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma_engineering_claim_canary.py",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma_engineering_dispatch_gate1b.py",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma_engineering_dispatch_gate1c.py",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma_engineering_dispatch_gate1d.py",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma_engineering_dispatch_v1.py",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma_engineering_gate1_executor.py",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma_engineering_hil.py",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma_engineering_monitor.py",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma_engineering_runtime_v1.py",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma_engineering_software_pr_broker.py",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma_engineering_software_pr_pilot.py",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma_hil_a2_cpu_only.py",
-      "component": "tools.diagnostics"
-    },
-    {
-      "source": "scripts/plasma_hil_timing.py",
-      "component": "tools.diagnostics"
-    },
-    {
-      "source": "scripts/plasma_host_observe.py",
-      "component": "tools.diagnostics"
-    },
-    {
-      "source": "scripts/plasma_hosted_workflow_dispatch.cjs",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma_multi_protocol_host_build.py",
-      "component": "tools.build.pl"
-    },
-    {
-      "source": "scripts/plasma_path2_persistent_lease.py",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma_path3_session_resume_probe.py",
-      "component": "tools.engineering"
-    },
-    {
-      "source": "scripts/plasma_ppu.py",
-      "component": "review"
-    },
-    {
-      "source": "scripts/plasma_program.py",
-      "component": "review"
-    },
-    {
-      "source": "scripts/plasma_site2_active_readonly_path2.py",
-      "component": "tools.diagnostics"
-    },
-    {
-      "source": "scripts/plasma_site2_admission_diagnose.py",
-      "component": "tools.diagnostics"
-    },
-    {
-      "source": "scripts/plasma_site2_job_error_snapshot.py",
-      "component": "tools.diagnostics"
-    },
-    {
-      "source": "scripts/plasma_site2_operator_recover.py",
-      "component": "tools.diagnostics"
-    },
-    {
-      "source": "scripts/plasma_site2_path2_preflight.py",
-      "component": "tools.qualification"
-    },
-    {
-      "source": "scripts/plasma_site2_root_module_audit.py",
-      "component": "tools.diagnostics"
-    },
-    {
-      "source": "scripts/plasma_swd_ab_path2.py",
-      "component": "tools.diagnostics"
-    },
-    {
-      "source": "scripts/plasma_swd_host_build.py",
-      "component": "tools.build.pl"
-    },
-    {
-      "source": "scripts/plasma_trusted_z2_ci_artifact.py",
-      "component": "tools.diagnostics"
-    },
-    {
-      "source": "scripts/plasma_vivado_host_build.py",
-      "component": "tools.build.pl"
-    },
-    {
-      "source": "scripts/plasma_wordport_program.py",
-      "component": "tools.diagnostics"
-    },
-    {
-      "source": "scripts/plasmactl",
-      "component": "shared.cli"
-    },
-    {
-      "source": "scripts/ppu-armv7-runtime-acceptance.py",
-      "component": "tools.qualification"
-    },
-    {
-      "source": "scripts/ppu-armv7-runtime-lab.py",
-      "component": "review"
-    },
-    {
-      "source": "scripts/ppu-board-profiles/pynq-z2-enrollment-button.json",
-      "component": "ppu.ps.bootstrap"
-    },
-    {
-      "source": "scripts/ppu-bootstrap-deployment.py",
-      "component": "ppu.ps.bootstrap"
-    },
-    {
-      "source": "scripts/ppu-bootstrap-installer.py",
-      "component": "ppu.ps.bootstrap"
-    },
-    {
-      "source": "scripts/ppu-bootstrap-kit.py",
-      "component": "ppu.ps.bootstrap"
-    },
-    {
-      "source": "scripts/ppu-bootstrap-preinstall-recovery.py",
-      "component": "review"
-    },
-    {
-      "source": "scripts/ppu-bootstrap-service.py",
-      "component": "ppu.ps.bootstrap"
-    },
-    {
-      "source": "scripts/ppu-bootstrap.py",
-      "component": "ppu.ps.bootstrap"
-    },
-    {
-      "source": "scripts/ppu-bundle-install-policy.json",
-      "component": "ppu.ps.bootstrap"
-    },
-    {
-      "source": "scripts/ppu-bundle-v3-smoke.py",
-      "component": "review"
-    },
-    {
-      "source": "scripts/ppu-deploy",
-      "component": "tools.deployment"
-    },
-    {
-      "source": "scripts/ppu-enroll.py",
-      "component": "ppu.ps.bootstrap"
-    },
-    {
-      "source": "scripts/ppu-network-phase1-acceptance.py",
-      "component": "tools.qualification"
-    },
-    {
-      "source": "scripts/ppu-network-phase2-acceptance.py",
-      "component": "tools.qualification"
-    },
-    {
-      "source": "scripts/ppu-privileged-source-install.py",
-      "component": "ppu.ps.root"
-    },
-    {
-      "source": "scripts/ppu-release.py",
-      "component": "tools.packaging"
-    },
-    {
-      "source": "scripts/ppu-runtime.py",
-      "component": "tools.packaging"
-    },
-    {
-      "source": "scripts/ppu-z2-installer.py",
-      "component": "ppu.ps.install"
-    },
-    {
-      "source": "scripts/ppu_asset_execution.py",
-      "component": "ppu.ps.runtime"
-    },
-    {
-      "source": "scripts/ppu_asset_set.py",
-      "component": "ppu.ps.runtime"
-    },
-    {
-      "source": "scripts/ppu_bootstrap_request_auth.py",
-      "component": "ppu.ps.bootstrap"
-    },
-    {
-      "source": "scripts/ppu_bootstrap_transport.py",
-      "component": "review"
-    },
-    {
-      "source": "scripts/ppu_controller.py",
-      "component": "ppu.ps.bootstrap"
-    },
-    {
-      "source": "scripts/ppu_deploy.py",
-      "component": "tools.deployment"
-    },
-    {
-      "source": "scripts/ppu_deploy_api.py",
-      "component": "review"
-    },
-    {
-      "source": "scripts/ppu_deploy_target.py",
-      "component": "tools.deployment"
-    },
-    {
-      "source": "scripts/ppu_fpga_qualification.py",
-      "component": "ppu.ps.bootstrap"
-    },
-    {
-      "source": "scripts/ppu_local_enrollment.py",
-      "component": "ppu.ps.bootstrap"
-    },
-    {
-      "source": "scripts/ppu_opf_reference_openocd.py",
-      "component": "ppu.ps.providers"
-    },
-    {
-      "source": "scripts/ppu_opf_site_session.py",
-      "component": "ppu.ps.providers"
-    },
-    {
-      "source": "scripts/ppu_owner_authorization.py",
-      "component": "ppu.ps.bootstrap"
-    },
-    {
-      "source": "scripts/ppu_package_action.py",
-      "component": "ppu.ps.runtime"
-    },
-    {
-      "source": "scripts/ppu_package_entry.py",
-      "component": "ppu.ps.runtime"
-    },
-    {
-      "source": "scripts/ppu_package_launcher.py",
-      "component": "ppu.ps.runtime"
-    },
-    {
-      "source": "scripts/ppu_package_unit_helper.py",
-      "component": "ppu.ps.runtime"
-    },
-    {
-      "source": "scripts/ppu_package_units.py",
-      "component": "ppu.ps.runtime"
-    },
-    {
-      "source": "scripts/ppu_path2_hardware_baseline.py",
-      "component": "review"
-    },
-    {
-      "source": "scripts/ppu_privileged_source.py",
-      "component": "ppu.ps.root"
-    },
-    {
-      "source": "scripts/ppu_provider_contract.py",
-      "component": "ppu.ps.providers"
-    },
-    {
-      "source": "scripts/ppu_provider_options.py",
-      "component": "ppu.ps.providers"
-    },
-    {
-      "source": "scripts/ppu_runtime_local_readiness.py",
-      "component": "ppu.ps.install"
-    },
-    {
-      "source": "scripts/ppu_site_adapter_abi5.py",
-      "component": "ppu.ps.runtime"
-    },
-    {
-      "source": "scripts/ppu_site_engine.py",
-      "component": "ppu.ps.runtime"
-    },
-    {
-      "source": "scripts/ppu_site_recovery.py",
-      "component": "ppu.ps.runtime"
-    },
-    {
-      "source": "scripts/ppu_site_worker.py",
-      "component": "ppu.ps.runtime"
-    },
-    {
-      "source": "scripts/ppu_site_worker_service.py",
-      "component": "ppu.ps.runtime"
-    },
-    {
-      "source": "scripts/ppu_unified_deployment.py",
-      "component": "ppu.ps.bootstrap"
-    },
-    {
-      "source": "scripts/private-ppu-evidence-verifier.py",
-      "component": "tools.qualification"
-    },
-    {
-      "source": "scripts/product-deploy.py",
-      "component": "tools.deployment"
-    },
-    {
-      "source": "scripts/product-release.py",
-      "component": "tools.packaging"
-    },
-    {
-      "source": "scripts/render-build.sh",
-      "component": "demo.tools"
-    },
-    {
-      "source": "scripts/render-start.sh",
-      "component": "demo.tools"
-    },
-    {
-      "source": "scripts/runtime_acceptance/common.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/runtime_acceptance/managed_ps_loopback.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/runtime_acceptance/run.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/static-ipv4-fault-helper.py",
-      "component": "tools.qualification"
-    },
-    {
-      "source": "scripts/static-ipv4-fault-injection-lab.py",
-      "component": "tools.qualification"
-    },
-    {
-      "source": "scripts/static-ipv4-fault-injection-repeatability.py",
-      "component": "tools.qualification"
-    },
-    {
-      "source": "scripts/swd_abi5_path2_readonly_preflight.py",
-      "component": "tools.qualification"
-    },
-    {
-      "source": "scripts/swpc-site-topology-bootstrap.py",
-      "component": "tools.deployment"
-    },
-    {
-      "source": "scripts/swpc-z2like-ppu-install.sh",
-      "component": "tools.deployment"
-    },
-    {
-      "source": "scripts/tests/test-adr0002-cross-vendor-discovery.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test-armv7-barrier-hil-a.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test-canonical-terminology-guard.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test-ci-domain-boundaries.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test-documentation-integrity.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test-hil-a15-qemu.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test-icpn-stm32-governance-shadow.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test-icpn-stm32-metadata-replay-dispatch.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test-icpn-stm32c0-stage-dispatch.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test-local-ai-harness.sh",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test-openocd-ps-architecture.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test-plasma-codex-hardware-parity.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test-plasma-codex-z2-login.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test-plasma-codex-z2-readiness.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test-plasmactl-config.sh",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test-plasmactl-engineering-mock.sh",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test-plasmactl-integration-config.sh",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test-public-doc-sanitization.sh",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test-render-public-smoke.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test-render-runtime.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test-repository-secret-safety.sh",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test_bluepill_wordport_session.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test_fpga_image_root.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test_path3_current_authority.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test_plasma_candidate_dispatcher_premerge.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test_plasma_codex_device_permission_diagnostic.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test_plasma_codex_pilot_acceptance.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test_plasma_codex_postmerge_dispatch.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test_plasma_codex_software_mvp.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test_plasma_development_blocking.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test_plasma_development_codex_sandbox.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test_plasma_development_dispatch.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test_plasma_development_stage_transport.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test_plasma_engineering_claim_canary.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test_plasma_engineering_dispatch_gate1b.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test_plasma_engineering_dispatch_gate1c.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test_plasma_engineering_dispatch_gate1d.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test_plasma_engineering_dispatch_v1.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test_plasma_engineering_gate1_executor.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test_plasma_engineering_monitor.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test_plasma_engineering_runtime_v1.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test_plasma_engineering_software_pr_broker.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test_plasma_engineering_software_pr_pilot.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test_plasma_generic_vivado_host_build.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test_plasma_hil_a2_cpu_only.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test_plasma_opp_common_diag.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test_plasma_path2_operator_cli.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test_plasma_path2_root_direct.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test_plasma_path2_swpc_bridge.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test_plasma_ppu.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test_plasma_swd_ab_path2.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test_plasma_transport_failure_codes.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test_plasma_trusted_z2_ci_artifact.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test_plasma_vivado_host_build_contracts.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/tests/test_swd_abi5_path2_readonly_preflight.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/virtual-ppu-network-lab.py",
-      "component": "tools.qualification"
-    },
-    {
-      "source": "scripts/windows-control-station-installer-acceptance.py",
-      "component": "tools.qualification"
-    },
-    {
-      "source": "scripts/windows-control-station-msi.py",
-      "component": "tools.packaging"
-    },
-    {
-      "source": "scripts/z2-python-runtime.py",
-      "component": "ppu.ps.install"
-    },
-    {
-      "source": "scripts/z2/hil/abi5_openocd_dpidr/dpidr_tpl.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/z2/hil/abi5_openocd_dpidr/upload.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/z2/hil/abi5_openocd_dpidr/z2_state_ro.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/z2/hil/abi5_openocd_dpidr/z2run.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/z2/hil/abi5_openocd_flash/ab_flow_tpl.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/z2/hil/abi5_openocd_flash/act_tpl.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/z2/hil/abi5_openocd_flash/flow_tpl.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/z2/hil/abi5_openocd_flash/la_action.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/z2/hil/abi5_openocd_flash/la_full.py",
-      "component": "tests"
-    },
-    {
-      "source": "scripts/z2/plasma-path2-root-entry",
-      "component": "ppu.ps.root"
-    },
-    {
-      "source": "scripts/z2/plasma_iic_site_admission.py",
-      "component": "ppu.ps.providers"
-    },
-    {
-      "source": "scripts/z2/plasma_opp_common_diag.py",
-      "component": "tools.diagnostics"
-    },
-    {
-      "source": "scripts/z2/plasma_swd_site_admission.py",
-      "component": "ppu.ps.providers"
-    }
+    {"source": "scripts/armv7-barrier-hil-a-contract.py", "component": "tools.qualification"},
+    {"source": "scripts/armv7-barrier-hil-a1-hosted.sh", "component": "tools.qualification"},
+    {"source": "scripts/armv7-barrier-hil-a1.py", "component": "tools.qualification"},
+    {"source": "scripts/bluepill-wordport-session.py", "component": "tools.diagnostics"},
+    {"source": "scripts/bluepill_bundle_v3_firmware_build.py", "component": "tests"},
+    {"source": "scripts/build-native-bluepill-wordport.sh", "component": "tools.build.native"},
+    {"source": "scripts/build-plasma-openocd.sh", "component": "tools.build.openocd"},
+    {"source": "scripts/build-z2-python-runtime.sh", "component": "tools.build.cpython"},
+    {"source": "scripts/ci-environment-fingerprint.py", "component": "tools.diagnostics"},
+    {"source": "scripts/ci/device-catalog-production-invariants.py", "component": "catalog.tools"},
+    {"source": "scripts/ci/device-catalog-trigger-governance.py", "component": "catalog.tools"},
+    {"source": "scripts/ci/icpn_stm32_governance_shadow.py", "component": "catalog.tools"},
+    {"source": "scripts/ci/icpn_stm32_metadata_replay_dispatch.py", "component": "catalog.tools"},
+    {"source": "scripts/ci/icpn_stm32c0_stage_dispatch.py", "component": "catalog.tools"},
+    {"source": "scripts/ci/inject-plasma-openocd5088-native.py", "component": "tools.build.openocd"},
+    {"source": "scripts/ci/ppu-network-trigger.py", "component": "ci"},
+    {"source": "scripts/ci/runtime-data-root-contract.py", "component": "ci"},
+    {"source": "scripts/ci/stm32f103_low_density_candidate.py", "component": "catalog.tools"},
+    {"source": "scripts/ci/validate-engine-qualification-evidence.py", "component": "catalog.tools"},
+    {"source": "scripts/ci/validate-icpn-catalog-admission-separation.py", "component": "catalog.tools"},
+    {"source": "scripts/codex-cloud-maintenance.sh", "component": "tools.engineering"},
+    {"source": "scripts/codex-cloud-setup.sh", "component": "tools.engineering"},
+    {"source": "scripts/codex-cloud-test.sh", "component": "tools.engineering"},
+    {"source": "scripts/control-station-installer-rollback-fixture.py", "component": "tests"},
+    {"source": "scripts/control-station-release.py", "component": "tools.packaging"},
+    {"source": "scripts/control-station-runtime-acceptance.py", "component": "tools.qualification"},
+    {"source": "scripts/control-station-runtime-smoke.py", "component": "tools.qualification"},
+    {"source": "scripts/control-station-runtime.py", "component": "tools.packaging"},
+    {"source": "scripts/control-station-wheelhouse.py", "component": "controller.install"},
+    {"source": "scripts/controller-source-loc.py", "component": "tools.diagnostics"},
+    {"source": "scripts/device-catalog-backend-provenance.py", "component": "catalog.tools"},
+    {"source": "scripts/device-catalog-family-ci.py", "component": "catalog.tools"},
+    {"source": "scripts/experiments/plasma_auto4_branch_probe.py", "component": "tools.engineering"},
+    {"source": "scripts/experiments/plasma_candidate_dispatcher_branch_smoke.py", "component": "tools.engineering"},
+    {"source": "scripts/experiments/plasma_three_path_nine_nine.py", "component": "tools.engineering"},
+    {"source": "scripts/hil-a15-armv7-qemu.py", "component": "tools.qualification"},
+    {"source": "scripts/hil-a15-contract.py", "component": "tools.qualification"},
+    {"source": "scripts/hil-a15-gh-hosted-qemu.sh", "component": "tools.qualification"},
+    {"source": "scripts/ic-support-kl25-live.sh", "component": "catalog.tools"},
+    {"source": "scripts/local-ai-harness", "component": "tools.engineering"},
+    {"source": "scripts/macos-control-station-installer-acceptance.py", "component": "tools.qualification"},
+    {"source": "scripts/macos-control-station-pkg.py", "component": "tools.packaging"},
+    {"source": "scripts/manager-network-commissioning-crash-injector.py", "component": "tools.qualification"},
+    {"source": "scripts/microchip-phase1-swpc-vault-handoff-v1.py", "component": "catalog.tools"},
+    {"source": "scripts/mock-cd-browser-stack.py", "component": "demo.tools"},
+    {"source": "scripts/mock-cd.py", "component": "demo.tools"},
+    {"source": "scripts/openocd-runtime.py", "component": "ppu.ps.install"},
+    {"source": "scripts/opf_path2_contract_check.py", "component": "tools.qualification"},
+    {"source": "scripts/opf_platform_bundle_v3_build.py", "component": "tools.packaging"},
+    {"source": "scripts/package-plasma-openocd.sh", "component": "tools.packaging"},
+    {"source": "scripts/persistent-integration-host-preflight.py", "component": "tools.qualification"},
+    {"source": "scripts/persistent-integration-host-readiness.py", "component": "tools.qualification"},
+    {"source": "scripts/persistent-integration-qualification-summary.py", "component": "tools.qualification"},
+    {"source": "scripts/plasma-codex-hardware-parity.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma-codex-hil-tool-inventory-contract.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma-codex-hil-tool-inventory.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma-codex-host-provision.sh", "component": "tools.engineering"},
+    {"source": "scripts/plasma-codex-pilot-acceptance.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma-codex-pilot-contract.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma-codex-pilot-inner.sh", "component": "tools.engineering"},
+    {"source": "scripts/plasma-codex-pilot.sh", "component": "tools.engineering"},
+    {"source": "scripts/plasma-codex-swpc-preflight.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma-codex-worker-readiness.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma-codex-z2-login-contract.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma-codex-z2-login-inner.sh", "component": "tools.engineering"},
+    {"source": "scripts/plasma-codex-z2-login.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma-codex-z2-login.sh", "component": "tools.engineering"},
+    {"source": "scripts/plasma-codex-z2-readiness-contract.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma-codex-z2-readiness-inner.sh", "component": "tools.engineering"},
+    {"source": "scripts/plasma-codex-z2-readiness.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma-codex-z2-readiness.sh", "component": "tools.engineering"},
+    {"source": "scripts/plasma-engineering-monitor.sh", "component": "tools.engineering"},
+    {"source": "scripts/plasma_ab_burn_in.py", "component": "tools.diagnostics"},
+    {"source": "scripts/plasma_codex_benchmark_usage.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma_codex_device_permission_diagnostic.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma_codex_native_preflight.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma_codex_postmerge_dispatch.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma_codex_software_mvp.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma_cs_deploy_preflight.py", "component": "tools.qualification"},
+    {"source": "scripts/plasma_development_codex_sandbox.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma_development_dispatch.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma_development_stage_transport.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma_dispatch_run_tracking.cjs", "component": "tools.engineering"},
+    {"source": "scripts/plasma_engineering_activity.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma_engineering_claim_canary.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma_engineering_dispatch_gate1b.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma_engineering_dispatch_gate1c.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma_engineering_dispatch_gate1d.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma_engineering_dispatch_v1.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma_engineering_gate1_executor.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma_engineering_hil.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma_engineering_monitor.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma_engineering_runtime_v1.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma_engineering_software_pr_broker.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma_engineering_software_pr_pilot.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma_hil_a2_cpu_only.py", "component": "tools.diagnostics"},
+    {"source": "scripts/plasma_hil_timing.py", "component": "tools.diagnostics"},
+    {"source": "scripts/plasma_host_observe.py", "component": "tools.diagnostics"},
+    {"source": "scripts/plasma_hosted_workflow_dispatch.cjs", "component": "tools.engineering"},
+    {"source": "scripts/plasma_multi_protocol_host_build.py", "component": "tools.build.pl"},
+    {"source": "scripts/plasma_path2_persistent_lease.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma_path3_session_resume_probe.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma_ppu.py", "component": "tools.diagnostics"},
+    {"source": "scripts/plasma_program.py", "component": "tools.deployment"},
+    {"source": "scripts/plasma_site2_active_readonly_path2.py", "component": "tools.diagnostics"},
+    {"source": "scripts/plasma_site2_admission_diagnose.py", "component": "tools.diagnostics"},
+    {"source": "scripts/plasma_site2_job_error_snapshot.py", "component": "tools.diagnostics"},
+    {"source": "scripts/plasma_site2_operator_recover.py", "component": "tools.diagnostics"},
+    {"source": "scripts/plasma_site2_path2_preflight.py", "component": "tools.qualification"},
+    {"source": "scripts/plasma_site2_root_module_audit.py", "component": "tools.diagnostics"},
+    {"source": "scripts/plasma_swd_ab_path2.py", "component": "tools.diagnostics"},
+    {"source": "scripts/plasma_swd_host_build.py", "component": "tools.build.pl"},
+    {"source": "scripts/plasma_trusted_z2_ci_artifact.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma_vivado_host_build.py", "component": "tools.build.pl"},
+    {"source": "scripts/plasma_wordport_program.py", "component": "tools.diagnostics"},
+    {"source": "scripts/plasmactl", "component": "shared.cli"},
+    {"source": "scripts/ppu-armv7-runtime-acceptance.py", "component": "tools.qualification"},
+    {"source": "scripts/ppu-armv7-runtime-lab.py", "component": "tests"},
+    {"source": "scripts/ppu-board-profiles/pynq-z2-enrollment-button.json", "component": "ppu.ps.bootstrap"},
+    {"source": "scripts/ppu-bootstrap-deployment.py", "component": "ppu.ps.bootstrap"},
+    {"source": "scripts/ppu-bootstrap-installer.py", "component": "ppu.ps.bootstrap"},
+    {"source": "scripts/ppu-bootstrap-kit.py", "component": "ppu.ps.bootstrap"},
+    {"source": "scripts/ppu-bootstrap-preinstall-recovery.py", "component": "tools.diagnostics.target"},
+    {"source": "scripts/ppu-bootstrap-service.py", "component": "ppu.ps.bootstrap"},
+    {"source": "scripts/ppu-bootstrap.py", "component": "ppu.ps.bootstrap"},
+    {"source": "scripts/ppu-bundle-install-policy.json", "component": "ppu.ps.bootstrap"},
+    {"source": "scripts/ppu-bundle-v3-smoke.py", "component": "tests"},
+    {"source": "scripts/ppu-deploy", "component": "tools.deployment"},
+    {"source": "scripts/ppu-enroll.py", "component": "ppu.ps.bootstrap"},
+    {"source": "scripts/ppu-network-phase1-acceptance.py", "component": "tools.qualification"},
+    {"source": "scripts/ppu-network-phase2-acceptance.py", "component": "tools.qualification"},
+    {"source": "scripts/ppu-privileged-source-install.py", "component": "ppu.ps.root"},
+    {"source": "scripts/ppu-release.py", "component": "tools.packaging"},
+    {"source": "scripts/ppu-runtime.py", "component": "tools.packaging"},
+    {"source": "scripts/ppu-z2-installer.py", "component": "ppu.ps.install"},
+    {"source": "scripts/ppu_asset_execution.py", "component": "ppu.ps.runtime"},
+    {"source": "scripts/ppu_asset_set.py", "component": "ppu.ps.runtime"},
+    {"source": "scripts/ppu_bootstrap_request_auth.py", "component": "ppu.ps.bootstrap"},
+    {"source": "scripts/ppu_bootstrap_transport.py", "component": "tools.deployment"},
+    {"source": "scripts/ppu_controller.py", "component": "ppu.ps.bootstrap"},
+    {"source": "scripts/ppu_deploy.py", "component": "tools.deployment"},
+    {"source": "scripts/ppu_deploy_api.py", "component": "tools.deployment"},
+    {"source": "scripts/ppu_deploy_target.py", "component": "tools.deployment"},
+    {"source": "scripts/ppu_fpga_qualification.py", "component": "ppu.ps.bootstrap"},
+    {"source": "scripts/ppu_local_enrollment.py", "component": "ppu.ps.bootstrap"},
+    {"source": "scripts/ppu_opf_reference_openocd.py", "component": "ppu.ps.providers"},
+    {"source": "scripts/ppu_opf_site_session.py", "component": "ppu.ps.providers"},
+    {"source": "scripts/ppu_owner_authorization.py", "component": "ppu.ps.bootstrap"},
+    {"source": "scripts/ppu_package_action.py", "component": "ppu.ps.runtime"},
+    {"source": "scripts/ppu_package_entry.py", "component": "ppu.ps.runtime"},
+    {"source": "scripts/ppu_package_launcher.py", "component": "ppu.ps.runtime"},
+    {"source": "scripts/ppu_package_unit_helper.py", "component": "ppu.ps.runtime"},
+    {"source": "scripts/ppu_package_units.py", "component": "ppu.ps.runtime"},
+    {"source": "scripts/ppu_path2_hardware_baseline.py", "component": "tools.qualification"},
+    {"source": "scripts/ppu_privileged_source.py", "component": "ppu.ps.root"},
+    {"source": "scripts/ppu_provider_contract.py", "component": "ppu.ps.providers"},
+    {"source": "scripts/ppu_provider_options.py", "component": "ppu.ps.providers"},
+    {"source": "scripts/ppu_runtime_local_readiness.py", "component": "ppu.ps.install"},
+    {"source": "scripts/ppu_site_adapter_abi5.py", "component": "ppu.ps.runtime"},
+    {"source": "scripts/ppu_site_engine.py", "component": "ppu.ps.runtime"},
+    {"source": "scripts/ppu_site_recovery.py", "component": "ppu.ps.runtime"},
+    {"source": "scripts/ppu_site_worker.py", "component": "ppu.ps.runtime"},
+    {"source": "scripts/ppu_site_worker_service.py", "component": "ppu.ps.runtime"},
+    {"source": "scripts/ppu_unified_deployment.py", "component": "ppu.ps.bootstrap"},
+    {"source": "scripts/private-ppu-evidence-verifier.py", "component": "tools.qualification"},
+    {"source": "scripts/product-deploy.py", "component": "tools.deployment"},
+    {"source": "scripts/product-release.py", "component": "tools.packaging"},
+    {"source": "scripts/render-build.sh", "component": "demo.tools"},
+    {"source": "scripts/render-start.sh", "component": "demo.tools"},
+    {"source": "scripts/runtime_acceptance/common.py", "component": "tests"},
+    {"source": "scripts/runtime_acceptance/managed_ps_loopback.py", "component": "tests"},
+    {"source": "scripts/runtime_acceptance/run.py", "component": "tests"},
+    {"source": "scripts/static-ipv4-fault-helper.py", "component": "tools.qualification"},
+    {"source": "scripts/static-ipv4-fault-injection-lab.py", "component": "tools.qualification"},
+    {"source": "scripts/static-ipv4-fault-injection-repeatability.py", "component": "tools.qualification"},
+    {"source": "scripts/swd_abi5_path2_readonly_preflight.py", "component": "tools.qualification"},
+    {"source": "scripts/swpc-site-topology-bootstrap.py", "component": "tools.deployment"},
+    {"source": "scripts/swpc-z2like-ppu-install.sh", "component": "tools.deployment"},
+    {"source": "scripts/tests/test-adr0002-cross-vendor-discovery.py", "component": "tests"},
+    {"source": "scripts/tests/test-armv7-barrier-hil-a.py", "component": "tests"},
+    {"source": "scripts/tests/test-canonical-terminology-guard.py", "component": "tests"},
+    {"source": "scripts/tests/test-ci-domain-boundaries.py", "component": "tests"},
+    {"source": "scripts/tests/test-documentation-integrity.py", "component": "tests"},
+    {"source": "scripts/tests/test-hil-a15-qemu.py", "component": "tests"},
+    {"source": "scripts/tests/test-icpn-stm32-governance-shadow.py", "component": "tests"},
+    {"source": "scripts/tests/test-icpn-stm32-metadata-replay-dispatch.py", "component": "tests"},
+    {"source": "scripts/tests/test-icpn-stm32c0-stage-dispatch.py", "component": "tests"},
+    {"source": "scripts/tests/test-local-ai-harness.sh", "component": "tests"},
+    {"source": "scripts/tests/test-openocd-ps-architecture.py", "component": "tests"},
+    {"source": "scripts/tests/test-plasma-codex-hardware-parity.py", "component": "tests"},
+    {"source": "scripts/tests/test-plasma-codex-z2-login.py", "component": "tests"},
+    {"source": "scripts/tests/test-plasma-codex-z2-readiness.py", "component": "tests"},
+    {"source": "scripts/tests/test-plasmactl-config.sh", "component": "tests"},
+    {"source": "scripts/tests/test-plasmactl-engineering-mock.sh", "component": "tests"},
+    {"source": "scripts/tests/test-plasmactl-integration-config.sh", "component": "tests"},
+    {"source": "scripts/tests/test-public-doc-sanitization.sh", "component": "tests"},
+    {"source": "scripts/tests/test-render-public-smoke.py", "component": "tests"},
+    {"source": "scripts/tests/test-render-runtime.py", "component": "tests"},
+    {"source": "scripts/tests/test-repository-secret-safety.sh", "component": "tests"},
+    {"source": "scripts/tests/test_bluepill_wordport_session.py", "component": "tests"},
+    {"source": "scripts/tests/test_fpga_image_root.py", "component": "tests"},
+    {"source": "scripts/tests/test_path3_current_authority.py", "component": "tests"},
+    {"source": "scripts/tests/test_plasma_candidate_dispatcher_premerge.py", "component": "tests"},
+    {"source": "scripts/tests/test_plasma_codex_device_permission_diagnostic.py", "component": "tests"},
+    {"source": "scripts/tests/test_plasma_codex_pilot_acceptance.py", "component": "tests"},
+    {"source": "scripts/tests/test_plasma_codex_postmerge_dispatch.py", "component": "tests"},
+    {"source": "scripts/tests/test_plasma_codex_software_mvp.py", "component": "tests"},
+    {"source": "scripts/tests/test_plasma_development_blocking.py", "component": "tests"},
+    {"source": "scripts/tests/test_plasma_development_codex_sandbox.py", "component": "tests"},
+    {"source": "scripts/tests/test_plasma_development_dispatch.py", "component": "tests"},
+    {"source": "scripts/tests/test_plasma_development_stage_transport.py", "component": "tests"},
+    {"source": "scripts/tests/test_plasma_engineering_claim_canary.py", "component": "tests"},
+    {"source": "scripts/tests/test_plasma_engineering_dispatch_gate1b.py", "component": "tests"},
+    {"source": "scripts/tests/test_plasma_engineering_dispatch_gate1c.py", "component": "tests"},
+    {"source": "scripts/tests/test_plasma_engineering_dispatch_gate1d.py", "component": "tests"},
+    {"source": "scripts/tests/test_plasma_engineering_dispatch_v1.py", "component": "tests"},
+    {"source": "scripts/tests/test_plasma_engineering_gate1_executor.py", "component": "tests"},
+    {"source": "scripts/tests/test_plasma_engineering_monitor.py", "component": "tests"},
+    {"source": "scripts/tests/test_plasma_engineering_runtime_v1.py", "component": "tests"},
+    {"source": "scripts/tests/test_plasma_engineering_software_pr_broker.py", "component": "tests"},
+    {"source": "scripts/tests/test_plasma_engineering_software_pr_pilot.py", "component": "tests"},
+    {"source": "scripts/tests/test_plasma_generic_vivado_host_build.py", "component": "tests"},
+    {"source": "scripts/tests/test_plasma_hil_a2_cpu_only.py", "component": "tests"},
+    {"source": "scripts/tests/test_plasma_opp_common_diag.py", "component": "tests"},
+    {"source": "scripts/tests/test_plasma_path2_operator_cli.py", "component": "tests"},
+    {"source": "scripts/tests/test_plasma_path2_root_direct.py", "component": "tests"},
+    {"source": "scripts/tests/test_plasma_path2_swpc_bridge.py", "component": "tests"},
+    {"source": "scripts/tests/test_plasma_ppu.py", "component": "tests"},
+    {"source": "scripts/tests/test_plasma_swd_ab_path2.py", "component": "tests"},
+    {"source": "scripts/tests/test_plasma_transport_failure_codes.py", "component": "tests"},
+    {"source": "scripts/tests/test_plasma_trusted_z2_ci_artifact.py", "component": "tests"},
+    {"source": "scripts/tests/test_plasma_vivado_host_build_contracts.py", "component": "tests"},
+    {"source": "scripts/tests/test_swd_abi5_path2_readonly_preflight.py", "component": "tests"},
+    {"source": "scripts/virtual-ppu-network-lab.py", "component": "tools.qualification"},
+    {"source": "scripts/windows-control-station-installer-acceptance.py", "component": "tools.qualification"},
+    {"source": "scripts/windows-control-station-msi.py", "component": "tools.packaging"},
+    {"source": "scripts/z2-python-runtime.py", "component": "ppu.ps.install"},
+    {"source": "scripts/z2/hil/abi5_openocd_dpidr/dpidr_tpl.py", "component": "tests"},
+    {"source": "scripts/z2/hil/abi5_openocd_dpidr/upload.py", "component": "tests"},
+    {"source": "scripts/z2/hil/abi5_openocd_dpidr/z2_state_ro.py", "component": "tests"},
+    {"source": "scripts/z2/hil/abi5_openocd_dpidr/z2run.py", "component": "tests"},
+    {"source": "scripts/z2/hil/abi5_openocd_flash/ab_flow_tpl.py", "component": "tests"},
+    {"source": "scripts/z2/hil/abi5_openocd_flash/act_tpl.py", "component": "tests"},
+    {"source": "scripts/z2/hil/abi5_openocd_flash/flow_tpl.py", "component": "tests"},
+    {"source": "scripts/z2/hil/abi5_openocd_flash/la_action.py", "component": "tests"},
+    {"source": "scripts/z2/hil/abi5_openocd_flash/la_full.py", "component": "tests"},
+    {"source": "scripts/z2/plasma-path2-root-entry", "component": "ppu.ps.root"},
+    {"source": "scripts/z2/plasma_iic_site_admission.py", "component": "ppu.ps.providers"},
+    {"source": "scripts/z2/plasma_opp_common_diag.py", "component": "tools.diagnostics"},
+    {"source": "scripts/z2/plasma_swd_site_admission.py", "component": "ppu.ps.providers"}
   ],
   "source_to_artifact": {
     "bootstrap": {
@@ -1154,6 +423,12 @@
     "diagnostic": {
       "source": "scripts/z2/plasma_opp_common_diag.py",
       "role": "independent diagnostic kit; not product Runtime"
+    },
+    "controller": {
+      "derive_from": "scripts/control-station-runtime.py: shutil.copyfile",
+      "source": "scripts/control-station-wheelhouse.py",
+      "artifact_path": "manager/prepare-venv.py",
+      "role": "dual-use build and installed Manager preparation tool; cannot be engineering-only"
     }
   },
   "execution": {
@@ -1182,7 +457,7 @@
   },
   "migration": {
     "default": "hold source and installed paths; proposed destination is a group, not a filename-level relocation authorization",
-    "review_required": "resolve runtime imports, installed paths, alternate artifact consumers, CI filters and Path 2 callsites before moving",
+    "review_required": "All destinations are provisional: resolve runtime imports, installed paths, alternate artifact consumers, CI filters and Path 2 callsites before moving. Target-side engineering recovery remains separate from product shipment.",
     "order": [
       "engineering non-shipping tools",
       "PL board configuration",
@@ -1191,5 +466,21 @@
       "shared Python and Catalog if beneficial"
     ]
   },
-  "notes": "# RAO-2 Component ownership (migration planning only)\nThis inventory is a source ownership and migration-planning contract, not a\nnew execution allowlist or product packager. The existing CBO-1A dependency\nboundary remains authoritative for CI routing. No product code, install paths,\nBundle v3, Root policy, CLI, or Path 2/3 authority is changed.\nThe manifest enumerates every tracked scripts file at the pinned baseline.\nComponent destinations are proposals; the review group is a migration hold,\nnot a statement that the script is safe to remove. Only known shipment\nclosures are checked, not all possible artifacts or dynamic imports. Product\ncapable means it may ship, not that every member ships. The factory Bootstrap,\nfull-copy runtime, PS kit, and Engine admission inputs remain owned by their\nexisting executable inventories. The OPP diagnostic source kit is separate.\nController and PPU share Python sources today; neither package splitting nor\nCatalog promotion is included here.\nA source move must preserve existing installed paths and consumers, update\nthe actual packager/CI input mapping and verify source and artifact identity.\nPath 2 currently admits Python under scripts/, pl/, software/ and the\nscripts/plasmactl Bash entrypoint; tools/ is not automatically admitted.\nDo not widen that authority, relocate the trusted entrypoint or duplicate\nbuild logic merely for directory cleanup. Path 3 retains its exact Work Order\nand sandbox; shared tools are called only where already authorized.\nMigration sequence: classify and verify first, then non-shipping tools;\nboard configurations; Controller packaging; PS control plane/Root; shared\nPython/Catalog only if justified. Existing entrypoints remain until a separately\napproved migration preserves callers. SWPC new physical paths and full\ndynamic dependency closure remain unverified."
+  "notes": "# RAO-2 Component ownership (migration planning only)\nThis inventory is a source ownership and migration-planning contract, not a\nnew execution allowlist or product packager. The existing CBO-1A dependency\nboundary remains authoritative for CI routing. No product code, install paths,\nBundle v3, Root policy, CLI, or Path 2/3 authority is changed.\nThe manifest enumerates every tracked scripts file at the pinned baseline.\nComponent destinations are proposals, not proof that a script is safe to move.\nController wheelhouse is a dual-use source shipped as manager/prepare-venv.py. Only known shipment\nclosures are checked, not all possible artifacts or dynamic imports. Product\ncapable means it may ship, not that every member ships. The factory Bootstrap,\nfull-copy runtime, PS kit, and Engine admission inputs remain owned by their\nexisting executable inventories. The OPP diagnostic source kit is separate.\nController and PPU share Python sources today; neither package splitting nor\nCatalog promotion is included here.\nA source move must preserve existing installed paths and consumers, update\nthe actual packager/CI input mapping and verify source and artifact identity.\nPath 2 currently admits Python under scripts/, pl/, software/ and the\nscripts/plasmactl Bash entrypoint; tools/ is not automatically admitted.\nDo not widen that authority, relocate the trusted entrypoint or duplicate\nbuild logic merely for directory cleanup. Path 3 retains its exact Work Order\nand sandbox; shared tools are called only where already authorized.\nMigration sequence: classify and verify first, then non-shipping tools;\nboard configurations; Controller packaging; PS control plane/Root; shared\nPython/Catalog only if justified. Existing entrypoints remain until a separately\napproved migration preserves callers. SWPC new physical paths and full\ndynamic dependency closure remain unverified.",
+  "classification_evidence": {
+    "scripts/control-station-wheelhouse.py": "Controller runtime packager copies it to manager/prepare-venv.py; build and install dual use.",
+    "scripts/control-station-installer-rollback-fixture.py": "Module docstring: disposable failure fixture, never product installer.",
+    "scripts/control-station-runtime-smoke.py": "Module docstring: extracted-runtime smoke test.",
+    "scripts/plasma_ppu.py": "Module docstring: read-only SWPC deployment doctor.",
+    "scripts/plasma_program.py": "Module docstring: engineering commissioning CLI; imports Bootstrap transport and deploy API.",
+    "scripts/ppu-armv7-runtime-lab.py": "Module docstring: host/QEMU lab, no physical claim.",
+    "scripts/ppu-bootstrap-preinstall-recovery.py": "Target-side operator recovery; not in reviewed Bootstrap or PS kit shipment. Preserve recovery and Root protections.",
+    "scripts/ppu-bundle-v3-smoke.py": "Module docstring: example smoke artifact producer.",
+    "scripts/ppu_bootstrap_transport.py": "Module docstring: shared execution-path-neutral commissioning transport.",
+    "scripts/ppu_deploy_api.py": "Module docstring: bounded SWPC Bootstrap client.",
+    "scripts/ppu_path2_hardware_baseline.py": "Module docstring: guarded Path 2 physical acceptance; no product runtime.",
+    "scripts/bluepill_bundle_v3_firmware_build.py": "Module docstring: offline fixture builder.",
+    "scripts/build-native-bluepill-wordport.sh": "Header: deterministic C library build.",
+    "scripts/plasma_trusted_z2_ci_artifact.py": "Module docstring: trusted Dispatcher handoff helper."
+  }
 }

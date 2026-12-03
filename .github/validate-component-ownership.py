@@ -51,6 +51,32 @@ def ps_kit_sources():
             "PS kit source projection missing mandatory entries")
     return paths
 
+def factory_sources():
+    workflow = text(".github/workflows/ppu-bootstrap.yml")
+    start = workflow.index("name: Build factory Bootstrap bundle")
+    end = workflow.index("python - \"$root/manifest.json\"", start)
+    section = workflow[start:end]
+    # The canonical factory step copies the same sources as the installer.
+    return set(re.findall(r"(?<![\w/])(?:scripts|pl/hil|software/python)/[\w./-]+\.(?:py|json)\b", section)) | (
+        {"scripts/z2/plasma-path2-root-entry"} if "cp scripts/z2/plasma-path2-root-entry " in section else set()
+    )
+
+def controller_sources():
+    source = text("scripts/control-station-runtime.py")
+    paths = set()
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+            continue
+        if node.func.attr != "copyfile" or not node.args:
+            continue
+        expr = ast.unparse(node.args[0])
+        match = re.fullmatch(r"repo_root / ['\"]scripts['\"] / ['\"]([^'\"]+)['\"]", expr)
+        if match:
+            paths.add("scripts/" + match.group(1))
+    require("scripts/control-station-wheelhouse.py" in paths,
+            "Controller installed wheelhouse helper not found")
+    return paths
+
 def check(data, tracked, required):
     require(data["schema"] == "plasma.repository.component-ownership.v1", "unknown schema")
     groups = data["components"]
@@ -75,11 +101,12 @@ def main():
     closure = bootstrap_sources()
     for p in closure:
         require((ROOT / p).is_file(), "missing canonical Bootstrap source: " + p)
+    require(factory_sources() == closure, "factory copy inputs differ from Bootstrap inventory")
     runtime = text("scripts/ppu-runtime.py")
     require("installer.control_plane_files()" in runtime, "PPU packager stopped using Bootstrap inventory")
     engine = json.loads(text("release/plasma-openocd-engine.json"))
     admission = engine["packaging"]["admission"]
-    required = {p for p in closure if p.startswith("scripts/")} | ps_kit_sources() | {admission}
+    required = {p for p in closure if p.startswith("scripts/")} | ps_kit_sources() | controller_sources() | {admission}
     check(data, tracked, required)
     # Negative regression: a shipped script cannot be reclassified as an
     # Engineering Tool and a newly tracked script cannot silently escape inventory.
@@ -96,6 +123,8 @@ def main():
             pass
         else:
             raise AssertionError("negative regression not rejected: " + label)
+    require(data["source_to_artifact"]["controller"]["artifact_path"] == "manager/prepare-venv.py",
+            "Controller installed path mapping changed")
     require(data["execution"]["path2"]["preserve_entry"] == "scripts/plasmactl", "CLI entrypoint changed")
     dispatcher = text(data["execution"]["path2"]["dispatcher"])
     require("scripts/plasmactl" in dispatcher and "(?:scripts|pl|software)/" in dispatcher,
