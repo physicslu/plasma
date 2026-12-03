@@ -13,6 +13,7 @@ on:
       - "scripts/tests/test-adr0002-cross-vendor-discovery.py"
       - "scripts/tests/test-canonical-terminology-guard.py"
       - "scripts/tests/test-ci-domain-boundaries.py"
+      - "scripts/ci/validate-engine-qualification-evidence.py"
       - "scripts/ci/device-catalog-trigger-governance.py"
       - "scripts/ci/ppu-network-trigger.py"
       - "scripts/plasmactl"
@@ -29,6 +30,7 @@ on:
       - ".github/workflows/ppu-release.yml"
       - ".github/workflows/z2-ps-release.yml"
       - ".github/workflows/openocd-software-qualification.yml"
+      - ".github/workflows/plasma-openocd-engine.yml"
       - ".github/workflows/persistent-integration-host.yml"
       - ".github/workflows/mock-cd.yml"
       - ".github/workflows/mock-cd-browser.yml"
@@ -54,6 +56,7 @@ on:
       - "scripts/tests/test-adr0002-cross-vendor-discovery.py"
       - "scripts/tests/test-canonical-terminology-guard.py"
       - "scripts/tests/test-ci-domain-boundaries.py"
+      - "scripts/ci/validate-engine-qualification-evidence.py"
       - "scripts/ci/device-catalog-trigger-governance.py"
       - "scripts/ci/ppu-network-trigger.py"
       - "scripts/plasmactl"
@@ -70,6 +73,7 @@ on:
       - ".github/workflows/ppu-release.yml"
       - ".github/workflows/z2-ps-release.yml"
       - ".github/workflows/openocd-software-qualification.yml"
+      - ".github/workflows/plasma-openocd-engine.yml"
       - ".github/workflows/persistent-integration-host.yml"
       - ".github/workflows/mock-cd.yml"
       - ".github/workflows/mock-cd-browser.yml"
@@ -163,6 +167,7 @@ jobs:
               ".github/ci-workstreams.json",
               ".github/device-catalog-ci-trigger-debt.json",
               "scripts/tests/test-ci-domain-boundaries.py",
+              "scripts/ci/validate-engine-qualification-evidence.py",
               "scripts/ci/device-catalog-trigger-governance.py",
               "scripts/ci/ppu-network-trigger.py",
               ".github/workflows/control-station-runtime.yml",
@@ -171,6 +176,7 @@ jobs:
               ".github/workflows/ppu-release.yml",
               ".github/workflows/z2-ps-release.yml",
               ".github/workflows/openocd-software-qualification.yml",
+              ".github/workflows/plasma-openocd-engine.yml",
               ".github/workflows/persistent-integration-host.yml",
               ".github/workflows/device-catalog-stm32-family-validation.yml",
               ".github/workflows/repository-contracts.yml",

@@ -2,6 +2,10 @@
 from __future__ import annotations
 
 import json
+import importlib.util
+import shutil
+import tempfile
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 
@@ -276,6 +280,7 @@ def main() -> int:
     z2_release = read("z2-ps-release.yml")
     ai_support = read("ic-support-validation.yml")
     openocd_qualification = read("openocd-software-qualification.yml")
+    engine_workflow = read("plasma-openocd-engine.yml")
     ppu_network_trigger = (ROOT / "scripts/ci/ppu-network-trigger.py").read_text(encoding="utf-8")
 
     # Device Catalog owns user-selectable ICPN inventory. A data-only catalog
@@ -487,6 +492,86 @@ def main() -> int:
         3,
         owner="REPO OpenOCD qualification governance",
     )
+
+    def event_paths(workflow: str, event: str) -> list[str]:
+        section = workflow.split(f"  {event}:", 1)[1]
+        lines = []
+        for line in section.splitlines()[1:]:
+            if line.startswith("  ") and not line.startswith("    "):
+                break
+            lines.append(line)
+        return [line.strip().split('"', 2)[1] for line in lines
+                if line.strip().startswith('- "')]
+
+    for event in ("pull_request", "push"):
+        engine = event_paths(engine_workflow, event)
+        catalog = event_paths(icpn_tests, event)
+        cases = {
+            "data/device-catalog/production/icpn-v1-manifest.json": (True, False),
+            "data/ic-support/profiles/programming/stm32f1-xl-density-flash-v0.json": (True, False),
+            "data/ic-support/profiles/memory-geometry/stm32f103c8-64k-v0.json": (True, False),
+            "release/plasma-openocd-engine.json": (True, True),
+            "data/ic-support/target/new-target.cfg": (True, True),
+            "software/native/swd/new-driver.c": (False, True),
+        }
+        qualification = event_paths(openocd_qualification, event)
+        for path, (catalog_expected, engine_expected) in cases.items():
+            catalog_seen = any(fnmatchcase(path, pattern) for pattern in catalog + qualification)
+            engine_seen = any(fnmatchcase(path, pattern) for pattern in engine)
+            if (catalog_seen, engine_seen) != (catalog_expected, engine_expected):
+                raise SystemExit(f"{event} routing mismatch: {path}: "
+                                 f"{catalog_seen}, {engine_seen}")
+    require(engine_workflow, "  workflow_dispatch:", owner="Engine manual dispatch")
+    require(icpn_tests, "Validate reusable SHA-pinned Engine evidence",
+            owner="Catalog evidence consumer")
+
+    # Exercise the actual Catalog evidence consumer with isolated corruptions.
+    validator_path = ROOT / "scripts/ci/validate-engine-qualification-evidence.py"
+    spec = importlib.util.spec_from_file_location("engine_evidence", validator_path)
+    assert spec and spec.loader
+    validator = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(validator)
+    with tempfile.TemporaryDirectory() as temp:
+        clone = Path(temp)
+        for relative in ("release/plasma-openocd-engine.json",
+                         "release/plasma-openocd-engine-artifacts.json",
+                         "data/ic-support/target/plasma_stm32f103xl.cfg"):
+            destination = clone / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / relative, destination)
+        shutil.copytree(ROOT / "release/openocd-qualification",
+                        clone / "release/openocd-qualification")
+        validator.ROOT = clone
+        validator.validate()
+        evidence_file = clone / "release/openocd-qualification/engine-evidence-v1.json"
+        original = evidence_file.read_text()
+        evidence_file.unlink()
+        try:
+            validator.validate()
+        except (ValueError, FileNotFoundError):
+            pass
+        else:
+            raise SystemExit("missing Engine evidence accepted")
+        evidence_file.write_text(original)
+        changed = json.loads(original)
+        changed["artifacts"]["armv7l"]["artifact_sha256"] = "0" * 64
+        evidence_file.write_text(json.dumps(changed))
+        try:
+            validator.validate()
+        except ValueError:
+            pass
+        else:
+            raise SystemExit("mismatched Engine artifact accepted")
+        evidence_file.write_text(original)
+        changed = json.loads(original)
+        changed["source_reviewed_capabilities"].pop()
+        evidence_file.write_text(json.dumps(changed))
+        try:
+            validator.validate()
+        except ValueError:
+            pass
+        else:
+            raise SystemExit("missing Target CFG/Flash Driver capability accepted")
 
     print("CI workstream/domain-boundary contract PASS")
     return 0
