@@ -158,6 +158,65 @@ jobs:
                           break
                   if matches:
                       print("F3_REVIEW_LINES " + json.dumps({"name": result["name"], "kind": key, "matches": matches}, sort_keys=True), flush=True)
+              # The first line-oriented probe missed split pin-table rows and errata tables.
+              # Emit bounded structured candidates; these do not authorize L2 promotion.
+              name = result["name"]
+              if name.startswith("ds_"):
+                  for number, page in enumerate(pages, 1):
+                      lines = page.splitlines()
+                      hits = [(i, line) for i, line in enumerate(lines)
+                              if re.search(r"\bPA1[34]\b", line)
+                              and re.search(r"\d|[A-Z]\d", line.split("PA1")[0])]
+                      if hits:
+                          rows = []
+                          for i, line in hits[:8]:
+                              prefix = re.split(r"\bPA1[34]\b", line, maxsplit=1)[0]
+                              cells = re.findall(r"(?<![A-Za-z0-9])(?:[A-Z]\d{1,2}|\d{1,3}|[-–—])(?![A-Za-z0-9])", prefix)
+                              signal = re.search(r"\bPA1[34]\b", line).group()
+                              if cells:
+                                  rows.append({"signal": signal, "column_candidates": cells,
+                                               "has_debug_function_nearby": bool(re.search(r"SWDIO|SWCLK|JTMS|JTCK",
+                                                   " ".join(lines[max(0,i-1):i+5]), re.I))})
+                          headers = []
+                          for prior in pages[max(0,number-3):number]:
+                              for line in prior.splitlines():
+                                  packages = re.findall(r"(?:LQFP|UFQFPN|UFBGA|WLCSP)\s*[- ]?\d+", line, re.I)
+                                  if packages and packages not in headers:
+                                      headers.append(packages)
+                          if rows:
+                              print("F3_PIN_TABLE_CANDIDATE " + json.dumps({"name":name,"page":number,
+                                  "rows":rows,"package_header_candidates":headers[:12]},sort_keys=True),flush=True)
+              if name.startswith("errata_"):
+                  for number, page in enumerate(pages[:12], 1):
+                      lines = page.splitlines()
+                      revisions = []
+                      for i, line in enumerate(lines):
+                          if re.search(r"REV_ID|revision\s+code|silicon\s+revision",line,re.I):
+                              for j in range(i,min(i+14,len(lines))):
+                                  codes = re.findall(r"(?i)\b(?:0x[0-9a-f]{4}|[0-9a-f]{4}h)\b",lines[j])
+                                  if codes:
+                                      revisions.extend(codes)
+                      if revisions:
+                          print("F3_ERRATA_REV_CANDIDATE " + json.dumps({"name":name,"page":number,
+                               "revision_codes":sorted(set(revisions))},sort_keys=True),flush=True)
+                  topics = {}
+                  for topic, pattern in {"debug":r"SWD|serial wire|debug port|JTAG|DBGMCU",
+                                          "flash":r"flash memory|flash programming|flash erase|readout protection|write protection",
+                                          "reset":r"NPOR|power.on reset|NRST|reset pin",
+                                          "clock":r"PLL|HSI|HSE|system clock",
+                                          "memory":r"SRAM|CCM RAM"}.items():
+                      topics[topic] = [i+1 for i,p in enumerate(pages) if re.search(pattern,p,re.I)]
+                  print("F3_ERRATA_TOPIC_PAGES " + json.dumps({"name":name,"topics":topics},sort_keys=True),flush=True)
+              if name.startswith("rm"):
+                  topics = {}
+                  for topic, pattern in {"geometry":r"flash memory organization|main memory block|main flash memory",
+                                          "size_register":r"1FFF\s*F7CC|flash size data register",
+                                          "program":r"half.word|halfword|programming sequence",
+                                          "protection":r"write protection|read protection",
+                                          "device_id":r"DEV_ID|REV_ID",
+                                          "clock_reset":r"NPOR|flash latency|flash access time"}.items():
+                      topics[topic] = [i+1 for i,p in enumerate(pages) if re.search(pattern,p,re.I)][:80]
+                  print("F3_RM_TOPIC_PAGES " + json.dumps({"name":name,"topics":topics},sort_keys=True),flush=True)
               incomplete |= not bool(versions)
           if incomplete:
               raise SystemExit("F3 source review incomplete")
