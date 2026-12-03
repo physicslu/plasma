@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-helper="$repo/scripts/local-ai-harness"
+helper="${1:-$repo/scripts/local-ai-harness}"
 temporary="$(mktemp -d)"
 sleep_pid=""
 cleanup() {
