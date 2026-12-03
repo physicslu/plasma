@@ -48,6 +48,7 @@ REQUIRED_SCRIPTS = (
     "ppu_site_worker_service.py",
     "ppu_site_engine.py",
     "ppu_site_adapter_abi5.py",
+    "ppu_site_adapter_iic.py",
     "ppu_site_recovery.py",
     "ppu_opf_reference_openocd.py",
     "ppu_opf_site_session.py",
@@ -77,6 +78,11 @@ PRIVILEGED_SOURCE_INPUTS = (
     "software/python/plasma_interfaces/__init__.py",
     "software/python/plasma_interfaces/linux_mmio.py",
     "z2/plasma-path2-root-entry",
+    # Native IIC source closure only; this does not provision a live adapter.
+    "z2/plasma_iic_site_admission.py",
+    "z2/plasma_swd_site_admission.py",
+    "software/native/pin_router/plasma_pin_router.c",
+    "software/native/pin_router/plasma_pin_router.h",
 )
 
 # PR-B Full-Copy: once a PPU Runtime release has installed its same-commit
@@ -172,7 +178,7 @@ def _copy_privileged_source_inputs(source_root: Path, install_root: Path) -> Non
         if dst.is_symlink() or tmp.is_symlink():
             raise BootstrapInstallError("factory privileged destination symlink denied")
         shutil.copyfile(src, tmp)
-        tmp.chmod(0o644 if relative.endswith(".py") else 0o755)
+        tmp.chmod(0o644 if relative.endswith((".py", ".c", ".h")) else 0o755)
         os.replace(tmp, dst)
 
 
