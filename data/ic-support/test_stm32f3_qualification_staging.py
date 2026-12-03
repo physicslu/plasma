@@ -15,20 +15,27 @@ spec.loader.exec_module(q)
 
 
 class Stm32F3StagingTests(unittest.TestCase):
-    def test_all_candidates_remain_unadmitted(self):
+    def test_only_reviewed_cohort_admitted(self):
         provider = q.Stm32F3QualificationProvider(ROOT)
-        self.assertEqual(provider.reviewed_exact_keys, ())
+        self.assertEqual(len(provider.reviewed_exact_keys), 14)
         packet = q.load(ROOT, q.PACKET)
         for record in packet["records"]:
             key = record["icpn"]
             with self.subTest(key=key):
-                self.assertIsNone(provider.lookup(q.VENDOR, key))
-                self.assertEqual(provider.describe(q.VENDOR, key)["software_state"], "CANDIDATE")
+                reviewed = record["cohort"] == "STM32F302_low"
+                self.assertEqual(provider.lookup(q.VENDOR, key) is not None, reviewed)
+                self.assertEqual(provider.describe(q.VENDOR, key)["software_state"],
+                                 "SUPPORTED" if reviewed else "CANDIDATE")
                 evidence = provider.candidate_evidence(q.VENDOR, key)
                 self.assertEqual(evidence["geometry_candidate"]["main_flash_size_bytes"],
                                  record["flash_size_bytes"])
-                self.assertEqual(evidence["admission"], "BLOCKED_PENDING_TECHNICAL_REVIEW")
-                self.assertFalse(provider.describe(q.VENDOR, key)["reviewed"])
+                self.assertEqual(evidence["admission"], "REVIEWED_SOURCE_ONLY" if reviewed
+                                 else "BLOCKED_PENDING_TECHNICAL_REVIEW")
+                self.assertEqual(provider.describe(q.VENDOR, key)["reviewed"], reviewed)
+                if reviewed:
+                    result = provider.lookup(q.VENDOR, key)
+                    self.assertEqual(result["programming"]["flash_geometry"]["erase_unit_bytes"], 2048)
+                    self.assertFalse(result["physical_programming_qualified"])
         self.assertIsNone(provider.candidate_evidence(q.VENDOR, "STM32F301C6"))
         self.assertIsNone(provider.candidate_evidence("Other vendor", packet["records"][0]["icpn"]))
 
@@ -53,7 +60,7 @@ class Stm32F3StagingTests(unittest.TestCase):
 
     def test_lock_tamper_rejected(self):
         paths = (q.PACKET, q.LOCK, q.CATALOG, "release/plasma-openocd-engine.json",
-                 "release/plasma-openocd-engine-artifacts.json")
+                 "release/plasma-openocd-engine-artifacts.json", *q.REVIEWED_PROFILE_BLOBS)
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             for path in paths:
