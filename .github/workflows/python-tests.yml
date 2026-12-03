@@ -181,6 +181,8 @@ jobs:
   swd-openocd-native:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    env:
+      OPENOCD_SHA: 5088db4c9154ca833c6d558381074b33672e127a
     steps:
       - uses: actions/checkout@v4
         with:
@@ -193,32 +195,49 @@ jobs:
         id: scope
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          # Unknown base must build, never silently bypass source validation.
-          required=false
-          if [ -z "${BASE_SHA}" ] || ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
-            required=true
-          else
-            changed="$(git diff --name-only "${BASE_SHA}" HEAD)"
-            if printf '%s\n' "${changed}" | grep -Eq '^(software/native/swd/|software/native/pin_router/|scripts/ci/inject-plasma-openocd5088-native.py|software/python/tests/test_swd_native_c_compilation.py)'; then
+          # GitHub PR checkout is a synthetic merge against current main.
+          # Its first parent is the exact tested base, not a stale event SHA.
+          # Unknown or inconsistent identities must validate, never bypass.
+          comparison=""
+          if [ "$EVENT_NAME" = pull_request ]; then
+            if [[ "$PR_HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] &&
+               git cat-file -e "$PR_HEAD_SHA^{commit}" 2>/dev/null; then
+              if [ "$(git rev-parse HEAD^2 2>/dev/null || true)" = "$PR_HEAD_SHA" ]; then
+                comparison="$(git rev-parse HEAD^1)"
+              elif [ "$(git rev-parse HEAD)" = "$PR_HEAD_SHA" ] &&
+                   [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] &&
+                   git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+                comparison="$(git merge-base "$BASE_SHA" HEAD || true)"
+              fi
+            fi
+          elif [ "$EVENT_NAME" = push ] &&
+               [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] &&
+               git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            comparison="$BASE_SHA"
+          fi
+          required=true
+          if [ -n "$comparison" ] &&
+             changed="$(git diff --name-only --no-renames "$comparison" HEAD)"; then
+            required=false
+            if printf '%s\n' "$changed" | grep -Eq '^(software/native/swd/|software/native/pin_router/|scripts/ci/inject-plasma-openocd5088-native\.py$|software/python/tests/test_swd_native_c_compilation\.py$)'; then
               required=true
-            elif printf '%s\n' "${changed}" | grep -Fxq '.github/workflows/python-tests.yml'; then
-              # Changes to the Python job must not cold-build Native OpenOCD.
-              # A change to this native job (including its recipe) must rebuild.
-              if ! git cat-file -e "${BASE_SHA}:.github/workflows/python-tests.yml" 2>/dev/null; then
+            elif printf '%s\n' "$changed" | grep -Fxq '.github/workflows/python-tests.yml'; then
+              before="$(git show "$comparison:.github/workflows/python-tests.yml" 2>/dev/null | sed -n '/^  swd-openocd-native:/,$p' || true)"
+              after="$(sed -n '/^  swd-openocd-native:/,$p' .github/workflows/python-tests.yml)"
+              if [ -z "$before" ] || [ -z "$after" ] || [ "$before" != "$after" ]; then
                 required=true
-              else
-                before="$(git show "${BASE_SHA}:.github/workflows/python-tests.yml" | sed -n '/^  swd-openocd-native:/,$p')"
-                after="$(sed -n '/^  swd-openocd-native:/,$p' .github/workflows/python-tests.yml)"
-                if [ -z "${before}" ] || [ -z "${after}" ] || [ "${before}" != "${after}" ]; then
-                  required=true
-                fi
               fi
             fi
           fi
-          echo "required=${required}" >> "${GITHUB_OUTPUT}"
-          echo "Native OpenOCD source build required: ${required}" >> "${GITHUB_STEP_SUMMARY}"
+          echo "required=$required" >> "$GITHUB_OUTPUT"
+          echo "Native OpenOCD validation required: $required (comparison: ${comparison:-unknown})" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$required" = false ]; then
+            echo "Native OpenOCD source build required: false (outside native scope)" >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Install upstream OpenOCD build requirements
         if: steps.scope.outputs.required == 'true'
         run: |
@@ -227,10 +246,28 @@ jobs:
             autoconf automake libtool pkg-config make gcc git \
             libusb-1.0-0-dev libftdi1-dev libhidapi-dev \
             gcc-arm-linux-gnueabihf binutils-arm-linux-gnueabihf libc6-dev-armhf-cross
+      - name: Resolve exact native host binary cache identity
+        id: native-key
+        if: steps.scope.outputs.required == 'true'
+        run: |
+          set -euo pipefail
+          digest="$({
+            printf '%s\n' "$OPENOCD_SHA" "$RUNNER_OS" "$RUNNER_ARCH" "${ImageOS:-unknown}" "${ImageVersion:-unknown}"
+            git ls-tree HEAD software/native/swd software/native/pin_router scripts/ci/inject-plasma-openocd5088-native.py
+            sed -n '/^  swd-openocd-native:/,$p' .github/workflows/python-tests.yml
+            gcc --version
+            dpkg-query -W -f='${Package}=${Version}\n' | LC_ALL=C sort
+          } | sha256sum | cut -d' ' -f1)"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: Restore exact native host binary cache
+        id: native-cache
+        if: steps.scope.outputs.required == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/native-openocd-host-cache
+          key: native-openocd-host-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.native-key.outputs.digest }}
       - name: Fetch exact original OpenOCD and inject reviewed PLASMA files
         if: steps.scope.outputs.required == 'true'
-        env:
-          OPENOCD_SHA: 5088db4c9154ca833c6d558381074b33672e127a
         run: |
           set -euo pipefail
           git init "${RUNNER_TEMP}/openocd-pinned"
@@ -241,7 +278,7 @@ jobs:
           python scripts/ci/inject-plasma-openocd5088-native.py \
             --openocd "${RUNNER_TEMP}/openocd-pinned" --plasma "${GITHUB_WORKSPACE}"
       - name: Configure and build exact-source native OpenOCD
-        if: steps.scope.outputs.required == 'true'
+        if: steps.scope.outputs.required == 'true' && steps.native-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           cd "${RUNNER_TEMP}/openocd-pinned"
@@ -249,6 +286,33 @@ jobs:
           ./configure --disable-werror --enable-internal-jimtcl --disable-internal-libjaylink
           make -j2
           test -x src/openocd
+          # Cache only the host ELF, not arbitrary build directories or the ARMv7 Kit.
+          readelf -h src/openocd >/dev/null
+          cache="$RUNNER_TEMP/native-openocd-host-cache"
+          mkdir -p "$cache"
+          install -m 0755 src/openocd "$cache/openocd"
+          (cd "$cache" && sha256sum openocd > openocd.sha256)
+      - name: Verify and select exact native host binary
+        if: steps.scope.outputs.required == 'true'
+        env:
+          CACHE_HIT: ${{ steps.native-cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          cache="$RUNNER_TEMP/native-openocd-host-cache"
+          test -d "$cache" && test ! -L "$cache"
+          test -f "$cache/openocd" && test ! -L "$cache/openocd"
+          test -f "$cache/openocd.sha256" && test ! -L "$cache/openocd.sha256"
+          # Require a manifest for exactly the one expected file.
+          grep -Ex '[0-9a-f]{64}  openocd' "$cache/openocd.sha256"
+          test "$(wc -l < "$cache/openocd.sha256")" -eq 1
+          (cd "$cache" && sha256sum --strict -c openocd.sha256)
+          readelf -h "$cache/openocd" >/dev/null
+          install -m 0755 "$cache/openocd" "$RUNNER_TEMP/openocd-pinned/src/openocd"
+          if [ "$CACHE_HIT" = true ]; then
+            echo "Native OpenOCD source build required: false (exact host cache hit)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Native OpenOCD source build required: true (host cache miss; built)" >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: ARMv7 native v5 MMIO word width and DMB inspection
         if: steps.scope.outputs.required == 'true'
         run: |
@@ -314,3 +378,12 @@ jobs:
             exit 1
           fi
           echo PLASMA_OPENOCD5088_EXACT_SOURCE_BUILD_AND_NO_OWNER_DENY_PASS
+      - name: Save validated native host binary cache
+        if: >-
+          success() && steps.scope.outputs.required == 'true' &&
+          steps.native-cache.outputs.cache-hit != 'true' &&
+          github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/native-openocd-host-cache
+          key: native-openocd-host-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.native-key.outputs.digest }}
