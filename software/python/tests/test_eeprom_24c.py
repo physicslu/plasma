@@ -183,7 +183,7 @@ def test_exact_datasheet_profile_bundle_binding_plan_and_provider():
         b.parse_resource_set(altered)
 
 
-@pytest.mark.parametrize("fault", [None, "receipt", "unknown", "wrong-provider"])
+@pytest.mark.parametrize("fault", [None, "receipt", "unknown", "release", "wrong-provider"])
 def test_neutral_profile_c3_worker_reuses_job_guard_and_receipt(tmp_path, monkeypatch, fault):
     """Existing C-3 Core with an explicitly injected simulated EEPROM adapter."""
     import base64
@@ -208,43 +208,38 @@ def test_neutral_profile_c3_worker_reuses_job_guard_and_receipt(tmp_path, monkey
     image_root.mkdir()
     (image_root / (job + ".bin")).write_bytes(image)
 
-    class Adapter:
-        name = "simulated-eeprom"
-        supported_sites = frozenset({1})
-        operations = frozenset({"programming", "read"})
-        provider_bindings = frozenset({("eeprom-24c", "fpga", "host-only-iic:1")})
+    from contextlib import contextmanager
+    from ppu_site_adapter_iic import IicEepromAdapter, IicJobSession
+
+    fake = FakeEeprom(EepromGeometry(**doc["provider"]["settings"]))
+    clock_start = time.monotonic()
+
+    @contextmanager
+    def session_factory(site):
+        assert site == 1
+        assert (tmp_path / "seals" / "site1.sealed").is_file()
+        def transfer(messages):
+            if fault == "unknown":
+                raise IicTransportError("IIC_TIMEOUT", uncertain=True)
+            return fake.transfer(messages)
+        session = IicJobSession(transfer)
+        yield session
+        session.release_verified = fault != "release"
+
+    class Adapter(IicEepromAdapter):
         calls = 0
 
-        def identity(self):
-            return {"host_only": True}
-
-        def startup_sealed_sites(self):
-            return set()
-
-        def run(self, site, operation, *, deadline, cancel, image=None,
-                flash_range=None, operations=None):
+        def run(self, *args, **kwargs):
             self.calls += 1
-            assert (tmp_path / "seals" / "site1.sealed").is_file()
-            assert site == 1 and operation == "programming"
-            assert isinstance(image.profile, worker.MemoryProfile)
-            assert operations == ("program", "verify")
-            assert not cancel.is_set()
-            if fault == "unknown":
-                raise worker.TransportUnknown("SIMULATED_IIC_UNKNOWN")
-            p, fake = setup(EepromGeometry(**image.profile.settings))
-            p.program(image.load_address, image.payload, deadline=1)
-            actual = p.verify(image.load_address, image.payload, deadline=1)
-            return {"result": "PASS", "safe_off": True, "operations": list(operations),
-                    "steps": {"program": {"write_address": image.load_address,
-                                         "bytes_written": len(image.payload)},
-                              "verify": {"verify_address": image.load_address,
-                                         "bytes_verified": len(actual),
-                                         "readback_sha256": ("0" * 64 if fault == "receipt"
-                                                             else hashlib.sha256(actual).hexdigest())}},
-                    "finalization": {"requested": "NO_RESET", "execution": "NOT_REQUESTED",
-                                     "observed_target_state": "NOT_OBSERVED"}}
+            result = super().run(*args, **kwargs)
+            if fault == "receipt":
+                result["steps"]["verify"]["readback_sha256"] = "0" * 64
+            return result
 
-    adapter = Adapter()
+    adapter = Adapter(driver_abi="host-only-iic:1", session_factory=session_factory,
+                      identity=lambda: {"host_only": True},
+                      startup_sealed_sites=lambda: set(),
+                      clock=lambda: clock_start + fake.now, sleep=fake.sleep)
     core = worker.SiteWorkerCore(adapter, runtime_pid=os.getpid,
                                 lease_verifier=lambda j, kind: j == job,
                                 seal_dir=tmp_path / "seals", image_root=image_root)
