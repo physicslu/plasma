@@ -16,7 +16,7 @@ test("the detailed production mapping preserves explicit rejected and unknown st
   assert.equal(source.match(/data-production-cfg-binding/g)?.length, 1);
   assert.ok(source.indexOf("data-production-cfg-binding") < source.indexOf("{selected.programming_qualification ? ("));
   assert.match(source, /provider\.provider_id/);
-  assert.match(source, /device\.backend\.mapping_status === "no_mapping"/);
+  assert.match(source, /device\.backend\.mapping_status !== "no_mapping"/);
   assert.match(source, /device\.backend_candidate\?\.status === "research_only"/);
   assert.match(source, /device\.backend_candidate\.executable === false/);
   assert.match(source, /device\.backend_candidate\.production_binding_authorized === false/);
