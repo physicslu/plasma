@@ -177,6 +177,29 @@ def task_by_id(registry: object, task_id: str) -> dict:
     return task
 
 
+# Only reviewed build/package workflows are candidates for structured dispatch.
+# Their current workflow_dispatch declarations accept no inputs.
+REVIEWED_DISPATCH_WORKFLOWS = frozenset({
+    "ppu-bootstrap.yml", "z2-ps-release.yml", "control-station-runtime.yml",
+    "windows-control-station-installer.yml", "macos-control-station-installer.yml",
+})
+
+
+def validate_workflow_dispatch(value: object) -> dict:
+    """Validate the bounded request without executing or contacting GitHub."""
+    require(type(value) is dict and set(value) == {"workflow", "ref", "inputs"},
+            "WORKFLOW_DISPATCH_FIELDS_DENIED")
+    require(type(value["workflow"]) is str and
+            value["workflow"] in REVIEWED_DISPATCH_WORKFLOWS,
+            "WORKFLOW_DISPATCH_TARGET_DENIED")
+    # A full commit SHA is an immutable source identity, not a movable branch.
+    require(type(value["ref"]) is str and SHA40.fullmatch(value["ref"]) is not None,
+            "WORKFLOW_DISPATCH_REF_DENIED")
+    require(type(value["inputs"]) is dict and not value["inputs"],
+            "WORKFLOW_DISPATCH_INPUTS_DENIED")
+    return value
+
+
 def parse_dynamic_work_order(event: object) -> dict:
     """Owner's single Issue comment is the Work Order; no registry edit.
 

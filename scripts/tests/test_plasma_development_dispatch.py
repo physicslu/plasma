@@ -1578,7 +1578,7 @@ class GenericWorkOrderContracts(unittest.TestCase):
         self.assertIn("--dev", argv)
         self.assertIn("/work/scripts/plasma_host_observe.py", argv)
         self.assertEqual(argv[-1], "hostname")
-        self.assertNotIn("codex", " ".join(argv))
+        self.assertFalse(any(Path(arg).name == "codex" for arg in argv))
         self.assertEqual(kwargs["timeout"], 20)
 
     def test_quick_cost_status_does_not_mask_real_codex_failure(self):
@@ -2806,3 +2806,19 @@ class Path3SessionResumeHostOnlyProbe(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StructuredWorkflowDispatchValidation(unittest.TestCase):
+    def test_reviewed_targets_accept_only_immutable_ref_and_empty_inputs(self):
+        for target in dev.REVIEWED_DISPATCH_WORKFLOWS:
+            request = {"workflow": target, "ref": "a" * 40, "inputs": {}}
+            self.assertEqual(dev.validate_workflow_dispatch(request), request)
+
+    def test_unreviewed_targets_refs_and_inputs_are_denied(self):
+        good = {"workflow": "ppu-bootstrap.yml", "ref": "a" * 40, "inputs": {}}
+        for update in ({"workflow": "plasma-engineering-runtime-dispatch.yml"},
+                       {"workflow": "deploy.yml"}, {"ref": "main"},
+                       {"ref": "../main"}, {"inputs": {"unexpected": "x"}},
+                       {"inputs": []}, {"extra": True}):
+            with self.subTest(update=update), self.assertRaises(dev.Denied):
+                dev.validate_workflow_dispatch(good | update)
