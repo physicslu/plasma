@@ -41,6 +41,7 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   validate-ai-ic-support-research:
@@ -235,9 +236,15 @@ jobs:
         with:
           path: ${{ runner.temp }}/engine
           key: plasma-openocd-engine-artifact-v1-${{ matrix.architecture }}-${{ steps.key.outputs.artifact_sha256 }}
+      - name: Restore qualified ARMv7 artifact by immutable pin
+        id: qualified-artifact
+        if: steps.artifact-cache.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/ci/validate-engine-qualification-evidence.py --restore-armv7-artifact "$RUNNER_TEMP/engine" >> "$GITHUB_OUTPUT"
       - name: Restore the sealed compile for repackaging
         id: compile-cache
-        if: steps.artifact-cache.outputs.cache-hit != 'true'
+        if: steps.artifact-cache.outputs.cache-hit != 'true' && steps.qualified-artifact.outputs.restored != 'true'
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/compile
@@ -245,7 +252,7 @@ jobs:
           restore-keys: |
             plasma-openocd-compile-v1-${{ matrix.architecture }}-${{ steps.key.outputs.build_inputs_sha256 }}-
       - name: Repackage the sealed compile in the pinned image
-        if: steps.artifact-cache.outputs.cache-hit != 'true'
+        if: steps.artifact-cache.outputs.cache-hit != 'true' && steps.qualified-artifact.outputs.restored != 'true'
         run: |
           set -euo pipefail
           if [ "${{ steps.compile-cache.outputs.cache-matched-key }}" = "" ]; then

@@ -137,6 +137,7 @@ def test_product_workflow_reuses_exact_release_cache_and_never_compiles_x86() ->
     assert "architecture: [x86_64" not in engine
     order = [engine.index(name) for name in (
         "Restore the pinned ARMv7 engine artifact",
+        "Restore qualified ARMv7 artifact by immutable pin",
         "Restore sealed ARMv7 compile by exact input identity",
         "Compile ARMv7 on cold miss or explicit reproducibility",
         "Verify candidate and record actual reuse mode",
@@ -144,14 +145,15 @@ def test_product_workflow_reuses_exact_release_cache_and_never_compiles_x86() ->
     assert order == sorted(order)
     assert "plasma-openocd-engine-artifact-v1-armv7l-" in engine
     assert "plasma-openocd-compile-v1-armv7l-${{ steps.key.outputs.build_inputs_sha256 }}-" in engine
-    assert "steps.artifact-cache.outputs.cache-hit != 'true' && steps.compile-cache.outputs.cache-matched-key == ''" in engine
+    assert "steps.qualified-artifact.outputs.restored != 'true'" in engine
+    assert "steps.compile-cache.outputs.cache-matched-key == ''" in engine
     assert "steps.key.outputs.pin_matches == 'true'" in engine
     assert "PINNED_ARTIFACT_REUSED" in engine and "SEALED_COMPILE_REUSED" in engine
     assert 'test "$mode_a" = COLD_COMPILE' in engine
     assert 'test "$mode_b" = COLD_COMPILE' in engine
     assert 'test ! -e "$secondary"' in engine
     assert "replica: ${{ fromJSON(needs.scope.outputs.replicas) }}" in engine
-    assert engine.count("needs.scope.outputs.force_repro != 'true'") == 2
+    assert engine.count("needs.scope.outputs.force_repro != 'true'") == 3
     assert "no fresh independent reproducibility claim" in engine
     assert "needs: [scope, build, compare]" in engine
     for name in ("Save pin-verified sealed compile", "Save pinned ARMv7 artifact"):
@@ -263,6 +265,8 @@ def test_replica_policy_explicit_dispatch_and_unknown_pr(engine_history) -> None
 
 @pytest.mark.parametrize("force,mode_a,mode_b,same,ok", [
     (False, "PINNED_ARTIFACT_REUSED", None, True, True),
+    (False, "QUALIFIED_ARTIFACT_REUSED", None, True, True),
+    (True, "QUALIFIED_ARTIFACT_REUSED", "COLD_COMPILE", True, False),
     (False, "SEALED_COMPILE_REUSED", None, True, True),
     (False, "COLD_COMPILE", None, True, True),
     (False, "COLD_COMPILE", "COLD_COMPILE", True, False),

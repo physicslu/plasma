@@ -560,6 +560,7 @@ def main() -> int:
                         clone / "release/openocd-qualification")
         validator.ROOT = clone
         validator.validate()
+        assert validator.qualified_artifact_run() is not None
         evidence_file = clone / "release/openocd-qualification/engine-evidence-v1.json"
         original = evidence_file.read_text()
         evidence_file.unlink()
@@ -573,6 +574,7 @@ def main() -> int:
         changed = json.loads(original)
         changed["artifacts"]["armv7l"]["artifact_sha256"] = "0" * 64
         evidence_file.write_text(json.dumps(changed))
+        assert validator.qualified_artifact_run() is None
         try:
             validator.validate()
         except ValueError:

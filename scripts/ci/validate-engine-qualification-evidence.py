@@ -2,8 +2,14 @@
 """Fail closed when Catalog source reviews outgrow reusable Engine evidence."""
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -137,5 +143,81 @@ def validate() -> None:
     print("Engine evidence reuse PASS: current ARMv7; historical x86 integrity; source-reviewed capabilities")
 
 
+def qualified_artifact_run() -> tuple[str, str] | None:
+    """Resolve only the previously qualified bytes of the current ARMv7 pin."""
+    evidence = read(EVIDENCE)
+    pin = read("release/plasma-openocd-engine-artifacts.json")["artifacts"]["armv7l"]
+    entry = evidence["artifacts"]["armv7l"]
+    if entry.get("role") != "current" or any(entry.get(k) != pin[k]
+                                             for k in ("engine_id", "artifact_sha256")):
+        return None
+    require(evidence.get("schema") == "plasma.openocd.engine-qualification-evidence.v1"
+            and evidence.get("result") == "PASS", "invalid artifact provenance")
+    run = re.fullmatch(r"https://github\.com/physicslu/plasma/actions/runs/([0-9]+)",
+                       evidence.get("source_run", ""))
+    head = evidence.get("source_head", "")
+    require(run is not None and re.fullmatch(r"[0-9a-f]{40}", head) is not None,
+            "invalid qualified artifact source run")
+    report_path = "release/openocd-qualification/engine-evidence/armv7l.json"
+    output = entry["evidence"]
+    require(output.get("path") == report_path and output.get("sha256") == sha(report_path),
+            "qualified artifact report digest mismatch")
+    report = read(report_path)
+    require(report.get("result") == "PASS" and report.get("target_arch") == "armv7l"
+            and report.get("engine_id") == pin["engine_id"],
+            "qualified artifact report identity mismatch")
+    return run.group(1), head
+
+
+def restore_qualified_artifact(destination: Path) -> bool:
+    """Recover previously accepted artifact bytes without trusting a PR cache.
+
+    An unavailable or expired source artifact is a cache miss. A downloaded
+    artifact with incorrect provenance or bytes fails closed.
+    """
+    source = qualified_artifact_run()
+    if source is None:
+        return False
+    run, head = source
+    repo = "physicslu/plasma"
+    info = subprocess.run(["gh", "run", "view", run, "--repo", repo, "--json",
+                           "conclusion,headSha,status"], capture_output=True, text=True)
+    if info.returncode:
+        print("Qualified artifact run unavailable; continue existing cache policy", file=sys.stderr)
+        return False
+    meta = json.loads(info.stdout)
+    require(meta.get("headSha") == head and meta.get("status") == "completed"
+            and meta.get("conclusion") == "success", "qualified artifact run provenance mismatch")
+    with tempfile.TemporaryDirectory(prefix="qualified-armv7-") as temp:
+        download = subprocess.run(["gh", "run", "download", run, "--repo", repo,
+                                   "--name", "plasma-openocd-armv7l-a", "--dir", temp],
+                                  capture_output=True, text=True)
+        if download.returncode:
+            print("Qualified artifact expired/unavailable; continue existing cache policy", file=sys.stderr)
+            return False
+        artifacts = list(Path(temp).glob("plasma-openocd-*-linux-armv7l.tar.gz"))
+        require(len(artifacts) == 1 and artifacts[0].is_file()
+                and not artifacts[0].is_symlink(), "qualified artifact archive missing/ambiguous")
+        artifact = artifacts[0]
+        sidecar = artifact.with_name(artifact.name + ".sha256")
+        require(sidecar.is_file() and not sidecar.is_symlink(), "qualified artifact sidecar missing")
+        subprocess.run([sys.executable, str(ROOT / "scripts/openocd-runtime.py"),
+                        "check-pin", str(artifact), "--sidecar", str(sidecar), "--pins",
+                        str(ROOT / "release/plasma-openocd-engine-artifacts.json")],
+                       check=True, stdout=sys.stderr)
+        destination.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(artifact, destination / artifact.name)
+        shutil.copy2(sidecar, destination / sidecar.name)
+    print(f"Qualified ARMv7 artifact reused from run {run}", file=sys.stderr)
+    return True
+
+
 if __name__ == "__main__":
-    validate()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--restore-armv7-artifact", type=Path)
+    args = parser.parse_args()
+    if args.restore_armv7_artifact is None:
+        validate()
+    else:
+        print("restored=" + str(restore_qualified_artifact(args.restore_armv7_artifact)).lower())
+

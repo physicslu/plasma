@@ -26,6 +26,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 env:
   BINFMT_IMAGE: docker.io/tonistiigi/binfmt@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
@@ -166,9 +167,15 @@ jobs:
         with:
           path: ${{ runner.temp }}/engine
           key: plasma-openocd-engine-artifact-v1-armv7l-${{ steps.key.outputs.artifact_sha256 }}
+      - name: Restore qualified ARMv7 artifact by immutable pin
+        id: qualified-artifact
+        if: needs.scope.outputs.force_repro != 'true' && steps.artifact-cache.outputs.cache-hit != 'true' && steps.key.outputs.pin_matches == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/ci/validate-engine-qualification-evidence.py --restore-armv7-artifact "$RUNNER_TEMP/engine" >> "$GITHUB_OUTPUT"
       - name: Restore sealed ARMv7 compile by exact input identity
         id: compile-cache
-        if: needs.scope.outputs.force_repro != 'true' && steps.artifact-cache.outputs.cache-hit != 'true'
+        if: needs.scope.outputs.force_repro != 'true' && steps.artifact-cache.outputs.cache-hit != 'true' && steps.qualified-artifact.outputs.restored != 'true'
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/compile
@@ -176,18 +183,18 @@ jobs:
           restore-keys: |
             plasma-openocd-compile-v1-armv7l-${{ steps.key.outputs.build_inputs_sha256 }}-
       - name: Set up QEMU for cold ARMv7 compile
-        if: steps.artifact-cache.outputs.cache-hit != 'true' && steps.compile-cache.outputs.cache-matched-key == ''
+        if: steps.artifact-cache.outputs.cache-hit != 'true' && steps.qualified-artifact.outputs.restored != 'true' && steps.compile-cache.outputs.cache-matched-key == ''
         uses: docker/setup-qemu-action@v4
         with:
           image: ${{ env.BINFMT_IMAGE }}
           platforms: arm
       - name: Compile ARMv7 on cold miss or explicit reproducibility
-        if: steps.artifact-cache.outputs.cache-hit != 'true' && steps.compile-cache.outputs.cache-matched-key == ''
+        if: steps.artifact-cache.outputs.cache-hit != 'true' && steps.qualified-artifact.outputs.restored != 'true' && steps.compile-cache.outputs.cache-matched-key == ''
         env:
           ARCH: ${{ matrix.architecture }}
         run: bash scripts/build-plasma-openocd.sh "$RUNNER_TEMP/compile" "$ARCH"
       - name: Package (pinned image), verify, prove non-compile repacks reuse the binary
-        if: steps.artifact-cache.outputs.cache-hit != 'true'
+        if: steps.artifact-cache.outputs.cache-hit != 'true' && steps.qualified-artifact.outputs.restored != 'true'
         env:
           ARCH: ${{ matrix.architecture }}
         run: |
@@ -225,6 +232,7 @@ jobs:
       - name: Verify candidate and record actual reuse mode
         env:
           ARTIFACT_HIT: ${{ steps.artifact-cache.outputs.cache-hit }}
+          QUALIFIED_HIT: ${{ steps.qualified-artifact.outputs.restored }}
           COMPILE_MATCH: ${{ steps.compile-cache.outputs.cache-matched-key }}
         run: |
           set -euo pipefail
@@ -232,9 +240,11 @@ jobs:
           files=("$RUNNER_TEMP"/engine/plasma-openocd-*-linux-armv7l.tar.gz)
           test "${#files[@]}" -eq 1
           python scripts/openocd-runtime.py verify "${files[0]}" --sidecar "${files[0]}.sha256"
+          python scripts/openocd-runtime.py check-pin "${files[0]}" --sidecar "${files[0]}.sha256" --pins release/plasma-openocd-engine-artifacts.json
           if [ "$ARTIFACT_HIT" = true ]; then
-            python scripts/openocd-runtime.py check-pin "${files[0]}" --sidecar "${files[0]}.sha256" --pins release/plasma-openocd-engine-artifacts.json
             mode=PINNED_ARTIFACT_REUSED
+          elif [ "$QUALIFIED_HIT" = true ]; then
+            mode=QUALIFIED_ARTIFACT_REUSED
           elif [ -n "$COMPILE_MATCH" ]; then
             mode=SEALED_COMPILE_REUSED
           else
@@ -242,10 +252,10 @@ jobs:
           fi
           echo "$mode" | tee "$RUNNER_TEMP/engine/build-mode.txt"
       - name: Preserve cold compile permissions for verified publication
-        if: matrix.replica == 'a' && steps.artifact-cache.outputs.cache-hit != 'true' && steps.compile-cache.outputs.cache-matched-key == ''
+        if: matrix.replica == 'a' && steps.artifact-cache.outputs.cache-hit != 'true' && steps.qualified-artifact.outputs.restored != 'true' && steps.compile-cache.outputs.cache-matched-key == ''
         run: tar -cf "$RUNNER_TEMP/sealed-compile.tar" -C "$RUNNER_TEMP/compile" .
       - name: Transfer cold compile from replica a for verified cache publication
-        if: matrix.replica == 'a' && steps.artifact-cache.outputs.cache-hit != 'true' && steps.compile-cache.outputs.cache-matched-key == ''
+        if: matrix.replica == 'a' && steps.artifact-cache.outputs.cache-hit != 'true' && steps.qualified-artifact.outputs.restored != 'true' && steps.compile-cache.outputs.cache-matched-key == ''
         uses: actions/upload-artifact@v4
         with:
           name: plasma-openocd-sealed-compile-armv7l-a
@@ -299,7 +309,7 @@ jobs:
           secondary="$RUNNER_TEMP/repro/plasma-openocd-$ARCH-b"
           a="$(ls "$primary"/plasma-openocd-*.tar.gz)"
           mode_a="$(cat "$primary/build-mode.txt")"
-          case "$mode_a" in COLD_COMPILE|SEALED_COMPILE_REUSED|PINNED_ARTIFACT_REUSED) ;; *) exit 1 ;; esac
+          case "$mode_a" in COLD_COMPILE|SEALED_COMPILE_REUSED|PINNED_ARTIFACT_REUSED|QUALIFIED_ARTIFACT_REUSED) ;; *) exit 1 ;; esac
           python scripts/openocd-runtime.py verify "$a" --sidecar "$a.sha256"
           python scripts/openocd-runtime.py check-pin "$a" --sidecar "$a.sha256" --pins release/plasma-openocd-engine-artifacts.json
           case "$FORCE_REPRO" in
@@ -323,8 +333,11 @@ jobs:
           if [ "$mode_a" = COLD_COMPILE ]; then cold=true; fi
           echo "cold=$cold" >> "$GITHUB_OUTPUT"
           artifact_reused=false
-          if [ "$mode_a" = PINNED_ARTIFACT_REUSED ]; then artifact_reused=true; fi
+          if [ "$mode_a" = PINNED_ARTIFACT_REUSED ] || [ "$mode_a" = QUALIFIED_ARTIFACT_REUSED ]; then artifact_reused=true; fi
           echo "artifact_reused=$artifact_reused" >> "$GITHUB_OUTPUT"
+          publish_cache=true
+          if [ "$mode_a" = PINNED_ARTIFACT_REUSED ]; then publish_cache=false; fi
+          echo "publish_cache=$publish_cache" >> "$GITHUB_OUTPUT"
           echo "artifact_sha256=$(sha256sum "$a" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           mkdir -p "$RUNNER_TEMP/engine"
           cp "$a" "$a.sha256" "$RUNNER_TEMP/engine/"
@@ -356,7 +369,7 @@ jobs:
           key: plasma-openocd-compile-v1-armv7l-${{ steps.key.outputs.build_inputs_sha256 }}-${{ github.run_id }}
       - name: Save pinned ARMv7 artifact (trusted main only)
         if: >-
-          steps.compare.outputs.artifact_reused == 'false' && github.ref == 'refs/heads/main' &&
+          steps.compare.outputs.publish_cache == 'true' && github.ref == 'refs/heads/main' &&
           (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         uses: actions/cache/save@v4
         with:

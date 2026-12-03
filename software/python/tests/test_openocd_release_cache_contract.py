@@ -23,6 +23,7 @@ def test_kit_calls_the_only_automatic_engine_producer():
 def test_shared_producer_preserves_cache_order_and_pin_checks():
     order = [ENGINE.index(name) for name in (
         "Restore the pinned ARMv7 engine artifact",
+        "Restore qualified ARMv7 artifact by immutable pin",
         "Restore sealed ARMv7 compile by exact input identity",
         "Compile ARMv7 on cold miss or explicit reproducibility",
         "Verify candidate and record actual reuse mode",
