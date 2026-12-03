@@ -2,61 +2,26 @@ name: PPU release artifact
 
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - ".github/workflows/ppu-release.yml"
-      - ".github/workflows/persistent-integration-host.yml"
-      - "scripts/persistent-integration-host-readiness.py"
-      - "scripts/persistent-integration-host-preflight.py"
-      - "scripts/persistent-integration-qualification-summary.py"
-      - "scripts/ppu-runtime.py"
-      - "scripts/ppu-release.py"
-      - "scripts/ppu-z2-installer.py"
-      - "scripts/product-release.py"
-      - "scripts/ppu-armv7-runtime-acceptance.py"
-      - "scripts/ppu-armv7-runtime-lab.py"
-      - "scripts/ppu-network-phase1-acceptance.py"
-      - "scripts/ppu-network-phase2-acceptance.py"
-      - "scripts/virtual-ppu-network-lab.py"
-      - "scripts/static-ipv4-fault-injection-lab.py"
-      - "scripts/static-ipv4-fault-injection-repeatability.py"
-      - "scripts/private-ppu-evidence-verifier.py"
-      - "scripts/ci-environment-fingerprint.py"
-      - "scripts/ci/ppu-network-trigger.py"
-      - "scripts/static-ipv4-fault-helper.py"
-      - "scripts/manager-network-commissioning-crash-injector.py"
-      - "docs/deployment/ppu-runtime-packaging.md"
-      - "docs/deployment/z2-ps-installer.md"
-      - "release/**"
-      - "software/python/pyproject.toml"
-      - "software/python/plasma_core/**"
-      - "software/python/plasma_interfaces/**"
-      - "software/python/plasma_handlers/**"
-      - "software/python/plasma_opf/**"
-      - "software/python/plasma_server/**"
-      - "software/python/plasma_client/**"
-      - "software/python/plasma_manager/**"
-      - "software/python/plasma_web/**"
-      - "!software/python/plasma_web/nxp_mcxn236_blhost_compat_poc.py"
-      - "software/python/tests/test_ppu_runtime.py"
-      - "software/python/tests/test_ppu_gateway_catalog_free.py"
-      - "software/python/tests/test_ppu_armv7_runtime_acceptance.py"
-      - "software/python/tests/test_ppu_armv7_runtime_lab.py"
-      - "software/python/tests/test_ppu_network_phase1_acceptance.py"
-      - "software/python/tests/test_ppu_network_phase2_bootstrap.py"
-      - "software/python/tests/test_ppu_network_activation.py"
-      - "software/python/tests/test_ppu_network_activation_rest.py"
-      - "software/python/tests/test_virtual_ppu_network_lab.py"
-      - "software/python/tests/test_static_ipv4_fault_injection_lab.py"
-      - "software/python/tests/test_persistent_integration_host_security.py"
-      - "software/python/tests/test_ppu_release.py"
-      - "software/python/tests/test_ppu_z2_installer.py"
-      - "software/python/tests/test_manager_ps_only_topology.py"
-      - "software/python/tests/test_product_release.py"
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  workflow_call:
+    outputs:
+      identity:
+        value: ${{ jobs.build-ppu-release.outputs.identity }}
+      artifact_name:
+        value: ${{ jobs.build-ppu-release.outputs.artifact_name }}
+      archive_sha256:
+        value: ${{ jobs.build-ppu-release.outputs.archive_sha256 }}
+      source_sha:
+        value: ${{ jobs.build-ppu-release.outputs.source_sha }}
+      pr_head_sha:
+        value: ${{ jobs.build-ppu-release.outputs.pr_head_sha }}
+      producer_run_id:
+        value: ${{ jobs.build-ppu-release.outputs.producer_run_id }}
+      producer_attempt:
+        value: ${{ jobs.build-ppu-release.outputs.producer_attempt }}
+      repository:
+        value: ${{ jobs.build-ppu-release.outputs.repository }}
+      artifact_id:
+        value: ${{ jobs.build-ppu-release.outputs.artifact_id }}
 
 permissions:
   contents: read
@@ -74,18 +39,23 @@ jobs:
         id: route
         env:
           EVENT_NAME: ${{ github.event_name }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
-            network_changed=true
-            echo "Manual dispatch: heavy PPU network qualification enabled."
-          else
-            changed="$RUNNER_TEMP/ppu-release-changed-files.txt"
-            git diff --name-only "$PR_BASE_SHA" "$PR_HEAD_SHA" > "$changed"
-            echo "Changed files:"
+          comparison=""
+          if [[ "$EVENT_NAME" == "pull_request" && -n "$PR_HEAD_SHA" ]] &&
+             [[ "$(git rev-parse HEAD^2 2>/dev/null || true)" == "$PR_HEAD_SHA" ]]; then
+            comparison="$(git rev-parse HEAD^1)"
+          elif [[ "$EVENT_NAME" == "push" && "$PR_BASE_SHA" =~ ^[0-9a-f]{40}$ ]] &&
+               git cat-file -e "$PR_BASE_SHA^{commit}" 2>/dev/null; then
+            comparison="$PR_BASE_SHA"
+          fi
+          network_changed=true
+          changed="$RUNNER_TEMP/ppu-release-changed-files.txt"
+          if [[ -n "$comparison" ]] &&
+             git diff --no-renames --name-only "$comparison" HEAD > "$changed"; then
             cat "$changed"
             network_changed="$(python scripts/ci/ppu-network-trigger.py < "$changed")"
           fi
@@ -113,6 +83,16 @@ jobs:
     needs: route-ppu-network
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    outputs:
+      identity: ${{ steps.release.outputs.identity }}
+      artifact_name: ${{ steps.release.outputs.artifact_name }}
+      archive_sha256: ${{ steps.release.outputs.archive_sha256 }}
+      source_sha: ${{ steps.release.outputs.source_sha }}
+      pr_head_sha: ${{ steps.release.outputs.pr_head_sha }}
+      producer_run_id: ${{ steps.release.outputs.producer_run_id }}
+      producer_attempt: ${{ steps.release.outputs.producer_attempt }}
+      repository: ${{ steps.release.outputs.repository }}
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
 
     steps:
       - uses: actions/checkout@v4
@@ -156,11 +136,14 @@ jobs:
       - name: Build canonical linux-armv7l PPU release
         id: release
         shell: bash
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
           runtime="$RUNNER_TEMP/plasma-ppu-runtime"
           output="$RUNNER_TEMP/plasma-ppu-release"
           sha="$(git rev-parse HEAD)"
+          test "$sha" = "$GITHUB_SHA"
           version="$(python -c 'import json; print(json.load(open("release/product.json"))["product_version"])')"
           sha_prefix="${sha:0:12}"
           identity="$version-$sha_prefix"
@@ -182,6 +165,19 @@ jobs:
             sha256sum "$(basename "$installer")" > "$(basename "$installer_sidecar")"
           )
 
+          artifact_name="plasma-ppu-linux-armv7l-$identity"
+          if [ "$GITHUB_RUN_ATTEMPT" != 1 ]; then
+            artifact_name="$artifact_name-attempt-$GITHUB_RUN_ATTEMPT"
+          fi
+          digest="$(sha256sum "$archive" | cut -d ' ' -f1)"
+          echo "artifact_name=$artifact_name" >> "$GITHUB_OUTPUT"
+          echo "archive_sha256=$digest" >> "$GITHUB_OUTPUT"
+          echo "source_sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "pr_head_sha=$PR_HEAD_SHA" >> "$GITHUB_OUTPUT"
+          echo "producer_run_id=$GITHUB_RUN_ID" >> "$GITHUB_OUTPUT"
+          echo "producer_attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          echo "repository=$GITHUB_REPOSITORY" >> "$GITHUB_OUTPUT"
+          echo "PPU_PRODUCER_BUILD=1 source=$sha release_sha256=$digest" >> "$GITHUB_STEP_SUMMARY"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "identity=$identity" >> "$GITHUB_OUTPUT"
           echo "archive=$archive" >> "$GITHUB_OUTPUT"
@@ -290,6 +286,9 @@ jobs:
         run: |
           set -euo pipefail
           python scripts/ppu-network-phase1-acceptance.py \
+            --release-artifact "${{ steps.release.outputs.archive }}" \
+            --release-sidecar "${{ steps.release.outputs.sidecar }}" \
+            --release-sha256 "${{ steps.release.outputs.archive_sha256 }}" \
             --work-dir "$RUNNER_TEMP/plasma-ppu-network-phase1" \
             --report "$RUNNER_TEMP/plasma-ppu-network-phase1.json"
 
@@ -299,6 +298,9 @@ jobs:
         run: |
           set -euo pipefail
           python scripts/ppu-network-phase2-acceptance.py \
+            --release-artifact "${{ steps.release.outputs.archive }}" \
+            --release-sidecar "${{ steps.release.outputs.sidecar }}" \
+            --release-sha256 "${{ steps.release.outputs.archive_sha256 }}" \
             --work-dir "$RUNNER_TEMP/plasma-ppu-network-phase2" \
             --report "$RUNNER_TEMP/plasma-ppu-network-phase2.json"
 
@@ -324,11 +326,26 @@ jobs:
             --work-dir "$RUNNER_TEMP/plasma-static-ipv4-fault-injection" \
             --report "$RUNNER_TEMP/plasma-static-ipv4-fault-injection-repeatability.json"
 
+      - name: Assert both network reports consumed the qualified release bytes
+        if: ${{ needs.route-ppu-network.outputs.network_changed == 'true' }}
+        env:
+          EXPECTED_SHA: ${{ steps.release.outputs.archive_sha256 }}
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          root = Path(os.environ["RUNNER_TEMP"])
+          p1 = json.loads((root / "plasma-ppu-network-phase1.json").read_text())
+          p2 = json.loads((root / "plasma-ppu-network-phase2.json").read_text())
+          assert p1["release"]["sha256"] == p2["release_sha256"] == os.environ["EXPECTED_SHA"]
+          print("Network Phase 1/2 archive digest equality PASS")
+          PY
+
       - name: Upload PPU acceptance evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: plasma-ppu-acceptance-${{ steps.release.outputs.identity }}
+          name: plasma-ppu-acceptance-${{ steps.release.outputs.identity }}-attempt-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/plasma-ppu-environment-fingerprint.json
             ${{ runner.temp }}/plasma-ppu-network-phase1.json
@@ -341,9 +358,10 @@ jobs:
           retention-days: 14
 
       - name: Upload PPU release and Z2 installer kit
+        id: upload
         uses: actions/upload-artifact@v4
         with:
-          name: plasma-ppu-linux-armv7l-${{ steps.release.outputs.identity }}
+          name: ${{ steps.release.outputs.artifact_name }}
           path: |
             ${{ steps.release.outputs.archive }}
             ${{ steps.release.outputs.sidecar }}

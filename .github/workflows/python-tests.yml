@@ -39,6 +39,7 @@ on:
       - "utilities/plasmactl/backends/plasmactl-local-control-station"
       - "scripts/plasma_cs_deploy_preflight.py"
       - "scripts/control-station-runtime.py"
+      - "scripts/control-station-wheelhouse.py"
       - "scripts/render-start.sh"
       - "scripts/ci/runtime-data-root-contract.py"
       - "scripts/local-ai-harness"
@@ -84,6 +85,7 @@ on:
       - "utilities/plasmactl/backends/plasmactl-local-control-station"
       - "scripts/plasma_cs_deploy_preflight.py"
       - "scripts/control-station-runtime.py"
+      - "scripts/control-station-wheelhouse.py"
       - "scripts/render-start.sh"
       - "scripts/ci/runtime-data-root-contract.py"
       - "scripts/local-ai-harness"
@@ -103,7 +105,7 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - uses: actions/checkout@v4
@@ -128,15 +130,44 @@ jobs:
         run: bash scripts/tests/test-plasmactl-engineering-mock.sh
       - name: Install package
         run: python -m pip install -e "./software/python[dev]"
+      - name: Scope Controller wheelhouse acceptance
+        id: wheelhouse-scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          comparison=""
+          if [ "$EVENT_NAME" = pull_request ] && [ -n "$PR_HEAD_SHA" ] &&
+             [ "$(git rev-parse HEAD^2 2>/dev/null || true)" = "$PR_HEAD_SHA" ]; then
+            comparison="$(git rev-parse HEAD^1)"
+          elif [ "$EVENT_NAME" = push ] && [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] &&
+               git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            comparison="$BASE_SHA"
+          fi
+          required=true
+          if [ -n "$comparison" ] && changes="$(git diff --no-renames --name-only "$comparison" HEAD)"; then
+            required=false
+            if printf '%s\n' "$changes" | grep -Eq '^(software/python/(plasma_(core|interfaces|handlers|opf|server|client|web|manager)/|pyproject\.toml$|README\.md$|tests/test_control_station_.*\.py$|tests/test_manager_asgi.*\.py$)|scripts/control-station-(runtime|wheelhouse)\.py$|\.github/workflows/python-tests\.yml$)'; then
+              required=true
+            fi
+          fi
+          echo "required=$required" >> "$GITHUB_OUTPUT"
+          echo "Controller product wheelhouse acceptance required: $required" >> "$GITHUB_STEP_SUMMARY"
       - name: Build Controller candidate offline wheelhouse (connected publisher)
+        if: steps.wheelhouse-scope.outputs.required == 'true'
         run: >-
           python scripts/control-station-wheelhouse.py build
           --project software/python --wheelhouse "${{ runner.temp }}/controller-wheelhouse"
       - name: Install Controller wheelhouse with OS network denied (host-only)
+        if: steps.wheelhouse-scope.outputs.required == 'true'
         run: |
           sudo unshare --net -- "$(command -v python)" scripts/control-station-wheelhouse.py install \
             --wheelhouse "$RUNNER_TEMP/controller-wheelhouse" --venv "$RUNNER_TEMP/controller-offline-venv"
       - name: Smoke installed Manager ASGI with loopback only (host-only)
+        if: steps.wheelhouse-scope.outputs.required == 'true'
         run: |
           sudo unshare --net -- bash -c 'ip link set lo up; exec "$@"' _ \
             "$(command -v python)" scripts/control-station-wheelhouse.py smoke \
@@ -170,85 +201,123 @@ jobs:
       - name: Controller source LOC baseline and candidate inventory
         if: github.event_name == 'pull_request' && github.event.pull_request.number == 1599
         run: python scripts/controller-source-loc.py --baseline 0c24012aebf49198f73b4873f129ef942546789c --candidate "${{ github.event.pull_request.head.sha }}"
+      - name: Scope fixed x86 RPC test tool
+        id: rpc-scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          compare=""
+          if [ "$EVENT_NAME" = pull_request ] &&
+             [ "$(git rev-parse HEAD^2 2>/dev/null || true)" = "$PR_HEAD_SHA" ] &&
+             [ -n "$PR_HEAD_SHA" ]; then
+            compare="$(git rev-parse HEAD^1)"
+          elif [ "$EVENT_NAME" = push ] &&
+               [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] &&
+               git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            compare="$BASE_SHA"
+          fi
+          required=true
+          if [ -n "$compare" ] && changes="$(git diff --no-renames --name-only "$compare" HEAD)"; then
+            required=false
+            if printf '%s\n' "$changes" | grep -Eq '^(software/python/plasma_interfaces/|software/python/tests/test_openocd_rpc_worker_real\.py$|software/python/pyproject\.toml$|\.github/workflows/python-tests\.yml$)'; then
+              required=true
+            fi
+          fi
+          echo "required=$required" >> "$GITHUB_OUTPUT"
+      - name: Test real Tcl RPC using pinned Ubuntu x86 OpenOCD
+        if: steps.rpc-scope.outputs.required == 'true'
+        run: |
+          set -euo pipefail
+          # Test tool only: upstream distro binary, no plasma_swd/PPU claim.
+          # https://packages.ubuntu.com/noble/amd64/openocd/download
+          version=0.12.0-1build2
+          expected=a4af4cfc6f280c508d3053141f2cb5fdf05e0f06e3158fade4e1612bf260c317
+          test "$(dpkg --print-architecture)" = amd64
+          test "$(lsb_release -cs)" = noble
+          sudo apt-get update -qq
+          mkdir -p "$RUNNER_TEMP/openocd-rpc-tool"
+          cd "$RUNNER_TEMP/openocd-rpc-tool"
+          apt-get download "openocd:amd64=$version"
+          deb="openocd_${version}_amd64.deb"
+          printf '%s  %s\n' "$expected" "$deb" | sha256sum --strict -c -
+          sudo apt-get install -y --no-install-recommends "./$deb"
+          test "$(dpkg-query -W -f='${Version}' openocd)" = "$version"
+          export PLASMA_TEST_OPENOCD=/usr/bin/openocd
+          export PLASMA_TEST_OPENOCD_SCRIPTS=/usr/share/openocd/scripts
+          "$PLASMA_TEST_OPENOCD" --version 2>&1 | grep -F 'Open On-Chip Debugger 0.12.0'
+          "$PLASMA_TEST_OPENOCD" -c 'adapter list' -c shutdown 2>&1 | grep -w dummy
+          cd "$GITHUB_WORKSPACE"
+          python -m pytest -q software/python/tests/test_openocd_rpc_worker_real.py
       - name: Run pytest (PS / Python only; PL covered by pl-*.yml)
         # CI suite routing is owned by software/python/tests/conftest.py.
         # Packaging runs explicitly; ICPN/SQLite has a dedicated path-filtered job.
         run: python -m pytest -q software/python/tests --plasma-ci-suite=general --durations=30
 
 
-  # Existing hosted source-test workflow; source-locked native OpenOCD
-  # adapter registration is tested without a self-hosted host or DUT.
+  # Product OpenOCD integration and adapter admission are qualified by the
+  # canonical Unified Engine workflow. This job only verifies ARMv7 C objects;
+  # never fetch, configure, or build a second x86 OpenOCD executable here.
   swd-openocd-native:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Scope native OpenOCD source build
+      - name: Scope ARMv7 native ABI checks
         id: scope
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          # Unknown base must build, never silently bypass source validation.
-          required=false
-          if [ -z "${BASE_SHA}" ] || ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
-            required=true
-          else
-            changed="$(git diff --name-only "${BASE_SHA}" HEAD)"
-            if printf '%s\n' "${changed}" | grep -Eq '^(software/native/swd/|software/native/pin_router/|scripts/ci/inject-plasma-openocd5088-native.py|software/python/tests/test_swd_native_c_compilation.py)'; then
+          # GitHub PR checkout is a synthetic merge against current main.
+          # Its first parent is the exact tested base, not a stale event SHA.
+          # Unknown or inconsistent identities must validate, never bypass.
+          comparison=""
+          if [ "$EVENT_NAME" = pull_request ]; then
+            if [[ "$PR_HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] &&
+               git cat-file -e "$PR_HEAD_SHA^{commit}" 2>/dev/null; then
+              if [ "$(git rev-parse HEAD^2 2>/dev/null || true)" = "$PR_HEAD_SHA" ]; then
+                comparison="$(git rev-parse HEAD^1)"
+              elif [ "$(git rev-parse HEAD)" = "$PR_HEAD_SHA" ] &&
+                   [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] &&
+                   git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+                comparison="$(git merge-base "$BASE_SHA" HEAD || true)"
+              fi
+            fi
+          elif [ "$EVENT_NAME" = push ] &&
+               [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] &&
+               git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            comparison="$BASE_SHA"
+          fi
+          required=true
+          if [ -n "$comparison" ] &&
+             changed="$(git diff --name-only --no-renames "$comparison" HEAD)"; then
+            required=false
+            if printf '%s\n' "$changed" | grep -Eq '^(software/native/swd/|software/native/pin_router/|scripts/ci/inject-plasma-openocd5088-native\.py$|software/python/tests/test_swd_native_c_compilation\.py$)'; then
               required=true
-            elif printf '%s\n' "${changed}" | grep -Fxq '.github/workflows/python-tests.yml'; then
-              # Changes to the Python job must not cold-build Native OpenOCD.
-              # A change to this native job (including its recipe) must rebuild.
-              if ! git cat-file -e "${BASE_SHA}:.github/workflows/python-tests.yml" 2>/dev/null; then
+            elif printf '%s\n' "$changed" | grep -Fxq '.github/workflows/python-tests.yml'; then
+              before="$(git show "$comparison:.github/workflows/python-tests.yml" 2>/dev/null | sed -n '/^  swd-openocd-native:/,$p' || true)"
+              after="$(sed -n '/^  swd-openocd-native:/,$p' .github/workflows/python-tests.yml)"
+              if [ -z "$before" ] || [ -z "$after" ] || [ "$before" != "$after" ]; then
                 required=true
-              else
-                before="$(git show "${BASE_SHA}:.github/workflows/python-tests.yml" | sed -n '/^  swd-openocd-native:/,$p')"
-                after="$(sed -n '/^  swd-openocd-native:/,$p' .github/workflows/python-tests.yml)"
-                if [ -z "${before}" ] || [ -z "${after}" ] || [ "${before}" != "${after}" ]; then
-                  required=true
-                fi
               fi
             fi
           fi
-          echo "required=${required}" >> "${GITHUB_OUTPUT}"
-          echo "Native OpenOCD source build required: ${required}" >> "${GITHUB_STEP_SUMMARY}"
-      - name: Install upstream OpenOCD build requirements
+          echo "required=$required" >> "$GITHUB_OUTPUT"
+          echo "ARMv7 native ABI checks required: $required (comparison: ${comparison:-unknown})" >> "$GITHUB_STEP_SUMMARY"
+      - name: Install ARMv7 cross compiler only
         if: steps.scope.outputs.required == 'true'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
-            autoconf automake libtool pkg-config make gcc git \
-            libusb-1.0-0-dev libftdi1-dev libhidapi-dev \
             gcc-arm-linux-gnueabihf binutils-arm-linux-gnueabihf libc6-dev-armhf-cross
-      - name: Fetch exact original OpenOCD and inject reviewed PLASMA files
-        if: steps.scope.outputs.required == 'true'
-        env:
-          OPENOCD_SHA: 5088db4c9154ca833c6d558381074b33672e127a
-        run: |
-          set -euo pipefail
-          git init "${RUNNER_TEMP}/openocd-pinned"
-          git -C "${RUNNER_TEMP}/openocd-pinned" remote add origin https://github.com/openocd-org/openocd.git
-          git -C "${RUNNER_TEMP}/openocd-pinned" fetch --no-tags --depth 1 origin "${OPENOCD_SHA}"
-          git -C "${RUNNER_TEMP}/openocd-pinned" checkout --detach FETCH_HEAD
-          git -C "${RUNNER_TEMP}/openocd-pinned" submodule update --init --depth 1 jimtcl
-          python scripts/ci/inject-plasma-openocd5088-native.py \
-            --openocd "${RUNNER_TEMP}/openocd-pinned" --plasma "${GITHUB_WORKSPACE}"
-      - name: Configure and build exact-source native OpenOCD
-        if: steps.scope.outputs.required == 'true'
-        run: |
-          set -euo pipefail
-          cd "${RUNNER_TEMP}/openocd-pinned"
-          ./bootstrap
-          ./configure --disable-werror --enable-internal-jimtcl --disable-internal-libjaylink
-          make -j2
-          test -x src/openocd
       - name: ARMv7 native v5 MMIO word width and DMB inspection
         if: steps.scope.outputs.required == 'true'
         run: |
@@ -281,36 +350,3 @@ jobs:
           sha256sum "${RUNNER_TEMP}/plasma-v5-ps-mapping.o"
           echo "C Root identity comparison: compile PASS; current PL/AXI facts: UNPROVEN" >> "${GITHUB_STEP_SUMMARY}"
           echo "Device mapping attributes / AXI completion / HIL: NOT_RUN" >> "${GITHUB_STEP_SUMMARY}"
-      - name: Verify selectable SWD adapter but no unowned device admission
-        if: steps.scope.outputs.required == 'true'
-        run: |
-          set -euo pipefail
-          cd "${RUNNER_TEMP}/openocd-pinned"
-          set +e
-          src/openocd -s tcl -d2 -c 'adapter list' -c shutdown \
-            > "${RUNNER_TEMP}/plasma-openocd-list.log" 2>&1
-          list_status=$?
-          src/openocd -s tcl -d2 -c 'adapter driver plasma_swd' -c 'transport select swd' -c shutdown \
-            > "${RUNNER_TEMP}/plasma-openocd-select.log" 2>&1
-          select_status=$?
-          src/openocd -s tcl -d2 -c 'adapter driver plasma_swd' -c 'transport select swd' -c init -c shutdown \
-            > "${RUNNER_TEMP}/plasma-openocd-no-owner.log" 2>&1
-          unowned_status=$?
-          set -e
-          echo "list_status=${list_status} select_status=${select_status} unowned_status=${unowned_status}"
-          cat "${RUNNER_TEMP}/plasma-openocd-list.log"
-          cat "${RUNNER_TEMP}/plasma-openocd-select.log"
-          cat "${RUNNER_TEMP}/plasma-openocd-no-owner.log"
-          if [ "${list_status}" -ne 0 ] || [ "${select_status}" -ne 0 ]; then
-            echo 'FAIL: source-locked selectable OpenOCD adapter CLI' >&2
-            exit 1
-          fi
-          if ! grep -q plasma_swd "${RUNNER_TEMP}/plasma-openocd-list.log"; then
-            echo 'FAIL: plasma_swd not listed as a native driver' >&2
-            exit 1
-          fi
-          if [ "${unowned_status}" -eq 0 ]; then
-            echo 'FAIL: unleased native SWD adapter initialized' >&2
-            exit 1
-          fi
-          echo PLASMA_OPENOCD5088_EXACT_SOURCE_BUILD_AND_NO_OWNER_DENY_PASS

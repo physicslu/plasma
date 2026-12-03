@@ -287,3 +287,43 @@ data/device-catalog/production/icpn-v1-manifest.json
 - [IC Support Runtime Resolver Foundation](ic-support-runtime-resolver.md)
 - [Product Deployment Foundation](../deployment/product-deployment-foundation.md)
 - [Product Release Format v1](../deployment/product-release-format.md)
+
+## Component build domains (CBO-1A)
+
+Build routing is narrower than the four existing CI workstreams; those
+workstream owners are unchanged. A trigger may select a source/compatibility
+test without authorizing a production build or deployment.
+
+| Domain | Actual input boundary | Producer / acceptance |
+| --- | --- | --- |
+| Console / IC Selector UI | Web sources, npm lock, Node and build config | Web validation; explicit Controller packaging |
+| Manager | Shared Python distribution, Python ABI, platform, dependency resolution | Controller wheelhouse; explicit packaging |
+| ICPN | Catalog data, source-reviewed qualification, SQLite publisher/schema | Catalog / ICPN SQLite CI; independent publication |
+| PS Runtime | PPU packages minus the explicit Catalog-only exclusion list; full-copy control plane | Reusable PPU release producer; Z2 PS kit consumes same-run archive |
+| Bootstrap | Factory control-plane source inventory and diagnostic kit | Bootstrap regression and factory bundle |
+| FPGA Root | Privileged code closure, protected entry and verifier/installer | Bootstrap and full-copy payload validation; separate installed Root identity |
+| CPython | Source pin, version, toolchain and build recipe | Z2 PS release; exact build cache |
+| OpenOCD | Native/compiler inputs and separate packaging/qualification inputs | Existing reusable Engine workflow; #1626 |
+| PL | Project RTL, XDC, IP/BD, Tcl, board and Vivado | PL host CI; explicit authorized host build |
+| Engineering Tools | SWPC-specific operators, runner, dispatcher and archive tools | Existing tool/contract tests; no product build unless actually shipped or a build input |
+| Demo Mock | Demo-only configuration and harness vs shared product Mock implementation | Mock CD / browser and explicit demo build; shared shipped code remains a product input |
+| Test Infrastructure | Fixtures, tests, CI harnesses and source contracts | Relevant existing test owner; build only if needed to exercise the affected contract |
+
+The Z2 kit ships only the Z2 PS backend of plasmactl, not every backend.
+PPU Runtime excludes the exact Catalog-only modules declared by its existing
+packager. The existing Bootstrap installer control-plane inventory is the
+authority for positive release triggers; do not drop full-copy dependencies
+when narrowing paths. The product Mock PPU currently lives in the shared
+Python distribution and PPU package tree: it is not yet a physically separate
+demo artifact, and cannot be excluded by its filename. No demo behavior or
+packaging format is changed here.
+
+The Controller wheelhouse acceptance runs only on distribution or relevant
+packaging inputs; generic source/CLI regression still runs. Web's integration
+backend source contract can run alone without the Web build. Unknown Git
+diff identity defaults to validation, not skipping. Release-only and
+platform-specific package acceptance remains explicit. CBO-1B unifies the PPU producer and preserves the existing Engine cache contract. Cross-run component artifact caching remains separate CBO work.
+
+### CBO-1B single PPU producer
+
+The existing Z2 PS workflow owns the union of the former automatic PPU and Z2 inputs. Its original Z2 paths retain Kit scope; the marked PPU-only additions select acceptance without unnecessary Python/Engine/Kit jobs. Unknown diff identity and manual Z2 dispatch select the full Kit. The existing PPU release workflow is reusable/manual only; standalone dispatch remains explicit. The PPU producer builds and qualifies once, then publishes immutable same-run bytes. ARMv7, Network Phase 1/2 and the Kit use those bytes (tests may still create isolated packager fixtures). The Kit verifies exact source SHA, producer identity and digest. No deployment, new Root authority, or cross-run cache follows from a CI PASS.

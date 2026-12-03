@@ -283,18 +283,21 @@ def test_registry_parsers():
     assert MODULE.flash_driver_registry(drivers) == ["rp2xxx", "stm32f1x"]
 
 
-def test_repository_unified_pins_cover_both_architectures():
+def test_repository_production_pin_tracks_armv7_and_historical_x86_is_well_formed():
     pins = json.loads(PINS.read_text())
     assert pins["schema"] == "plasma.openocd.unified-engine-artifact-pins.v1"
     for arch in ("x86_64", "armv7l"):
         pin = pins["artifacts"][arch]
         assert pin["engine_id"].startswith("0.12.0+dev-5088db4c9154-")
         assert pin["engine_id"].endswith(pin["payload_sha256"][:16])
-        assert pin["build_inputs_sha256"] == MODULE.engine_build_inputs(
-            INPUTS, architecture=arch)["build_inputs_sha256"]
-        for key in ("binary_sha256", "artifact_sha256", "admission_sha256"):
+        # x86 is historical qualification evidence, not a current product
+        # compile identity or the independently pinned RPC test tool.
+        for key in ("build_inputs_sha256", "binary_sha256", "artifact_sha256", "admission_sha256"):
             assert len(pin[key]) == 64
-        assert pin["admission_sha256"] == MODULE._sha256(ROOT / "scripts/z2/plasma_swd_site_admission.py")
+        if arch == "armv7l":
+            assert pin["build_inputs_sha256"] == MODULE.engine_build_inputs(
+                INPUTS, architecture=arch)["build_inputs_sha256"]
+            assert pin["admission_sha256"] == MODULE._sha256(ROOT / "scripts/z2/plasma_swd_site_admission.py")
 
 
 def test_consistently_forged_admission_still_fails_payload_identity(tmp_path, fake_host):

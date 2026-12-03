@@ -8,7 +8,7 @@
       "binary_sha256": "a5771c389b7a7cb07fc31d8003dc84cb7f271b6d1622e78eb80f7441fb3592bd",
       "admission_sha256": "042166c22d0bbb1417d5162c0393a64c301cdef9a84fc8471e851f29d7e7051f",
       "build_inputs_sha256": "a11190411112ce8b968c6b0b4adbf9ee81db031991beef36b907135030cce361",
-      "artifact_sha256": "e1ec78e849fa821ed81a5abf3641aa68df802d2fc5508ad747277f8711ea3a77"
+      "artifact_sha256": "ab10b1306fab516a5c227fb0e48682778e4370909078823c7bb69a66947e95de"
     },
     "armv7l": {
       "engine_id": "0.12.0+dev-5088db4c9154-a6f5c8d07442abea",
@@ -16,13 +16,13 @@
       "binary_sha256": "18b027e6fd939e94877c4dc588831311de4cd5725de37bfdbf9bf588fae27e29",
       "admission_sha256": "042166c22d0bbb1417d5162c0393a64c301cdef9a84fc8471e851f29d7e7051f",
       "build_inputs_sha256": "26c116ecbea58b46f36e978f5721d42e06f25bf0c7e4015824f20d8faee27bfc",
-      "artifact_sha256": "bb4fd0e83127c1bf181b9b6762a076741766b69a42d94cdee711caee2262dea0"
+      "artifact_sha256": "e82607d4e53d1d6699438873d053ffc956e4c881c1b75533c512d63292fb9d3c"
     }
   },
   "provenance": {
-    "reproducibility_run": "46845329764",
+    "reproducibility_run": "47061008476",
     "independent_replicas": 2,
     "x86_64_also_reproduced_on": "CI replicas a/b only (IP-2D re-pin; no SWPC local compile)",
-    "note": "IP-2D re-pin (Pin Router ABI 2.0 C core, SWD route SAFETY_LOST, ps_owner/ps_mapping). x86_64 and armv7l each from CI run 46845329764 replicas a/b, byte-identical per architecture."
+    "note": "Current Ubuntu toolchain package revisions changed archive metadata only. CI run 47061008476 built byte-identical replicas and passed both architecture qualification jobs; binary_sha256, payload_sha256 and engine_id stayed unchanged. This pin update is for artifact bytes."
   }
 }
