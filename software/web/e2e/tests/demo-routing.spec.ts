@@ -33,6 +33,14 @@ test("demo entry exposes only canonical Product Modes in top-level navigation", 
   const engineering = page.locator('a.demoCard[href="/engineering"]');
   await expect(production).toHaveAttribute("href", "/fleet");
   await expect(engineering).toHaveAttribute("href", "/engineering");
+  const entryCards = page.locator("a.demoCard");
+  await expect(entryCards).toHaveCount(6);
+  const expectedRoutes = ["/fleet", "/engineering", "/devices", "/documents", "/ic-management", "/fleet/mock"];
+  for (const [index, route] of expectedRoutes.entries()) {
+    await expect(entryCards.nth(index)).toHaveAttribute("href", route);
+    await expect(entryCards.nth(index).locator(".demoCardHead span")).toHaveText(String(index + 1).padStart(2, "0"));
+  }
+  await expect(entryCards.last().getByRole("heading", { name: "PMode Mock", exact: true })).toBeVisible();
   await expect(page.locator(".demoCard dl"), "Mode cards must not expose obsolete implementation metadata").toHaveCount(0);
   await expect(production.getByText("production", { exact: true })).toHaveCount(0);
   await expect(engineering.getByText("engineering", { exact: true })).toHaveCount(0);
