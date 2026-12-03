@@ -268,4 +268,3 @@ def get_default_stm32f3_qualification_provider():
         return Stm32F3QualificationProvider(root, get_default_device_catalog())
     except (QualificationError, OSError, KeyError, TypeError, ValueError) as exc:
         raise DeviceCatalogIntegrityError(str(exc)) from exc
-
