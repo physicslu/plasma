@@ -166,15 +166,77 @@ class FlashProfile:
 
 
 @dataclass(frozen=True)
+class MemoryProfile:
+    """A byte-addressable no-erase Profile v2, bound to an installed adapter.
+
+    Retain the canonical snapshot, not a mutable settings dict. No OpenOCD
+    target configuration or fictitious erase range is needed.
+    """
+    icpn: str
+    address: int
+    size: int
+    operations: tuple[str, ...]
+    canonical_json: bytes
+
+    @property
+    def settings(self) -> dict[str, Any]:
+        return json.loads(self.canonical_json)["provider"]["settings"]
+
+    def check_range(self, address: object, length: object) -> None:
+        _require(type(address) is int and type(length) is int
+                 and length > 0 and self.address <= address
+                 and address + length <= self.address + self.size,
+                 "MEMORY_RANGE_INVALID")
+
+
+def parse_memory_profile(raw: object, route: Mapping[str, Any],
+                         adapter: Any) -> MemoryProfile:
+    """Only a trusted, explicitly installed adapter can admit a neutral profile."""
+    from plasma_opf.profile_v2 import ProfileV2Error, parse_profile_v2
+    binding = (route["provider_package"], route["transport"], route["driver_abi"])
+    _require(binding in getattr(adapter, "provider_bindings", ()),
+             "PROVIDER_ADAPTER_MISMATCH")
+    try:
+        snapshot = parse_profile_v2(raw)
+    except ProfileV2Error as exc:
+        raise SiteWorkerDenied("PROFILE_INVALID") from exc
+    doc = snapshot.data
+    regions = doc["memory"]["regions"]
+    _require(doc["provider"]["id"] == route["provider_package"]
+             and doc["identity"]["profile_id"] == route["profile_package"]
+             and len(regions) == 1
+             and doc["completion"]["permitted"] == [NO_RESET]
+             and doc["hardware"]["power_source"] == "external",
+             "PROVIDER_PROFILE_MISMATCH")
+    region = regions[0]
+    ops = tuple(route["operations"]) if route["operation"] == PROGRAMMING else ("read",)
+    _require("erase" not in region["operations"] and set(ops) <= set(region["operations"])
+             and region["program_unit"] == region["erase_unit"] == 1
+             and route["max_image_bytes"] <= region["size"],
+             "PROVIDER_PROFILE_MISMATCH")
+    flow = doc["workflows"].get(route["operation"])
+    _require(flow is not None and len(flow["steps"]) == 1
+             and flow["steps"][0]["type"] == "provider.execute"
+             and flow["steps"][0]["procedure"] == route["operation"]
+             and set(ops) <= set(flow["steps"][0].get("operations", ops)),
+             "PROVIDER_PROFILE_MISMATCH")
+    return MemoryProfile(doc["identity"]["manufacturer_icpn"], region["address"],
+                         region["size"], tuple(region["operations"]), snapshot.canonical_json)
+
+
+@dataclass(frozen=True)
 class FlashImage:
     """Exact Job Image bytes bound to the Job's verified write address."""
-    profile: FlashProfile
+    profile: FlashProfile | MemoryProfile
     payload: bytes
     sha256: str
     load_address: int
 
     def __post_init__(self) -> None:
-        self.profile.flash_window(self.load_address, len(self.payload))
+        if isinstance(self.profile, MemoryProfile):
+            self.profile.check_range(self.load_address, len(self.payload))
+        else:
+            self.profile.flash_window(self.load_address, len(self.payload))
 
     @property
     def icpn(self) -> str:
@@ -182,13 +244,14 @@ class FlashImage:
 
     @property
     def erase_range(self) -> tuple[int, int]:
+        _require(isinstance(self.profile, FlashProfile), "ERASE_NOT_SUPPORTED")
         return self.profile.flash_window(self.load_address, len(self.payload))
 
 
 @dataclass(frozen=True)
 class FlashRange:
     """Exact Job range of an ``erase`` or ``read`` (no Image), bound once."""
-    profile: FlashProfile
+    profile: FlashProfile | MemoryProfile
     operation: str
     address: int
     length: int
@@ -197,6 +260,11 @@ class FlashRange:
         profile = self.profile
         _require(self.operation in ("erase", "read") and type(self.address) is int
                  and type(self.length) is int, "FLASH_RANGE_INVALID")
+        if isinstance(profile, MemoryProfile):
+            _require(self.operation == "read" and "read" in profile.operations,
+                     "OPERATION_DENIED")
+            profile.check_range(self.address, self.length)
+            return
         offset = self.address - profile.flash_base
         _require(self.length > 0 and offset >= 0
                  and offset + self.length <= profile.flash_size, "FLASH_RANGE_INVALID")
@@ -355,7 +423,7 @@ class _Session:
     sealed_during: set[int] = field(default_factory=set)
     image: FlashImage | None = None
     flash_range: FlashRange | None = None
-    profile: FlashProfile | None = None
+    profile: FlashProfile | MemoryProfile | None = None
     provider_route: Mapping[str, Any] | None = None
 
 
@@ -553,10 +621,15 @@ class SiteWorkerCore:
                 _require(self.clock() < s.expires, "SESSION_EXPIRED")
                 profile = s.profile
                 _require(profile is not None, "PROFILE_NOT_BOUND")
-                _require(0 < size <= profile.flash_size, "IMAGE_SIZE_INVALID")
-                # The Worker re-derives the whole erase window itself; the
-                # Runtime's address is never trusted without this check.
-                erase_address, erase_length = profile.flash_window(load_address, size)
+                # Bind the actual range; only Flash needs a rounded erase window.
+                if isinstance(profile, MemoryProfile):
+                    profile.check_range(load_address, size)
+                    extra = {}
+                else:
+                    _require(0 < size <= profile.flash_size, "IMAGE_SIZE_INVALID")
+                    erase_address, erase_length = profile.flash_window(load_address, size)
+                    extra = {"target_config": profile.target_config,
+                             "erase_address": erase_address, "erase_length": erase_length}
                 if s.provider_route is not None:
                     _require(size <= s.provider_route["max_image_bytes"], "IMAGE_SIZE_INVALID")
                 # Only the trusted Runtime stages this exact Job-owned image.
@@ -584,10 +657,8 @@ class SiteWorkerCore:
                 ), "PPU_IMAGE_OR_TARGET_CONFLICT")
                 s.image = FlashImage(profile, payload, digest, load_address)
                 return {"job_id": s.job_id, "icpn": profile.icpn,
-                        "target_config": profile.target_config,
                         "image_sha256": digest, "image_size": size,
-                        "load_address": load_address, "erase_address": erase_address,
-                        "erase_length": erase_length, "bound": True}
+                        "load_address": load_address, "bound": True, **extra}
         if op == "bind_range":
             _require(set(request) == {"protocol", "op", "session_id", "address", "length"}
                      and type(request["session_id"]) is str
@@ -613,7 +684,8 @@ class SiteWorkerCore:
                 s.flash_range = FlashRange(profile, operation,
                                            request["address"], request["length"])
                 return {"job_id": s.job_id, "icpn": profile.icpn,
-                        "target_config": profile.target_config, "operation": operation,
+                        **({"target_config": profile.target_config}
+                           if isinstance(profile, FlashProfile) else {}), "operation": operation,
                         "address": s.flash_range.address, "length": s.flash_range.length,
                         "bound": True}
         if op == "run":
@@ -685,7 +757,11 @@ class SiteWorkerCore:
         if package:
             _require(type(request["pgid"]) is int and request["pgid"] > 1
                      and type(request["uid"]) is int and request["uid"] > 0, "REQUEST_INVALID")
-        profile = parse_flash_profile(request["profile"]) if "profile" in request else None
+        raw_profile = request.get("profile")
+        neutral = type(raw_profile) is dict and raw_profile.get("schema") == "plasma.programming-profile.v2"
+        _require(not neutral or (not package and route is not None), "PROFILE_INVALID")
+        profile = (None if neutral or "profile" not in request
+                   else parse_flash_profile(raw_profile))
         if route is not None:
             _require(type(route) is dict and set(route) == {
                 "asset_set_sha256", "provider_package", "profile_package",
@@ -709,6 +785,11 @@ class SiteWorkerCore:
                      and (route["driver_abi"] is None or type(route["driver_abi"]) is str)
                      and (route["fpga_package"] is None or type(route["fpga_package"]) is str),
                      "PROVIDER_ROUTE_INVALID")
+            if neutral:
+                profile = parse_memory_profile(raw_profile, route, self.adapter)
+            elif getattr(self.adapter, "provider_bindings", ()):
+                # A neutral-only adapter cannot silently execute a Flash route.
+                raise SiteWorkerDenied("PROVIDER_PROFILE_MISMATCH")
             if route["operation"] in FLASH_OPERATIONS:
                 _require(profile is not None, "PROFILE_REQUIRED")
             deadline = request["deadline_monotonic"]
@@ -791,6 +872,8 @@ class SiteWorkerCore:
                  or finalization in getattr(self.adapter, "finalizations", ()),
                  "FINALIZATION_UNSUPPORTED")
         with self._lock:
+            _require(not isinstance(s.profile, MemoryProfile) or finalization == NO_RESET,
+                     "FINALIZATION_UNSUPPORTED")
             _require(not s.closed, "SESSION_CLOSED")
             _require(self.clock() < s.expires, "SESSION_EXPIRED")
             _require(site in s.sites, "SITE_NOT_AUTHORIZED")

@@ -181,3 +181,104 @@ def test_exact_datasheet_profile_bundle_binding_plan_and_provider():
     altered = dict(resource, constraints=dict(resource["constraints"], memory_size=257))
     with pytest.raises(b.BundleBuildError, match="RESOURCE_NEUTRAL_PROFILE_MISMATCH"):
         b.parse_resource_set(altered)
+
+
+@pytest.mark.parametrize("fault", [None, "receipt", "unknown", "wrong-provider"])
+def test_neutral_profile_c3_worker_reuses_job_guard_and_receipt(tmp_path, monkeypatch, fault):
+    """Existing C-3 Core with an explicitly injected simulated EEPROM adapter."""
+    import base64
+    import hashlib
+    import json
+    import os
+    from pathlib import Path
+    import sys
+    import time
+    from plasma_opf import bundle_v3 as b
+
+    root = Path(__file__).resolve().parents[3]
+    monkeypatch.syspath_prepend(str(root / "scripts"))
+    import ppu_site_worker as worker
+
+    route = b.load_route(root / "examples/opf-at24c02c-host-only-route.json")
+    doc = route.programming_profile
+    image = bytes(range(256))
+    digest = hashlib.sha256(image).hexdigest()
+    job = "eeprom-host-job"
+    image_root = tmp_path / "images"
+    image_root.mkdir()
+    (image_root / (job + ".bin")).write_bytes(image)
+
+    class Adapter:
+        name = "simulated-eeprom"
+        supported_sites = frozenset({1})
+        operations = frozenset({"programming", "read"})
+        provider_bindings = frozenset({("eeprom-24c", "fpga", "host-only-iic:1")})
+        calls = 0
+
+        def identity(self):
+            return {"host_only": True}
+
+        def startup_sealed_sites(self):
+            return set()
+
+        def run(self, site, operation, *, deadline, cancel, image=None,
+                flash_range=None, operations=None):
+            self.calls += 1
+            assert (tmp_path / "seals" / "site1.sealed").is_file()
+            assert site == 1 and operation == "programming"
+            assert isinstance(image.profile, worker.MemoryProfile)
+            assert operations == ("program", "verify")
+            assert not cancel.is_set()
+            if fault == "unknown":
+                raise worker.TransportUnknown("SIMULATED_IIC_UNKNOWN")
+            p, fake = setup(EepromGeometry(**image.profile.settings))
+            p.program(image.load_address, image.payload, deadline=1)
+            actual = p.verify(image.load_address, image.payload, deadline=1)
+            return {"result": "PASS", "safe_off": True, "operations": list(operations),
+                    "steps": {"program": {"write_address": image.load_address,
+                                         "bytes_written": len(image.payload)},
+                              "verify": {"verify_address": image.load_address,
+                                         "bytes_verified": len(actual),
+                                         "readback_sha256": ("0" * 64 if fault == "receipt"
+                                                             else hashlib.sha256(actual).hexdigest())}},
+                    "finalization": {"requested": "NO_RESET", "execution": "NOT_REQUESTED",
+                                     "observed_target_state": "NOT_OBSERVED"}}
+
+    adapter = Adapter()
+    core = worker.SiteWorkerCore(adapter, runtime_pid=os.getpid,
+                                lease_verifier=lambda j, kind: j == job,
+                                seal_dir=tmp_path / "seals", image_root=image_root)
+
+    def call(op, **fields):
+        return core.handle({"protocol": worker.PROTOCOL, "op": op, **fields},
+                           (os.getpid(), os.getuid(), os.getgid()), "control")
+
+    wire = {"asset_set_sha256": "a" * 64, "provider_package": route.provider_id,
+            "profile_package": route.profile_id, "descriptor_sha256": "b" * 64,
+            "options_schema_sha256": "c" * 64, "options_sha256": "d" * 64,
+            "operation": "programming", "operations": ["program", "verify"],
+            "site_id": 1, "transport": "fpga", "driver_abi": "host-only-iic:1",
+            "fpga_package": None, "max_image_bytes": 256}
+    if fault == "wrong-provider":
+        wire["driver_abi"] = "wrong:1"
+    opened = call("open_job_session", job_id=job, sites=[1], max_runtime_s=10,
+                  provider_route=wire, profile=doc, deadline_monotonic=time.monotonic() + 5)
+    if fault == "wrong-provider":
+        assert opened == {"ok": False, "error": "PROVIDER_ADAPTER_MISMATCH"}
+        assert adapter.calls == 0
+        return
+    assert opened["ok"], opened
+    sid = opened["result"]["session_id"]
+    bound = call("bind_image", session_id=sid, image_sha256=digest,
+                 image_size=len(image), load_address=0)
+    assert bound["ok"] and "target_config" not in bound["result"]
+    assert "erase_length" not in bound["result"]
+    result = call("run", session_id=sid, site=1, operation="programming")
+    assert adapter.calls == 1
+    if fault is None:
+        assert result["ok"] and result["result"]["result"] == "PASS"
+    else:
+        assert not result["ok"] and result["error"].startswith("OUTCOME_UNKNOWN_SITE_SEALED:")
+    closed = call("close_session", session_id=sid)
+    assert closed["ok"]
+    assert closed["result"]["sealed_sites"] == ([] if fault is None else [1])
