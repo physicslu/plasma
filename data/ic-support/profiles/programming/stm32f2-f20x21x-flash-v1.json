@@ -1,0 +1,179 @@
+{
+  "schema_version": "0.1.0",
+  "profile_id": "stm32f2-f20x21x-flash-v1",
+  "kind": "programming",
+  "status": "reviewed_source_only",
+  "provider_source_lock_id": "plasma-openocd-stm32f2-5088-v1",
+  "scope": {
+    "manufacturer": "STMicroelectronics",
+    "series": [
+      "STM32F205",
+      "STM32F207",
+      "STM32F215",
+      "STM32F217"
+    ],
+    "base_devices": [
+      "STM32F205RB",
+      "STM32F205RC",
+      "STM32F205RE",
+      "STM32F205RF",
+      "STM32F205RG",
+      "STM32F205VB",
+      "STM32F205VC",
+      "STM32F205VE",
+      "STM32F205VF",
+      "STM32F205VG",
+      "STM32F205ZC",
+      "STM32F205ZE",
+      "STM32F205ZF",
+      "STM32F205ZG",
+      "STM32F207IC",
+      "STM32F207IE",
+      "STM32F207IF",
+      "STM32F207IG",
+      "STM32F207VC",
+      "STM32F207VE",
+      "STM32F207VF",
+      "STM32F207VG",
+      "STM32F207ZC",
+      "STM32F207ZE",
+      "STM32F207ZF",
+      "STM32F207ZG",
+      "STM32F215RE",
+      "STM32F215RG",
+      "STM32F215VE",
+      "STM32F215VG",
+      "STM32F215ZE",
+      "STM32F215ZG",
+      "STM32F217IE",
+      "STM32F217IG",
+      "STM32F217VE",
+      "STM32F217VG",
+      "STM32F217ZE",
+      "STM32F217ZG"
+    ],
+    "exact_device_id": "0x411"
+  },
+  "evidence": [
+    {
+      "source_id": "rm0033",
+      "sections": [
+        "2.3.3 Table 2 main Flash",
+        "32.6.1 DEV_ID and REV_ID p.1307"
+      ]
+    },
+    {
+      "source_id": "pm0059",
+      "sections": [
+        "2.3 Table 2 sector organization",
+        "2.5.2–2.5.4 PSIZE and erase/program",
+        "2.7 RDP and WRP",
+        "2.8.5–2.8.6 FLASH_CR and OPTCR"
+      ]
+    },
+    {
+      "source_id": "pm0056",
+      "sections": [
+        "Cortex-M3 scope and Thumb instruction architecture"
+      ]
+    },
+    {
+      "source_id": "ds6329",
+      "sections": [
+        "3.4 exact capacity classes",
+        "Table 8 p.53 PA13/PA14",
+        "Table 38 pp.97–98 programming voltage and timing",
+        "ordering information"
+      ]
+    },
+    {
+      "source_id": "ds6697",
+      "sections": [
+        "3.4 Flash capacity",
+        "Table 7 pp.53–54 PA13/PA14",
+        "Table 37 programming voltage and timing",
+        "ordering information"
+      ]
+    },
+    {
+      "source_id": "es0005",
+      "sections": [
+        "Tables 1–2 revision and part applicability",
+        "2.1.2–2.1.6 debug limitations, SWD workaround",
+        "2.1.14 RDP2/WRP limitation (out of scope)",
+        "Cortex-M3 limitations and halted main-Flash operation boundary"
+      ]
+    }
+  ],
+  "data": {
+    "main_flash_start": "0x08000000",
+    "device_id_register": "0xE0042000",
+    "flash_size_register": "0x1FFF7A22",
+    "expected_device_id": "0x411",
+    "supported_flash_sizes_bytes": [
+      131072,
+      262144,
+      524288,
+      786432,
+      1048576
+    ],
+    "flash_size_read_fail_closed": true,
+    "user_flash_size_override_as_authority": false,
+    "program_granularity_bytes": 2,
+    "byte_tail_supported": true,
+    "block_write_halfword": true,
+    "block_write_fallback_halfword": true,
+    "electrical": {
+      "vdd_programming_v": {
+        "min": 2.4,
+        "max": 3.6
+      },
+      "swd_io_supply": "VDD",
+      "swd_probe_level_must_match_supply": true,
+      "external_vpp_required": false,
+      "psize_program": "x16",
+      "psize_erase": "x8"
+    },
+    "required_operations": [
+      "probe",
+      "erase",
+      "program",
+      "read",
+      "verify"
+    ],
+    "allowed_bank_modes": [
+      "single"
+    ],
+    "bank_mode": "single",
+    "required_protection": {
+      "rdp_level": 0,
+      "wrp_unprotected": true
+    },
+    "blocked_operations": [
+      "mass_erase",
+      "readout_unlock",
+      "option_erase",
+      "option_write",
+      "security_mutation",
+      "otp_program",
+      "qspi_program"
+    ],
+    "control_bits": {
+      "PG": "0x00000001",
+      "SER": "0x00000002",
+      "MER": "0x00000004",
+      "STRT": "0x00010000",
+      "LOCK": "0x80000000"
+    },
+    "operation_mode_bits": [
+      "PG",
+      "SER"
+    ],
+    "operation_mode_mask": "0x00000003"
+  },
+  "acceptance_boundary": {
+    "software_state": "SUPPORTED",
+    "physical_programming_qualified": false,
+    "runtime_execution_authorized": false
+  }
+}
