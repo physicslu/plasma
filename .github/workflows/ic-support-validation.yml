@@ -62,6 +62,21 @@ jobs:
         run: |
           python data/ic-support/test_stm32f7_qualification_staging.py
           python data/ic-support/test_stm32g4_qualification_staging.py
+      - name: Validate STM32L4 exact inventory
+        run: python data/ic-support/test_stm32l4_qualification_staging.py
+      # Gate 1 evidence acquisition only; remove this checkout step when
+      # the observed XML facts are sealed in the qualification packet.
+      - name: Observe pinned STM32L4 manufacturer XML evidence
+        if: github.event_name == 'pull_request'
+        env:
+          ST_PIN_COMMIT: 45c04599e2e0a788c5ed9b6218dc5a28a36041f7
+        run: |
+          set -euo pipefail
+          pin_root="$RUNNER_TEMP/stm32l4-pin-source"
+          git init -q "$pin_root"
+          git -C "$pin_root" -c core.hooksPath=/dev/null fetch --depth=1 https://github.com/STMicroelectronics/STM32_open_pin_data.git "$ST_PIN_COMMIT"
+          git -C "$pin_root" -c core.hooksPath=/dev/null checkout -q --detach FETCH_HEAD
+          python data/ic-support/test_stm32l4_qualification_staging.py --pin-root "$pin_root"
       - name: Validate IC Support pilot
         run: python data/ic-support/validate.py
       - name: Validate IC Support semantic invariants
