@@ -73,8 +73,22 @@ module spi_clock_native_tb;
             $fatal(1,"SCK period mismatch, divisor %0d interval %0t",expect_div,$time-last_edge);
         last_edge=$time; edges++;
     end
+    // Read back actual native idle before the divider is admitted. The
+    // guard starts with no evidence after reset and invalidates it on writes.
+    task automatic prove_spi_idle;
+        logic [31:0] d;
+        rd(SPI+'h60,d);
+        if(d[1]!==1'b0) $fatal(1,"SPI idle requires disabled controller CR=%h",d);
+        rd(SPI+'h70,d);
+        if(d[0]!==1'b1) $fatal(1,"SPI idle requires inactive CS SS=%h",d);
+        rd(SPI+'h64,d);
+        if((d & 32'h1f)!==32'h05) $fatal(1,"SPI idle requires empty FIFOs SR=%h",d);
+        rd('h10,d);
+        if(d[2]!==1'b1) $fatal(1,"guard did not establish native quiescence status=%h",d);
+    endtask
     task automatic configure(input integer n);
         logic [31:0] d;
+        prove_spi_idle();
         $display("SPI_CLOCK_NATIVE_TRACE configure div=%0d",n);
         wr('h0c,n);
         for(int i=0;i<10000;i++) begin
@@ -150,6 +164,11 @@ module spi_clock_native_tb;
         rd(0,d); if(d!==32'h53434431) $fatal(1,"divider ID");
         $display("SPI_CLOCK_NATIVE_TRACE divider ID=%h",d);
         rd('h08,d); if(d!==32) $fatal(1,"reset divisor");
+        // Before native idle readback a syntactically valid write must
+        // return OKAY with a dynamic refusal, not commit the clock change.
+        wr('h0c,250); rd('h10,d);
+        if(d[1:0]!==2'b10 || d[2]!==1'b0) $fatal(1,"unproven guard accepted divider");
+        rd('h08,d); if(d!==32) $fatal(1,"unproven divider changed");
         configure(250); jedec(0);
         configure(32); for(int m=0;m<4;m++) jedec(m);
         configure(25); jedec(0);
@@ -157,6 +176,7 @@ module spi_clock_native_tb;
         configure(1); jedec(0);
         configure(2); jedec(3);
         configure(32); jedec(0);
+        prove_spi_idle();
         quiescent=0; wr('h0c,5); rd('h10,d);
         if(!d[1] || d[0]) $fatal(1,"busy update not denied");
         rd('h08,d); if(d!==32) $fatal(1,"busy changed divider");
