@@ -6,7 +6,13 @@ python_dir="${repo_root}/software/python"
 web_dir="${repo_root}/software/web"
 
 printf '[render-build] Installing Plasma Python runtime dependencies\n'
-python -m pip install --disable-pip-version-check "${python_dir}[controller]"
+stage="$(mktemp -d)"
+trap 'rm -rf -- "$stage"' EXIT
+python "${repo_root}/scripts/control-station-wheelhouse.py" stage-source \
+  --project "${python_dir}" --output "${stage}/source"
+python -m pip install --disable-pip-version-check --force-reinstall "${stage}/source[controller]"
+rm -rf -- "$stage"
+trap - EXIT
 
 printf '[render-build] Installing locked Web build dependencies\n'
 npm run install:ci --prefix "${web_dir}"

@@ -43,6 +43,11 @@ PPU_PACKAGES = (
 # runtime ships no Catalog data and none of these Catalog-only modules; the
 # Server, Gateway and activation helper never import them.
 CATALOG_ONLY_MODULES = (
+    "plasma_web/catalog_engineering_display.py",
+    "plasma_web/catalog_engineering_repository.py",
+    "plasma_web/catalog_product_projection.py",
+    "plasma_web/family_ready.py",
+    "plasma_web/physical_compatibility.py",
     "plasma_core/ic_support.py",
     "plasma_core/manufacturer_device_basic.py",
     "plasma_web/legacy_device_selector.py",
@@ -67,6 +72,14 @@ CATALOG_ONLY_MODULES = (
     "plasma_web/microchip_upstream_openocd_evidence.py",
     "plasma_web/c5_host_loader_guard.py",
     "plasma_web/h5_host_readback_guard.py",
+    "plasma_web/stm32f0_qualification.py",
+    "plasma_web/stm32f103_low_density_candidate.py",
+    "plasma_web/stm32f2_qualification.py",
+    "plasma_web/stm32f3_qualification.py",
+    "plasma_web/stm32f4_qualification.py",
+    "plasma_web/stm32f7_qualification.py",
+    "plasma_web/stm32g0_qualification.py",
+    "plasma_web/stm32g4_qualification.py",
 )
 
 
@@ -458,6 +471,9 @@ def validate_runtime(runtime_dir: Path) -> dict[str, object]:
         "plasma_web/ppu_network_activation.py",
         "yaml/__init__.py",
     }
+    leaked = names & set(CATALOG_ONLY_MODULES)
+    if leaked:
+        raise PPURuntimePackagingError(f"Catalog modules in PPU zipapp: {sorted(leaked)}")
     missing = sorted(required - names)
     if missing:
         raise PPURuntimePackagingError(f"PPU zipapp is incomplete: missing {missing}")

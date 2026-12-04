@@ -11,6 +11,12 @@
     "cbo": "PR #1629 merged at a4606ace0c104a5e31f493cb68883c41387c324f; reuse executable packager closure; no path filter changes to product workflows",
     "controller": "scripts/control-station-runtime.py"
   },
+  "catalog_python_boundary": {
+    "component": "catalog.tools",
+    "source_root": "software/python",
+    "authority": "scripts/control-station-wheelhouse.py:ENGINEERING_ONLY_MODULES",
+    "ppu_authority": "scripts/ppu-runtime.py:CATALOG_ONLY_MODULES"
+  },
   "components": {
     "ppu.ps.bootstrap": {
       "classification": "product-control-plane",

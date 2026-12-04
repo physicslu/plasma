@@ -52,7 +52,7 @@ def post_result(origin: str, path: str, payload: dict[str, object]) -> tuple[int
         return exc.code, json.loads(exc.read())
 
 
-def child_memory_kib(supervisor_pid: int) -> int | None:
+def child_memory_kib(supervisor_pid: int, *, details: bool = False) -> int | None:
     try:
         total = 0
         pending = [supervisor_pid]
@@ -69,14 +69,23 @@ def child_memory_kib(supervisor_pid: int) -> int | None:
             pid = parent
             status = Path(f"/proc/{pid}/status").read_text()
             line = next(item for item in status.splitlines() if item.startswith("VmRSS:"))
-            total += int(line.split()[1])
+            rss = int(line.split()[1])
+            total += rss
+            if details:
+                try:
+                    command = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\x00")
+                    # Print process role, not full arguments (which may contain tokens).
+                    role = command[command.index(b"-m") + 1] if b"-m" in command else Path(os.fsdecode(command[0])).name.encode()
+                    print(f"[render-runtime] pid={pid} role={os.fsdecode(role)} RSS={rss / 1024:.1f} MiB", flush=True)
+                except (OSError, ValueError, IndexError):
+                    pass
         return total if len(seen) > 1 else None
     except (OSError, StopIteration, ValueError):
         return None
 
 
 def report_memory(supervisor_pid: int, stage: str) -> int | None:
-    rss = child_memory_kib(supervisor_pid)
+    rss = child_memory_kib(supervisor_pid, details=True)
     print(f"[render-runtime] {stage} descendant RSS: "
           f"{rss / 1024:.1f} MiB" if rss is not None else
           f"[render-runtime] {stage} descendant RSS unavailable", flush=True)

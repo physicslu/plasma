@@ -142,6 +142,12 @@ def test_zipapp_contains_no_catalog_only_module(tmp_path: Path) -> None:
     with zipfile.ZipFile(output / "ppu" / "ppu.pyz") as archive:
         names = set(archive.namelist())
     assert not names & set(runtime.CATALOG_ONLY_MODULES)
+    # Independently discover the current source-only STM32 family modules.
+    web_source = ROOT / "software/python/plasma_web"
+    engineering = {"plasma_web/" + path.name for path in web_source.glob("stm32*_qualification.py")}
+    engineering.add("plasma_web/stm32f103_low_density_candidate.py")
+    assert engineering <= set(runtime.CATALOG_ONLY_MODULES)
+    assert not names & engineering
     assert not [n for n in names if n.startswith("data/")]
     # Every excluded module really exists in source (the list cannot rot silently).
     for relative in runtime.CATALOG_ONLY_MODULES:
@@ -222,6 +228,11 @@ def test_component_cache_cold_warm_cross_commit_and_corruption(tmp_path: Path, m
         shutil.copy2(ROOT / name, path)
     excluded = repo / "software/python/plasma_core/ic_support.py"
     shutil.copy2(ROOT / "software/python/plasma_core/ic_support.py", excluded)
+    families = [repo / "software/python/plasma_web" / name for name in
+                ("stm32f7_qualification.py", "stm32g4_qualification.py",
+                 "catalog_engineering_repository.py")]
+    for family in families:
+        shutil.copy2(ROOT / family.relative_to(repo), family)
     def git(*args):
         return subprocess.check_output(["git", "-C", str(repo), *args], text=True).strip()
     git("init", "-q")
@@ -233,6 +244,8 @@ def test_component_cache_cold_warm_cross_commit_and_corruption(tmp_path: Path, m
     inputs = cache.ppu_inputs(repo)
     (repo / "unrelated.md").write_text("changed unrelated input")
     excluded.write_text("# changed excluded Catalog module\n")
+    for family in families:
+        family.write_text("# changed source-only family qualification\n")
     git("add", "-A")
     git("commit", "-qm", "warm")
     consumer = git("rev-parse", "HEAD")
