@@ -67,6 +67,8 @@ MMIO_RESOURCES = {
                               if kind == "pin-router" and site in (1, 2)
                               else "site-owner-iic"
                               if kind == "native-iic" and site in (1, 2)
+                              else "site-owner-spi"
+                              if kind == "native-spi" and site in (1, 2)
                               else "register-diagnostic")
        for name, kind, base, words in (
            ("uart16550", "native-uart", 0x43100000, ()),
@@ -91,6 +93,8 @@ SITE_SWD_ROUTES = {1: 0x000000000032, 2: 0x000000000032}
 # CIO0/CIO1 (pads 4/5) carry SCL/SDA on the PYNQ-Z2 Universal Image.
 # Route selectors C/D are Root facts, never supplied by an IC Provider.
 SITE_IIC_ROUTES = {1: 0x000000DC0000, 2: 0x000000DC0000}
+# PIO0..3: SCK, MOSI, MISO, CS; logical route, not electrical evidence.
+SITE_SPI_ROUTES = {1: 0x00000000BA98, 2: 0x00000000BA98}
 
 
 def _policy_disjoint() -> None:
@@ -407,14 +411,14 @@ def site_admission_records() -> set[int]:
     """Sites holding an un-revoked Root admission record (any state)."""
     return {site for site in (1, 2)
             if any(os.path.lexists(OWNER_DIR / f"{kind}-site{site}-admission")
-                   for kind in ("swd", "iic"))}
+                   for kind in ("swd", "iic", "spi"))}
 
 
 def _site_record(site: int) -> dict | None:
     """A root-private ``key=value`` admission record, or None if unusable."""
     try:
         paths = [OWNER_DIR / f"{kind}-site{site}-admission"
-                 for kind in ("swd", "iic")
+                 for kind in ("swd", "iic", "spi")
                  if os.path.lexists(OWNER_DIR / f"{kind}-site{site}-admission")]
         if len(paths) != 1:
             return None
@@ -502,6 +506,9 @@ def site_windows(release, site: int, *, protocol: str = "swd") -> tuple[tuple[in
     if protocol == "iic":
         iic, router, _ = site_iic(release, site)
         return ((iic, iic + 0x10000), (router, router + 0x10000))
+    if protocol == "spi":
+        spi, router, _ = site_spi(release, site)
+        return ((spi, spi + 0x10000), (router, router + 0x10000))
     need(protocol == "swd", "SITE_PROTOCOL_DENIED")
     low, high = site_page(release, site)
     windows = [(low, high)]
@@ -551,6 +558,28 @@ def site_iic(release, site: int) -> tuple[int, int, int]:
     return iic[2], router[2], SITE_IIC_ROUTES[site]
 
 
+def site_spi(release, site: int) -> tuple[int, int, int]:
+    """Root-policy (SPI base, Router base, route) for a programming Site.
+
+    This is resource selection, not live admission. A caller must still hold
+    the existing Root Site lock/fence and pass live same-boot admission before
+    any MMIO. Neither a diagnostic-only SPI nor a missing Router is usable.
+    """
+    need(site in PROGRAMMING_SITES, "SITE_SPI_DENIED")
+    try:
+        resources = devmem_resources(release)
+    except TargetSafetyDenied as exc:
+        raise TargetSafetyDenied("SITE_SPI_DENIED") from exc
+    spi = resources.get(f"quad-spi-site{site}")
+    router = resources.get(f"pin-router-site{site}")
+    need(spi is not None and spi[:2] == ("native-spi", site) and
+         spi[3] == 0x10000 and spi[5] == "site-owner-spi" and
+         router is not None and router[:2] == ("pin-router", site) and
+         router[3] == 0x10000 and router[5] == "site-owner-route",
+         "SITE_SPI_DENIED")
+    return spi[2], router[2], SITE_SPI_ROUTES[site]
+
+
 def cooperating_site_owners(*, release, admitting_site: int, boot_id: str,
                             session_id: str, procroot: Path = PROC,
                             now: float | None = None) -> dict[str, int]:
@@ -585,7 +614,9 @@ def cooperating_site_owners(*, release, admitting_site: int, boot_id: str,
                      record.get("root_image_session_id") == session_id and
                      (record.get("_protocol") == "swd" or
                       (record.get("_protocol") == "iic" and
-                       record.get("schema") == "plasma.iic.ps-admission.v1")) and
+                       record.get("schema") == "plasma.iic.ps-admission.v1") or
+                      (record.get("_protocol") == "spi" and
+                       record.get("schema") == "plasma.spi.ps-admission.v1")) and
                      int(record.get("record_expires_epoch", "0")) > now)
         except ValueError:
             valid = False
@@ -687,7 +718,7 @@ def _devmem_unproven(pid: str, devmem_maps, owners: dict, release) -> tuple[str,
     if pid not in owners:
         return "OWNER_UNPROVEN", "LOCK"
     record = _site_record(owners[pid])
-    protocol = "iic" if record and record.get("_protocol") == "iic" else "swd"
+    protocol = record.get("_protocol", "swd") if record else "swd"
     windows = site_windows(release, owners[pid], protocol=protocol)
     if not all(any(low <= offset and offset + size <= high for low, high in windows)
                for offset, size in devmem_maps):
