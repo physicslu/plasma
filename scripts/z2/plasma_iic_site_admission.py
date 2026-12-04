@@ -19,22 +19,26 @@ import plasma_swd_site_admission as shared
 SCHEMA = "plasma.iic.ps-admission.v1"
 
 
-def render_record(fields: dict) -> str:
+def render_record(fields: dict, *, protocol: str = "iic") -> str:
     """Use the SWD record fields and replace only protocol-specific routing."""
+    shared.need(protocol in ("iic", "spi"), "SITE_PROTOCOL_DENIED")
+    schema = f"plasma.{protocol}.ps-admission.v1"
     router = fields["pin_router_base"]
     swd_fields = dict(fields)
-    iic_base, iic_route = swd_fields.pop("iic_base"), swd_fields.pop("iic_route")
+    native_base = swd_fields.pop(f"{protocol}_base")
+    native_route = swd_fields.pop(f"{protocol}_route")
     swd_fields.update(schema=shared.SCHEMA, swd_route="0x000000000000")
     lines = shared.render_record(swd_fields).splitlines()
-    lines = [f"schema={SCHEMA}" if line.startswith("schema=") else line
+    lines = [f"schema={schema}" if line.startswith("schema=") else line
              for line in lines if not line.startswith("swd_route=")]
-    lines.extend((f"iic_base={iic_base}", f"iic_route={iic_route}"))
+    lines.extend((f"{protocol}_base={native_base}", f"{protocol}_route={native_route}"))
     shared.need(router.startswith("0x"), "ROUTER_POLICY_INVALID")
     return "\n".join(lines) + "\n"
 
 
-def admit(site: int) -> dict:
-    shared.need(site in (1, 2) and os.geteuid() == 0, "IIC_ROOT_SITE_REQUIRED")
+def admit(site: int, *, protocol: str = "iic") -> dict:
+    shared.need(protocol in ("iic", "spi"), "SITE_PROTOCOL_DENIED")
+    shared.need(site in (1, 2) and os.geteuid() == 0, f"{protocol.upper()}_ROOT_SITE_REQUIRED")
     code_sha = shared.verify_protected_tree()
     source_info = shared._private_root_file(
         shared.PROTECTED_ROOT / ".plasma-privileged-code.json")
@@ -46,7 +50,7 @@ def admit(site: int) -> dict:
                 "ROOT_MODULE_NOT_PROTECTED")
     root.trusted_local()
     release = root.read_image_manifest()
-    iic, router, route = guard.site_iic(release, site)
+    native, router, route = (guard.site_iic if protocol == "iic" else guard.site_spi)(release, site)
     port = guard.RootZ2TargetPort(release=release)
     with port.exclusive(site=site):
         shared.need(site not in guard.site_admission_records(),
@@ -68,7 +72,7 @@ def admit(site: int) -> dict:
         js = shared._private_root_file(root.STATE)
         expires = int(time.time()) + shared.RECORD_TTL_S
         fields = {
-            "schema": SCHEMA, "site_id": site, "boot_id": state["boot_id"],
+            "schema": f"plasma.{protocol}.ps-admission.v1", "site_id": site, "boot_id": state["boot_id"],
             "trusted_code_sha256": code_sha,
             "image_manifest_sha256": state["manifest_sha256"],
             "loaded_image_sha256": state["firmware_sha256"],
@@ -86,23 +90,24 @@ def admit(site: int) -> dict:
             "code_manifest_size": source_info.st_size,
             "code_manifest_mtime_ns": source_info.st_mtime_ns,
             "pin_router_base": f"0x{router:08X}",
-            "iic_base": f"0x{iic:08X}", "iic_route": f"0x{route:012X}",
+            f"{protocol}_base": f"0x{native:08X}", f"{protocol}_route": f"0x{route:012X}",
         }
-        record = render_record(fields)
+        record = render_record(fields, protocol=protocol)
         guard.protected(shared.RECORD_DIR, file=False)
-        target = shared.RECORD_DIR / f"iic-site{site}-admission"
+        target = shared.RECORD_DIR / f"{protocol}-site{site}-admission"
         shared._write_private(target, record)
     return {"result": "SITE_ADMISSION_RECORD_ISSUED", "site_id": site,
             "record": str(target), "record_sha256": hashlib.sha256(record.encode()).hexdigest(),
             "boot_id": state["boot_id"], "root_image_session_id": state["session_id"],
-            "iic_base": fields["iic_base"], "pin_router_base": fields["pin_router_base"],
-            "iic_route": fields["iic_route"], "record_expires_epoch": expires,
+            f"{protocol}_base": fields[f"{protocol}_base"], "pin_router_base": fields["pin_router_base"],
+            f"{protocol}_route": fields[f"{protocol}_route"], "record_expires_epoch": expires,
             "voltage_source": "NOT_MEASURED"}
 
 
-def revoke(site: int) -> dict:
-    shared.need(site in (1, 2) and os.geteuid() == 0, "IIC_REVOKE_DENIED")
-    target = shared.RECORD_DIR / f"iic-site{site}-admission"
+def revoke(site: int, *, protocol: str = "iic") -> dict:
+    shared.need(protocol in ("iic", "spi"), "SITE_PROTOCOL_DENIED")
+    shared.need(site in (1, 2) and os.geteuid() == 0, f"{protocol.upper()}_REVOKE_DENIED")
+    target = shared.RECORD_DIR / f"{protocol}-site{site}-admission"
     existed = target.exists()
     if existed:
         shared._private_root_file(target)
@@ -111,18 +116,18 @@ def revoke(site: int) -> dict:
             "existed": existed}
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str], *, protocol: str = "iic") -> int:
     if len(argv) != 2 or argv[0] not in ("admit", "revoke") or argv[1] not in ("1", "2"):
-        print("usage: plasma_iic_site_admission.py admit|revoke 1|2", file=sys.stderr)
+        print(f"usage: plasma_{protocol}_site_admission.py admit|revoke 1|2", file=sys.stderr)
         return 2
     try:
-        result = (admit if argv[0] == "admit" else revoke)(int(argv[1]))
+        result = (admit if argv[0] == "admit" else revoke)(int(argv[1]), protocol=protocol)
     except Exception as exc:
-        print("PLASMA_IIC_SITE_ADMISSION=" + json.dumps(
+        print(f"PLASMA_{protocol.upper()}_SITE_ADMISSION=" + json.dumps(
             {"result": "DENIED", "error": type(exc).__name__,
              "code": str(exc)[:160]}, sort_keys=True))
         return 1
-    print("PLASMA_IIC_SITE_ADMISSION=" + json.dumps(result, sort_keys=True))
+    print(f"PLASMA_{protocol.upper()}_SITE_ADMISSION=" + json.dumps(result, sort_keys=True))
     return 0
 
 

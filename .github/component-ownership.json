@@ -462,6 +462,7 @@
     {"source": "scripts/z2/hil/abi5_openocd_flash/la_full.py", "component": "tests"},
     {"source": "scripts/z2/plasma-path2-root-entry", "component": "ppu.ps.root"},
     {"source": "scripts/z2/plasma_iic_site_admission.py", "component": "ppu.ps.providers"},
+    {"source": "scripts/z2/plasma_spi_site_admission.py", "component": "ppu.ps.providers"},
     {"source": "scripts/z2/plasma_opp_common_diag.py", "component": "tools.diagnostics"},
     {"source": "scripts/z2/plasma_swd_site_admission.py", "component": "ppu.ps.providers"},
     {

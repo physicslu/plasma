@@ -80,6 +80,7 @@ PRIVILEGED_SOURCE_INPUTS = (
     "z2/plasma-path2-root-entry",
     # Native IIC source closure only; this does not provision a live adapter.
     "z2/plasma_iic_site_admission.py",
+    "z2/plasma_spi_site_admission.py",
     "z2/plasma_swd_site_admission.py",
     "software/native/pin_router/plasma_pin_router.c",
     "software/native/pin_router/plasma_pin_router.h",

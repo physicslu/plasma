@@ -1835,6 +1835,8 @@ class MMIOResourceAdmissionTests(unittest.TestCase):
                                  if name == "pin-router" and site in (1, 2)
                                  else "site-owner-iic"
                                  if name == "axi-iic" and site in (1, 2)
+                                 else "site-owner-spi"
+                                 if name == "quad-spi" and site in (1, 2)
                                  else "register-diagnostic")
                 self.assertEqual(bool(item[4]), name == "pin-router")
 
@@ -1954,6 +1956,29 @@ class UniversalImageResourceAdmissionTests(unittest.TestCase):
         for mask in (1, 3):  # SWD-only or SWD+UART has no IIC window.
             with self.assertRaisesRegex(guard.TargetSafetyDenied, "SITE_IIC_DENIED"):
                 guard.site_iic(self.parse(self.candidate(n=2, mask=mask)), 1)
+
+    def test_ip4a_spi_resource_and_record_isolation(self):
+        release = self.parse(self.candidate())
+        self.assertEqual(guard.site_spi(release, 1),
+                         (0x43200000, 0x43400000, 0xBA98))
+        self.assertEqual(guard.site_spi(release, 2),
+                         (0x43210000, 0x43410000, 0xBA98))
+        with patch.object(guard, "_site_record", return_value={"_protocol": "spi"}):
+            self.assertIsNone(guard._devmem_unproven(
+                "7", [(0x43210000, 0x10000), (0x43410000, 0x10000)],
+                {"7": 2}, release))
+            self.assertEqual(guard._devmem_unproven(
+                "7", [(0x43310000, 0x10000)], {"7": 2}, release),
+                ("MAPPING_OUTSIDE_SITE_PAGE", "MAPS"))
+        for site in (3, 4):
+            with self.assertRaisesRegex(guard.TargetSafetyDenied, "SITE_SPI_DENIED"):
+                guard.site_spi(release, site)
+        with self.assertRaisesRegex(guard.TargetSafetyDenied, "SITE_SPI_DENIED"):
+            guard.site_spi(self.parse(self.candidate(n=2, mask=1)), 1)
+        with tempfile.TemporaryDirectory() as folder:
+            with patch.object(guard, "OWNER_DIR", Path(folder)):
+                (Path(folder) / "spi-site1-admission").write_text("pending")
+                self.assertEqual(guard.site_admission_records(), {1})
 
     def test_iic_record_blocks_reload_and_same_site_admission(self):
         with tempfile.TemporaryDirectory() as folder:
