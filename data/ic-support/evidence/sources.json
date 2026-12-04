@@ -2637,6 +2637,108 @@
         "stm32f7_host_only_programming_qualification"
       ],
       "qualification_packet": "data/ic-support/research/stm32f7-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_rm0440_rev8_g4",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "RM0440",
+      "revision": "8",
+      "title": "RM0440 Flash organization Tables 7–8; programming, protection, bank selection; Rev 9 not fully attested",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/reference_manual/rm0440-stm32g4-series-advanced-armbased-32bit-mcus-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32g4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32g4-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_es0431_rev10_g4",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0431",
+      "revision": "10",
+      "title": "ES0431 Applicable device and revision tables; SWD, Flash ECC, PCROP, SRAM, low-power debug; indexed Rev 10 text, cached Rev 9 visual",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0431-stm32g431xx-stm32g441xx-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32g4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32g4-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_es0430_rev10_g4",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0430",
+      "revision": "10",
+      "title": "ES0430 Applicable device and revision tables; SWD, cache, Flash ECC, SRAM, low-power debug; indexed Rev 10 text, cached Rev 9 visual",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0430-stm32g471xx-stm32g473xx-stm32g474xx-stm32g483xx-stm32g484xx-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32g4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32g4-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_es0523_rev7_g4",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0523",
+      "revision": "7",
+      "title": "ES0523 Applicable device and revision tables; SWD, Flash ECC, SRAM, low-power debug",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0523-stm32g491xx-stm32g4a1xx-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32g4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32g4-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_ds13122_rev4_g4",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS13122",
+      "revision": "4",
+      "title": "DS13122 WLCSP64 xC/xE PA13 C3 PA14 C4; exact RC product evidence, no substituted XML",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32g491kc.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32g4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32g4-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_g4_open_pin_data_45c04599",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "STM32 Open Pin Data",
+      "revision": "45c04599e2e0a788c5ed9b6218dc5a28a36041f7",
+      "title": "STM32 Open Pin Data 72 observed XML blobs, exact package and pinout",
+      "authority": "manufacturer_official",
+      "url": "https://github.com/STMicroelectronics/STM32_open_pin_data/tree/45c04599e2e0a788c5ed9b6218dc5a28a36041f7/mcu",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32g4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32g4-qualification-candidates-v1.json"
     }
   ]
 }

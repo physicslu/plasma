@@ -81,6 +81,45 @@ def _strings(value: Any) -> list[str]:
     return list(value)
 
 
+def project_page_bank_variants(geometry: dict[str, Any]) -> list[dict[str, Any]]:
+    """Validate and project Cat.3 DBANK-dependent main Flash, not a contiguous span."""
+    size = geometry.get("main_flash_size_bytes")
+    _require(type(size) is int and size in (128 * 1024, 256 * 1024, 512 * 1024)
+             and geometry.get("main_flash_start") == "0x08000000"
+             and geometry.get("erase_unit") == "page"
+             and geometry.get("program_unit") == "doubleword"
+             and geometry.get("program_unit_bytes") == 8
+             and "page_count" not in geometry and "erase_unit_bytes" not in geometry,
+             "invalid DBANK geometry")
+    variants = geometry.get("variants")
+    _require(isinstance(variants, list) and len(variants) == 2, "missing DBANK variants")
+    result = []
+    for dbank, variant in enumerate(variants):
+        projected = _fields(variant, ("bank_mode", "dbank", "erase_unit_bytes", "page_count"))
+        page = 2048 if dbank else 4096
+        _require(type(projected.get("dbank")) is int and projected["dbank"] == dbank
+                 and projected.get("bank_mode") == ("dual" if dbank else "single")
+                 and type(projected.get("erase_unit_bytes")) is int
+                 and projected["erase_unit_bytes"] == page
+                 and type(projected.get("page_count")) is int
+                 and projected["page_count"] == size // page, "invalid DBANK variant")
+        banks = variant.get("banks")
+        count = 2 if dbank else 1
+        _require(isinstance(banks, list) and len(banks) == count, "invalid DBANK bank count")
+        projected["banks"] = []
+        for index, bank in enumerate(banks):
+            item = _fields(bank, ("bank", "start", "size_bytes", "page_count", "first_page_index"))
+            expected = {"bank": index + 1, "start": f"0x{0x08000000 + index * 0x40000:08X}",
+                        "size_bytes": size // count, "page_count": size // count // page,
+                        "first_page_index": index * (size // count // page)}
+            _require(item == expected and all(type(item.get(k)) is int for k in
+                     ("bank", "size_bytes", "page_count", "first_page_index")),
+                     "invalid DBANK bank range or page mapping")
+            projected["banks"].append(item)
+        result.append(projected)
+    return result
+
+
 def _programming(value: Any) -> dict[str, Any] | None:
     if value is None:
         return None
@@ -123,6 +162,8 @@ def _programming(value: Any) -> dict[str, Any] | None:
             )) for sector in sectors]
             projected_variants.append(projected)
         result["flash_geometry"]["variants"] = projected_variants
+    elif geometry.get("erase_unit") == "page" and "variants" in geometry:
+        result["flash_geometry"]["variants"] = project_page_bank_variants(geometry)
     return result
 
 
