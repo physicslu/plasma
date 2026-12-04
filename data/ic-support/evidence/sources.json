@@ -2450,6 +2450,74 @@
         "stm32f3_host_only_programming_qualification"
       ],
       "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_rm0364_rev4_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "RM0364",
+      "revision": "4",
+      "title": "STM32F334 reference manual",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/reference_manual/rm0364-stm32f334xx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_ds9994_rev9_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS9994",
+      "revision": "9",
+      "title": "STM32F334x4/6/8 datasheet",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f334c8.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_es0258_rev8_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0258",
+      "revision": "8",
+      "title": "STM32F334 device errata",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0258-stm32f334x4x6x8-rev-z-device-limitations-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_pcn12405_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "MDG/21/12405; MDG-MCD-RER1802",
+      "revision": "2021-06-07",
+      "title": "ST PCN 12405 and die 438 reliability report (manufacturer document distributed by Mouser)",
+      "authority": "manufacturer_official",
+      "url": "https://www.mouser.com/PCN/STMicroelectronics_MDG_21_12405.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
     }
   ]
 }

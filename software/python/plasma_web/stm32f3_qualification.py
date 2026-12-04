@@ -22,10 +22,12 @@ BATCHES = {"F3-B1": 73, "F3-B2": 67, "F3-B3": 38, "F3-B4": 14}
 IDS = {"0x439": 42, "0x438": 36, "0x422": 47, "0x446": 39, "0x432": 28}
 SIZES = (16, 32, 64, 128, 256, 384, 512)
 OPERATIONS = ("probe", "erase", "program", "read", "verify")
-REVIEWED_COHORTS = {"STM32F302_low": 14, "STM32F301": 24, "STM32F302_mid": 21, "STM32F303_mid": 23, "STM32F373": 23, "STM32F303_low": 11, "STM32F303_high": 22, "STM32F302_high": 16, "STM32F328": 1, "STM32F358": 3, "STM32F398": 1, "STM32F318": 4, "STM32F378": 5}
+REVIEWED_COHORTS = {"STM32F302_low": 14, "STM32F301": 24, "STM32F302_mid": 21, "STM32F303_mid": 23, "STM32F373": 23, "STM32F303_low": 11, "STM32F303_high": 22, "STM32F302_high": 16, "STM32F328": 1, "STM32F358": 3, "STM32F398": 1, "STM32F318": 4, "STM32F378": 5, "STM32F334": 24}
 GEOMETRY_PROFILES = {size: f"data/ic-support/profiles/memory-geometry/stm32f3-{size}k-2kpage-v1.json"
-                     for size in (32, 64, 128, 256, 384, 512)}
+                     for size in (16, 32, 64, 128, 256, 384, 512)}
 REVIEWED_PROFILE_BLOBS = {
+    "data/ic-support/profiles/programming/stm32f3-f334x4x6x8-flash-v1.json": "196a9b5f24020d74d5f44f4642790e939a90ef25",
+    "data/ic-support/profiles/memory-geometry/stm32f3-16k-2kpage-v1.json": "ea0dcf721447190671971e757756109ac85913bc",
     "data/ic-support/profiles/programming/stm32f3-f318x8-flash-v1.json": "b736da286f0d6af103b3346f0c4e183d17d4a931",
     "data/ic-support/profiles/programming/stm32f3-f378xx-flash-v1.json": "353eb7cc6f5832bf6b846079d24b65d8b44a848a",
     "data/ic-support/profiles/programming/stm32f3-f328c8-flash-v1.json": "5d0819bbea4a83a003f04eda34f1d46afd5b24fc",
@@ -47,6 +49,9 @@ REVIEWED_PROFILE_BLOBS = {
     "data/ic-support/profiles/memory-geometry/stm32f3-256k-2kpage-v1.json": "85b860677f64bee795176ee782f52e4af6f588e0"
 }
 REVIEWED_DOC_HASHES = {
+    "rm0364": "c4b6095b6dd3979837a2eccce322e9c4b070241b946584e1b0e0a64008a4985f",
+    "ds_f334": "4727fd8b6c87c9e0780998ac347f98900e6f1573e534780b405584b38acafbf9",
+    "errata_09": "d67b5cc928e38c283cad8620bf48682d4218320a06da9173dd58efdde35f5d7e",
     "ds_f318": "a196eb7f78058d3fc7217d80b8969ca399ab0bfc5837df466a6f456bb6aa5c6b",
     "errata_08": "0d363d086d6bab6d639ed2121965af8f1a85179d7cbe69658ea578045436129a",
     "ds_f378": "ef866d6cd48344342840d8d703b77091d4895eefd257379dd9ff8cccb31dbdbb",
@@ -79,6 +84,54 @@ REVIEWED_DOC_HASHES = {
     "errata_01": "4d118005fdf1d2d847cc82033463cfca80b2eae2bc42e352aea4cd00eb1492cf"
 }
 REVIEWED_COHORT_EVIDENCE = {
+    "STM32F334": {
+        "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f334x4x6x8-flash-v1.json",
+        "geometry_paths": [
+            "data/ic-support/profiles/memory-geometry/stm32f3-16k-2kpage-v1.json",
+            "data/ic-support/profiles/memory-geometry/stm32f3-32k-2kpage-v1.json",
+            "data/ic-support/profiles/memory-geometry/stm32f3-64k-2kpage-v1.json"
+        ],
+        "reviewed_rev_ids": [
+            "0x1001"
+        ],
+        "pin_routes": {
+            "LQFP/32": [
+                "23",
+                "24"
+            ],
+            "UFQFPN/32": [
+                "23",
+                "24"
+            ],
+            "LQFP/48": [
+                "34",
+                "37"
+            ],
+            "LQFP/64": [
+                "46",
+                "49"
+            ],
+            "WLCSP/49": [
+                "C2",
+                "A1"
+            ]
+        },
+        "source_ids": [
+            "rm0364",
+            "ds_f334",
+            "errata_09"
+        ],
+        "runtime_limits": [
+            "Exact capacity and DEV_ID/REV_ID required; no driver fallback or override authority",
+            "Halted main-Flash operations only; no whole-bank erase because pinned driver selects mass erase",
+            "RDP0 and WRP unprotected required; no option mutation or unlock",
+            "SWD only; VDD 2.4–3.6 V is a conservative qualification subset of the datasheet range, VDDA >= VDD; target clock and flash wait states valid",
+            "12 KiB work area within 12 KiB main SRAM; no CCM or work-area enlargement; halted exclusive loader scope",
+            "ES0258 2.1.2-2.1.4: SWD only, no CCM, halt/reset user code and exclude concurrent CPU/DMA flash access",
+            "REV_ID 0x1001 only: manufacturer die-438 PCN corroboration plus RM0316 Rev Z mapping, not a direct F334 numeric table; reject 0x1000 and all other/unverified revisions",
+            "No installed runtime enforcement claim"
+        ]
+    },
     "STM32F318": {
         "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f318x8-flash-v1.json",
         "geometry_paths": [
@@ -645,7 +698,7 @@ class Stm32F3QualificationProvider:
     def __init__(self, root: Path, catalog=None):
         packet, lock = load(root, PACKET), load(root, LOCK)
         require(packet["status"] == "research_only_not_admission"
-                and lock["status"] == "partial_reviewed_source_only"
+                and lock["status"] == "reviewed_source_only"
                 and lock["source_lock_id"] == "plasma-openocd-stm32f3-5088-draft-v1",
                 "research/admission boundary")
         require(lock["candidate_packet"] == {"path": PACKET,
@@ -749,19 +802,61 @@ class Stm32F3QualificationProvider:
                 },
                 "reviewed_on": "2026-12-04",
                 "integrity": "reviewed_facts_only_raw_bytes_not_attested"
+            },
+            "f334_pcn": {
+                "source_id": "st_pcn12405_f3",
+                "url": "https://www.mouser.com/PCN/STMicroelectronics_MDG_21_12405.pdf",
+                "locator": "ST MDG/21/12405 public products list (PDF p.4); MDG-MCD-RER1802 printed pp.5,9-10",
+                "facts": {
+                    "die": "438",
+                    "product_groups": [
+                        "STM32F30x",
+                        "STM32F32x",
+                        "STM32F33x"
+                    ],
+                    "test_vehicle_die": "F438CCC1 Cut 1.1",
+                    "test_vehicle_products": [
+                        "STM32F334R8T7",
+                        "STM32F334R8T6"
+                    ],
+                    "covered_exact_icpns": [
+                        "STM32F334C4T6",
+                        "STM32F334C6T6",
+                        "STM32F334C6T6TR",
+                        "STM32F334C6T7",
+                        "STM32F334C6T7TR",
+                        "STM32F334C8T6",
+                        "STM32F334C8T6TR",
+                        "STM32F334C8T7",
+                        "STM32F334C8T7TR",
+                        "STM32F334C8Y6TR",
+                        "STM32F334C8Y7TR",
+                        "STM32F334K4T6",
+                        "STM32F334K6T6",
+                        "STM32F334K6T7",
+                        "STM32F334K8T6",
+                        "STM32F334K8T6TR",
+                        "STM32F334K8T7",
+                        "STM32F334K8U6",
+                        "STM32F334K8U6TR",
+                        "STM32F334R6T6",
+                        "STM32F334R8T6",
+                        "STM32F334R8T6TR",
+                        "STM32F334R8T7",
+                        "STM32F334R8T7TR"
+                    ],
+                    "corroborated_numeric_revision": "0x1001",
+                    "revision_mapping_basis": "Same-die manufacturer PCN plus RM0316 Rev 10 p.1102 Rev Z and ES0258 Rev 8 Table 1; not direct F334 numeric mapping"
+                },
+                "reviewed_on": "2026-12-04",
+                "integrity": "reviewed_facts_only_raw_bytes_not_attested"
             }
         }
         require(lock.get("supplemental_review") == supplemental_review,
                 "supplemental manufacturer review facts drift")
-        blocked = lock.get("blocked_cohorts", {})
-        remaining = [r["icpn"] for r in records if r["cohort"] == "STM32F334"]
-        require(set(blocked) == {"STM32F334"} and len(remaining) == 24
-                and blocked["STM32F334"]["exact_icpns"] == remaining
-                and blocked["STM32F334"]["reason"] == "REV_ID_MAPPING_NOT_VERIFIED"
-                and blocked["STM32F334"]["qualification"] == "L1"
-                and blocked["STM32F334"]["numeric_rev_ids"] == []
-                and not any(r["cohort"] == "STM32F334" for r in reviewed),
-                "F334 unresolved revision evidence boundary")
+        require(lock.get("blocked_cohorts") == {} and
+                lock["reviewed_cohorts"]["STM32F334"]["reviewed_rev_ids"] == ["0x1001"],
+                "F334 bounded same-die revision evidence boundary")
         require(all(docs[k]["sha256"] == digest for k, digest in REVIEWED_DOC_HASHES.items()),
                 "reviewed PDF source drift")
         loaded = {}

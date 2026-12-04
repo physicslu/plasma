@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "status": "partial_reviewed_source_only",
+  "status": "reviewed_source_only",
   "source_lock_id": "plasma-openocd-stm32f3-5088-draft-v1",
   "candidate_packet": {
     "path": "data/ic-support/research/stm32f3-qualification-candidates-v1.json",
@@ -394,7 +394,9 @@
           "A1"
         ]
       },
-      "revision_ids_observed": [],
+      "revision_ids_observed": [
+        "0x1001"
+      ],
       "status": "review_pending"
     },
     "STM32F373": {
@@ -1191,6 +1193,102 @@
     ],
     [
       "STMicroelectronics",
+      "STM32F334C4T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334C6T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334C6T6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334C6T7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334C6T7TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334C8T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334C8T6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334C8T7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334C8T7TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334C8Y6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334C8Y7TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334K4T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334K6T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334K6T7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334K8T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334K8T6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334K8T7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334K8U6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334K8U6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334R6T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334R8T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334R8T6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334R8T7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334R8T7TR"
+    ],
+    [
+      "STMicroelectronics",
       "STM32F358CCT6"
     ],
     [
@@ -1342,7 +1440,9 @@
     "data/ic-support/profiles/programming/stm32f3-f358xc-flash-v1.json": "7bca39191715be4d6c044ee35f0a06a33010955f",
     "data/ic-support/profiles/programming/stm32f3-f398ve-flash-v1.json": "e722144f95ba22feda22103356086b15cf5468e7",
     "data/ic-support/profiles/programming/stm32f3-f318x8-flash-v1.json": "b736da286f0d6af103b3346f0c4e183d17d4a931",
-    "data/ic-support/profiles/programming/stm32f3-f378xx-flash-v1.json": "353eb7cc6f5832bf6b846079d24b65d8b44a848a"
+    "data/ic-support/profiles/programming/stm32f3-f378xx-flash-v1.json": "353eb7cc6f5832bf6b846079d24b65d8b44a848a",
+    "data/ic-support/profiles/programming/stm32f3-f334x4x6x8-flash-v1.json": "196a9b5f24020d74d5f44f4642790e939a90ef25",
+    "data/ic-support/profiles/memory-geometry/stm32f3-16k-2kpage-v1.json": "ea0dcf721447190671971e757756109ac85913bc"
   },
   "reviewed_cohorts": {
     "STM32F302_low": {
@@ -1888,55 +1988,58 @@
         "No installed runtime enforcement or physical programming claim"
       ],
       "review_notes": "Pinned official RM, DS, errata PDFs and pinned CFG/driver reused. UM1786 Rev8 p.1136 independently identifies STM32F378 DEV_ID=0x432; supplemental manual content reviewed but not byte-pinned. p.14 256 KiB Flash and 32 KiB SRAM; independent SDADC rails; pp.14-15 supply and NPOR; Table 11 pp.36,38 exact NPOR and SWD pins; pp.55-56 VDDA, VDDSD12, VDDSD3 and VREFSD+ sequencing; Table 43 p.78 Flash timing. Tables 1-2 p.1 revision B and exact device scope; references RM0313; section 2.1.3 p.10 SWD workaround. Source only."
-    }
-  },
-  "blocked_cohorts": {
+    },
     "STM32F334": {
-      "exact_icpns": [
-        "STM32F334C4T6",
-        "STM32F334C6T6",
-        "STM32F334C6T6TR",
-        "STM32F334C6T7",
-        "STM32F334C6T7TR",
-        "STM32F334C8T6",
-        "STM32F334C8T6TR",
-        "STM32F334C8T7",
-        "STM32F334C8T7TR",
-        "STM32F334C8Y6TR",
-        "STM32F334C8Y7TR",
-        "STM32F334K4T6",
-        "STM32F334K6T6",
-        "STM32F334K6T7",
-        "STM32F334K8T6",
-        "STM32F334K8T6TR",
-        "STM32F334K8T7",
-        "STM32F334K8U6",
-        "STM32F334K8U6TR",
-        "STM32F334R6T6",
-        "STM32F334R8T6",
-        "STM32F334R8T6TR",
-        "STM32F334R8T7",
-        "STM32F334R8T7TR"
+      "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f334x4x6x8-flash-v1.json",
+      "geometry_paths": [
+        "data/ic-support/profiles/memory-geometry/stm32f3-16k-2kpage-v1.json",
+        "data/ic-support/profiles/memory-geometry/stm32f3-32k-2kpage-v1.json",
+        "data/ic-support/profiles/memory-geometry/stm32f3-64k-2kpage-v1.json"
       ],
-      "reason": "REV_ID_MAPPING_NOT_VERIFIED",
-      "device_id": "0x438",
-      "marked_revision": "Z",
-      "numeric_rev_ids": [],
+      "reviewed_rev_ids": [
+        "0x1001"
+      ],
+      "pin_routes": {
+        "LQFP/32": [
+          "23",
+          "24"
+        ],
+        "UFQFPN/32": [
+          "23",
+          "24"
+        ],
+        "LQFP/48": [
+          "34",
+          "37"
+        ],
+        "LQFP/64": [
+          "46",
+          "49"
+        ],
+        "WLCSP/49": [
+          "C2",
+          "A1"
+        ]
+      },
       "source_ids": [
         "rm0364",
         "ds_f334",
         "errata_09"
       ],
-      "evidence": [
-        "RM0364 Rev4 pp.1100-1101 gives example Revision 1/1.0=0x1000 and DEV_ID=0x438; does not map Z to a numeric revision",
-        "ES0258 Rev8 Table 1 marks Z and refers to RM0364; no numerical mapping",
-        "UM1786 Rev8 p.1136 corroborates DEV_ID only, not REV_ID mapping",
-        "ES0258 §§2.1.2-2.1.4: SWD, no CCM reliance, no concurrent CPU/DMA Flash access; DS9994 12 KiB main SRAM, 4 KiB CCM"
+      "runtime_limits": [
+        "Exact capacity and DEV_ID/REV_ID required; no driver fallback or override authority",
+        "Halted main-Flash operations only; no whole-bank erase because pinned driver selects mass erase",
+        "RDP0 and WRP unprotected required; no option mutation or unlock",
+        "SWD only; VDD 2.4–3.6 V is a conservative qualification subset of the datasheet range, VDDA >= VDD; target clock and flash wait states valid",
+        "12 KiB work area within 12 KiB main SRAM; no CCM or work-area enlargement; halted exclusive loader scope",
+        "ES0258 2.1.2-2.1.4: SWD only, no CCM, halt/reset user code and exclude concurrent CPU/DMA flash access",
+        "REV_ID 0x1001 only: manufacturer die-438 PCN corroboration plus RM0316 Rev Z mapping, not a direct F334 numeric table; reject 0x1000 and all other/unverified revisions",
+        "No installed runtime enforcement claim"
       ],
-      "resolution": "Obtain manufacturer documentation/authoritative device database explicitly linking marked Z to numeric REV_ID, or separately authorized exact-device evidence. Do not infer from another STM32F3 variant.",
-      "qualification": "L1"
+      "review_notes": "ST PCN MDG/21/12405 lists all 24 F334 ICPNs alongside F303x6/8 and F328; RER1802 p.5 identifies common die 438, pp.9-10 F334R8T7/T6 F438CCC1 Cut 1.1. Together with RM0316 Rev10 p.1102 and F334 ES0258 Rev8 Table 1, bounded same-die evidence supports Rev Z 0x1001 only. RM0364 example 0x1000 is not treated as Z; no unrestricted revision admission. DS9994 Rev9 Tables 2,13,43 and RM0364 provide exact geometry, route, electrical and programming evidence. Source-only, not hardware or execution authorization."
     }
   },
+  "blocked_cohorts": {},
   "supplemental_review": {
     "um1786": {
       "source_id": "st_um1786_rev8_f3",
@@ -1967,6 +2070,54 @@
           "STM32F373V8H6",
           "STM32F373VBH6"
         ]
+      },
+      "reviewed_on": "2026-12-04",
+      "integrity": "reviewed_facts_only_raw_bytes_not_attested"
+    },
+    "f334_pcn": {
+      "source_id": "st_pcn12405_f3",
+      "url": "https://www.mouser.com/PCN/STMicroelectronics_MDG_21_12405.pdf",
+      "locator": "ST MDG/21/12405 public products list (PDF p.4); MDG-MCD-RER1802 printed pp.5,9-10",
+      "facts": {
+        "die": "438",
+        "product_groups": [
+          "STM32F30x",
+          "STM32F32x",
+          "STM32F33x"
+        ],
+        "test_vehicle_die": "F438CCC1 Cut 1.1",
+        "test_vehicle_products": [
+          "STM32F334R8T7",
+          "STM32F334R8T6"
+        ],
+        "covered_exact_icpns": [
+          "STM32F334C4T6",
+          "STM32F334C6T6",
+          "STM32F334C6T6TR",
+          "STM32F334C6T7",
+          "STM32F334C6T7TR",
+          "STM32F334C8T6",
+          "STM32F334C8T6TR",
+          "STM32F334C8T7",
+          "STM32F334C8T7TR",
+          "STM32F334C8Y6TR",
+          "STM32F334C8Y7TR",
+          "STM32F334K4T6",
+          "STM32F334K6T6",
+          "STM32F334K6T7",
+          "STM32F334K8T6",
+          "STM32F334K8T6TR",
+          "STM32F334K8T7",
+          "STM32F334K8U6",
+          "STM32F334K8U6TR",
+          "STM32F334R6T6",
+          "STM32F334R8T6",
+          "STM32F334R8T6TR",
+          "STM32F334R8T7",
+          "STM32F334R8T7TR"
+        ],
+        "corroborated_numeric_revision": "0x1001",
+        "revision_mapping_basis": "Same-die manufacturer PCN plus RM0316 Rev 10 p.1102 Rev Z and ES0258 Rev 8 Table 1; not direct F334 numeric mapping"
       },
       "reviewed_on": "2026-12-04",
       "integrity": "reviewed_facts_only_raw_bytes_not_attested"

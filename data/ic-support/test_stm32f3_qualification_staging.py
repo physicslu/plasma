@@ -17,12 +17,12 @@ spec.loader.exec_module(q)
 class Stm32F3StagingTests(unittest.TestCase):
     def test_only_reviewed_cohort_admitted(self):
         provider = q.Stm32F3QualificationProvider(ROOT)
-        self.assertEqual(len(provider.reviewed_exact_keys), 168)
+        self.assertEqual(len(provider.reviewed_exact_keys), 192)
         packet = q.load(ROOT, q.PACKET)
         for record in packet["records"]:
             key = record["icpn"]
             with self.subTest(key=key):
-                reviewed = (record["cohort"] in {"STM32F301", "STM32F302_low", "STM32F302_mid", "STM32F303_mid", "STM32F373", "STM32F303_low", "STM32F303_high", "STM32F302_high", "STM32F328", "STM32F358", "STM32F398", "STM32F318", "STM32F378"})
+                reviewed = (record["cohort"] in {"STM32F301", "STM32F302_low", "STM32F302_mid", "STM32F303_mid", "STM32F373", "STM32F303_low", "STM32F303_high", "STM32F302_high", "STM32F328", "STM32F358", "STM32F398", "STM32F318", "STM32F378", "STM32F334"})
                 self.assertEqual(provider.lookup(q.VENDOR, key) is not None, reviewed)
                 self.assertEqual(provider.describe(q.VENDOR, key)["software_state"],
                                  "SUPPORTED" if reviewed else "CANDIDATE")
@@ -108,15 +108,30 @@ class Stm32F3StagingTests(unittest.TestCase):
                 self.assertEqual(result["programming"]["flash_geometry"]["main_flash_size_bytes"], size)
                 self.assertFalse(result["physical_programming_qualified"])
 
-    def test_f334_revision_blocker_retains_all_exact_candidates(self):
+    def test_f334_same_die_revision_and_exact_candidates(self):
         provider = q.Stm32F3QualificationProvider(ROOT)
         lock = q.load(ROOT, q.LOCK)
-        blocked = lock["blocked_cohorts"]["STM32F334"]
-        self.assertEqual(len(blocked["exact_icpns"]), 24)
-        self.assertEqual(blocked["numeric_rev_ids"], [])
-        for key in blocked["exact_icpns"]:
-            self.assertIsNone(provider.lookup(q.VENDOR, key))
-            self.assertEqual(provider.describe(q.VENDOR, key)["software_state"], "CANDIDATE")
+        records = [r for r in q.load(ROOT, q.PACKET)["records"] if r["cohort"] == "STM32F334"]
+        group = lock["reviewed_cohorts"]["STM32F334"]
+        self.assertEqual(len(records), 24)
+        self.assertEqual(group["reviewed_rev_ids"], ["0x1001"])
+        self.assertEqual(lock["blocked_cohorts"], {})
+        self.assertEqual(set(lock["supplemental_review"]["f334_pcn"]["facts"]["covered_exact_icpns"]),
+                         {r["icpn"] for r in records})
+        for record in records:
+            key = record["icpn"]
+            with self.subTest(icpn=key):
+                result = provider.lookup(q.VENDOR, key)
+                self.assertIsNotNone(result)
+                self.assertEqual(result["software_state"], "SUPPORTED")
+                self.assertEqual(result["programming"]["flash_geometry"]["main_flash_size_bytes"],
+                                 record["flash_size_bytes"])
+                self.assertEqual(provider.candidate_evidence(q.VENDOR, key)["pin_route_candidate"],
+                                 group["pin_routes"][record["package"]])
+                self.assertFalse(result["physical_programming_qualified"])
+                self.assertFalse(result["hardware_runtime_ready"])
+        self.assertIsNone(provider.lookup(q.VENDOR, "STM32F334C8"))
+        self.assertEqual(q.geometry(16384)["page_count"], 8)
 
     def test_supplemental_review_records_no_unobserved_raw_byte_hashes(self):
         lock = q.load(ROOT, q.LOCK)
@@ -139,7 +154,7 @@ class Stm32F3StagingTests(unittest.TestCase):
                 shutil.copyfile(ROOT / path, dst)
             original = q.load(root, q.LOCK)
             for key, value in (("reviewed_exact_keys", [[q.VENDOR, "STM32F301C6T6"]]),
-                               ("status", "reviewed_source_only"),
+                               ("status", "partial_reviewed_source_only"),
                                ("official_document_sha256", {}),
                                ("geometry_candidates", [])):
                 with self.subTest(key=key):
@@ -148,6 +163,11 @@ class Stm32F3StagingTests(unittest.TestCase):
                     (root / q.LOCK).write_text(json.dumps(changed), encoding="utf-8")
                     with self.assertRaises(q.QualificationError):
                         q.Stm32F3QualificationProvider(root)
+            changed = json.loads(json.dumps(original))
+            changed["reviewed_cohorts"]["STM32F334"]["reviewed_rev_ids"] = ["0x1000", "0x1001"]
+            (root / q.LOCK).write_text(json.dumps(changed), encoding="utf-8")
+            with self.assertRaises(q.QualificationError):
+                q.Stm32F3QualificationProvider(root)
             (root / q.LOCK).write_text(json.dumps(original), encoding="utf-8")
             with (root / q.PACKET).open("a", encoding="utf-8") as fh:
                 fh.write(" ")
