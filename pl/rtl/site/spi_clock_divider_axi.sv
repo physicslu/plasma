@@ -49,6 +49,7 @@ module spi_clock_divider_axi #(
     (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 S_AXI RREADY" *)
     input  logic        s_axi_rready,
     input logic quiescent,
+    output wire clock_pending,
     (* X_INTERFACE_INFO = "xilinx.com:signal:clock:1.0 ref_clk CLK" *)
     (* X_INTERFACE_PARAMETER = "XIL_INTERFACENAME ref_clk, FREQ_HZ 50000000, ASSOCIATED_RESET local_resetn" *)
     output wire ref_clk,
@@ -70,6 +71,7 @@ module spi_clock_divider_axi #(
     wire request_valid = write_fire && write_addr == AXI_BASE_ADDRESS + 32'h0c && write_strb == 4'hf;
     wire [15:0] active_div;
     wire pending, denied, unbuffered_ref;
+    assign clock_pending = pending;
     spi_clock_divider core (
         .clk_100m(s_axi_aclk), .rst_n(s_axi_aresetn), .quiescent(quiescent),
         .request_valid(request_valid), .request_div(write_data),
