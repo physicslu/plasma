@@ -188,7 +188,7 @@ def main() -> None:
             fleet = json.loads(payload)
             assert {p["alias"] for p in fleet["ppus"]} == expected_aliases, fleet
             assert len(fleet["ppus"]) == 8 and all(
-                p["ppu_class"] == "mock" and p["ppu"]["site_count"] == 8
+                p["ppu_class"] == "mock" and p["topology"]["site_count"] == 8
                 for p in fleet["ppus"]), fleet
             print("[render-runtime] managed Mock fleet: 8 PPUs / 64 Sites")
 
