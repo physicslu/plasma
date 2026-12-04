@@ -137,7 +137,18 @@
       "Erase affected pages before programming. Aligned standard 8-byte writes only; no ECC doubleword reprogram before erase, fast row programming, OTP or external Flash.",
       "On reset, power loss, interrupted operation or communication failure, fail closed; erase affected pages before reading/verifying. No assumed success.",
       "NoInit proves only configuration; no actual operation or direct-path performance attested."
-    ]
+    ],
+    "control_bits": {
+      "PG": "0x00000001",
+      "PER": "0x00000002",
+      "STRT": "0x00010000",
+      "LOCK": "0x80000000"
+    },
+    "operation_mode_bits": [
+      "PG",
+      "PER"
+    ],
+    "operation_mode_mask": "0x00000003"
   },
   "acceptance_boundary": {
     "software_state": "SUPPORTED",

@@ -73,7 +73,7 @@ def _require(condition: bool, reason: str) -> None:
 # Bounded STM32L4 exact source-only adapter. Keep in this existing Catalog-only
 # module while CBO ownership work is separate; no new packaging boundary.
 _L4_PACKET = "data/ic-support/research/stm32l4-qualification-candidates-v1.json"
-_L4_PACKET_BLOB = "8d52855d2b73dad9bcd9500da0428bde16164e7e"
+_L4_PACKET_BLOB = "14d27bf7e89e30891dbb2a33d80b3d5ef066bb91"
 _L4_CATALOG = "data/device-catalog/research/stm32l4-commercial-icpn.csv"
 _L4_ENGINE = "release/plasma-openocd-engine.json"
 _L4_ARTIFACTS = "release/plasma-openocd-engine-artifacts.json"

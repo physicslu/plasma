@@ -26457,13 +26457,13 @@
   },
   "provider_source_lock_id": "plasma-openocd-stm32l4-5088-v1",
   "reviewed_profiles": {
-    "data/ic-support/profiles/programming/stm32l4-b1-flash-v1.json": "fa49e38fb75e85a97e188e8c7a8a749cf25e5146",
+    "data/ic-support/profiles/programming/stm32l4-b1-flash-v1.json": "291e2cefb83e261a460fb15d149d261e7a81fb77",
     "data/ic-support/profiles/memory-geometry/stm32l4-b1-64k-2kpage-v1.json": "2adc854b36735f47e911595d7daa7d6fd6647778",
     "data/ic-support/profiles/memory-geometry/stm32l4-b1-128k-2kpage-v1.json": "f07cbce592865e8fe084292d2ff0619b4341bbc9",
-    "data/ic-support/profiles/programming/stm32l4-b2-flash-v1.json": "2af3397cf084ade155181a8ba73db513faa8123c",
+    "data/ic-support/profiles/programming/stm32l4-b2-flash-v1.json": "a1ad3ed79ca41033d8a3888ec6b2c66d74e294b0",
     "data/ic-support/profiles/memory-geometry/stm32l4-b2-128k-2kpage-v1.json": "a5632a20faacfbbd53642579ff753d27a573016a",
     "data/ic-support/profiles/memory-geometry/stm32l4-b2-256k-2kpage-v1.json": "6613c123ce545f683aa7fd7c40393724c6d8fe1c",
-    "data/ic-support/profiles/programming/stm32l4-b3-flash-v1.json": "054b97f9d058fda11227747e53d287bfb5dcbf48",
+    "data/ic-support/profiles/programming/stm32l4-b3-flash-v1.json": "1bf333506d73c8f6b83a15bdff828e0742913015",
     "data/ic-support/profiles/memory-geometry/stm32l4-b3-256k-2kpage-v1.json": "5ce53adc3c4efac0d1157c68692a375c3c3d00a8",
     "data/ic-support/profiles/memory-geometry/stm32l4-b3-512k-2kpage-v1.json": "b203f8c36ba158ca3c4b47dad360900ab5c4350b"
   },
