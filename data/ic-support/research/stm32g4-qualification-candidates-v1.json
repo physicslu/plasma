@@ -147,59 +147,293 @@
       },
       "mcu/STM32G431R(6-8-B)Ix.xml": {
         "git_blob_sha1": "a242b617560214358216caeb8b732d7ea5b37f1d",
-        "status": "pending_content_review"
+        "status": "observed",
+        "package": "UFBGA64",
+        "die": "468",
+        "flash_kib": [
+          32,
+          64,
+          128
+        ],
+        "ram_kib": 32,
+        "pins": {
+          "PA13": {
+            "position": "C7",
+            "signal": true
+          },
+          "PA14": {
+            "position": "C6",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32G431R(6-8-B)Tx.xml": {
         "git_blob_sha1": "02079d57b865a8b759870c6fa015a80342c7be05",
-        "status": "pending_content_review"
+        "status": "observed",
+        "package": "LQFP64",
+        "die": "468",
+        "flash_kib": [
+          32,
+          64,
+          128
+        ],
+        "ram_kib": 32,
+        "pins": {
+          "PA13": {
+            "position": "49",
+            "signal": true
+          },
+          "PA14": {
+            "position": "50",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32G431V(6-8-B)Tx.xml": {
         "git_blob_sha1": "b8b28ba5c3e127e2327ef2ea2e5329303efa8a83",
-        "status": "pending_content_review"
+        "status": "observed",
+        "package": "LQFP100",
+        "die": "468",
+        "flash_kib": [
+          32,
+          64,
+          128
+        ],
+        "ram_kib": 32,
+        "pins": {
+          "PA13": {
+            "position": "76",
+            "signal": true
+          },
+          "PA14": {
+            "position": "77",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32G441CBTx.xml": {
         "git_blob_sha1": "9efe19e292d6bc91adce8fe47f9cd3c4eaddf671",
-        "status": "pending_content_review"
+        "status": "observed",
+        "package": "LQFP48",
+        "die": "468",
+        "flash_kib": [
+          128
+        ],
+        "ram_kib": 32,
+        "pins": {
+          "PA13": {
+            "position": "37",
+            "signal": true
+          },
+          "PA14": {
+            "position": "38",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32G441CBUx.xml": {
         "git_blob_sha1": "264e981e6ef8846fa927d004e6af223d298222f9",
-        "status": "pending_content_review"
+        "status": "observed",
+        "package": "UFQFPN48",
+        "die": "468",
+        "flash_kib": [
+          128
+        ],
+        "ram_kib": 32,
+        "pins": {
+          "PA13": {
+            "position": "36",
+            "signal": true
+          },
+          "PA14": {
+            "position": "37",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32G441CBYx.xml": {
         "git_blob_sha1": "059fbe6dc51e32a1a045a8b6d97c5526ee1e1696",
-        "status": "pending_content_review"
+        "status": "observed",
+        "package": "WLCSP49",
+        "die": "468",
+        "flash_kib": [
+          128
+        ],
+        "ram_kib": 32,
+        "pins": {
+          "PA13": {
+            "position": "B2",
+            "signal": true
+          },
+          "PA14": {
+            "position": "B3",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32G441KBTx.xml": {
         "git_blob_sha1": "cd9b4f4856256dae8d177631987088d6e5a94781",
-        "status": "pending_content_review"
+        "status": "observed",
+        "package": "LQFP32",
+        "die": "468",
+        "flash_kib": [
+          128
+        ],
+        "ram_kib": 32,
+        "pins": {
+          "PA13": {
+            "position": "23",
+            "signal": true
+          },
+          "PA14": {
+            "position": "24",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32G441KBUx.xml": {
         "git_blob_sha1": "6622fdee4d18da6346aeb0bf7ba011bad8ef14d6",
-        "status": "pending_content_review"
+        "status": "observed",
+        "package": "UFQFPN32",
+        "die": "468",
+        "flash_kib": [
+          128
+        ],
+        "ram_kib": 32,
+        "pins": {
+          "PA13": {
+            "position": "23",
+            "signal": true
+          },
+          "PA14": {
+            "position": "24",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32G441MBTx.xml": {
         "git_blob_sha1": "696edd2c04433faaab085cbcab892c5ba43b0e04",
-        "status": "pending_content_review"
+        "status": "observed",
+        "package": "LQFP80",
+        "die": "468",
+        "flash_kib": [
+          128
+        ],
+        "ram_kib": 32,
+        "pins": {
+          "PA13": {
+            "position": "63",
+            "signal": true
+          },
+          "PA14": {
+            "position": "64",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32G441RBIx.xml": {
         "git_blob_sha1": "ab072459de6da11abc38ed4cd33d7bc91701121d",
-        "status": "pending_content_review"
+        "status": "observed",
+        "package": "UFBGA64",
+        "die": "468",
+        "flash_kib": [
+          128
+        ],
+        "ram_kib": 32,
+        "pins": {
+          "PA13": {
+            "position": "C7",
+            "signal": true
+          },
+          "PA14": {
+            "position": "C6",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32G441RBTx.xml": {
         "git_blob_sha1": "e753a349ca4e3a45616abb863baa010fdd0f9e1a",
-        "status": "pending_content_review"
+        "status": "observed",
+        "package": "LQFP64",
+        "die": "468",
+        "flash_kib": [
+          128
+        ],
+        "ram_kib": 32,
+        "pins": {
+          "PA13": {
+            "position": "49",
+            "signal": true
+          },
+          "PA14": {
+            "position": "50",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32G441VBTx.xml": {
         "git_blob_sha1": "aeadb066c1877fea37af2e5c8ffd14be11a2b62a",
-        "status": "pending_content_review"
+        "status": "observed",
+        "package": "LQFP100",
+        "die": "468",
+        "flash_kib": [
+          128
+        ],
+        "ram_kib": 32,
+        "pins": {
+          "PA13": {
+            "position": "76",
+            "signal": true
+          },
+          "PA14": {
+            "position": "77",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32G473C(B-C-E)Tx.xml": {
         "git_blob_sha1": "92106c44ef993c1f00c7d9331900959863d5dd28",
-        "status": "pending_content_review"
+        "status": "observed",
+        "package": "LQFP48",
+        "die": "469",
+        "flash_kib": [
+          128,
+          256,
+          512
+        ],
+        "ram_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "37",
+            "signal": true
+          },
+          "PA14": {
+            "position": "38",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32G473C(B-C-E)Ux.xml": {
         "git_blob_sha1": "e9765e5c940804795e0954a3e4d81cd82606b1ff",
-        "status": "pending_content_review"
+        "status": "observed",
+        "package": "UFQFPN48",
+        "die": "469",
+        "flash_kib": [
+          128,
+          256,
+          512
+        ],
+        "ram_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "36",
+            "signal": true
+          },
+          "PA14": {
+            "position": "37",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32G473M(B-C-E)Tx.xml": {
         "git_blob_sha1": "d0c1bbdbbd4a52d0f70e98ab57d287078ace97fd",
