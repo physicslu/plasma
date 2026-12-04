@@ -116,7 +116,7 @@ permissions:
 
 jobs:
 
-  # Temporary Gate 1 evidence collector. No routing suppression or hardware jobs.
+  # Temporary Gate 1 evidence consumer. Remove before Gate 2.
   cbo-1e-lifecycle-audit:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'agent/cbo-1e-impact-routing' && github.base_ref == 'main'
     runs-on: ubuntu-latest
@@ -125,114 +125,118 @@ jobs:
       contents: read
       actions: read
     steps:
-      - name: Collect frozen 30-day Actions run inventory (read-only)
-        env:
-          GH_TOKEN: ${{ github.token }}
-          AUDIT_REPO: ${{ github.repository }}
-          AUDIT_BASE: e71ee37bfa8d99e3cf41d8ce6710be7eb12e3c6b
-          AUDIT_END: '2026-12-04T13:36:00Z'
+      - uses: actions/checkout@v4
+        with:
+          ref: e71ee37bfa8d99e3cf41d8ce6710be7eb12e3c6b
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: plasma-cbo-1e-lifecycle-audit
+          run-id: 47346538586
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/cbo-1e-prior
+      - name: Reconcile historical evidence and static lifecycle dependencies
         shell: bash
         run: |
           set -euo pipefail
+          python3 scripts/ci/merged-validation-evidence.py inventory "$RUNNER_TEMP/cbo-1e-static.json"
           python3 - <<'PY'
           import collections
-          import datetime as dt
           import json
           import os
           import pathlib
-          import urllib.parse
-          import urllib.request
+          import re
+          import subprocess
 
-          repo = os.environ["AUDIT_REPO"]
-          base = os.environ["AUDIT_BASE"]
-          end = dt.datetime.fromisoformat(os.environ["AUDIT_END"].replace("Z", "+00:00"))
-          start = end - dt.timedelta(days=30)
-          root = "https://api.github.com/repos/" + repo
-          output = pathlib.Path(os.environ["RUNNER_TEMP"]) / "cbo-1e-lifecycle"
-          output.mkdir()
-          def api(path, params=None):
-              url = root + path
-              if params:
-                  url += "?" + urllib.parse.urlencode(params)
-              request = urllib.request.Request(url, headers={
-                  "Authorization": "Bearer " + os.environ["GH_TOKEN"],
-                  "Accept": "application/vnd.github+json",
-                  "X-GitHub-Api-Version": "2022-11-28",
-              })
-              with urllib.request.urlopen(request, timeout=60) as response:
-                  return json.load(response)
-          def stamp(value):
-              return value.isoformat(timespec="seconds").replace("+00:00", "Z")
-          def require(condition, message):
-              if not condition:
+          def require(ok, message):
+              if not ok:
                   raise RuntimeError(message)
-          tree = api("/git/trees/" + base, {"recursive": "1"})
-          require(not tree["truncated"], "baseline tree truncated")
-          paths = {x["path"]: x["sha"] for x in tree["tree"]
-                   if x["type"] == "blob" and x["path"].startswith(".github/workflows/")
-                   and x["path"].count("/") == 2 and x["path"].endswith((".yml", ".yaml"))}
-          require(len(paths) == 322, "unexpected frozen inventory size")
-          seen = {}
-          slices = []
-          def collect(lo, hi):
-              params = {"created": stamp(lo) + ".." + stamp(hi - dt.timedelta(seconds=1)),
-                        "per_page": 100, "page": 1}
-              first = api("/actions/runs", params)
-              total = first["total_count"]
-              if total > 1000:
-                  seconds = int((hi-lo).total_seconds())
-                  require(seconds >= 2, "cannot subdivide capped slice")
-                  middle = lo + dt.timedelta(seconds=seconds//2)
-                  collect(lo, middle)
-                  collect(middle, hi)
-                  return
-              rows = list(first["workflow_runs"])
-              for page in range(2, (total+99)//100+1):
-                  params["page"] = page
-                  data = api("/actions/runs", params)
-                  require(data["total_count"] == total, "slice count drift")
-                  rows.extend(data["workflow_runs"])
-              require(len(rows) == total and len({r["id"] for r in rows}) == total,
-                      "incomplete or duplicate slice")
-              for row in rows:
-                  created = dt.datetime.fromisoformat(row["created_at"].replace("Z", "+00:00"))
-                  require(lo <= created < hi, "run outside frozen slice")
-                  require(row["id"] not in seen, "duplicate cross-slice run")
-                  require(bool(row.get("path")), "missing workflow path")
-                  seen[row["id"]] = {key: row.get(key) for key in (
-                      "id", "workflow_id", "path", "name", "event", "head_branch", "head_sha",
-                      "status", "conclusion", "created_at", "updated_at", "run_attempt", "html_url")}
-              slices.append({"start": stamp(lo), "end_exclusive": stamp(hi), "total": total})
-              print(stamp(lo), stamp(hi), total, flush=True)
-          for day in range(30):
-              lo = start + dt.timedelta(days=day)
-              collect(lo, lo + dt.timedelta(days=1))
-          require(sum(x["total"] for x in slices) == len(seen), "aggregate mismatch")
-          counts = collections.Counter(r["path"].split("@",1)[0] for r in seen.values())
-          inventory = []
-          for path, blob in sorted(paths.items()):
-              inventory.append({"path": path, "git_blob_sha": blob,
-                                "new_runs": counts[path],
-                                "disposition": "REVIEW_ONLY" if counts[path] == 0 else "OBSERVED_ACTIVE"})
-          report = {"schema": "plasma.cbo1e.lifecycle-evidence.v1", "baseline": base,
-                    "window_start": stamp(start), "window_end_exclusive": stamp(end),
-                    "coverage": "COMPLETE_CREATED_RUNS", "slices": slices,
-                    "unique_run_count": len(seen), "inventory": inventory,
-                    "historical_or_other_paths": dict(sorted((p,n) for p,n in counts.items() if p not in paths)),
-                    "limitations": ["Creation-time window; older run reruns not excluded.",
-                                    "Zero new runs is not permission to archive.",
-                                    "Caller, required-check, artifact, ownership and replacement review pending.",
-                                    "Run counts are not runner minutes."]}
-          (output/"report.json").write_text(json.dumps(report, indent=2)+"\n")
-          (output/"runs.json").write_text(json.dumps(list(seen.values()), indent=2)+"\n")
-          print("Verified unique created runs:", len(seen))
-          print("Current definitions with zero new runs:", sum(x["new_runs"] == 0 for x in inventory))
+          def git(*args):
+              return subprocess.check_output(["git", *args], text=True).strip()
+
+          tmp = pathlib.Path(os.environ["RUNNER_TEMP"])
+          report = json.loads((tmp/"cbo-1e-prior/report.json").read_text())
+          runs = json.loads((tmp/"cbo-1e-prior/runs.json").read_text())
+          require(git("rev-parse", "HEAD") == report["baseline"] == "e71ee37bfa8d99e3cf41d8ce6710be7eb12e3c6b", "baseline mismatch")
+          require(report["coverage"] == "COMPLETE_CREATED_RUNS", "run coverage mismatch")
+          require(len(runs) == len({r["id"] for r in runs}) == report["unique_run_count"] == 14103, "run evidence mismatch")
+          count = collections.Counter(r["path"].split("@",1)[0] for r in runs)
+          static = json.loads((tmp/"cbo-1e-static.json").read_text())
+          require(static["total"] == len(report["inventory"]) == 322, "inventory mismatch")
+          rows = static["workflows"]
+          # Match by the existing parser's filename field; require exact uniqueness.
+          lookup = {}
+          for row in rows:
+              matches = {pathlib.PurePosixPath(v).name for v in row.values()
+                         if isinstance(v,str) and v.endswith((".yml",".yaml")) and "\n" not in v}
+              known = {pathlib.PurePosixPath(x["path"]).name for x in report["inventory"]}
+              matches &= known
+              require(len(matches) == 1, "static inventory filename ambiguous: " + str(matches))
+              name = matches.pop()
+              require(name not in lookup, "duplicate static workflow")
+              lookup[name] = row
+          tracked = set(git("ls-files").splitlines())
+          workstreams = json.loads(pathlib.Path(".github/ci-workstreams.json").read_text())
+          protected = {p for domain in workstreams["workstreams"].values() for p in domain["core_workflows"]}
+          protected.update(json.loads(pathlib.Path(".github/device-catalog-ci-trigger-debt.json").read_text())["policy"]["global_production_trigger_owners"])
+          zero = [r for r in report["inventory"] if r["new_runs"] == 0]
+          require(len(zero) == 235, "zero-run count mismatch")
+          # One literal-reference search across the frozen tracked tree, not one API call per workflow.
+          pattern = "|".join(re.escape(pathlib.PurePosixPath(r["path"]).name) for r in zero)
+          matches = subprocess.run(["git","grep","-I","-n","-E",pattern,"--",".",
+                                    ":(exclude)docs/archive/**"], text=True, stdout=subprocess.PIPE)
+          require(matches.returncode in (0,1), "reference scan failed")
+          reference_lines = matches.stdout.splitlines()
+          output = []
+          for item in report["inventory"]:
+              path = item["path"]
+              name = pathlib.PurePosixPath(path).name
+              require(path in tracked and git("rev-parse","HEAD:"+path) == item["git_blob_sha"], "blob mismatch: "+path)
+              require(count[path] == item["new_runs"], "run count mismatch: "+path)
+              row = lookup[name]
+              references = sorted({line.split(":",1)[0] for line in reference_lines
+                                  if name in line and line.split(":",1)[0] != path}) if not count[path] else []
+              source = pathlib.Path(path).read_text()
+              route = row["routing_yaml"]
+              protected_hint = bool(row["privilege_hints"]) or path in protected or bool(re.search(r"(?i)(?:release|install|recovery|hil|hardware|safety|bootstrap|deploy)", name))
+              reasons = []
+              if count[path]:
+                  reasons.append("observed-created-run")
+              if protected_hint:
+                  reasons.append("core-or-protected")
+              if row["route_parse_errors"]:
+                  reasons.append("unresolved-trigger")
+              if re.search(r"(?m)^\s*(?:workflow_dispatch|workflow_call|workflow_run|schedule|repository_dispatch):", route):
+                  reasons.append("manual-reusable-scheduled-or-chained")
+              if references:
+                  reasons.append("literal-references")
+              # Static references and creation dates alone do not certify retirement.
+              disposition = "KEEP_ACTIVE" if count[path] else ("KEEP_PROTECTED" if protected_hint else "REVIEW_DORMANT")
+              output.append({**item,"disposition":disposition,"reasons":reasons,
+                             "routing_yaml":route,"job_ids":row["job_ids"],
+                             "literal_reference_paths":references,
+                             "has_artifact_operations": bool(re.search(r"(?i)(upload-artifact|download-artifact|gh run download|actions/artifacts)",source)),
+                             "retirement_verified":False})
+          require(len(output)==322, "incomplete output")
+          summary = dict(collections.Counter(r["disposition"] for r in output))
+          catalog_zero = sum(r["new_runs"] == 0 and pathlib.PurePosixPath(r["path"]).name.startswith("device-catalog-") for r in output)
+          dest = tmp/"cbo-1e-lifecycle-review"
+          dest.mkdir()
+          (dest/"review.json").write_text(json.dumps({"baseline":report["baseline"],"source_artifact":15848630804,
+                "summary":summary,"catalog_zero":catalog_zero,"workflows":output,
+                "limitations":["Older run reruns not exhaustively verified","Classic protection unavailable to integration",
+                  "External callers and semantic artifact consumers not exhaustively verified","No automatic archival"]},indent=2)+"\n")
+          print("E01 lifecycle review:",json.dumps(summary,sort_keys=True))
+          print("E01 zero-created device-catalog workflows:",catalog_zero)
+          for row in output:
+              if row["new_runs"] == 0:
+                  print("DORMANT",row["path"],row["disposition"],",".join(row["reasons"]) or "no-static-blocker",len(row["literal_reference_paths"]))
           PY
-      - name: Upload lifecycle audit evidence
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
-          name: plasma-cbo-1e-lifecycle-audit
-          path: ${{ runner.temp }}/cbo-1e-lifecycle/
+          name: plasma-cbo-1e-lifecycle-review
+          path: ${{ runner.temp }}/cbo-1e-lifecycle-review/
           if-no-files-found: error
           retention-days: 14
 
