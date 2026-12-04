@@ -94,21 +94,39 @@ module spi_clock_native_tb;
         $display("SPI_CLOCK_NATIVE_TRACE JEDEC div=%0d mode=%0d",expect_div,mode);
         quiescent=0;
         peer.cpol=mode[1]; peer.cpha=mode[0];
+        // The native RX/TX models contain XPM FIFOs even with Async_Clk=0.
+        // Match the previously proven 50-cycle reset settling interval in
+        // local-clock cycles, rather than the former five-cycle interval.
         wr(SPI+'h40,32'ha);
-        #(100*expect_div);
+        #(1000*expect_div);
         wr(SPI+'h70,1);
         wr(SPI+'h60,cr|32'h60);
-        #(100*expect_div);
+        #(1000*expect_div);
+        wr(SPI+'h60,cr);
+        rd(SPI+'h64,d);
+        $display("SPI_CLOCK_NATIVE_TRACE reset status=%h div=%0d",d,expect_div);
+        if(d[2]!==1'b1 || d[0]!==1'b1) $fatal(1,"SPI FIFO reset not idle status=%h",d);
         wr(SPI+'h68,32'h9f);
         repeat(3) wr(SPI+'h68,0);
+        rd(SPI+'h64,d);
+        $display("SPI_CLOCK_NATIVE_TRACE queued status=%h div=%0d",d,expect_div);
+        if(d[2]!==1'b0) $fatal(1,"SPI TX FIFO remained empty after four DTR writes status=%h",d);
+        rd(SPI+'h60,d);
+        if((d & 32'h19e)!==(cr & 32'h19e)) $fatal(1,"SPI CR before transfer=%h expected=%h",d,cr);
         wr(SPI+'h70,0);
         wr(SPI+'h60,cr&~32'h100);
+        rd(SPI+'h60,d);
+        $display("SPI_CLOCK_NATIVE_TRACE started CR=%h cs=%b edges=%0d",d,cs_n,edges);
+        if((d & 32'h19e)!==(cr & 32'h9e)) $fatal(1,"SPI start CR mismatch %h",d);
         rx=0;
         for(int i=0;i<4;i++) begin
-            for(int poll=0;poll<1500;poll++) begin
+            // 64 native AXI reads are already much longer than one byte at
+            // N=250; keep the focused failure below the global watchdog.
+            for(int poll=0;poll<64;poll++) begin
                 rd(SPI+'h64,d);
+                if(poll==0) $display("SPI_CLOCK_NATIVE_TRACE RX byte=%0d status=%h cs=%b edges=%0d",i,d,cs_n,edges);
                 if(d[0]===1'b0) break;
-                #2000;
+                #(40*expect_div);
             end
             if(d[0]!==1'b0)
                 $fatal(1,"SPI RX timeout div=%0d mode=%0d byte=%0d status=%h edges=%0d cs=%b",expect_div,mode,i,d,edges,cs_n);
