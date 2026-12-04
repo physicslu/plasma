@@ -41,6 +41,7 @@ on:
       - "scripts/control-station-runtime.py"
       - "scripts/control-station-wheelhouse.py"
       - "scripts/ci/component-artifact-cache.py"
+      - "scripts/ci/merged-validation-evidence.py"
       - "scripts/render-start.sh"
       - "scripts/ci/runtime-data-root-contract.py"
       - "scripts/local-ai-harness"
@@ -90,6 +91,7 @@ on:
       - "scripts/control-station-runtime.py"
       - "scripts/control-station-wheelhouse.py"
       - "scripts/ci/component-artifact-cache.py"
+      - "scripts/ci/merged-validation-evidence.py"
       - "scripts/render-start.sh"
       - "scripts/ci/runtime-data-root-contract.py"
       - "scripts/local-ai-harness"
@@ -109,6 +111,7 @@ concurrency:
 permissions:
   contents: read
   actions: read
+  pull-requests: read
 
 jobs:
   test:
@@ -157,7 +160,7 @@ jobs:
           required=true
           if [ -n "$comparison" ] && changes="$(git diff --no-renames --name-only "$comparison" HEAD)"; then
             required=false
-            if printf '%s\n' "$changes" | grep -Eq '^(software/python/(plasma_(core|interfaces|handlers|opf|server|client|web|manager)/|pyproject\.toml$|README\.md$|tests/test_control_station_.*\.py$|tests/test_manager_asgi.*\.py$)|scripts/control-station-(runtime|wheelhouse)\.py$|scripts/ci/component-artifact-cache\.py$|\.github/workflows/python-tests\.yml$)'; then
+            if printf '%s\n' "$changes" | grep -Eq '^(software/python/(plasma_(core|interfaces|handlers|opf|server|client|web|manager)/|pyproject\.toml$|README\.md$|tests/test_control_station_.*\.py$|tests/test_manager_asgi.*\.py$)|scripts/control-station-(runtime|wheelhouse)\.py$|scripts/ci/(component-artifact-cache|merged-validation-evidence)\.py$|\.github/workflows/python-tests\.yml$)'; then
               required=true
             fi
           fi
@@ -175,11 +178,14 @@ jobs:
           receipt="$RUNNER_TEMP/controller-inputs-receipt.json"
           cache=scripts/ci/component-artifact-cache.py
           mode="$(python "$cache" restore --component controller-wheel-inputs --payload "$root" --receipt "$receipt")"
+          if [[ "$mode" == MISS && "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main && "$GITHUB_RUN_ATTEMPT" == 1 ]]; then
+            mode="$(python "$cache" promote-component --component controller-wheel-inputs --payload "$root" --receipt "$receipt" --sealed "$RUNNER_TEMP/controller-inputs-sealed")"
+          fi
           if [[ "$mode" == MISS ]]; then
             python scripts/control-station-wheelhouse.py resolve-inputs --project software/python --output "$root"
             python "$cache" seal --component controller-wheel-inputs --payload "$root" --receipt "$receipt" --sealed "$RUNNER_TEMP/controller-inputs-sealed"
           else
-            [[ "$mode" == HIT ]]
+            [[ "$mode" == HIT || "$mode" == PROMOTED ]]
           fi
           key="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["build_inputs_sha256"])' "$receipt")"
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
@@ -198,11 +204,14 @@ jobs:
           receipt="$RUNNER_TEMP/controller-wheelhouse-receipt.json"
           cache=scripts/ci/component-artifact-cache.py
           mode="$(python "$cache" restore --component controller-wheelhouse --resolved-inputs "$inputs" --payload "$root" --receipt "$receipt")"
+          if [[ "$mode" == MISS && "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main && "$GITHUB_RUN_ATTEMPT" == 1 ]]; then
+            mode="$(python "$cache" promote-component --component controller-wheelhouse --resolved-inputs "$inputs" --payload "$root" --receipt "$receipt" --sealed "$RUNNER_TEMP/controller-wheelhouse-sealed")"
+          fi
           if [[ "$mode" == MISS ]]; then
             python scripts/control-station-wheelhouse.py build --project software/python --wheelhouse "$root" --resolved-inputs "$inputs"
             python "$cache" seal --component controller-wheelhouse --resolved-inputs "$inputs" --payload "$root" --receipt "$receipt" --sealed "$RUNNER_TEMP/controller-wheelhouse-sealed"
           else
-            [[ "$mode" == HIT ]]
+            [[ "$mode" == HIT || "$mode" == PROMOTED ]]
           fi
           key="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["build_inputs_sha256"])' "$receipt")"
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
@@ -334,7 +343,7 @@ jobs:
                   assert cache.tree_records(warm) == cache.tree_records(folder)
                   print(component + " cold/warm exact bytes PASS")
               else:
-                  assert mode == "HIT"
+                  assert mode in ("HIT", "PROMOTED")
           PY
       - name: Upload Controller component receipts
         if: steps.wheelhouse-scope.outputs.required == 'true'
@@ -375,6 +384,73 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Upload sealed PR Controller inputs candidate
+        if: >-
+          steps.wheelhouse-scope.outputs.required == 'true' &&
+          steps.controller-inputs.outputs.mode == 'MISS' &&
+          github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' &&
+          github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == 1
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-controller-wheel-inputs-pr-candidate-attempt-1
+          path: |
+            ${{ runner.temp }}/controller-inputs-sealed/payload.tar
+            ${{ runner.temp }}/controller-inputs-sealed/receipt.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload sealed PR Controller wheelhouse candidate
+        if: >-
+          steps.wheelhouse-scope.outputs.required == 'true' &&
+          steps.controller-wheelhouse.outputs.mode == 'MISS' &&
+          github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' &&
+          github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == 1
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-controller-wheelhouse-pr-candidate-attempt-1
+          path: |
+            ${{ runner.temp }}/controller-wheelhouse-sealed/payload.tar
+            ${{ runner.temp }}/controller-wheelhouse-sealed/receipt.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Record exact validation evidence
+        if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
+        run: python3 scripts/ci/merged-validation-evidence.py record "$RUNNER_TEMP/validation.json"
+      - name: Upload exact validation evidence
+        if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-merged-validation-v1-${{ github.job }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/validation.json
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Publish promoted Controller inputs component (trusted main only)
+        if: >-
+          steps.wheelhouse-scope.outputs.required == 'true' &&
+          steps.controller-inputs.outputs.mode == 'PROMOTED' &&
+          github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-component-v1-controller-wheel-inputs-${{ steps.controller-inputs.outputs.key }}
+          path: |
+            ${{ runner.temp }}/controller-inputs-sealed/payload.tar
+            ${{ runner.temp }}/controller-inputs-sealed/receipt.json
+            ${{ runner.temp }}/controller-inputs-sealed/promotion.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Publish promoted Controller wheelhouse component (trusted main only)
+        if: >-
+          steps.wheelhouse-scope.outputs.required == 'true' &&
+          steps.controller-wheelhouse.outputs.mode == 'PROMOTED' &&
+          github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-component-v1-controller-wheelhouse-${{ steps.controller-wheelhouse.outputs.key }}
+          path: |
+            ${{ runner.temp }}/controller-wheelhouse-sealed/payload.tar
+            ${{ runner.temp }}/controller-wheelhouse-sealed/receipt.json
+            ${{ runner.temp }}/controller-wheelhouse-sealed/promotion.json
+          if-no-files-found: error
+          retention-days: 30
 
   # Product OpenOCD integration and adapter admission are qualified by the
   # canonical Unified Engine workflow. This job only verifies ARMv7 C objects;

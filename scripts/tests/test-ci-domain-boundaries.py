@@ -381,7 +381,7 @@ def validate_component_build_boundaries() -> None:
             owner="SWPC integration source-only Web contract")
 
     subprocess.run(["python3", str(ROOT / "scripts/ci/merged-validation-evidence.py"), "self-test"], check=True)
-    for workflow in ("mock-cd.yml", "mock-cd-browser.yml", "web-tests.yml", "python-icpn-sqlite.yml"):
+    for workflow in ("mock-cd.yml", "web-tests.yml", "python-icpn-sqlite.yml"):
         contract = read(workflow)
         for event in ("pull_request", "push"):
             assert routes(paths_for(contract, event), "scripts/ci/merged-validation-evidence.py"), (workflow, event)
@@ -389,6 +389,9 @@ def validate_component_build_boundaries() -> None:
         require(contract, "Upload exact validation evidence", owner=workflow)
         require(contract, "github.event_name == 'push' && github.ref == 'refs/heads/main'", owner=workflow)
         require(contract, "pull-requests: read", owner=workflow)
+    browser = read("mock-cd-browser.yml")
+    require(browser, "Main Browser verification stays live", owner="Mock Browser safety")
+    forbid(browser, "reuse-validation:", owner="Mock Browser safety")
 
 
 def validate_component_job_scope() -> None:

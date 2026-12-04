@@ -26,6 +26,7 @@ on:
 permissions:
   contents: read
   actions: read
+  pull-requests: read
 
 jobs:
   route-ppu-network:
@@ -136,7 +137,12 @@ jobs:
           key="$(python scripts/ci/component-artifact-cache.py inputs --component ppu-runtime)"
           mode="$(python scripts/ci/component-artifact-cache.py restore --component ppu-runtime \
             --payload "$RUNNER_TEMP/plasma-ppu-runtime" --receipt "$RUNNER_TEMP/ppu-component-receipt.json")"
-          [[ "$mode" == HIT || "$mode" == MISS ]]
+          if [[ "$mode" == MISS && "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main && "$GITHUB_RUN_ATTEMPT" == 1 ]]; then
+            mode="$(python scripts/ci/component-artifact-cache.py promote-component --component ppu-runtime \
+              --payload "$RUNNER_TEMP/plasma-ppu-runtime" --receipt "$RUNNER_TEMP/ppu-component-receipt.json" \
+              --sealed "$RUNNER_TEMP/ppu-component-sealed")"
+          fi
+          [[ "$mode" == HIT || "$mode" == MISS || "$mode" == PROMOTED ]]
           echo "key=$key" >> "$GITHUB_OUTPUT"
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
           echo "PPU Runtime component cache: $mode ($key)" >> "$GITHUB_STEP_SUMMARY"
@@ -411,5 +417,43 @@ jobs:
           path: |
             ${{ runner.temp }}/ppu-component-sealed/payload.tar
             ${{ runner.temp }}/ppu-component-sealed/receipt.json
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload sealed PR PPU runtime candidate
+        if: >-
+          steps.runtime-cache.outputs.mode == 'MISS' &&
+          github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' &&
+          github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == 1
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-ppu-runtime-pr-candidate-attempt-1
+          path: |
+            ${{ runner.temp }}/ppu-component-sealed/payload.tar
+            ${{ runner.temp }}/ppu-component-sealed/receipt.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Record exact validation evidence
+        if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
+        run: python3 scripts/ci/merged-validation-evidence.py record "$RUNNER_TEMP/validation.json"
+      - name: Upload exact validation evidence
+        if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-merged-validation-v1-${{ github.job }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/validation.json
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Publish promoted PPU runtime component (trusted main only)
+        if: >-
+          steps.runtime-cache.outputs.mode == 'PROMOTED' &&
+          github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-component-v1-ppu-runtime-${{ steps.runtime-cache.outputs.key }}
+          path: |
+            ${{ runner.temp }}/ppu-component-sealed/payload.tar
+            ${{ runner.temp }}/ppu-component-sealed/receipt.json
+            ${{ runner.temp }}/ppu-component-sealed/promotion.json
           if-no-files-found: error
           retention-days: 30

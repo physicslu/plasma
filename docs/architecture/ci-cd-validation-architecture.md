@@ -419,8 +419,22 @@ the original payload and a distinct main promotion receipt. Main publishes via
 the existing Catalog workflow; future restores still require a successful
 trusted-main publisher and its digest and check the original source/run identity.
 Missing or invalid candidates run the original tests/build. No PR receives
-publication authority; no snapshot is activated in Manager. Controller and PPU
-promotion remain pending.
+publication authority; no snapshot is activated in Manager. Controller input locks and wheelhouses plus PPU runtime components now use
+the same candidate/promoted envelope contract with an explicit per-component
+producer workflow, job and upload step. Existing main-only publishers keep
+the original candidate TAR and receipt; a separate promotion receipt binds
+the accepted PR and current publisher. Controller offline installation and
+Manager smoke remain mandatory. PPU release/installer/PS kit are still
+repacked for the actual main SHA and undergo archive-bound verification and
+ARMv7 acceptance; no relabeling or direct promotion of PR release archives.
+
+Mock Browser is deliberately not deduplicated on main while the #1634
+post-merge incident (run 47247113602, job 144753083385) remains unresolved:
+Manager Batch PASS and Console Batch log PASS but SITE-02 result remained
+unsettled in the UI. Same-tree PASS alone is not evidence that the
+intermittent behavior is fixed. Preserve original full browser verification.
+Other mixed validation reductions are pending proof of exact job scope and
+environment; a component promotion alone does not authorize dropping tests.
 
 Catalog consumer: the existing manual Control Station Linux packaging job
 can resolve a verified exact-input snapshot before entering its isolated

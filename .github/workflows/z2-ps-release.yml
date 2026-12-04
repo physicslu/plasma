@@ -28,6 +28,7 @@ on:
       - "data/ic-support/target/plasma_stm32f103xl.cfg"
       - "scripts/ppu-runtime.py"
       - "scripts/ci/component-artifact-cache.py"
+      - "scripts/ci/merged-validation-evidence.py"
       - "scripts/ppu-release.py"
       - "scripts/ppu-z2-installer.py"
       - "scripts/product-release.py"
@@ -205,6 +206,7 @@ on:
       - "data/ic-support/target/plasma_stm32f103xl.cfg"
       - "scripts/ppu-runtime.py"
       - "scripts/ci/component-artifact-cache.py"
+      - "scripts/ci/merged-validation-evidence.py"
       - "scripts/ppu-release.py"
       - "scripts/ppu-z2-installer.py"
       - "scripts/product-release.py"
@@ -365,6 +367,7 @@ concurrency:
 permissions:
   contents: read
   actions: read
+  pull-requests: read
 
 env:
   Z2_PYTHON_VERSION: "3.12.13"
