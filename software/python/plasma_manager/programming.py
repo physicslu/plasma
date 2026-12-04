@@ -1990,8 +1990,15 @@ class BundleProgrammingWorkflow:
                 raise _OutcomeUnknown("JOB_STATUS_IDENTITY_UNKNOWN")
             progress = {k: job.get(k) for k in ("job_id", "state", "stage", "stage_state", "stage_states", "stage_events", "attempt", "progress_percent",
                                                 "bytes_done", "bytes_total")}
-            self._update(run, job=progress)
-            if job.get("state") in JOB_TERMINAL:
+            # An identical nonterminal observation adds no recovery evidence.
+            # Keep the comparison and the changed-state write under the same
+            # existing lock. Terminal observations always retain the old
+            # persistence boundary, even when the progress fields match.
+            with self._lock:
+                terminal = job.get("state") in JOB_TERMINAL
+                if terminal or run.job != progress:
+                    self._update(run, job=progress)
+            if terminal:
                 return job
             if job.get("state") not in ("queued", "running") or self.monotonic() >= deadline:
                 raise _OutcomeUnknown("JOB_RESULT_UNKNOWN_DO_NOT_RESUBMIT")
