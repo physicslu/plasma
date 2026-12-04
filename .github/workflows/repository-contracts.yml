@@ -154,7 +154,7 @@ jobs:
 
           zero = base and set(base) == {"0"}
           if base and not zero:
-              command = ["git", "diff", "--name-only", base, head]
+              command = ["git", "diff", "--no-renames", "--name-only", base, head]
           else:
               command = ["git", "show", "--pretty=", "--name-only", head]
 
@@ -207,7 +207,7 @@ jobs:
           }
 
           documentation = any(
-              path.endswith(".md") or path in documentation_exact
+              path.endswith(".md") or path.startswith("docs/archive/ci-workflows/") or path in documentation_exact
               for path in changed
           )
           terminology = any(
@@ -219,7 +219,8 @@ jobs:
           ci_boundaries = any(
               path in ci_boundary_exact
               or path.startswith("utilities/plasmactl/backends/")
-              or path.startswith(".github/workflows/device-catalog-")
+              or path.startswith(".github/workflows/")
+              or path.startswith("docs/archive/ci-workflows/")
               for path in changed
           )
 
