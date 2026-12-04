@@ -326,11 +326,18 @@ export type ProgrammingQualification = {
     flash_geometry: {
       main_flash_start: string;
       main_flash_size_bytes: number;
-      page_count: number;
+      page_count?: number;
       erase_unit: string;
-      erase_unit_bytes: number;
+      erase_unit_bytes?: number;
       program_unit: string;
       program_unit_bytes: number;
+      variants?: Array<{
+        bank_mode: "single" | "dual";
+        dbank?: number;
+        erase_unit_bytes?: number;
+        page_count?: number;
+        banks?: Array<{ bank: number; start: string; size_bytes: number; page_count: number; first_page_index: number }>;
+      }>;
     };
     blocked_operations: string[];
     backend_constraints: string[];

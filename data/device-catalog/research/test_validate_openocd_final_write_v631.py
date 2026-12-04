@@ -9,6 +9,8 @@ from openocd_backend_evolution_v631 import (
     backend_state,
     bindings,
     rewind_v631_backend,
+    rewind_g4_pin_correction,
+    rewind_g4_manifest_source,
 )
 
 class TestOpenOCDFinalWriteV631(unittest.TestCase):
@@ -81,6 +83,7 @@ class TestOpenOCDFinalWriteV631(unittest.TestCase):
         replay=deepcopy(live)
         replay["sources"]=replay["sources"][:28]
         v.rewind_f1_source(replay)
+        rewind_g4_manifest_source(replay)
         original=next(s for s in replay["sources"] if s["family"]=="STM32F1")
         current=next(s for s in live["sources"] if s["family"]=="STM32F1")
         self.assertEqual(original["path"],"../research/stm32f1-commercial-icpn.csv")
@@ -106,6 +109,21 @@ class TestOpenOCDFinalWriteV631(unittest.TestCase):
         with patch.object(v.Path,"read_bytes",corrupt_successor):
             with self.assertRaisesRegex(RuntimeError,"source bytes drift"):
                 v.rewind_f1_source(deepcopy(live))
+
+    def test_g4_pin_correction_replays_exactly_and_rejects_other_changes(self):
+        live=json.loads(v.MANIFEST.read_bytes())
+        replay=deepcopy(live)
+        rewind_g4_manifest_source(replay)
+        raw=v.FAMILY_PATHS["STM32G4"].read_bytes()
+        historical=rewind_g4_pin_correction(raw)
+        self.assertNotEqual(raw,historical)
+        self.assertEqual(v.blob(historical),next(s["git_blob_sha"] for s in replay["sources"] if s["family"]=="STM32G4"))
+        with self.assertRaises(BackendEvolutionError):
+            rewind_g4_pin_correction(raw+b"\n")
+        source=next(s for s in live["sources"] if s["family"]=="STM32G4")
+        source["sha256"]="0"*64
+        with self.assertRaises(BackendEvolutionError):
+            rewind_g4_manifest_source(live)
 
     def test_projection_and_blocked_boundary(self):
         self.assertEqual(self.summary["safe_exact_count"],103)

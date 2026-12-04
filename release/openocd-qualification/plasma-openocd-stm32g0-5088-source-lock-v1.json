@@ -65,7 +65,7 @@
   },
   "qualification_packet": {
     "path": "release/openocd-qualification/plasma-openocd-5088-stm32g0-20261202-v1.json",
-    "sha256": "47517f52c8436ae477a323cc66d4b59ac49f4233fd998dd1795e96c41fca1621"
+    "sha256": "d0d42fe1907eaf47e99e76714cabcf2249360b7b4661de5b87633bb830932d5c"
   },
   "profiles": {
     "data/ic-support/profiles/programming/stm32g0-g030-flash-v1.json": "3a3499679ee5378d0ec1ff7ca1db82a2d6fdb04b39252e7c2ce8a8802889fa5b",

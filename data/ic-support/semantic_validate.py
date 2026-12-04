@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -108,6 +109,17 @@ def validate_numeric_masks(profile: dict[str, Any]) -> None:
     )
 
 
+def _validated_page_banks(data: dict[str, Any], rule: str) -> list[dict[str, Any]]:
+    # Engineering validation consumes the existing product-data contract, not vice versa.
+    sys.path.insert(0, str(HERE.parents[1] / "software/python"))
+    from plasma_web.catalog_product_projection import project_page_bank_variants
+    from plasma_web.device_catalog import DeviceCatalogIntegrityError
+    try:
+        return project_page_bank_variants(data)
+    except DeviceCatalogIntegrityError as exc:
+        raise SemanticValidationError(f"{rule}: {exc}") from exc
+
+
 def validate_geometry(profile: dict[str, Any]) -> None:
     if profile.get("kind") != "memory_geometry":
         return
@@ -151,6 +163,13 @@ def validate_geometry(profile: dict[str, Any]) -> None:
                 encodings.add(encoding)
                 address += unit
             require_rule(address == start + size, "V008", f"{owner}: sector extent mismatch")
+        return
+    if data.get("erase_unit") == "page" and "variants" in data:
+        variants = _validated_page_banks(data, "V008")
+        maximum = max(int(bank["start"], 0) + bank["size_bytes"] - 1
+                      for variant in variants for bank in variant["banks"])
+        require_rule(start == 0x08000000 and end == maximum,
+                     "V008", f"{owner}: invalid DBANK physical address extent")
         return
     page_size = parse_int(data.get("page_size_bytes"), f"{owner}.page_size_bytes")
     page_count = parse_int(data.get("page_count"), f"{owner}.page_count")
@@ -198,6 +217,7 @@ def validate_program_address(
     address: int,
     width_bytes: int,
     alignment_bytes: int,
+    *, dbank: int | None = None,
 ) -> None:
     """Validate one generated program access against exact target geometry.
 
@@ -212,6 +232,18 @@ def validate_program_address(
     require_rule(address >= start, "V009", f"address {address:#x} is below Flash start {start:#x}")
     last = address + width_bytes - 1
     require_rule(last <= end, "V009", f"access ending at {last:#x} exceeds Flash end {end:#x}")
+    if geometry_data.get("erase_unit") == "page" and "variants" in geometry_data:
+        variants = _validated_page_banks(geometry_data, "V009")
+        require_rule(type(dbank) is int and dbank in (0, 1), "V009", "observed DBANK required")
+        require_rule(address % 8 == 0 and width_bytes % 8 == 0,
+                     "V009", "G4 doubleword alignment/width required")
+        cursor = address
+        for bank in variants[dbank]["banks"]:
+            first = int(bank["start"], 0)
+            stop = first + bank["size_bytes"]
+            if first <= cursor < stop:
+                cursor = min(last + 1, stop)
+        require_rule(cursor == last + 1, "V009", "access intersects Flash gap or unimplemented address")
 
 
 def validate_profile_set(profiles: dict[str, dict[str, Any]]) -> None:

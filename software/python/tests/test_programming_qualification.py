@@ -108,12 +108,12 @@ class ProgrammingQualificationRegistryTests(unittest.TestCase):
 
     def test_default_registry_preserves_st_77_and_adds_f4_l2_without_downgrading_l3(self):
         registry = get_default_programming_qualification_registry()
-        self.assertEqual(registry.summary["reviewed_exact_icpns"], 1702)
-        self.assertEqual(registry.summary["catalog_level_2_programmable_exact_icpns"], 1701)
+        self.assertEqual(registry.summary["reviewed_exact_icpns"], 1975)
+        self.assertEqual(registry.summary["catalog_level_2_programmable_exact_icpns"], 1974)
         self.assertEqual(registry.summary["catalog_level_3_verified_exact_icpns"], 77)
         self.assertEqual(registry.summary["catalog_level_3_direct_hil_exact_icpns"], 1)
         self.assertEqual(registry.summary["catalog_level_3_family_ready_exact_icpns"], 76)
-        self.assertEqual(registry.summary["catalog_level_counts"], {"0": 204, "1": 3980, "2": 1624, "3": 77})
+        self.assertEqual(registry.summary["catalog_level_counts"], {"0": 204, "1": 3707, "2": 1897, "3": 77})
 
         blue_pill = registry.describe("STMicroelectronics", "STM32F103C8T6")
         self.assertEqual(blue_pill["catalog_level"], 3)
@@ -313,8 +313,8 @@ def test_stm32g0_four_batches_exact_source_qualification_and_negative_admission(
         assert provider.lookup("STMicroelectronics", icpn) is None
     for icpn in ("STM32G0B1", "STM32G0B1CB", "STM32G0B1CBT6-NONEXISTENT"):
         assert registry.describe("STMicroelectronics", icpn)["catalog_level"] not in (2, 3)
-    assert registry.summary["catalog_level_counts"] == {"0": 204, "1": 3980,
-                                                          "2": 1624, "3": 77}
+    assert registry.summary["catalog_level_counts"] == {"0": 204, "1": 3707,
+                                                          "2": 1897, "3": 77}
 
 
 def test_stm32f4_387_exact_sector_and_admission() -> None:
