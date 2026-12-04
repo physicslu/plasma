@@ -1278,11 +1278,38 @@ class CodexUsageCollector:
         }
 
 
+def _codex_owner_git_env(parent: dict[str, str]) -> dict[str, str]:
+    """Trust only the canonical owner checkout for this Codex process tree.
+
+    Do not modify os.environ, Git configuration files or shell-policy filters.
+    Keep existing command-scope settings, including their order.
+    """
+    child = dict(parent)
+    raw = child.get("GIT_CONFIG_COUNT", "0")
+    # Bound the count by the number of possible pairs, not an arbitrary cap.
+    require(raw.isascii() and raw.isdecimal(),
+            "CODEX_GIT_CONFIG_COUNT_INVALID")
+    try:
+        count = int(raw)
+    except ValueError:
+        raise Denied("CODEX_GIT_CONFIG_COUNT_INVALID") from None
+    require(count <= len(child) // 2, "CODEX_GIT_CONFIG_PAIRS_INVALID")
+    for i in range(count):
+        require(bool(child.get(f"GIT_CONFIG_KEY_{i}")) and
+                f"GIT_CONFIG_VALUE_{i}" in child,
+                "CODEX_GIT_CONFIG_PAIRS_INVALID")
+    child[f"GIT_CONFIG_KEY_{count}"] = "safe.directory"
+    child[f"GIT_CONFIG_VALUE_{count}"] = str(LOCAL_CS_OWNER_REPO)
+    child["GIT_CONFIG_COUNT"] = str(count + 1)
+    return child
+
+
 def _run_codex_with_live_log(command: list[str], prompt: bytes, cwd: Path,
                              evidence: Path, live_log: str,
                              usage: CodexUsageCollector | None = None,
                              max_seconds: int | None = None,
-                             max_tool_items: int | None = None) -> int:
+                             max_tool_items: int | None = None,
+                             env: dict[str, str] | None = None) -> int:
     """Stream existing type-only evidence and projected safe Monitor events.
 
     Only a trusted main worker supplies the fixed monitor path. Loss of the
@@ -1303,7 +1330,7 @@ def _run_codex_with_live_log(command: list[str], prompt: bytes, cwd: Path,
             trace.write(b"=== Codex JSONL event types (sensitive fields omitted) ===\n")
             with subprocess.Popen(command, cwd=cwd, stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE,
-                                  stderr=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL, env=env,
                                   start_new_session=max_seconds is not None) as worker:
                 assert worker.stdin is not None and worker.stdout is not None
                 try:
@@ -1453,6 +1480,9 @@ def run_codex_task(task: dict, *, workspace: Path = ROOT,
     if non_sandbox:
         command = ["codex", "exec", "--json",
                    "--sandbox", "danger-full-access", "-"]
+    # Ordinary Path 3 only. Do not broaden the explicitly authorized
+    # unsandboxed hardware invocation or any Path 2/parent process.
+    child_env = (None if non_sandbox else _codex_owner_git_env(dict(os.environ)))
     usage = CodexUsageCollector()
     started_at = time.monotonic()
     # GitHub Actions job timeout is the operational limit; a fixed 480-second
@@ -1472,7 +1502,8 @@ def run_codex_task(task: dict, *, workspace: Path = ROOT,
                 command, prompt.encode("utf-8"), root, codex_log, live_log,
                 usage=usage,
                 max_seconds=QUICK_MAX_SECONDS if quick else None,
-                max_tool_items=QUICK_MAX_TOOL_ITEMS if quick else None)
+                max_tool_items=QUICK_MAX_TOOL_ITEMS if quick else None,
+                env=child_env)
             proc = subprocess.CompletedProcess(command, returncode, b"", b"")
         except LiveMonitorUnavailable:
             if quick:
@@ -1486,7 +1517,7 @@ def run_codex_task(task: dict, *, workspace: Path = ROOT,
                 command, input=prompt.encode("utf-8"), cwd=root,
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 timeout=QUICK_MAX_SECONDS if quick else None,
-                check=False,
+                env=child_env, check=False,
             )
             codex_log.write_bytes(
                 b"=== Codex JSONL event types (sensitive fields omitted) ===\n" +
@@ -1499,7 +1530,7 @@ def run_codex_task(task: dict, *, workspace: Path = ROOT,
             command, input=prompt.encode("utf-8"), cwd=root,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             timeout=QUICK_MAX_SECONDS if quick else None,
-                check=False,
+            env=child_env, check=False,
         )
         codex_log.write_bytes(
             b"=== Codex JSONL event types (sensitive fields omitted) ===\n" +

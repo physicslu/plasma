@@ -1769,6 +1769,8 @@ class GenericWorkOrderContracts(unittest.TestCase):
             usage_text = (work / receipt["codex_usage_path"]).read_text()
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0][1]["timeout"], dev.QUICK_MAX_SECONDS)
+        self.assertEqual(calls[0][1]["env"],
+                         dev._codex_owner_git_env(dict(os.environ)))
         self.assertEqual(calls[0][0],
             ["codex", "-c", "model_reasoning_effort=low",
              "exec", "--json", "--sandbox", "workspace-write", "-"])
@@ -1801,6 +1803,100 @@ class GenericWorkOrderContracts(unittest.TestCase):
         self.assertNotIn(secret, json.dumps(receipt) + usage_text)
         self.assertEqual(receipt["codex_model_selection"]["model"]["source"],
                          "NOT_AVAILABLE")
+
+    def test_codex_owner_git_environment_preserves_existing_settings(self):
+        owner = str(dev.LOCAL_CS_OWNER_REPO)
+        parent = {"PATH": "/usr/bin", "GIT_CONFIG_COUNT": "2",
+                  "GIT_CONFIG_KEY_0": "core.quotepath",
+                  "GIT_CONFIG_VALUE_0": "false",
+                  "GIT_CONFIG_KEY_1": "safe.directory",
+                  "GIT_CONFIG_VALUE_1": "/other/approved"}
+        before = dict(parent)
+        child = dev._codex_owner_git_env(parent)
+        self.assertEqual(parent, before)
+        self.assertEqual(child, before | {
+            "GIT_CONFIG_COUNT": "3",
+            "GIT_CONFIG_KEY_2": "safe.directory",
+            "GIT_CONFIG_VALUE_2": owner})
+        self.assertEqual(dev._codex_owner_git_env({}), {
+            "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "safe.directory",
+            "GIT_CONFIG_VALUE_0": owner})
+        for bad in ({"GIT_CONFIG_COUNT": "-1"},
+                    {"GIT_CONFIG_COUNT": "abc"},
+                    {"GIT_CONFIG_COUNT": "999999999999999999"},
+                    {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "safe.directory"},
+                    {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "",
+                     "GIT_CONFIG_VALUE_0": "ignored"}):
+            with self.subTest(bad=bad), self.assertRaises(dev.Denied):
+                dev._codex_owner_git_env(bad)
+
+    def test_codex_owner_git_environment_is_real_git_command_scope(self):
+        # No global configuration access or writes; real Git reads only
+        # process-local values, including the inherited pair.
+        parent = {"PATH": os.environ.get("PATH", "/usr/bin"),
+                  "GIT_CONFIG_NOSYSTEM": "1",
+                  "GIT_CONFIG_GLOBAL": os.devnull,
+                  "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "safe.directory",
+                  "GIT_CONFIG_VALUE_0": "/other/approved"}
+        result = subprocess.run(
+            ["git", "config", "--show-scope", "--get-all", "safe.directory"],
+            env=dev._codex_owner_git_env(parent), cwd=ROOT,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True,
+            text=True)
+        self.assertEqual(result.stdout.splitlines(), [
+            "command\t/other/approved",
+            "command\t" + str(dev.LOCAL_CS_OWNER_REPO)])
+        self.assertEqual(parent["GIT_CONFIG_COUNT"], "1")
+
+    def test_codex_owner_git_env_all_launcher_paths(self):
+        order = self._order("path3-codex")
+        event = self._event(order)
+        task = dev.task_for_request(
+            self.registry, dev.request(event, self._context()), event)
+        parent = {"PATH": "/usr/bin", "GIT_CONFIG_COUNT": "1",
+                  "GIT_CONFIG_KEY_0": "core.quotepath",
+                  "GIT_CONFIG_VALUE_0": "false"}
+        runner = {"RUNNER_NAME": dev.EXPECTED_RUNNER,
+                  "RUNNER_ENVIRONMENT": "self-hosted",
+                  "PLASMA_ENGINEERING_MONITOR_LIVE_LOG":
+                      "/run/plasma-codex/engineering-monitor/path3.log"}
+        for route in ("ordinary", "stream", "fallback"):
+            with self.subTest(route=route), tempfile.TemporaryDirectory() as td:
+                env = parent | (runner if route != "ordinary" else {})
+                expected = dev._codex_owner_git_env(env)
+                calls = []
+                def stub(argv, **kwargs):
+                    calls.append(kwargs["env"])
+                    return subprocess.CompletedProcess(argv, 0, b"", b"")
+                def stream(*args, **kwargs):
+                    calls.append(kwargs["env"])
+                    if route == "fallback":
+                        raise dev.LiveMonitorUnavailable("MONITOR_LOG_UNAVAILABLE")
+                    return 0
+                with patch.dict(os.environ, env, clear=True), \
+                        patch.object(dev.subprocess, "run", side_effect=stub) as run, \
+                        patch.object(dev, "_run_codex_with_live_log", side_effect=stream):
+                    dev.run_codex_task(
+                        task, workspace=Path(td), executor=run,
+                        task_id="path3-work-order")
+                    self.assertEqual(dict(os.environ), env)
+                self.assertEqual(calls, [expected] * (2 if route == "fallback" else 1))
+
+    def test_codex_stream_passes_git_env_to_actual_subprocess(self):
+        with tempfile.TemporaryDirectory() as td:
+            work = Path(td)
+            live = work / "path3.log"
+            evidence = work / "codex.log"
+            live.touch()
+            env = dev._codex_owner_git_env({})
+            probe = ("import os,sys; sys.exit(0 if "
+                     "os.environ.get('GIT_CONFIG_COUNT') == '1' and "
+                     "os.environ.get('GIT_CONFIG_KEY_0') == 'safe.directory' and "
+                     "os.environ.get('GIT_CONFIG_VALUE_0') == "
+                     + repr(str(dev.LOCAL_CS_OWNER_REPO)) + " else 1)")
+            self.assertEqual(dev._run_codex_with_live_log(
+                [sys.executable, "-c", probe], b"", work, evidence,
+                str(live), env=env), 0)
 
     def test_quick_requires_streaming_monitor_on_real_executor(self):
         quick = self._order(
@@ -1888,6 +1984,7 @@ class GenericWorkOrderContracts(unittest.TestCase):
 
         def stub(argv, **kw):
             commands.append(argv)
+            self.assertIsNone(kw["env"])
             (Path(kw["cwd"]) / ".plasma-path3-evidence" /
              "engineering-report.md").write_text(
                 "Offline stub; no physical execution.\n", encoding="utf-8")
