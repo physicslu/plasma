@@ -25,6 +25,8 @@ WORKFLOWS = {
     ".github/workflows/mock-cd-browser.yml": {"browser-runtime"},
     ".github/workflows/web-tests.yml": {"test", "e2e", "integration-source"},
     ".github/workflows/python-icpn-sqlite.yml": {"icpn-sqlite"},
+    ".github/workflows/python-tests.yml": {"test"},
+    ".github/workflows/z2-ps-release.yml": {"build-ppu-release"},
 }
 
 
@@ -108,11 +110,13 @@ def verify_run(api, *, repo, path, jobs, pr, base, head, tree, blob, run):
             "ambiguous producer inventory")
     verified = []
     for name in jobs:
-        matching = [j for j in results["jobs"] if j.get("name") == name]
+        api_name = "ppu-release / build-ppu-release" if path.endswith("/z2-ps-release.yml") else name
+        matching = [j for j in results["jobs"] if j.get("name") == api_name]
         require(len(matching) == 1, "missing or ambiguous producer job")
         j = matching[0]
         require(j.get("status") == "completed" and j.get("conclusion") == "success"
                 and j.get("run_id") == run_id and j.get("run_attempt") == 1
+                and j.get("head_sha") == head and type(j.get("id")) is int and j["id"] > 0
                 and any(s.get("name") == "Upload exact validation evidence"
                         and s.get("conclusion") == "success" for s in j.get("steps", [])),
                 "producer job did not pass evidence publication")
@@ -121,6 +125,9 @@ def verify_run(api, *, repo, path, jobs, pr, base, head, tree, blob, run):
         require(len(found) == 1, "missing or ambiguous evidence artifact")
         artifact = found[0]
         aid = artifact["id"]
+        require((artifact.get("workflow_run") or {}).get("id") == run_id
+                and (artifact.get("workflow_run") or {}).get("head_sha") == head,
+                "evidence artifact run identity mismatch")
         require(type(aid) is int and aid > 0 and
                 type(artifact.get("size_in_bytes")) is int and
                 0 < artifact["size_in_bytes"] <= MAX_BYTES, "invalid evidence artifact")
@@ -139,7 +146,8 @@ def verify_run(api, *, repo, path, jobs, pr, base, head, tree, blob, run):
                 "tested Git tree or parents mismatch")
         verified.append({"job": name, "job_id": j["id"], "run_id": run_id,
                          "artifact_id": aid, "digest": artifact["digest"], "checkout": checkout,
-                         "pr": pr["number"], "head": head, "base": base, "tree": tree})
+                         "pr": pr["number"], "head": head, "base": base, "tree": tree,
+                         "workflow": path})
     return verified
 
 
@@ -204,7 +212,7 @@ def self_test():
             run = {"id": 10, "event": "pull_request", "status": "completed", "conclusion": "success",
                    "run_attempt": 1, "head_sha": head, "head_branch": "agent/test",
                    "repository": {"full_name": repo}, "head_repository": {"full_name": repo}, "path": path}
-            j = {"id": 11, "run_id": 10, "run_attempt": 1, "name": job, "status": "completed",
+            j = {"id": 11, "run_id": 10, "run_attempt": 1, "head_sha": head, "name": job, "status": "completed",
                  "conclusion": "success", "steps": [{"name": "Upload exact validation evidence", "conclusion": "success"}]}
             receipt = {"schema": SCHEMA, "repository": repo, "pr": 9, "head": head, "base": base,
                        "checkout": tested, "tree": tree, "workflow": path, "workflow_blob": blob,
@@ -214,7 +222,8 @@ def self_test():
                 z.writestr("validation.json", json.dumps(receipt))
             content = out.getvalue()
             artifact = {"id": 12, "name": artifact_name(job, 1), "expired": False,
-                        "size_in_bytes": len(content), "digest": "sha256:" + hashlib.sha256(content).hexdigest()}
+                        "size_in_bytes": len(content), "digest": "sha256:" + hashlib.sha256(content).hexdigest(),
+                        "workflow_run": {"id": 10, "head_sha": head}}
             commit = {"sha": tested, "tree": {"sha": tree}, "parents": [{"sha": base}, {"sha": head}]}
             def api(endpoint, binary=False):
                 if "/commits/" in endpoint and endpoint.endswith("/pulls?per_page=100"):
@@ -241,7 +250,8 @@ def self_test():
                     (run, "conclusion", "failure"), (run, "run_attempt", 2),
                     (run, "head_repository", {"full_name": "fork/plasma"}),
                     (run, "path", ".github/workflows/other.yml"),
-                    (j, "conclusion", "skipped"), (j, "steps", []),
+                    (j, "conclusion", "skipped"), (j, "steps", []), (j, "head_sha", "0"*40),
+                    (artifact, "workflow_run", {"id": 999, "head_sha": head}),
                     (artifact, "expired", True), (artifact, "digest", "sha256:"+"0"*64),
                     (commit, "tree", {"sha": "0"*40}), (commit, "parents", [{"sha": head}]),
                 ):

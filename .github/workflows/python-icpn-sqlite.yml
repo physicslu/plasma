@@ -145,7 +145,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mode="$(python scripts/ci/component-artifact-cache.py promote-catalog --component icpn-catalog \
+          mode="$(python scripts/ci/component-artifact-cache.py promote-component --component icpn-catalog \
             --payload "$RUNNER_TEMP/catalog-component" --receipt "$RUNNER_TEMP/catalog-component-receipt.json" \
             --sealed "$RUNNER_TEMP/catalog-component-sealed")"
           [[ "$mode" == PROMOTED || "$mode" == MISS ]]
