@@ -1763,7 +1763,8 @@ class BundleProgrammingWorkflow:
             self._update(run, state="submitting")
             started = self.monotonic() if os.environ.get("PLASMA_M0_TIMING") == "1" else None
             try:
-                ready = self._readiness(client, run.site, plan.route.site_interface,
+                ready = self._readiness(client, run.site,
+                                None if plan.route.flash_profile is None else plan.route.site_interface,
                                 plan.payload.get("execution_owner_id"), run.alias)
             finally:
                 if started is not None:
@@ -1782,6 +1783,14 @@ class BundleProgrammingWorkflow:
                     and report.get("resource_set_sha256") == plan.resource_set_sha256
                     and ready.get("ppu_id") == plan.binding["ppu_id"]):
                 raise _StepFailure("RESOURCE_IDENTITY_NOT_CONFIRMED")
+            if plan.route.flash_profile is None:
+                try:
+                    caps = profile_v2.parse_provider_execution_capabilities(
+                        report.get("execution_capabilities"))
+                except profile_v2.ProfileV2Error as exc:
+                    raise _StepFailure("PROVIDER_CAPABILITIES_NOT_CONFIRMED", outcome="BLOCKED") from exc
+                if plan.capabilities is None or caps.sha256 != plan.capabilities.sha256:
+                    raise _StepFailure("PROVIDER_CAPABILITIES_CHANGED", outcome="BLOCKED")
             self._step(run, "RESOURCE_REUSE", "PPU_VERIFIED",
                        asset_set_sha256=expected_set,
                        resource_set_sha256=plan.resource_set_sha256,
@@ -2151,10 +2160,12 @@ class BundleProgrammingWorkflow:
         expected_size = None if plan.image is None else len(plan.image)
         # The Job Binding range is the write window; flash_base is only the
         # bank start. The PPU reports the range it actually executed.
-        unit = plan.route.flash_profile["erase_granularity"]
         address, length = job_range["address"], job_range["length"]
-        erase_length = -(-length // unit) * unit
         operations = plan.operations
+        erase_length = None
+        if operations is not None and "erase" in operations and plan.route.flash_profile is not None:
+            unit = plan.route.flash_profile["erase_granularity"]
+            erase_length = -(-length // unit) * unit
         expected_range: dict[str, Any] | None = None
         observed_range: dict[str, Any] | None = None
 
@@ -2287,6 +2298,7 @@ class BundleProgrammingWorkflow:
                 # Exactly the planned list ran: nothing skipped, nothing added.
                 (evidence.get("operations") == operations and set(steps) == set(operations),
                  "OPERATIONS_MISMATCH"),
+                ("erase" not in operations or erase_length is not None, "ERASE_RANGE_UNSUPPORTED"),
                 *[(observed_steps[name] == expected_steps[name],
                    f"{name.upper()}_EVIDENCE_MISMATCH") for name in operations],
             ]

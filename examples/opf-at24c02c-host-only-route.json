@@ -1,0 +1,105 @@
+{
+  "schema": "plasma.opf.programming-route.v1",
+  "route_id": "host-only-at24c02c-sshm-t",
+  "description": "Offline example only; not installed or qualified. Microchip DS20006111A pp. 1, 16, 18–22, 42: https://ww1.microchip.com/downloads/en/DeviceDoc/AT24C01C-AT24C02C-I2C-Compatible-Two-Wire-Serial-EEPROM-1Kbit-2Kbit-20006111A.pdf. A0/A1/A2=GND (0x50) and WP=GND are example fixture assumptions, not IC identity observations. VCC 1.7–5.5 V per datasheet, actual electrical compatibility not evaluated. No erase operation; erase_unit=1 is a schema range quantum only.",
+  "target": {
+    "platform": "linux-armv7",
+    "board": "pynq-z2",
+    "fpga_part": "xc7z020clg400-1"
+  },
+  "image_package": {
+    "kind": "firmware-asset"
+  },
+  "provider": {
+    "id": "eeprom-24c",
+    "version": "1.0.0",
+    "options": {
+      "schema": "plasma.ppu.provider-options.v1",
+      "options": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  "profile": {
+    "id": "at24c02c-sshm-t",
+    "version": "1.0.0",
+    "capabilities": {
+      "schema": "plasma.ppu.provider-capabilities.v2",
+      "target": "AT24C02C-SSHM-T",
+      "provider_package": "eeprom-24c",
+      "operations": [
+        "program",
+        "verify",
+        "read"
+      ],
+      "transport": "fpga",
+      "driver_abi": "host-only-iic:1",
+      "fpga_package": null,
+      "max_image_bytes": 256
+    },
+    "programming_profile": {
+      "schema": "plasma.programming-profile.v2",
+      "identity": {
+        "profile_id": "at24c02c-sshm-t",
+        "part_number": "AT24C02C-SSHM-T",
+        "manufacturer_icpn": "AT24C02C-SSHM-T"
+      },
+      "provider": {
+        "id": "eeprom-24c",
+        "settings": {
+          "capacity_bytes": 256,
+          "page_size": 8,
+          "address_bytes": 1,
+          "bank_bits": 0,
+          "slave_address": 80,
+          "write_cycle_max_ms": 5
+        }
+      },
+      "memory": {
+        "regions": [
+          {
+            "id": "eeprom",
+            "address": 0,
+            "size": 256,
+            "erase_unit": 1,
+            "program_unit": 1,
+            "operations": [
+              "program",
+              "verify",
+              "read"
+            ]
+          }
+        ]
+      },
+      "workflows": {
+        "programming": {
+          "steps": [
+            {
+              "id": "programming",
+              "type": "provider.execute",
+              "procedure": "programming"
+            }
+          ]
+        },
+        "read": {
+          "steps": [
+            {
+              "id": "read",
+              "type": "provider.execute",
+              "procedure": "read"
+            }
+          ]
+        }
+      },
+      "hardware": {
+        "power_source": "external"
+      },
+      "completion": {
+        "permitted": [
+          "NO_RESET"
+        ]
+      }
+    }
+  }
+}

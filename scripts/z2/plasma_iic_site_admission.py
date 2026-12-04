@@ -12,6 +12,8 @@ from pathlib import Path
 import sys
 import time
 
+# Isolated (-I -B -S) Root invocation uses only its release-bound sibling.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import plasma_swd_site_admission as shared
 
 SCHEMA = "plasma.iic.ps-admission.v1"

@@ -194,6 +194,7 @@ def test_factory_installs_exact_opf_runtime_sources(tmp_path: Path):
     # PyYAML; import/behavior coverage belongs to Python PS source tests.
     # Check exact installed source bytes here, independent of host Python.
     for filename in (
+        "ppu_site_adapter_iic.py",
         "ppu_opf_reference_openocd.py",
         "ppu_opf_site_session.py",
         "ppu_provider_contract.py",
@@ -206,6 +207,19 @@ def test_factory_installs_exact_opf_runtime_sources(tmp_path: Path):
         assert hashlib.sha256(installed.read_bytes()).digest() == (
             hashlib.sha256(source.read_bytes()).digest()
         )
+
+
+def test_factory_installs_iic_native_sources_without_activation(tmp_path: Path):
+    _service, _state, install_root = _installed_factory_service(tmp_path)
+    for relative in ("z2/plasma_iic_site_admission.py", "z2/plasma_swd_site_admission.py",
+                     "software/native/pin_router/plasma_pin_router.c",
+                     "software/native/pin_router/plasma_pin_router.h"):
+        source = ROOT / relative if relative.startswith("software/") else ROOT / "scripts" / relative
+        installed = install_root / relative
+        assert installed.read_bytes() == source.read_bytes()
+        assert not installed.is_symlink()
+        assert installed.stat().st_mode & 0o777 == 0o644
+    assert not list(install_root.rglob("*.so"))
 
 
 def _factory_python_upload(installed_service, paths, tmp_path: Path):

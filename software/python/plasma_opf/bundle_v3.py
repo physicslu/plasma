@@ -116,7 +116,7 @@ class ProgrammingRoute:
     profile_id: str
     profile_version: str
     capabilities: dict[str, Any]
-    flash_profile: dict[str, Any]
+    flash_profile: dict[str, Any] | None
     # Explicitly permitted Completion Policies; None: the Route declares none.
     completion_permitted: tuple[str, ...] | None = None
     # A user's Programming Profile v2 document applied to this Route (Phase 3).
@@ -141,6 +141,7 @@ class ProgrammingRoute:
         closed; there is no default. New Profile schema families or Driver
         ABIs require a separately qualified mapping.
         """
+        _need(self.flash_profile is not None, "ROUTE_SITE_INTERFACE_UNSUPPORTED")
         key = (self.flash_profile["schema"], self.capabilities["driver_abi"])
         _need(key in SITE_INTERFACE_BY_PROFILE_ABI, "ROUTE_SITE_INTERFACE_UNSUPPORTED")
         return SITE_INTERFACE_BY_PROFILE_ABI[key]
@@ -150,18 +151,24 @@ class ProgrammingRoute:
             "route_id": self.route_id,
             "target": dict(self.target),
             "icpn": self.icpn,
-            "site_interface": self.site_interface,
+            # A neutral route is matched by an installed Provider capability,
+            # not by the historical name of its C-3 carrier interface.
+            "site_interface": None if self.flash_profile is None else self.site_interface,
             "provider": self.provider_id,
             "profile": self.profile_id,
             "operations": list(self.capabilities["operations"]),
             "driver_abi": self.capabilities["driver_abi"],
             "transport": self.capabilities["transport"],
             "max_image_bytes": self.max_image_bytes,
-            "target_config": self.flash_profile["target_config"],
-            "flash_base": self.flash_profile["flash_base"],
-            "flash_size": self.flash_profile["flash_size"],
+            **({"memory_base": self.programming_profile["memory"]["regions"][0]["address"],
+                "memory_size": self.programming_profile["memory"]["regions"][0]["size"]}
+               if self.flash_profile is None else {
+                   "target_config": self.flash_profile["target_config"],
+                   "flash_base": self.flash_profile["flash_base"],
+                   "flash_size": self.flash_profile["flash_size"]}),
             "completion_permitted": list(self.completion_permitted or COMPLETION_POLICIES[:1]),
-            "transport_clock_hz": (self.flash_profile.get("transport_settings") or {}).get("clock_hz"),
+            "transport_clock_hz": (None if self.flash_profile is None else
+                                   (self.flash_profile.get("transport_settings") or {}).get("clock_hz")),
             # The applied user Programming Profile (None: built-in, Route-derived).
             "programming_profile_sha256": (None if self.programming_profile is None
                                            else sha256_hex(canonical_json(self.programming_profile))),
@@ -196,8 +203,11 @@ def parse_route(payload: object) -> ProgrammingRoute:
     provider, profile = payload["provider"], payload["profile"]
     _need(type(provider) is dict and set(provider) == {"id", "version", "options"},
           "ROUTE_PROVIDER_INVALID")
-    _need(type(profile) is dict and set(profile) - {"completion", "programming_profile"} == {
-        "id", "version", "capabilities", "flash_profile"}, "ROUTE_PROFILE_INVALID")
+    _need(type(profile) is dict and {"id", "version", "capabilities"} <= set(profile)
+          and set(profile) <= {"id", "version", "capabilities", "flash_profile",
+                               "completion", "programming_profile"}
+          and ("flash_profile" in profile or "programming_profile" in profile),
+          "ROUTE_PROFILE_INVALID")
     document = profile.get("programming_profile")
     # Structure only here; plasma_opf.profile_v2 validates the document and
     # its agreement with this Route wherever it is used.
@@ -239,28 +249,35 @@ def parse_route(payload: object) -> ProgrammingRoute:
           and type(caps["max_image_bytes"]) is int
           and 0 < caps["max_image_bytes"] <= MAX_IMAGE_BYTES,
           "ROUTE_CAPABILITIES_INVALID")
-    flash = profile["flash_profile"]
-    required_flash = {"schema", "icpn", "target_config", "flash_base",
-                      "flash_size", "erase_granularity"}
-    _need(type(flash) is dict and required_flash <= set(flash)
-          and set(flash) <= required_flash | {"transport_settings"},
-          "ROUTE_FLASH_PROFILE_INVALID")
-    _need(flash["schema"] == FLASH_PROFILE_SCHEMA and flash["icpn"] == caps["target"]
-          and type(flash["target_config"]) is str and bool(flash["target_config"])
-          and all(type(flash[k]) is int for k in ("flash_base", "flash_size", "erase_granularity"))
-          and flash["flash_base"] >= 0 and flash["flash_size"] > 0
-          and flash["erase_granularity"] > 0
-          and flash["flash_size"] % flash["erase_granularity"] == 0
-          and caps["max_image_bytes"] <= flash["flash_size"],
-          "ROUTE_FLASH_PROFILE_INVALID")
-    if "transport_settings" in flash:
-        settings = flash["transport_settings"]
-        _need(type(settings) is dict and set(settings) == {"protocol", "clock_hz"}
-              and settings["protocol"] == "swd"
-              and type(settings["clock_hz"]) is int
-              and 1000 <= settings["clock_hz"] <= 12_500_000
-              and settings["clock_hz"] % 1000 == 0,
-              "ROUTE_TRANSPORT_CLOCK_INVALID")
+    flash = profile.get("flash_profile")
+    if "flash_profile" not in profile:
+        # Profile v2 is the only source of geometry/settings for this route.
+        # No installed Site adapter is implied by a valid offline Bundle.
+        _need(completion is None, "ROUTE_PROFILE_COMPLETION_DUPLICATE")
+        _neutral_constraints(document, provider["id"], profile["id"], caps["target"],
+                             caps["operations"], caps["max_image_bytes"])
+    else:
+        required_flash = {"schema", "icpn", "target_config", "flash_base",
+                          "flash_size", "erase_granularity"}
+        _need(type(flash) is dict and required_flash <= set(flash)
+              and set(flash) <= required_flash | {"transport_settings"},
+              "ROUTE_FLASH_PROFILE_INVALID")
+        _need(flash["schema"] == FLASH_PROFILE_SCHEMA and flash["icpn"] == caps["target"]
+              and type(flash["target_config"]) is str and bool(flash["target_config"])
+              and all(type(flash[k]) is int for k in ("flash_base", "flash_size", "erase_granularity"))
+              and flash["flash_base"] >= 0 and flash["flash_size"] > 0
+              and flash["erase_granularity"] > 0
+              and flash["flash_size"] % flash["erase_granularity"] == 0
+              and caps["max_image_bytes"] <= flash["flash_size"],
+              "ROUTE_FLASH_PROFILE_INVALID")
+        if "transport_settings" in flash:
+            settings = flash["transport_settings"]
+            _need(type(settings) is dict and set(settings) == {"protocol", "clock_hz"}
+                  and settings["protocol"] == "swd"
+                  and type(settings["clock_hz"]) is int
+                  and 1000 <= settings["clock_hz"] <= 12_500_000
+                  and settings["clock_hz"] % 1000 == 0,
+                  "ROUTE_TRANSPORT_CLOCK_INVALID")
     return ProgrammingRoute(
         route_id=route_id, target=dict(target), image_package_kind=image_package["kind"],
         provider_id=provider["id"], provider_version=provider["version"],
@@ -389,7 +406,8 @@ def _resource_members(route: ProgrammingRoute) -> dict[str, bytes]:
     return {
         f"{provider_dir}/{PROVIDER_OPTIONS_FILE}": canonical_json(route.provider_options),
         f"{profile_dir}/{CAPABILITIES_FILE}": canonical_json(route.capabilities),
-        f"{profile_dir}/{FLASH_PROFILE_FILE}": canonical_json(route.flash_profile),
+        **({} if route.flash_profile is None else {
+            f"{profile_dir}/{FLASH_PROFILE_FILE}": canonical_json(route.flash_profile)}),
         **({} if route.completion_permitted is None else {
             f"{profile_dir}/{COMPLETION_FILE}":
                 canonical_json({"permitted": list(route.completion_permitted)})}),
@@ -417,16 +435,50 @@ def _resource_packages(route: ProgrammingRoute,
     ]
 
 
+def _neutral_constraints(document: object, provider: str, profile: str, icpn: str,
+                         operations: list[str], max_image: int) -> dict[str, Any]:
+    """Use Profile v2 itself for a byte-addressable, no-erase memory route.
+
+    The existing Profile v2 schema requires positive erase_unit even if erase
+    is not an eligible operation; 1 is a range quantum, not erase capability.
+    This bounded first case deliberately grants no installed Site interface.
+    """
+    from .profile_v2 import ProfileV2Error, parse_profile_v2
+    try:
+        normalized = parse_profile_v2(document).data
+    except ProfileV2Error as exc:
+        raise BundleBuildError("RESOURCE_NEUTRAL_PROFILE_INVALID") from exc
+    _need(normalized == document, "RESOURCE_NEUTRAL_PROFILE_NOT_CANONICAL")
+    identity = normalized["identity"]
+    regions = normalized["memory"]["regions"]
+    _need(identity["profile_id"] == profile and identity["manufacturer_icpn"] == icpn
+          and normalized["provider"]["id"] == provider and len(regions) == 1
+          and normalized["completion"]["permitted"] == ["NO_RESET"]
+          and normalized["hardware"]["power_source"] == "external",
+          "RESOURCE_NEUTRAL_PROFILE_MISMATCH")
+    region = regions[0]
+    _need(region["operations"] == operations and "erase" not in operations
+          and bool(set(operations) & {"program", "verify"})
+          and region["program_unit"] == region["erase_unit"] == 1
+          and _is_int(max_image) and 0 < max_image <= min(region["size"], MAX_IMAGE_BYTES),
+          "RESOURCE_NEUTRAL_PROFILE_MISMATCH")
+    return {"icpn": icpn, "operations": list(operations), "max_image_bytes": max_image,
+            "memory_base": region["address"], "memory_size": region["size"],
+            "program_unit": region["program_unit"]}
+
+
 def resource_set_descriptor(route: ProgrammingRoute) -> dict[str, Any]:
     """Canonical Resource descriptor; Image bytes and filename never enter it."""
     _need(isinstance(route, ProgrammingRoute), "ROUTE_REQUIRED")
     caps, flash = route.capabilities, route.flash_profile
-    clock = (flash.get("transport_settings") or {}).get("clock_hz")
+    clock = None if flash is None else (flash.get("transport_settings") or {}).get("clock_hz")
     return parse_resource_set({
         "schema": RESOURCE_SET_SCHEMA,
         "target": dict(route.target),
         "abi": {"driver_abi": caps["driver_abi"], "transport": caps["transport"]},
-        "constraints": {
+        "constraints": (_neutral_constraints(route.programming_profile, route.provider_id,
+                         route.profile_id, caps["target"], caps["operations"], caps["max_image_bytes"])
+                        if flash is None else {
             "icpn": caps["target"],
             "operations": list(caps["operations"]),
             "max_image_bytes": caps["max_image_bytes"],
@@ -437,7 +489,7 @@ def resource_set_descriptor(route: ProgrammingRoute) -> dict[str, Any]:
                else {"completion_permitted": list(route.completion_permitted)}),
             # The SWD clock the Provider applies (absent: Engine default).
             **({} if clock is None else {"transport_clock_hz": clock}),
-        },
+        }),
         "fpga_package": caps["fpga_package"],
         "image_package_kind": route.image_package_kind,
         "packages": _resource_packages(route, _resource_members(route)),
@@ -475,27 +527,33 @@ def parse_resource_set(payload: object) -> dict[str, Any]:
           and type(abi["driver_abi"]) is str and 0 < len(abi["driver_abi"]) <= 64
           and abi["transport"] == "fpga", "RESOURCE_ABI_INVALID")
     c = payload["constraints"]
-    _need(type(c) is dict and set(c) - {"completion_permitted", "transport_clock_hz"} == {
-        "icpn", "operations", "max_image_bytes", "target_config",
-        "flash_base", "flash_size", "erase_granularity"}
-        and type(c["icpn"]) is str and 0 < len(c["icpn"]) <= 96
-        and type(c["operations"]) is list and bool(c["operations"])
-        and all(type(o) is str and o in OPERATIONS for o in c["operations"])
-        and len(set(c["operations"])) == len(c["operations"])
-        and type(c["target_config"]) is str and bool(c["target_config"])
-        and all(_is_int(c[k]) for k in (
-            "max_image_bytes", "flash_base", "flash_size", "erase_granularity"))
-        and 0 < c["max_image_bytes"] <= MAX_IMAGE_BYTES
-        and c["flash_base"] >= 0 and c["flash_size"] > 0 and c["erase_granularity"] > 0
-        and c["flash_size"] % c["erase_granularity"] == 0
-        and c["max_image_bytes"] <= c["flash_size"], "RESOURCE_CONSTRAINTS_INVALID")
-    permitted = c.get("completion_permitted", list(COMPLETION_POLICIES[:1]))
-    _need(type(permitted) is list and all(type(x) is str for x in permitted)
-          and permitted == [x for x in COMPLETION_POLICIES if x in permitted]
-          and COMPLETION_POLICIES[0] in permitted, "RESOURCE_CONSTRAINTS_INVALID")
-    clock = c.get("transport_clock_hz", 1000)
-    _need(_is_int(clock) and 1000 <= clock <= 12_500_000 and clock % 1000 == 0,
-          "RESOURCE_CONSTRAINTS_INVALID")
+    neutral = type(c) is dict and "memory_base" in c
+    if neutral:
+        _need(set(c) == {"icpn", "operations", "max_image_bytes",
+                         "memory_base", "memory_size", "program_unit"}
+              and "programming_profile" in payload, "RESOURCE_CONSTRAINTS_INVALID")
+    else:
+        _need(type(c) is dict and set(c) - {"completion_permitted", "transport_clock_hz"} == {
+            "icpn", "operations", "max_image_bytes", "target_config",
+            "flash_base", "flash_size", "erase_granularity"}
+            and type(c["icpn"]) is str and 0 < len(c["icpn"]) <= 96
+            and type(c["operations"]) is list and bool(c["operations"])
+            and all(type(o) is str and o in OPERATIONS for o in c["operations"])
+            and len(set(c["operations"])) == len(c["operations"])
+            and type(c["target_config"]) is str and bool(c["target_config"])
+            and all(_is_int(c[k]) for k in (
+                "max_image_bytes", "flash_base", "flash_size", "erase_granularity"))
+            and 0 < c["max_image_bytes"] <= MAX_IMAGE_BYTES
+            and c["flash_base"] >= 0 and c["flash_size"] > 0 and c["erase_granularity"] > 0
+            and c["flash_size"] % c["erase_granularity"] == 0
+            and c["max_image_bytes"] <= c["flash_size"], "RESOURCE_CONSTRAINTS_INVALID")
+        permitted = c.get("completion_permitted", list(COMPLETION_POLICIES[:1]))
+        _need(type(permitted) is list and all(type(x) is str for x in permitted)
+              and permitted == [x for x in COMPLETION_POLICIES if x in permitted]
+              and COMPLETION_POLICIES[0] in permitted, "RESOURCE_CONSTRAINTS_INVALID")
+        clock = c.get("transport_clock_hz", 1000)
+        _need(_is_int(clock) and 1000 <= clock <= 12_500_000 and clock % 1000 == 0,
+              "RESOURCE_CONSTRAINTS_INVALID")
     fw_kind = payload["image_package_kind"]
     _need(type(fw_kind) is str and SAFE_NAME.fullmatch(fw_kind) is not None
           and fw_kind not in RESOURCE_KINDS, "RESOURCE_IMAGE_KIND_INVALID")
@@ -538,6 +596,11 @@ def parse_resource_set(payload: object) -> dict[str, Any]:
     provider = next(p for p in packages if p["kind"] == "platform-provider")
     profile = next(p for p in packages if p["kind"] == "programming-profile")
     _need(provider["id"] in profile["requires"], "RESOURCE_DEPENDENCY_MISSING")
+    if neutral:
+        expected = _neutral_constraints(payload["programming_profile"], provider["id"],
+                                        profile["id"], c["icpn"], c["operations"],
+                                        c["max_image_bytes"])
+        _need(c == expected, "RESOURCE_NEUTRAL_PROFILE_MISMATCH")
     fpga = payload["fpga_package"]
     _need(fpga is None and "fpga-image" not in kinds
           or type(fpga) is str and seen.get(fpga) == "fpga-image",
@@ -566,6 +629,11 @@ def _check_applicable(asset: Mapping[str, Any], resource: Mapping[str, Any]) -> 
     c = resource["constraints"]
     _need(asset["icpn"] == c["icpn"], "IMAGE_ASSET_TARGET_MISMATCH")
     _need(asset["size"] <= c["max_image_bytes"], "IMAGE_ASSET_EXCEEDS_PROFILE_MAX_IMAGE")
+    if "memory_base" in c:
+        offset = asset["load_address"] - c["memory_base"]
+        _need(offset >= 0 and offset % c["program_unit"] == 0
+              and offset + asset["size"] <= c["memory_size"], "IMAGE_ASSET_ADDRESS_INVALID")
+        return
     # flash_base is the physical bank start; load_address is where this Image
     # is written. The whole erase window (size rounded up to erase units),
     # not only the Image bytes, must stay inside the bank.
@@ -586,7 +654,7 @@ def image_asset_descriptor(resource: object, image: bytes, *,
     descriptor = {
         "schema": IMAGE_ASSET_SCHEMA, "format": image_format,
         "sha256": sha256_hex(image), "size": len(image),
-        "load_address": (parsed["constraints"]["flash_base"]
+        "load_address": (parsed["constraints"].get("memory_base", parsed["constraints"].get("flash_base"))
                          if load_address is None else load_address),
         "icpn": parsed["constraints"]["icpn"],
     }
@@ -623,8 +691,10 @@ def _job_range(parsed: Mapping[str, Any], operation: str, asset: Mapping[str, An
     # erase / read act on an explicit range and carry no Image Asset.
     _need(asset is None, "JOB_IMAGE_ASSET_NOT_ALLOWED")
     _need(_is_int(address) and _is_int(length), "JOB_RANGE_REQUIRED")
-    offset = address - c["flash_base"]
-    _need(offset >= 0 and length > 0 and offset + length <= c["flash_size"],
+    base = c["memory_base"] if "memory_base" in c else c["flash_base"]
+    size = c["memory_size"] if "memory_base" in c else c["flash_size"]
+    offset = address - base
+    _need(offset >= 0 and length > 0 and offset + length <= size,
           "JOB_RANGE_INVALID")
     if operation == "erase" or operations is not None:
         _need(offset % c["erase_granularity"] == 0
@@ -748,7 +818,8 @@ def identity_from_manifest(manifest: object, read_file) -> tuple[dict[str, Any],
                      "options": member(provider, PROVIDER_OPTIONS_FILE)},
         "profile": {"id": profile.get("id"), "version": profile.get("version"),
                     "capabilities": member(profile, CAPABILITIES_FILE),
-                    "flash_profile": member(profile, FLASH_PROFILE_FILE),
+                    **({} if (flash := member(profile, FLASH_PROFILE_FILE, optional=True))
+                       is None else {"flash_profile": flash}),
                     **({} if (completion := member(profile, COMPLETION_FILE, optional=True))
                        is None else {"completion": completion}),
                     **({} if (document := member(profile, PROGRAMMING_PROFILE_FILE, optional=True))
@@ -847,7 +918,8 @@ def build_image_bundle(
     _need(isinstance(route, ProgrammingRoute), "ROUTE_REQUIRED")
     _need(type(image) is bytes and len(image) > 0, "IMAGE_EMPTY")
     _need(len(image) <= route.max_image_bytes, "IMAGE_EXCEEDS_PROFILE_MAX_IMAGE")
-    _need(len(image) <= route.flash_profile["flash_size"], "IMAGE_EXCEEDS_FLASH_SIZE")
+    if route.flash_profile is not None:
+        _need(len(image) <= route.flash_profile["flash_size"], "IMAGE_EXCEEDS_FLASH_SIZE")
     _need(type(image_filename) is str and SAFE_FILENAME.fullmatch(image_filename)
           is not None, "IMAGE_FILENAME_INVALID")
     for value in (asset_package_id, bundle_name):

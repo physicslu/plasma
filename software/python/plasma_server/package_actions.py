@@ -126,12 +126,15 @@ class PackageActionRuntime:
         from plasma_interfaces.openocd import OpenOCDInterface
 
         reference = _load(control_plane, "ppu_opf_reference_openocd.py")
+        neutral = _load(control_plane, "ppu_opf_site_session.py")
         for interface in getattr(site_manager, "interfaces", {}).values():
             if isinstance(interface, OpenOCDInterface) and interface.site_worker_ready:
                 interface.opf_flash_executor = partial(
                     reference.execute_runtime_flash, product_root=self.product_root)
                 interface.opf_flash_preflight = partial(
                     reference.preflight_runtime_flash, product_root=self.product_root)
+                interface.opf_memory_executor = partial(
+                    neutral.execute_neutral_memory, product_root=self.product_root)
         # One loaded helper serves both readers (and holds the Verified
         # Resource Snapshot): reloading it per Job only re-executed the module.
         asset_helper = _load(control_plane, "ppu_asset_set.py")

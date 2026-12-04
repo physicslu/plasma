@@ -136,6 +136,11 @@ jobs:
           software/python/tests/test_manager_ps_only_topology.py
           software/python/tests/test_product_release.py
 
+      - name: Install ARMv7 native Pin Router build dependency
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y gcc-arm-linux-gnueabihf binutils-arm-linux-gnueabihf
+
       - name: Restore trusted exact-input PPU runtime component
         id: runtime-cache
         env:
@@ -164,7 +169,7 @@ jobs:
         run: |
           set -euo pipefail
           runtime="$RUNNER_TEMP/plasma-ppu-runtime"
-          python scripts/ppu-runtime.py build --output-dir "$runtime"
+          python scripts/ppu-runtime.py build --output-dir "$runtime" --pin-router-compiler arm-linux-gnueabihf-gcc
           python scripts/ci/component-artifact-cache.py seal --component ppu-runtime \
             --payload "$runtime" --receipt "$RUNNER_TEMP/ppu-component-receipt.json" \
             --sealed "$RUNNER_TEMP/ppu-component-sealed"
@@ -172,7 +177,13 @@ jobs:
 
       - name: Validate PPU runtime regardless of cache result
         shell: bash
-        run: python scripts/ppu-runtime.py validate "$RUNNER_TEMP/plasma-ppu-runtime"
+        run: |
+          set -euo pipefail
+          python scripts/ppu-runtime.py validate "$RUNNER_TEMP/plasma-ppu-runtime"
+          lib="$RUNNER_TEMP/plasma-ppu-runtime/ppu/native/libplasma_pin_router.so"
+          test -f "$lib"
+          arm-linux-gnueabihf-readelf -A "$lib" | grep -E 'Tag_CPU_arch: v7([[:space:]]|$)'
+          arm-linux-gnueabihf-readelf -A "$lib" | grep -F 'Tag_ABI_VFP_args: VFP registers'
 
       - name: Build canonical linux-armv7l PPU release
         id: release
@@ -320,6 +331,16 @@ jobs:
             python /acceptance.py \
               --runtime-dir /runtime \
               --work-dir /work
+
+      - name: Verify packaged native Pin Router load and ctypes layout on ARMv7
+        shell: bash
+        run: |
+          set -euo pipefail
+          runtime="$RUNNER_TEMP/plasma-ppu-verify/plasma-release/runtime"
+          docker run --rm --platform linux/arm/v7 \
+            --volume "$runtime:/runtime:ro" \
+            arm32v7/python@sha256:45eb5cbc14fe248e7598eb23a5a61424d44e556aed3efa955dfab2ac9a67d91c \
+            python -I -S -B -c 'import sys; sys.path.insert(0, "/runtime/ppu/ppu.pyz"); from pathlib import Path; from plasma_interfaces.pin_router import load_library; load_library(Path("/runtime/ppu/native/libplasma_pin_router.so")); print("ARMv7 native Pin Router layout PASS")'
 
       - name: Run one-command PPU Network Phase 1 acceptance
         if: needs.route-ppu-network.outputs.network_changed == 'true'

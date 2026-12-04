@@ -384,8 +384,10 @@ class _Proc:
 
 class Stack:
     def __init__(self, root: Path, *, site_target="STM32F103C8T6", adapter=None,
-                 max_retries=0, in_process=True, bundle_options=None):
+                 max_retries=0, in_process=True, bundle_options=None,
+                 provider_adapters=()):
         self.root = root
+        self.provider_adapters = tuple(provider_adapters)
         self.in_process = in_process
         self.bundle_options = bundle_options or {}
         self.sim = FlashSim(0x08000000, 0x10000)
@@ -473,7 +475,8 @@ class Stack:
             lease_verifier=(lambda job, kind: kind == "rest_job" and job in
                             self.manager.execution_lease_snapshot().get("job_ids", []))
             if self.in_process else worker.runtime_lease_verifier(root / "runtime.sock"),
-            seal_dir=root / "seals", image_root=self.images)
+            seal_dir=root / "seals", image_root=self.images,
+            provider_adapters=self.provider_adapters)
         self.c3 = worker.SiteWorkerServer(self.core, root / "c3.sock", mode=0o600)
         if not self.in_process:
             self.c3.start()

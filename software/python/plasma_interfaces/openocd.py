@@ -54,6 +54,7 @@ class OpenOCDInterface(BaseInterface):
         # Installed by the trusted Runtime composition, never by Job metadata.
         self.opf_flash_executor: Callable[..., Awaitable[dict[str, Any]]] | None = None
         self.opf_flash_preflight: Callable[..., dict[str, Any]] | None = None
+        self.opf_memory_executor: Callable[..., Awaitable[dict[str, Any]]] | None = None
         self._context: RuntimeJobContext | None = None
         # Worker receipt of the prepared ``read`` Job (bytes excluded).
         self.operation_evidence: dict[str, Any] | None = None
@@ -84,6 +85,36 @@ class OpenOCDInterface(BaseInterface):
     def site_worker_ready(self) -> bool:
         """Configured for the C-3 Site Worker product path."""
         return self._site_worker is not None
+
+    def memory_execution_procedures(self, resource: Mapping[str, Any], site_id: int):
+        """Only the installed, explicitly selected C-3 adapter advertises memory operations.
+
+        The historical interface name is retained for existing SiteConfig
+        compatibility; it does not authorize or load the OpenOCD engine.
+        """
+        from .site_worker_c3 import SiteWorkerRefused
+
+        if self.opf_memory_executor is None or self._site_worker is None:
+            return None
+        provider = next(p["id"] for p in resource["packages"]
+                        if p["kind"] == "platform-provider")
+        abi = resource["abi"]
+        try:
+            status = self._site_worker.call("status", timeout_s=2.0)
+            rows = [row for row in status.get("provider_adapters", ())
+                    if (row.get("provider_package"), row.get("transport"), row.get("driver_abi"))
+                    == (provider, abi["transport"], abi["driver_abi"])]
+            if len(rows) != 1:
+                return None
+            row = rows[0]
+            if (row.get("not_ready") or site_id not in row.get("supported_sites", ())
+                    or row.get("platform") != resource["target"]
+                    or site_id in status.get("sealed_sites", ())
+                    or site_id in status.get("admission_record_sites", ())):
+                return None
+            return row["execution_procedures"]
+        except (SiteWorkerRefused, KeyError, TypeError, ValueError, OSError):
+            return None
 
     def _require_ready(self) -> None:
         if not self.site_worker_ready:
@@ -120,13 +151,23 @@ class OpenOCDInterface(BaseInterface):
         self._require_ready()
         if request.operation not in self.OPERATIONS:
             self._unsupported(request.operation)
-        if self.opf_flash_preflight is None or self._context is None:
+        if self._context is None:
             raise PlasmaError(ErrorCode.INTERFACE_NOT_CONFIGURED, "OPF_RUNTIME_NOT_WIRED")
         if not self._context.matches(request.job_id, request.site_id):
             raise PlasmaError(ErrorCode.OPERATION_UNSUPPORTED,
                               "RUNTIME_CONTEXT_JOB_MISMATCH")
-        self._binding(request.operation)
+        binding = self._binding(request.operation)
         self._prepared_profile = None
+        if binding.get("execution_backend") == "neutral-memory":
+            if self.opf_memory_executor is None:
+                raise PlasmaError(ErrorCode.INTERFACE_NOT_CONFIGURED, "OPF_MEMORY_NOT_WIRED")
+            # The SiteManager admitted the exact Resource, Profile and Plan.
+            # The neutral executor rechecks them before opening any Site session.
+            self._request = request
+            self.operation_evidence = None
+            return
+        if self.opf_flash_preflight is None:
+            raise PlasmaError(ErrorCode.INTERFACE_NOT_CONFIGURED, "OPF_RUNTIME_NOT_WIRED")
         try:
             with job_timing.span("prepare_preflight"):
                 # U4: the one Active-Set verification of this Job; execution
@@ -152,11 +193,26 @@ class OpenOCDInterface(BaseInterface):
                 "OpenOCD operation has no matching prepared Job",
             )
         assert self._site_worker is not None
-        if (self.opf_flash_executor is None or self._context is None
+        if (self._context is None
                 or not self._context.matches(request.job_id, request.site_id)):
             raise PlasmaError(ErrorCode.INTERFACE_NOT_CONFIGURED,
                               "OPF_RUNTIME_NOT_WIRED")
-        self._binding(operation)
+        binding = self._binding(operation)
+        if binding.get("execution_backend") == "neutral-memory":
+            if self.opf_memory_executor is None:
+                raise PlasmaError(ErrorCode.INTERFACE_NOT_CONFIGURED, "OPF_MEMORY_NOT_WIRED")
+            return dict(await self.opf_memory_executor(
+                self._site_worker, active_asset_set=thaw(self._context.active_asset_set),
+                job_id=request.job_id, site_id=request.site_id, target=request.target,
+                operation=operation.value, image=request.image,
+                image_root=self.normalized_image_root,
+                job_binding=thaw(binding),
+                job_deadline_monotonic=self._context.deadline_monotonic,
+                job_timeout_s=request.timeout_s, attempt=self._context.attempt,
+                stage_event=self.stage_event,
+                fpga_identity_guard=self._context.fpga_identity_guard))
+        if self.opf_flash_executor is None:
+            raise PlasmaError(ErrorCode.INTERFACE_NOT_CONFIGURED, "OPF_RUNTIME_NOT_WIRED")
         return dict(await self.opf_flash_executor(
             self._site_worker, request=request,
             active_asset_set=thaw(self._context.active_asset_set),
