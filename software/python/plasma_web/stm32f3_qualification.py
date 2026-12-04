@@ -716,6 +716,15 @@ class Stm32F3QualificationProvider:
                 and set(lock["reviewed_cohorts"]) == set(REVIEWED_COHORTS)
                 and lock["reviewed_profiles"] == REVIEWED_PROFILE_BLOBS,
                 "reviewed exact cohort or profile set drift")
+        blocked = lock.get("blocked_cohorts", {})
+        remaining = [r["icpn"] for r in records if r["cohort"] == "STM32F334"]
+        require(set(blocked) == {"STM32F334"} and len(remaining) == 24
+                and blocked["STM32F334"]["exact_icpns"] == remaining
+                and blocked["STM32F334"]["reason"] == "REV_ID_MAPPING_NOT_VERIFIED"
+                and blocked["STM32F334"]["qualification"] == "L1"
+                and blocked["STM32F334"]["numeric_rev_ids"] == []
+                and not any(r["cohort"] == "STM32F334" for r in reviewed),
+                "F334 unresolved revision evidence boundary")
         require(all(docs[k]["sha256"] == digest for k, digest in REVIEWED_DOC_HASHES.items()),
                 "reviewed PDF source drift")
         loaded = {}

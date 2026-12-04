@@ -108,6 +108,16 @@ class Stm32F3StagingTests(unittest.TestCase):
                 self.assertEqual(result["programming"]["flash_geometry"]["main_flash_size_bytes"], size)
                 self.assertFalse(result["physical_programming_qualified"])
 
+    def test_f334_revision_blocker_retains_all_exact_candidates(self):
+        provider = q.Stm32F3QualificationProvider(ROOT)
+        lock = q.load(ROOT, q.LOCK)
+        blocked = lock["blocked_cohorts"]["STM32F334"]
+        self.assertEqual(len(blocked["exact_icpns"]), 24)
+        self.assertEqual(blocked["numeric_rev_ids"], [])
+        for key in blocked["exact_icpns"]:
+            self.assertIsNone(provider.lookup(q.VENDOR, key))
+            self.assertEqual(provider.describe(q.VENDOR, key)["software_state"], "CANDIDATE")
+
     def test_lock_tamper_rejected(self):
         paths = (q.PACKET, q.LOCK, q.CATALOG, "release/plasma-openocd-engine.json",
                  "release/plasma-openocd-engine-artifacts.json", *q.REVIEWED_PROFILE_BLOBS)

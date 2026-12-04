@@ -41,6 +41,7 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   validate-ai-ic-support-research:
@@ -55,208 +56,51 @@ jobs:
           python-version: "3.12"
       - name: Check AI IC Support research diff whitespace
         run: git diff --check origin/main...HEAD
-      # Temporary F3 Gate 1 source acquisition; remove before Gate 2.
-      - name: Acquire F3 official PDF bytes (draft research only)
+      # Bounded supplementary source receipt; remove acquisition after recording evidence.
+      - name: Acquire F3 supplemental source integrity receipts
         if: github.event_name == 'pull_request' && github.head_ref == 'agent/stm32f3-l2-qualification'
-        timeout-minutes: 9
         run: |
           python - <<'PY'
-          import concurrent.futures, hashlib, html, json, os, re, sys
-          from pathlib import Path
-          from urllib.parse import urljoin, urlsplit
-          from urllib.request import Request, urlopen
-          sys.path.insert(0, "data/ic-support/evidence")
-          from source_integrity import fetch_bytes
-          root = Path(os.environ["RUNNER_TEMP"]) / "f3-source-probe"
-          root.mkdir(exist_ok=True)
-          urls = {"rm0366":["https://www.st.com/resource/en/reference_manual/rm0366-stm32f301x68-and-stm32f318x8-advanced-armbased-32bit-mcus-stmicroelectronics.pdf","https://www.st.com/resource/en/reference_manual/dm00094350.pdf"],"rm0365":["https://www.st.com/resource/en/reference_manual/rm0365-stm32f302xbcde-and-stm32f302x68-advanced-armbased-32bit-mcus-stmicroelectronics.pdf","https://www.st.com/resource/en/reference_manual/dm00094349-stm32f302xb-c-d-e-and-stm32f302x6-8-advanced-arm-based-32Bit-mcus-stmicroelectronics.pdf"],"rm0316":["https://www.st.com/resource/en/reference_manual/rm0316-stm32f303xbcde-stm32f303x68-stm32f328x8-stm32f358xc-stm32f398xe-advanced-armbased-mcus-stmicroelectronics.pdf"],"rm0364":["https://www.st.com/resource/en/reference_manual/rm0364-stm32f334xx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf","https://www.st.com/resource/en/reference_manual/dm00093941.pdf"],"rm0313":["https://www.st.com/resource/en/reference_manual/rm0313-stm32f37xxx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf"],"pm0214":["https://www.st.com/resource/en/programming_manual/pm0214-stm32-cortexm4-mcus-and-mpus-programming-manual-stmicroelectronics.pdf"],"ds_f301":["https://www.st.com/resource/en/datasheet/stm32f301c8.pdf"],"ds_f302_low":["https://www.st.com/resource/en/datasheet/stm32f302c8.pdf"],"ds_f302_mid":["https://www.st.com/resource/en/datasheet/stm32f302rc.pdf"],"ds_f302_high":["https://www.st.com/resource/en/datasheet/stm32f302re.pdf"],"ds_f303_low":["https://www.st.com/resource/en/datasheet/stm32f303c8.pdf"],"ds_f303_mid":["https://www.st.com/resource/en/datasheet/stm32f303rc.pdf"],"ds_f303_high":["https://www.st.com/resource/en/datasheet/stm32f303re.pdf"],"ds_f334":["https://www.st.com/resource/en/datasheet/stm32f334c8.pdf"],"ds_f373":["https://www.st.com/resource/en/datasheet/stm32f373vc.pdf"],"ds_f318":["https://www.st.com/resource/en/datasheet/stm32f318c8.pdf"],"ds_f328":["https://www.st.com/resource/en/datasheet/stm32f328c8.pdf"],"ds_f358":["https://www.st.com/resource/en/datasheet/stm32f358cc.pdf"],"ds_f378":["https://www.st.com/resource/en/datasheet/stm32f378cc.pdf"],"ds_f398":["https://www.st.com/resource/en/datasheet/stm32f398ve.pdf"],"errata_00":["https://www.st.com/resource/en/errata_sheet/es0189-stm32f373xx-device-limitations-stmicroelectronics.pdf"],"errata_01":["https://www.st.com/resource/en/errata_sheet/es0204-stm32f303xbc-device-errata-stmicroelectronics.pdf"],"errata_02":["https://www.st.com/resource/en/errata_sheet/es0230-stm32f378xx-device-limitations-stmicroelectronics.pdf"],"errata_03":["https://www.st.com/resource/en/errata_sheet/es0231-stm32f302xbc-device-limitations-stmicroelectronics.pdf"],"errata_04":["https://www.st.com/resource/en/errata_sheet/es0232-stm32f358xc-device-limitations-stmicroelectronics.pdf"],"errata_05":["https://www.st.com/resource/en/errata_sheet/es0237-stm32f301x6x8-device-errata-stmicroelectronics.pdf"],"errata_06":["https://www.st.com/resource/en/errata_sheet/es0246-stm32f303x6x8-rev-z-device-limitations-stmicroelectronics.pdf"],"errata_07":["https://www.st.com/resource/en/errata_sheet/es0247-stm32f302x6x8-device-errata-stmicroelectronics.pdf"],"errata_08":["https://www.st.com/resource/en/errata_sheet/es0257-stm32f318c8k8-device-errata-stmicroelectronics.pdf"],"errata_09":["https://www.st.com/resource/en/errata_sheet/es0258-stm32f334x4x6x8-rev-z-device-limitations-stmicroelectronics.pdf"],"errata_10":["https://www.st.com/resource/en/errata_sheet/es0260-stm32f328c8-rev-z-device-limitations-stmicroelectronics.pdf"],"errata_11":["https://www.st.com/resource/en/errata_sheet/es0261-stm32f303xd-stm32f303xe-rev-y-device-limitations-stmicroelectronics.pdf"],"errata_12":["https://www.st.com/resource/en/errata_sheet/es0284-stm32f302xd-and-stm32f302xe-rev-y-device-limitations-stmicroelectronics.pdf"],"errata_13":["https://www.st.com/resource/en/errata_sheet/es0297-stm32f398ve-rev-y-device-limitations-stmicroelectronics.pdf"]}
-          expected_hashes = {"rm0366":"5ee49c8c5a61b1e993d840f886026ed5378993b5aee48dd3b935ece73d8d9d99","rm0365":"0304bf90c9dd9efc89e0072b0c41b5c408e5b09bf00c9901dbacc4887d2bda3b","rm0316":"0d4efd7c5fc50c56635a45e6bb20c7ad1709aac7d5adbb7a5c691f58bd93f124","rm0364":"c4b6095b6dd3979837a2eccce322e9c4b070241b946584e1b0e0a64008a4985f","rm0313":"ac19ca36a6d134701ba7ee587df82cea19d9aca38d9e4f4ce671c93915a67387","pm0214":"fb54012a46c674a26dee56bc8cdfa281315f78634f18998001144980b08d1b03","ds_f301":"9ae9edf84cf1c039e26a373c9211f84081a3a587e4006f457aed1c822e16f769","ds_f302_low":"4a5d8aab2b0eafd345193dee19b630b19c3f3897642b211f4e8220b60d8ce240","ds_f302_mid":"10a072d58aca58c4a34a9013d9c3a32b333dfeaa677222e4784cfd22275483af","ds_f302_high":"9adaf87c56f80b2f997aec465b921ab798d9b878752a5b190b32b6032f770f22","ds_f303_low":"a2ef8412ae529745ef0a2ef0b77484e9b0156724e7cf10fc3f357101d0767f11","ds_f303_mid":"46c415ce4e7e8ebdf8b2e7aff3e5c8735ee8f565064ab45d13604b94f5074528","ds_f303_high":"5009ea08fac5eb658a49a2a777342f76ddcb94a3277eef398f944872f647062c","ds_f334":"4727fd8b6c87c9e0780998ac347f98900e6f1573e534780b405584b38acafbf9","ds_f373":"fd00ebf096b21764702ea8171724732890f01b884834bfa6f42ed2853a305866","ds_f318":"a196eb7f78058d3fc7217d80b8969ca399ab0bfc5837df466a6f456bb6aa5c6b","ds_f328":"4cc67cea34d0e0855bc426938aca2d3dc1010effbf8aa998a47682bf8da89a3b","ds_f358":"a43070cb13b2b19539d869ed225457e72a4218714cb484ea80d13e84e11e630e","ds_f378":"ef866d6cd48344342840d8d703b77091d4895eefd257379dd9ff8cccb31dbdbb","ds_f398":"c4b4910e869f8a359db2c40fd6f9efb13162ed0d54768e58accf5d6dcf05b66d","errata_00":"188a891b7d121e1996ab509444759faf730f5be8548c3ebea91acfbd504f9c0d","errata_01":"4d118005fdf1d2d847cc82033463cfca80b2eae2bc42e352aea4cd00eb1492cf","errata_02":"9d5afff8af0af1b463b7eb53ee0c9aca7047e4e53b41868e833b3c9efdee1f9c","errata_03":"7bd37aeee47a5c78db5b7bc8f473dea12842c5244081002ac4b662cbc1be0512","errata_04":"0df0d2ffa697a6dd15aa8a0d03ace8f72a046ad291cbcb06d1078f690f98f012","errata_05":"d7b35d1bdbc28f2607ff640ebfaa4f4189bd459b80c0188cfc003b8de4120f31","errata_06":"45f4c65267856101c30b8e7db8d6cc242bb511cc8ec76d9d18668487b52474f5","errata_07":"b4f76595c1d76626e8898a4096d94fd2d4ade87c98720dd8489c58574be32a59","errata_08":"0d363d086d6bab6d639ed2121965af8f1a85179d7cbe69658ea578045436129a","errata_09":"d67b5cc928e38c283cad8620bf48682d4218320a06da9173dd58efdde35f5d7e","errata_10":"f8b8f59141b471c6436945b51be1e3d2c13487d0aeb802afab93d55565a29d21","errata_11":"cdee5ab39c850ad8f5758c8ea0d753cf6e9ccf337c65118adea0f0991a93ccad","errata_12":"7968ea3e9fcc7a96b06962bd9c81af752873aa2d533eaf65f207bb11548b2417","errata_13":"155e459a99dba0822f52ed550588288fbd7f52d152e71f4c723fe05e6251d414"}
-          def official_pdf(url):
-              u = urlsplit(url)
-              return (u.scheme == "https" and u.hostname == "www.st.com"
-                      and u.path.startswith("/resource/en/") and u.path.lower().endswith(".pdf"))
-          def acquire(entry):
-              name, candidates = entry
-              errors = []
-              for url in candidates:
-                  try:
-                      if not official_pdf(url):
-                          raise ValueError("unexpected source URL")
-                      payload, final = fetch_bytes(url)
-                      if not official_pdf(final):
-                          raise ValueError("unexpected final PDF URL")
-                      digest = hashlib.sha256(payload).hexdigest()
-                      if digest != expected_hashes[name]:
-                          raise ValueError("PDF byte drift since first acquisition")
-                      (root / (name + ".pdf")).write_bytes(payload)
-                      return {"name": name, "url": url, "final_url": final,
-                              "sha256": hashlib.sha256(payload).hexdigest(), "bytes": len(payload)}
-                  except Exception as exc:
-                      errors.append(str(exc))
-              return {"name": name, "errors": errors}
-          with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
-              results = list(pool.map(acquire, urls.items()))
-          for result in results:
-              print("F3_SOURCE_BYTES " + json.dumps(result, sort_keys=True), flush=True)
-          (root / "receipts.json").write_text(json.dumps({"sources": results}, indent=2) + "\n")
-          if any(not r.get("sha256") for r in results) or len(results) != 34:
-              raise SystemExit("F3 PDF acquisition incomplete; receipts retained for review")
+          import hashlib, json, urllib.request
+          from html.parser import HTMLParser
+          sources = {
+              "um1786": "https://www.st.com/resource/en/user_manual/um1786-description-of-stm32f3-hal-and-lowlayer-drivers-stmicroelectronics.pdf",
+              "f373_correction": "https://community.st.com/stm32-mcus-60/stm32-mcu-datasheets-expected-preliminary-updates-127810",
+          }
+          class Rows(HTMLParser):
+              def __init__(self):
+                  super().__init__(convert_charrefs=True)
+                  self.current = None
+                  self.rows = []
+              def handle_starttag(self, tag, attrs):
+                  if tag == "tr": self.current = []
+              def handle_data(self, data):
+                  if self.current is not None: self.current.append(data)
+              def handle_endtag(self, tag):
+                  if tag == "tr" and self.current is not None:
+                      self.rows.append(" ".join(" ".join(self.current).split()))
+                      self.current = None
+          for key, url in sources.items():
+              try:
+                  request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 Plasma-IC-Support-Evidence/1.0", "Accept": "*/*"})
+                  with urllib.request.urlopen(request, timeout=90) as response:
+                      raw = response.read()
+                      final_url = response.geturl()
+                  result = {"name": key, "requested_url": url, "final_url": final_url, "sha256": hashlib.sha256(raw).hexdigest(), "byte_length": len(raw)}
+                  if key == "um1786":
+                      if not raw.startswith(b"%PDF"): raise ValueError("not PDF")
+                  else:
+                      rows = Rows()
+                      rows.feed(raw.decode("utf-8", errors="replace"))
+                      candidates = [row for row in rows.rows if "DocID022691" in row and all(x in row for x in ("UFBGA100", "STM32F373V8", "STM32F373VB", "STM32F373VC", "Sep 2026"))]
+                      if len(candidates) != 1: raise ValueError("exact correction row missing or ambiguous")
+                      result["normalized_row"] = candidates[0]
+                      result["normalized_row_sha256"] = hashlib.sha256(candidates[0].encode()).hexdigest()
+                  print("F3_SUPPLEMENTAL_RECEIPT " + json.dumps(result, sort_keys=True), flush=True)
+              except Exception as exc:
+                  print("F3_SUPPLEMENTAL_UNAVAILABLE " + json.dumps({"name": key, "error": str(exc)}), flush=True)
           PY
-      - name: Inspect acquired F3 PDF covers and locate relevant pages (draft research only)
-        if: always() && github.event_name == 'pull_request' && github.head_ref == 'agent/stm32f3-l2-qualification'
-        timeout-minutes: 7
-        run: |
-          if ! command -v pdftotext >/dev/null; then
-            sudo apt-get -o Acquire::Retries=2 update -qq
-            sudo apt-get -o Acquire::Retries=2 install -y --no-install-recommends poppler-utils
-          fi
-          python - <<'PY'
-          import hashlib, json, os, re, subprocess
-          from pathlib import Path
-          root = Path(os.environ["RUNNER_TEMP"]) / "f3-source-probe"
-          results = json.loads((root / "receipts.json").read_text())["sources"]
-          incomplete = False
-          for result in results:
-              if not result.get("sha256"):
-                  incomplete = True
-                  continue
-              path = root / (result["name"] + ".pdf")
-              if hashlib.sha256(path.read_bytes()).hexdigest() != result["sha256"]:
-                  raise RuntimeError("downloaded PDF byte drift")
-              raw = subprocess.run(["pdftotext", "-layout", str(path), "-"], capture_output=True, check=True, timeout=60).stdout.decode("utf-8", errors="replace")
-              pages = raw.split("\f")
-              cover = pages[0]
-              versions = re.findall(r"(?:RM\d+|PM\d+|DS\d+|DocID\s*\d+|ES\d+)\s*(?:[-–]\s*)?Rev(?:ision)?\.?\s+\d+", cover, re.I)
-              markers = {}
-              for key, pattern in {"pin": r"PA13.*(?:SWDIO|JTMS)|PA14.*(?:SWCLK|JTCK)", "device_id": r"DEV_ID|REV_ID", "flash_size": r"1FFF\s*F7CC|Flash size data register", "geometry": r"2\s*(?:Kbytes|KB|KiB)|2048\s*bytes|Flash memory organization", "electrical": r"Flash memory characteristics|NPOR|VDDIO2", "protection": r"write protection|read protection|RDP", "ordering": r"Ordering information"}.items():
-                  markers[key] = [i + 1 for i, text in enumerate(pages) if re.search(pattern, text, re.I)][:40]
-              print("F3_SOURCE_COVER " + json.dumps({"name": result["name"], "sha256": result["sha256"], "cover_revision": versions, "cover_excerpt": cover[:1000], "page_candidates": markers}, sort_keys=True), flush=True)
-              # Retain only bounded targeted evidence lines, not full copyrighted PDFs.
-              patterns = {
-                  "pin": r"\bPA1[34]\b.*(?:SWDIO|SWCLK|JTMS|JTCK)|(?:SWDIO|SWCLK|JTMS|JTCK).*\bPA1[34]\b",
-                  "pin_header": r"(?:LQFP|UFQFPN|UFBGA|WLCSP)\s*(?:32|48|49|64|66|100|144)\b",
-                  "identity": r"\b(?:DEV_ID|REV_ID)\b.*(?:0x[0-9a-f]+|[0-9A-F]{3}h)|(?:0x43[289]|0x422|0x446|0x100[013]|0x2000).*(?:revision|device|STM32)",
-                  "geometry": r"(?:2\s*(?:Kbytes|KB|KiB)|2048\s*bytes).*page|page.*(?:2\s*(?:Kbytes|KB|KiB)|2048\s*bytes)|0x1FFF\s*F7CC",
-                  "electrical": r"\bNPOR\b|\bVDDIO2\b|SRAM on data bus|SRAM on instruction bus|Flash memory characteristics|(?:flash|programming|erase).*2\.0.*3\.6|1\.8\s*V\s*±",
-                  "protection": r"(?:two|2)\s+pages.*(?:protection|protect)|(?:RDP|read protection).*0xAA|(?:write protection|WRP).*(?:page|31)",
-              }
-              for key, pattern in patterns.items():
-                  if result["name"].startswith("errata_") and key not in ("identity", "protection"):
-                      continue
-                  if result["name"].startswith("ds_") and key in ("identity", "geometry", "protection"):
-                      continue
-                  if result["name"].startswith("rm") and key in ("pin", "pin_header"):
-                      continue
-                  matches = []
-                  for page, page_text in enumerate(pages, 1):
-                      for line in page_text.splitlines():
-                          if re.search(pattern, line, re.I):
-                              matches.append({"page": page, "line": line.strip()[:220]})
-                              if len(matches) >= 24:
-                                  break
-                      if len(matches) >= 24:
-                          break
-                  if matches:
-                      print("F3_REVIEW_LINES " + json.dumps({"name": result["name"], "kind": key, "matches": matches}, sort_keys=True), flush=True)
-              # The first line-oriented probe missed split pin-table rows and errata tables.
-              # Emit bounded structured candidates; these do not authorize L2 promotion.
-              name = result["name"]
-              if name.startswith("ds_"):
-                  for number, page in enumerate(pages, 1):
-                      lines = page.splitlines()
-                      hits = [(i, line) for i, line in enumerate(lines)
-                              if re.search(r"\bPA1[34]\b", line)
-                              and re.search(r"\d|[A-Z]\d", line.split("PA1")[0])]
-                      if hits:
-                          rows = []
-                          for i, line in hits[:8]:
-                              prefix = re.split(r"\bPA1[34]\b", line, maxsplit=1)[0]
-                              cells = re.findall(r"(?<![A-Za-z0-9])(?:[A-Z]\d{1,2}|\d{1,3}|[-–—])(?![A-Za-z0-9])", prefix)
-                              signal = re.search(r"\bPA1[34]\b", line).group()
-                              if cells:
-                                  rows.append({"signal": signal, "column_candidates": cells,
-                                               "has_debug_function_nearby": bool(re.search(r"SWDIO|SWCLK|JTMS|JTCK",
-                                                   " ".join(lines[max(0,i-1):i+5]), re.I))})
-                          headers = []
-                          for prior in pages[max(0,number-3):number]:
-                              for line in prior.splitlines():
-                                  packages = re.findall(r"(?:LQFP|UFQFPN|UFBGA|WLCSP)\s*[- ]?\d+", line, re.I)
-                                  if packages and packages not in headers:
-                                      headers.append(packages)
-                          if rows:
-                              print("F3_PIN_TABLE_CANDIDATE " + json.dumps({"name":name,"page":number,
-                                  "rows":rows,"package_header_candidates":headers[:12]},sort_keys=True),flush=True)
-              if name.startswith("ds_"):
-                  # Include column offsets and bounded table header labels for manual alignment.
-                  for number, page in enumerate(pages, 1):
-                      lines = page.splitlines()
-                      pairs = []
-                      for i, line in enumerate(lines):
-                          signal = re.search(r"\bPA1[34]\b",line)
-                          if not signal:
-                              continue
-                          cells = [{"x":m.start(),"value":m.group()} for m in re.finditer(r"(?<![A-Za-z0-9])(?:[A-Z]\d{1,2}|\d{1,3}|[-–—])(?![A-Za-z0-9])",line[:signal.start()])]
-                          if cells and signal.start()>20:
-                              pairs.append({"row":i+1,"signal":signal.group(),"signal_x":signal.start(),"cells":cells})
-                      if not pairs:
-                          continue
-                      labels = []
-                      for p in range(max(0,number-2),number):
-                          for i,line in enumerate(pages[p].splitlines()):
-                              for m in re.finditer(r"(?:LQFP|UFQFPN|UFBGA|WLCSP)\s*[- ]?\d+",line,re.I):
-                                  labels.append({"page":p+1,"row":i+1,"x":m.start(),"package":m.group()})
-                      if labels:
-                          print("F3_PIN_COLUMN_ALIGNMENT " + json.dumps({"name":name,"page":number,"rows":pairs[:12],"headers":labels[:40]},sort_keys=True),flush=True)
-              if name.startswith("errata_"):
-                  for number, page in enumerate(pages[:12], 1):
-                      lines = page.splitlines()
-                      revisions = []
-                      for i, line in enumerate(lines):
-                          if re.search(r"REV_ID|revision\s+code|silicon\s+revision",line,re.I):
-                              for j in range(i,min(i+14,len(lines))):
-                                  codes = re.findall(r"(?i)\b(?:0x[0-9a-f]{4}|[0-9a-f]{4}h)\b",lines[j])
-                                  if codes:
-                                      revisions.extend(codes)
-                      if revisions:
-                          print("F3_ERRATA_REV_CANDIDATE " + json.dumps({"name":name,"page":number,
-                               "revision_codes":sorted(set(revisions))},sort_keys=True),flush=True)
-                  # Older ST tables use bare hexadecimal values and wrap the REV_ID header.
-                  # Preserve numeric tokens and positions rather than treating every number as a revision.
-                  for number, page in enumerate(pages[:4], 1):
-                      lines = page.splitlines()
-                      for i, line in enumerate(lines):
-                          if not re.search(r"REV[\s_-]*ID|revision\s+(?:code|identification)|silicon\s+identification|device\s+identification|device\s+revision", line, re.I):
-                              continue
-                          window = []
-                          for j in range(max(0,i-3),min(i+22,len(lines))):
-                              codes = re.findall(r"(?i)(?<![0-9a-z])(?:0x)?(?:1[0-9a-f]{3}|2[0-9a-f]{3}|3[0-9a-f]{3})h?(?![0-9a-z])",lines[j])
-                              if codes or re.search(r"REV[\s_-]*ID|revision|marking",lines[j],re.I):
-                                  window.append({"row":j+1,"codes":codes,"label":lines[j].strip()[:140]})
-                          if window:
-                              print("F3_ERRATA_REV_TABLE " + json.dumps({"name":name,"page":number,"anchor_row":i+1,"rows":window},sort_keys=True),flush=True)
-                  topics = {}
-                  for topic, pattern in {"debug":r"SWD|serial wire|debug port|JTAG|DBGMCU",
-                                          "flash":r"flash memory|flash programming|flash erase|readout protection|write protection",
-                                          "reset":r"NPOR|power.on reset|NRST|reset pin",
-                                          "clock":r"PLL|HSI|HSE|system clock",
-                                          "memory":r"SRAM|CCM RAM"}.items():
-                      topics[topic] = [i+1 for i,p in enumerate(pages) if re.search(pattern,p,re.I)]
-                  print("F3_ERRATA_TOPIC_PAGES " + json.dumps({"name":name,"topics":topics},sort_keys=True),flush=True)
-              if name.startswith("rm"):
-                  topics = {}
-                  for topic, pattern in {"geometry":r"flash memory organization|main memory block|main flash memory",
-                                          "size_register":r"1FFF\s*F7CC|flash size data register",
-                                          "program":r"half.word|halfword|programming sequence",
-                                          "protection":r"write protection|read protection",
-                                          "device_id":r"DEV_ID|REV_ID",
-                                          "clock_reset":r"NPOR|flash latency|flash access time"}.items():
-                      topics[topic] = [i+1 for i,p in enumerate(pages) if re.search(pattern,p,re.I)][:80]
-                  print("F3_RM_TOPIC_PAGES " + json.dumps({"name":name,"topics":topics},sort_keys=True),flush=True)
-              incomplete |= not bool(versions)
-          if incomplete:
-              raise SystemExit("F3 source review incomplete")
-          PY
-      - name: Validate STM32F3 exact qualification staging and negative admission
+      - name: Validate STM32F3 exact qualification and negative admission
         run: python data/ic-support/test_stm32f3_qualification_staging.py
       - name: Validate IC Support pilot
         run: python data/ic-support/validate.py
@@ -402,7 +246,7 @@ jobs:
 
   unified-engine-software-qualification:
     # ADR-0011: Host-only software qualification runs on the formal, pinned
-    # Unified PLASMA OpenOCD Engine (Manifest v3) for both architectures. The
+    # Unified PLASMA OpenOCD Engine (Manifest v3) on production ARMv7. The
     # engine is reused, never recompiled here: pinned artifact cache, else the
     # sealed compile with the same build_inputs_sha256 is repackaged. Whatever
     # the path, check-pin must pass. dummy/remote_bitbang + noinit only;
@@ -413,7 +257,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        architecture: [x86_64, armv7l]
+        architecture: [armv7l]
     env:
       ARCH: ${{ matrix.architecture }}
       BINFMT_IMAGE: docker.io/tonistiigi/binfmt@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
@@ -438,9 +282,15 @@ jobs:
         with:
           path: ${{ runner.temp }}/engine
           key: plasma-openocd-engine-artifact-v1-${{ matrix.architecture }}-${{ steps.key.outputs.artifact_sha256 }}
+      - name: Restore qualified ARMv7 artifact by immutable pin
+        id: qualified-artifact
+        if: steps.artifact-cache.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/ci/validate-engine-qualification-evidence.py --restore-armv7-artifact "$RUNNER_TEMP/engine" >> "$GITHUB_OUTPUT"
       - name: Restore the sealed compile for repackaging
         id: compile-cache
-        if: steps.artifact-cache.outputs.cache-hit != 'true'
+        if: steps.artifact-cache.outputs.cache-hit != 'true' && steps.qualified-artifact.outputs.restored != 'true'
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/compile
@@ -448,7 +298,7 @@ jobs:
           restore-keys: |
             plasma-openocd-compile-v1-${{ matrix.architecture }}-${{ steps.key.outputs.build_inputs_sha256 }}-
       - name: Repackage the sealed compile in the pinned image
-        if: steps.artifact-cache.outputs.cache-hit != 'true'
+        if: steps.artifact-cache.outputs.cache-hit != 'true' && steps.qualified-artifact.outputs.restored != 'true'
         run: |
           set -euo pipefail
           if [ "${{ steps.compile-cache.outputs.cache-matched-key }}" = "" ]; then

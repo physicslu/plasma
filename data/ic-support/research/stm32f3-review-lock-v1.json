@@ -1889,5 +1889,52 @@
       ],
       "review_notes": "Pinned official RM, DS, errata PDFs and pinned CFG/driver reused. UM1786 Rev8 p.1136 independently identifies STM32F378 DEV_ID=0x432; supplemental manual content reviewed but not byte-pinned. p.14 256 KiB Flash and 32 KiB SRAM; independent SDADC rails; pp.14-15 supply and NPOR; Table 11 pp.36,38 exact NPOR and SWD pins; pp.55-56 VDDA, VDDSD12, VDDSD3 and VREFSD+ sequencing; Table 43 p.78 Flash timing. Tables 1-2 p.1 revision B and exact device scope; references RM0313; section 2.1.3 p.10 SWD workaround. Source only."
     }
+  },
+  "blocked_cohorts": {
+    "STM32F334": {
+      "exact_icpns": [
+        "STM32F334C4T6",
+        "STM32F334C6T6",
+        "STM32F334C6T6TR",
+        "STM32F334C6T7",
+        "STM32F334C6T7TR",
+        "STM32F334C8T6",
+        "STM32F334C8T6TR",
+        "STM32F334C8T7",
+        "STM32F334C8T7TR",
+        "STM32F334C8Y6TR",
+        "STM32F334C8Y7TR",
+        "STM32F334K4T6",
+        "STM32F334K6T6",
+        "STM32F334K6T7",
+        "STM32F334K8T6",
+        "STM32F334K8T6TR",
+        "STM32F334K8T7",
+        "STM32F334K8U6",
+        "STM32F334K8U6TR",
+        "STM32F334R6T6",
+        "STM32F334R8T6",
+        "STM32F334R8T6TR",
+        "STM32F334R8T7",
+        "STM32F334R8T7TR"
+      ],
+      "reason": "REV_ID_MAPPING_NOT_VERIFIED",
+      "device_id": "0x438",
+      "marked_revision": "Z",
+      "numeric_rev_ids": [],
+      "source_ids": [
+        "rm0364",
+        "ds_f334",
+        "errata_09"
+      ],
+      "evidence": [
+        "RM0364 Rev4 pp.1100-1101 gives example Revision 1/1.0=0x1000 and DEV_ID=0x438; does not map Z to a numeric revision",
+        "ES0258 Rev8 Table 1 marks Z and refers to RM0364; no numerical mapping",
+        "UM1786 Rev8 p.1136 corroborates DEV_ID only, not REV_ID mapping",
+        "ES0258 §§2.1.2-2.1.4: SWD, no CCM reliance, no concurrent CPU/DMA Flash access; DS9994 12 KiB main SRAM, 4 KiB CCM"
+      ],
+      "resolution": "Obtain manufacturer documentation/authoritative device database explicitly linking marked Z to numeric REV_ID, or separately authorized exact-device evidence. Do not infer from another STM32F3 variant.",
+      "qualification": "L1"
+    }
   }
 }

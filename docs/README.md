@@ -20,7 +20,7 @@
 - **Reference** · `Gate 1` · `Draft PR #1606` · `Host-only L2` — [STM32G0 L1 → L2 qualification](architecture/stm32g0-l1-l2-qualification-20261202.md)：四個 Batch 共 406 顆中 308 顆晉升 L2，98 顆保留 L1 並記錄 G0B/C Bank 佈局 Blocker；無硬體或 L3 主張。
 - **Reference** · `Gate 1` · `Draft PR #1610` · `Host-only L2` — [STM32F4 L1 → L2 qualification](architecture/stm32f4-l1-l2-software-qualification-20261202.md)：四個 Batch 共 387 顆全數晉升 L2；sector geometry、Bank organization 與 Provider source lock 經 Host-only 驗證，無硬體或 L3 主張。
 - **Plan** · `Gate 1` · `Draft PR #1617` — [STM32F2 L1 → L2 qualification](architecture/stm32f2-l1-l2-qualification-20261202.md)：六份原廠文件已取得 byte-lock，105 顆 L2 候選已實作，待 exact-HEAD CI 驗收；無實機或 L3 主張。
-- **Plan** · `Gate 1` — [STM32F3 L1 → L2 qualification](architecture/stm32f3-l1-l2-qualification-20261203.md)：192 顆 Exact ICPN，原廠文件與 Provider noinit 驗收進行中；未晉升，無實機或 L3 主張。
+- **Review** · `Gate 1` · `Draft PR #1618` — [STM32F3 L1 → L2 qualification](architecture/stm32f3-l1-l2-qualification-20261203.md)：192 顆已審查，168 顆 source-only L2 projection，24 顆 F334 REV_ID 證據未確認保留 L1；最終 CI／Gate 2 尚未完成，無實機或 L3 主張。
 - **Reference** · `Gate 1` · `Draft PR #1470` · `Host-only CI regression` — [Post-#1469 Python/Web CI Regression Repair Work Order](development/post1469-python-web-ci-gate1-20261117.md)：追蹤 #1469 合併後 Python PS 三項 FAIL 與 Web Playwright E2E 阻塞，要求真實回歸證據；不代表 Runtime 或 Z2/DUT HIL PASS。
 - **Plan** · `Gate 1` · `Draft PR #1472` · `Host-only` — [Root Site Admission parallelism and SHA dedup](development/root-site-admission-parallel-gate1-20261117.md)：在既有 PPU Reload Fence SH／EX 與 Site Lock EX 保護下，改為不同 Site 共享 supervisor SH；消除重複 Image SHA 並加入階段耗時計時。根據 2,234 LOC 基準回報淨增 +28 行（測量程式），尚未取得 Z2 HIL 或 Gate 2。
 - **Plan** · `Owner Gate 1 2026-11-15` · `Docs-only` — [Unified 8-Site Scheduler, Manual Repeat and Work Order Quantity v1](architecture/unified-8site-scheduler-repeat-work-order-v1.md)：EMode/PMode 共用 Scheduler／Site Lane；Manual 1～10000 Cycle 與換料確認；Automation 全域 PASS 工單配額、有限補量、每 Site 並行、UNKNOWN／SAFE_OFF 安全及 MES/PLC 交握。尚未實作或完成多 Site HIL。
@@ -281,6 +281,7 @@
 - **Current** — [Operator Acceptance Test Matrix](development/operator-acceptance-test-matrix.md)
 - **Current** — [Programming Image Observability Test Plan](development/programming-image-observability-test-plan.md)
 - **Reference** — [Mock Runtime Foundation Notes](development/mock-runtime-foundation-notes.md)
+- **Current** · `Gate 1 / Draft` — [Standalone PMode Mock and Public Demo Inventory](development/standalone-pmode-mock-gate1.md)：盤點 Built-in Mock PPU、Manager Batch、SSE、單訪客排他與 Public Mock-only 部署契約。
 - **Plan** · `M0–M4 roadmap` — [PLASMA B/C, SWD Driver and OpenOCD Architecture Simplification Roadmap](development/plasma-m0-m4-architecture-simplification-roadmap-2026-11-03.md)：先完成 Z2 D5/Runtime 安全驗收，再盤點、精簡、實際單 Site 燒錄與八 Site 並行；文件不授權實作或部署。
 - **Current** · `debt register` — [Development Debt Register](development/todo.md)
 
