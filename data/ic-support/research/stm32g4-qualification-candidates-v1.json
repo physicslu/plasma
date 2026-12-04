@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "status": "candidate_not_admitted",
   "scope": "STM32G4 273 exact ICPN Gate 1 staging; no L2 authority",
-  "catalog_blob_sha1": "c5e4b8c9fadf511467160af609d3468b615e587c",
+  "catalog_blob_sha1": "487723f73c417b7db9a5343cfd6837d5354af634",
   "provider": {
     "source_commit": "5088db4c9154ca833c6d558381074b33672e127a",
     "target_config": "tcl/target/stm32g4x.cfg",
@@ -4512,15 +4512,13 @@
       "base_device": "STM32G483PE",
       "flash_size_bytes": 524288,
       "package": "UFBGA",
-      "pin_count": 128,
+      "pin_count": 121,
       "option_suffix": "",
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g483ce.pdf",
       "pin_source": "mcu/STM32G483PEIx.xml",
       "device_id": "0x469",
-      "pin_source_issues": [
-        "package_mismatch:UFBGA121"
-      ]
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G483QET6",
@@ -5271,8 +5269,19 @@
       "pin_source": null,
       "device_id": "0x479",
       "pin_source_issues": [
-        "missing_exact_xml"
-      ]
+        "missing_exact_xml",
+        "supplemental_datasheet_review_pending_final_acceptance"
+      ],
+      "supplemental_pin_evidence": {
+        "document": "DS13122 Rev 4",
+        "url": "https://www.st.com/resource/en/datasheet/stm32g491kc.pdf#page=59",
+        "applies_to": "STM32G491xC/xE WLCSP64",
+        "PA13": "C3",
+        "PA14": "C4",
+        "official_product": "https://www.st.com/en/microcontrollers-microprocessors/stm32g491rc.html",
+        "raw_pdf_bytes": "NOT_ATTESTED",
+        "status": "observed indexed official text; exact XML absent"
+      }
     },
     {
       "icpn": "STM32G491REI3",
@@ -5623,8 +5632,8 @@
   "reviewed_exact_keys": [],
   "pending_reviews": [
     "72/72 XML contents observed; reconcile recorded exact exceptions before admission",
-    "STM32G483PEI6 catalog 128 -> 121 with manifest and affected current locks",
-    "STM32G491RCY6TR exact package pinout missing XML: use authoritative datasheet or retain L1",
+    "STM32G483PEI6 corrected to 121; manifest and G0/F2/F4 exact global manifest lock rebound, unchanged family evidence; CI pending",
+    "STM32G491RCY6TR DS13122 Rev4 WLCSP64 C3/C4 observed in official indexed table; final applicability/review pending; no substituted XML",
     "Verify latest applicable errata, protection, revision and RM0440 geometry",
     "Programming profiles, product projection, negative range tests, Engine noinit and full CI"
   ],
@@ -5634,5 +5643,48 @@
     "installed_runtime_attested": false,
     "hardware_runtime_ready": false,
     "l3_promoted": false
+  },
+  "catalog_correction": {
+    "icpn": "STM32G483PEI6",
+    "field": "pin_count",
+    "old": 128,
+    "new": 121,
+    "official_xml": "mcu/STM32G483PEIx.xml",
+    "official_estore": "https://estore.st.com/en/stm32g483pei6-cpn.html",
+    "previous_catalog_blob": "c5e4b8c9fadf511467160af609d3468b615e587c",
+    "previous_catalog_sha256": "4844510cb8da4527da5296400c4a8a3c21c40cd6a0f74e06e2e8d978c4a133cb",
+    "new_catalog_sha256": "b3dcfa904978c4defe00fac0cca833f54f28fa541bdd4b5e629c2247542f45ad",
+    "previous_manifest_blob": "543ae797f46d5d7bca7b79eef82ffa52f2bb85ff",
+    "previous_manifest_sha256": "48b0d2c79800970af19bd81da90d83c6c03b10c668312008841f0862293bda58",
+    "new_manifest_sha256": "0dd6e87dce7f3a0a9bfb9ecc7ae1b467eb382a36dee2d33b3c59c5375dc9fa29",
+    "dependent_packet_rebinds": [
+      {
+        "packet": "release/openocd-qualification/plasma-openocd-5088-stm32g0-20261202-v1.json",
+        "previous_git_blob": "aa1d9bede2e9865b6bf69d3ac3545f5c414632a0",
+        "previous_sha256": "47517f52c8436ae477a323cc66d4b59ac49f4233fd998dd1795e96c41fca1621",
+        "current_sha256": "d0d42fe1907eaf47e99e76714cabcf2249360b7b4661de5b87633bb830932d5c",
+        "lock": "release/openocd-qualification/plasma-openocd-stm32g0-5088-source-lock-v1.json",
+        "previous_lock_git_blob": "0826eb7e3e6fe77f57f410a4fa70ecf3290c7203",
+        "changed_field": "baseline_manifest_sha256 only; unchanged family source and profile evidence"
+      },
+      {
+        "packet": "release/openocd-qualification/plasma-openocd-5088-stm32f4-20261202-v1.json",
+        "previous_git_blob": "593f45c3171ec7f1ad2795127c93b556a0f1a5dd",
+        "previous_sha256": "d8192419e9e1f5c411664ee58213d533b24ff5629751a12fcde9ac9f50f7f718",
+        "current_sha256": "7909608930aaf09b3867da5b3dbde9c71fc3caaa582b986d6eb0e040cc6ae73d",
+        "lock": "release/openocd-qualification/plasma-openocd-stm32f4-5088-source-lock-v1.json",
+        "previous_lock_git_blob": "c98738f572d3ccce6007dc972948ab5e76199e6b",
+        "changed_field": "baseline_manifest_sha256 only; unchanged family source and profile evidence"
+      },
+      {
+        "packet": "release/openocd-qualification/plasma-openocd-5088-stm32f2-20261203-v1.json",
+        "previous_git_blob": "9cec0f3528e8dfdea38e6f99720dcf514ae3e3a4",
+        "previous_sha256": "de771d2b8b58bba97c0762fc160f4ee6ff6d560bcc41a58b40daaa0111694107",
+        "current_sha256": "fae3a50dafd8e0c1b04b85ddcf9b8a44bc1dfc942348ef5762aafd8c2d457418",
+        "lock": "release/openocd-qualification/plasma-openocd-stm32f2-5088-source-lock-v1.json",
+        "previous_lock_git_blob": "6b1c98e58c6d095dd80b8f7fcc5e1cef379b45b2",
+        "changed_field": "baseline_manifest_sha256 only; unchanged family source and profile evidence"
+      }
+    ]
   }
 }
