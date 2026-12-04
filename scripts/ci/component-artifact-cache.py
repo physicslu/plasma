@@ -535,7 +535,10 @@ def promote_component(repo, inputs, output, receipt_path, destination):
     workflow, job, upload_step, artifact_name = PROMOTION_JOBS[component]
     proof = load_script(repo / "scripts/ci/merged-validation-evidence.py", "merged_component_evidence")
     require(proof.workflow_path() == workflow, "wrong promotion publisher workflow")
-    origin, = proof.check([job])
+    # Component promotion checks the exact component input key below. The
+    # source-test skip is independent and compares the full validation environment.
+    # Catalog promotion also skips pytest, so it still requires full equality.
+    origin, = proof.check([job], component_only=component != CATALOG)
     repository = os.environ["GITHUB_REPOSITORY"]
     run_id = origin["run_id"]
     root = f"repos/{repository}/actions/runs/{run_id}"

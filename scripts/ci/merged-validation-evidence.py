@@ -56,14 +56,14 @@ def workflow_path():
     return path
 
 
-def runner_identity(path):
+def runner_identity(path, *, component_only=False):
     # Hosted image and platform must match. For mixed Python jobs also bind
     # installed package metadata (including wheel RECORD hashes) and the
     # interpreter; an external environment delta is a MISS, not assumed equal.
     env = {key: os.environ.get(key, "") for key in
            ("ImageOS", "ImageVersion", "RUNNER_OS", "RUNNER_ARCH")}
     require(all(env.values()), "hosted runner image identity is unavailable")
-    if path in (".github/workflows/python-tests.yml",
+    if not component_only and path in (".github/workflows/python-tests.yml",
                 ".github/workflows/python-icpn-sqlite.yml",
                 ".github/workflows/z2-ps-release.yml"):
         import sys
@@ -118,7 +118,7 @@ def verify_zip(content, artifact):
         return json.loads(z.read(members[0]))
 
 
-def verify_run(api, *, repo, path, jobs, pr, base, head, tree, blob, run):
+def verify_run(api, *, repo, path, jobs, pr, base, head, tree, blob, run, component_only=False):
     require(run.get("event") == "pull_request" and run.get("status") == "completed"
             and run.get("conclusion") == "success" and run.get("run_attempt") == 1
             and run.get("head_sha") == head and run.get("head_branch") == pr["head"]["ref"]
@@ -159,11 +159,19 @@ def verify_run(api, *, repo, path, jobs, pr, base, head, tree, blob, run):
         receipt = verify_zip(api(f"repos/{repo}/actions/artifacts/{aid}/zip", binary=True), artifact)
         expected = {"schema": SCHEMA, "repository": repo, "pr": pr["number"],
                     "head": head, "base": base, "tree": tree, "workflow": path,
-                    "workflow_blob": blob, "job": name, "run": run_id, "attempt": 1,
-                    "runner": runner_identity(path)}
-        require(isinstance(receipt, dict) and set(receipt) == set(expected) | {"checkout"}
+                    "workflow_blob": blob, "job": name, "run": run_id, "attempt": 1}
+        require(isinstance(receipt, dict) and set(receipt) == set(expected) | {"checkout", "runner"}
                 and all(receipt.get(k) == v for k, v in expected.items()),
                 "receipt identity mismatch")
+        observed = receipt["runner"]
+        current = runner_identity(path, component_only=component_only)
+        require(isinstance(observed, dict)
+                and all(observed.get(k) == v for k, v in current.items())
+                and (not component_only or (isinstance(observed.get("python"), str)
+                     and re.fullmatch(r"[0-9a-f]{64}", observed.get("packages", "")))),
+                "validation runner identity mismatch")
+        if not component_only:
+            require(observed == current, "validation environment mismatch")
         checkout = receipt["checkout"]
         require(isinstance(checkout, str) and SHA.fullmatch(checkout), "invalid checkout identity")
         c = api(f"repos/{repo}/git/commits/{checkout}")
@@ -177,7 +185,7 @@ def verify_run(api, *, repo, path, jobs, pr, base, head, tree, blob, run):
     return verified
 
 
-def lookup(api, *, repo, path, jobs, checkout, tree, parents, before):
+def lookup(api, *, repo, path, jobs, checkout, tree, parents, before, component_only=False):
     require(len(parents) == 2 and parents[0] == before and all(SHA.fullmatch(x) for x in
             [checkout, tree, before, *parents]), "not a single PR merge push")
     require(path in WORKFLOWS and jobs and set(jobs) <= WORKFLOWS[path], "ineligible jobs")
@@ -202,13 +210,14 @@ def lookup(api, *, repo, path, jobs, checkout, tree, parents, before):
     for run in listing["workflow_runs"]:
         try:
             return verify_run(api, repo=repo, path=path, jobs=jobs, pr=actual, base=base,
-                              head=head, tree=tree, blob=git("rev-parse", "HEAD:" + path), run=run)
+                              head=head, tree=tree, blob=git("rev-parse", "HEAD:" + path), run=run,
+                              component_only=component_only)
         except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError, zipfile.BadZipFile):
             continue
     raise ValueError("no complete matching PR validation evidence")
 
 
-def check(jobs):
+def check(jobs, *, component_only=False):
     require(os.environ["GITHUB_EVENT_NAME"] == "push" and
             os.environ["GITHUB_REF"] == "refs/heads/main", "not a main push")
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
@@ -220,7 +229,7 @@ def check(jobs):
         value = gh(endpoint)
         return value if binary else json.loads(value)
     return lookup(api, repo=repo, path=path, jobs=jobs, checkout=checkout, tree=tree,
-                  parents=parents, before=event["before"])
+                  parents=parents, before=event["before"], component_only=component_only)
 
 
 def self_test():

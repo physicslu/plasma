@@ -437,7 +437,12 @@ PS general pytest and PPU packaging-source regressions may reuse only the
 verified exact-tree job result; this does not suppress their current-main
 publisher or archive-specific verification. Hosted image identity is part of
 the validation receipt. Mixed Python jobs also bind interpreter and installed
-distribution RECORD fingerprints; environment changes are a MISS.
+distribution RECORD fingerprints; environment changes are a MISS for test reuse.
+For Controller/PPU component-only promotion, the hosted image must match and
+the canonical component key verifies actual target, recipe, dependency lock
+and toolchain inputs independently of later test-only package installation.
+Catalog promotion also skips pytest and therefore retains full environment
+equality. Component-only evidence cannot authorize source-test skipping.
 
 The complete routing inventory is emitted by the existing Repository
 Contracts job using the existing Engineering Safety static trigger parser.

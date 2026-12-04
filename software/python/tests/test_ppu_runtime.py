@@ -364,7 +364,9 @@ def test_component_promotion_preserves_original_sealed_bytes_and_trusted_publish
               "pr": 9, "head": "b"*40, "base": "c"*40, "tree": "d"*40, "workflow": workflow}
     monkeypatch.setattr(cache, "load_script", lambda *args: types.SimpleNamespace(
         workflow_path=lambda: workflow,
-        check=lambda jobs: [origin] if jobs == [job_name] else pytest.fail("unexpected jobs")))
+        check=lambda jobs, *, component_only=False: [origin] if (
+            jobs == [job_name] and component_only == (component != cache.CATALOG)
+        ) else pytest.fail("unexpected jobs or proof scope")))
     sealed = tmp_path / "original"
     receipt = cache.seal(cold, sealed, inputs, source_sha=origin["checkout"],
                          repository=repository, run_id=10, run_attempt=1)
