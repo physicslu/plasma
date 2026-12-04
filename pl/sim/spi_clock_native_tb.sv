@@ -81,7 +81,7 @@ module spi_clock_native_tb;
             rd('h10,d);
             if(d[0]===1'b0) break;
         end
-        if(d[0]!==1'b0) $fatal(1,"divider pending timeout div=%0d status=%h",n);
+        if(d[0]!==1'b0) $fatal(1,"divider pending timeout div=%0d status=%h",n,d);
         if(d[1]) $fatal(1,"divider denied");
         rd('h08,d);
         if(d!==n) $fatal(1,"divider readback");
