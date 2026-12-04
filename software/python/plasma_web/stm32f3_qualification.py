@@ -716,6 +716,43 @@ class Stm32F3QualificationProvider:
                 and set(lock["reviewed_cohorts"]) == set(REVIEWED_COHORTS)
                 and lock["reviewed_profiles"] == REVIEWED_PROFILE_BLOBS,
                 "reviewed exact cohort or profile set drift")
+        supplemental_review = {
+            "um1786": {
+                "source_id": "st_um1786_rev8_f3",
+                "url": "https://www.st.com/resource/en/user_manual/um1786-description-of-stm32f3-hal-and-lowlayer-drivers-stmicroelectronics.pdf",
+                "locator": "UM1786 Rev 8, p.1136, LL_DBGMCU_GetDeviceID / LL_DBGMCU_GetRevisionID",
+                "facts": {
+                    "STM32F318": "0x439",
+                    "STM32F378": "0x432",
+                    "STM32F334": "0x438",
+                    "numeric_revision_mapping": "not provided"
+                },
+                "reviewed_on": "2026-12-04",
+                "integrity": "reviewed_facts_only_raw_bytes_not_attested"
+            },
+            "f373_correction": {
+                "source_id": "st_f373_docid022691_table2_correction_202609",
+                "url": "https://community.st.com/stm32-mcus-60/stm32-mcu-datasheets-expected-preliminary-updates-127810",
+                "locator": "September 2026, DocID022691 Rev 7, Table 2",
+                "facts": {
+                    "package": "UFBGA/100",
+                    "supported_flash_kib": [
+                        64,
+                        128,
+                        256
+                    ],
+                    "supersedes": "256 KiB-only footnote",
+                    "affected_exact_icpns": [
+                        "STM32F373V8H6",
+                        "STM32F373VBH6"
+                    ]
+                },
+                "reviewed_on": "2026-12-04",
+                "integrity": "reviewed_facts_only_raw_bytes_not_attested"
+            }
+        }
+        require(lock.get("supplemental_review") == supplemental_review,
+                "supplemental manufacturer review facts drift")
         blocked = lock.get("blocked_cohorts", {})
         remaining = [r["icpn"] for r in records if r["cohort"] == "STM32F334"]
         require(set(blocked) == {"STM32F334"} and len(remaining) == 24

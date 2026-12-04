@@ -118,6 +118,16 @@ class Stm32F3StagingTests(unittest.TestCase):
             self.assertIsNone(provider.lookup(q.VENDOR, key))
             self.assertEqual(provider.describe(q.VENDOR, key)["software_state"], "CANDIDATE")
 
+    def test_supplemental_review_records_no_unobserved_raw_byte_hashes(self):
+        lock = q.load(ROOT, q.LOCK)
+        reviewed = lock["supplemental_review"]
+        self.assertEqual(reviewed["um1786"]["facts"]["STM32F318"], "0x439")
+        self.assertEqual(reviewed["um1786"]["facts"]["STM32F378"], "0x432")
+        self.assertEqual(reviewed["f373_correction"]["facts"]["supported_flash_kib"], [64, 128, 256])
+        for source in reviewed.values():
+            self.assertEqual(source["integrity"], "reviewed_facts_only_raw_bytes_not_attested")
+            self.assertNotIn("sha256", source)
+
     def test_lock_tamper_rejected(self):
         paths = (q.PACKET, q.LOCK, q.CATALOG, "release/plasma-openocd-engine.json",
                  "release/plasma-openocd-engine-artifacts.json", *q.REVIEWED_PROFILE_BLOBS)
