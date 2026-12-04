@@ -10,7 +10,9 @@ Runtime.
 ``serve`` provisions a private device root (stable identity across
 restarts), starts the three processes, registers and enrolls the PPU with
 the Manager through its existing registry and ticket-enrollment routes, and
-supervises them. It needs no Git checkout: only this installed package and
+supervises them. Multi-PPU Mock fleets share a process per role, with one
+independent service instance and identity per PPU. Physical service placement
+and the single-PPU launcher are unchanged. It needs no Git checkout: only this installed package and
 the PPU control-plane scripts (``--control-plane``).
 """
 from __future__ import annotations
@@ -23,7 +25,7 @@ import signal
 import subprocess
 import sys
 import time
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, Mapping
 from urllib.error import HTTPError, URLError
@@ -467,6 +469,34 @@ def fleet_specs(spec: MockPPUSpec, count: int) -> tuple[MockPPUSpec, ...]:
     return tuple(result)
 
 
+def shared_role_command(spec: MockPPUSpec, fleet_size: int, role: str) -> list[str]:
+    if role not in ("runtime", "bootstrap", "gateway") or not 2 <= fleet_size <= 8:
+        raise MockPPUError("invalid shared Mock fleet role")
+    return [sys.executable, "-m", "plasma_server.mock_fleet_role",
+            "--role", role, "--fleet-size", str(fleet_size),
+            "--spec", json.dumps(asdict(spec), default=str)]
+
+
+def start_shared_fleet(stacks: list[Stack], *, timeout_s: float = 60.0) -> None:
+    """Three role processes, each containing independent PPU instances.
+
+    Retain every device-root lock until all shared processes are stopped.
+    No role is exposed until the corresponding per-PPU readiness succeeds.
+    """
+    first = stacks[0]
+    for stack in stacks:
+        stack._acquire_root()
+        provision(stack.spec)
+    for role, ready, label in (
+        ("runtime", lambda item: item.paths()["runtime_socket"].exists(), "Runtime control sockets"),
+        ("bootstrap", lambda item: item.paths()["admission_socket"].exists(), "Bootstrap admission sockets"),
+        ("gateway", gateway_ready, "Gateway readiness"),
+    ):
+        first._spawn("fleet-" + role, shared_role_command(first.spec, len(stacks), role))
+        _wait(lambda: all(ready(stack.spec) for stack in stacks),
+              label=label, timeout_s=timeout_s, alive=first.assert_alive)
+
+
 def serve(spec: MockPPUSpec, manager_url: str | None, *, log_dir: Path | None = None,
           register_timeout_s: float | None = None, fleet_size: int = 1) -> int:
     stopping = False
@@ -479,12 +509,13 @@ def serve(spec: MockPPUSpec, manager_url: str | None, *, log_dir: Path | None = 
     signal.signal(signal.SIGINT, request_stop)
     stacks: list[Stack] = []
     try:
-        for item in fleet_specs(spec, fleet_size):
-            if stopping:
-                return 0
-            stack = Stack(item, log_dir=log_dir)
-            stacks.append(stack)
-            stack.start()
+        stacks = [Stack(item, log_dir=log_dir) for item in fleet_specs(spec, fleet_size)]
+        if len(stacks) == 1:
+            stacks[0].start()
+        else:
+            start_shared_fleet(stacks)
+        for stack in stacks:
+            item = stack.spec
             print(f"[mock-ppu] {item.alias} ready: {item.sites} Sites at {item.gateway_url}",
                   flush=True)
         pending = {stack.spec.alias: stack.spec for stack in stacks} if manager_url else {}
@@ -525,7 +556,9 @@ def serve(spec: MockPPUSpec, manager_url: str | None, *, log_dir: Path | None = 
                         os.killpg(process.pid, signal.SIGTERM)
                     except ProcessLookupError:
                         pass
-        for stack in reversed(stacks):
+        # The first Stack owns every shared role child. Wait for them
+        # before releasing any other device's root lock.
+        for stack in stacks if len(stacks) > 1 else reversed(stacks):
             stack.stop()
             print(f"[mock-ppu] {stack.spec.alias} stopped", flush=True)
 

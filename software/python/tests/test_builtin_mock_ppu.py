@@ -106,6 +106,19 @@ def test_managed_mock_fleet_preserves_first_device_and_isolates_eight_ppus(tmp_p
         mock_ppu.fleet_specs(spec, 9)
 
 
+def test_shared_role_launch_is_mock_only_and_uses_three_roles(tmp_path: Path) -> None:
+    spec = mock_ppu.MockPPUSpec(root=tmp_path / "m", control_plane=SCRIPTS)
+    for role in ("runtime", "bootstrap", "gateway"):
+        cmd = mock_ppu.shared_role_command(spec, 8, role)
+        assert cmd[:3] == [sys.executable, "-m", "plasma_server.mock_fleet_role"]
+        assert cmd[cmd.index("--role") + 1] == role
+        assert cmd[cmd.index("--fleet-size") + 1] == "8"
+        from plasma_server.mock_fleet_role import parse_specs
+        assert parse_specs(cmd[cmd.index("--spec") + 1], 8) == mock_ppu.fleet_specs(spec, 8)
+    with pytest.raises(mock_ppu.MockPPUError):
+        mock_ppu.shared_role_command(spec, 8, "physical")
+
+
 def test_unix_socket_path_limit_is_enforced(tmp_path: Path) -> None:
     spec = mock_ppu.MockPPUSpec(root=tmp_path / ("x" * 120), control_plane=SCRIPTS)
     with pytest.raises(mock_ppu.MockPPUError, match="too long"):
