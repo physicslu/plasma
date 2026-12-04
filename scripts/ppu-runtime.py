@@ -67,6 +67,13 @@ CATALOG_ONLY_MODULES = (
     "plasma_web/microchip_upstream_openocd_evidence.py",
     "plasma_web/c5_host_loader_guard.py",
     "plasma_web/h5_host_readback_guard.py",
+    "plasma_web/stm32f0_qualification.py",
+    "plasma_web/stm32f103_low_density_candidate.py",
+    "plasma_web/stm32f2_qualification.py",
+    "plasma_web/stm32f3_qualification.py",
+    "plasma_web/stm32f4_qualification.py",
+    "plasma_web/stm32f7_qualification.py",
+    "plasma_web/stm32g0_qualification.py",
 )
 
 

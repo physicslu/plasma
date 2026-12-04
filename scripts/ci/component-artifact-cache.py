@@ -218,8 +218,10 @@ def controller_inputs(repo, component, resolved=None):
         paths.append("software/python/" + config["project"]["readme"])
         for package in config["tool"]["setuptools"]["packages"]:
             prefix = "software/python/" + package
+            omitted = [name[len(package)+1:] for name in tool.ENGINEERING_ONLY_MODULES
+                       if name.startswith(package + "/")]
             paths.extend(prefix + "/" + name for name, record in
-                         tree_records(repo / prefix, ignore_python_cache=True).items()
+                         tree_records(repo / prefix, excluded=omitted, ignore_python_cache=True).items()
                          if not record.get("directory"))
         identity["resolved_inputs"] = manifest
     else:

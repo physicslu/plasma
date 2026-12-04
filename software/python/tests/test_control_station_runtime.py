@@ -413,3 +413,18 @@ def test_console_component_cache_uses_distinct_isolated_npm_configs(tmp_path: Pa
     if shutil.which("npm"):
         subprocess.run(["npm", "--version"], cwd=home, env=env,
                        check=True, capture_output=True, timeout=30)
+
+
+def test_controller_product_staging_excludes_source_qualification(tmp_path: Path):
+    tool = runtime._wheelhouse_tool()
+    source = tmp_path / "source"
+    tool.stage_product_source(ROOT / "software/python", source)
+    original = ROOT / "software/python"
+    for relative in tool.ENGINEERING_ONLY_MODULES:
+        assert (original / relative).is_file(), relative
+        assert not (source / relative).exists(), relative
+    for relative in ("plasma_web/catalog_product_projection.py",
+                     "plasma_web/catalog_sqlite_repository.py",
+                     "plasma_web/catalog_sqlite_selector.py",
+                     "plasma_web/device_catalog.py", "plasma_manager/asgi.py"):
+        assert (source / relative).read_bytes() == (original / relative).read_bytes()

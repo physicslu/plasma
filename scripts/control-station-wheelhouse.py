@@ -49,6 +49,10 @@ def lock_bytes(directory: Path, *, required: set[str] | None = None) -> bytes:
             raise ValueError(f"wheel must be a regular local file: {wheel.name}")
         with zipfile.ZipFile(wheel) as archive:
             _, metadata = _distribution_metadata(archive, wheel)
+            if wheel.name.startswith("plasma_multichannel-"):
+                leaked = set(archive.namelist()) & set(ENGINEERING_ONLY_MODULES)
+                if leaked:
+                    raise ValueError(f"engineering modules in product Wheel: {sorted(leaked)}")
         name = re.sub(r"[-_.]+", "-", metadata["Name"]).lower()
         version = metadata["Version"]
         if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", name):
@@ -196,6 +200,39 @@ def validate_resolved_inputs(project: Path, inputs: Path) -> dict:
     return manifest
 
 
+# Source-only qualification is consumed by the existing Catalog Publisher,
+# never by the installed Controller. Keep shared product projection and data
+# validation in the Wheel. Source/editable engineering installs are unchanged.
+ENGINEERING_ONLY_MODULES = (
+    "plasma_web/catalog_promotion_framework.py",
+    "plasma_web/nxp_kl25_qualification.py",
+    "plasma_web/openocd_software_qualification.py",
+    "plasma_web/programming_qualification.py",
+    "plasma_web/stm32f0_qualification.py",
+    "plasma_web/stm32f103_low_density_candidate.py",
+    "plasma_web/stm32f2_qualification.py",
+    "plasma_web/stm32f3_qualification.py",
+    "plasma_web/stm32f4_qualification.py",
+    "plasma_web/stm32f7_qualification.py",
+    "plasma_web/stm32g0_qualification.py",
+)
+
+
+def stage_product_source(project: Path, source: Path) -> None:
+    import tomllib
+    config = tomllib.loads((project / "pyproject.toml").read_text(encoding="utf-8"))
+    source.mkdir()
+    for name in ("pyproject.toml", config["project"]["readme"]):
+        shutil.copyfile(project / name, source / name)
+    for package in config["tool"]["setuptools"]["packages"]:
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", package):
+            raise ValueError("unsupported package layout for product build")
+        shutil.copytree(project / package, source / package,
+                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"))
+    for relative in ENGINEERING_ONLY_MODULES:
+        (source / relative).unlink()
+
+
 def build_locked(project: Path, directory: Path, inputs: Path) -> None:
     """Build the application wheel from verified, pre-resolved binary inputs."""
     project, inputs = project.resolve(), inputs.resolve()
@@ -217,17 +254,8 @@ def build_locked(project: Path, directory: Path, inputs: Path) -> None:
                             "--find-links", str(backend), "-r", str(backend / "requirements.lock")],
                            env=env, check=True)
             # Clean staging prevents stale build/egg-info from affecting output.
-            import tomllib
-            config = tomllib.loads((project / "pyproject.toml").read_text(encoding="utf-8"))
             source = root / "source"
-            source.mkdir()
-            for name in ("pyproject.toml", config["project"]["readme"]):
-                shutil.copyfile(project / name, source / name)
-            for package in config["tool"]["setuptools"]["packages"]:
-                if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", package):
-                    raise ValueError("unsupported package layout for locked build")
-                shutil.copytree(project / package, source / package,
-                                ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"))
+            stage_product_source(project, source)
             subprocess.run([str(python), "-I", "-B", "-m", "pip", "--disable-pip-version-check",
                             "wheel", "--no-index", "--no-deps", "--no-build-isolation",
                             "--only-binary=:all:", "--wheel-dir", str(directory.resolve()), str(source)],
@@ -253,12 +281,16 @@ def build_locked(project: Path, directory: Path, inputs: Path) -> None:
 
 
 def build(project: Path, directory: Path) -> None:
+    directory = directory.resolve()
     directory.mkdir(parents=True, exist_ok=False)
-    subprocess.run([
-        sys.executable, "-m", "pip", "--disable-pip-version-check", "wheel",
-        "--only-binary=:all:", "--wheel-dir", str(directory),
-        str(project.resolve()) + "[controller]",
-    ], check=True)
+    with tempfile.TemporaryDirectory(prefix="plasma-controller-product-source-") as temporary:
+        source = Path(temporary) / "source"
+        stage_product_source(project.resolve(), source)
+        subprocess.run([
+            sys.executable, "-m", "pip", "--disable-pip-version-check", "wheel",
+            "--only-binary=:all:", "--wheel-dir", str(directory),
+            str(source) + "[controller]",
+        ], check=True)
     (directory / "requirements.lock").write_bytes(lock_bytes(directory))
 
 

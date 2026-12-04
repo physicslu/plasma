@@ -137,6 +137,12 @@ def test_zipapp_contains_no_catalog_only_module(tmp_path: Path) -> None:
     with zipfile.ZipFile(output / "ppu" / "ppu.pyz") as archive:
         names = set(archive.namelist())
     assert not names & set(runtime.CATALOG_ONLY_MODULES)
+    # Independently discover the current source-only STM32 family modules.
+    web_source = ROOT / "software/python/plasma_web"
+    engineering = {"plasma_web/" + path.name for path in web_source.glob("stm32*_qualification.py")}
+    engineering.add("plasma_web/stm32f103_low_density_candidate.py")
+    assert engineering <= set(runtime.CATALOG_ONLY_MODULES)
+    assert not names & engineering
     assert not [n for n in names if n.startswith("data/")]
     # Every excluded module really exists in source (the list cannot rot silently).
     for relative in runtime.CATALOG_ONLY_MODULES:
