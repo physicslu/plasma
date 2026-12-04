@@ -13,6 +13,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 import plasma_engineering_dispatch_v1 as core
+sys.path.insert(0, str(ROOT / "tools/engineering/contracts"))
 import plasma_engineering_software_pr_pilot as pilot
 import plasma_engineering_software_pr_broker as broker
 
@@ -111,7 +112,10 @@ class BrokerTests(unittest.TestCase):
             self.verify(receipt=bad)
 
     def test_no_credential_or_actual_github_api(self):
-        text = (ROOT / "tools/engineering/contracts/plasma_engineering_software_pr_broker.py").read_text()
+        source = ROOT / "tools/engineering/contracts/plasma_engineering_software_pr_broker.py"
+        self.assertEqual(Path(broker.__file__).resolve(), source)
+        self.assertFalse((ROOT / "scripts/plasma_engineering_software_pr_broker.py").exists())
+        text = source.read_text()
         self.assertNotIn("urllib.request", text)
         self.assertNotIn("subprocess.run", text)
         self.assertNotIn("GITHUB_TOKEN", text)

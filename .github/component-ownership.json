@@ -244,18 +244,6 @@
       "canonical_source": "tools/engineering/provisioning/plasma-codex-hardware-parity.py"
     },
     {
-      "source": "scripts/plasma-codex-hil-tool-inventory-contract.py",
-      "component": "tools.engineering",
-      "entrypoint_kind": "compatibility",
-      "canonical_source": "tools/engineering/diagnostics/plasma-codex-hil-tool-inventory-contract.py"
-    },
-    {
-      "source": "scripts/plasma-codex-hil-tool-inventory.py",
-      "component": "tools.engineering",
-      "entrypoint_kind": "compatibility",
-      "canonical_source": "tools/engineering/diagnostics/plasma-codex-hil-tool-inventory.py"
-    },
-    {
       "source": "scripts/plasma-codex-host-provision.sh",
       "component": "tools.engineering",
       "entrypoint_kind": "compatibility",
@@ -265,46 +253,10 @@
     {"source": "scripts/plasma-codex-pilot-contract.py", "component": "tools.engineering"},
     {"source": "scripts/plasma-codex-pilot-inner.sh", "component": "tools.engineering"},
     {"source": "scripts/plasma-codex-pilot.sh", "component": "tools.engineering"},
-    {
-      "source": "scripts/plasma-codex-swpc-preflight.py",
-      "component": "tools.engineering",
-      "entrypoint_kind": "compatibility",
-      "canonical_source": "tools/engineering/diagnostics/plasma-codex-swpc-preflight.py"
-    },
-    {
-      "source": "scripts/plasma-codex-worker-readiness.py",
-      "component": "tools.engineering",
-      "entrypoint_kind": "compatibility",
-      "canonical_source": "tools/engineering/provisioning/plasma-codex-worker-readiness.py"
-    },
     {"source": "scripts/plasma-codex-z2-login-contract.py", "component": "tools.engineering"},
     {"source": "scripts/plasma-codex-z2-login-inner.sh", "component": "tools.engineering"},
     {"source": "scripts/plasma-codex-z2-login.py", "component": "tools.engineering"},
     {"source": "scripts/plasma-codex-z2-login.sh", "component": "tools.engineering"},
-    {
-      "source": "scripts/plasma-codex-z2-readiness-contract.py",
-      "component": "tools.engineering",
-      "entrypoint_kind": "compatibility",
-      "canonical_source": "tools/engineering/diagnostics/plasma-codex-z2-readiness-contract.py"
-    },
-    {
-      "source": "scripts/plasma-codex-z2-readiness-inner.sh",
-      "component": "tools.engineering",
-      "entrypoint_kind": "compatibility",
-      "canonical_source": "tools/engineering/diagnostics/plasma-codex-z2-readiness-inner.sh"
-    },
-    {
-      "source": "scripts/plasma-codex-z2-readiness.py",
-      "component": "tools.engineering",
-      "entrypoint_kind": "compatibility",
-      "canonical_source": "tools/engineering/diagnostics/plasma-codex-z2-readiness.py"
-    },
-    {
-      "source": "scripts/plasma-codex-z2-readiness.sh",
-      "component": "tools.engineering",
-      "entrypoint_kind": "compatibility",
-      "canonical_source": "tools/engineering/diagnostics/plasma-codex-z2-readiness.sh"
-    },
     {
       "source": "scripts/plasma-engineering-monitor.sh",
       "component": "tools.engineering",
@@ -326,19 +278,13 @@
     {"source": "scripts/plasma_development_codex_sandbox.py", "component": "tools.engineering"},
     {"source": "scripts/plasma_development_dispatch.py", "component": "tools.engineering"},
     {"source": "scripts/plasma_development_stage_transport.py", "component": "tools.engineering"},
-    {"source": "scripts/plasma_dispatch_run_tracking.cjs", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/runtime/plasma_dispatch_run_tracking.cjs"},
     {
       "source": "scripts/plasma_engineering_activity.py",
       "component": "tools.engineering",
       "entrypoint_kind": "compatibility",
       "canonical_source": "tools/engineering/monitoring/plasma_engineering_activity.py"
     },
-    {"source": "scripts/plasma_engineering_claim_canary.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/contracts/plasma_engineering_claim_canary.py"},
-    {"source": "scripts/plasma_engineering_dispatch_gate1b.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/contracts/plasma_engineering_dispatch_gate1b.py"},
-    {"source": "scripts/plasma_engineering_dispatch_gate1c.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/contracts/plasma_engineering_dispatch_gate1c.py"},
-    {"source": "scripts/plasma_engineering_dispatch_gate1d.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/contracts/plasma_engineering_dispatch_gate1d.py"},
     {"source": "scripts/plasma_engineering_dispatch_v1.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/dispatch/plasma_engineering_dispatch_v1.py"},
-    {"source": "scripts/plasma_engineering_gate1_executor.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/contracts/plasma_engineering_gate1_executor.py"},
     {
       "source": "scripts/plasma_engineering_hil.py",
       "component": "tools.engineering",
@@ -352,12 +298,9 @@
       "canonical_source": "tools/engineering/monitoring/plasma_engineering_monitor.py"
     },
     {"source": "scripts/plasma_engineering_runtime_v1.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/dispatch/plasma_engineering_runtime_v1.py"},
-    {"source": "scripts/plasma_engineering_software_pr_broker.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/contracts/plasma_engineering_software_pr_broker.py"},
-    {"source": "scripts/plasma_engineering_software_pr_pilot.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/contracts/plasma_engineering_software_pr_pilot.py"},
     {"source": "scripts/plasma_hil_a2_cpu_only.py", "component": "tools.diagnostics"},
     {"source": "scripts/plasma_hil_timing.py", "component": "tools.diagnostics"},
     {"source": "scripts/plasma_host_observe.py", "component": "tools.diagnostics"},
-    {"source": "scripts/plasma_hosted_workflow_dispatch.cjs", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/runtime/plasma_hosted_workflow_dispatch.cjs"},
     {"source": "scripts/plasma_multi_protocol_host_build.py", "component": "tools.build.pl"},
     {"source": "scripts/plasma_path2_persistent_lease.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/runtime/plasma_path2_persistent_lease.py"},
     {
@@ -857,7 +800,9 @@
           "callers": [
             ".github/workflows/plasma-codex-worker-provisioning.yml"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "Repository workflow-only readiness helper; existing self-test and compile use canonical source; manual administrator provisioning entry retained. No external caller verified."
         },
         {
           "legacy": "scripts/plasma-codex-hil-tool-inventory-contract.py",
@@ -866,7 +811,10 @@
           "callers": [
             ".github/workflows/plasma-codex-hil-tool-inventory.yml"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "Internal workflow contract checker; direct canonical checker retains historical event denial and same-checkout source, without changing live helper paths or workflow authority.",
+          "acceptance": "existing offline module tests"
         },
         {
           "legacy": "scripts/plasma-codex-hil-tool-inventory.py",
@@ -876,7 +824,9 @@
             "scripts/plasma-codex-hil-tool-inventory-contract.py",
             ".github/workflows/plasma-codex-hil-tool-inventory.yml"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "Historical passive HIL inventory workflow; direct canonical self-test/inspection path and static contract updated. Retired issue-comment trigger remains disabled; no hardware inspection performed."
         },
         {
           "legacy": "scripts/plasma-codex-swpc-preflight.py",
@@ -885,7 +835,9 @@
           "callers": [
             ".github/workflows/plasma-codex-swpc-preflight.yml"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "Historical SWPC preflight workflow with retired issue-comment trigger; same canonical operation and negative authorization contract, no live inspection."
         },
         {
           "legacy": "scripts/plasma_codex_device_permission_diagnostic.py",
@@ -905,7 +857,10 @@
           "callers": [
             ".github/workflows/plasma-codex-z2-readiness.yml"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "Internal workflow contract checker; direct canonical checker retains historical event denial and same-checkout source, without changing live helper paths or workflow authority.",
+          "acceptance": "existing offline module tests"
         },
         {
           "legacy": "scripts/plasma-codex-z2-readiness-inner.sh",
@@ -916,7 +871,9 @@
             "scripts/plasma-codex-z2-readiness-contract.py",
             ".github/workflows/plasma-codex-z2-readiness.yml"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "Historical SSH-only readiness workflow and helper chain use direct canonical paths. Immutable HIL A2 login helper remains at its original source path; retired issue-comment route stays disabled."
         },
         {
           "legacy": "scripts/plasma-codex-z2-readiness.py",
@@ -928,7 +885,9 @@
             "scripts/tests/test-plasma-codex-z2-readiness.py",
             ".github/workflows/plasma-codex-z2-readiness.yml"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "Historical SSH-only readiness workflow and helper chain use direct canonical paths. Immutable HIL A2 login helper remains at its original source path; retired issue-comment route stays disabled."
         },
         {
           "legacy": "scripts/plasma-codex-z2-readiness.sh",
@@ -938,7 +897,9 @@
             "scripts/plasma-codex-z2-readiness-contract.py",
             ".github/workflows/plasma-codex-z2-readiness.yml"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "Historical SSH-only readiness workflow and helper chain use direct canonical paths. Immutable HIL A2 login helper remains at its original source path; retired issue-comment route stays disabled."
         },
         {
           "legacy": "scripts/plasma_engineering_hil.py",
@@ -1176,7 +1137,10 @@
             ".github/workflows/plasma-engineering-dispatch-gate1c-contract.yml",
             "docs/architecture/plasma-engineering-dispatch-v1.md"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "Offline contract-only implementation; known hosted workflow, tests and documentation use canonical path. No registered Path 2 task identified.",
+          "acceptance": "existing offline module tests"
         },
         {
           "legacy": "scripts/plasma_engineering_dispatch_gate1d.py",
@@ -1192,7 +1156,10 @@
             ".github/workflows/plasma-engineering-claim-canary.yml",
             ".github/workflows/plasma-engineering-claim-canary-contract.yml"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "Offline claim protection checker; canonical same-checkout import used by protected canary without changing authorization, event or permissions.",
+          "acceptance": "existing offline module tests"
         },
         {
           "legacy": "scripts/plasma_engineering_dispatch_gate1b.py",
@@ -1204,7 +1171,10 @@
             ".github/workflows/plasma-engineering-dispatch-gate1b-contract.yml",
             "docs/architecture/plasma-engineering-dispatch-v1.md"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "Offline contract-only implementation; known hosted workflow, tests and documentation use canonical path. No registered Path 2 task identified.",
+          "acceptance": "existing offline module tests"
         },
         {
           "legacy": "scripts/plasma_engineering_gate1_executor.py",
@@ -1216,7 +1186,10 @@
             ".github/workflows/plasma-engineering-gate1-executor-contract.yml",
             "docs/architecture/plasma-engineering-dispatch-v1.md"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "Offline contract-only implementation; known hosted workflow, tests and documentation use canonical path. No registered Path 2 task identified.",
+          "acceptance": "existing offline module tests"
         },
         {
           "legacy": "scripts/plasma_engineering_software_pr_pilot.py",
@@ -1229,7 +1202,10 @@
             "docs/development/plasma-engineering-software-pr-pilot.md",
             "scripts/plasma_engineering_software_pr_broker.py"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "Synthetic offline pilot only; example Work Order permits only the fixture documentation path; known tests/workflow/docs now invoke canonical source.",
+          "acceptance": "existing offline module tests"
         },
         {
           "legacy": "scripts/plasma_engineering_software_pr_broker.py",
@@ -1241,7 +1217,10 @@
             ".github/workflows/plasma-engineering-software-pr-pilot-contract.yml",
             "docs/development/plasma-engineering-software-pr-pilot.md"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "Offline module-only broker; hosted tests and workflow import canonical source, no CLI or execution authority.",
+          "acceptance": "existing offline module tests"
         },
         {
           "legacy": "scripts/plasma_engineering_claim_canary.py",
@@ -1255,7 +1234,9 @@
             ".github/workflows/plasma-engineering-claim-canary.yml",
             ".github/workflows/plasma-engineering-claim-canary-contract.yml"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "One-shot protected canary workflow imports canonical implementation from the same trusted event SHA; exact event, permissions, actor checks and actual implementation unchanged. No live canary invocation."
         },
         {
           "legacy": "scripts/plasma_path2_persistent_lease.py",
@@ -1292,7 +1273,9 @@
             "scripts/tests/test_plasma_engineering_runtime_v1.py",
             ".github/workflows/plasma-engineering-runtime-dispatch.yml"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "Internal CommonJS module; existing GitHub-hosted workflow checks out exact trusted main SHA and directly imports the same canonical module. No event, scope, permissions or execution change."
         },
         {
           "legacy": "scripts/plasma_hosted_workflow_dispatch.cjs",
@@ -1304,7 +1287,9 @@
             "scripts/tests/test_plasma_engineering_runtime_v1.py",
             ".github/workflows/plasma-engineering-runtime-dispatch.yml"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "Internal CommonJS module; existing GitHub-hosted workflow checks out exact trusted main SHA and directly imports the same canonical module. No event, scope, permissions or execution change."
         },
         {
           "legacy": "scripts/plasma_codex_native_preflight.py",
@@ -1617,6 +1602,261 @@
         ],
         "external_swpc_callers": "NOT_VERIFIED"
       }
+    },
+    "rao4a": {
+      "id": "RAO-4A",
+      "baseline_main": "4fe522e4d9114458208c8ca7c6a2cd607dc4f83f",
+      "previous_baseline": "5358226c1f74306821366652400b4290107de340",
+      "scope": "Source cleanup and explicit disposition of all 36 historical compatibility entrypoints and 15 retained original tools; not an execution allowlist.",
+      "caller_evidence": "Known repository manifest, checked source, workflow/test callers and searchable indexed references. External SWPC and dynamic Work Order callers NOT_VERIFIED; retain documented, registered and trusted operational paths.",
+      "coordination": {
+        "cbo1634": "Merged in current main; only shared ownership manifest addition scripts/ci/component-artifact-cache.py preserved; no CBO changes in RAO diff.",
+        "dispatcher_prs": [
+          1607,
+          1605,
+          1117
+        ]
+      },
+      "retained": [
+        {
+          "source": "scripts/local-ai-harness",
+          "kind": "compatibility",
+          "constraint": "operator-entry",
+          "reason": "Documented local AI CLI and benchmark README; current tests exercise both paths.",
+          "removal_boundary": "Migrate local developer/benchmark callers; confirm external invocations retired."
+        },
+        {
+          "source": "scripts/plasma_path3_session_resume_probe.py",
+          "kind": "compatibility",
+          "constraint": "operator-entry",
+          "reason": "Documented manual session-resume diagnostic and shared Dispatcher synthetic fixture.",
+          "removal_boundary": "Retire diagnostic or migrate manual callers and #1607/#1605 shared tests."
+        },
+        {
+          "source": "scripts/experiments/plasma_auto4_branch_probe.py",
+          "kind": "compatibility",
+          "constraint": "registered-path2",
+          "reason": "development-tasks-v1.json auto4-premerge-path2 binds exact scripts path and stdout digest.",
+          "removal_boundary": "Retire task or approve a successor exact-source contract; preserve Path 2 admission roots."
+        },
+        {
+          "source": "scripts/experiments/plasma_three_path_nine_nine.py",
+          "kind": "compatibility",
+          "constraint": "registered-path2",
+          "reason": "development-tasks-v1.json nine-nine-path2 binds exact scripts path and stdout digest.",
+          "removal_boundary": "Retire task or approve a successor exact-source contract; preserve Path 2 admission roots."
+        },
+        {
+          "source": "scripts/codex-cloud-maintenance.sh",
+          "kind": "compatibility",
+          "constraint": "operator-entry",
+          "reason": "Documented cloud maintenance command; canonical maintenance now calls canonical setup directly.",
+          "removal_boundary": "Retire documented external command after user/host caller migration."
+        },
+        {
+          "source": "scripts/codex-cloud-setup.sh",
+          "kind": "compatibility",
+          "constraint": "operator-entry",
+          "reason": "Documented cloud setup command; persistent integration host workflow and cloud fixture rely on it.",
+          "removal_boundary": "Migrate operator and CI callers; confirm external setup automation retired."
+        },
+        {
+          "source": "scripts/codex-cloud-test.sh",
+          "kind": "compatibility",
+          "constraint": "operator-entry",
+          "reason": "Documented cloud test command with persistent integration and Python acceptance fixtures.",
+          "removal_boundary": "Migrate operator and CI callers; confirm external test automation retired."
+        },
+        {
+          "source": "scripts/plasma-engineering-monitor.sh",
+          "kind": "compatibility",
+          "constraint": "operator-entry",
+          "reason": "Documented SSH/tmux monitoring command; existing monitor tests and runtime workflow reference it.",
+          "removal_boundary": "Migrate actual monitoring clients and trusted workflow, then retire the public entry."
+        },
+        {
+          "source": "scripts/plasma_engineering_activity.py",
+          "kind": "compatibility",
+          "constraint": "trusted-dispatch-import",
+          "reason": "Current plasma_development_dispatch.py imports activity module; shared #1607/#1605/#1117 Dispatcher ownership.",
+          "removal_boundary": "Coordinate shared Dispatcher changes and module identity regression before retirement."
+        },
+        {
+          "source": "scripts/plasma_engineering_monitor.py",
+          "kind": "compatibility",
+          "constraint": "trusted-dispatch-entry",
+          "reason": "Runtime workflow executes trusted/scripts monitor for Path 2 and Path 3; documented monitoring CLI.",
+          "removal_boundary": "Migrate trusted checkout call sites and operator clients without changing monitor evidence or authority."
+        },
+        {
+          "source": "scripts/plasma-codex-hardware-parity.py",
+          "kind": "compatibility",
+          "constraint": "operator-entry",
+          "reason": "Documented hardware-parity diagnostics and offline runtime contract references.",
+          "removal_boundary": "Migrate documented manual callers and safety fixture; no live hardware validation in RAO-4A."
+        },
+        {
+          "source": "scripts/plasma-codex-host-provision.sh",
+          "kind": "compatibility",
+          "constraint": "operator-entry",
+          "reason": "Canonical help explicitly advertises scripts path for administrator --check/--apply; existing provisioning CI.",
+          "removal_boundary": "Migrate actual administrator procedure; no host provisioning authorized."
+        },
+        {
+          "source": "scripts/plasma_codex_device_permission_diagnostic.py",
+          "kind": "compatibility",
+          "constraint": "operator-entry",
+          "reason": "Documented device-permission diagnostic and dedicated offline contract.",
+          "removal_boundary": "Migrate documented operator path and confirm external callers before removal."
+        },
+        {
+          "source": "scripts/plasma_engineering_hil.py",
+          "kind": "compatibility",
+          "constraint": "unified-cli-entry",
+          "reason": "utilities/plasmactl/src/plasma_cli/operations.py constructs helper next to scripts/plasmactl launcher; direct HIL docs and Path 2 scripts root.",
+          "removal_boundary": "Migrate Unified CLI and prove authorized existing direct callers no longer depend on old path."
+        },
+        {
+          "source": "scripts/plasma_path2_persistent_lease.py",
+          "kind": "compatibility",
+          "constraint": "trusted-runtime-dependency",
+          "reason": "Persistent lease contract and pl/tests/test_path2_persistent_fpga_lease.py plus Dispatcher routing retain current module entry.",
+          "removal_boundary": "Resolve remaining runtime/lease caller graph without weakening ownership, symlink or cleanup guards."
+        },
+        {
+          "source": "scripts/plasma_trusted_z2_ci_artifact.py",
+          "kind": "compatibility",
+          "constraint": "trusted-dispatch-entry",
+          "reason": "Runtime workflow executes trusted/scripts helper admit/verify for Path 2/3; provenance tests and newly merged CBO artifact contracts.",
+          "removal_boundary": "Coordinate exact trusted helper path migration and provenance regression with updated main."
+        },
+        {
+          "source": "scripts/plasma_codex_native_preflight.py",
+          "kind": "compatibility",
+          "constraint": "trusted-dispatch-import",
+          "reason": "Current Dispatcher imports module for native preflight; documented contract and shared tests.",
+          "removal_boundary": "Coordinate #1607/#1605/#1117 before import path retirement; no real Codex execution."
+        },
+        {
+          "source": "scripts/plasma_engineering_dispatch_v1.py",
+          "kind": "compatibility",
+          "constraint": "trusted-dispatch-import",
+          "reason": "Dispatcher, HIL A2 helper and canonical offline contracts share existing Core import/module identity.",
+          "removal_boundary": "Coordinate Dispatcher and HIL A2 source closure; no change to signed paths or authority."
+        },
+        {
+          "source": "scripts/plasma_engineering_runtime_v1.py",
+          "kind": "compatibility",
+          "constraint": "trusted-dispatch-entry",
+          "reason": "Existing runtime workflow workflow_dispatch authorize/worker entry and documented runtime v1 contract.",
+          "removal_boundary": "Retire or migrate existing authenticated route as a coordinated change; preserve exact event/request/SHA."
+        },
+        {
+          "source": "scripts/experiments/plasma_candidate_dispatcher_branch_smoke.py",
+          "kind": "original",
+          "constraint": "shared-dispatch",
+          "reason": "Fixed /work candidate sandbox regression; coordinate shared Dispatcher tests in #1607 before changing fixture path.",
+          "removal_boundary": "Coordinate #1607/#1605/#1117 and current exact task/registry/security contracts before removal or relocation."
+        },
+        {
+          "source": "scripts/plasma-codex-pilot-acceptance.py",
+          "kind": "original",
+          "constraint": "historical-evidence",
+          "reason": "Historical evidence verifier quotes exact legacy source paths and bytes; keep entire four-file group without reactivating historical dispatch.",
+          "removal_boundary": "Prove historical source-byte verifier and all callers retired, retaining evidence through pinned Git history."
+        },
+        {
+          "source": "scripts/plasma-codex-pilot-contract.py",
+          "kind": "original",
+          "constraint": "historical-evidence",
+          "reason": "Literal OUTER/INNER source and workflow evidence contract; keep original source.",
+          "removal_boundary": "Prove historical source-byte verifier and all callers retired, retaining evidence through pinned Git history."
+        },
+        {
+          "source": "scripts/plasma-codex-pilot-inner.sh",
+          "kind": "original",
+          "constraint": "historical-evidence",
+          "reason": "Historical source-byte evidence input; wrapper would change quoted bytes.",
+          "removal_boundary": "Prove historical source-byte verifier and all callers retired, retaining evidence through pinned Git history."
+        },
+        {
+          "source": "scripts/plasma-codex-pilot.sh",
+          "kind": "original",
+          "constraint": "historical-evidence",
+          "reason": "Historical source-byte evidence input; wrapper would change quoted bytes.",
+          "removal_boundary": "Prove historical source-byte verifier and all callers retired, retaining evidence through pinned Git history."
+        },
+        {
+          "source": "scripts/plasma-codex-z2-login-contract.py",
+          "kind": "original",
+          "constraint": "immutable-work-order",
+          "reason": "Keep group bound to immutable HIL A2 source-path allowance and readiness consumer.",
+          "removal_boundary": "Retire HIL A2 r1 exact source allowance or approve a separately reviewed successor; retain original group."
+        },
+        {
+          "source": "scripts/plasma-codex-z2-login-inner.sh",
+          "kind": "original",
+          "constraint": "immutable-work-order",
+          "reason": "Keep group bound to immutable HIL A2 source-path allowance and readiness consumer.",
+          "removal_boundary": "Retire HIL A2 r1 exact source allowance or approve a separately reviewed successor; retain original group."
+        },
+        {
+          "source": "scripts/plasma-codex-z2-login.py",
+          "kind": "original",
+          "constraint": "immutable-work-order",
+          "reason": "HIL A2 r1 allow_repo_paths explicitly names real helper; prior RAO validator preserves it.",
+          "removal_boundary": "Retire HIL A2 r1 exact source allowance or approve a separately reviewed successor; retain original group."
+        },
+        {
+          "source": "scripts/plasma-codex-z2-login.sh",
+          "kind": "original",
+          "constraint": "immutable-work-order",
+          "reason": "Keep group bound to immutable HIL A2 source-path allowance and readiness consumer.",
+          "removal_boundary": "Retire HIL A2 r1 exact source allowance or approve a separately reviewed successor; retain original group."
+        },
+        {
+          "source": "scripts/plasma_codex_benchmark_usage.py",
+          "kind": "original",
+          "constraint": "shared-dispatch",
+          "reason": "Open #1607 changes implementation and accounting tests; preserve concurrent PR ownership.",
+          "removal_boundary": "Coordinate #1607/#1605/#1117 and current exact task/registry/security contracts before removal or relocation."
+        },
+        {
+          "source": "scripts/plasma_codex_postmerge_dispatch.py",
+          "kind": "original",
+          "constraint": "historical-publisher",
+          "reason": "Historical publisher exact source-path admission lists this implementation and MVP; no authority rewrite in RAO.",
+          "removal_boundary": "Retire exact source admission/publisher evidence contract without re-enabling old dispatch."
+        },
+        {
+          "source": "scripts/plasma_codex_software_mvp.py",
+          "kind": "original",
+          "constraint": "historical-publisher",
+          "reason": "Historical publisher source-path and evidence binding; retain with postmerge dispatch.",
+          "removal_boundary": "Retire exact source admission/publisher evidence contract without re-enabling old dispatch."
+        },
+        {
+          "source": "scripts/plasma_development_codex_sandbox.py",
+          "kind": "original",
+          "constraint": "shared-legacy-fixture",
+          "reason": "Legacy isolated sandbox fixture; shared Dispatcher static tests read literal implementation and #1607/#1605 modify those tests. Coordinate retirement instead of adding a wrapper to retired runtime behavior.",
+          "removal_boundary": "Coordinate #1607/#1605 shared static tests and retirement, not a duplicate sandbox."
+        },
+        {
+          "source": "scripts/plasma_development_stage_transport.py",
+          "kind": "original",
+          "constraint": "legacy-transport",
+          "reason": "Existing TODO calls for retirement/clarification of historical stage transport; offline and direct-root fixtures still reference it. Keep source while retirement is separately scoped.",
+          "removal_boundary": "Resolve active direct-operation and historical fixture dependency; no Stage/Profile resurrection."
+        },
+        {
+          "source": "scripts/plasma_development_dispatch.py",
+          "kind": "original",
+          "constraint": "shared-dispatch",
+          "reason": "Trusted live entry; #1607/#1605/#1117 all modify same implementation; no competing authority rewrite or shadow copy. Revisit after coordination.",
+          "removal_boundary": "Coordinate #1607/#1605/#1117 and current exact task/registry/security contracts before removal or relocation."
+        }
+      ]
     }
   },
   "notes": "# RAO-2 Component ownership (migration planning only)\nThis inventory is a source ownership and migration-planning contract, not a\nnew execution allowlist or product packager. The existing CBO-1A dependency\nboundary remains authoritative for CI routing. No product code, install paths,\nBundle v3, Root policy, CLI, or Path 2/3 authority is changed.\nThe manifest enumerates every tracked scripts file at the pinned baseline.\nComponent destinations are proposals, not proof that a script is safe to move.\nController wheelhouse is a dual-use source shipped as manager/prepare-venv.py. Only known shipment\nclosures are checked, not all possible artifacts or dynamic imports. Product\ncapable means it may ship, not that every member ships. The factory Bootstrap,\nfull-copy runtime, PS kit, and Engine admission inputs remain owned by their\nexisting executable inventories. The OPP diagnostic source kit is separate.\nController and PPU share Python sources today; neither package splitting nor\nCatalog promotion is included here.\nA source move must preserve existing installed paths and consumers, update\nthe actual packager/CI input mapping and verify source and artifact identity.\nPath 2 currently admits Python under scripts/, pl/, software/ and the\nscripts/plasmactl Bash entrypoint; tools/ is not automatically admitted.\nDo not widen that authority, relocate the trusted entrypoint or duplicate\nbuild logic merely for directory cleanup. Path 3 retains its exact Work Order\nand sandbox; shared tools are called only where already authorized.\nMigration sequence: classify and verify first, then non-shipping tools;\nboard configurations; Controller packaging; PS control plane/Root; shared\nPython/Catalog only if justified. Existing entrypoints remain until a separately\napproved migration preserves callers. SWPC new physical paths and full\ndynamic dependency closure remain unverified.",

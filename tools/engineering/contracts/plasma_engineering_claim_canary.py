@@ -22,6 +22,9 @@ import urllib.request
 _scripts = str(Path(__file__).resolve().parents[3] / "scripts")
 if not sys.path or sys.path[0] != _scripts:
     sys.path.insert(0, _scripts)
+_contracts = str(Path(__file__).resolve().parent)
+if not sys.path or sys.path[0] != _contracts:
+    sys.path.insert(0, _contracts)
 import plasma_engineering_dispatch_gate1d as gate
 
 REPO = "physicslu/plasma"

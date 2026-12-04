@@ -95,7 +95,7 @@ export function setPublicDemoSubmissionUncertain(uncertain: boolean): void {
   if (session) session.pendingSubmissions = Math.max(0, session.pendingSubmissions + (uncertain ? 1 : -1));
 }
 
-export function admitPublicDemoVisitor(cookie: string | undefined): { allowed: boolean; id?: string; status?: number } {
+export function admitPublicDemoVisitor(cookie: string | undefined, readOnly = false): { allowed: boolean; id?: string; status?: number } {
   const now = Date.now();
   let session = globalSession.__plasmaPublicDemoSession;
   if (!session) {
@@ -104,7 +104,13 @@ export function admitPublicDemoVisitor(cookie: string | undefined): { allowed: b
     schedule(session);
     return { allowed: true, id: session.id };
   }
-  if (session.rotating) return { allowed: false, status: 503 };
+  if (session.rotating) {
+    if (!readOnly || cookie !== session.id) return { allowed: false, status: 503 };
+    // This authenticated read makes the session non-idle. Keep the mutation
+    // gate closed until the in-flight settlement lookup returns.
+    session.touched = now;
+    return { allowed: true, id: session.id };
+  }
   if (cookie !== session.id) return { allowed: false, status: 423 };
   session.touched = now;
   schedule(session);

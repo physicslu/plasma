@@ -6,11 +6,9 @@ on:
   pull_request:
     paths:
       - ".github/workflows/plasma-engineering-software-pr-pilot-contract.yml"
-      - "scripts/plasma_engineering_software_pr_pilot.py"
       - "scripts/plasma_engineering_dispatch_v1.py"
       - "tools/engineering/dispatch/plasma_engineering_dispatch_v1.py"
       - "tools/engineering/contracts/plasma_engineering_software_pr_pilot.py"
-      - "scripts/plasma_engineering_software_pr_broker.py"
       - "tools/engineering/contracts/plasma_engineering_software_pr_broker.py"
       - "scripts/tests/test_plasma_engineering_software_pr_pilot.py"
       - "scripts/tests/test_plasma_engineering_software_pr_broker.py"
@@ -20,10 +18,8 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/plasma-engineering-software-pr-pilot-contract.yml"
-      - "scripts/plasma_engineering_software_pr_pilot.py"
       - "scripts/plasma_engineering_dispatch_v1.py"
       - "tools/engineering/dispatch/plasma_engineering_dispatch_v1.py"
-      - "scripts/plasma_engineering_software_pr_broker.py"
       - "tools/engineering/contracts/plasma_engineering_software_pr_broker.py"
       - "tools/engineering/contracts/plasma_engineering_software_pr_pilot.py"
       - "scripts/tests/test_plasma_engineering_software_pr_pilot.py"
@@ -46,7 +42,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 -m py_compile scripts/plasma_engineering_software_pr_pilot.py scripts/plasma_engineering_software_pr_broker.py scripts/tests/test_plasma_engineering_software_pr_pilot.py scripts/tests/test_plasma_engineering_software_pr_broker.py
+          python3 -m py_compile tools/engineering/contracts/plasma_engineering_software_pr_pilot.py tools/engineering/contracts/plasma_engineering_software_pr_broker.py scripts/tests/test_plasma_engineering_software_pr_pilot.py scripts/tests/test_plasma_engineering_software_pr_broker.py
           python3 scripts/tests/test_plasma_engineering_software_pr_pilot.py
           python3 scripts/tests/test_plasma_engineering_software_pr_broker.py
       - name: Trusted synthetic candidate / SHA256 broker handoff
@@ -54,12 +50,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -m 0700 -p "$RUNNER_TEMP/plasma-software-pr-offline"
-          python3 scripts/plasma_engineering_software_pr_pilot.py \
+          python3 tools/engineering/contracts/plasma_engineering_software_pr_pilot.py \
             --work-order specs/engineering-dispatch/examples/software-pr-issue981-offline-pilot.json \
             --policy specs/engineering-dispatch/capabilities-v1.json \
             --artifacts "$RUNNER_TEMP/plasma-software-pr-offline"
           (cd "$RUNNER_TEMP/plasma-software-pr-offline" && sha256sum -c SHA256SUMS)
-          python3 -c 'import json,pathlib,sys; sys.path.insert(0,"scripts"); import plasma_engineering_dispatch_v1 as core, plasma_engineering_software_pr_broker as broker; root=pathlib.Path("specs/engineering-dispatch"); out=pathlib.Path(sys.argv[1]); print(json.dumps(broker.publish_bundle(core.load_json(root/"examples/software-pr-issue981-offline-pilot.json"),core.load_json(root/"capabilities-v1.json"),out),sort_keys=True))' "$RUNNER_TEMP/plasma-software-pr-offline"
+          python3 -c 'import json,pathlib,sys; sys.path.insert(0,"scripts"); sys.path.insert(0,"tools/engineering/contracts"); import plasma_engineering_dispatch_v1 as core, plasma_engineering_software_pr_broker as broker; root=pathlib.Path("specs/engineering-dispatch"); out=pathlib.Path(sys.argv[1]); print(json.dumps(broker.publish_bundle(core.load_json(root/"examples/software-pr-issue981-offline-pilot.json"),core.load_json(root/"capabilities-v1.json"),out),sort_keys=True))' "$RUNNER_TEMP/plasma-software-pr-offline"
           (cd "$RUNNER_TEMP/plasma-software-pr-offline" &&
             sha256sum mock-publisher-receipt.json >> SHA256SUMS &&
             sha256sum -c SHA256SUMS)

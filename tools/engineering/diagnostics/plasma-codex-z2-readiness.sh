@@ -26,7 +26,7 @@ echo "Fixed Z2 SSH-only PS/PL readiness test, no power/reset/flash; run ${GITHUB
 echo "SWPC read-only live monitor:"
 echo "tmux -S $socket attach-session -r -t $session"
 tmux -S "$socket" -f /dev/null new-session -d -s "$session" \
-  "bash scripts/plasma-codex-z2-readiness-inner.sh"
+  "bash tools/engineering/diagnostics/plasma-codex-z2-readiness-inner.sh"
 for _ in {1..30}; do
   test -S "$socket" && break
   sleep 0.1

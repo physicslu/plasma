@@ -10,7 +10,9 @@ Runtime.
 ``serve`` provisions a private device root (stable identity across
 restarts), starts the three processes, registers and enrolls the PPU with
 the Manager through its existing registry and ticket-enrollment routes, and
-supervises them. It needs no Git checkout: only this installed package and
+supervises them. Multi-PPU Mock fleets share a process per role, with one
+independent service instance and identity per PPU. Physical service placement
+and the single-PPU launcher are unchanged. It needs no Git checkout: only this installed package and
 the PPU control-plane scripts (``--control-plane``).
 """
 from __future__ import annotations
@@ -23,7 +25,7 @@ import signal
 import subprocess
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, Mapping
 from urllib.error import HTTPError, URLError
@@ -440,8 +442,63 @@ class Stack:
             self._lock_fd = None
 
 
+def fleet_specs(spec: MockPPUSpec, count: int) -> tuple[MockPPUSpec, ...]:
+    """Keep the first device's identity and state; isolate every additional PPU."""
+    if not 1 <= count <= 8:
+        raise MockPPUError("Mock fleet must contain 1 to 8 PPUs")
+    if count == 1:
+        return (spec,)
+    prefix, _, last = spec.host.rpartition(".")
+    if prefix != "127.0.80" or not last.isdecimal() or not 1 <= int(last) <= 254 - count + 1:
+        raise MockPPUError("Mock fleet requires dedicated 127.0.80.x loopback addresses")
+    result = [spec]
+    for index in range(2, count + 1):
+        suffix = f"-{index:02d}"
+        alias = (spec.alias[:-3] if spec.alias.endswith("-01") else spec.alias) + suffix
+        device_id = (spec.device_id[:-3] if spec.device_id.endswith("-01") else spec.device_id) + suffix
+        result.append(replace(
+            spec, root=spec.root.with_name(spec.root.name + suffix),
+            socket_dir=None if spec.socket_dir is None else spec.socket_dir / f"{index:02d}",
+            alias=alias, ppu_id=device_id, host=f"{prefix}.{int(last) + index - 1}",
+            # The first Gateway owns the shared settings; the others execute
+            # the Manager's frozen Batch snapshot, not independent profiles.
+            gateway_args=(),
+        ))
+    for item in result:
+        item.paths()
+    return tuple(result)
+
+
+def shared_role_command(spec: MockPPUSpec, fleet_size: int, role: str) -> list[str]:
+    if role not in ("runtime", "bootstrap", "gateway") or not 2 <= fleet_size <= 8:
+        raise MockPPUError("invalid shared Mock fleet role")
+    return [sys.executable, "-m", "plasma_server.mock_fleet_role",
+            "--role", role, "--fleet-size", str(fleet_size),
+            "--spec", json.dumps(asdict(spec), default=str)]
+
+
+def start_shared_fleet(stacks: list[Stack], *, timeout_s: float = 60.0) -> None:
+    """Three role processes, each containing independent PPU instances.
+
+    Retain every device-root lock until all shared processes are stopped.
+    No role is exposed until the corresponding per-PPU readiness succeeds.
+    """
+    first = stacks[0]
+    for stack in stacks:
+        stack._acquire_root()
+        provision(stack.spec)
+    for role, ready, label in (
+        ("runtime", lambda item: item.paths()["runtime_socket"].exists(), "Runtime control sockets"),
+        ("bootstrap", lambda item: item.paths()["admission_socket"].exists(), "Bootstrap admission sockets"),
+        ("gateway", gateway_ready, "Gateway readiness"),
+    ):
+        first._spawn("fleet-" + role, shared_role_command(first.spec, len(stacks), role))
+        _wait(lambda: all(ready(stack.spec) for stack in stacks),
+              label=label, timeout_s=timeout_s, alive=first.assert_alive)
+
+
 def serve(spec: MockPPUSpec, manager_url: str | None, *, log_dir: Path | None = None,
-          register_timeout_s: float | None = None) -> int:
+          register_timeout_s: float | None = None, fleet_size: int = 1) -> int:
     stopping = False
 
     def request_stop(_signum: int, _frame: object) -> None:
@@ -450,40 +507,60 @@ def serve(spec: MockPPUSpec, manager_url: str | None, *, log_dir: Path | None = 
 
     signal.signal(signal.SIGTERM, request_stop)
     signal.signal(signal.SIGINT, request_stop)
-    stack = Stack(spec, log_dir=log_dir)
+    stacks: list[Stack] = []
     try:
-        stack.start()
-        print(f"[mock-ppu] {spec.alias} ready: {spec.sites} Sites at {spec.gateway_url}",
-              flush=True)
-        registered = manager_url is None
+        stacks = [Stack(item, log_dir=log_dir) for item in fleet_specs(spec, fleet_size)]
+        if len(stacks) == 1:
+            stacks[0].start()
+        else:
+            start_shared_fleet(stacks)
+        for stack in stacks:
+            item = stack.spec
+            print(f"[mock-ppu] {item.alias} ready: {item.sites} Sites at {item.gateway_url}",
+                  flush=True)
+        pending = {stack.spec.alias: stack.spec for stack in stacks} if manager_url else {}
         deadline = (None if register_timeout_s is None
                     else time.monotonic() + register_timeout_s)
-        last_error = ""
+        errors: dict[str, str] = {}
         while not stopping:
-            stack.assert_alive()
-            if not registered:
+            for stack in stacks:
+                stack.assert_alive()
+            for alias, item in list(pending.items()):
+                if stopping:
+                    break
                 try:
-                    result = register_with_manager(spec, manager_url)
+                    result = register_with_manager(item, manager_url)
                 except EnrollmentTicketRejected:
                     raise
                 except (MockPPUError, URLError, OSError) as exc:
-                    if str(exc) != last_error:
-                        print(f"[mock-ppu] {spec.alias} registration pending: {exc}",
-                              flush=True)
-                        last_error = str(exc)
+                    if str(exc) != errors.get(alias):
+                        print(f"[mock-ppu] {alias} registration pending: {exc}", flush=True)
+                        errors[alias] = str(exc)
                     if deadline is not None and time.monotonic() > deadline:
-                        raise MockPPUError(f"registration did not complete: {exc}") from exc
+                        raise MockPPUError(f"registration did not complete: {alias}: {exc}") from exc
                 else:
-                    registered = True
-                    print(f"[mock-ppu] {spec.alias} Manager registration: {result}", flush=True)
-            time.sleep(0.5 if registered else 2.0)
+                    pending.pop(alias)
+                    print(f"[mock-ppu] {alias} Manager registration: {result}", flush=True)
+            time.sleep(2.0 if pending else 0.5)
         return 0
     except MockPPUError as exc:
         print(f"[mock-ppu] {spec.alias} FAILED: {exc}", file=sys.stderr, flush=True)
         return 1
     finally:
-        stack.stop()
-        print(f"[mock-ppu] {spec.alias} stopped", flush=True)
+        # Terminate the precisely owned children together before waiting;
+        # do not serially spend the systemd stop budget per PPU.
+        for stack in stacks:
+            for _name, process in stack.processes:
+                if process.poll() is None:
+                    try:
+                        os.killpg(process.pid, signal.SIGTERM)
+                    except ProcessLookupError:
+                        pass
+        # The first Stack owns every shared role child. Wait for them
+        # before releasing any other device's root lock.
+        for stack in stacks if len(stacks) > 1 else reversed(stacks):
+            stack.stop()
+            print(f"[mock-ppu] {stack.spec.alias} stopped", flush=True)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -497,6 +574,9 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--alias", default=DEFAULT_ALIAS)
     run.add_argument("--ppu-id", default=None)
     run.add_argument("--sites", type=int, default=DEFAULT_SITES)
+    run.add_argument("--fleet-size", type=int, default=1)
+    run.add_argument("--mock-runtime-profile", type=Path, default=None,
+                     help="Shared Manager Batch Mock settings, served only by the first Gateway")
     run.add_argument("--host", default=DEFAULT_HOST)
     run.add_argument("--gateway-port", type=int, default=DEFAULT_GATEWAY_PORT)
     run.add_argument("--server-port", type=int, default=DEFAULT_SERVER_PORT)
@@ -518,6 +598,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "route":
         print(json.dumps(route_document(), indent=2, sort_keys=True))
         return 0
+    if args.mock_runtime_profile is not None:
+        from plasma_web.mock_runtime_settings import initialize_demo_settings
+        profile_path = args.mock_runtime_profile.resolve()
+        initialize_demo_settings(profile_path)
+        args.gateway_arg += ["--managed-mock-profile", str(profile_path)]
     spec = MockPPUSpec(
         root=args.root.resolve(), control_plane=args.control_plane.resolve(),
         alias=args.alias, sites=args.sites, host=args.host,
@@ -525,7 +610,7 @@ def main(argv: list[str] | None = None) -> int:
         ppu_id=args.ppu_id, gateway_args=tuple(args.gateway_arg),
         socket_dir=None if args.socket_dir is None else args.socket_dir.resolve())
     return serve(spec, args.manager_url, log_dir=args.log_dir,
-                 register_timeout_s=args.register_timeout_s)
+                 register_timeout_s=args.register_timeout_s, fleet_size=args.fleet_size)
 
 
 if __name__ == "__main__":

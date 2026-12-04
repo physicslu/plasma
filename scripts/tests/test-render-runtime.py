@@ -75,6 +75,46 @@ def child_memory_kib(supervisor_pid: int) -> int | None:
         return None
 
 
+def report_memory(supervisor_pid: int, stage: str) -> int | None:
+    rss = child_memory_kib(supervisor_pid)
+    print(f"[render-runtime] {stage} descendant RSS: "
+          f"{rss / 1024:.1f} MiB" if rss is not None else
+          f"[render-runtime] {stage} descendant RSS unavailable", flush=True)
+    return rss
+
+
+def await_batch(origin: str, programming: str, batch_id: str,
+                supervisor_pid: int, timeout_s: float = 180) -> dict[str, object]:
+    """Reconcile the same accepted ID; never repeat a mutation on read failure."""
+    deadline = time.monotonic() + timeout_s
+    unavailable = 0
+    previous = None
+    while time.monotonic() < deadline:
+        try:
+            _, _, payload = get(origin, programming + "/batches/" + batch_id)
+        except HTTPError as exc:
+            body = exc.read(4096).decode("utf-8", errors="replace")
+            print(f"[render-runtime] Batch GET {batch_id}: HTTP {exc.code}: {body}", flush=True)
+            if exc.code != 503:
+                raise
+            unavailable += 1
+            report_memory(supervisor_pid, "Batch read unavailable")
+            if unavailable > 5:
+                raise AssertionError(f"too many Batch status 503s: {batch_id}") from exc
+            time.sleep(1)
+            continue
+        batch = json.loads(payload)["batch"]
+        counts = batch.get("counts", {})
+        if counts != previous:
+            print(f"[render-runtime] Batch {batch_id}: {counts}", flush=True)
+            previous = counts
+        if batch["state"] == "finished":
+            print(f"[render-runtime] Batch {batch_id} read outages={unavailable}", flush=True)
+            return batch
+        time.sleep(0.25)
+    raise AssertionError(f"accepted Batch did not finish: {batch_id}")
+
+
 def main() -> None:
     install_opener(build_opener(HTTPCookieProcessor(CookieJar())))
     console_root = REPOSITORY_ROOT / "software/web/dist/standalone"
@@ -130,7 +170,7 @@ def main() -> None:
             text=True,
         )
         try:
-            deadline = time.monotonic() + 45
+            deadline = time.monotonic() + 150
             while time.monotonic() < deadline:
                 if process.poll() is not None:
                     raise RuntimeError("Render startup process exited before readiness")
@@ -176,8 +216,9 @@ def main() -> None:
             _, _, payload = get(origin, "/api/manager/registry")
             registry = json.loads(payload)
             aliases = {item.get("alias") for item in registry.get("ppus", []) if isinstance(item, dict)}
-            assert aliases == {"render-demo-ppu"}, registry
-            print("[render-runtime] Manager registry: render-demo-ppu")
+            expected_aliases = {"render-demo-ppu", *(f"render-demo-ppu-{i:02d}" for i in range(2, 9))}
+            assert aliases == expected_aliases, registry
+            print("[render-runtime] Manager registry: eight independently enrolled Mock PPUs")
 
             _, _, payload = get(origin, f"{managed}/api/status")
             status = json.loads(payload)
@@ -185,8 +226,12 @@ def main() -> None:
             assert len(status["sites"]) == 8
             _, _, payload = get(origin, "/api/fleet")
             fleet = json.loads(payload)
-            assert len(fleet["ppus"]) == 1 and fleet["ppus"][0]["ppu_class"] == "mock", fleet
-            print("[render-runtime] managed PPU: public-demo / render-demo-ppu / 8 Sites")
+            assert {p["alias"] for p in fleet["ppus"]} == expected_aliases, fleet
+            assert len(fleet["ppus"]) == 8 and all(
+                p["ppu_class"] == "mock" and p["topology"]["site_count"] == 8
+                for p in fleet["ppus"]), fleet
+            print("[render-runtime] managed Mock fleet: 8 PPUs / 64 Sites")
+            report_memory(process.pid, "ready fleet")
 
             admission = Request(origin + "/api/manager/events", data=b"", method="POST",
                                 headers={"Origin": origin})
@@ -240,10 +285,12 @@ def main() -> None:
                                                 {"kind": "batch"})
             assert issued_status == 200, issued
             start_id = issued["start"]["start_id"]
-            image = bytes(range(256)) * 16
+            image = bytes(range(256)) * 256
+            batch_started_at = time.monotonic()
             batch_status, accepted = post_result(origin, programming + "/batches", {
                 "icpn": "STM32F103C8T6",
-                "targets": [{"ppu_alias": "render-demo-ppu", "site_ids": [1, 2]}],
+                "targets": [{"ppu_alias": alias, "site_ids": list(range(1, 9))}
+                            for alias in sorted(expected_aliases)],
                 "operations": ["erase", "program", "verify"],
                 "image_base64": base64.b64encode(image).decode("ascii"),
                 "image_filename": "public-demo-acceptance.bin", "repeat": 1,
@@ -252,21 +299,14 @@ def main() -> None:
             })
             assert batch_status == 202, accepted
             batch_id = accepted["batch"]["batch_id"]
-            deadline = time.monotonic() + 90
-            while time.monotonic() < deadline:
-                _, _, payload = get(origin, programming + "/batches/" + batch_id)
-                batch = json.loads(payload)["batch"]
-                if batch["state"] == "finished":
-                    break
-                time.sleep(0.25)
-            else:
-                raise AssertionError("public Demo Batch did not finish")
-            assert batch["outcome"] == "PASS" and len(batch["units"]) == 2, batch
+            batch = await_batch(origin, programming, batch_id, process.pid)
+            report_memory(process.pid, "64-Site Batch terminal")
+            assert batch["outcome"] == "PASS" and len(batch["units"]) == 64, batch
             assert all(unit["outcome"] == "PASS" for unit in batch["units"]), batch
-            _, _, payload = get(origin, programming + "/batches/" + batch_id + "/cycles?offset=0&limit=20")
+            _, _, payload = get(origin, programming + "/batches/" + batch_id + "/cycles?offset=0&limit=100")
             cycles = json.loads(payload)["records"]
-            assert len(cycles) == 2 and all(isinstance(cycle.get("receipt"), dict) for cycle in cycles), cycles
-            print(f"[render-runtime] two-Site E/P/V: PASS, receipts=2, batch={batch_id}")
+            assert len(cycles) == 64 and all(isinstance(cycle.get("receipt"), dict) for cycle in cycles), cycles
+            print(f"[render-runtime] 64-Site E/P/V: PASS, receipts=64, batch={batch_id}, elapsed={time.monotonic() - batch_started_at:.3f}s")
 
             _, _, payload = get(origin, f"{managed}/api/mock/runtime")
             settings = json.loads(payload)["mock_runtime"]
@@ -281,11 +321,11 @@ def main() -> None:
                                     {"kind": "batch"})
             fail_status, failed = post_result(origin, programming + "/batches", {
                 "icpn": "STM32F103C8T6",
-                "targets": [{"ppu_alias": "render-demo-ppu", "site_ids": [1]}],
+                "targets": [{"ppu_alias": "render-demo-ppu-08", "site_ids": [1]}],
                 "operations": ["erase", "program", "verify"],
                 "image_base64": base64.b64encode(image).decode("ascii"),
                 "image_filename": "public-demo-failure.bin", "repeat": 1,
-                "retry_limit": 0, "stop_policy": {"kind": "never"},
+                "retry_limit": 1, "stop_policy": {"kind": "never"},
                 "start_id": issued["start"]["start_id"],
             })
             assert fail_status == 202, failed
@@ -294,26 +334,20 @@ def main() -> None:
             time.sleep(6)
             assert process.poll() is None and active_run.exists(), "active Batch was reset on visitor idle"
             print("[render-runtime] idle session held while Mock Job is active")
-            deadline = time.monotonic() + 90
-            while time.monotonic() < deadline:
-                _, _, payload = get(origin, programming + "/batches/" + failed_id)
-                injected = json.loads(payload)["batch"]
-                if injected["state"] == "finished":
-                    break
-                time.sleep(0.25)
-            else:
-                raise AssertionError("injected Mock Batch did not finish")
+            injected = await_batch(origin, programming, failed_id, process.pid)
             assert injected["outcome"] == "FAIL", injected
+            attempts = injected["units"][0]["attempts"]
+            assert len(attempts) == 2 and all(attempt["outcome"] == "FAIL" for attempt in attempts), injected
+            print("[render-runtime] Mock 100% Program failure: initial attempt + one retry, both FAIL")
             assert injected["mock_runtime"]["profile"]["revision"] == changed["mock_runtime"]["revision"]
             print(f"[render-runtime] Mock settings error injection: FAIL, revision={settings['revision'] + 1}")
 
-            memory_kib = child_memory_kib(process.pid)
-            if memory_kib is not None:
-                print(f"[render-runtime] descendant RSS: {memory_kib / 1024:.1f} MiB")
-                assert memory_kib < 512 * 1024
+            memory_kib = report_memory(process.pid, "final")
+            assert memory_kib is not None, "RAM acceptance measurement unavailable"
+            assert memory_kib < 512 * 1024, f"Render descendant RSS {memory_kib / 1024:.1f} MiB exceeds 512 MiB"
 
             old_run = next((root / "state").glob("run.*"))
-            deadline = time.monotonic() + 45
+            deadline = time.monotonic() + 150
             while time.monotonic() < deadline:
                 runs = list((root / "state").glob("run.*"))
                 if process.poll() is None and not old_run.exists() and len(runs) == 1:
@@ -335,9 +369,12 @@ def main() -> None:
             else:
                 raise AssertionError("prior visitor Batch survived the Mock stack reset")
             _, _, payload = get(origin, f"{managed}/api/mock/runtime")
-            assert json.loads(payload)["mock_runtime"]["enabled"] is False
+            fresh = json.loads(payload)["mock_runtime"]
+            assert fresh["enabled"] is True and fresh["default_image_size_bytes"] == 65536
+            assert all(p["error_rate_per_mille"] == 0 for p in fresh["operations"].values())
             print("[render-runtime] idle session cleanup: new Manager and Mock Flash, old Batch absent")
         except BaseException:
+            report_memory(process.pid, "failure")
             logs.seek(0)
             print(logs.read(), file=sys.stderr)
             for child_log in sorted((root / "state").glob("run.*/logs/*.log")):

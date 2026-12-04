@@ -6,13 +6,11 @@ on:
   pull_request:
     paths:
       - ".github/workflows/plasma-codex-hil-tool-inventory.yml"
-      - "scripts/plasma-codex-hil-tool-inventory*.py"
       - "tools/engineering/diagnostics/plasma-codex-hil-tool-inventory*.py"
   push:
     branches: [main]
     paths:
       - ".github/workflows/plasma-codex-hil-tool-inventory.yml"
-      - "scripts/plasma-codex-hil-tool-inventory*.py"
       - "tools/engineering/diagnostics/plasma-codex-hil-tool-inventory*.py"
 
 permissions:
@@ -35,9 +33,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 scripts/plasma-codex-hil-tool-inventory.py --self-test
-          python3 scripts/plasma-codex-hil-tool-inventory-contract.py check
-          python3 -m py_compile scripts/plasma-codex-hil-tool-inventory*.py
+          python3 tools/engineering/diagnostics/plasma-codex-hil-tool-inventory.py --self-test
+          python3 tools/engineering/diagnostics/plasma-codex-hil-tool-inventory-contract.py check
+          python3 -m py_compile tools/engineering/diagnostics/plasma-codex-hil-tool-inventory*.py
 
   authorize:
     if: >-
@@ -61,7 +59,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 scripts/plasma-codex-hil-tool-inventory-contract.py event "$GITHUB_EVENT_PATH"
+          python3 tools/engineering/diagnostics/plasma-codex-hil-tool-inventory-contract.py event "$GITHUB_EVENT_PATH"
           printf 'reviewed_sha=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   inventory:
@@ -100,7 +98,7 @@ jobs:
           mkdir -p "$out"
           chmod 700 "$out"
           set +e
-          python3 scripts/plasma-codex-hil-tool-inventory.py --json > "$out/report.json"
+          python3 tools/engineering/diagnostics/plasma-codex-hil-tool-inventory.py --json > "$out/report.json"
           status=$?
           set -e
           printf '%s\n' "$status" > "$out/exit_code"

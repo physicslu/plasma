@@ -6,7 +6,6 @@ on:
   pull_request:
     paths:
       - ".github/workflows/plasma-engineering-gate1-executor-contract.yml"
-      - "scripts/plasma_engineering_gate1_executor.py"
       - "tools/engineering/contracts/plasma_engineering_gate1_executor.py"
       - "scripts/tests/test_plasma_engineering_gate1_executor.py"
       - "scripts/plasma_engineering_dispatch_v1.py"
@@ -17,7 +16,6 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/plasma-engineering-gate1-executor-contract.yml"
-      - "scripts/plasma_engineering_gate1_executor.py"
       - "tools/engineering/contracts/plasma_engineering_gate1_executor.py"
       - "scripts/tests/test_plasma_engineering_gate1_executor.py"
       - "scripts/plasma_engineering_dispatch_v1.py"
@@ -41,6 +39,6 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m py_compile \
-            scripts/plasma_engineering_gate1_executor.py \
+            tools/engineering/contracts/plasma_engineering_gate1_executor.py \
             scripts/tests/test_plasma_engineering_gate1_executor.py
           python3 scripts/tests/test_plasma_engineering_gate1_executor.py

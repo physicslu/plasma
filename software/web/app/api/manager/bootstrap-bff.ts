@@ -390,11 +390,15 @@ export async function relayManagerProgrammingRequest(
       try { batch = JSON.parse(new TextDecoder().decode(body)); }
       catch { return publicMockDenied(); }
       const targets = batch.targets;
-      if (!Array.isArray(targets) || targets.length !== 1 ||
-          targets[0]?.ppu_alias !== "render-demo-ppu" ||
-          !Array.isArray(targets[0]?.site_ids) || targets[0].site_ids.length > 8 ||
-          typeof batch.repeat !== "number" || batch.repeat < 1 || batch.repeat > 20 ||
-          typeof batch.retry_limit !== "number" || batch.retry_limit < 0 || batch.retry_limit > 2) {
+      if (!Array.isArray(targets) || targets.length < 1 || targets.length > 8 ||
+          targets.some(target => !target || typeof target.ppu_alias !== "string"
+            || !publicMockAliasAllowed(target.ppu_alias)
+            || !Array.isArray(target.site_ids) || target.site_ids.length < 1 || target.site_ids.length > 8
+            || target.site_ids.some((site: unknown) => typeof site !== "number" || !Number.isInteger(site) || site < 1 || site > 8)
+            || new Set(target.site_ids).size !== target.site_ids.length) ||
+          new Set(targets.map(target => target.ppu_alias)).size !== targets.length ||
+          typeof batch.repeat !== "number" || !Number.isInteger(batch.repeat) || batch.repeat < 1 || batch.repeat > 20 ||
+          typeof batch.retry_limit !== "number" || !Number.isInteger(batch.retry_limit) || batch.retry_limit < 0 || batch.retry_limit > 2) {
         return publicMockDenied();
       }
     }

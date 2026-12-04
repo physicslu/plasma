@@ -209,25 +209,25 @@ class CatalogPromotionFrameworkTests(unittest.TestCase):
         self.assertEqual(report["discovered_exact_icpns"], 5885)
         self.assertEqual(
             report["catalog_level_counts"],
-            {"0": 204, "1": 4345, "2": 1259, "3": 77},
+            {"0": 204, "1": 4153, "2": 1451, "3": 77},
         )
         self.assertEqual(
             report["promotion_evidence_counts"],
             {
                 EVIDENCE_BACKEND_CANDIDATE_ROUTE: 1488,
-                EVIDENCE_CATALOG_MAPPED_ROUTE: 2856,
+                EVIDENCE_CATALOG_MAPPED_ROUTE: 2664,
                 EVIDENCE_IDENTITY_ONLY: 204,
-                EVIDENCE_REVIEWED_PROGRAMMING_PROVIDER: 1260,
+                EVIDENCE_REVIEWED_PROGRAMMING_PROVIDER: 1452,
                 "PLASMA_VERIFIED_CONFIGURATION": 1,
                 EVIDENCE_PLASMA_FAMILY_READY: 76,
             },
         )
         self.assertEqual(report["selector_visible_exact_icpns"], 5681)
-        self.assertEqual(report["job_selectable_exact_icpns"], 1336)
+        self.assertEqual(report["job_selectable_exact_icpns"], 1528)
 
         self.assertEqual(
             by_manufacturer["STMicroelectronics"]["catalog_level_counts"],
-            {"0": 103, "1": 3190, "2": 1259, "3": 77},
+            {"0": 103, "1": 2998, "2": 1451, "3": 77},
         )
         self.assertEqual(
             by_manufacturer["NXP"]["catalog_level_counts"],
@@ -242,7 +242,7 @@ class CatalogPromotionFrameworkTests(unittest.TestCase):
             by_manufacturer["STMicroelectronics"]["promotion_blocker_counts"][EDGE_L1_TO_L2],
             {
                 BACKEND_CANDIDATE_NOT_PROVIDER_QUALIFIED: 362,
-                MAPPED_ROUTE_NOT_PROVIDER_QUALIFIED: 2828,
+                MAPPED_ROUTE_NOT_PROVIDER_QUALIFIED: 2636,
             },
         )
         self.assertEqual(
@@ -257,7 +257,7 @@ class CatalogPromotionFrameworkTests(unittest.TestCase):
         )
         self.assertEqual(
             report["promotion_blocker_counts"][EDGE_L2_TO_L3],
-            {PLASMA_VERIFIED_CONFIGURATION_MISSING: 1259},
+            {PLASMA_VERIFIED_CONFIGURATION_MISSING: 1451},
         )
 
 
