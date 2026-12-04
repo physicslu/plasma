@@ -232,9 +232,16 @@ def console_environment(home):
     # A dedicated cache profile cannot inherit arbitrary VITE_/PLASMA_,
     # npm, Worker secrets or host settings. Other product build callers
     # continue to use their existing environment.
+    # npm rejects loading one config path at both user and global scope.
+    # Use distinct empty files within the caller's private temporary HOME.
+    user_config = home / "npm-user.config"
+    global_config = home / "npm-global.config"
+    for config in (user_config, global_config):
+        with config.open("x", encoding="utf-8"):
+            pass
     return {"PATH": os.environ["PATH"], "HOME": str(home), "CI": "true",
-            "LANG": "C.UTF-8", "TZ": "UTC", "NPM_CONFIG_USERCONFIG": os.devnull,
-            "NPM_CONFIG_GLOBALCONFIG": os.devnull,
+            "LANG": "C.UTF-8", "TZ": "UTC", "NPM_CONFIG_USERCONFIG": str(user_config),
+            "NPM_CONFIG_GLOBALCONFIG": str(global_config),
             "PLASMA_COMPONENT_CACHE_BUILD": "1"}
 
 
