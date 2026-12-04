@@ -22,6 +22,7 @@ on:
       - "scripts/ci/device-catalog-trigger-governance.py"
       - "scripts/ci/ppu-network-trigger.py"
       - "scripts/ci/component-artifact-cache.py"
+      - "scripts/ci/merged-validation-evidence.py"
       - "scripts/plasmactl"
       - "utilities/plasmactl/backends/plasmactl-z2-ps"
       - "utilities/plasmactl/backends/**"
@@ -73,6 +74,7 @@ on:
       - "scripts/ci/device-catalog-trigger-governance.py"
       - "scripts/ci/ppu-network-trigger.py"
       - "scripts/ci/component-artifact-cache.py"
+      - "scripts/ci/merged-validation-evidence.py"
       - "scripts/plasmactl"
       - "utilities/plasmactl/backends/plasmactl-z2-ps"
       - "utilities/plasmactl/backends/**"
@@ -189,6 +191,7 @@ jobs:
               "scripts/ci/device-catalog-trigger-governance.py",
               "scripts/ci/ppu-network-trigger.py",
               "scripts/ci/component-artifact-cache.py",
+              "scripts/ci/merged-validation-evidence.py",
               ".github/workflows/control-station-runtime.yml",
               ".github/workflows/python-tests.yml",
               ".github/workflows/web-tests.yml",
@@ -313,6 +316,15 @@ jobs:
           python-version: "3.12"
       - name: Lock Device Catalog / AI research / software CI boundaries
         run: python scripts/tests/test-ci-domain-boundaries.py
+      - name: Record complete CBO workflow routing inventory
+        run: python3 scripts/ci/merged-validation-evidence.py inventory "$RUNNER_TEMP/cbo-ci-inventory.json"
+      - name: Upload CBO workflow routing inventory
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-cbo-ci-inventory
+          path: ${{ runner.temp }}/cbo-ci-inventory.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Self-test PPU network heavy-gate routing
         run: python scripts/ci/ppu-network-trigger.py --self-test
       - name: Enforce Device Catalog CI trigger governance

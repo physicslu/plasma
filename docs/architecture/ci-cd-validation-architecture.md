@@ -393,6 +393,86 @@ missing evidence, direct-main changes and untrusted artifacts. No third Gate,
 deployment or physical operations. This is an approved follow-on scope, not a
 claim that duplicate triggers have already been removed.
 
+#### CBO-1D candidate — first validation-only cohort
+
+The initial cohort is Mock CD, Mock Browser and Web validation. Keep their
+existing PR, branch and manual routes; on main push only, check whether the
+push is one actual two-parent PR merge, with the same first parent as the push
+before SHA. Match the merged same-repository PR, successful first-attempt
+workflow and named jobs, exact workflow blob and synthetic checkout tree and
+parents. A small per-job immutable JSON receipt is bound to GitHub's artifact
+digest and successful upload step; its original run/job/artifact identities
+remain visible in the main summary. No downloaded executable is run.
+Missing, expired, unavailable or mismatched evidence is a MISS and runs
+the existing checks. This is historical exact-source validation, not a claim
+that external toolchains or dependencies have just been requalified. Manual
+dispatch and non-main pushes retain their original behavior. No production
+component promotion or archive changes in this cohort. Mixed validation and
+publication are addressed separately below.
+
+Catalog promotion candidate: a successful PR cold build may upload its sealed
+snapshot and original receipt under a non-trusted candidate name. A main push
+can skip the ICPN pytest suite only after the same exact-tree validation proof,
+matching Catalog input/toolchain key, successful candidate upload and immutable
+artifact digest, canonical snapshot verification, and successful preparation of
+the original payload and a distinct main promotion receipt. Main publishes via
+the existing Catalog workflow; future restores still require a successful
+trusted-main publisher and its digest and check the original source/run identity.
+Missing or invalid candidates run the original tests/build. No PR receives
+publication authority; no snapshot is activated in Manager. Controller input locks and wheelhouses plus PPU runtime components now use
+the same candidate/promoted envelope contract with an explicit per-component
+producer workflow, job and upload step. Existing main-only publishers keep
+the original candidate TAR and receipt; a separate promotion receipt binds
+the accepted PR and current publisher. Controller offline installation and
+Manager smoke remain mandatory. PPU release/installer/PS kit are still
+repacked for the actual main SHA and undergo archive-bound verification and
+ARMv7 acceptance; no relabeling or direct promotion of PR release archives.
+
+Mock Browser is deliberately not deduplicated on main while the #1634
+post-merge incident (run 47247113602, job 144753083385) remains unresolved:
+The original Playwright trace (artifact 15795026494, SHA256
+b47b4a43152ef58792250e4f6e0d5f332a580bbe3e49b341c685268a623296e5)
+proves that the first Batch contained Sites 1/2 and passed both. Fleet at
+6425 ms still reported Site 2 running. The second POST at 8495 ms carried
+only Site 1; Fleet did not report Site 2 idle until 9454 ms. The EMode
+selection was filtered by current programmability, silently shrinking
+the requested Target Set. Preserve operator selection, block Start until
+every chosen Site is ready, allow explicit deselection, and regress stale
+Fleet between two Batches. Do not extend assertion timeouts or hide the
+incident. Preserve original full browser verification.
+PS general pytest and PPU packaging-source regressions may reuse only the
+verified exact-tree job result; this does not suppress their current-main
+publisher or archive-specific verification. Hosted image identity is part of
+the validation receipt. Mixed Python jobs also bind interpreter and installed
+distribution RECORD fingerprints; environment changes are a MISS for test reuse.
+For Controller/PPU component-only promotion, the hosted image must match and
+the canonical component key verifies actual target, recipe, dependency lock
+and toolchain inputs independently of later test-only package installation.
+Catalog promotion also skips pytest and therefore retains full environment
+equality. Component-only evidence cannot authorize source-test skipping.
+If installed distribution RECORD metadata is missing in a Controller/PPU
+job, emit an explicitly restricted component-only receipt (same hosted
+image, exact successful PR job and original candidate provenance still
+required), not a fabricated full environment fingerprint. On main, source
+tests continue to run without full equality. The Catalog requires complete
+environment evidence and does not use this fallback.
+
+The complete routing inventory is emitted by the existing Repository
+Contracts job using the existing Engineering Safety static trigger parser.
+Every checked-in workflow receives a disposition; unreviewed or ambiguous
+routes are retained, not silently disabled. The raw event routing blocks
+preserve branch/path/type filters for later review.
+
+Baseline #1634 actual main push 4fe522e4d911: ten workflows, 3106 non-skipped
+job-seconds (51.77 aggregate runner-minutes, including 185 seconds of failed
+Mock Browser and 46 seconds of SWPC archive jobs). Measured duplicate-heavy
+steps: PS pytest 449 seconds, ICPN pytest 595, Web E2E 758, Web source/SSR 7,
+Mock CD full-stack 36. Combined 1845 seconds is a conditional gross upper
+bound for these measured steps only, not realized savings or elapsed CI time;
+promotion/verification overhead and MISS paths remain. Main-only publication,
+archive-bound checks, manual dispatch, protected workflows, unique routing,
+and historical failures remain live where equivalent evidence is unavailable.
+
 Catalog consumer: the existing manual Control Station Linux packaging job
 can resolve a verified exact-input snapshot before entering its isolated
 loopback namespace, then supply the artifact and revision to the canonical

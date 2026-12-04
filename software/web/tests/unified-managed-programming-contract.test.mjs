@@ -448,7 +448,13 @@ test("PR-C: the Console reaches the canonical Batch resource, never an alias-sco
 
 test("PR-C: EMode selects many Sites of one PPU and sends one Target Set", () => {
   assert.match(emode, /const \[chosenSiteIds, setChosenSiteIds\] = useJobSetting<number\[\]>\("emode\.siteIds", \[\]\);/);
-  assert.match(emode, /const next = chosenSiteIds\.includes\(id\)/);
+  assert.match(emode, /updateSiteSelection\(chosenSiteIds\.includes\(id\)/);
+  assert.match(emode, /\(\) => \[\.\.\.chosenSiteIds\]\.sort\(/);
+  assert.doesNotMatch(emode, /chosenSiteIds\.filter\(id => capabilities/);
+  assert.match(emode, /unavailableSiteIds\.length \? notReady\("SITE NOT READY"/);
+  assert.match(emode, /const baseBlock = ppuBlock[\s\S]*?unavailableSiteIds\.length/);
+  assert.match(emode, /if \(baseBlock\) return baseBlock;/);
+  assert.match(emode, /if \(startLock\.current \|\| !readiness\.ready/);
   assert.match(api, /targets: input\.targets[\s\S]*\? input\.targets\.map\(/);
   assert.match(api, /: \[\{ ppu_alias: input\.alias, site_ids: \[\.\.\.input\.siteIds\] \}\]/);
   // One PPU per Batch in EMode: the Target Set is built from one alias.

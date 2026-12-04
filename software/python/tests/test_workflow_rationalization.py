@@ -51,7 +51,12 @@ def test_web_validation_preserves_fast_and_e2e_event_boundaries() -> None:
     e2e = entrypoint.split("  e2e:\n", 1)[1]
     integration = entrypoint.split("  integration-source:\n", 1)[1].split("  test:\n", 1)[0]
     assert "needs: scope" in source
-    assert "if: needs.scope.outputs.web == 'true' && github.event_name != 'workflow_dispatch'" in source
+    assert "if: needs.scope.outputs.web == 'true' && needs.scope.outputs.reuse != 'true' && github.event_name != 'workflow_dispatch'" in source
+    assert "needs.scope.outputs.reuse != 'true'" in e2e
+    assert "needs.scope.outputs.reuse != 'true'" in integration
+    scope = entrypoint.split("  scope:\n", 1)[1].split("  integration-source:\n", 1)[0]
+    assert "if: github.event_name == 'push' && github.ref == 'refs/heads/main'" in scope
+    assert "continue-on-error: true" in scope
     assert "needs: scope" in e2e
     assert "needs.scope.outputs.web == 'true' &&" in e2e
     assert "github.event_name == 'workflow_dispatch'" in e2e

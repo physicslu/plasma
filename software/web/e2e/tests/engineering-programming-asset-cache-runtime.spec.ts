@@ -58,7 +58,26 @@ async function runProgram(
   expect(batch.outcome).toBe("PASS");
   await expect(engineeringLog(workspace)).toContainText(`[RESULT] PASS · Batch ${sent.batchId}`, { timeout: 30_000 });
   for (const siteId of sites) {
-    await expect(engineeringSiteRow(workspace, siteId).locator(".engineeringResult")).toHaveText("PASS");
+    const row = engineeringSiteRow(workspace, siteId);
+    // Preserve the failing assertion and capture the authoritative Batch
+    // projection versus UI on a mismatch; do not extend timeout or retry.
+    try {
+      await expect(row.locator(".engineeringResult")).toHaveText("PASS");
+    } catch (error) {
+      console.error("MOCK_BROWSER_SITE_RESULT_MISMATCH", JSON.stringify({
+        batch_id: sent.batchId, expected_site: siteId,
+        manager: { outcome: batch.outcome, counts: batch.counts,
+          units: batch.units.map(unit => ({ alias: unit.ppu_alias, site: unit.site_id,
+            attempts: unit.attempts.map(attempt => ({ outcome: attempt.outcome,
+              run_id: attempt.run_id, job_key: attempt.job_key })) })) },
+        ui: await Promise.allSettled([
+          workspace.getByLabel("Engineering PPU", { exact: true }).inputValue({ timeout: 1000 }),
+          row.innerText({ timeout: 1000 }),
+          engineeringLog(workspace).innerText({ timeout: 1000 }),
+        ]),
+      }));
+      throw error;
+    }
   }
   await expect(start).toBeEnabled({ timeout: 30_000 });
   return { sent, batch, runs: await batchRuns(request, batch) };

@@ -26,6 +26,7 @@ on:
       - "release/plasma-openocd-engine-artifacts.json"
       - "scripts/ci/validate-engine-qualification-evidence.py"
       - "scripts/ci/component-artifact-cache.py"
+      - "scripts/ci/merged-validation-evidence.py"
       - "scripts/control-station-runtime.py"
       - "release/openocd-qualification/**"
       - "release/physical-compatibility/**"
@@ -78,6 +79,7 @@ on:
       - "release/plasma-openocd-engine-artifacts.json"
       - "scripts/ci/validate-engine-qualification-evidence.py"
       - "scripts/ci/component-artifact-cache.py"
+      - "scripts/ci/merged-validation-evidence.py"
       - "scripts/control-station-runtime.py"
       - "release/openocd-qualification/**"
       - "release/physical-compatibility/**"
@@ -117,6 +119,7 @@ concurrency:
 permissions:
   contents: read
   actions: read
+  pull-requests: read
 
 jobs:
   icpn-sqlite:
@@ -134,10 +137,30 @@ jobs:
         run: python -m pip install -e "./software/python[dev]"
       - name: Validate reusable SHA-pinned Engine evidence
         run: python scripts/ci/validate-engine-qualification-evidence.py
+      - name: Verify merged PR validation evidence and promote exact Catalog payload
+        id: promotion
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mode="$(python scripts/ci/component-artifact-cache.py promote-component --component icpn-catalog \
+            --payload "$RUNNER_TEMP/catalog-component" --receipt "$RUNNER_TEMP/catalog-component-receipt.json" \
+            --sealed "$RUNNER_TEMP/catalog-component-sealed")"
+          [[ "$mode" == PROMOTED || "$mode" == MISS ]]
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          if [[ "$mode" == PROMOTED ]]; then
+            key="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["build_inputs_sha256"])' "$RUNNER_TEMP/catalog-component-receipt.json")"
+            echo "key=$key" >> "$GITHUB_OUTPUT"
+          fi
+          echo "Catalog exact PR promotion: $mode" >> "$GITHUB_STEP_SUMMARY"
       - name: Run ICPN SQLite pytest suite
+        if: steps.promotion.outputs.mode != 'PROMOTED'
         run: python -m pytest -q software/python/tests --plasma-ci-suite=icpn-sqlite --durations=30
 
       - name: Restore exact-input qualified Catalog snapshot
+        if: steps.promotion.outputs.mode != 'PROMOTED'
         id: catalog-cache
         env:
           GH_TOKEN: ${{ github.token }}
@@ -222,5 +245,42 @@ jobs:
           path: |
             ${{ runner.temp }}/catalog-component-sealed/payload.tar
             ${{ runner.temp }}/catalog-component-sealed/receipt.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload sealed PR Catalog candidate
+        if: >-
+          steps.catalog-cache.outputs.mode == 'MISS' &&
+          github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' &&
+          github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == 1
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-catalog-pr-candidate-attempt-1
+          path: |
+            ${{ runner.temp }}/catalog-component-sealed/payload.tar
+            ${{ runner.temp }}/catalog-component-sealed/receipt.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Record exact validation evidence
+        if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
+        run: python3 scripts/ci/merged-validation-evidence.py record "$RUNNER_TEMP/validation.json"
+      - name: Upload exact validation evidence
+        if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-merged-validation-v1-${{ github.job }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/validation.json
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Publish promoted Catalog component (trusted main only)
+        if: >-
+          steps.promotion.outputs.mode == 'PROMOTED' &&
+          github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-component-v1-icpn-catalog-${{ steps.promotion.outputs.key }}
+          path: |
+            ${{ runner.temp }}/catalog-component-sealed/payload.tar
+            ${{ runner.temp }}/catalog-component-sealed/receipt.json
+            ${{ runner.temp }}/catalog-component-sealed/promotion.json
           if-no-files-found: error
           retention-days: 30
