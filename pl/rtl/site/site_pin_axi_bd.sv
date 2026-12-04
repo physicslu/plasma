@@ -3,7 +3,8 @@ module site_pin_axi_bd #(
     parameter bit ENABLE_SWD = 1'b1,
     parameter bit ENABLE_UART = 1'b1,
     parameter bit ENABLE_SPI = 1'b1,
-    parameter bit ENABLE_IIC = 1'b1
+    parameter bit ENABLE_IIC = 1'b1,
+    parameter bit ENABLE_SPI_CLOCK_GUARD = 1'b0
 ) (
     (* X_INTERFACE_INFO = "xilinx.com:signal:clock:1.0 s_axi_aclk CLK" *)
     (* X_INTERFACE_PARAMETER = "XIL_INTERFACENAME s_axi_aclk, ASSOCIATED_BUSIF S_AXI, ASSOCIATED_RESET s_axi_aresetn, FREQ_HZ 100000000" *)
@@ -51,6 +52,8 @@ module site_pin_axi_bd #(
     (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 S_AXI ARPROT" *)
     input logic [2:0] s_axi_arprot,
     input logic permit, fault, swd_owned,
+    input logic clock_pending,
+    output logic clock_site_idle,
     input logic [11:0] engine_out, engine_oe, pad_in,
     output logic [11:0] pad_out, pad_oe, engine_in,
     output logic irq
@@ -62,9 +65,10 @@ module site_pin_axi_bd #(
     logic [11:0] leased_oe;
     assign leased_oe = {engine_oe[11:2] & {10{native_lock}},engine_oe[1:0]};
     site_pin_axi #(.ENABLE_SWD(ENABLE_SWD),.ENABLE_UART(ENABLE_UART),
-        .ENABLE_SPI(ENABLE_SPI),.ENABLE_IIC(ENABLE_IIC)) u_regs (
+        .ENABLE_SPI(ENABLE_SPI),.ENABLE_IIC(ENABLE_IIC),
+        .ENABLE_SPI_CLOCK_GUARD(ENABLE_SPI_CLOCK_GUARD)) u_regs (
         .clk(s_axi_aclk),.rst_n(s_axi_aresetn),.permit(permit),.fault(fault),
-        .site_busy(swd_owned),
+        .site_busy(swd_owned),.clock_pending(clock_pending),.clock_site_idle(clock_site_idle),
         .awaddr(s_axi_awaddr),
         .awvalid(s_axi_awvalid),
         .awready(s_axi_awready),
