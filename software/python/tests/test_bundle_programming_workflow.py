@@ -1675,3 +1675,33 @@ def test_profile_edited_during_a_batch_is_never_adopted(tmp_path):
         workflow.plan(ALIAS, ops_body(["program"], target_finalization="RESET_RUN"))
     assert caught.value.code == "batch_resource_not_active"
     assert len(gateway.posts) == 1
+
+
+@pytest.mark.parametrize("terminal_state", ["success", "failed"])
+def test_poll_job_skips_identical_nonterminal_progress_only(terminal_state):
+    """PERF-03: repeated telemetry is not another durable transaction."""
+    import threading
+    from plasma_manager.programming import _Run
+
+    workflow = object.__new__(BundleProgrammingWorkflow)
+    workflow._lock = threading.RLock()
+    workflow.monotonic = lambda: 0.0
+    workflow.job_deadline_s = 10.0
+    workflow.job_poll_interval_s = 0.1
+    workflow.sleep = lambda _seconds: None
+    run = _Run("run", ALIAS, 1, {})
+    persisted = []
+    workflow._persist_locked = lambda: persisted.append(dict(run.job))
+    queued = {"job_id": "job", "state": "queued", "progress_percent": 0}
+    running = {"job_id": "job", "state": "running", "progress_percent": 10}
+    final = {"job_id": "job", "state": terminal_state, "progress_percent": 100,
+             "result": {"evidence": "terminal"}}
+    observations = iter([queued, dict(queued), running, dict(running), final])
+    workflow._gateway_get = lambda _client, _path: {"job": next(observations)}
+
+    assert workflow._poll_job(run, object(), "job") == final
+    assert [entry["state"] for entry in persisted] == [
+        "queued", "running", terminal_state,
+    ]
+    assert run.job["job_id"] == "job"
+    assert run.job["state"] == terminal_state
