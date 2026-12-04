@@ -21,6 +21,7 @@ import urllib.error
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 import plasma_engineering_dispatch_v1 as core
+sys.path.insert(0, str(ROOT / "tools/engineering/contracts"))
 import plasma_engineering_dispatch_gate1b as gate
 
 FIXTURE = ROOT / "specs/engineering-dispatch/examples/software-pr-gate1b-mock.json"

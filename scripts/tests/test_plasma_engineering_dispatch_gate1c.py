@@ -11,6 +11,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "tools/engineering/contracts"))
 import plasma_engineering_dispatch_gate1c as gate
 
 SPEC = ROOT / "specs/engineering-dispatch"
@@ -168,12 +169,12 @@ class Gate1CSafetyTests(unittest.TestCase):
                           "runs-on: [self-hosted","contents: write","OPENAI_API_KEY:",
                           "GITHUB_TOKEN:"):
             self.assertNotIn(forbidden,wf)
-        src=(ROOT/"scripts/plasma_engineering_dispatch_gate1c.py").read_text()
+        src=(ROOT/"tools/engineering/contracts/plasma_engineering_dispatch_gate1c.py").read_text()
         for forbidden in ("import subprocess","urllib.request","os.system("):
             self.assertNotIn(forbidden,src)
 
     def test_strict_cli_refuses_current_ruleset(self):
-        cli=ROOT/"scripts/plasma_engineering_dispatch_gate1c.py"
+        cli=ROOT/"tools/engineering/contracts/plasma_engineering_dispatch_gate1c.py"
         base=[sys.executable,str(cli)]
         negative=subprocess.run(base+["check-rulesets","--input",
             str(SPEC/"fixtures/rulesets-main-only-negative.json"),"--strict"],

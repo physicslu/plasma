@@ -6,7 +6,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/**"
-      - "scripts/plasma_engineering_dispatch_gate1c.py"
+      - "tools/engineering/contracts/plasma_engineering_dispatch_gate1c.py"
       - "scripts/tests/test_plasma_engineering_dispatch_gate1c.py"
       - "specs/engineering-dispatch/**"
       - "docs/architecture/plasma-engineering-dispatch-v1.md"
@@ -14,7 +14,7 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/**"
-      - "scripts/plasma_engineering_dispatch_gate1c.py"
+      - "tools/engineering/contracts/plasma_engineering_dispatch_gate1c.py"
       - "scripts/tests/test_plasma_engineering_dispatch_gate1c.py"
       - "specs/engineering-dispatch/**"
       - "docs/architecture/plasma-engineering-dispatch-v1.md"
@@ -35,14 +35,14 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m py_compile \
-            scripts/plasma_engineering_dispatch_gate1c.py \
+            tools/engineering/contracts/plasma_engineering_dispatch_gate1c.py \
             scripts/tests/test_plasma_engineering_dispatch_gate1c.py
           python3 scripts/tests/test_plasma_engineering_dispatch_gate1c.py
       - name: Audit EVERY checked-in workflow and preserve honest NO-GO finding
         shell: bash
         run: |
           set -euo pipefail
-          python3 scripts/plasma_engineering_dispatch_gate1c.py audit-workflows \
+          python3 tools/engineering/contracts/plasma_engineering_dispatch_gate1c.py audit-workflows \
             --directory .github/workflows > gate1c-workflow-audit.json
           python3 - <<'PY'
           import json

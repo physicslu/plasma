@@ -7,12 +7,12 @@ on:
   pull_request:
     paths:
       - ".github/workflows/plasma-codex-swpc-preflight.yml"
-      - "scripts/plasma-codex-swpc-preflight.py"
+      - "tools/engineering/diagnostics/plasma-codex-swpc-preflight.py"
   push:
     branches: [main]
     paths:
       - ".github/workflows/plasma-codex-swpc-preflight.yml"
-      - "scripts/plasma-codex-swpc-preflight.py"
+      - "tools/engineering/diagnostics/plasma-codex-swpc-preflight.py"
 
 permissions:
   contents: read
@@ -31,7 +31,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Verify issue authorization and safe workflow scope
-        run: python3 scripts/plasma-codex-swpc-preflight.py self-test
+        run: python3 tools/engineering/diagnostics/plasma-codex-swpc-preflight.py self-test
 
   authorize:
     if: >-
@@ -49,7 +49,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Check trusted complete GitHub event metadata
-        run: python3 scripts/plasma-codex-swpc-preflight.py event "$GITHUB_EVENT_PATH"
+        run: python3 tools/engineering/diagnostics/plasma-codex-swpc-preflight.py event "$GITHUB_EVENT_PATH"
 
   observe:
     needs: authorize
@@ -78,7 +78,7 @@ jobs:
         run: |
           set -euo pipefail
           output="$RUNNER_TEMP/plasma-codex-swpc-preflight-981.json"
-          python3 scripts/plasma-codex-swpc-preflight.py inspect "$output"
+          python3 tools/engineering/diagnostics/plasma-codex-swpc-preflight.py inspect "$output"
           sha256sum "$output" > "$output.sha256"
           echo "SWPC prerequisite inventory completed. No Codex agent execution, runner registration, sudo, hardware or service modification." >> "$GITHUB_STEP_SUMMARY"
           echo "Dedicated runner registration and authentication remain NOT CHECKED." >> "$GITHUB_STEP_SUMMARY"

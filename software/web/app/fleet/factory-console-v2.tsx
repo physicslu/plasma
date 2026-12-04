@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { getManagerEventsStatus, managerEventRevision, managerTopicRevision, observeManagerEvents, subscribeManagerEventsStatus, waitForManagerEvents } from "../manager-events";
+import { enablePublicMockEvents, getManagerEventsStatus, managerEventRevision, managerTopicRevision, observeManagerEvents, subscribeManagerEventsStatus, waitForManagerEvents } from "../manager-events";
 import type { BatchReadinessCode } from "../batch-readiness";
 import { beginBatchExecutionActivity, notifyBatchExecutionActivityChanged } from "../batch-execution-activity";
 import type { DeviceSearchResult } from "../device-catalog-api";
+import type { MockRuntimeSettings } from "../mock-runtime-api";
 import { useI18n } from "../i18n";
 import { BatchSummary } from "../operator-ui/batch-summary";
 import { ProgrammingJobPanel } from "../operator-ui/programming-job-panel";
@@ -21,7 +22,7 @@ import type {
   PPUStatus,
   SiteSnapshot,
 } from "../plasma-api";
-import { programmingRunLogLines } from "../programming/programming-run-log";
+import { programmingRunLogLines, timeSyncLogLines } from "../programming/programming-run-log";
 import {
   safeOffLabel,
   batchStatistics, cycleHistoryLogLines, snapshotStatistics, statisticsKpis, statisticsLogLine,
@@ -34,6 +35,7 @@ import {
   ManagedProgrammingBlocked, ManagedStartOutcomeUnknown,
   PROGRAMMING_OPERATION_LABELS, attemptVerdict, batchSiteVerdict, routeDeclaring, routeSequenceOperations,
   loadUnitRun, managedCycleHistory, runManagedBatch, runOfUnit, unitCycleLabel,
+  siteLabel, sourceFileReadiness,
   type ManagedTopology, type ProgrammingSource, type RoutesState,
 } from "../programming/managed-programming";
 import { getProgrammingBatch, getStartReconciliation, normalizeOperations,
@@ -207,10 +209,6 @@ function delay(ms: number): Promise<void> {
   return new Promise(resolve => window.setTimeout(resolve, ms));
 }
 
-function siteLabel(siteId: number): string {
-  return `SITE-${String(siteId).padStart(2, "0")}`;
-}
-
 function targetKey(facilityId: string, ppuId: string): string {
   return `${facilityId}::${ppuId}`;
 }
@@ -239,6 +237,19 @@ function normalizeSelection(selection: SelectionMap): SelectionMap {
     if (Object.keys(selectedPpus).length > 0) next[facilityId] = selectedPpus;
   }
   return next;
+}
+
+function selectionWithinCatalog(selection: SelectionMap, catalog: EngineeringTargetCatalog): SelectionMap {
+  const visible: SelectionMap = {};
+  for (const facility of catalog.facilities) {
+    for (const ppu of facility.ppus) {
+      const siteIds = selection[facility.facility_id]?.[ppu.ppu_id] ?? [];
+      if (!siteIds.length) continue;
+      visible[facility.facility_id] ??= {};
+      visible[facility.facility_id][ppu.ppu_id] = siteIds.filter(id => id >= 1 && id <= ppu.site_count);
+    }
+  }
+  return normalizeSelection(visible);
 }
 
 function selectionCounts(selection: SelectionMap) {
@@ -342,6 +353,13 @@ function clearManagedStart(): void {
   try { window.sessionStorage.removeItem(MANAGED_START_STORAGE_KEY); } catch { /* optional */ }
 }
 
+/** A terminal PASS without valid Site evidence is still a held Start. */
+function needsStartHold(batch: ProgrammingBatch, snapshot: ServerBatchSnapshot): boolean {
+  return batch.outcome == null || batch.outcome === "OUTCOME_UNKNOWN"
+    || batch.units.some(unit => unit.outcome === "OUTCOME_UNKNOWN")
+    || (batch.outcome === "PASS" && snapshot.state !== "success");
+}
+
 function formatBatchTime(snapshot: ServerBatchSnapshot | null, now: number): string {
   if (!snapshot) return "00:00:00";
   if (!snapshot.started_at) return snapshot.state === "queued" ? "00:00:00" : "UNKNOWN";
@@ -369,52 +387,74 @@ function ppuState(sites: SiteRuntime[]): SiteRunState | "partial" {
 }
 
 
-export default function FactoryConsoleV2() {
+export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null }: { mockOnly?: boolean; mockSettings?: MockRuntimeSettings | null }) {
   const { locale } = useI18n();
+  useEffect(() => {
+    if (!mockOnly) return;
+    void fetch("/api/manager/ppu", { cache: "no-store" }).then(async response => {
+      if (response.ok && (await response.json()).public_mock_demo === true) {
+        await enablePublicMockEvents();
+      }
+    }).catch(() => { /* REST reconciliation remains authoritative. */ });
+  }, [mockOnly]);
   const liveUpdates = useSyncExternalStore(subscribeManagerEventsStatus, getManagerEventsStatus, () => "polling" as const);
   const text = copy[locale];
   const {
     hydrated: workspaceHydrated,
-    pmodDraftSelection: draftSelection,
-    setPmodDraftSelection: setDraftSelection,
-    pmodProductionSet: productionSet,
-    setPmodProductionSet: setProductionSet,
-    pmodBatchSelection: batchSelection,
-    setPmodBatchSelection: setBatchSelection,
-    pmodSelectorCollapsed: selectorCollapsed,
-    setPmodSelectorCollapsed: setSelectorCollapsed,
+    pmodDraftSelection, setPmodDraftSelection,
+    pmodProductionSet, setPmodProductionSet,
+    pmodBatchSelection, setPmodBatchSelection,
+    pmodSelectorCollapsed, setPmodSelectorCollapsed,
   } = useWorkspaceSession();
+  const jobMode = mockOnly ? "pmodeMock" : "pmode";
+  // Mock preferences must never become physical PMode defaults.
+  const [mockDraft, setMockDraft] = useJobSetting<SelectionMap>("pmodeMock.draft", {});
+  const [mockSet, setMockSet] = useJobSetting<SelectionMap>("pmodeMock.set", {});
+  const [mockBatch, setMockBatch] = useJobSetting<SelectionMap>("pmodeMock.selection", {});
+  const [mockCollapsed, setMockCollapsed] = useJobSetting("pmodeMock.collapsed", false);
+  const [draftSelection, setDraftSelection] = mockOnly ? [mockDraft, setMockDraft] : [pmodDraftSelection, setPmodDraftSelection];
+  const [productionSet, setProductionSet] = mockOnly ? [mockSet, setMockSet] : [pmodProductionSet, setPmodProductionSet];
+  const [batchSelection, setBatchSelection] = mockOnly ? [mockBatch, setMockBatch] : [pmodBatchSelection, setPmodBatchSelection];
+  const [selectorCollapsed, setSelectorCollapsed] = mockOnly ? [mockCollapsed, setMockCollapsed] : [pmodSelectorCollapsed, setPmodSelectorCollapsed];
 
   const [catalog, setCatalog] = useState<EngineeringTargetCatalog | null>(null);
   const [providerError, setProviderError] = useState<string | null>(null);
   const [gatewayHealth, setGatewayHealth] = useState<GatewayHealthState>("connecting");
   const [runtimes, setRuntimes] = useState<Record<string, PPURuntime>>({});
-  const [targetDevice, setTargetDevice] = useJobSetting<DeviceSearchResult | null>("pmode.targetDevice", null);
+  const [targetDevice, setTargetDevice] = useJobSetting<DeviceSearchResult | null>(`${jobMode}.targetDevice`, null);
   const [operatorWarning, setOperatorWarning] = useState<string | null>(null);
   const [batchCommandState, setBatchCommandState] = useState<BatchCommandState>("idle");
   const [batchObservationState, setBatchObservationState] = useState<BatchObservationState>("connected");
   const [batchSnapshot, setBatchSnapshot] = useState<ServerBatchSnapshot | null>(null);
   const [clockNow, setClockNow] = useState(() => Date.now());
-  const [repeatCount, setRepeatCount] = useJobSetting("pmode.repeatCount", "1");
-  const [replaceIc, setReplaceIc] = useJobSetting("pmode.replaceIc", true);
+  const [repeatCount, setRepeatCount] = useJobSetting(`${jobMode}.repeatCount`, "1");
+  const [replaceIc, setReplaceIc] = useJobSetting(`${jobMode}.replaceIc`, true);
   // Manual Repeat: Sites the operator marked "IC replaced", per pause.
   const [replacedMarks, setReplacedMarks] = useState<ReadonlySet<string>>(new Set());
-  const [siteRetryLimit, setSiteRetryLimit] = useJobSetting("pmode.siteRetryLimit", "3");
-  const [failedSiteThreshold, setFailedSiteThreshold] = useJobSetting("pmode.failedSiteThreshold", "");
+  const [siteRetryLimit, setSiteRetryLimit] = useJobSetting(`${jobMode}.siteRetryLimit`, mockOnly ? "0" : "3");
+  const [failedSiteThreshold, setFailedSiteThreshold] = useJobSetting(`${jobMode}.failedSiteThreshold`, "");
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [programmingJobCollapsed, setProgrammingJobCollapsed] = useState(false);
 
   // Formal Control Station: Manager Registry / Fleet / Programming Routes and
   // Manager programming runs.
   const [managedTopology, setManagedTopology] = useState<ManagedTopology | null>(null);
+  const visibleTopology = useCallback((topology: ManagedTopology): ManagedTopology => {
+    if (!mockOnly) return topology;
+    const ppus = topology.ppus.filter(ppu => ppu.ppuClass === "mock");
+    const aliases = new Set(ppus.map(ppu => ppu.alias));
+    return { ...topology, ppus, facilities: topology.facilities.map(facility => ({
+      ...facility, ppus: facility.ppus.filter(ppu => aliases.has(ppu.alias)),
+    })).filter(facility => facility.ppus.length > 0) };
+  }, [mockOnly]);
   const [managedRoutes, setManagedRoutes] = useState<RoutesState | null>(null);
-  const [programmingSource, setProgrammingSource] = useJobSetting<ProgrammingSource>("pmode.source", "image");
-  const [managedFile, setManagedFile] = useJobSetting<File | null>("pmode.file", null);
-  const [managedOperations, setManagedOperations] = useJobSetting<SequenceOperation[]>("pmode.operations", ["erase", "program", "verify"]);
+  const [programmingSource, setProgrammingSource] = useJobSetting<ProgrammingSource>(`${jobMode}.source`, "image");
+  const [managedFile, setManagedFile] = useJobSetting<File | null>(`${jobMode}.file`, null);
+  const [managedOperations, setManagedOperations] = useJobSetting<SequenceOperation[]>(`${jobMode}.operations`, ["erase", "program", "verify"]);
   // Programming Profile v2: PMode selects and views a saved Profile (EMode edits
   // it); the Manager freezes the selected revision at Batch start.
-  const [profileSelection, setProfileSelection] = useJobSetting<ProfileSelection | null>("pmode.profile", null);
-  const [finalization, setFinalization] = useJobSetting<CompletionPolicy>("pmode.finalization", "NO_RESET");
+  const [profileSelection, setProfileSelection] = useJobSetting<ProfileSelection | null>(`${jobMode}.profile`, null);
+  const [finalization, setFinalization] = useJobSetting<CompletionPolicy>(`${jobMode}.finalization`, "NO_RESET");
   const [profileViews, setProfileViews] = useState<ProgrammingProfileView[]>([]);
   const [managedStartHold, setManagedStartHold] = useState<string | null>(null);
   const [managedBatchRecoveryId, setManagedBatchRecoveryId] = useState<string | null>(null);
@@ -447,6 +487,18 @@ export default function FactoryConsoleV2() {
     }].slice(-500));
   }, []);
 
+  const recordObservedStart = useCallback((batch: ProgrammingBatch, snapshot: ServerBatchSnapshot, accepted = false) => {
+    if (needsStartHold(batch, snapshot)) {
+      // A read-only observation may have malformed identity; never persist it as a new Start.
+      if (!batch.start_id || (!accepted && !/^[0-9a-f]{32}$/.test(batch.start_id))) return;
+      writeManagedStart(batch.start_id);
+      setManagedStartHold(batch.start_id);
+    } else {
+      clearManagedStart();
+      setManagedStartHold(null);
+    }
+  }, []);
+
   /**
    * Never treat a Batch-level HTTP result as a Site PASS.
    *
@@ -455,14 +507,11 @@ export default function FactoryConsoleV2() {
    * Site's lines are logged together once it is loaded.
    */
   const logManagedBatch = useCallback((batch: ProgrammingBatch, topology: ManagedTopology | null) => {
-    for (const [alias, observation] of Object.entries(batch.time_sync ?? {})) {
-      const key = `${batch.batch_id}:time-sync:${alias}`;
+    for (const line of timeSyncLogLines(batch)) {
+      const key = `${batch.batch_id}:time-sync:${line.alias}`;
       if (loggedRecords.current.has(key)) continue;
-      loggedRecords.current.set(key, observation.status);
-      appendLog(`[TIME SYNC] PPU ${alias} · ${observation.status} · ${observation.service ?? "service unknown"}${
-        observation.after_offset_ms == null ? "" : ` · offset ${observation.after_offset_ms} ms`}${
-        observation.warning_code ? ` · ${observation.warning_code}` : ""} · ${observation.elapsed_ms} ms`,
-        observation.status === "SYNCED" || observation.status === "CORRECTED" ? "INFO" : "WARN");
+      loggedRecords.current.set(key, "");
+      appendLog(line.text, line.failed ? "WARN" : "INFO");
     }
     // Every settled Cycle of a Repeat Batch reaches the Factory Log from the
     // Manager's Cycle History by cursor - also Cycles that started and ended
@@ -660,19 +709,7 @@ export default function FactoryConsoleV2() {
           const snapshot = managedProductionSnapshot(current, topology);
           // Persist UNKNOWN/falsely reported PASS *before* a terminal snapshot
           // clears the ordinary active Batch ID. Reload must never unlock it.
-          if (current.outcome == null || current.outcome === "OUTCOME_UNKNOWN"
-              || current.units.some(unit => unit.outcome === "OUTCOME_UNKNOWN")
-              || (current.outcome === "PASS" && snapshot.state !== "success")) {
-            if (/^[0-9a-f]{32}$/.test(current.start_id)) {
-              writeManagedStart(current.start_id);
-              setManagedStartHold(current.start_id);
-            }
-          }
-          if (current.outcome != null && current.outcome !== "OUTCOME_UNKNOWN" && !current.units.some(unit => unit.outcome === "OUTCOME_UNKNOWN")
-              && !(current.outcome === "PASS" && snapshot.state !== "success")) {
-            clearManagedStart();
-            setManagedStartHold(null);
-          }
+          recordObservedStart(current, snapshot);
           applyBatchSnapshot(snapshot, sourceCatalog);
           logManagedBatch(current, topology);
           if (current.outcome != null) return;
@@ -692,7 +729,7 @@ export default function FactoryConsoleV2() {
       controller.abort();
       if (recoveryAbortRef.current === controller) recoveryAbortRef.current = null;
     }
-  }, [appendLog, applyBatchSnapshot, logManagedBatch]);
+  }, [appendLog, applyBatchSnapshot, logManagedBatch, recordObservedStart]);
 
   const loadSelectionRuntimes = useCallback(async (sourceCatalog: EngineeringTargetCatalog, selection: SelectionMap) => {
     const generation = ++runtimeRecoveryGenerationRef.current;
@@ -706,7 +743,7 @@ export default function FactoryConsoleV2() {
     }
 
     // Site status is the Manager Fleet observation of that Alias.
-    const readStatus = async (alias: string) => managedPpuStatus(await loadManagedTopology(), alias);
+    const readStatus = async (alias: string) => managedPpuStatus(visibleTopology(await loadManagedTopology()), alias);
 
     const runtimeForStatus = (item: (typeof targets)[number], status: PPUStatus): PPURuntime => {
       const selected = new Set(item.siteIds);
@@ -776,7 +813,7 @@ export default function FactoryConsoleV2() {
       appendLog(`[PPU] STATUS ERROR · ${item.target.display_name} · RECONNECTING`, "WARN");
       void recoverTarget(item, 1);
     });
-  }, [appendLog, text.loadFailed]);
+  }, [appendLog, text.loadFailed, visibleTopology]);
 
   useEffect(() => {
     if (!workspaceHydrated) return;
@@ -788,7 +825,7 @@ export default function FactoryConsoleV2() {
       setManagedStartHold(readManagedStart());
       setManagedBatchRecoveryId(readManagedBatch());
       try {
-        const restoredTopology = await loadManagedTopology();
+        const restoredTopology = visibleTopology(await loadManagedTopology());
         const routes = restoredTopology.ppus[0]
           ? await loadProgrammingRoutes(restoredTopology.ppus[0].alias)
           : { routes: [], error: null };
@@ -845,19 +882,7 @@ export default function FactoryConsoleV2() {
             setGatewayHealth("online");
             // The stored Batch can become UNKNOWN while the Browser was gone.
             // Recreate its immutable Start hold before terminal cleanup.
-            if (managerTruth.outcome == null || managerTruth.outcome === "OUTCOME_UNKNOWN"
-                || managerTruth.units.some(unit => unit.outcome === "OUTCOME_UNKNOWN")
-                || (managerTruth.outcome === "PASS" && restored.state !== "success")) {
-              if (/^[0-9a-f]{32}$/.test(managerTruth.start_id)) {
-                writeManagedStart(managerTruth.start_id);
-                setManagedStartHold(managerTruth.start_id);
-              }
-            }
-            if (managerTruth.outcome != null && managerTruth.outcome !== "OUTCOME_UNKNOWN" && !managerTruth.units.some(unit => unit.outcome === "OUTCOME_UNKNOWN")
-                && !(managerTruth.outcome === "PASS" && restored.state !== "success")) {
-              clearManagedStart();
-              setManagedStartHold(null);
-            }
+            recordObservedStart(managerTruth, restored);
             applyBatchSnapshot(restored, nextCatalog);
             setManagedBatchRecoveryId(null);
             logManagedBatch(managerTruth, restoredTopology);
@@ -878,10 +903,27 @@ export default function FactoryConsoleV2() {
           }
         }
 
-        const restoredSet = normalizeSelection(cloneSelection(initialProductionSet.current));
+        let restoredSet = mockOnly
+          ? selectionWithinCatalog(initialProductionSet.current, nextCatalog)
+          : normalizeSelection(cloneSelection(initialProductionSet.current));
+        // Initialize only a fresh, reconciled Mock workspace. Never clear an
+        // UNKNOWN Start or overwrite a restored Batch with default selection.
+        if (mockOnly && !selectionCounts(restoredSet).sites && !readManagedStart() && !readManagedBatch()) {
+          restoredSet = Object.fromEntries(nextCatalog.facilities.map(facility => [
+            facility.facility_id,
+            Object.fromEntries(facility.ppus.map(ppu => [ppu.ppu_id, allSiteIds(ppu)])),
+          ]));
+          setDraftSelection(restoredSet);
+          setProductionSet(restoredSet);
+          setBatchSelection(restoredSet);
+          appendLog(`[SET] MOCK DEFAULT · ${selectionCounts(restoredSet).ppus} PPUs · ${selectionCounts(restoredSet).sites} Sites`);
+        }
         if (selectionCounts(restoredSet).sites > 0) {
           await loadSelectionRuntimes(nextCatalog, restoredSet);
-          if (selectionCounts(initialBatchSelection.current).sites === 0) setBatchSelection(restoredSet);
+          const restoredBatch = mockOnly
+            ? selectionWithinCatalog(initialBatchSelection.current, nextCatalog)
+            : initialBatchSelection.current;
+          if (selectionCounts(restoredBatch).sites === 0) setBatchSelection(restoredSet);
           appendLog(`[SET] RESTORED · ${selectionCounts(restoredSet).ppus} PPUs · ${selectionCounts(restoredSet).sites} Sites`);
         }
       } catch (error) {
@@ -901,18 +943,18 @@ export default function FactoryConsoleV2() {
       runtimeRecoveryGenerationRef.current += 1;
       endActivity();
     };
-  }, [appendLog, applyBatchSnapshot, beginActivity, endActivity, loadSelectionRuntimes, logManagedBatch, pollManagedBatch, setBatchSelection, workspaceHydrated]);
+  }, [appendLog, applyBatchSnapshot, beginActivity, endActivity, loadSelectionRuntimes, logManagedBatch, mockOnly, pollManagedBatch, recordObservedStart, setBatchSelection, setDraftSelection, setProductionSet, visibleTopology, workspaceHydrated]);
 
   // Managed: keep the Fleet observation current so capability is never judged on a stale view.
   useEffect(() => {
     if (!catalog) return;
     const controller = new AbortController();
     void observeManagerEvents(["fleet"], 5000, async () => {
-      const next = await loadManagedTopology();
+      const next = visibleTopology(await loadManagedTopology());
       if (!controller.signal.aborted) setManagedTopology(next);
     }, controller.signal);
     return () => controller.abort();
-  }, [catalog]);
+  }, [catalog, visibleTopology]);
 
   const serverBatchState = batchSnapshot?.state ?? null;
   const serverBatchRunning = serverBatchState === "queued" || serverBatchState === "running" || serverBatchState === "stopping";
@@ -955,9 +997,12 @@ export default function FactoryConsoleV2() {
     return () => window.clearInterval(timer);
   }, [batchSnapshot?.batch_id, batchSnapshot?.started_at, batchSnapshot?.finished_at, serverBatchRunning]);
 
-  const draftCounts = useMemo(() => selectionCounts(draftSelection), [draftSelection]);
-  const productionSetCounts = useMemo(() => selectionCounts(productionSet), [productionSet]);
-  const batchCounts = useMemo(() => selectionCounts(batchSelection), [batchSelection]);
+  const draftCounts = useMemo(() => selectionCounts(mockOnly && catalog
+    ? selectionWithinCatalog(draftSelection, catalog) : draftSelection), [catalog, draftSelection, mockOnly]);
+  const productionSetCounts = useMemo(() => selectionCounts(mockOnly && catalog
+    ? selectionWithinCatalog(productionSet, catalog) : productionSet), [catalog, mockOnly, productionSet]);
+  const batchCounts = useMemo(() => selectionCounts(mockOnly && catalog
+    ? selectionWithinCatalog(batchSelection, catalog) : batchSelection), [batchSelection, catalog, mockOnly]);
   const serverBatchMembership = useMemo(
     () => batchSnapshot ? selectionFromBatch(batchSnapshot) : {},
     [batchSnapshot],
@@ -1026,7 +1071,9 @@ export default function FactoryConsoleV2() {
       : "Gateway CONNECTING";
 
   // Managed readiness: ONLINE and Programming capability are separate facts.
-  const icpn = targetDevice?.icpn ?? targetDevice?.identifier ?? null;
+  const icpn = targetDevice?.icpn ?? targetDevice?.identifier ?? (mockOnly ? "STM32F103C8T6" : null);
+  const mockGeneratedImage = mockOnly && programmingSource === "image" && !managedFile;
+  const mockImageBytes = mockSettings?.default_image_size_bytes ?? 64 * 1024;
   // Both modes use one ordered E / P / V Operations List (never flash_cycle).
   // Site presence/compatibility is separately certified by the PPU.
   const managedOperationOptions = routeSequenceOperations(managedRoutes?.routes ?? null, icpn, batchTargets[0]?.siteIds[0] ?? null);
@@ -1035,7 +1082,6 @@ export default function FactoryConsoleV2() {
   const managedRoute = managedChosen && batchTargets.length
     ? routeDeclaring(managedRoutes?.routes ?? null, icpn, batchTargets[0].siteIds[0], managedChosen)
     : null;
-  const managedSourceLimit = programmingSource === "bundle" ? 1024 * 1024 + 256 * 1024 : 1024 * 1024;
   const managedReadiness = ((): { code: BatchReadinessCode; label: string; ready: boolean; reason: string } => {
     const blocked = (code: BatchReadinessCode, label: string, reason: string) => ({ code, label, ready: false, reason });
     if (serverBatchState === "stopping" || batchAborting) return { code: "cancelling", label: "CANCELLING", ready: false, reason: "" };
@@ -1062,14 +1108,13 @@ export default function FactoryConsoleV2() {
     if (!policyValid) return blocked("programming-unavailable", "POLICY INVALID", "Managed Repeat is 1; Retry must be 0–5; Stop threshold must be within the Target Set.");
     if (!managedChosen || !managedRoute) return blocked("no-op", "OPERATIONS INVALID",
       "Select a valid ordered E / P / V list (Erase + Verify without Program is unsupported) with one qualified Route.");
-    if (managedNeedsFile && !managedFile) {
-      return programmingSource === "bundle"
-        ? blocked("image-required", "BUNDLE REQUIRED", "Select your canonical Bundle v3 (.zip).")
-        : blocked("image-required", "IMAGE REQUIRED", "Select a Programming Image (.bin).");
+    if (mockOnly && !mockSettings) return blocked("programming-unavailable", "MOCK SETTINGS UNAVAILABLE", "Wait for the managed Mock settings to load.");
+    if (mockGeneratedImage && managedNeedsFile && (mockImageBytes < 65536 || mockImageBytes > Math.min(1024 * 1024, managedRoute.flash_size) || mockImageBytes % 65536 !== 0)) {
+      return blocked("image-invalid", "MOCK IMAGE SIZE INVALID", "Set the generated image size within the Mock Programming Route (64 KiB to 1 MiB).");
     }
-    if (managedNeedsFile && managedFile && (managedFile.size <= 0 || managedFile.size > managedSourceLimit)) {
-      return blocked("image-invalid", "FILE INVALID", `The selected file must be 1 to ${managedSourceLimit} bytes.`);
-    }
+    const sourceBlock = managedNeedsFile && !mockGeneratedImage ? sourceFileReadiness(programmingSource, managedFile) : null;
+    if (sourceBlock) return blocked(sourceBlock.label === "FILE INVALID" ? "image-invalid" : "image-required",
+      sourceBlock.label, sourceBlock.reason);
     // Ready for the restricted sequential mode only; never a generic production READY.
     return { code: "batch-ready", label: MANAGED_PRODUCTION_MODE.readyLabel, ready: true, reason: "" };
   })();
@@ -1153,7 +1198,8 @@ export default function FactoryConsoleV2() {
 
   async function applyProductionSet() {
     if (!catalog || !draftCounts.sites || batchRunning) return;
-    const snapshot = normalizeSelection(cloneSelection(draftSelection));
+    const snapshot = mockOnly ? selectionWithinCatalog(draftSelection, catalog)
+      : normalizeSelection(cloneSelection(draftSelection));
     setProductionSet(snapshot);
     setBatchSelection(snapshot);
     setBatchCommandState("idle");
@@ -1222,7 +1268,7 @@ export default function FactoryConsoleV2() {
   async function executeManagedBatch() {
     if (!catalog || batchRunning || managedStartLock.current) return;
     if (!managedReadiness.ready || !icpn || !managedChosen || !managedRoute || !batchTargets.length
-        || (managedNeedsFile && !managedFile)) {
+        || (managedNeedsFile && !managedFile && !mockGeneratedImage)) {
       setOperatorWarning(`${managedReadiness.label} · ${managedReadiness.reason}`);
       appendLog(`[BAT] BLOCKED · ${managedReadiness.label} · ${managedReadiness.reason}`, "WARN");
       return;
@@ -1233,11 +1279,16 @@ export default function FactoryConsoleV2() {
     const primary = targets[0];
     const profile = selectedProfileOf(profileViews, profileSelection);
     const profileFields = { profile: profile?.reference ?? null, targetFinalization: finalization };
+    // Generate ordinary binary input, never an alternate execution path.
+    const imageFile = managedFile ?? (mockGeneratedImage && managedNeedsFile
+      ? new File([Uint8Array.from({ length: mockImageBytes }, (_, index) => (index * 17 + 3) & 255)],
+          "mock-default.bin", { type: "application/octet-stream" })
+      : null);
     // The Route constrains the operation and erase range, not a physical Site.
-    const request = managedNeedsFile && managedFile
+    const request = managedNeedsFile && imageFile
       ? {
         alias: primary.ppu_alias, siteIds: primary.site_ids, targets,
-        icpn, operations: managedChosen, source: programmingSource, file: managedFile,
+        icpn, operations: managedChosen, source: programmingSource, file: imageFile,
         retryLimit: retryValue ?? 0, repeat: repeatValue ?? 1, replaceIc, ...profileFields,
         stopPolicy: thresholdValue == null ? { kind: "never" as const }
           : { kind: "failed_sites" as const, threshold: thresholdValue },
@@ -1275,16 +1326,7 @@ export default function FactoryConsoleV2() {
           const snapshot = managedProductionSnapshot(next, managedTopology);
           applyBatchSnapshot(snapshot, catalog);
           logManagedBatch(next, managedTopology);
-          if (next.outcome == null || next.outcome === "OUTCOME_UNKNOWN" || next.units.some(unit => unit.outcome === "OUTCOME_UNKNOWN")
-              || (next.outcome === "PASS" && snapshot.state !== "success")) {
-            // An unknown transaction or invalid PASS evidence requires a hold.
-            // Do not silently release it on a terminal Batch or a page reload.
-            writeManagedStart(next.start_id);
-            setManagedStartHold(next.start_id);
-          } else {
-            clearManagedStart();
-            setManagedStartHold(null);
-          }
+          recordObservedStart(next, snapshot, true);
         },
         onPollError: message => {
           setBatchObservationState("reconnecting");
@@ -1346,13 +1388,10 @@ export default function FactoryConsoleV2() {
         setManagedStartHold(held);
         beginActivity();
         const generation = ++pollGenerationRef.current;
-        const topology = managedTopology ?? await loadManagedTopology();
+        const topology = managedTopology ?? visibleTopology(await loadManagedTopology());
         void pollManagedBatch(batch.batch_id, catalog, generation, topology);
-      } else if (batch.outcome === "OUTCOME_UNKNOWN"
-                 || batch.units.some(unit => unit.outcome === "OUTCOME_UNKNOWN")
-                 || (batch.outcome === "PASS" && snapshot.state !== "success")) {
-        writeManagedStart(held);
-        setManagedStartHold(held);
+      } else if (needsStartHold(batch, snapshot)) {
+        recordObservedStart(batch, snapshot, true);
         setOperatorWarning(`Manager Batch ${batch.batch_id} is not proven safe/complete. Reconcile its PPU Run or evidence before new work; never resubmit.`);
       } else {
         clearManagedStart();
@@ -1425,8 +1464,9 @@ export default function FactoryConsoleV2() {
   const programmingUnavailable = !catalog && gatewayHealth === "online" && Boolean(providerError);
 
   return (
-    <main className="factoryConsoleV2" data-programming-backend="manager" data-manager-observation={liveUpdates}>
+    <main className="factoryConsoleV2" data-programming-backend="manager" data-manager-observation={liveUpdates} data-mock-only={mockOnly}>
       <section className="factoryConsoleShell">
+        {mockOnly && <section className="factoryConsoleNotice" role="status"><b>MOCK RESULT · Simulation only</b><span>No physical programming qualification. All Jobs and Receipts come from the Mock PPU through the Manager.</span></section>}
         <header className="factoryConsoleHeader">
           <h1>{text.title}</h1>
           <div className={`factoryProvider ${gatewayTone}`} aria-label="Factory communication health">
@@ -1552,6 +1592,7 @@ export default function FactoryConsoleV2() {
               onTargetChange={setTargetDevice}
               targetDisabled={batchRunning}
               targetLabel={text.targetIc}
+              targetPlaceholder={mockOnly ? "Mock Default · STM32F103C8T6 (optional override)" : undefined}
               targetLevels={[1, 2, 3]}
               profile={(
                 <ProgrammingProfileSelector
@@ -1570,10 +1611,10 @@ export default function FactoryConsoleV2() {
               source={{ value: programmingSource, disabled: batchRunning, onChange: changeProgrammingSource }}
               image={{
                 name: managedFile?.name
-                  ?? (programmingSource === "bundle" ? "Select canonical Bundle v3 (.zip)…" : "Select programming image (.bin)…"),
+                  ?? (mockGeneratedImage ? `Generated · mock-default.bin · ${mockImageBytes / 1024} KiB` : programmingSource === "bundle" ? "Select canonical Bundle v3 (.zip)…" : "Select programming image (.bin)…"),
                 title: managedFile?.name,
-                source: managedFile ? `user_${programmingSource}` : "none",
-                hint: programmingSource === "bundle"
+                source: managedFile ? `user_${programmingSource}` : mockGeneratedImage ? "mock_generated" : "none",
+                hint: mockGeneratedImage ? "Mock-only default image; optionally browse for a custom BIN." : programmingSource === "bundle"
                   ? "Your own canonical Bundle v3. The Manager verifies it against the qualified Programming Route."
                   : "Binary Programming Image (.bin). The Manager builds the canonical Bundle v3.",
                 browseLabel: text.browse,

@@ -20,12 +20,15 @@
 - **Reference** · `Gate 1` · `Draft PR #1606` · `Host-only L2` — [STM32G0 L1 → L2 qualification](architecture/stm32g0-l1-l2-qualification-20261202.md)：四個 Batch 共 406 顆中 308 顆晉升 L2，98 顆保留 L1 並記錄 G0B/C Bank 佈局 Blocker；無硬體或 L3 主張。
 - **Reference** · `Gate 1` · `Draft PR #1610` · `Host-only L2` — [STM32F4 L1 → L2 qualification](architecture/stm32f4-l1-l2-software-qualification-20261202.md)：四個 Batch 共 387 顆全數晉升 L2；sector geometry、Bank organization 與 Provider source lock 經 Host-only 驗證，無硬體或 L3 主張。
 - **Plan** · `Gate 1` · `Draft PR #1617` — [STM32F2 L1 → L2 qualification](architecture/stm32f2-l1-l2-qualification-20261202.md)：六份原廠文件已取得 byte-lock，105 顆 L2 候選已實作，待 exact-HEAD CI 驗收；無實機或 L3 主張。
+- **Plan** · `Gate 1` · `Draft PR #1618` — [STM32F3 L1 → L2 qualification](architecture/stm32f3-l1-l2-qualification-20261203.md)：192 顆 source-only L2 projection 已實作（F334 24 顆採同晶粒原廠證據限定 Rev Z 0x1001）；最終 CI／Gate 2 尚未完成，無實機或 L3 主張。
+- **Plan** · `Gate 1` · `Draft PR #1644` — [STM32F7 L1 → L2 qualification](architecture/stm32f7-l1-l2-qualification-20261204.md)：173 顆 source-only L2 已實作；1 MiB F76/F77 限定 Single Bank，待 exact-HEAD CI，無實機或 L3 主張。
 - **Reference** · `Gate 1` · `Draft PR #1470` · `Host-only CI regression` — [Post-#1469 Python/Web CI Regression Repair Work Order](development/post1469-python-web-ci-gate1-20261117.md)：追蹤 #1469 合併後 Python PS 三項 FAIL 與 Web Playwright E2E 阻塞，要求真實回歸證據；不代表 Runtime 或 Z2/DUT HIL PASS。
 - **Plan** · `Gate 1` · `Draft PR #1472` · `Host-only` — [Root Site Admission parallelism and SHA dedup](development/root-site-admission-parallel-gate1-20261117.md)：在既有 PPU Reload Fence SH／EX 與 Site Lock EX 保護下，改為不同 Site 共享 supervisor SH；消除重複 Image SHA 並加入階段耗時計時。根據 2,234 LOC 基準回報淨增 +28 行（測量程式），尚未取得 Z2 HIL 或 Gate 2。
 - **Plan** · `Owner Gate 1 2026-11-15` · `Docs-only` — [Unified 8-Site Scheduler, Manual Repeat and Work Order Quantity v1](architecture/unified-8site-scheduler-repeat-work-order-v1.md)：EMode/PMode 共用 Scheduler／Site Lane；Manual 1～10000 Cycle 與換料確認；Automation 全域 PASS 工單配額、有限補量、每 Site 並行、UNKNOWN／SAFE_OFF 安全及 MES/PLC 交握。尚未實作或完成多 Site HIL。
 - **Plan** · `Issue #1424` · `Draft PR #1425` · `Gate 1` — [OPF Site-independent Programming Audit](development/issue-1424-site-independent-programming-audit.md)：逐層稽核並修復 ICPN 與固定 Site 綁定；PPU 回報 Site、Job 指定 ICPN、保留 Job Binding，Profile／Resource Set 升級 v2。Host-only 檢查與實機驗收分開，尚未 Gate 2。
 - **Plan** · `Gate 1` · `Draft PR #1540` · `Z2 HIL` — [OPP Common v1 Z2 Physical HIL](development/opp-common-z2-admission-gate1-20261123.md)：Root 信任 MMIO Resource Policy、Common+LT02 映像、Zynq byte-swapped BIN 修正與 UNKNOWN 受保護恢復；Z2 實機 Common/SCRATCH/LT02 Loopback 與 Site 1/2 E/P/V PASS（2026-11-29），TIMING-18 未驗證。
 - **Current** — [Shared Development Contract — shared clauses, execution zones, domain routing](development/plasma-development-common.md)
+- **Current** · `RAO` · `Source-only` — [Repository Component Ownership](../.github/component-ownership.json)：以 Git Tree 與既有 Repository Contracts 驗證 `scripts/`、`tools/engineering/` 的 Ownership、Canonical Implementation 及遷移處置；保留歷史紀錄、必要入口及移除條件。不是部署清單或執行授權；外部 SWPC Caller／動態相依性仍未完整驗證。
 - **Current** — [Path 2 SWPC CLI Contract — guarded-hardware operator-cli, CPU-only and Vivado host build](development/plasma-path2-cli.md)
 - **Current** — [Path 3 SWPC Codex Contract](development/plasma-path3-codex.md)
 - **Plan** · `Gate 1 Draft` · `Host-only` — [SWPC Engineering Manager Batch → Blue Pill CDC HIL](development/swpc-engineering-hil-e2e.md)：Path 2／3 共用工程 CLI；v0.1/v0.2 Readback + Firmware ID/Heartbeat 驗收，實機 HIL 尚未執行，並行與 UI E2E 不在本 PR。
@@ -280,6 +283,7 @@
 - **Current** — [Operator Acceptance Test Matrix](development/operator-acceptance-test-matrix.md)
 - **Current** — [Programming Image Observability Test Plan](development/programming-image-observability-test-plan.md)
 - **Reference** — [Mock Runtime Foundation Notes](development/mock-runtime-foundation-notes.md)
+- **Current** · `Gate 1 / Draft` — [Standalone PMode Mock and Public Demo Inventory](development/standalone-pmode-mock-gate1.md)：盤點 Built-in Mock PPU、Manager Batch、SSE、單訪客排他與 Public Mock-only 部署契約。
 - **Plan** · `M0–M4 roadmap` — [PLASMA B/C, SWD Driver and OpenOCD Architecture Simplification Roadmap](development/plasma-m0-m4-architecture-simplification-roadmap-2026-11-03.md)：先完成 Z2 D5/Runtime 安全驗收，再盤點、精簡、實際單 Site 燒錄與八 Site 並行；文件不授權實作或部署。
 - **Current** · `debt register` — [Development Debt Register](development/todo.md)
 

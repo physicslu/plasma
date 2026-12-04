@@ -17,7 +17,7 @@ PLASMA currently maintains two OpenOCD Engines:
 ## Decision
 
 1. **One Production Engine.** PLASMA OpenOCD = OpenOCD upstream + PLASMA Native Adapter Driver + `plasma_*` extension CFG, and it is a functional superset of the Generic engine.
-2. **One build contract.** There is one upstream baseline, one source tree, one build pipeline and one artifact contract. These produce per-architecture binaries: x86_64 for Host-only work and ARMv7 for PPU production.
+2. **One build contract.** There is one upstream baseline, one source tree, one build pipeline and one artifact contract for ARMv7 PPU production. The build script retains the ability to produce x86_64 artifacts for explicit offline investigation, but routine CI uses a separately pinned upstream x86 OpenOCD test tool for dummy/Tcl RPC only; the historical x86 Unified Engine pin remains historical evidence, not a current production qualification claim. See the CI lifecycle amendment below.
 3. **Lifecycle.** The #1584 lifecycle applies to the Unified engine: reproducible, content-addressed, fully pinned, immutable, relocatable and air-gapped install, with a structured pre-install refusal.
 4. **Rebuild triggers.** A rebuild is triggered only by real Engine build inputs. A change to the Admission script repackages the engine (giving a new `engine_id`) but never recompiles it.
 5. **Selection.** Root-owned Engine selection stays the only selection authority. There is no automatic fallback and no guessing from directory names.
@@ -53,3 +53,12 @@ PLASMA is in development, so no backward compatibility with the Generic engine o
   - KL25 stays L1 CANDIDATE. Its Host-only parse uses the real SWD-capable `remote_bitbang` adapter under `noinit`, and the JTAG-only dummy adapter is kept as a negative control. The official CFG is unchanged.
   - Rollback to a pre-Unified Runtime restores that Runtime's own control plane and the previous selection-record bytes.
 - **Deferred:** U5 (independent engine release); #1585 is separate.
+
+## CI lifecycle amendment (PR #1626)
+
+- Routine ARMv7 Engine CI uses one replica: exact pinned artifact cache, then sealed compile cache for the current build-input identity, then one cold build if both miss. Every artifact must match the pin. Fresh air-gapped ARMv7 qualification runs on Engine qualification input changes or a non-artifact-cache path; routine unchanged Kit packaging may reuse the exact verified pin. Main-only cache publication remains pin-verified; no cache reuse is represented as fresh independent reproducibility.
+- No automatic PR or main event schedules a second replica, including upstream, toolchain and build-recipe changes. Only explicit `workflow_dispatch` with `reproducibility=true` forces two independent cold builds (both caches bypassed) and identical pinned outputs. Changed inputs still invalidate cache identity and require the corresponding actual qualification.
+- `z2-ps-release.yml` is the sole automatic caller of the reusable Engine workflow; the Kit downloads its same-run pin-verified artifact instead of running another source build. Direct Engine dispatch remains available. Main-only cache publication remains unchanged; a distinct PR and main run may still both cold-build when no trusted shared cache exists.
+- Catalog-only changes validate source-reviewed capabilities and ARMv7-pinned qualification evidence; ordinary family source locks do not trigger a product Engine build. The XL source lock consumed by the Engine qualifier remains an Engine qualification input.
+- The separately SHA256-pinned x86 RPC tool does not qualify current PLASMA native drivers. Current driver integration and ownership-denial checks belong to ARMv7 Engine qualification; the prior x86 qualification artifact is historical only. No change to runtime deployment, IC support levels, hardware admission or the two owner approval gates.
+- A routine artifact-cache miss may recover the exact previously qualified ARMv7 bytes from the accepted evidence run using read-only Actions access, verifying the run/head, report digest, and current artifact pin before use. An unavailable artifact falls back to the existing sealed compile/cold-build policy; a mismatched downloaded artifact is rejected. Manual independent reproducibility bypasses both cached and downloaded artifacts. AI research remains a consumer, never a compiler.

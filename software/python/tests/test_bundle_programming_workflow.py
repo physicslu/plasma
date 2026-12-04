@@ -628,6 +628,35 @@ def test_missing_or_consumed_plan_is_bundle_missing(tmp_path):
     assert len(gateway.posts) == 1
 
 
+def test_sixty_four_pending_plans_are_not_evicted_and_capacity_fails_closed(tmp_path):
+    from plasma_manager.programming import MAX_SITES_PER_BATCH
+
+    workflow, _coord, gateway = make(tmp_path)
+    # Exercise the actual Plan journal/cache, holding all admissions before
+    # Start as the concurrent Batch lanes can do under contention.
+    assert MAX_SITES_PER_BATCH == 64
+    plans = [workflow.plan(ALIAS, plan_body())["plan"]
+             for _ in range(MAX_SITES_PER_BATCH)]
+    ids = {plan["plan_id"] for plan in plans}
+    assert len(ids) == 64 and set(workflow._plans) == ids
+    with pytest.raises(ProgrammingError) as capacity:
+        workflow.plan(ALIAS, plan_body())
+    assert capacity.value.code == "programming_plan_capacity"
+    assert set(workflow._plans) == ids
+    assert gateway.posts == []
+
+    first = plans[0]["plan_id"]
+    workflow.start(ALIAS, {"plan_id": first, "confirm": CONFIRM_TOKEN})
+    assert set(workflow._plans) == ids - {first}
+    assert len(gateway.posts) == 1
+    with pytest.raises(ProgrammingError) as consumed:
+        workflow.start(ALIAS, {"plan_id": first, "confirm": CONFIRM_TOKEN})
+    assert consumed.value.code == "programming_plan_not_found"
+    assert len(gateway.posts) == 1
+    replacement = workflow.plan(ALIAS, plan_body())["plan"]
+    assert set(workflow._plans) == (ids - {first}) | {replacement["plan_id"]}
+
+
 def test_duplicate_run_while_in_progress_is_rejected(tmp_path):
     pending: list = []
     workflow, _coord, gateway = make(tmp_path)
@@ -1448,6 +1477,18 @@ def test_u7_a_run_without_its_batch_reservation_is_blocked_before_any_job_post(t
     assert (run["outcome"], run["reason"]) == ("BLOCKED", "RESOURCE_RESERVATION_MISSING")
     assert gateway.posts == []
     assert gateway.resource_reservation is None
+
+
+def test_physical_plan_refuses_mock_runtime_snapshot_before_job_submission(tmp_path):
+    workflow, _coordinator, gateway = make(tmp_path)
+    planned = workflow.plan(ALIAS, plan_body())["plan"]
+    with pytest.raises(ProgrammingError) as denied:
+        BundleProgrammingWorkflow.start(
+            workflow, ALIAS, {"plan_id": planned["plan_id"], "confirm": CONFIRM_TOKEN},
+            execution_owner_id="physical-batch", mock_runtime={"profile": {}})
+    assert denied.value.code == "mock_runtime_class_required"
+    assert planned["plan_id"] in workflow._plans
+    assert gateway.posts == []
 
 
 # ------------------------------------- Programming Profile v2 Phase 2 (Manager)

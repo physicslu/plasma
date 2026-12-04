@@ -6,7 +6,8 @@ on:
     paths:
       - ".github/workflows/plasma-engineering-claim-canary.yml"
       - ".github/workflows/plasma-engineering-claim-canary-contract.yml"
-      - "scripts/plasma_engineering_claim_canary.py"
+      - "tools/engineering/contracts/plasma_engineering_claim_canary.py"
+      - "tools/engineering/contracts/plasma_engineering_dispatch_gate1d.py"
       - "scripts/tests/test_plasma_engineering_claim_canary.py"
       - "docs/development/plasma-engineering-claim-canary.md"
   push:
@@ -14,7 +15,8 @@ on:
     paths:
       - ".github/workflows/plasma-engineering-claim-canary.yml"
       - ".github/workflows/plasma-engineering-claim-canary-contract.yml"
-      - "scripts/plasma_engineering_claim_canary.py"
+      - "tools/engineering/contracts/plasma_engineering_claim_canary.py"
+      - "tools/engineering/contracts/plasma_engineering_dispatch_gate1d.py"
       - "scripts/tests/test_plasma_engineering_claim_canary.py"
       - "docs/development/plasma-engineering-claim-canary.md"
 
@@ -33,5 +35,5 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 -m py_compile scripts/plasma_engineering_claim_canary.py scripts/tests/test_plasma_engineering_claim_canary.py
+          python3 -m py_compile tools/engineering/contracts/plasma_engineering_claim_canary.py scripts/tests/test_plasma_engineering_claim_canary.py
           python3 scripts/tests/test_plasma_engineering_claim_canary.py

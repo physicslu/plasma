@@ -6,13 +6,15 @@ on:
       - "**"
     paths:
       - "software/web/**"
-      - "scripts/plasmactl"
+      - "utilities/plasmactl/backends/plasmactl-integration"
       - ".github/workflows/web-tests.yml"
+      - "scripts/ci/merged-validation-evidence.py"
   pull_request:
     paths:
       - "software/web/**"
-      - "scripts/plasmactl"
+      - "utilities/plasmactl/backends/plasmactl-integration"
       - ".github/workflows/web-tests.yml"
+      - "scripts/ci/merged-validation-evidence.py"
   workflow_dispatch:
 
 concurrency:
@@ -23,8 +25,86 @@ permissions:
   contents: read
 
 jobs:
+  scope:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      reuse: ${{ steps.evidence.outputs.reuse }}
+      web: ${{ steps.route.outputs.web }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Scope Web build versus integration-source contract
+        id: route
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          comparison=""
+          if [ "$EVENT_NAME" = pull_request ] && [ -n "$PR_HEAD_SHA" ] &&
+             [ "$(git rev-parse HEAD^2 2>/dev/null || true)" = "$PR_HEAD_SHA" ]; then
+            comparison="$(git rev-parse HEAD^1)"
+          elif [ "$EVENT_NAME" = push ] && [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] &&
+               git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            comparison="$BASE_SHA"
+          fi
+          web=true
+          if [ -n "$comparison" ] && changes="$(git diff --no-renames --name-only "$comparison" HEAD)"; then
+            web=false
+            if printf '%s\n' "$changes" | grep -Eq '^(software/web/|\.github/workflows/web-tests\.yml$|scripts/ci/merged-validation-evidence\.py$)'; then
+              web=true
+            fi
+          fi
+          echo "web=$web" >> "$GITHUB_OUTPUT"
+      - name: Verify merged PR validation evidence
+        id: evidence
+        continue-on-error: true
+        timeout-minutes: 3
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WEB_SCOPE: ${{ steps.route.outputs.web }}
+        run: |
+          if [ "$WEB_SCOPE" = true ]; then
+            python3 scripts/ci/merged-validation-evidence.py check test e2e
+          else
+            python3 scripts/ci/merged-validation-evidence.py check integration-source
+          fi
+  integration-source:
+    needs: scope
+    if: needs.scope.outputs.web == 'false' && needs.scope.outputs.reuse != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.13.0"
+      - name: Test integration backend Web source contract without building
+        run: node --test software/web/tests/source-integration.test.mjs
+      - name: Record exact validation evidence
+        if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
+        working-directory: .
+        run: python3 scripts/ci/merged-validation-evidence.py record "$RUNNER_TEMP/validation.json"
+      - name: Upload exact validation evidence
+        if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-merged-validation-v1-${{ github.job }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/validation.json
+          if-no-files-found: ignore
+          retention-days: 14
   test:
-    if: github.event_name != 'workflow_dispatch'
+    needs: scope
+    if: needs.scope.outputs.web == 'true' && needs.scope.outputs.reuse != 'true' && github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
@@ -33,6 +113,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - uses: actions/setup-node@v4
         with:
           node-version: "22.13.0"
@@ -54,11 +136,26 @@ jobs:
           git fetch --no-tags --depth=1 origin "$BASELINE" "$CANDIDATE"
           python scripts/controller-source-loc.py --baseline "$BASELINE" --candidate "$CANDIDATE"
 
+      - name: Record exact validation evidence
+        if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
+        working-directory: .
+        run: python3 scripts/ci/merged-validation-evidence.py record "$RUNNER_TEMP/validation.json"
+      - name: Upload exact validation evidence
+        if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-merged-validation-v1-${{ github.job }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/validation.json
+          if-no-files-found: ignore
+          retention-days: 14
+
   e2e:
+    needs: scope
     if: >-
-      github.event_name == 'workflow_dispatch' ||
-      github.event_name == 'pull_request' ||
-      (github.event_name == 'push' && github.ref == 'refs/heads/main')
+      needs.scope.outputs.web == 'true' && needs.scope.outputs.reuse != 'true' &&
+      (github.event_name == 'workflow_dispatch' ||
+       github.event_name == 'pull_request' ||
+       (github.event_name == 'push' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
@@ -67,6 +164,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - uses: actions/setup-node@v4
         with:
           node-version: "22.13.0"
@@ -105,4 +204,17 @@ jobs:
         with:
           name: playwright-report
           path: software/web/e2e/playwright-report/
+          retention-days: 14
+
+      - name: Record exact validation evidence
+        if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
+        working-directory: .
+        run: python3 scripts/ci/merged-validation-evidence.py record "$RUNNER_TEMP/validation.json"
+      - name: Upload exact validation evidence
+        if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-merged-validation-v1-${{ github.job }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/validation.json
+          if-no-files-found: ignore
           retention-days: 14

@@ -31,8 +31,14 @@ before(async () => {
     const { outputText } = ts.transpileModule(source, {
       compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
     });
-    await writeFile(join(workDir, `${name}.mjs`), outputText.replace('"./manager-bff"', '"./manager-bff.mjs"'));
+    await writeFile(join(workDir, `${name}.mjs`), outputText
+      .replace('"./manager-bff"', '"./manager-bff.mjs"')
+      .replace('"../../public-demo-session"', '"./public-demo-session.mjs"'));
   }
+  const sessionSource = await readFile(new URL("../app/public-demo-session.ts", import.meta.url), "utf8");
+  await writeFile(join(workDir, "public-demo-session.mjs"), ts.transpileModule(sessionSource, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  }).outputText);
   await copyFile(new URL("maintenance-capability.mjs", bffDir), join(workDir, "maintenance-capability.mjs"));
   relay = (await import(pathToFileURL(join(workDir, "bootstrap-bff.mjs")).href)).relayManagerProgrammingRequest;
   capability = await import(pathToFileURL(join(workDir, "maintenance-capability.mjs")).href);

@@ -144,7 +144,7 @@ def test_receipt_negative_cases(bad_field, bad_value) -> None:
 
 
 def test_no_auto_deploy_or_legacy_programmer() -> None:
-    source = SCRIPT.read_text(encoding="utf-8")
+    source = (ROOT / "tools/engineering/diagnostics/plasma_engineering_hil.py").read_text(encoding="utf-8")
     router = (ROOT / "utilities/plasmactl/src/plasma_cli/operations.py").read_text(encoding="utf-8")
     assert "def hil_programming" in router and "plasma_engineering_hil.py" in router
     assert "plasma_wordport_program.py" not in source

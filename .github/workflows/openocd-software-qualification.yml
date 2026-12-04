@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - "release/plasma-openocd-engine.json"
+      - "release/plasma-openocd-engine-artifacts.json"
       - "release/openocd-qualification/**"
       - "data/ic-support/target/plasma_stm32f103xl.cfg"
       - "data/ic-support/profiles/programming/stm32f1-xl-density-flash-v0.json"
@@ -48,6 +49,7 @@ on:
   pull_request:
     paths:
       - "release/plasma-openocd-engine.json"
+      - "release/plasma-openocd-engine-artifacts.json"
       - "release/openocd-qualification/**"
       - "data/ic-support/target/plasma_stm32f103xl.cfg"
       - "data/ic-support/profiles/programming/stm32f1-xl-density-flash-v0.json"
@@ -117,6 +119,8 @@ jobs:
             software/python/plasma_web/programming_qualification.py
           python software/python/tests/test_openocd_software_qualification_v1.py
           python software/python/tests/test_programming_qualification.py
+      - name: Validate reusable SHA-pinned Engine evidence
+        run: python scripts/ci/validate-engine-qualification-evidence.py
       - name: Report reviewed software support
         env:
           PYTHONPATH: software/python

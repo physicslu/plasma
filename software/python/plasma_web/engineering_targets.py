@@ -67,18 +67,22 @@ class MockPPUSpec:
 
 
 class MockEngineeringPPUProvider:
-    """Twelve in-process PlasmaServer runtimes backed by MockInterface.
+    """In-process PlasmaServer runtimes backed by MockInterface.
 
     Read-only Engineering provider: catalog, Site status and Job output files.
     Programming Jobs are submitted only through the Manager-owned Batch with an
     ACTIVE Resource Reservation (U7); the Gateway has no Job write path here.
     """
 
-    def __init__(self, root: Path, *, flash_size_bytes: int = MOCK_FLASH_SIZE_BYTES) -> None:
+    def __init__(
+        self, root: Path, *, flash_size_bytes: int = MOCK_FLASH_SIZE_BYTES,
+        compact_topology: bool = False,
+    ) -> None:
         if isinstance(flash_size_bytes, bool) or not isinstance(flash_size_bytes, int) or flash_size_bytes <= 0:
             raise ValueError("Engineering mock flash_size_bytes must be a positive integer")
         self.root = root.resolve()
         self.flash_size_bytes = flash_size_bytes
+        self._compact_topology = compact_topology
         self._specs = self._build_specs()
         self._servers: dict[tuple[str, str], PlasmaServer] = {}
         self._ports: dict[tuple[str, str], int] = {}
@@ -88,13 +92,13 @@ class MockEngineeringPPUProvider:
         self._ready = threading.Event()
         self._startup_error: BaseException | None = None
 
-    @staticmethod
-    def _build_specs() -> tuple[MockPPUSpec, ...]:
+    def _build_specs(self) -> tuple[MockPPUSpec, ...]:
         specs: list[MockPPUSpec] = []
+        site_counts = (8,) if self._compact_topology else MOCK_SITE_COUNTS
         for facility_number in range(1, MOCK_FACILITY_COUNT + 1):
             facility_id = f"mock-facility-{facility_number:02d}"
             facility_name = f"Mock Facility {facility_number:02d}"
-            for ppu_number, site_count in enumerate(MOCK_SITE_COUNTS, start=1):
+            for ppu_number, site_count in enumerate(site_counts, start=1):
                 specs.append(
                     MockPPUSpec(
                         facility_id=facility_id,

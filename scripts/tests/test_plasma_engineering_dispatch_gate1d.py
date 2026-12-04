@@ -12,6 +12,7 @@ import unittest
 
 ROOT=pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/"scripts"))
+sys.path.insert(0, str(ROOT / "tools/engineering/contracts"))
 import plasma_engineering_dispatch_gate1d as gate
 
 RULE=ROOT/"specs/engineering-dispatch/claim-protection-ruleset-v1.json"
@@ -126,7 +127,7 @@ class Gate1DContracts(unittest.TestCase):
                 gate.read_json(link)
 
     def test_missing_json_input_is_sanitized_no_go(self) -> None:
-        script=ROOT/"scripts/plasma_engineering_dispatch_gate1d.py"
+        script=ROOT/"tools/engineering/contracts/plasma_engineering_dispatch_gate1d.py"
         result=subprocess.run([sys.executable,str(script),"proposal",
              "--proposal","/does-not-exist-for-gate1d-fixture.json"],
              capture_output=True,text=True,timeout=6)
@@ -137,7 +138,7 @@ class Gate1DContracts(unittest.TestCase):
         self.assertEqual(report["reason"],"JSON_INPUT_INVALID")
 
     def test_cli_defaults_to_not_applied_and_no_go_for_unprotected(self) -> None:
-        script=ROOT/"scripts/plasma_engineering_dispatch_gate1d.py"
+        script=ROOT/"tools/engineering/contracts/plasma_engineering_dispatch_gate1d.py"
         def run(*args):
             return subprocess.run([sys.executable,str(script),*args],
                                   capture_output=True,text=True,timeout=6)
@@ -158,7 +159,7 @@ class Gate1DContracts(unittest.TestCase):
                     "runs-on: [self-hosted","contents: write",
                     "OPENAI_API_KEY:","GITHUB_TOKEN:"):
             self.assertNotIn(bad,text)
-        src=(ROOT/"scripts/plasma_engineering_dispatch_gate1d.py").read_text()
+        src=(ROOT/"tools/engineering/contracts/plasma_engineering_dispatch_gate1d.py").read_text()
         for bad in ("import requests","urllib.request","subprocess.run(",
                     "os.system(","delete_ref(","create_branch("):
             self.assertNotIn(bad,src)

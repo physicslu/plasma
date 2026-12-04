@@ -464,7 +464,7 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
             image_operation = operation.value in bundle_v3.IMAGE_OPERATIONS
         selector = "operations" if programming else "operation"
         common = {"site_id", selector, "timeout_s", "target", "provider", "profile", "job_binding",
-                  "execution_intent"}
+                  "execution_intent", "mock_runtime"}
         required = {"site_id", selector, "target", "provider", "profile", "job_binding",
                     "execution_intent"}
         if image_operation:
@@ -505,6 +505,10 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
             "provider": body["provider"], "profile": body["profile"], "job_binding": binding,
             "execution_intent": dict(intent),
         }
+        if "mock_runtime" in body:
+            if not isinstance(body["mock_runtime"], dict):
+                raise ValueError("mock_runtime must be an object")
+            metadata["mock_runtime"] = body["mock_runtime"]
         map_data: dict[str, Any] = {}
         if image_operation:
             try:
@@ -582,6 +586,7 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
                 "target",
                 "provider",
                 "profile",
+                "mock_runtime",
             },
             required={"site_id", "operation"} if "operations" not in body else {"site_id", "operations"},
             label="job request",

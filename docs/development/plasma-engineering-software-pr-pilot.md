@@ -78,14 +78,14 @@ Run locally, without any external service:
 ```bash
 python3 scripts/tests/test_plasma_engineering_software_pr_pilot.py
 mkdir -p /tmp/plasma-software-pr-artifacts
-python3 scripts/plasma_engineering_software_pr_pilot.py \
+python3 tools/engineering/contracts/plasma_engineering_software_pr_pilot.py \
   --work-order specs/engineering-dispatch/examples/software-pr-issue981-offline-pilot.json \
   --policy specs/engineering-dispatch/capabilities-v1.json \
   --artifacts /tmp/plasma-software-pr-artifacts
 (cd /tmp/plasma-software-pr-artifacts && sha256sum -c SHA256SUMS)
 ```
 
-The hosted workflow also calls `scripts/plasma_engineering_software_pr_broker.py`
+The hosted workflow also calls `tools/engineering/contracts/plasma_engineering_software_pr_broker.py`
 after the candidate is produced. It uses a deterministic, in-memory
 `MockPublisher` to simulate branch creation and PR publication and
 produces `mock-publisher-receipt.json`; no actual GitHub ref/PR is

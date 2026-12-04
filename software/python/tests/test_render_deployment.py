@@ -10,7 +10,6 @@ from pathlib import Path
 
 import yaml
 
-from plasma_core.config import load_config
 from plasma_web.engineering_targets import MOCK_FLASH_SIZE_BYTES, MockEngineeringPPUProvider
 from plasma_web.gateway import PlasmaWebHandler
 
@@ -102,18 +101,24 @@ class RenderDeploymentContractTests(unittest.TestCase):
         self.assertEqual(public_demo["healthCheckPath"], "/")
         public_environment = {item["key"]: str(item["value"]) for item in public_demo["envVars"]}
         self.assertEqual(public_environment["PLASMA_RENDER_PPU_ALIAS"], "render-demo-ppu")
+        self.assertEqual(public_environment["PLASMA_PUBLIC_MOCK_DEMO"], "1")
         self.assertEqual(public_environment["PLASMA_RENDER_ENGINEERING_MOCK"], "1")
         self.assertEqual(public_environment["PLASMA_RENDER_FLASH_BYTES"], str(1024 * 1024))
 
     def test_public_demo_uses_product_control_station_path(self) -> None:
         script = (REPOSITORY_ROOT / "scripts/render-start.sh").read_text(encoding="utf-8")
-        self.assertIn("python -m plasma_server.server", script)
-        self.assertIn("-m plasma_web.gateway", script)
-        self.assertIn("--host 127.0.0.1", script)
+        self.assertIn("python -m plasma_server.mock_ppu serve", script)
+        self.assertIn("--gateway-arg=--engineering-mock-8x8", script)
+        self.assertIn('mock_host="${PLASMA_RENDER_MOCK_HOST:-127.0.80.1}"', script)
+        self.assertIn('"ppus": []', script)
+        self.assertIn('fleet.get("ppus", [])', script)
+        self.assertIn('all(ppu.get("ppu_class") == "mock"', script)
+        self.assertIn("--fleet-size 8", script)
         self.assertIn("python -m plasma_manager.asgi", script)
         self.assertIn('PLASMA_CONTROL_STATION_MODE="managed"', script)
         self.assertIn('PLASMA_MANAGER_API_URL="http://127.0.0.1:', script)
         self.assertIn('PLASMA_MANAGER_PPU_ALIAS="${ppu_alias}"', script)
+        self.assertIn('PLASMA_PUBLIC_MOCK_DEMO="1"', script)
         self.assertIn('HOST="0.0.0.0"', script)
         self.assertIn('node "${console_root}/server.js"', script)
         self.assertIn('export PLASMA_CATALOG_PRODUCT_ONLY=1', script)
@@ -139,15 +144,15 @@ class RenderDeploymentContractTests(unittest.TestCase):
         self.assertIn("publish-catalog", script)
         self.assertIn("product-revision.json", script)
 
-    def test_render_mock_ppu_is_loopback_only_and_has_eight_sites(self) -> None:
-        config = load_config(REPOSITORY_ROOT / "software/python/config/render-demo.yaml")
-        self.assertEqual(config.server.host, "127.0.0.1")
-        self.assertEqual(config.server.port, 9900)
-        self.assertEqual(config.ppu.facility_id, "public-demo")
-        self.assertEqual(config.enabled_site_count, 8)
-        self.assertEqual(config.server.max_binary_bytes, 1024 * 1024)
-        self.assertTrue(all(site.interface == "mock" for site in config.sites))
-        self.assertTrue(all(site.mock["flash_size"] == 1024 * 1024 for site in config.sites))
+    def test_render_uses_built_in_mock_ppu_config(self) -> None:
+        from plasma_server.mock_ppu import MockPPUSpec, runtime_config
+        spec = MockPPUSpec(root=Path("/tmp/plasma-render/mock-ppu"),
+                           control_plane=REPOSITORY_ROOT / "scripts",
+                           alias="render-demo-ppu", ppu_id="render-demo-ppu")
+        config = runtime_config(spec)
+        self.assertEqual(config["server"]["host"], "127.0.80.1")
+        self.assertEqual(len(config["sites"]), 8)
+        self.assertTrue(all(site["interface"] == "mock" for site in config["sites"]))
 
     def test_engineering_mock_flash_capacity_is_configurable(self) -> None:
         with tempfile.TemporaryDirectory() as root:
@@ -158,6 +163,31 @@ class RenderDeploymentContractTests(unittest.TestCase):
 
             default_provider = MockEngineeringPPUProvider(Path(root))
             self.assertEqual(default_provider.flash_size_bytes, MOCK_FLASH_SIZE_BYTES)
+
+    def test_public_engineering_mock_topology_is_opt_in(self) -> None:
+        from plasma_web.gateway_phase3 import _parser
+        from plasma_web.shared_image_mock_provider import SharedImageMockEngineeringPPUProvider
+
+        with tempfile.TemporaryDirectory() as root:
+            default_args = _parser().parse_args(["--engineering-mock"])
+            compact_args = _parser().parse_args(["--engineering-mock", "--engineering-mock-8x8"])
+            self.assertFalse(default_args.engineering_mock_8x8)
+            self.assertTrue(compact_args.engineering_mock_8x8)
+            for compact, expected in ((False, (8, 32, 160)), (True, (8, 8, 64))):
+                provider = SharedImageMockEngineeringPPUProvider(
+                    Path(root), flash_size_bytes=1024 * 1024,
+                    mock_profile_path=Path(root) / "mock-runtime.yaml",
+                    compact_topology=compact,
+                )
+                catalog = provider.catalog()
+                self.assertEqual((catalog["facility_count"], catalog["ppu_count"], catalog["site_count"]), expected)
+                self.assertEqual(len(provider._specs), expected[1])
+                if compact:
+                    self.assertTrue(all(len(f["ppus"]) == 1 and f["ppus"][0]["site_count"] == 8
+                                        for f in catalog["facilities"]))
+                    self.assertTrue(all(len(provider._config_for(spec).sites) == 8
+                                        for spec in provider._specs))
+                self.assertEqual(catalog["timing_profile"]["flash_size_bytes"], 1024 * 1024)
 
     def test_engineering_mock_rejects_invalid_flash_capacity(self) -> None:
         for value in (0, -1, True):

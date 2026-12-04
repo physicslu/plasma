@@ -117,7 +117,7 @@ test("Factory Console v2 separates Production Set from next Batch membership", a
   assert.match(source, /<ProgrammingJobPanel[\s\S]*mode="production"/);
   assert.match(source, /targetDevice=\{targetDevice\}/);
   // U10: the Manager Route admits a Target IC; there is no standalone capability resolver.
-  assert.match(source, /const icpn = targetDevice\?\.icpn \?\? targetDevice\?\.identifier \?\? null;/);
+  assert.match(source, /const icpn = targetDevice\?\.icpn \?\? targetDevice\?\.identifier \?\? \(mockOnly \? "STM32F103C8T6" : null\);/);
   assert.match(source, /if \(!icpn\) return blocked\("no-target", "NO TARGET", "Select a Target IC\."\);/);
   assert.doesNotMatch(source, /resolveProgrammingCapabilities|allowSyntheticMockImage/);
   assert.doesNotMatch(source, /catalog\?\.provider === "mock"/);

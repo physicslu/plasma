@@ -1476,7 +1476,7 @@ class GenericWorkOrderContracts(unittest.TestCase):
             "objective": "Perform the owner approved bounded engineering task.",
             "acceptance": "Record actual test commands and observed results.",
         }
-        if path == "path2-cli":
+        if path == "path2-cli" and kwargs.get("capability") != "workflow-dispatch":
             order["scope"] = "host-only"
             baseline = dev.task_by_id(self.registry, "nine-nine-path2")
             order.update({key: baseline[key] for key in (
@@ -1525,6 +1525,28 @@ class GenericWorkOrderContracts(unittest.TestCase):
             self.assertEqual(task["objective"], order["objective"])
             self.assertEqual(task["acceptance"], order["acceptance"])
 
+
+    def test_hosted_route_authorization_and_replay(self):
+        order = self._order("path2-cli", capability="workflow-dispatch",
+                            scope="hosted", pr_number=0, source_sha="a" * 40,
+                            workflow_dispatch={"workflow": "ppu-bootstrap.yml", "ref": "main", "inputs": {}})
+        event = self._event(order)
+        req = dev.request(event, self._context())
+        task = dev.task_for_request(self.registry, req, event)
+        self.assertEqual(task["workflow_dispatch"], order["workflow_dispatch"])
+        approval = dev.authorize(event, self._context(), self.registry)
+        self.assertEqual(approval["execution_path"], "path2-cli")
+        self.assertEqual(approval["task_id"], dev.DYNAMIC_TASKS["path2-cli"])
+        self.assertEqual(approval["execution_capability"], "workflow-dispatch")
+        self.assertIn("/workflow-246801-", approval["claim_ref"])
+        with self.assertRaisesRegex(dev.Denied, "REPLAY"):
+            dev.authorize(event, self._context() | {"GITHUB_RUN_ATTEMPT": "2"}, self.registry)
+        with self.assertRaisesRegex(dev.Denied, "SOURCE_MISMATCH"):
+            dev.request(self._event(order | {"source_sha": "b" * 40}), self._context())
+        for change in ({"pr_number": 1}, {"scope": "host-only"},
+                       {"workflow_dispatch": {"workflow": "ppu-bootstrap.yml", "ref": "main", "inputs": {"x": "y"}}}):
+            with self.subTest(change=change), self.assertRaises(dev.Denied):
+                dev.parse_dynamic_work_order(self._event(order | change))
 
     def test_simple_host_queries_use_existing_path2_without_codex(self):
         """Host-only CLI: owner event, exact script, bwrap, real output evidence."""
@@ -1578,7 +1600,7 @@ class GenericWorkOrderContracts(unittest.TestCase):
         self.assertIn("--dev", argv)
         self.assertIn("/work/scripts/plasma_host_observe.py", argv)
         self.assertEqual(argv[-1], "hostname")
-        self.assertNotIn("codex", " ".join(argv))
+        self.assertFalse(any(Path(arg).name == "codex" for arg in argv))
         self.assertEqual(kwargs["timeout"], 20)
 
     def test_quick_cost_status_does_not_mask_real_codex_failure(self):
@@ -1747,6 +1769,8 @@ class GenericWorkOrderContracts(unittest.TestCase):
             usage_text = (work / receipt["codex_usage_path"]).read_text()
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0][1]["timeout"], dev.QUICK_MAX_SECONDS)
+        self.assertEqual(calls[0][1]["env"],
+                         dev._codex_owner_git_env(dict(os.environ)))
         self.assertEqual(calls[0][0],
             ["codex", "-c", "model_reasoning_effort=low",
              "exec", "--json", "--sandbox", "workspace-write", "-"])
@@ -1779,6 +1803,102 @@ class GenericWorkOrderContracts(unittest.TestCase):
         self.assertNotIn(secret, json.dumps(receipt) + usage_text)
         self.assertEqual(receipt["codex_model_selection"]["model"]["source"],
                          "NOT_AVAILABLE")
+
+    def test_codex_owner_git_environment_preserves_existing_settings(self):
+        owner = str(dev.LOCAL_CS_OWNER_REPO)
+        parent = {"PATH": "/usr/bin", "GIT_CONFIG_COUNT": "2",
+                  "GIT_CONFIG_KEY_0": "core.quotepath",
+                  "GIT_CONFIG_VALUE_0": "false",
+                  "GIT_CONFIG_KEY_1": "safe.directory",
+                  "GIT_CONFIG_VALUE_1": "/other/approved"}
+        before = dict(parent)
+        child = dev._codex_owner_git_env(parent)
+        self.assertEqual(parent, before)
+        self.assertEqual(child, before | {
+            "GIT_CONFIG_COUNT": "3",
+            "GIT_CONFIG_KEY_2": "safe.directory",
+            "GIT_CONFIG_VALUE_2": owner})
+        self.assertEqual(dev._codex_owner_git_env({}), {
+            "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "safe.directory",
+            "GIT_CONFIG_VALUE_0": owner})
+        for bad in ({"GIT_CONFIG_COUNT": "-1"},
+                    {"GIT_CONFIG_COUNT": "abc"},
+                    {"GIT_CONFIG_COUNT": "999999999999999999"},
+                    {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "safe.directory"},
+                    {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "",
+                     "GIT_CONFIG_VALUE_0": "ignored"}):
+            with self.subTest(bad=bad), self.assertRaises(dev.Denied):
+                dev._codex_owner_git_env(bad)
+
+    def test_codex_owner_git_environment_is_real_git_command_scope(self):
+        # No global configuration access or writes; real Git reads only
+        # process-local values, including the inherited pair.
+        parent = {"PATH": os.environ.get("PATH", "/usr/bin"),
+                  "GIT_CONFIG_NOSYSTEM": "1",
+                  "GIT_CONFIG_GLOBAL": os.devnull,
+                  "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "safe.directory",
+                  "GIT_CONFIG_VALUE_0": "/other/approved"}
+        result = subprocess.run(
+            ["git", "config", "--show-scope", "--get-all", "safe.directory"],
+            env=dev._codex_owner_git_env(parent), cwd=ROOT,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True,
+            text=True)
+        self.assertEqual(result.stdout.splitlines(), [
+            "command\t/other/approved",
+            "command\t" + str(dev.LOCAL_CS_OWNER_REPO)])
+        self.assertEqual(parent["GIT_CONFIG_COUNT"], "1")
+
+    def test_codex_owner_git_env_all_launcher_paths(self):
+        order = self._order("path3-codex")
+        event = self._event(order)
+        task = dev.task_for_request(
+            self.registry, dev.request(event, self._context()), event)
+        parent = {"PATH": "/usr/bin", "GIT_CONFIG_COUNT": "1",
+                  "GIT_CONFIG_KEY_0": "core.quotepath",
+                  "GIT_CONFIG_VALUE_0": "false"}
+        runner = {"RUNNER_NAME": dev.EXPECTED_RUNNER,
+                  "RUNNER_ENVIRONMENT": "self-hosted",
+                  "PLASMA_ENGINEERING_MONITOR_LIVE_LOG":
+                      "/run/plasma-codex/engineering-monitor/path3.log"}
+        for route in ("ordinary", "stream", "fallback"):
+            with self.subTest(route=route), tempfile.TemporaryDirectory() as td:
+                env = parent | (runner if route != "ordinary" else {})
+                expected = dev._codex_owner_git_env(env)
+                calls = []
+                def stub(argv, **kwargs):
+                    calls.append(kwargs["env"])
+                    return subprocess.CompletedProcess(argv, 0, b"", b"")
+                def stream(*args, **kwargs):
+                    calls.append(kwargs["env"])
+                    if route == "fallback":
+                        raise dev.LiveMonitorUnavailable("MONITOR_LOG_UNAVAILABLE")
+                    # Model the existing streaming contract, including evidence.
+                    args[3].write_bytes(b"=== Synthetic stream evidence ===\n")
+                    return 0
+                with patch.dict(os.environ, env, clear=True), \
+                        patch.object(dev.subprocess, "run", side_effect=stub) as run, \
+                        patch.object(dev, "_run_codex_with_live_log", side_effect=stream):
+                    dev.run_codex_task(
+                        task, workspace=Path(td), executor=run,
+                        task_id="path3-work-order")
+                    self.assertEqual(dict(os.environ), env)
+                self.assertEqual(calls, [expected] * (2 if route == "fallback" else 1))
+
+    def test_codex_stream_passes_git_env_to_actual_subprocess(self):
+        with tempfile.TemporaryDirectory() as td:
+            work = Path(td)
+            live = work / "path3.log"
+            evidence = work / "codex.log"
+            live.touch()
+            env = dev._codex_owner_git_env({})
+            probe = ("import os,sys; sys.exit(0 if "
+                     "os.environ.get('GIT_CONFIG_COUNT') == '1' and "
+                     "os.environ.get('GIT_CONFIG_KEY_0') == 'safe.directory' and "
+                     "os.environ.get('GIT_CONFIG_VALUE_0') == "
+                     + repr(str(dev.LOCAL_CS_OWNER_REPO)) + " else 1)")
+            self.assertEqual(dev._run_codex_with_live_log(
+                [sys.executable, "-c", probe], b"", work, evidence,
+                str(live), env=env), 0)
 
     def test_quick_requires_streaming_monitor_on_real_executor(self):
         quick = self._order(
@@ -1866,6 +1986,7 @@ class GenericWorkOrderContracts(unittest.TestCase):
 
         def stub(argv, **kw):
             commands.append(argv)
+            self.assertIsNone(kw["env"])
             (Path(kw["cwd"]) / ".plasma-path3-evidence" /
              "engineering-report.md").write_text(
                 "Offline stub; no physical execution.\n", encoding="utf-8")
@@ -2802,6 +2923,22 @@ class Path3SessionResumeHostOnlyProbe(unittest.TestCase):
         self.assertIn("scripts/tests/test_plasma_development_dispatch.py",
                       workflow)
         self.assertNotIn("plasma-path3-session-resume.yml", workflow)
+
+
+class StructuredWorkflowDispatchValidation(unittest.TestCase):
+    def test_reviewed_targets_accept_only_main_and_empty_inputs(self):
+        for target in dev.REVIEWED_DISPATCH_WORKFLOWS:
+            request = {"workflow": target, "ref": "main", "inputs": {}}
+            self.assertEqual(dev.validate_workflow_dispatch(request), request)
+
+    def test_unreviewed_targets_refs_and_inputs_are_denied(self):
+        good = {"workflow": "ppu-bootstrap.yml", "ref": "main", "inputs": {}}
+        for update in ({"workflow": "plasma-engineering-runtime-dispatch.yml"},
+                       {"workflow": "deploy.yml"}, {"ref": "a" * 40},
+                       {"ref": "../main"}, {"inputs": {"unexpected": "x"}},
+                       {"inputs": []}, {"extra": True}):
+            with self.subTest(update=update), self.assertRaises(dev.Denied):
+                dev.validate_workflow_dispatch(good | update)
 
 
 if __name__ == "__main__":

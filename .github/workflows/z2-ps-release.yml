@@ -9,7 +9,6 @@ on:
       - ".github/workflows/z2-ps-release.yml"
       - "scripts/plasmactl"
       - "utilities/plasmactl/src/**"
-      - "utilities/plasmactl/backends/**"
       - "utilities/plasmactl/backends/plasmactl-z2-ps"
       - "scripts/ppu_runtime_local_readiness.py"
       - "scripts/ppu-bootstrap-deployment.py"
@@ -19,7 +18,6 @@ on:
       - "scripts/ppu_site_adapter_abi5.py"
       - "scripts/ppu_site_adapter_iic.py"
       - "scripts/z2/plasma_iic_site_admission.py"
-      - "software/native/pin_router/**"
       - "scripts/z2-python-runtime.py"
       - "scripts/build-z2-python-runtime.sh"
       - "scripts/openocd-runtime.py"
@@ -31,12 +29,16 @@ on:
       - "software/native/pin_router/**"
       - "data/ic-support/target/plasma_stm32f103xl.cfg"
       - "scripts/ppu-runtime.py"
+      - "scripts/ci/component-artifact-cache.py"
+      - "scripts/ci/merged-validation-evidence.py"
       - "scripts/ppu-release.py"
       - "scripts/ppu-z2-installer.py"
       - "scripts/product-release.py"
       - "docs/deployment/z2-ps-installer.md"
       - "docs/deployment/plasmactl-deployment-profiles.md"
-      - "release/**"
+      - "release/product.json"
+      - "release/plasma-openocd-engine.json"
+      - "release/plasma-openocd-engine-artifacts.json"
       - "software/python/pyproject.toml"
       - "software/python/plasma_core/**"
       - "software/python/plasma_interfaces/**"
@@ -46,6 +48,30 @@ on:
       - "software/python/plasma_client/**"
       - "software/python/plasma_web/**"
       - "!software/python/plasma_web/nxp_mcxn236_blhost_compat_poc.py"
+      - "!software/python/plasma_core/ic_support.py"
+      - "!software/python/plasma_core/manufacturer_device_basic.py"
+      - "!software/python/plasma_web/legacy_device_selector.py"
+      - "!software/python/plasma_web/catalog_sqlite_repository.py"
+      - "!software/python/plasma_web/catalog_sqlite_selector.py"
+      - "!software/python/plasma_web/device_catalog.py"
+      - "!software/python/plasma_web/programming_qualification.py"
+      - "!software/python/plasma_web/openocd_software_qualification.py"
+      - "!software/python/plasma_web/openocd_provider_registry.py"
+      - "!software/python/plasma_web/backend_candidate_registry.py"
+      - "!software/python/plasma_web/backend_provenance.py"
+      - "!software/python/plasma_web/backend_source_reference.py"
+      - "!software/python/plasma_web/runtime_evidence_root.py"
+      - "!software/python/plasma_web/route_evidence_admission.py"
+      - "!software/python/plasma_web/catalog_promotion_framework.py"
+      - "!software/python/plasma_web/nxp_kl25_qualification.py"
+      - "!software/python/plasma_web/nxp_manufacturer_device_evidence.py"
+      - "!software/python/plasma_web/nxp_mcxa_route_evidence.py"
+      - "!software/python/plasma_web/microchip_phase1_admission_guard.py"
+      - "!software/python/plasma_web/microchip_pic32mx_route_evidence.py"
+      - "!software/python/plasma_web/microchip_saml1x_route_evidence.py"
+      - "!software/python/plasma_web/microchip_upstream_openocd_evidence.py"
+      - "!software/python/plasma_web/c5_host_loader_guard.py"
+      - "!software/python/plasma_web/h5_host_readback_guard.py"
       - "software/python/tests/test_ppu_runtime.py"
       - "software/python/tests/test_ppu_release.py"
       - "software/python/tests/test_ppu_z2_installer.py"
@@ -59,12 +85,110 @@ on:
       - "software/python/tests/test_plasmactl_deployment_profiles.py"
       - "software/python/tests/test_unified_engine_deployment_transaction.py"
       - "software/python/tests/unified_engine_fixture.py"
+      - "scripts/ci/validate-engine-qualification-evidence.py"
+      - "data/ic-support/target/**"
+      - "release/openocd-qualification/stm32f103-xl-target-config-source-lock-v2.json"
+      - "software/python/tests/test_native_openocd_ci_cache_contract.py"
+      - ".github/workflows/plasma-openocd-engine.yml"
+      - "scripts/ppu-bootstrap.py"
+      - "scripts/ppu-bootstrap-service.py"
+      - "scripts/ppu-bootstrap-kit.py"
+      - "scripts/ppu_unified_deployment.py"
+      - "scripts/ppu_owner_authorization.py"
+      - "scripts/ppu_bootstrap_request_auth.py"
+      - "scripts/ppu_local_enrollment.py"
+      - "scripts/ppu_controller.py"
+      - "scripts/ppu-enroll.py"
+      - "scripts/ppu_fpga_qualification.py"
+      - "scripts/ppu_asset_set.py"
+      - "scripts/ppu_asset_execution.py"
+      - "scripts/ppu_privileged_source.py"
+      - "scripts/ppu-privileged-source-install.py"
+      - "scripts/ppu_package_launcher.py"
+      - "scripts/ppu_package_entry.py"
+      - "scripts/ppu_package_unit_helper.py"
+      - "scripts/ppu_package_units.py"
+      - "scripts/ppu_package_action.py"
+      - "scripts/ppu_site_worker_service.py"
+      - "scripts/ppu_site_recovery.py"
+      - "scripts/ppu_opf_reference_openocd.py"
+      - "scripts/ppu_opf_site_session.py"
+      - "scripts/ppu_provider_contract.py"
+      - "scripts/ppu_provider_options.py"
+      - "scripts/ppu-bundle-install-policy.json"
+      - "pl/hil/fpga_image_root.py"
+      - "pl/hil/fpga_image_guard.py"
+      - "pl/hil/fpga_image_admission.py"
+      - "software/python/plasma_interfaces/__init__.py"
+      - "software/python/plasma_interfaces/linux_mmio.py"
+      - "scripts/z2/plasma-path2-root-entry"
+      # PPU-only acceptance inputs (CBO-1B)
+      - ".github/workflows/ppu-release.yml"
+      - ".github/workflows/persistent-integration-host.yml"
+      - "scripts/persistent-integration-host-readiness.py"
+      - "scripts/persistent-integration-host-preflight.py"
+      - "scripts/persistent-integration-qualification-summary.py"
+      - "scripts/ppu-armv7-runtime-acceptance.py"
+      - "scripts/ppu-armv7-runtime-lab.py"
+      - "scripts/ppu-network-phase1-acceptance.py"
+      - "scripts/ppu-network-phase2-acceptance.py"
+      - "scripts/virtual-ppu-network-lab.py"
+      - "scripts/static-ipv4-fault-injection-lab.py"
+      - "scripts/static-ipv4-fault-injection-repeatability.py"
+      - "scripts/private-ppu-evidence-verifier.py"
+      - "scripts/ci-environment-fingerprint.py"
+      - "scripts/ci/ppu-network-trigger.py"
+      - "scripts/static-ipv4-fault-helper.py"
+      - "scripts/manager-network-commissioning-crash-injector.py"
+      - "docs/deployment/ppu-runtime-packaging.md"
+      - "software/python/plasma_manager/network_*.py"
+      - "software/python/plasma_manager/__init__.py"
+      - "software/python/plasma_manager/asgi.py"
+      - "software/python/plasma_manager/config.py"
+      - "software/python/plasma_manager/registry.py"
+      - "software/python/plasma_manager/owner_authorization.py"
+      - "software/python/plasma_manager/shared_control.py"
+      - "software/python/plasma_manager/fleet.py"
+      - "software/python/plasma_manager/observation.py"
+      - "software/python/plasma_manager/persistence.py"
+      - "software/python/plasma_manager/poller.py"
+      - "software/python/plasma_manager/client.py"
+      - "software/python/plasma_manager/server.py"
+      - "software/python/plasma_manager/bootstrap.py"
+      - "software/python/plasma_manager/bootstrap_server.py"
+      - "software/python/plasma_manager/bootstrap_request_auth.py"
+      - "software/python/plasma_manager/local_enrollment.py"
+      - "software/python/plasma_manager/verified_bootstrap.py"
+      - "software/python/tests/test_ppu_gateway_catalog_free.py"
+      - "software/python/tests/test_ppu_armv7_runtime_acceptance.py"
+      - "software/python/tests/test_ppu_armv7_runtime_lab.py"
+      - "software/python/tests/test_ppu_network_phase1_acceptance.py"
+      - "software/python/tests/test_ppu_network_phase2_bootstrap.py"
+      - "software/python/tests/test_ppu_network_activation.py"
+      - "software/python/tests/test_ppu_network_activation_rest.py"
+      - "software/python/tests/test_virtual_ppu_network_lab.py"
+      - "software/python/tests/test_static_ipv4_fault_injection_lab.py"
+      - "software/python/tests/test_persistent_integration_host_security.py"
+      - "software/python/tests/test_manager_ps_only_topology.py"
+      - "software/python/tests/test_product_release.py"
+      - "software/python/plasma_web/gateway.py"
+      - "software/python/plasma_web/gateway_base.py"
+      - "software/python/plasma_web/gateway_runner.py"
+      - "software/python/plasma_web/gateway_phase2.py"
+      - "software/python/plasma_web/gateway_phase3.py"
+      - "software/python/plasma_web/controller_admission.py"
+      - "software/python/plasma_web/ppu_network_settings.py"
+      - "software/python/plasma_web/ppu_network_activation.py"
+      - "software/python/tests/test_ppu_network_settings.py"
+      - "software/python/tests/test_ppu_network_settings_rest.py"
+      - "software/python/tests/test_manager_network_commissioning.py"
+      - "software/python/tests/test_manager_network_commissioning_rest.py"
+
   pull_request:
     paths:
       - ".github/workflows/z2-ps-release.yml"
       - "scripts/plasmactl"
       - "utilities/plasmactl/src/**"
-      - "utilities/plasmactl/backends/**"
       - "utilities/plasmactl/backends/plasmactl-z2-ps"
       - "scripts/ppu_runtime_local_readiness.py"
       - "scripts/ppu-bootstrap-deployment.py"
@@ -74,7 +198,6 @@ on:
       - "scripts/ppu_site_adapter_abi5.py"
       - "scripts/ppu_site_adapter_iic.py"
       - "scripts/z2/plasma_iic_site_admission.py"
-      - "software/native/pin_router/**"
       - "scripts/z2-python-runtime.py"
       - "scripts/build-z2-python-runtime.sh"
       - "scripts/openocd-runtime.py"
@@ -86,12 +209,16 @@ on:
       - "software/native/pin_router/**"
       - "data/ic-support/target/plasma_stm32f103xl.cfg"
       - "scripts/ppu-runtime.py"
+      - "scripts/ci/component-artifact-cache.py"
+      - "scripts/ci/merged-validation-evidence.py"
       - "scripts/ppu-release.py"
       - "scripts/ppu-z2-installer.py"
       - "scripts/product-release.py"
       - "docs/deployment/z2-ps-installer.md"
       - "docs/deployment/plasmactl-deployment-profiles.md"
-      - "release/**"
+      - "release/product.json"
+      - "release/plasma-openocd-engine.json"
+      - "release/plasma-openocd-engine-artifacts.json"
       - "software/python/pyproject.toml"
       - "software/python/plasma_core/**"
       - "software/python/plasma_interfaces/**"
@@ -101,6 +228,30 @@ on:
       - "software/python/plasma_client/**"
       - "software/python/plasma_web/**"
       - "!software/python/plasma_web/nxp_mcxn236_blhost_compat_poc.py"
+      - "!software/python/plasma_core/ic_support.py"
+      - "!software/python/plasma_core/manufacturer_device_basic.py"
+      - "!software/python/plasma_web/legacy_device_selector.py"
+      - "!software/python/plasma_web/catalog_sqlite_repository.py"
+      - "!software/python/plasma_web/catalog_sqlite_selector.py"
+      - "!software/python/plasma_web/device_catalog.py"
+      - "!software/python/plasma_web/programming_qualification.py"
+      - "!software/python/plasma_web/openocd_software_qualification.py"
+      - "!software/python/plasma_web/openocd_provider_registry.py"
+      - "!software/python/plasma_web/backend_candidate_registry.py"
+      - "!software/python/plasma_web/backend_provenance.py"
+      - "!software/python/plasma_web/backend_source_reference.py"
+      - "!software/python/plasma_web/runtime_evidence_root.py"
+      - "!software/python/plasma_web/route_evidence_admission.py"
+      - "!software/python/plasma_web/catalog_promotion_framework.py"
+      - "!software/python/plasma_web/nxp_kl25_qualification.py"
+      - "!software/python/plasma_web/nxp_manufacturer_device_evidence.py"
+      - "!software/python/plasma_web/nxp_mcxa_route_evidence.py"
+      - "!software/python/plasma_web/microchip_phase1_admission_guard.py"
+      - "!software/python/plasma_web/microchip_pic32mx_route_evidence.py"
+      - "!software/python/plasma_web/microchip_saml1x_route_evidence.py"
+      - "!software/python/plasma_web/microchip_upstream_openocd_evidence.py"
+      - "!software/python/plasma_web/c5_host_loader_guard.py"
+      - "!software/python/plasma_web/h5_host_readback_guard.py"
       - "software/python/tests/test_ppu_runtime.py"
       - "software/python/tests/test_ppu_release.py"
       - "software/python/tests/test_ppu_z2_installer.py"
@@ -114,6 +265,104 @@ on:
       - "software/python/tests/test_plasmactl_deployment_profiles.py"
       - "software/python/tests/test_unified_engine_deployment_transaction.py"
       - "software/python/tests/unified_engine_fixture.py"
+      - "scripts/ci/validate-engine-qualification-evidence.py"
+      - "data/ic-support/target/**"
+      - "release/openocd-qualification/stm32f103-xl-target-config-source-lock-v2.json"
+      - "software/python/tests/test_native_openocd_ci_cache_contract.py"
+      - ".github/workflows/plasma-openocd-engine.yml"
+      - "scripts/ppu-bootstrap.py"
+      - "scripts/ppu-bootstrap-service.py"
+      - "scripts/ppu-bootstrap-kit.py"
+      - "scripts/ppu_unified_deployment.py"
+      - "scripts/ppu_owner_authorization.py"
+      - "scripts/ppu_bootstrap_request_auth.py"
+      - "scripts/ppu_local_enrollment.py"
+      - "scripts/ppu_controller.py"
+      - "scripts/ppu-enroll.py"
+      - "scripts/ppu_fpga_qualification.py"
+      - "scripts/ppu_asset_set.py"
+      - "scripts/ppu_asset_execution.py"
+      - "scripts/ppu_privileged_source.py"
+      - "scripts/ppu-privileged-source-install.py"
+      - "scripts/ppu_package_launcher.py"
+      - "scripts/ppu_package_entry.py"
+      - "scripts/ppu_package_unit_helper.py"
+      - "scripts/ppu_package_units.py"
+      - "scripts/ppu_package_action.py"
+      - "scripts/ppu_site_worker_service.py"
+      - "scripts/ppu_site_recovery.py"
+      - "scripts/ppu_opf_reference_openocd.py"
+      - "scripts/ppu_opf_site_session.py"
+      - "scripts/ppu_provider_contract.py"
+      - "scripts/ppu_provider_options.py"
+      - "scripts/ppu-bundle-install-policy.json"
+      - "pl/hil/fpga_image_root.py"
+      - "pl/hil/fpga_image_guard.py"
+      - "pl/hil/fpga_image_admission.py"
+      - "software/python/plasma_interfaces/__init__.py"
+      - "software/python/plasma_interfaces/linux_mmio.py"
+      - "scripts/z2/plasma-path2-root-entry"
+      # PPU-only acceptance inputs (CBO-1B)
+      - ".github/workflows/ppu-release.yml"
+      - ".github/workflows/persistent-integration-host.yml"
+      - "scripts/persistent-integration-host-readiness.py"
+      - "scripts/persistent-integration-host-preflight.py"
+      - "scripts/persistent-integration-qualification-summary.py"
+      - "scripts/ppu-armv7-runtime-acceptance.py"
+      - "scripts/ppu-armv7-runtime-lab.py"
+      - "scripts/ppu-network-phase1-acceptance.py"
+      - "scripts/ppu-network-phase2-acceptance.py"
+      - "scripts/virtual-ppu-network-lab.py"
+      - "scripts/static-ipv4-fault-injection-lab.py"
+      - "scripts/static-ipv4-fault-injection-repeatability.py"
+      - "scripts/private-ppu-evidence-verifier.py"
+      - "scripts/ci-environment-fingerprint.py"
+      - "scripts/ci/ppu-network-trigger.py"
+      - "scripts/static-ipv4-fault-helper.py"
+      - "scripts/manager-network-commissioning-crash-injector.py"
+      - "docs/deployment/ppu-runtime-packaging.md"
+      - "software/python/plasma_manager/network_*.py"
+      - "software/python/plasma_manager/__init__.py"
+      - "software/python/plasma_manager/asgi.py"
+      - "software/python/plasma_manager/config.py"
+      - "software/python/plasma_manager/registry.py"
+      - "software/python/plasma_manager/owner_authorization.py"
+      - "software/python/plasma_manager/shared_control.py"
+      - "software/python/plasma_manager/fleet.py"
+      - "software/python/plasma_manager/observation.py"
+      - "software/python/plasma_manager/persistence.py"
+      - "software/python/plasma_manager/poller.py"
+      - "software/python/plasma_manager/client.py"
+      - "software/python/plasma_manager/server.py"
+      - "software/python/plasma_manager/bootstrap.py"
+      - "software/python/plasma_manager/bootstrap_server.py"
+      - "software/python/plasma_manager/bootstrap_request_auth.py"
+      - "software/python/plasma_manager/local_enrollment.py"
+      - "software/python/plasma_manager/verified_bootstrap.py"
+      - "software/python/tests/test_ppu_gateway_catalog_free.py"
+      - "software/python/tests/test_ppu_armv7_runtime_acceptance.py"
+      - "software/python/tests/test_ppu_armv7_runtime_lab.py"
+      - "software/python/tests/test_ppu_network_phase1_acceptance.py"
+      - "software/python/tests/test_ppu_network_phase2_bootstrap.py"
+      - "software/python/tests/test_ppu_network_activation.py"
+      - "software/python/tests/test_ppu_network_activation_rest.py"
+      - "software/python/tests/test_virtual_ppu_network_lab.py"
+      - "software/python/tests/test_static_ipv4_fault_injection_lab.py"
+      - "software/python/tests/test_persistent_integration_host_security.py"
+      - "software/python/tests/test_manager_ps_only_topology.py"
+      - "software/python/tests/test_product_release.py"
+      - "software/python/plasma_web/gateway.py"
+      - "software/python/plasma_web/gateway_base.py"
+      - "software/python/plasma_web/gateway_runner.py"
+      - "software/python/plasma_web/gateway_phase2.py"
+      - "software/python/plasma_web/gateway_phase3.py"
+      - "software/python/plasma_web/controller_admission.py"
+      - "software/python/plasma_web/ppu_network_settings.py"
+      - "software/python/plasma_web/ppu_network_activation.py"
+      - "software/python/tests/test_ppu_network_settings.py"
+      - "software/python/tests/test_ppu_network_settings_rest.py"
+      - "software/python/tests/test_manager_network_commissioning.py"
+      - "software/python/tests/test_manager_network_commissioning_rest.py"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -121,17 +370,55 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
+  pull-requests: read
 
 env:
   Z2_PYTHON_VERSION: "3.12.13"
   Z2_PYTHON_SOURCE_SHA256: "c08bc65a81971c1dd5783182826503369466c7e67374d1646519adf05207b684"
   Z2_PYTHON_CACHE_SCHEMA: "v1"
-  # Unified engine (ADR-0011): compile inputs in release/plasma-openocd-engine.json,
-  # the Kit artifact must equal release/plasma-openocd-engine-artifacts.json.
-  BINFMT_IMAGE: docker.io/tonistiigi/binfmt@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
 
 jobs:
+  scope-ps-kit:
+    runs-on: ubuntu-latest
+    outputs:
+      kit: ${{ steps.scope.outputs.kit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Scope Z2 kit versus PPU-only acceptance
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          comparison=""
+          if [[ "$EVENT_NAME" == "pull_request" && -n "$PR_HEAD_SHA" ]] &&
+             [[ "$(git rev-parse HEAD^2 2>/dev/null || true)" == "$PR_HEAD_SHA" ]]; then
+            comparison="$(git rev-parse HEAD^1)"
+          elif [[ "$EVENT_NAME" == "push" && "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] &&
+               git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            comparison="$BASE_SHA"
+          fi
+          kit=true
+          changed="$RUNNER_TEMP/ps-kit-changed-files.txt"
+          if [[ -n "$comparison" ]] &&
+             git diff --no-renames --name-only "$comparison" HEAD > "$changed"; then
+            kit="$(python3 scripts/ci/ppu-network-trigger.py --kit-scope "$EVENT_NAME" < "$changed")"
+          fi
+          echo "kit=$kit" >> "$GITHUB_OUTPUT"
+          echo "Z2 kit required: $kit" >> "$GITHUB_STEP_SUMMARY"
+
+  ppu-release:
+    uses: ./.github/workflows/ppu-release.yml
+
   z2-python-runtime:
+    needs: scope-ps-kit
+    if: needs.scope-ps-kit.outputs.kit == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -236,129 +523,19 @@ jobs:
           retention-days: 14
 
   plasma-openocd-engine:
-    # ADR-0011 / U2: the Kit carries exactly the pinned Unified PLASMA OpenOCD
-    # engine for ARMv7. Reuse order: the pinned artifact itself (no compile,
-    # no repackage) -> the sealed compile with the same build_inputs_sha256
-    # (repackage only, never recompile) -> compile. Whatever the path, the
-    # result must be byte-identical to release/plasma-openocd-engine-artifacts.json.
-    # The retired Generic engine is no longer built or shipped here.
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
-    env:
-      ARCH: armv7l
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Engine identity (compile inputs and pinned artifact)
-        id: key
-        run: |
-          set -euo pipefail
-          bi="$(python scripts/openocd-runtime.py engine-inputs \
-            --inputs release/plasma-openocd-engine.json --architecture "$ARCH" \
-            | python -c 'import json,sys; print(json.load(sys.stdin)["build_inputs_sha256"])')"
-          read -r pinned_bi pinned_artifact < <(python -c '
-          import json, sys
-          pin = json.load(open("release/plasma-openocd-engine-artifacts.json"))["artifacts"][sys.argv[1]]
-          print(pin["build_inputs_sha256"], pin["artifact_sha256"])' "$ARCH")
-          if [ "$bi" != "$pinned_bi" ]; then
-            echo "::error::engine compile inputs changed ($bi) but the pin still names $pinned_bi"
-            exit 1
-          fi
-          echo "build_inputs_sha256=$bi" >> "$GITHUB_OUTPUT"
-          echo "artifact_sha256=$pinned_artifact" >> "$GITHUB_OUTPUT"
-
-      - name: Restore the pinned engine artifact
-        id: artifact-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: ${{ runner.temp }}/engine
-          key: plasma-openocd-engine-artifact-v1-armv7l-${{ steps.key.outputs.artifact_sha256 }}
-
-      - name: Restore the sealed compile for repackaging
-        id: compile-cache
-        if: steps.artifact-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/restore@v4
-        with:
-          path: ${{ runner.temp }}/compile
-          key: plasma-openocd-compile-v1-armv7l-${{ steps.key.outputs.build_inputs_sha256 }}-${{ github.run_id }}
-          restore-keys: |
-            plasma-openocd-compile-v1-armv7l-${{ steps.key.outputs.build_inputs_sha256 }}-
-
-      - name: Set up QEMU for an ARMv7 compile
-        if: steps.artifact-cache.outputs.cache-hit != 'true' && steps.compile-cache.outputs.cache-matched-key == ''
-        uses: docker/setup-qemu-action@v4
-        with:
-          image: ${{ env.BINFMT_IMAGE }}
-          platforms: arm
-
-      - name: Compile only when no sealed compile exists
-        if: steps.artifact-cache.outputs.cache-hit != 'true' && steps.compile-cache.outputs.cache-matched-key == ''
-        run: bash scripts/build-plasma-openocd.sh "$RUNNER_TEMP/compile" "$ARCH"
-
-      - name: Package the sealed compile in the pinned image
-        if: steps.artifact-cache.outputs.cache-hit != 'true'
-        run: |
-          set -euo pipefail
-          bash scripts/package-plasma-openocd.sh "$RUNNER_TEMP/compile" "$RUNNER_TEMP/pkg"
-          mkdir -p "$RUNNER_TEMP/engine"
-          cp "$RUNNER_TEMP"/pkg/engine/* "$RUNNER_TEMP/engine/"
-
-      - name: Verify the engine and require the exact pin
-        id: engine
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          artifacts=("$RUNNER_TEMP"/engine/plasma-openocd-*-linux-"$ARCH".tar.gz)
-          test "${#artifacts[@]}" -eq 1
-          artifact="${artifacts[0]}"
-          test -f "$artifact.sha256"
-          python scripts/openocd-runtime.py verify "$artifact" --sidecar "$artifact.sha256"
-          python scripts/openocd-runtime.py check-pin "$artifact" --sidecar "$artifact.sha256" \
-            --pins release/plasma-openocd-engine-artifacts.json
-          engine_id="$(basename "$artifact" "-linux-$ARCH.tar.gz")"
-          engine_id="${engine_id#plasma-openocd-}"
-          echo "engine_id=$engine_id" >> "$GITHUB_OUTPUT"
-          echo "reuse: artifact=${{ steps.artifact-cache.outputs.cache-hit }} compile=${{ steps.compile-cache.outputs.cache-matched-key }}"
-
-      - name: Save the sealed compile
-        if: >-
-          steps.artifact-cache.outputs.cache-hit != 'true' &&
-          steps.compile-cache.outputs.cache-matched-key == '' &&
-          (github.event_name == 'push' ||
-           (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ runner.temp }}/compile
-          key: plasma-openocd-compile-v1-armv7l-${{ steps.key.outputs.build_inputs_sha256 }}-${{ github.run_id }}
-
-      - name: Save the pinned engine artifact
-        if: >-
-          steps.artifact-cache.outputs.cache-hit != 'true' &&
-          (github.event_name == 'push' ||
-           (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ runner.temp }}/engine
-          key: plasma-openocd-engine-artifact-v1-armv7l-${{ steps.key.outputs.artifact_sha256 }}
-
-      - name: Upload the Kit-pinned Unified engine
-        uses: actions/upload-artifact@v4
-        with:
-          name: plasma-openocd-${{ steps.engine.outputs.engine_id }}-linux-armv7l-${{ github.sha }}
-          path: |
-            ${{ runner.temp }}/engine/plasma-openocd-*-linux-armv7l.tar.gz
-            ${{ runner.temp }}/engine/plasma-openocd-*-linux-armv7l.tar.gz.sha256
-          if-no-files-found: error
-          retention-days: 14
+    needs: scope-ps-kit
+    if: needs.scope-ps-kit.outputs.kit == 'true'
+    # One producer for both the Engine and the Kit. Reuse the exact same-run
+    # pin-verified artifact; never start a second source build in this workflow.
+    uses: ./.github/workflows/plasma-openocd-engine.yml
+    with:
+      reproducibility: false
 
   z2-ps-kit:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    needs: [z2-python-runtime, plasma-openocd-engine]
+    needs: [scope-ps-kit, ppu-release, z2-python-runtime, plasma-openocd-engine]
+    if: needs.scope-ps-kit.outputs.kit == 'true'
     outputs:
       identity: ${{ steps.release.outputs.identity }}
     steps:
@@ -401,39 +578,69 @@ jobs:
           path: ${{ runner.temp }}/openocd-artifact
           merge-multiple: true
 
-      - name: Install ARMv7 native Pin Router build dependency
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y gcc-arm-linux-gnueabihf binutils-arm-linux-gnueabihf
+      - name: Download the same-run qualified PPU release
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.ppu-release.outputs.artifact_name }}
+          path: ${{ runner.temp }}/z2-qualified-ppu
 
-      - name: Build canonical PPU release
+      - name: Verify and reuse canonical PPU release
         id: release
         shell: bash
+        env:
+          IDENTITY: ${{ needs.ppu-release.outputs.identity }}
+          SOURCE_SHA: ${{ needs.ppu-release.outputs.source_sha }}
+          EXPECTED_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PRODUCER_PR_HEAD: ${{ needs.ppu-release.outputs.pr_head_sha }}
+          PRODUCER_RUN: ${{ needs.ppu-release.outputs.producer_run_id }}
+          PRODUCER_REPOSITORY: ${{ needs.ppu-release.outputs.repository }}
+          PRODUCER_ATTEMPT: ${{ needs.ppu-release.outputs.producer_attempt }}
+          PRODUCER_ARTIFACT_ID: ${{ needs.ppu-release.outputs.artifact_id }}
+          EXPECTED_DIGEST: ${{ needs.ppu-release.outputs.archive_sha256 }}
         run: |
           set -euo pipefail
-          runtime="$RUNNER_TEMP/plasma-ppu-runtime"
-          output="$RUNNER_TEMP/plasma-ppu-release"
-          sha="$(git rev-parse HEAD)"
+          test "$SOURCE_SHA" = "$(git rev-parse HEAD)"
+          test "$SOURCE_SHA" = "$GITHUB_SHA"
+          test "$PRODUCER_PR_HEAD" = "$EXPECTED_PR_HEAD"
+          test "$PRODUCER_RUN" = "$GITHUB_RUN_ID"
+          test "$PRODUCER_REPOSITORY" = "$GITHUB_REPOSITORY"
+          [[ "$PRODUCER_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
+          [[ "$PRODUCER_ATTEMPT" =~ ^[1-9][0-9]*$ ]]
+          [[ "$EXPECTED_DIGEST" =~ ^[0-9a-f]{64}$ ]]
           version="$(python -c 'import json; print(json.load(open("release/product.json"))["product_version"])')"
-          identity="$version-${sha:0:12}"
-          python scripts/ppu-runtime.py build --output-dir "$runtime" \
-            --pin-router-compiler arm-linux-gnueabihf-gcc
-          lib="$runtime/ppu/native/libplasma_pin_router.so"
-          arm-linux-gnueabihf-readelf -A "$lib" | grep -E 'Tag_CPU_arch: v7([[:space:]]|$)'
-          arm-linux-gnueabihf-readelf -A "$lib" | grep -F 'Tag_ABI_VFP_args: VFP registers'
-          python scripts/ppu-runtime.py validate "$runtime"
-          python scripts/ppu-release.py \
-            --runtime-dir "$runtime" \
-            --output-dir "$output" \
-            --git-sha "$sha"
-          archive="$output/plasma-ppu-$identity-linux-armv7l.tar.gz"
-          test -f "$archive"
-          test -f "$archive.sha256"
-          python scripts/ppu-z2-installer.py verify \
-            --release-artifact "$archive" \
-            --sidecar "$archive.sha256"
-          echo "identity=$identity" >> "$GITHUB_OUTPUT"
+          test "$IDENTITY" = "$version-${SOURCE_SHA:0:12}"
+          output="$RUNNER_TEMP/z2-qualified-ppu"
+          archive="$output/plasma-ppu-$IDENTITY-linux-armv7l.tar.gz"
+          installer="$output/plasma-ppu-z2-installer-$IDENTITY.py"
+          python - "$output" "$archive" "$installer" <<'PY'
+          from pathlib import Path
+          import sys
+          root, archive, installer = map(Path, sys.argv[1:])
+          expected = {archive, Path(str(archive) + ".sha256"),
+                      installer, Path(str(installer) + ".sha256")}
+          if set(root.iterdir()) != expected or any(p.is_symlink() or not p.is_file() for p in expected):
+              raise SystemExit("qualified PPU artifact file set mismatch")
+          PY
+          printf '%s  %s\n' "$EXPECTED_DIGEST" "$archive" | sha256sum --strict -c -
+          (
+            cd "$output"
+            sha256sum --strict -c "$(basename "$archive").sha256"
+            sha256sum --strict -c "$(basename "$installer").sha256"
+          )
+          cmp "$installer" scripts/ppu-z2-installer.py
+          python scripts/product-release.py verify "$archive" --sidecar "$archive.sha256" \
+            --expect-role ppu --expect-platform linux --expect-architecture armv7l \
+            --expect-version "$version" > "$RUNNER_TEMP/ppu-reused-release.json"
+          python - "$RUNNER_TEMP/ppu-reused-release.json" <<'PY'
+          import json, os, sys
+          manifest = json.load(open(sys.argv[1]))
+          assert manifest["git_sha"] == os.environ["SOURCE_SHA"]
+          assert manifest["artifact_sha256"] == os.environ["EXPECTED_DIGEST"]
+          PY
+          python "$installer" verify --release-artifact "$archive" --sidecar "$archive.sha256"
+          echo "identity=$IDENTITY" >> "$GITHUB_OUTPUT"
           echo "archive=$archive" >> "$GITHUB_OUTPUT"
+          echo "PPU_CONSUMER_REUSE=1 artifact_id=$PRODUCER_ARTIFACT_ID sha256=$EXPECTED_DIGEST" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Assemble source-tree-independent Z2 PS kit
         id: kit
@@ -441,6 +648,7 @@ jobs:
         env:
           IDENTITY: ${{ steps.release.outputs.identity }}
           PPU_ARCHIVE: ${{ steps.release.outputs.archive }}
+          EXPECTED_PPU_DIGEST: ${{ needs.ppu-release.outputs.archive_sha256 }}
           LEGACY_INSTALLER_CORE_COMMIT: 783102b9e5521bbced4be4fb1f3f494bdcab299c
           LEGACY_INSTALLER_CORE_SHA256: 8613b3a14c0854f08c9dc69f4cd68b098deb75f2eda36f159356bddf8a18e515
         run: |
@@ -466,6 +674,7 @@ jobs:
             > "$root/scripts/ppu-z2-installer-core.py"
           echo "$LEGACY_INSTALLER_CORE_SHA256  $root/scripts/ppu-z2-installer-core.py" | sha256sum -c -
           cp "$PPU_ARCHIVE" "$PPU_ARCHIVE.sha256" "$root/artifacts/"
+          printf '%s  %s\n' "$EXPECTED_PPU_DIGEST" "$root/artifacts/$(basename "$PPU_ARCHIVE")" | sha256sum --strict -c -
           cp "$RUNNER_TEMP/z2-python-artifact/"* "$root/artifacts/"
           cp "$RUNNER_TEMP/openocd-artifact/"* "$root/artifacts/"
           cp docs/deployment/z2-ps-installer.md "$root/docs/README.md"

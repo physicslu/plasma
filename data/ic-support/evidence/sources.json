@@ -1906,6 +1906,737 @@
         "stm32f2_host_only_programming_qualification"
       ],
       "qualification_packet": "release/openocd-qualification/plasma-openocd-5088-stm32f2-20261203-v1.json"
+    },
+    {
+      "source_id": "st_rm0365_rev8_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "RM0365",
+      "revision": "8",
+      "title": "RM0365 Rev 8 STM32F302x6/x8 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/reference_manual/rm0365-stm32f302xbcde-and-stm32f302x68-advanced-armbased-32bit-mcus-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_ds9896_rev8_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS9896",
+      "revision": "8",
+      "title": "DS9896 Rev 8 STM32F302x6/x8 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f302c8.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_es0247_rev8_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0247",
+      "revision": "8",
+      "title": "ES0247 - Rev 8 STM32F302x6/x8 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0247-stm32f302x6x8-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_rm0366_rev5_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "RM0366",
+      "revision": "5",
+      "title": "RM0366 Rev 5 STM32F3 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/reference_manual/rm0366-stm32f301x68-and-stm32f318x8-advanced-armbased-32bit-mcus-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_ds9895_rev8_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS9895",
+      "revision": "8",
+      "title": "DS9895 Rev 8 STM32F3 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f301c8.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_es0237_rev8_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0237",
+      "revision": "8",
+      "title": "ES0237 - Rev 8 STM32F3 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0237-stm32f301x6x8-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_ds9911_rev9_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS9911",
+      "revision": "9",
+      "title": "DS9911 Rev 9 STM32F3 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f302rc.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_es0231_rev6_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0231",
+      "revision": "6",
+      "title": "ES0231 Rev 6 STM32F3 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0231-stm32f302xbc-device-limitations-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_rm0316_rev10_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "RM0316",
+      "revision": "10",
+      "title": "RM0316 Rev 10 STM32F3 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/reference_manual/rm0316-stm32f303xbcde-stm32f303x68-stm32f328x8-stm32f358xc-stm32f398xe-advanced-armbased-mcus-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_ds9118_rev14_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS9118",
+      "revision": "14",
+      "title": "DS9118 Rev 14 STM32F3 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f303rc.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_es0204_rev11_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0204",
+      "revision": "11",
+      "title": "ES0204 Rev 11 STM32F3 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0204-stm32f303xbc-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_rm0313_rev7_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "RM0313",
+      "revision": "7",
+      "title": "RM0313 Rev 7 STM32F373 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/reference_manual/rm0313-stm32f37xxx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_ds9129_rev7_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS9129",
+      "revision": "7",
+      "title": "DocID022691 Rev 7 STM32F373 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f373vc.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_es0189_rev6_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0189",
+      "revision": "6",
+      "title": "DocID022714 Rev 6 STM32F373 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0189-stm32f373xx-device-limitations-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_ds9866_rev8_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS9866",
+      "revision": "8",
+      "title": "DS9866 Rev 8 STM32F303_low qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f303c8.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_es0246_rev8_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0246",
+      "revision": "8",
+      "title": "ES0246 Rev 8 STM32F303_low qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0246-stm32f303x6x8-rev-z-device-limitations-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_docid026415_rev5_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DocID026415",
+      "revision": "5",
+      "title": "DocID026415 Rev 5 STM32F303_high qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f303re.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_es0261_rev5_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0261",
+      "revision": "5",
+      "title": "ES0261 Rev 5 STM32F303_high qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0261-stm32f303xd-stm32f303xe-rev-y-device-limitations-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_docid026900_rev4_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DocID026900",
+      "revision": "4",
+      "title": "DocID026900 Rev 4 STM32F302xD/E qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f302re.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_es0284_rev5_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0284",
+      "revision": "5",
+      "title": "ES0284 Rev 5 STM32F302xD/E qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0284-stm32f302xd-and-stm32f302xe-rev-y-device-limitations-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_docid026351_rev3_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DocID026351",
+      "revision": "3",
+      "title": "DocID026351 Rev 3 STM32F328 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f328c8.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_es0260_rev9_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0260",
+      "revision": "9",
+      "title": "ES0260 Rev 9 STM32F328 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0260-stm32f328c8-rev-z-device-limitations-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_docid025540_rev4_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DocID025540",
+      "revision": "4",
+      "title": "DocID025540 Rev 4 STM32F358 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f358cc.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_es0232_rev6_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0232",
+      "revision": "6",
+      "title": "ES0232 Rev 6 STM32F358 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0232-stm32f358xc-device-limitations-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_docid027227_rev2_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DocID027227",
+      "revision": "2",
+      "title": "DocID027227 Rev 2 STM32F398 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f398ve.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_es0297_rev5_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0297",
+      "revision": "5",
+      "title": "ES0297 Rev 5 STM32F398 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0297-stm32f398ve-rev-y-device-limitations-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_um1786_rev8_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "UM1786",
+      "revision": "8",
+      "title": "Description of STM32F3 HAL and low-layer drivers",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/user_manual/um1786-description-of-stm32f3-hal-and-lowlayer-drivers-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_ds10315_rev7_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS10315",
+      "revision": "7",
+      "title": "DS10315 Rev 7 STM32F318 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f318c8.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_es0257_rev7_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0257",
+      "revision": "7",
+      "title": "ES0257 - Rev 7 STM32F318 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0257-stm32f318c8k8-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_docid025608_rev4_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DocID025608",
+      "revision": "4",
+      "title": "DocID025608 Rev 4 STM32F378 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f378cc.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_es0230_rev4_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0230",
+      "revision": "4",
+      "title": "DocID025497 Rev 4 STM32F378 qualification source",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0230-stm32f378xx-device-limitations-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_f373_docid022691_table2_correction_202609",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DocID022691 Table 2 preliminary correction",
+      "revision": "2026-09",
+      "title": "STM32 MCU datasheets: Expected preliminary updates",
+      "authority": "manufacturer_official",
+      "url": "https://community.st.com/stm32-mcus-60/stm32-mcu-datasheets-expected-preliminary-updates-127810",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_rm0364_rev4_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "RM0364",
+      "revision": "4",
+      "title": "STM32F334 reference manual",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/reference_manual/rm0364-stm32f334xx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_ds9994_rev9_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "DS9994",
+      "revision": "9",
+      "title": "STM32F334x4/6/8 datasheet",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/datasheet/stm32f334c8.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_es0258_rev8_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0258",
+      "revision": "8",
+      "title": "STM32F334 device errata",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0258-stm32f334x4x6x8-rev-z-device-limitations-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_pcn12405_f3",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "MDG/21/12405; MDG-MCD-RER1802",
+      "revision": "2021-06-07",
+      "title": "ST PCN 12405 and die 438 reliability report (manufacturer document distributed by Mouser)",
+      "authority": "manufacturer_official",
+      "url": "https://www.mouser.com/PCN/STMicroelectronics_MDG_21_12405.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f3_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f3-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_rm0431_rev4_f7",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "RM0431",
+      "revision": "4",
+      "title": "RM0431 Rev 4 STM32F7 source review",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/reference_manual/rm0431-stm32f72xxx-and-stm32f73xxx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f7_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f7-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_es0360_rev5_f7",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0360",
+      "revision": "5",
+      "title": "ES0360 Rev 5 STM32F7 source review",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0360-stm32f72xxx-and-stm32f73xxx-device-limitations-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f7_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f7-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_rm0385_rev9_f7",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "RM0385",
+      "revision": "9",
+      "title": "RM0385 Rev 9 STM32F7 source review",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/reference_manual/dm00124865-stm32f7-series-reference-manual-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f7_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f7-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_es0290_rev7_f7",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0290",
+      "revision": "7",
+      "title": "ES0290 Rev 7 STM32F7 source review",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0290-stm32f74xxx-and-stm32f75xxx-device-limitations-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f7_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f7-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_rm0410_rev5_f7",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "RM0410",
+      "revision": "5",
+      "title": "RM0410 Rev 5 STM32F7 source review",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/reference_manual/rm0410-stm32f76xxx-and-stm32f77xxx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f7_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f7-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_es0334_rev9_f7",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0334",
+      "revision": "9",
+      "title": "ES0334 Rev 9 STM32F7 source review",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0334-stm32f76xxx-and-stm32f77xxx-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f7_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f7-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_f7_open_pin_data_45c04599",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "STM32 Open Pin Data",
+      "revision": "45c04599e2e0a788c5ed9b6218dc5a28a36041f7",
+      "title": "STM32F7 official pin-data XML evidence; external Git blob identities in qualification packet",
+      "authority": "manufacturer_official",
+      "url": "https://github.com/STMicroelectronics/STM32_open_pin_data/tree/45c04599e2e0a788c5ed9b6218dc5a28a36041f7/mcu",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32f7_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32f7-qualification-candidates-v1.json"
     }
   ]
 }

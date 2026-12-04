@@ -195,6 +195,267 @@ def test_validate_runtime_accepts_runtime_without_catalog_manifest_section(tmp_p
     assert runtime.validate_runtime(output)["role"] == "ppu"
 
 
+def test_component_cache_cold_warm_cross_commit_and_corruption(tmp_path: Path, monkeypatch) -> None:
+    cache_path = ROOT / "scripts/ci/component-artifact-cache.py"
+    spec = importlib.util.spec_from_file_location("ppu_component_cache_test", cache_path)
+    assert spec and spec.loader
+    cache = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cache)
+    # Real producer bytes and canonical validator; test fixture does not
+    # publish anything into GitHub Actions or formal product storage.
+    inputs = cache.ppu_inputs(ROOT)
+    cold = tmp_path / "cold"
+    runtime.build_runtime(repo_root=ROOT, output_dir=cold)
+    # Use real commits in an isolated Git repository populated with exactly
+    # the source closure. Prove the production identity function does not
+    # invalidate on an unrelated commit (nor on an excluded Catalog module).
+    import shutil
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    for name, record in inputs["directories"].items():
+        path = repo / name
+        path.mkdir(parents=True, exist_ok=True)
+        path.chmod(record["mode"])
+    for name in inputs["files"]:
+        path = repo / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / name, path)
+    excluded = repo / "software/python/plasma_core/ic_support.py"
+    shutil.copy2(ROOT / "software/python/plasma_core/ic_support.py", excluded)
+    def git(*args):
+        return subprocess.check_output(["git", "-C", str(repo), *args], text=True).strip()
+    git("init", "-q")
+    git("config", "user.name", "Component fixture")
+    git("config", "user.email", "component@example.invalid")
+    git("add", "-A")
+    git("commit", "-qm", "cold")
+    producer = git("rev-parse", "HEAD")
+    inputs = cache.ppu_inputs(repo)
+    (repo / "unrelated.md").write_text("changed unrelated input")
+    excluded.write_text("# changed excluded Catalog module\n")
+    git("add", "-A")
+    git("commit", "-qm", "warm")
+    consumer = git("rev-parse", "HEAD")
+    assert producer != consumer
+    warm_inputs = cache.ppu_inputs(repo)
+    assert cache.key_for(inputs) == cache.key_for(warm_inputs)
+    sealed = tmp_path / "sealed"
+    identity = dict(source_sha=producer, repository="physicslu/plasma", run_id=1, run_attempt=1)
+    receipt = cache.seal(cold, sealed, inputs, **identity)
+    warm = tmp_path / "warm"
+    monkeypatch.setattr(runtime, "build_runtime", lambda **kw: pytest.fail("warm path rebuilt"))
+    # Exercise the same restore route used by the workflow with an isolated
+    # API fixture. GitHub response authenticity itself is not mocked as a
+    # production claim; actual Actions main publication remains separate.
+    import io
+    import zipfile
+    bundle = io.BytesIO()
+    with zipfile.ZipFile(bundle, "w") as stream:
+        for name in ("receipt.json", "payload.tar"):
+            stream.write(sealed / name, arcname=name)
+    content = bundle.getvalue()
+    name = cache.artifact_name(cache.PPU, cache.key_for(warm_inputs))
+    item = {"name": name, "id": 2, "expired": False, "digest": "sha256:" + cache.digest(content),
+            "size_in_bytes": len(content), "workflow_run": {"id": 1, "head_sha": producer}}
+    run = {"id": 1, "status": "completed", "conclusion": "success", "head_branch": "main",
+           "event": "push", "head_repository": {"full_name": identity["repository"]},
+           "repository": {"full_name": identity["repository"]},
+           "path": ".github/workflows/z2-ps-release.yml", "head_sha": producer, "run_attempt": 1}
+    def api(*args):
+        if args[0] == "--method":
+            return cache.encoded({"total_count": 1, "artifacts": [item]})
+        if args[0].endswith("/runs/1"):
+            return cache.encoded(run)
+        if args[0].endswith("/artifacts/2/zip"):
+            return content
+        pytest.fail(f"unexpected API call {args!r}")
+    monkeypatch.setattr(cache, "gh", api)
+    assert cache.restore(repo, warm_inputs, warm, tmp_path / "restored.json", identity["repository"])
+    restored = json.loads((tmp_path / "restored.json").read_text())
+    assert restored.pop("restored_artifact_id") == 2
+    assert restored == receipt
+    run["event"] = "pull_request"
+    assert not cache.restore(repo, warm_inputs, tmp_path / "untrusted", tmp_path / "no.json", identity["repository"])
+    run["event"] = "push"
+    item["digest"] = "sha256:" + "0"*64
+    with pytest.raises(cache.CacheError, match="trusted Actions artifact digest mismatch"):
+        cache.restore(repo, warm_inputs, tmp_path / "bad-zip", tmp_path / "bad.json", identity["repository"])
+    assert not (tmp_path / "bad-zip").exists()
+    # Mutate a genuinely copied product file and commit it: a new key is required.
+    product = repo / "software/python/plasma_core/errors.py"
+    product.write_bytes(product.read_bytes() + b"\n# component input change\n")
+    git("add", "-A")
+    git("commit", "-qm", "changed runtime")
+    assert cache.key_for(cache.ppu_inputs(repo)) != cache.key_for(inputs)
+    assert cache.tree_records(warm) == cache.tree_records(cold)
+    # A different release commit is not a different component input. The
+    # actual full checkout SHA remains a distinct producer receipt field.
+    assert cache.key_for(inputs) == receipt["build_inputs_sha256"]
+    with pytest.raises(cache.CacheError, match="identity mismatch"):
+        cache.unpack(sealed, tmp_path / "wrong-producer", inputs,
+                     **dict(identity, source_sha="b" * 40))
+    changed = {**inputs, "target": "linux-x86_64"}
+    with pytest.raises(cache.CacheError, match="identity mismatch"):
+        cache.unpack(sealed, tmp_path / "wrong-target", changed, **identity)
+    changed = {**inputs, "files": {**inputs["files"], "synthetic.py": {"sha256": "0"*64, "mode": 420}}}
+    assert cache.key_for(changed) != cache.key_for(inputs)
+    with pytest.raises(cache.CacheError, match="identity mismatch"):
+        cache.unpack(sealed, tmp_path / "stale-input", changed, **identity)
+    with (sealed / "payload.tar").open("ab") as stream:
+        stream.write(b"corruption")
+    with pytest.raises(cache.CacheError, match="digest mismatch"):
+        cache.unpack(sealed, tmp_path / "corrupt", inputs, **identity)
+    assert not (tmp_path / "corrupt").exists()
+
+
+def test_component_cache_rejects_untrusted_producer_runs() -> None:
+    cache_path = ROOT / "scripts/ci/component-artifact-cache.py"
+    spec = importlib.util.spec_from_file_location("ppu_component_cache_trust_test", cache_path)
+    assert spec and spec.loader
+    cache = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cache)
+    repository = "physicslu/plasma"
+    run = {"status": "completed", "conclusion": "success", "head_branch": "main",
+           "event": "push", "head_repository": {"full_name": repository},
+           "repository": {"full_name": repository}, "path": ".github/workflows/z2-ps-release.yml",
+           "head_sha": "a"*40, "run_attempt": 1}
+    assert cache.trusted_run(run, repository, cache.PPU)
+    for change in ({"event": "pull_request"}, {"head_branch": "agent/pr"},
+                   {"conclusion": "failure"}, {"status": "in_progress"},
+                   {"head_repository": {"full_name": "other/plasma"}},
+                   {"path": ".github/workflows/mock-cd.yml"}):
+        assert not cache.trusted_run({**run, **change}, repository, cache.PPU)
+
+
+@pytest.mark.parametrize("component", ["icpn-catalog", "controller-wheel-inputs", "controller-wheelhouse", "ppu-runtime"])
+def test_component_promotion_preserves_original_sealed_bytes_and_trusted_publisher(tmp_path: Path, monkeypatch, component) -> None:
+    import io
+    import types
+    import zipfile
+
+    spec = importlib.util.spec_from_file_location(
+        "catalog_promotion_test", ROOT / "scripts/ci/component-artifact-cache.py")
+    assert spec and spec.loader
+    cache = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cache)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+    subprocess.run(["git", "-C", str(repo), "-c", "user.name=Fixture",
+                    "-c", "user.email=fixture@example.invalid", "commit",
+                    "--allow-empty", "-qm", "main"], check=True)
+    publisher = cache.git(repo, "rev-parse", "HEAD").decode().strip()
+    monkeypatch.setattr(cache, "ROOT", repo)
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
+    monkeypatch.setenv("GITHUB_RUN_ID", "22")
+    repository = "physicslu/plasma"
+    monkeypatch.setenv("GITHUB_REPOSITORY", repository)
+    # Synthetic payload deliberately does not claim actual component qualification.
+    # The real CI candidate/consumer continue using the canonical verifier.
+    cold = tmp_path / "cold"
+    cold.mkdir()
+    (cold / "product.sqlite3").write_bytes(b"fixture snapshot")
+    (cold / "product-revision.json").write_text("{}")
+    checked = []
+    def verify(payload, actual_component, **kwargs):
+        assert actual_component == component
+        assert cache.tree_records(payload) == cache.tree_records(cold)
+        checked.append(payload)
+    monkeypatch.setattr(cache, "verify_component", verify)
+    inputs = {"component": component, "target": "fixture", "fixture": "exact"}
+    workflow, job_name, upload_step, candidate_name = cache.PROMOTION_JOBS[component]
+    origin = {"job": job_name, "job_id": 11, "run_id": 10, "artifact_id": 12,
+              "digest": "sha256:" + "1"*64, "checkout": "a"*40,
+              "pr": 9, "head": "b"*40, "base": "c"*40, "tree": "d"*40, "workflow": workflow}
+    monkeypatch.setattr(cache, "load_script", lambda *args: types.SimpleNamespace(
+        workflow_path=lambda: workflow,
+        check=lambda jobs, *, component_only=False: [origin] if (
+            jobs == [job_name] and component_only == (component != cache.CATALOG)
+        ) else pytest.fail("unexpected jobs or proof scope")))
+    sealed = tmp_path / "original"
+    receipt = cache.seal(cold, sealed, inputs, source_sha=origin["checkout"],
+                         repository=repository, run_id=10, run_attempt=1)
+    def zip_bytes(folder):
+        bundle = io.BytesIO()
+        with zipfile.ZipFile(bundle, "w") as stream:
+            for file in sorted(folder.iterdir()):
+                stream.write(file, arcname=file.name)
+        return bundle.getvalue()
+    candidate = zip_bytes(sealed)
+    artifact = {"id": 13, "name": candidate_name, "expired": False,
+                "size_in_bytes": len(candidate), "digest": "sha256:" + cache.digest(candidate),
+                "workflow_run": {"id": 10, "head_sha": origin["head"]}}
+    job = {"id": 11, "steps": [{"name": upload_step, "conclusion": "success"}]}
+    def api(*args):
+        url = args[0]
+        if url.endswith("/attempts/1/jobs?per_page=100"):
+            return cache.encoded({"total_count": 1, "jobs": [job]})
+        if url.endswith("/runs/10/artifacts?per_page=100"):
+            return cache.encoded({"total_count": 1, "artifacts": [artifact]})
+        if url.endswith("/artifacts/13/zip"):
+            return candidate
+        pytest.fail(f"unexpected promotion API {args!r}")
+    monkeypatch.setattr(cache, "gh", api)
+    output, report, envelope = (tmp_path / x for x in ("payload", "report.json", "promoted"))
+    # Negative paths must not expose any partial output or authorize skip.
+    for changed, expected in (({**inputs, "fixture": "different"}, "identity mismatch"),):
+        with pytest.raises(cache.CacheError, match=expected):
+            cache.promote_component(repo, changed, output, report, envelope)
+        assert not any(p.exists() for p in (output, report, envelope))
+    old_digest = artifact["digest"]
+    artifact["digest"] = "sha256:" + "0"*64
+    with pytest.raises(cache.CacheError, match="digest mismatch"):
+        cache.promote_component(repo, inputs, output, report, envelope)
+    artifact["digest"] = old_digest
+    job["steps"][0]["conclusion"] = "skipped"
+    with pytest.raises(cache.CacheError, match="upload was not successful"):
+        cache.promote_component(repo, inputs, output, report, envelope)
+    job["steps"][0]["conclusion"] = "success"
+    assert cache.promote_component(repo, inputs, output, report, envelope)
+    assert (envelope / "receipt.json").read_bytes() == (sealed / "receipt.json").read_bytes()
+    assert (envelope / "payload.tar").read_bytes() == (sealed / "payload.tar").read_bytes()
+    assert cache.tree_records(output) == cache.tree_records(cold)
+    promotion = json.loads((envelope / "promotion.json").read_text())
+    assert promotion["component"] == component
+    assert promotion["origin"] == origin
+    assert promotion["publisher_source_sha"] == publisher
+    assert json.loads(report.read_text()) == {**receipt, "promotion": promotion}
+    # A later cache restore trusts the completed main publisher, not the PR.
+    promoted = zip_bytes(envelope)
+    item = {"id": 23, "name": cache.artifact_name(component, cache.key_for(inputs)),
+            "expired": False, "size_in_bytes": len(promoted), "digest": "sha256:" + cache.digest(promoted),
+            "workflow_run": {"id": 22, "head_sha": publisher}}
+    run = {"id": 22, "head_sha": publisher, "run_attempt": 1, "status": "completed",
+           "conclusion": "success", "head_branch": "main", "event": "push",
+           "repository": {"full_name": repository}, "head_repository": {"full_name": repository},
+           "path": workflow}
+    def restore_api(*args):
+        if args[0] == "--method":
+            return cache.encoded({"total_count": 1, "artifacts": [item]})
+        if args[0].endswith("/runs/22"):
+            return cache.encoded(run)
+        if args[0].endswith("/artifacts/23/zip"):
+            return promoted
+        pytest.fail(f"unexpected restore API {args!r}")
+    monkeypatch.setattr(cache, "gh", restore_api)
+    warm = tmp_path / "warm"
+    assert cache.restore(repo, inputs, warm, tmp_path / "warm.json", repository)
+    assert cache.tree_records(warm) == cache.tree_records(cold)
+    assert json.loads((tmp_path / "warm.json").read_text()) == {
+        **receipt, "promotion": promotion, "restored_artifact_id": 23}
+    assert len(checked) >= 3
+    run["event"] = "pull_request"
+    assert not cache.restore(repo, inputs, tmp_path / "untrusted", tmp_path / "no.json", repository)
+    run["event"] = "push"
+    for invalid in ({**promotion, "publisher_run_id": 999},
+                    {**promotion, "origin": {**origin, "checkout": "0"*40}},
+                    {**promotion, "payload_sha256": "0"*64},
+                    {**promotion, "component": "console-product"}):
+        with pytest.raises(cache.CacheError, match="promotion .* identity mismatch"):
+            cache.promoted_component_origin(invalid, receipt, run, repository)
+
+
+
 def test_runtime_rejects_non_arm_pin_router_library(tmp_path):
     output = tmp_path / "runtime"
     runtime.build_runtime(repo_root=ROOT, output_dir=output)

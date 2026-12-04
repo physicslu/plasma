@@ -1,7 +1,15 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import ast
 import json
+import os
+import subprocess
+import textwrap
+import importlib.util
+import shutil
+import tempfile
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 
@@ -172,7 +180,6 @@ def validate_p1_path_filter_contracts() -> None:
     for name, positive, occurrences in (
         ("mock-cd.yml", "software/python/**", 2),
         ("mock-cd-browser.yml", "software/python/**", 2),
-        ("ppu-release.yml", "software/python/plasma_web/**", 1),
         ("z2-ps-release.yml", "software/python/plasma_web/**", 2),
     ):
         source = read(name)
@@ -206,11 +213,10 @@ def validate_p1_path_filter_contracts() -> None:
     ):
         forbid(read(name), "docs/README.md", owner=f"P1 docs trigger: {name}")
 
-    # Packaging acceptance must be explicit, never transitively triggered by
-    # ordinary Web/Manager/ICPN changes. Product release format stays gated on
-    # the narrow release manifest/source contract.
+    # Full installer acceptance stays explicit. The Controller runtime
+    # packaging recipe alone needs Linux PR acceptance; ordinary Web,
+    # Manager and Catalog changes must not fan out into packaging.
     for name in (
-        "control-station-runtime.yml",
         "macos-control-station-installer.yml",
         "windows-control-station-installer.yml",
     ):
@@ -218,6 +224,25 @@ def validate_p1_path_filter_contracts() -> None:
         require(source, "  workflow_dispatch:", owner=f"Explicit packaging: {name}")
         forbid(source, "  push:", owner=f"Explicit packaging: {name}")
         forbid(source, "  pull_request:", owner=f"Explicit packaging: {name}")
+
+    source = read("control-station-runtime.yml")
+    require(source, "  workflow_dispatch:", owner="Controller explicit full platform packaging")
+    forbid(source, "  push:", owner="Controller packaging: no post-merge duplication")
+    header = source.split("\nconcurrency:", 1)[0]
+    pr_paths = {line.strip().split('"', 2)[1]
+                for line in header.split("  pull_request:\n", 1)[1].splitlines()
+                if line.strip().startswith('- "')}
+    assert pr_paths == {
+        ".github/workflows/control-station-runtime.yml",
+        "scripts/ci/component-artifact-cache.py",
+        "scripts/control-station-runtime-acceptance.py",
+        "scripts/control-station-runtime.py",
+        "scripts/control-station-wheelhouse.py",
+        "software/web/scripts/build-product.mjs",
+        "software/web/scripts/validate-product-runtime.mjs",
+    }, ("Controller packaging PR recipe scope", pr_paths)
+    require(source, "github.event_name == 'pull_request' && '[\"ubuntu-latest\"]'",
+            owner="Controller packaging Linux-only PR acceptance")
 
     source = read("product-release.yml")
     trigger_count = sum(
@@ -264,10 +289,187 @@ def validate_p1_path_filter_contracts() -> None:
     )
 
 
+
+def validate_component_build_boundaries() -> None:
+    """Match product triggers against the actual packaged source closure."""
+    def declared_tuple(path: str, name: str) -> tuple:
+        module = ast.parse((ROOT / path).read_text(encoding="utf-8"))
+        for node in module.body:
+            if isinstance(node, ast.Assign) and any(
+                isinstance(target, ast.Name) and target.id == name for target in node.targets
+            ):
+                return ast.literal_eval(node.value)
+        raise AssertionError(name)
+
+    def paths_for(workflow: str, event: str) -> list[str]:
+        section = workflow.split(f"  {event}:\n", 1)[1]
+        result = []
+        in_paths = False
+        for line in section.splitlines():
+            if line and not line.startswith("    "):
+                break
+            if line == "    paths:":
+                in_paths = True
+                continue
+            if line.startswith("    ") and not line.startswith("      "):
+                in_paths = False
+            if in_paths and line.strip().startswith('- "'):
+                result.append(line.strip().split('"', 2)[1])
+        return result
+
+    def routes(patterns: list[str], path: str) -> bool:
+        selected = False
+        for pattern in patterns:
+            if fnmatchcase(path, pattern.lstrip("!")):
+                selected = not pattern.startswith("!")
+        return selected
+
+    installer = "scripts/ppu-bootstrap-installer.py"
+    control = (
+        ["scripts/" + name for name in declared_tuple(installer, "REQUIRED_SCRIPTS")]
+        + ["scripts/" + name for name in declared_tuple(installer, "B3_FILES")]
+        + ["pl/hil/" + name for name in declared_tuple(installer, "ROOT_PARSER_FILES")]
+        + [name if name.startswith("software/") else "scripts/" + name
+           for name in declared_tuple(installer, "PRIVILEGED_SOURCE_INPUTS")]
+    )
+    catalog = ["software/python/" + name for name in
+               declared_tuple("scripts/ppu-runtime.py", "CATALOG_ONLY_MODULES")]
+    negatives = (
+        "utilities/plasmactl/backends/plasmactl-swpc-z2like",
+        "utilities/plasmactl/backends/plasmactl-swpc-z2like-orchestrator",
+        "utilities/plasmactl/backends/plasmactl-local-control-station",
+        "scripts/codex-cloud-worker.sh",
+        "scripts/mock-cd.py",
+        "scripts/mock-cd-browser-stack.py",
+        "scripts/render-build.sh",
+        "render.yaml",
+        "release/openocd-qualification/new-family-source-lock.json",
+        "release/physical-compatibility/catalog-only.json",
+        "data/device-catalog/production/icpn-v1-manifest.json",
+    )
+    for name, events in (
+        ("z2-ps-release.yml", ("pull_request", "push")),
+        ("ppu-bootstrap.yml", ("pull_request", "push")),
+    ):
+        source = read(name)
+        for event in events:
+            paths = paths_for(source, event)
+            for path in control:
+                if not routes(paths, path):
+                    raise SystemExit(f"{name}/{event}: shipped control-plane input not routed: {path}")
+            for path in negatives + tuple(catalog):
+                if routes(paths, path):
+                    raise SystemExit(f"{name}/{event}: non-payload input triggers release: {path}")
+            if name != "ppu-bootstrap.yml":
+                for path in ("release/product.json", "software/python/plasma_server/mock_ppu.py",
+                             "software/python/plasma_interfaces/linux_mmio.py"):
+                    if not routes(paths, path):
+                        raise SystemExit(f"{name}/{event}: actual payload input not routed: {path}")
+    for event in ("pull_request", "push"):
+        paths = paths_for(read("web-tests.yml"), event)
+        assert "**" not in paths, "branch globs are not path globs"
+        assert routes(paths, "utilities/plasmactl/backends/plasmactl-integration")
+        assert not routes(paths, "scripts/plasmactl"), (event, paths)
+        assert routes(paths, "software/web/app/devices/ic-selector.tsx")
+        catalog_paths = paths_for(read("python-icpn-sqlite.yml"), event)
+        for path in catalog:
+            assert routes(catalog_paths, path), f"{event}: excluded PS module lacks Catalog owner: {path}"
+    require_count(read("python-tests.yml"),
+                  "if: steps.wheelhouse-scope.outputs.required == 'true'", 6,
+                  owner="Controller wheelhouse test scope")
+    require(read("web-tests.yml"), "node --test software/web/tests/source-integration.test.mjs",
+            owner="SWPC integration source-only Web contract")
+
+    subprocess.run(["python3", str(ROOT / "scripts/ci/merged-validation-evidence.py"), "self-test"], check=True)
+    for workflow in ("mock-cd.yml", "web-tests.yml", "python-icpn-sqlite.yml"):
+        contract = read(workflow)
+        for event in ("pull_request", "push"):
+            assert routes(paths_for(contract, event), "scripts/ci/merged-validation-evidence.py"), (workflow, event)
+        require(contract, "Verify merged PR validation evidence", owner=workflow)
+        require(contract, "Upload exact validation evidence", owner=workflow)
+        require(contract, "github.event_name == 'push' && github.ref == 'refs/heads/main'", owner=workflow)
+        require(contract, "pull-requests: read", owner=workflow)
+    browser = read("mock-cd-browser.yml")
+    require(browser, "Main Browser verification stays live", owner="Mock Browser safety")
+    forbid(browser, "reuse-validation:", owner="Mock Browser safety")
+    for workflow in ("python-tests.yml", "ppu-release.yml"):
+        contract = read(workflow)
+        require(contract, "Upload exact validation evidence", owner=workflow)
+        require(contract, "promote-component", owner=workflow)
+        require(contract, "promotion.json", owner=workflow)
+        require(contract, "pull-requests: read", owner=workflow)
+    require(read("python-tests.yml"), "if: steps.source-evidence.outputs.reuse != 'true'", owner="PS source reuse")
+    require(read("ppu-release.yml"), "if: steps.packaging-evidence.outputs.reuse != 'true'", owner="PPU packaging reuse")
+    require(read("repository-contracts.yml"), "Record complete CBO workflow routing inventory", owner="CI inventory")
+
+
+def validate_component_job_scope() -> None:
+    """Execute the actual Workflow shell routers on synthetic Git commits."""
+    def shell(workflow: str, step: str) -> str:
+        section = read(workflow).split(f"      - name: {step}\n", 1)[1]
+        block = section.split("        run: |\n", 1)[1]
+        lines = []
+        for line in block.splitlines():
+            if line and not line.startswith("          "):
+                break
+            lines.append(line)
+        return textwrap.dedent("\n".join(lines))
+
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        env = dict(os.environ, GIT_AUTHOR_NAME="CI fixture",
+                   GIT_AUTHOR_EMAIL="ci@example.invalid", GIT_COMMITTER_NAME="CI fixture",
+                   GIT_COMMITTER_EMAIL="ci@example.invalid")
+        def git(*args: str) -> str:
+            return subprocess.check_output(["git", *args], cwd=root, env=env, text=True).strip()
+        git("init", "-q")
+        git("commit", "--allow-empty", "-qm", "base")
+        base = git("rev-parse", "HEAD")
+        output = root / "scope-output"
+        cases = (
+            ("scripts/codex-cloud-worker.sh", False, False),
+            ("scripts/mock-cd.py", False, False),
+            ("scripts/ci/component-artifact-cache.py", True, False),
+            ("software/python/tests/test_unrelated.py", False, False),
+            ("utilities/plasmactl/backends/plasmactl-integration", False, False),
+            ("software/python/plasma_manager/asgi.py", True, False),
+            ("software/python/plasma_server/mock_ppu.py", True, False),
+            ("software/python/plasma_web/catalog_sqlite_repository.py", True, False),
+            ("software/web/app/devices/ic-selector.tsx", False, True),
+        )
+        wheel = shell("python-tests.yml", "Scope Controller wheelhouse acceptance")
+        web = shell("web-tests.yml", "Scope Web build versus integration-source contract")
+        for path, wheel_expected, web_expected in cases:
+            git("reset", "--hard", base)
+            target = root / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("fixture")
+            git("add", path)
+            git("commit", "-qm", path)
+            for code, key, expected in ((wheel, "required", wheel_expected), (web, "web", web_expected)):
+                output.write_text("")
+                summary = root / "step-summary"
+                subprocess.run(["bash", "-c", code], cwd=root,
+                               env=dict(env, EVENT_NAME="push", BASE_SHA=base, PR_HEAD_SHA="",
+                                        GITHUB_OUTPUT=str(output), GITHUB_STEP_SUMMARY=str(summary)), check=True)
+                actual = output.read_text().strip()
+                assert actual == f"{key}={str(expected).lower()}", (path, actual)
+        # Unavailable comparison must fail closed to full validation.
+        for code, key in ((wheel, "required"), (web, "web")):
+            output.write_text("")
+            subprocess.run(["bash", "-c", code], cwd=root,
+                           env=dict(env, EVENT_NAME="push", BASE_SHA="0"*40, PR_HEAD_SHA="",
+                                    GITHUB_OUTPUT=str(output), GITHUB_STEP_SUMMARY=str(root / "step-summary")), check=True)
+            assert output.read_text().strip() == f"{key}=true"
+
+
 def main() -> int:
     validate_catalog_family_trigger_parity()
     validate_workstream_registry()
     validate_p1_path_filter_contracts()
+    validate_component_build_boundaries()
+    validate_component_job_scope()
+
 
     python_tests = read("python-tests.yml")
     pl_host = read("pl-z2-swd-gpio.yml")
@@ -276,6 +478,7 @@ def main() -> int:
     z2_release = read("z2-ps-release.yml")
     ai_support = read("ic-support-validation.yml")
     openocd_qualification = read("openocd-software-qualification.yml")
+    engine_workflow = read("plasma-openocd-engine.yml")
     ppu_network_trigger = (ROOT / "scripts/ci/ppu-network-trigger.py").read_text(encoding="utf-8")
 
     # Device Catalog owns user-selectable ICPN inventory. A data-only catalog
@@ -303,7 +506,7 @@ def main() -> int:
     # test and workflow path bound to the PPU release gate, and route workflow
     # changes through repository CI-boundary governance as well.
     require(
-        ppu_release,
+        z2_release,
         '".github/workflows/persistent-integration-host.yml"',
         owner="SW/PPU persistent L4 qualification",
     )
@@ -372,8 +575,9 @@ def main() -> int:
     require(python_tests, "python -m pytest -q software/python/tests", owner="SW/PPU Python/PS")
     require(pl_host, '"pl/**"', owner="SW/PPU PL host contracts")
     require(pl_host, "python3 -m pytest -q pl/tests", owner="SW/PPU PL host contracts")
-    require(ppu_release, '"scripts/ppu-release.py"', owner="SW/PPU PPU release")
-    require(ppu_release, '"scripts/ci/ppu-network-trigger.py"', owner="SW/PPU PPU network routing")
+    require(z2_release, '"scripts/ppu-release.py"', owner="SW/PPU PPU release")
+    require(z2_release, '"scripts/ci/ppu-network-trigger.py"', owner="SW/PPU PPU network routing")
+    require(ppu_release, "python scripts/ci/ppu-network-trigger.py", owner="PPU network scope execution")
     require(ppu_release, "route-ppu-network:", owner="SW/PPU PPU network routing")
     require_count(
         ppu_release,
@@ -401,7 +605,19 @@ def main() -> int:
         '"scripts/ci/ppu-network-trigger.py"',
         owner="REPO PPU network routing governance",
     )
-    require(ppu_release, '"software/python/plasma_server/**"', owner="SW/PPU PPU release")
+    require(z2_release, '"software/python/plasma_server/**"', owner="SW/PPU PPU release")
+    require(ppu_release, "  workflow_call:", owner="PPU sole producer")
+    forbid(ppu_release, "  pull_request:", owner="PPU sole producer")
+    forbid(ppu_release, "  push:", owner="PPU sole producer")
+    require_count(z2_release, "uses: ./.github/workflows/ppu-release.yml", 1,
+                  owner="PPU sole automatic producer")
+    require_count(ppu_release, "python scripts/ppu-runtime.py build", 1, owner="PPU build once")
+    require_count(ppu_release, "python scripts/ppu-release.py", 1, owner="PPU package once")
+    forbid(z2_release, "python scripts/ppu-runtime.py build", owner="Kit consumer only")
+    forbid(z2_release, "python scripts/ppu-release.py", owner="Kit consumer only")
+    require_count(ppu_release, "--release-sha256", 2, owner="Network consumers")
+    require(z2_release, "needs.ppu-release.outputs.archive_sha256", owner="Kit digest binding")
+    require(z2_release, "needs.ppu-release.outputs.artifact_name", owner="Kit same-run artifact")
     require(z2_release, '"scripts/z2-python-runtime.py"', owner="SW/PPU Z2 release")
     require(z2_release, '"software/python/plasma_server/**"', owner="SW/PPU Z2 release")
 
@@ -487,6 +703,124 @@ def main() -> int:
         3,
         owner="REPO OpenOCD qualification governance",
     )
+
+    def event_paths(workflow: str, event: str) -> list[str]:
+        section = workflow.split(f"  {event}:", 1)[1]
+        lines = []
+        for line in section.splitlines()[1:]:
+            if line.startswith("  ") and not line.startswith("    "):
+                break
+            lines.append(line)
+        return [line.strip().split('"', 2)[1] for line in lines
+                if line.strip().startswith('- "')]
+
+    # The Engine workflow is reusable/manual only. The sole automatic caller
+    # owns the union of release and Engine inputs; its scope selects actual
+    # Engine qualification independently of ordinary Catalog changes.
+    engine_scope = engine_workflow.split("          patterns = (", 1)[1].split("          )", 1)[0]
+    engine = [line.strip().strip(",").strip('"') for line in engine_scope.splitlines() if line.strip()]
+    require(engine_workflow, "  workflow_call:", owner="Engine single producer")
+    forbid(engine_workflow, "  pull_request:", owner="Engine single producer")
+    forbid(engine_workflow, "  push:", owner="Engine single producer")
+    require(z2_release, "uses: ./.github/workflows/plasma-openocd-engine.yml",
+            owner="Z2 sole Engine producer")
+    forbid(z2_release, 'bash scripts/build-plasma-openocd.sh "$RUNNER_TEMP/compile"',
+           owner="Z2 no duplicate compile")
+    for event in ("pull_request", "push"):
+        release = event_paths(z2_release, event)
+        for pattern in engine:
+            if pattern not in release:
+                raise SystemExit(f"{event}: Engine input not routed by Z2: {pattern}")
+        catalog = event_paths(icpn_tests, event)
+        cases = {
+            "data/device-catalog/production/icpn-v1-manifest.json": (True, False),
+            "data/ic-support/profiles/programming/stm32f1-xl-density-flash-v0.json": (True, False),
+            "data/ic-support/profiles/memory-geometry/stm32f103c8-64k-v0.json": (True, False),
+            "release/plasma-openocd-engine.json": (True, True),
+            "data/ic-support/target/new-target.cfg": (True, True),
+            "release/openocd-qualification/new-family-source-lock-v1.json": (True, False),
+            "release/openocd-qualification/stm32f103-xl-target-config-source-lock-v2.json": (True, True),
+            "software/native/swd/new-driver.c": (False, True),
+        }
+        qualification = event_paths(openocd_qualification, event)
+        for path, (catalog_expected, engine_expected) in cases.items():
+            catalog_seen = any(fnmatchcase(path, pattern) for pattern in catalog + qualification)
+            engine_seen = any(fnmatchcase(path, pattern) for pattern in engine)
+            if (catalog_seen, engine_seen) != (catalog_expected, engine_expected):
+                raise SystemExit(f"{event} routing mismatch: {path}: "
+                                 f"{catalog_seen}, {engine_seen}")
+    require(engine_workflow, "  workflow_dispatch:", owner="Engine manual dispatch")
+    require(icpn_tests, "Validate reusable SHA-pinned Engine evidence",
+            owner="Catalog evidence consumer")
+
+    # Exercise the actual Catalog evidence consumer with isolated corruptions.
+    validator_path = ROOT / "scripts/ci/validate-engine-qualification-evidence.py"
+    spec = importlib.util.spec_from_file_location("engine_evidence", validator_path)
+    assert spec and spec.loader
+    validator = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(validator)
+    with tempfile.TemporaryDirectory() as temp:
+        clone = Path(temp)
+        for relative in ("release/plasma-openocd-engine.json",
+                         "release/plasma-openocd-engine-artifacts.json",
+                         "data/ic-support/target/plasma_stm32f103xl.cfg"):
+            destination = clone / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / relative, destination)
+        shutil.copytree(ROOT / "release/openocd-qualification",
+                        clone / "release/openocd-qualification")
+        validator.ROOT = clone
+        validator.validate()
+        assert validator.qualified_artifact_run() is not None
+        evidence_file = clone / "release/openocd-qualification/engine-evidence-v1.json"
+        original = evidence_file.read_text()
+        evidence_file.unlink()
+        try:
+            validator.validate()
+        except (ValueError, FileNotFoundError):
+            pass
+        else:
+            raise SystemExit("missing Engine evidence accepted")
+        evidence_file.write_text(original)
+        changed = json.loads(original)
+        changed["artifacts"]["armv7l"]["artifact_sha256"] = "0" * 64
+        evidence_file.write_text(json.dumps(changed))
+        assert validator.qualified_artifact_run() is None
+        try:
+            validator.validate()
+        except ValueError:
+            pass
+        else:
+            raise SystemExit("mismatched Engine artifact accepted")
+        evidence_file.write_text(original)
+        # Historical x86 must not force a current x86 pin rebuild, but its
+        # report bytes remain mandatory and immutable by digest.
+        pin_file = clone / "release/plasma-openocd-engine-artifacts.json"
+        original_pins = pin_file.read_text()
+        pins = json.loads(original_pins)
+        pins["artifacts"]["x86_64"]["artifact_sha256"] = "f" * 64
+        pin_file.write_text(json.dumps(pins))
+        validator.validate()
+        pin_file.write_text(original_pins)
+        historical = clone / "release/openocd-qualification/engine-evidence/x86_64.json"
+        original_historical = historical.read_bytes()
+        historical.write_bytes(original_historical + b" ")
+        try:
+            validator.validate()
+        except ValueError:
+            pass
+        else:
+            raise SystemExit("corrupt historical x86 evidence accepted")
+        historical.write_bytes(original_historical)
+        changed = json.loads(original)
+        changed["source_reviewed_capabilities"].pop()
+        evidence_file.write_text(json.dumps(changed))
+        try:
+            validator.validate()
+        except ValueError:
+            pass
+        else:
+            raise SystemExit("missing Target CFG/Flash Driver capability accepted")
 
     print("CI workstream/domain-boundary contract PASS")
     return 0

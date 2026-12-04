@@ -1,50 +1,116 @@
 name: PLASMA Unified OpenOCD Engine (build, reproducibility, qualification)
 
-# ADR-0011 / U1. Builds the single Production Engine (OpenOCD upstream 5088db4c
-# + plasma_swd + plasma_ extension CFG) for x86_64 and ARMv7. Each architecture
-# is built twice on independent runners, and both results must match the pin.
-# The workflow also checks that a cached compile is reused (repackaged without
-# recompiling) and runs Host-only, air-gapped qualification. It never touches a
-# PPU, FPGA or DUT; the Runtime Kit ships the pinned ARMv7 engine (z2-ps-release).
+# ADR-0011 / U1. ARMv7 is the single Production Engine. Reuse the exact
+# pinned artifact, then the sealed compile for identical compile inputs.
+# All automatic CI uses one replica; only explicit reproducibility dispatch
+# forces two independent cold replicas. Cached equality is not fresh
+# reproducibility. The Z2 release workflow calls this sole producer; the exact
+# pin is always verified, with fresh qualification on Engine changes/cache miss.
+# Fixed distro x86 OpenOCD is a separate dummy/RPC test tool in Python CI.
+# Never touches a PPU, FPGA or DUT.
 
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - "release/plasma-openocd-engine.json"
-      - "release/plasma-openocd-engine-artifacts.json"
-      - "scripts/build-plasma-openocd.sh"
-      - "scripts/package-plasma-openocd.sh"
-      - "scripts/openocd-runtime.py"
-      - "scripts/ci/inject-plasma-openocd5088-native.py"
-      - "scripts/z2/plasma_swd_site_admission.py"
-      - "software/native/swd/**"
-      - "software/native/pin_router/**"
-      - "data/ic-support/target/plasma_stm32f103xl.cfg"
-      - "software/python/tests/test_plasma_openocd_engine_v3.py"
-      - ".github/workflows/plasma-openocd-engine.yml"
-  push:
-    branches: [main]
-    paths:
-      - "release/plasma-openocd-engine.json"
-      - "release/plasma-openocd-engine-artifacts.json"
-      - "scripts/build-plasma-openocd.sh"
-      - "scripts/package-plasma-openocd.sh"
-      - "scripts/openocd-runtime.py"
-      - "scripts/ci/inject-plasma-openocd5088-native.py"
-      - "scripts/z2/plasma_swd_site_admission.py"
-      - "software/native/swd/**"
-      - "software/native/pin_router/**"
-      - "data/ic-support/target/plasma_stm32f103xl.cfg"
-      - ".github/workflows/plasma-openocd-engine.yml"
+    inputs:
+      reproducibility:
+        description: 'Force two independent ARMv7 builds (bypass caches)'
+        type: boolean
+        required: false
+        default: false
+  workflow_call:
+    inputs:
+      reproducibility:
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
+  actions: read
 
 env:
   BINFMT_IMAGE: docker.io/tonistiigi/binfmt@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
 
 jobs:
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      replicas: ${{ steps.policy.outputs.replicas }}
+      force_repro: ${{ steps.policy.outputs.force_repro }}
+      qualification: ${{ steps.policy.outputs.qualification }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Decide ARMv7 replica policy
+        id: policy
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          REQUEST_REPRO: ${{ inputs.reproducibility == true }}
+        run: |
+          python3 - <<'PY'
+          import fnmatch, json, os, re, subprocess
+
+          # One canonical Engine-qualification path set. Family Source Locks
+          # are reviewed Catalog evidence; only the XL lock consumed directly
+          # by the Engine qualifier is a fresh Engine qualification trigger.
+          patterns = (
+              "release/plasma-openocd-engine.json",
+              "release/plasma-openocd-engine-artifacts.json",
+              "scripts/build-plasma-openocd.sh",
+              "scripts/package-plasma-openocd.sh",
+              "scripts/openocd-runtime.py",
+              "scripts/ppu_site_engine.py",
+              "scripts/ci/validate-engine-qualification-evidence.py",
+              "scripts/ci/inject-plasma-openocd5088-native.py",
+              "scripts/z2/plasma_swd_site_admission.py",
+              "software/native/swd/**",
+              "software/native/pin_router/**",
+              "data/ic-support/target/**",
+              "release/openocd-qualification/stm32f103-xl-target-config-source-lock-v2.json",
+              "software/python/tests/test_plasma_openocd_engine_v3.py",
+              "software/python/tests/test_native_openocd_ci_cache_contract.py",
+              "software/python/tests/test_openocd_release_cache_contract.py",
+              ".github/workflows/plasma-openocd-engine.yml",
+          )
+
+          def git(*args):
+              return subprocess.check_output(["git", *args], stderr=subprocess.PIPE).decode()
+
+          event = os.environ["EVENT_NAME"]
+          requested = event == "workflow_dispatch" and os.environ["REQUEST_REPRO"] == "true"
+          # Source/toolchain/recipe changes affect cache identity, not replica count.
+          replicas = ["a", "b"] if requested else ["a"]
+          qualification = True  # unknown or manual scope fails closed
+          try:
+              head = os.environ["PR_HEAD_SHA"]
+              base = os.environ["BASE_SHA"]
+              compare = None
+              if event == "pull_request" and re.fullmatch(r"[0-9a-f]{40}", head):
+                  parents = git("rev-list", "--parents", "-n", "1", "HEAD").split()
+                  if len(parents) == 3 and parents[2] == head:
+                      compare = parents[1]
+                  elif parents[0] == head and re.fullmatch(r"[0-9a-f]{40}", base):
+                      compare = git("merge-base", base, head).strip()
+              elif event == "push" and re.fullmatch(r"[0-9a-f]{40}", base):
+                  compare = base
+              if compare:
+                  changed = git("diff", "--name-only", "--no-renames", compare, "HEAD").splitlines()
+                  qualification = any(fnmatch.fnmatchcase(p, pattern)
+                                      for p in changed for pattern in patterns)
+          except (subprocess.CalledProcessError, OSError):
+              qualification = True
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print("replicas=" + json.dumps(replicas, separators=(",", ":")), file=out)
+              print("force_repro=" + str(requested).lower(), file=out)
+              print("qualification=" + str(qualification).lower(), file=out)
+          print(f"ARMv7 replica policy: {replicas}; explicit={requested}; qualification={qualification}")
+          PY
+
   unit:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -57,27 +123,22 @@ jobs:
         run: |
           python -m pip install pytest
           bash -n scripts/build-plasma-openocd.sh
-          python -m pytest -q software/python/tests/test_plasma_openocd_engine_v3.py
+          python -m pytest -q software/python/tests/test_plasma_openocd_engine_v3.py software/python/tests/test_native_openocd_ci_cache_contract.py
 
   build:
+    needs: scope
     runs-on: ubuntu-latest
     timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
-        architecture: [x86_64, armv7l]
-        replica: [a, b]
+        architecture: [armv7l]
+        replica: ${{ fromJSON(needs.scope.outputs.replicas) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Set up QEMU for ARMv7
-        if: matrix.architecture == 'armv7l'
-        uses: docker/setup-qemu-action@v4
-        with:
-          image: ${{ env.BINFMT_IMAGE }}
-          platforms: arm
       - name: Compile identity (cache key, known before building)
         id: key
         env:
@@ -88,11 +149,52 @@ jobs:
             --inputs release/plasma-openocd-engine.json --architecture "$ARCH" \
             | python -c 'import json,sys; print(json.load(sys.stdin)["build_inputs_sha256"])')"
           echo "build_inputs_sha256=$key" >> "$GITHUB_OUTPUT"
-      - name: Compile without cache (independent replica)
+          read -r pinned_bi pinned_artifact < <(python -c '
+          import json,sys
+          p=json.load(open("release/plasma-openocd-engine-artifacts.json"))["artifacts"][sys.argv[1]]
+          print(p["build_inputs_sha256"],p["artifact_sha256"])' "$ARCH")
+          [[ "$pinned_artifact" =~ ^[0-9a-f]{64}$ ]]
+          echo "artifact_sha256=$pinned_artifact" >> "$GITHUB_OUTPUT"
+          if [ "$key" = "$pinned_bi" ]; then
+            echo "pin_matches=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "pin_matches=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Restore the pinned ARMv7 engine artifact
+        id: artifact-cache
+        if: needs.scope.outputs.force_repro != 'true' && steps.key.outputs.pin_matches == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/engine
+          key: plasma-openocd-engine-artifact-v1-armv7l-${{ steps.key.outputs.artifact_sha256 }}
+      - name: Restore qualified ARMv7 artifact by immutable pin
+        id: qualified-artifact
+        if: needs.scope.outputs.force_repro != 'true' && steps.artifact-cache.outputs.cache-hit != 'true' && steps.key.outputs.pin_matches == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/ci/validate-engine-qualification-evidence.py --restore-armv7-artifact "$RUNNER_TEMP/engine" >> "$GITHUB_OUTPUT"
+      - name: Restore sealed ARMv7 compile by exact input identity
+        id: compile-cache
+        if: needs.scope.outputs.force_repro != 'true' && steps.artifact-cache.outputs.cache-hit != 'true' && steps.qualified-artifact.outputs.restored != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/compile
+          key: plasma-openocd-compile-v1-armv7l-${{ steps.key.outputs.build_inputs_sha256 }}-${{ github.run_id }}
+          restore-keys: |
+            plasma-openocd-compile-v1-armv7l-${{ steps.key.outputs.build_inputs_sha256 }}-
+      - name: Set up QEMU for cold ARMv7 compile
+        if: steps.artifact-cache.outputs.cache-hit != 'true' && steps.qualified-artifact.outputs.restored != 'true' && steps.compile-cache.outputs.cache-matched-key == ''
+        uses: docker/setup-qemu-action@v4
+        with:
+          image: ${{ env.BINFMT_IMAGE }}
+          platforms: arm
+      - name: Compile ARMv7 on cold miss or explicit reproducibility
+        if: steps.artifact-cache.outputs.cache-hit != 'true' && steps.qualified-artifact.outputs.restored != 'true' && steps.compile-cache.outputs.cache-matched-key == ''
         env:
           ARCH: ${{ matrix.architecture }}
         run: bash scripts/build-plasma-openocd.sh "$RUNNER_TEMP/compile" "$ARCH"
       - name: Package (pinned image), verify, prove non-compile repacks reuse the binary
+        if: steps.artifact-cache.outputs.cache-hit != 'true' && steps.qualified-artifact.outputs.restored != 'true'
         env:
           ARCH: ${{ matrix.architecture }}
         run: |
@@ -127,12 +229,39 @@ jobs:
           cp "$RUNNER_TEMP"/pkg/engine/* "$RUNNER_TEMP/compile/compile.json" \
             "$RUNNER_TEMP/compile/toolchain.txt" "$RUNNER_TEMP/compile/integration.patch" \
             "$RUNNER_TEMP/engine/"
-      - name: Save verified compile for reuse (replica a)
-        if: matrix.replica == 'a'
-        uses: actions/cache/save@v4
+      - name: Verify candidate and record actual reuse mode
+        env:
+          ARTIFACT_HIT: ${{ steps.artifact-cache.outputs.cache-hit }}
+          QUALIFIED_HIT: ${{ steps.qualified-artifact.outputs.restored }}
+          COMPILE_MATCH: ${{ steps.compile-cache.outputs.cache-matched-key }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=("$RUNNER_TEMP"/engine/plasma-openocd-*-linux-armv7l.tar.gz)
+          test "${#files[@]}" -eq 1
+          python scripts/openocd-runtime.py verify "${files[0]}" --sidecar "${files[0]}.sha256"
+          python scripts/openocd-runtime.py check-pin "${files[0]}" --sidecar "${files[0]}.sha256" --pins release/plasma-openocd-engine-artifacts.json
+          if [ "$ARTIFACT_HIT" = true ]; then
+            mode=PINNED_ARTIFACT_REUSED
+          elif [ "$QUALIFIED_HIT" = true ]; then
+            mode=QUALIFIED_ARTIFACT_REUSED
+          elif [ -n "$COMPILE_MATCH" ]; then
+            mode=SEALED_COMPILE_REUSED
+          else
+            mode=COLD_COMPILE
+          fi
+          echo "$mode" | tee "$RUNNER_TEMP/engine/build-mode.txt"
+      - name: Preserve cold compile permissions for verified publication
+        if: matrix.replica == 'a' && steps.artifact-cache.outputs.cache-hit != 'true' && steps.qualified-artifact.outputs.restored != 'true' && steps.compile-cache.outputs.cache-matched-key == ''
+        run: tar -cf "$RUNNER_TEMP/sealed-compile.tar" -C "$RUNNER_TEMP/compile" .
+      - name: Transfer cold compile from replica a for verified cache publication
+        if: matrix.replica == 'a' && steps.artifact-cache.outputs.cache-hit != 'true' && steps.qualified-artifact.outputs.restored != 'true' && steps.compile-cache.outputs.cache-matched-key == ''
+        uses: actions/upload-artifact@v4
         with:
-          path: ${{ runner.temp }}/compile
-          key: plasma-openocd-compile-v1-${{ matrix.architecture }}-${{ steps.key.outputs.build_inputs_sha256 }}-${{ github.run_id }}
+          name: plasma-openocd-sealed-compile-armv7l-a
+          path: ${{ runner.temp }}/sealed-compile.tar
+          if-no-files-found: error
+          retention-days: 1
       - uses: actions/upload-artifact@v4
         with:
           name: plasma-openocd-${{ matrix.architecture }}-${{ matrix.replica }}
@@ -141,13 +270,15 @@ jobs:
           retention-days: 30
 
   compare:
-    needs: build
+    needs: [scope, build]
+    outputs:
+      artifact_reused: ${{ steps.compare.outputs.artifact_reused }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        architecture: [x86_64, armv7l]
+        architecture: [armv7l]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -167,44 +298,103 @@ jobs:
             --inputs release/plasma-openocd-engine.json --architecture "$ARCH" \
             | python -c 'import json,sys; print(json.load(sys.stdin)["build_inputs_sha256"])')"
           echo "build_inputs_sha256=$key" >> "$GITHUB_OUTPUT"
-      - name: Restore the verified compile by its identity
-        id: cache
-        uses: actions/cache/restore@v4
-        with:
-          path: ${{ runner.temp }}/compile
-          key: plasma-openocd-compile-v1-${{ matrix.architecture }}-${{ steps.key.outputs.build_inputs_sha256 }}-${{ github.run_id }}
-          fail-on-cache-miss: true
-      - name: Replicas identical, cached compile repackages identically, pin exact
+      - name: Verify pinned primary and any required independent replica
+        id: compare
         env:
           ARCH: ${{ matrix.architecture }}
+          FORCE_REPRO: ${{ needs.scope.outputs.force_repro }}
         run: |
           set -euo pipefail
-          a="$(ls "$RUNNER_TEMP"/repro/plasma-openocd-$ARCH-a/plasma-openocd-*.tar.gz)"
-          b="$(ls "$RUNNER_TEMP"/repro/plasma-openocd-$ARCH-b/plasma-openocd-*.tar.gz)"
-          sha_a="$(sha256sum "$a" | cut -d' ' -f1)"; sha_b="$(sha256sum "$b" | cut -d' ' -f1)"
-          echo "$ARCH replica a=$sha_a b=$sha_b"
-          if [ "$sha_a" != "$sha_b" ]; then
-            echo "::error::$ARCH unified engine is not reproducible"
-            diff "$RUNNER_TEMP"/repro/plasma-openocd-$ARCH-a/toolchain.txt \
-                 "$RUNNER_TEMP"/repro/plasma-openocd-$ARCH-b/toolchain.txt || true
-            exit 1
-          fi
+          primary="$RUNNER_TEMP/repro/plasma-openocd-$ARCH-a"
+          secondary="$RUNNER_TEMP/repro/plasma-openocd-$ARCH-b"
+          a="$(ls "$primary"/plasma-openocd-*.tar.gz)"
+          mode_a="$(cat "$primary/build-mode.txt")"
+          case "$mode_a" in COLD_COMPILE|SEALED_COMPILE_REUSED|PINNED_ARTIFACT_REUSED|QUALIFIED_ARTIFACT_REUSED) ;; *) exit 1 ;; esac
+          python scripts/openocd-runtime.py verify "$a" --sidecar "$a.sha256"
+          python scripts/openocd-runtime.py check-pin "$a" --sidecar "$a.sha256" --pins release/plasma-openocd-engine-artifacts.json
+          case "$FORCE_REPRO" in
+            true)
+              b="$(ls "$secondary"/plasma-openocd-*.tar.gz)"
+              mode_b="$(cat "$secondary/build-mode.txt")"
+              test "$mode_a" = COLD_COMPILE
+              test "$mode_b" = COLD_COMPILE
+              python scripts/openocd-runtime.py verify "$b" --sidecar "$b.sha256"
+              python scripts/openocd-runtime.py check-pin "$b" --sidecar "$b.sha256" --pins release/plasma-openocd-engine-artifacts.json
+              test "$(sha256sum "$a" | cut -d' ' -f1)" = "$(sha256sum "$b" | cut -d' ' -f1)"
+              echo "ARMv7 independent cold replicas identical"
+              ;;
+            false)
+              test ! -e "$secondary"
+              echo "ARMv7 routine single replica: $mode_a; no fresh independent reproducibility claim"
+              ;;
+            *) exit 1 ;;
+          esac
+          cold=false
+          if [ "$mode_a" = COLD_COMPILE ]; then cold=true; fi
+          echo "cold=$cold" >> "$GITHUB_OUTPUT"
+          artifact_reused=false
+          if [ "$mode_a" = PINNED_ARTIFACT_REUSED ] || [ "$mode_a" = QUALIFIED_ARTIFACT_REUSED ]; then artifact_reused=true; fi
+          echo "artifact_reused=$artifact_reused" >> "$GITHUB_OUTPUT"
+          publish_cache=true
+          if [ "$mode_a" = PINNED_ARTIFACT_REUSED ]; then publish_cache=false; fi
+          echo "publish_cache=$publish_cache" >> "$GITHUB_OUTPUT"
+          echo "artifact_sha256=$(sha256sum "$a" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          mkdir -p "$RUNNER_TEMP/engine"
+          cp "$a" "$a.sha256" "$RUNNER_TEMP/engine/"
+          engine_id="$(basename "$a" "-linux-$ARCH.tar.gz")"
+          echo "engine_id=${engine_id#plasma-openocd-}" >> "$GITHUB_OUTPUT"
+      - name: Retrieve pin-verified cold compile
+        if: steps.compare.outputs.cold == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: plasma-openocd-sealed-compile-armv7l-a
+          path: ${{ runner.temp }}/compile-transfer
+      - name: Verify transferred sealed compile before publication
+        if: steps.compare.outputs.cold == 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/compile"
+          tar -xf "$RUNNER_TEMP/compile-transfer/sealed-compile.tar" -C "$RUNNER_TEMP/compile"
           bash scripts/package-plasma-openocd.sh "$RUNNER_TEMP/compile" "$RUNNER_TEMP/reused"
           c="$(ls "$RUNNER_TEMP"/reused/engine/plasma-openocd-*.tar.gz)"
-          test "$(sha256sum "$c" | cut -d' ' -f1)" = "$sha_a"
-          echo "cache reuse: identical artifact without recompiling"
-          cat "$a.manifest.json"
-          python scripts/openocd-runtime.py check-pin "$a" --sidecar "$a.sha256" \
-            --pins release/plasma-openocd-engine-artifacts.json
+          python scripts/openocd-runtime.py check-pin "$c" --sidecar "$c.sha256" --pins release/plasma-openocd-engine-artifacts.json
+          test "$(sha256sum "$c" | cut -d' ' -f1)" = "${{ steps.compare.outputs.artifact_sha256 }}"
+      - name: Save pin-verified sealed compile (trusted main only)
+        if: >-
+          steps.compare.outputs.cold == 'true' && github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/compile
+          key: plasma-openocd-compile-v1-armv7l-${{ steps.key.outputs.build_inputs_sha256 }}-${{ github.run_id }}
+      - name: Save pinned ARMv7 artifact (trusted main only)
+        if: >-
+          steps.compare.outputs.publish_cache == 'true' && github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/engine
+          key: plasma-openocd-engine-artifact-v1-armv7l-${{ steps.compare.outputs.artifact_sha256 }}
+
+      - name: Upload the Kit-pinned Unified engine
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-openocd-${{ steps.compare.outputs.engine_id }}-linux-armv7l-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/engine/plasma-openocd-*-linux-armv7l.tar.gz
+            ${{ runner.temp }}/engine/plasma-openocd-*-linux-armv7l.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 14
 
   qualify:
-    needs: build
+    needs: [scope, build, compare]
+    if: needs.scope.outputs.qualification == 'true' || needs.compare.outputs.artifact_reused != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
-        architecture: [x86_64, armv7l]
+        architecture: [armv7l]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -246,29 +436,6 @@ jobs:
                 --output /evidence/unified-engine-qualification-$ARCH.json
               chown -R $(id -u):$(id -g) /evidence"
           cat "$RUNNER_TEMP/evidence/unified-engine-qualification-$ARCH.json"
-      - name: Tcl RPC worker against the unified engine (x86_64)
-        if: matrix.architecture == 'x86_64'
-        run: |
-          set -euo pipefail
-          python -m pip install -e "./software/python[dev]"
-          extract="$RUNNER_TEMP/rpc"
-          mkdir -p "$extract"
-          tar -xzf "$(ls "$RUNNER_TEMP"/unified/plasma-openocd-*-linux-x86_64.tar.gz)" -C "$extract"
-          export PLASMA_TEST_OPENOCD="$extract/plasma-openocd/payload/bin/openocd"
-          export PLASMA_TEST_OPENOCD_SCRIPTS="$extract/plasma-openocd/payload/share/openocd/scripts"
-          # The engine targets Ubuntu 22.04 (libgpiod.so.2); runners are 24.04.
-          compat="$RUNNER_TEMP/jammy-libgpiod"
-          mkdir -p "$compat"
-          docker run --rm --platform linux/amd64 --volume "$compat:/out" ubuntu:22.04 bash -euxo pipefail -c '
-            export DEBIAN_FRONTEND=noninteractive
-            apt-get update
-            apt-get install -y --no-install-recommends libgpiod2
-            cp -a /usr/lib/x86_64-linux-gnu/libgpiod.so.2* /out/'
-          export LD_LIBRARY_PATH="$compat"
-          ldd "$PLASMA_TEST_OPENOCD"
-          ! ldd "$PLASMA_TEST_OPENOCD" | grep -q "not found"
-          "$PLASMA_TEST_OPENOCD" --version 2>&1 | grep -q 'Open On-Chip Debugger 0.12.0+dev'
-          python -m pytest -q software/python/tests/test_openocd_rpc_worker_real.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -24,7 +24,8 @@ test("Mock runtime settings are server-owned and exposed under Engineering Setti
 
 test("Mock UI preserves the 0.1 percent and 4 MiB configuration contract", () => {
   assert.match(panelSource, /step=\{0\.1\}/);
-  assert.match(panelSource, /max=\{4096\}/);
+  assert.match(panelSource, /const maxImageKiB = mockFleet \? 1024 : 4096;/);
+  assert.match(panelSource, /max=\{maxImageKiB\}/);
   assert.match(panelSource, /Applied Configuration/);
   assert.match(panelSource, /error_rate_per_mille: Math\.round\(Number\(event\.target\.value\) \* 10\)/);
 });

@@ -107,7 +107,14 @@ def _programming(value: Any) -> dict[str, Any] | None:
         _require(isinstance(variants, list) and bool(variants), "missing sector variants")
         projected_variants = []
         for variant in variants:
-            projected = _fields(variant, ("bank_mode", "db1m"))
+            projected = _fields(variant, ("bank_mode", "db1m", "ndbank"))
+            if "ndbank" in projected:
+                ndbank = projected["ndbank"]
+                _require(ndbank is None and projected.get("bank_mode") == "single"
+                         or type(ndbank) is int and
+                         ((ndbank == 1 and projected.get("bank_mode") == "single")
+                          or (ndbank == 0 and projected.get("bank_mode") == "dual")),
+                         "invalid nDBANK variant")
             sectors = variant.get("sectors")
             _require(isinstance(sectors, list) and bool(sectors), "missing sectors")
             projected["sectors"] = [_fields(sector, (

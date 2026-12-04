@@ -4,13 +4,15 @@ on:
   pull_request:
     paths:
       - "scripts/plasma-codex-host-provision.sh"
-      - "scripts/plasma-codex-worker-readiness.py"
+      - "tools/engineering/provisioning/plasma-codex-host-provision.sh"
+      - "tools/engineering/provisioning/plasma-codex-worker-readiness.py"
       - ".github/workflows/plasma-codex-worker-provisioning.yml"
   push:
     branches: [main]
     paths:
       - "scripts/plasma-codex-host-provision.sh"
-      - "scripts/plasma-codex-worker-readiness.py"
+      - "tools/engineering/provisioning/plasma-codex-host-provision.sh"
+      - "tools/engineering/provisioning/plasma-codex-worker-readiness.py"
       - ".github/workflows/plasma-codex-worker-provisioning.yml"
 
 permissions:
@@ -31,8 +33,8 @@ jobs:
           bash scripts/plasma-codex-host-provision.sh --help
       - name: Python source and isolated unit probes
         run: |
-          python3 -m py_compile scripts/plasma-codex-worker-readiness.py
-          python3 scripts/plasma-codex-worker-readiness.py --self-test
+          python3 -m py_compile tools/engineering/provisioning/plasma-codex-worker-readiness.py
+          python3 tools/engineering/provisioning/plasma-codex-worker-readiness.py --self-test
       - name: Confirm no provisioning or hardware ran
         run: |
           echo "PASS: host-only syntax/self-tests. No --apply, sudo, runner registration, Codex login or hardware operation." >> "$GITHUB_STEP_SUMMARY"

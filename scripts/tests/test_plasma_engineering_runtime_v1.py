@@ -100,7 +100,7 @@ class RuntimeContracts(unittest.TestCase):
                 runtime.require_reviewed_activation(path, activation)
         self.assertIn(
             "require_reviewed_activation(",
-            (ROOT / "scripts/plasma_engineering_runtime_v1.py").read_text(),
+            (ROOT / "tools/engineering/dispatch/plasma_engineering_runtime_v1.py").read_text(),
         )
 
     def test_both_path_bindings_and_digest(self):
@@ -255,7 +255,7 @@ class RuntimeContracts(unittest.TestCase):
         yml = WORKFLOW.read_text()
         self.assertIn("workflow_dispatch:", yml)
         self.assertIn("PLASMA_ENGINEERING_DISPATCH_ENABLED", yml)
-        self.assertIn("plasma-engineering-claims", (ROOT / "scripts/plasma_engineering_runtime_v1.py").read_text())
+        self.assertIn("plasma-engineering-claims", (ROOT / "tools/engineering/dispatch/plasma_engineering_runtime_v1.py").read_text())
         self.assertIn("createRef", yml)
         self.assertIn("plasma-dispatch-isolated", yml)
         self.assertIn("persist-credentials: false", yml)
@@ -291,18 +291,90 @@ class RuntimeContracts(unittest.TestCase):
             self.assertNotIn("self-hosted", job)
             self.assertIn("ref: " + "$" + "{{ needs.development-authorize.outputs.trusted_sha }}", job)
             self.assertIn("persist-credentials: false", job)
-            self.assertIn("require('./scripts/plasma_dispatch_run_tracking.cjs')", job)
+            self.assertIn("require('./tools/engineering/runtime/plasma_dispatch_run_tracking.cjs')", job)
         self.assertEqual(workflow.count("issues: write"), 2)
         self.assertIn("always() &&", final)
         self.assertIn("needs.development-execute.result", final)
         self.assertIn("needs.development-codex.result", final)
-        self.assertIn("needs: [development-authorize, development-track-register, development-execute, development-codex]", final)
+        self.assertIn("needs: [development-authorize, development-track-register, development-execute, development-codex, development-hosted-dispatch]", final)
         for name, end in (("development-execute", "development-codex"),
                           ("development-codex", "authorize")):
             job = workflow.split("  " + name + ":\n", 1)[1].split(
                 "  " + end + ":\n", 1)[0]
             self.assertNotIn("development-track-", job)
             self.assertNotIn("issues: write", job)
+
+    def test_atomic_hosted_claim_mocked_api_rejects_replay(self):
+        import textwrap
+        workflow = WORKFLOW.read_text()
+        job = workflow.split("  development-claim:\n", 1)[1].split("  development-hosted-dispatch:\n", 1)[0]
+        script = job.split("          script: |\n", 1)[1].split("      - uses:", 1)[0]
+        script = textwrap.dedent(script)
+        source = r'''
+const assert=require("assert"), fs=require("fs"), os=require("os"), path=require("path");
+const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor;
+const script=Buffer.from(process.argv[1],"base64").toString();
+const sha="a".repeat(40), digest="b".repeat(64), cid="123", ref=`refs/heads/plasma-engineering-claims/981/workflow-${cid}-${digest.slice(0,16)}-r1`;
+process.env.A2_CLAIM_REF=ref; process.env.A2_PINNED_SHA=sha; process.env.A2_WORK_ORDER_SHA256=digest;
+process.env.A2_COMMENT_ID=cid; process.env.CLAIM_CAPABILITY="workflow-dispatch"; process.env.GITHUB_RUN_ATTEMPT="1";
+process.env.RUNNER_TEMP=fs.mkdtempSync(path.join(os.tmpdir(),"plasma-claim-test-"));
+const context={eventName:"issue_comment",actor:"physicslu",repo:{owner:"physicslu",repo:"plasma"},issue:{number:981},sha,runId:1,
+ payload:{issue:{},action:"created",comment:{id:123,user:{login:"physicslu"}}}};
+let creates=0, exists=false; const github={rest:{git:{createRef:async x=>{creates++; if(exists) throw Error("duplicate"); exists=true; assert.equal(x.ref,ref)},getRef:async()=>({data:{ref,object:{sha}}})}}};
+const run=new AsyncFunction("github","context","core","require",script);
+(async()=>{await run(github,context,{setOutput(){}},require); assert.equal(creates,1);
+ await assert.rejects(run(github,context,{setOutput(){}},require),/duplicate/); assert.equal(creates,2);
+ process.env.GITHUB_RUN_ATTEMPT="2"; await assert.rejects(run(github,context,{setOutput(){}},require),/DENIED/); assert.equal(creates,2);
+ fs.rmSync(process.env.RUNNER_TEMP,{recursive:true});
+})().catch(e=>{console.error(e);process.exitCode=1});
+'''
+        import base64
+        encoded = base64.b64encode(script.encode()).decode()
+        result = subprocess.run(["node", "-e", source, encoded], text=True, capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_hosted_dispatch_mocked_api_and_permission_isolation(self):
+        workflow = WORKFLOW.read_text()
+        job = workflow.split("  development-hosted-dispatch:\n", 1)[1].split("  development-execute:\n", 1)[0]
+        self.assertIn("runs-on: ubuntu-24.04", job)
+        self.assertIn("actions: write", job)
+        self.assertNotIn("self-hosted", job)
+        self.assertNotIn("path: candidate", job)
+        self.assertEqual(workflow.count("actions: write"), 1)
+        self.assertIn("github.run_attempt == 1", job)
+        self.assertIn("needs.development-claim.result == 'success'", job)
+        self.assertIn("retries: 0", job)
+        source = r'''
+const assert = require("assert");
+const {dispatch} = require(process.argv[1]);
+const sha="a".repeat(40), context={eventName:"issue_comment",actor:"physicslu",repo:{owner:"physicslu",repo:"plasma"},sha};
+const request={workflow:"ppu-bootstrap.yml",ref:"main",inputs:{}};
+const env={GITHUB_RUN_ATTEMPT:"1",DISPATCH_SHA:sha,DISPATCH_REQUEST:Buffer.from(JSON.stringify(request)).toString("base64")};
+let posts=0, mode="ok", branch=sha;
+const github={rest:{repos:{getBranch:async()=>({data:{commit:{sha:branch}}})},actions:{createWorkflowDispatch:async args=>{
+  posts++; assert.equal(args.owner,"physicslu"); assert.equal(args.ref,"main");
+  if(mode!=="ok" && mode!=="details") throw Object.assign(Error(),mode==="network"?{}:{status:Number(mode)});
+  return mode==="details" ? {status:200,data:{workflow_run_id:12345}} : {status:204};
+}}}};
+(async()=>{
+ assert.equal(await dispatch({github,context,env}),"ACCEPTED"); assert.equal(posts,1);
+ mode="details"; let notice="";
+ assert.equal(await dispatch({github,context,env,core:{notice:v=>{notice=v}}}),"ACCEPTED");
+ assert.equal(notice,"WORKFLOW_DISPATCH_RUN_ID=12345"); assert.equal(posts,2);
+ for(const [m,want] of [["403","DENIED"],["500","UNKNOWN"],["429","UNKNOWN"],["network","UNKNOWN"]]) {
+   mode=m; const n=posts; assert.equal(await dispatch({github,context,env}),want); assert.equal(posts,n+1);
+ }
+ branch="b".repeat(40); const n=posts; assert.equal(await dispatch({github,context,env}),"DENIED"); assert.equal(posts,n);
+ branch=sha;
+ for(const r of [{...request,ref:sha},{...request,workflow:"deploy.yml"},{...request,inputs:{x:"y"}}]) {
+   assert.equal(await dispatch({github,context,env:{...env,DISPATCH_REQUEST:Buffer.from(JSON.stringify(r)).toString("base64")}}),"DENIED");
+ }
+ assert.equal(await dispatch({github,context,env:{...env,GITHUB_RUN_ATTEMPT:"2"}}),"DENIED"); assert.equal(posts,n);
+})().catch(e=>{console.error(e);process.exitCode=1});
+'''
+        result = subprocess.run(["node", "-e", source, str(ROOT / "tools/engineering/runtime/plasma_hosted_workflow_dispatch.cjs")],
+                                text=True, capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_run_tracking_actual_js_with_fake_issue_api(self):
         # Execute the same trusted JS used by the hosted jobs; never contact
@@ -385,6 +457,9 @@ const data=c=>JSON.parse(c.body.split("\x60\x60\x60json\n")[1].split("\n\x60\x60
   assert.equal(data(comments[1]).status,"CANCELLED");
   await invoke({GITHUB_RUN_ATTEMPT:"3",TRACK_PHASE:"FINAL",TRACK_PATH2_RESULT:"skipped"});
   assert.equal(data(comments[2]).status,"NOT_RUN");
+  await invoke({GITHUB_RUN_ATTEMPT:"4",TRACK_PHASE:"FINAL",TRACK_PATH:"path2-cli",TRACK_CAPABILITY:"workflow-dispatch",TRACK_HOSTED_RESULT:"success"});
+  assert.equal(data(comments[3]).execution_job,"development-hosted-dispatch");
+  assert.equal(data(comments[3]).status,"COMPLETED");
   // An owner or arbitrary user cannot impersonate the bot tracker.
   const forged={id:90001,body:first.body,user:{login:"physicslu",type:"User"}};
   comments.unshift(forged);
@@ -414,13 +489,13 @@ const data=c=>JSON.parse(c.body.split("\x60\x60\x60json\n")[1].split("\n\x60\x60
   }
   assert.equal(calls,reads);
   github.rest.issues.createComment=async()=>{throw Error("simulated API failure")};
-  await assert.rejects(invoke({GITHUB_RUN_ATTEMPT:"4"}),/simulated API failure/);
+  await assert.rejects(invoke({GITHUB_RUN_ATTEMPT:"5"}),/simulated API failure/);
   assert.equal(writes.length,before);
   console.log("RUN_TRACKING_CONTRACT_PASS");
 })().catch(e=>{console.error(e);process.exitCode=1});
 '''
         result = subprocess.run(
-            ["node", "-e", source, str(ROOT / "scripts/plasma_dispatch_run_tracking.cjs")],
+            ["node", "-e", source, str(ROOT / "tools/engineering/runtime/plasma_dispatch_run_tracking.cjs")],
             text=True, capture_output=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("RUN_TRACKING_CONTRACT_PASS", result.stdout)

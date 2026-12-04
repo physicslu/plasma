@@ -1,0 +1,58 @@
+{
+  "schema_version": "0.1.0",
+  "status": "reviewed_source_only",
+  "provider_source_lock_id": "plasma-openocd-stm32f3-5088-draft-v1",
+  "profile_id": "stm32f3-32k-2kpage-v1",
+  "kind": "memory_geometry",
+  "scope": {
+    "manufacturer": "STMicroelectronics",
+    "flash_kib": 32,
+    "page_size_bytes": 2048
+  },
+  "evidence": [
+    {
+      "source_id": "st_rm0365_rev8_f3",
+      "sections": [
+        "4.1–4.2.1 pp.62–63 main Flash organization",
+        "4.2.3–4.2.4 pp.67–68 halfword programming and page erase",
+        "pp.72–74,84 RDP and WRP",
+        "pp.1049–1050 DEV_ID; p.1072 Flash size register"
+      ]
+    },
+    {
+      "source_id": "st_ds9896_rev8_f3",
+      "sections": [
+        "Table 2 p.10 exact density and SRAM",
+        "Table 13 p.39 PA13/PA14 package columns",
+        "Table 23 p.57 electrical and clock conditions",
+        "Table 46 p.82 Flash timing",
+        "Table 83 p.135 ordering"
+      ]
+    },
+    {
+      "source_id": "st_rm0366_rev5_f3",
+      "sections": [
+        "p.46 Flash organization"
+      ]
+    },
+    {
+      "source_id": "st_ds9895_rev8_f3",
+      "sections": [
+        "p.82 2 KiB page and 16-bit programming"
+      ]
+    }
+  ],
+  "data": {
+    "main_flash_start": "0x08000000",
+    "main_flash_size_bytes": 32768,
+    "main_flash_end": "0x8007fff",
+    "page_size_bytes": 2048,
+    "page_count": 16,
+    "erase_granularity_bytes": 2048,
+    "program_granularity_bytes": 2
+  },
+  "acceptance_boundary": {
+    "programming_qualification_state": "SUPPORTED",
+    "runtime_execution_authorized": false
+  }
+}

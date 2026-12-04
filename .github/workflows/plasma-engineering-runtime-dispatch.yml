@@ -20,17 +20,29 @@ on:
     paths:
       - ".github/workflows/plasma-engineering-runtime-dispatch.yml"
       - "scripts/plasma_engineering_runtime_v1.py"
+      - "tools/engineering/dispatch/plasma_engineering_runtime_v1.py"
       - "scripts/plasma_development_dispatch.py"
-      - "scripts/plasma_dispatch_run_tracking.cjs"
+      - "scripts/plasma_engineering_dispatch_v1.py"
+      - "tools/engineering/dispatch/plasma_engineering_dispatch_v1.py"
+      - "scripts/plasma_codex_native_preflight.py"
+      - "tools/engineering/access/plasma_codex_native_preflight.py"
+      - "scripts/plasma_trusted_z2_ci_artifact.py"
+      - "tools/engineering/runtime/plasma_trusted_z2_ci_artifact.py"
+      - "tools/engineering/runtime/plasma_dispatch_run_tracking.cjs"
+      - "tools/engineering/runtime/plasma_hosted_workflow_dispatch.cjs"
       - "scripts/plasma_host_observe.py"
       - "scripts/plasma_engineering_monitor.py"
+      - "tools/engineering/monitoring/plasma_engineering_monitor.py"
+      - "tools/engineering/monitoring/plasma-engineering-monitor.sh"
       - "scripts/plasma_engineering_activity.py"
+      - "tools/engineering/monitoring/plasma_engineering_activity.py"
       - "scripts/tests/test_plasma_engineering_monitor.py"
       - "scripts/tests/test_plasma_development_dispatch.py"
       - "scripts/tests/test_plasma_development_blocking.py"
       - "scripts/plasma_vivado_host_build.py"
       - "scripts/tests/test_plasma_vivado_host_build_contracts.py"
       - "scripts/plasma_path2_persistent_lease.py"
+      - "tools/engineering/runtime/plasma_path2_persistent_lease.py"
       - "scripts/z2/plasma-path2-root-entry"
       - "pl/hil/fpga_image_root.py"
       - "pl/hil/fpga_image_guard.py"
@@ -52,16 +64,28 @@ on:
     paths:
       - ".github/workflows/plasma-engineering-runtime-dispatch.yml"
       - "scripts/plasma_engineering_runtime_v1.py"
+      - "tools/engineering/dispatch/plasma_engineering_runtime_v1.py"
       - "scripts/plasma_development_dispatch.py"
-      - "scripts/plasma_dispatch_run_tracking.cjs"
+      - "scripts/plasma_engineering_dispatch_v1.py"
+      - "tools/engineering/dispatch/plasma_engineering_dispatch_v1.py"
+      - "scripts/plasma_codex_native_preflight.py"
+      - "tools/engineering/access/plasma_codex_native_preflight.py"
+      - "scripts/plasma_trusted_z2_ci_artifact.py"
+      - "tools/engineering/runtime/plasma_trusted_z2_ci_artifact.py"
+      - "tools/engineering/runtime/plasma_dispatch_run_tracking.cjs"
+      - "tools/engineering/runtime/plasma_hosted_workflow_dispatch.cjs"
       - "scripts/plasma_engineering_monitor.py"
+      - "tools/engineering/monitoring/plasma_engineering_monitor.py"
+      - "tools/engineering/monitoring/plasma-engineering-monitor.sh"
       - "scripts/plasma_engineering_activity.py"
+      - "tools/engineering/monitoring/plasma_engineering_activity.py"
       - "scripts/tests/test_plasma_engineering_monitor.py"
       - "scripts/tests/test_plasma_development_dispatch.py"
       - "scripts/tests/test_plasma_development_blocking.py"
       - "scripts/plasma_vivado_host_build.py"
       - "scripts/tests/test_plasma_vivado_host_build_contracts.py"
       - "scripts/plasma_path2_persistent_lease.py"
+      - "tools/engineering/runtime/plasma_path2_persistent_lease.py"
       - "scripts/z2/plasma-path2-root-entry"
       - "pl/hil/fpga_image_root.py"
       - "pl/hil/fpga_image_guard.py"
@@ -191,11 +215,12 @@ jobs:
           TRACK_TRUSTED_SHA: ${{ needs.development-authorize.outputs.trusted_sha }}
           TRACK_PINNED_SHA: ${{ needs.development-authorize.outputs.pinned_sha }}
           TRACK_PATH: ${{ needs.development-authorize.outputs.execution_path }}
+          TRACK_CAPABILITY: ${{ needs.development-authorize.outputs.execution_capability }}
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
             try {
-              const {track} = require('./scripts/plasma_dispatch_run_tracking.cjs');
+              const {track} = require('./tools/engineering/runtime/plasma_dispatch_run_tracking.cjs');
               await track({github, context, core, env: process.env});
             } catch (_) {
               core.setFailed('PLASMA_RUN_TRACKING_FAILED');
@@ -203,7 +228,7 @@ jobs:
 
   development-track-finalize:
     # Observability only: never a prerequisite of Path 2 or Path 3 execution.
-    needs: [development-authorize, development-track-register, development-execute, development-codex]
+    needs: [development-authorize, development-track-register, development-execute, development-codex, development-hosted-dispatch]
     if: >-
       always() &&
       github.event_name == 'issue_comment' &&
@@ -228,13 +253,15 @@ jobs:
           TRACK_TRUSTED_SHA: ${{ needs.development-authorize.outputs.trusted_sha }}
           TRACK_PINNED_SHA: ${{ needs.development-authorize.outputs.pinned_sha }}
           TRACK_PATH: ${{ needs.development-authorize.outputs.execution_path }}
+          TRACK_CAPABILITY: ${{ needs.development-authorize.outputs.execution_capability }}
           TRACK_PATH2_RESULT: ${{ needs.development-execute.result }}
           TRACK_PATH3_RESULT: ${{ needs.development-codex.result }}
+          TRACK_HOSTED_RESULT: ${{ needs.development-hosted-dispatch.result }}
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
             try {
-              const {track} = require('./scripts/plasma_dispatch_run_tracking.cjs');
+              const {track} = require('./tools/engineering/runtime/plasma_dispatch_run_tracking.cjs');
               await track({github, context, core, env: process.env});
             } catch (_) {
               core.setFailed('PLASMA_RUN_TRACKING_FAILED');
@@ -272,6 +299,7 @@ jobs:
       comment_id: ${{ steps.approve.outputs.comment_id }}
       claim_ref: ${{ steps.approve.outputs.claim_ref }}
       work_order_sha256: ${{ steps.approve.outputs.work_order_sha256 }}
+      workflow_dispatch_base64: ${{ steps.approve.outputs.workflow_dispatch_base64 }}
     steps:
       - name: Checkout trusted main dispatcher
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -354,6 +382,9 @@ jobs:
                         "monitor_summary","monitor_stage","monitor_phase",
                         "artifact_run_id","artifact_source_sha"):
                   f.write(f"{k}={data.get(k,'')}\n")
+              if "workflow_dispatch" in data:
+                  packed=base64.b64encode(json.dumps(data["workflow_dispatch"],separators=(",",":")).encode()).decode()
+                  f.write(f"workflow_dispatch_base64={packed}\n")
               # Pass only the minimal, already-verified PR identity snapshot.
               # No second PR API client or runner is required on SWPC.
               if data["pr_number"]:
@@ -375,13 +406,14 @@ jobs:
           PY
 
   development-claim:
-    # A2 only: hosted atomic Git ref creation is the one-shot idempotency gate.
+    # Hosted atomic Git ref creation is the one-shot idempotency gate.
     # If ruleset or GitHub token cannot prove CREATE/readback, fail closed.
     needs: development-authorize
     if: >-
       github.event_name == 'issue_comment' &&
       needs.development-authorize.result == 'success' &&
-      needs.development-authorize.outputs.task_id == 'hil-a2-cpu-only' &&
+      (needs.development-authorize.outputs.task_id == 'hil-a2-cpu-only' ||
+       needs.development-authorize.outputs.execution_capability == 'workflow-dispatch') &&
       github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -391,7 +423,7 @@ jobs:
       claim_ref: ${{ steps.claim.outputs.claim_ref }}
       work_order_sha256: ${{ steps.claim.outputs.work_order_sha256 }}
     steps:
-      - name: Atomically claim exact Owner A2 comment and pinned Work Order
+      - name: Atomically claim exact Owner comment and pinned Work Order
         id: claim
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
         env:
@@ -399,6 +431,7 @@ jobs:
           A2_PINNED_SHA: ${{ needs.development-authorize.outputs.pinned_sha }}
           A2_WORK_ORDER_SHA256: ${{ needs.development-authorize.outputs.work_order_sha256 }}
           A2_COMMENT_ID: ${{ needs.development-authorize.outputs.comment_id }}
+          CLAIM_CAPABILITY: ${{ needs.development-authorize.outputs.execution_capability }}
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
@@ -406,6 +439,7 @@ jobs:
             const sha = process.env.A2_PINNED_SHA;
             const digest = process.env.A2_WORK_ORDER_SHA256;
             const cid = process.env.A2_COMMENT_ID;
+            const kind = process.env.CLAIM_CAPABILITY === 'workflow-dispatch' ? 'workflow' : 'a2';
             if (context.eventName !== 'issue_comment' ||
                 context.actor !== 'physicslu' ||
                 context.repo.owner !== 'physicslu' ||
@@ -419,7 +453,7 @@ jobs:
                 !/^[0-9a-f]{40}$/.test(sha) || sha !== context.sha ||
                 !/^[0-9a-f]{64}$/.test(digest) ||
                 !/^[1-9][0-9]*$/.test(cid) ||
-                ref !== `refs/heads/plasma-engineering-claims/981/a2-${cid}-${digest.slice(0,16)}-r1`) {
+                ref !== `refs/heads/plasma-engineering-claims/981/${kind}-${cid}-${digest.slice(0,16)}-r1`) {
               throw new Error('A2_CLAIM_AUTHORIZATION_DENIED');
             }
             // Atomic create: a duplicate/ambiguous failure never retries.
@@ -433,7 +467,7 @@ jobs:
             }
             const evidence = {
               status: 'CLAIM_CREATED_AND_READBACK',
-              schema: 'plasma.hil.a2.claim.v1',
+              schema: kind === 'a2' ? 'plasma.hil.a2.claim.v1' : 'plasma.workflow-dispatch.claim.v1',
               claim_ref: ref,
               main_sha: sha,
               work_order_sha256: digest,
@@ -456,6 +490,41 @@ jobs:
           path: ${{ runner.temp }}/plasma-a2-claim.json
           if-no-files-found: warn
           retention-days: 14
+
+  development-hosted-dispatch:
+    needs: [development-authorize, development-claim]
+    if: >-
+      always() && github.event_name == 'issue_comment' && github.run_attempt == 1 &&
+      needs.development-authorize.result == 'success' &&
+      needs.development-authorize.outputs.execution_path == 'path2-cli' &&
+      needs.development-authorize.outputs.execution_capability == 'workflow-dispatch' &&
+      needs.development-claim.result == 'success' &&
+      needs.development-claim.outputs.claim_ref == needs.development-authorize.outputs.claim_ref &&
+      needs.development-claim.outputs.work_order_sha256 == needs.development-authorize.outputs.work_order_sha256
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Checkout trusted dispatch helper
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.development-authorize.outputs.trusted_sha }}
+          persist-credentials: false
+      - name: Dispatch reviewed workflow once
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        env:
+          DISPATCH_REQUEST: ${{ needs.development-authorize.outputs.workflow_dispatch_base64 }}
+          DISPATCH_SHA: ${{ needs.development-authorize.outputs.pinned_sha }}
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          retries: 0
+          script: |
+            const {dispatch} = require('./tools/engineering/runtime/plasma_hosted_workflow_dispatch.cjs');
+            const result = await dispatch({github, context, env: process.env, core});
+            core.notice('WORKFLOW_DISPATCH_' + result);
+            if (result !== 'ACCEPTED') core.setFailed('WORKFLOW_DISPATCH_' + result);
 
   development-execute:
     # Path 2 invokes its trusted Root operation provider; no automatic chaining.

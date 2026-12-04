@@ -12,6 +12,7 @@ import unittest
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/"scripts"))
 import plasma_engineering_dispatch_v1 as core
+sys.path.insert(0, str(ROOT / "tools/engineering/contracts"))
 import plasma_engineering_gate1_executor as gate
 
 POLICY=ROOT/"specs/engineering-dispatch/capabilities-v1.json"
@@ -162,13 +163,13 @@ class Gate1ExecutorContracts(unittest.TestCase):
                         "plasma-codex-la2016-diagnose.yml"):
             self.assertFalse((OLD_WFS/retired).exists())
         self.assertTrue((OLD_WFS/"plasma-codex-software-mvp.yml").is_file())
-        src=(ROOT/"scripts/plasma_engineering_gate1_executor.py").read_text()
+        src=(ROOT/"tools/engineering/contracts/plasma_engineering_gate1_executor.py").read_text()
         for forbidden in ("import subprocess","urllib.request","os.system(", "paramiko",
                           "create_ref(", "run_codex("):
             self.assertNotIn(forbidden,src)
 
     def test_offline_cli_never_runs_hardware(self):
-        cli=ROOT/"scripts/plasma_engineering_gate1_executor.py"
+        cli=ROOT/"tools/engineering/contracts/plasma_engineering_gate1_executor.py"
         result=subprocess.run([sys.executable,str(cli),"--work-order",str(EXAMPLE),
                "--policy",str(POLICY),"--executor","chatgpt"],
                capture_output=True,text=True,timeout=8)

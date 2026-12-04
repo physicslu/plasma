@@ -41,6 +41,42 @@ test("Control Station root and retired /ppu route never expose the legacy Site M
   await expect(page.getByText("PPU CONTROL", { exact: true })).toHaveCount(0);
 });
 
+test("standalone PMode Mock submits one Manager Batch without an IC selection or uploaded image", async ({ page, request }) => {
+  test.setTimeout(150_000);
+  const traffic = observeManagedTraffic(page);
+  await page.goto("/fleet/mock");
+  await expect(page.locator("main[data-mock-only=true]")).toBeVisible();
+  await expect(page.getByText("MOCK RESULT · Simulation only")).toBeVisible();
+  await expect(page.locator(".productionTreePpu")).toHaveCount(2);
+  await expect(page.locator(".productionTreePpu").first()).toContainText("MOCK ·");
+  await expect(page.getByLabel("Mock Runtime Settings")).toBeVisible();
+  // Fresh Mock mode has defaults without an IC selection or uploaded file.
+  await expect(page.locator('[data-image-source="mock_generated"]')).toContainText("KiB");
+  await expect(page.locator(".productionTreePpu").filter({ hasText: managed.ppuA })).toContainText(`${managed.ppuASites}/${managed.ppuASites} Sites`);
+  await expect(page.locator(".productionTreePpu").filter({ hasText: managed.ppuB })).toContainText(`${managed.ppuBSites}/${managed.ppuBSites} Sites`);
+  const start = page.getByRole("button", { name: /START PROGRAMMING/ });
+  await expect(start).toBeEnabled({ timeout: 30_000 });
+  expect(traffic.batches).toEqual([]);
+  await start.click();
+  await expect.poll(() => traffic.batches.length, { timeout: 15_000 }).toBe(1);
+  const sent = traffic.batches[0];
+  expect(sent.body.icpn).toBe("STM32F103C8T6");
+  expect(sent.body.operations).toEqual(["erase", "program", "verify"]);
+  expect(sent.body.retry_limit).toBe(0);
+  expect(sent.body.targets).toEqual(expect.arrayContaining([
+    { ppu_alias: managed.ppuA, site_ids: Array.from({ length: managed.ppuASites }, (_, i) => i + 1) },
+    { ppu_alias: managed.ppuB, site_ids: Array.from({ length: managed.ppuBSites }, (_, i) => i + 1) },
+  ]));
+  expect(sent.body.targets).toHaveLength(2);
+  expect(sent.body.image_filename).toBe("mock-default.bin");
+  await expect.poll(() => sent.batchId, { timeout: 15_000 }).toMatch(/^[0-9a-f]{32}$/);
+  const batch = await settledManagerBatch(request, sent.batchId!, 90_000);
+  expect(batch.outcome).toBe("PASS");
+  expect(batch.units).toHaveLength(managed.ppuASites + managed.ppuBSites);
+  expect(traffic.batches).toHaveLength(1);
+  expect(traffic.legacy).toEqual([]);
+});
+
 test("Manager-managed PPU goes offline and recovers without reviving direct PPU Console ownership", async ({ page, request }) => {
   const alias = managed.ppuB;
   const traffic = observeManagedTraffic(page);

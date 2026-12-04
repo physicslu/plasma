@@ -6,6 +6,21 @@ const MAX_MANAGED_REQUEST_BYTES = 24 * 1024 * 1024;
 const MANAGER_TIMEOUT_MS = 130_000;
 const MANAGER_SELECTION_TIMEOUT_MS = 5_000;
 const MANAGED_PPU_SELECTION_COOKIE = "plasma-manager-ppu-alias";
+const PUBLIC_MOCK_ALIAS = "render-demo-ppu";
+
+export function publicMockDemo(): boolean {
+  return process.env.PLASMA_PUBLIC_MOCK_DEMO === "1";
+}
+
+export function publicMockDenied(): Response {
+  return json(403, { ok: false, error: {
+    code: "public_mock_only", message: "Public Demo is restricted to its built-in Mock PPU",
+  } });
+}
+
+export function publicMockAliasAllowed(alias: string): boolean {
+  return !publicMockDemo() || alias === PUBLIC_MOCK_ALIAS || /^render-demo-ppu-0[2-8]$/.test(alias);
+}
 const MANAGED_BINARY_GET_PATHS = [
   /^\/api\/jobs\/[^/]+\/files\/[^/]+$/,
   /^\/api\/engineering\/targets\/[^/]+\/[^/]+\/api\/jobs\/[^/]+\/files\/[^/]+$/,
@@ -112,6 +127,7 @@ export async function managerPpuAliasIsCommissioned(alias: string): Promise<bool
 }
 
 export async function resolveManagerPpuAlias(request: Request): Promise<string> {
+  if (publicMockDemo()) return PUBLIC_MOCK_ALIAS;
   const browserSelection = requestPpuAlias(request);
   if (browserSelection) return browserSelection;
 
@@ -225,6 +241,7 @@ async function relayManagerRequest(
     }
   }
 
+  let releaseMutation: (() => void) | undefined;
   try {
     const headers = forwardedHeaders(request);
     headers.delete("X-Plasma-Catalog-Publisher");
@@ -232,6 +249,13 @@ async function relayManagerRequest(
       const publisherToken = process.env.PLASMA_CATALOG_PUBLISH_TOKEN;
       if (!publisherToken) return json(503, { ok: false, error: { message: "Catalog publisher is not configured" } });
       headers.set("X-Plasma-Catalog-Publisher", publisherToken);
+    }
+    if (publicMockDemo() && bodyAllowed) {
+      // Load the demo-only gate only on a public mutation, not on product reads.
+      const { beginPublicDemoMutation, publicDemoMutationDenied } = await import("../../public-demo-session");
+      const lease = beginPublicDemoMutation(request);
+      if (!lease) return publicDemoMutationDenied();
+      releaseMutation = lease;
     }
     const response = await fetch(`${managerBase}${target}`, {
       method: request.method,
@@ -253,10 +277,14 @@ async function relayManagerRequest(
       ok: false,
       error: { code: "manager_unavailable", message: "Manager command path is unavailable" },
     });
+  } finally {
+    releaseMutation?.();
   }
 }
 
 export async function relayManagerPpuRequest(request: Request, targetPath: string): Promise<Response> {
+  if (publicMockDemo() && request.method !== "GET" &&
+      !(request.method === "POST" && targetPath === "/api/mock/runtime")) return publicMockDenied();
   if (!targetPath.startsWith("/api/")) {
     return json(404, {
       ok: false,
@@ -264,9 +292,30 @@ export async function relayManagerPpuRequest(request: Request, targetPath: strin
     });
   }
 
+  const incoming = new URL(request.url);
   let ppuAlias: string;
   try {
-    ppuAlias = await resolveManagerPpuAlias(request);
+    if (targetPath === "/api/mock/runtime" && incoming.searchParams.get("scope") === "mock-fleet") {
+      // Never let a physical PPU cookie choose the shared Mock settings owner.
+      const response = await fetch(`${managerApiBase()}/api/fleet`, {
+        cache: "no-store", signal: AbortSignal.timeout(MANAGER_SELECTION_TIMEOUT_MS),
+      });
+      if (!response.ok) throw new Error("Manager Mock Fleet unavailable");
+      const fleet = await response.json() as { ppus?: Array<{alias?: string; ppu_class?: string}> };
+      const aliases = (fleet.ppus ?? []).filter(ppu => ppu.ppu_class === "mock")
+        .map(ppu => ppu.alias ?? "").filter(validPpuAlias);
+      const configured = publicMockDemo() ? PUBLIC_MOCK_ALIAS
+        : process.env.PLASMA_MANAGER_MOCK_SETTINGS_ALIAS?.trim();
+      const selected = configured || (await resolveManagerPpuAlias(request).catch(() => ""));
+      const owner = configured ? configured : aliases.includes(selected) ? selected : aliases.sort()[0];
+      if (!owner || !aliases.includes(owner) || !publicMockAliasAllowed(owner)) {
+        throw new Error("No enrollment-proven Mock settings owner");
+      }
+      ppuAlias = owner;
+      incoming.searchParams.delete("scope");
+    } else {
+      ppuAlias = await resolveManagerPpuAlias(request);
+    }
   } catch {
     return json(503, {
       ok: false,
@@ -274,7 +323,6 @@ export async function relayManagerPpuRequest(request: Request, targetPath: strin
     });
   }
 
-  const incoming = new URL(request.url);
   const target = `/api/ppus/${encodeURIComponent(ppuAlias)}/gateway${targetPath}${incoming.search}`;
   const bodyAllowed = request.method !== "GET" && request.method !== "HEAD";
   return await relayManagerRequest(
@@ -293,6 +341,8 @@ export async function relayManagerPpuAliasRequest(
   targetPath: string,
 ): Promise<Response> {
   const normalizedAlias = alias.trim();
+  if (!publicMockAliasAllowed(normalizedAlias)) return publicMockDenied();
+  if (publicMockDemo() && request.method !== "GET") return publicMockDenied();
   if (!validPpuAlias(normalizedAlias)) {
     return json(400, {
       ok: false,
@@ -336,6 +386,7 @@ export async function relayManagerDeviceSearchRequest(request: Request): Promise
 }
 
 export async function relayManagerCatalogManagementRequest(request: Request, action: string): Promise<Response> {
+  if (publicMockDemo() && request.method !== "GET") return publicMockDenied();
   if (!/^(official|search|export|diff|validate|validate-official|local|delete-local|link-local-official|stage|publish|rollback|evidence)?$/.test(action)) {
     return json(404, { ok: false, error: { message: "unknown Catalog action" } });
   }
@@ -357,6 +408,7 @@ export async function relayManagerCatalogManagementRequest(request: Request, act
 }
 
 export async function relayManagerRegistryRequest(request: Request, alias?: string): Promise<Response> {
+  if (publicMockDemo() && (request.method !== "GET" || (alias && !publicMockAliasAllowed(alias)))) return publicMockDenied();
   if (!["GET", "POST", "PATCH", "DELETE"].includes(request.method)) {
     return json(405, {
       ok: false,
@@ -379,6 +431,7 @@ export async function relayManagerNetworkCommissioningRequest(
   alias: string,
 ): Promise<Response> {
   const normalizedAlias = alias.trim();
+  if (publicMockDemo()) return publicMockDenied();
   if (!validPpuAlias(normalizedAlias)) {
     return json(400, {
       ok: false,
@@ -467,7 +520,7 @@ export function issueManagerEventsSession(request: Request): Response {
   if (request.method !== "POST" || !sseRequestAllowed(request, config.origin)) {
     return json(403, { ok: false, error: { message: "SSE request denied" } });
   }
-  if (!sseEqual(request.headers.get("Authorization") ?? "", "Bearer " + config.reader)) {
+  if (!publicMockDemo() && !sseEqual(request.headers.get("Authorization") ?? "", "Bearer " + config.reader)) {
     return json(401, { ok: false, error: { message: "SSE authorization required" } });
   }
   const expires = Math.floor(Date.now() / 1000) + SSE_SESSION_SECONDS;

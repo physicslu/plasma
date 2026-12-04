@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { readSearchHistory, saveSearchHistory, rememberSearch, removeSearch } from "./search-history";
 import { useI18n } from "../i18n";
 import {
   searchDevices,
+  type DeviceSearchResponse,
   type DeviceSearchResult,
 } from "../device-catalog-api";
 import "./devices.css";
@@ -43,8 +44,7 @@ function openOcdTagState(device: DeviceSearchResult): OpenOcdTagState {
   if (device.backend.mapping_status === "rejected") return "rejected";
   if (device.backend.mapping_status !== "no_mapping") return "unknown";
   if (
-    device.backend.mapping_status === "no_mapping"
-    && !device.backend.target_config
+    !device.backend.target_config
     && device.catalog.scope === "production_admitted"
     && device.backend_candidate?.status === "research_only"
     && device.backend_candidate.production_mapping_status === "no_mapping"
@@ -75,10 +75,10 @@ function softwareQualificationLabel(state: string | undefined, zh: boolean): str
   return state ?? (zh ? "未提供" : "Unavailable");
 }
 
-function catalogLevelLabel(level: 1 | 2 | 3, zh: boolean): string {
-  if (level === 1) return zh ? "L1 · Programming Candidate" : "L1 · Programming Candidate";
-  if (level === 2) return zh ? "L2 · Programmable" : "L2 · Programmable";
-  return zh ? "L3 · PLASMA Verified" : "L3 · PLASMA Verified";
+function catalogLevelLabel(level: 1 | 2 | 3): string {
+  if (level === 1) return "L1 · Programming Candidate";
+  if (level === 2) return "L2 · Programmable";
+  return "L3 · PLASMA Verified";
 }
 
 function cardLevelLabel(level: 1 | 2 | 3): string {
@@ -162,15 +162,16 @@ function formatClock(
 }
 
 const SEARCH_PAGE_SIZE = 30;
+const EMPTY_RESULTS: Pick<DeviceSearchResponse, "results" | "local_results" | "total_count"> = {
+  results: [], local_results: [], total_count: 0,
+};
 
 export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
   const { locale } = useI18n();
   const zh = locale === "zh-TW";
   const [query, setQuery] = useState("");
   const [levelFilter, setLevelFilter] = useState<CatalogLevelFilter>("all");
-  const [results, setResults] = useState<DeviceSearchResult[]>([]);
-  const [localResults, setLocalResults] = useState<NonNullable<import("../device-catalog-api").DeviceSearchResponse["local_results"]>>([]);
-  const [totalCount, setTotalCount] = useState(0);
+  const [searchResult, setSearchResult] = useState(EMPTY_RESULTS);
   const [pageOffset, setPageOffset] = useState(0);
   const [selected, setSelected] = useState<DeviceSearchResult | null>(null);
   const [catalogSize, setCatalogSize] = useState<number | null>(null);
@@ -181,6 +182,11 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
   const [historyIndex, setHistoryIndex] = useState(-1);
   const historyId = useId();
   const showHistory = historyOpen && !query.trim();
+  const { results, total_count: totalCount } = searchResult;
+  const localResults = usage === "lookup" ? (searchResult.local_results ?? []) : [];
+  const levels: Array<1 | 2 | 3> = useMemo(() => usage === "picker"
+    ? [2, 3]
+    : levelFilter === "all" ? [1, 2, 3] : [levelFilter], [levelFilter, usage]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setHistory(readSearchHistory()), 0);
@@ -206,14 +212,11 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
 
   useEffect(() => {
     const controller = new AbortController();
-    const levels: Array<1 | 2 | 3> = usage === "picker"
-      ? [2, 3]
-      : levelFilter === "all" ? [1, 2, 3] : [levelFilter];
     void searchDevices("", { limit: 1, levels, signal: controller.signal })
       .then(payload => setCatalogSize(payload.catalog_size))
       .catch(() => undefined);
     return () => controller.abort();
-  }, [levelFilter, usage]);
+  }, [levels]);
 
   useEffect(() => {
     const normalized = query.trim();
@@ -224,9 +227,6 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
       setLoading(true);
       setError(null);
       try {
-        const levels: Array<1 | 2 | 3> = usage === "picker"
-          ? [2, 3]
-          : levelFilter === "all" ? [1, 2, 3] : [levelFilter];
         const payload = await searchDevices(normalized, {
           limit: SEARCH_PAGE_SIZE,
           offset: pageOffset,
@@ -234,15 +234,11 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
           signal: controller.signal,
         });
         if (controller.signal.aborted) return;
-        setResults(payload.results);
-        setLocalResults(usage === "lookup" ? (payload.local_results ?? []) : []);
-        setTotalCount(payload.total_count);
+        setSearchResult(payload);
         setCatalogSize(payload.catalog_size);
       } catch (searchError) {
         if (controller.signal.aborted) return;
-        setResults([]);
-        setLocalResults([]);
-        setTotalCount(0);
+        setSearchResult(EMPTY_RESULTS);
         setError(searchError instanceof Error ? searchError.message : "Device search failed");
       } finally {
         if (!controller.signal.aborted) setLoading(false);
@@ -253,26 +249,22 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [levelFilter, pageOffset, query, usage]);
+  }, [levels, pageOffset, query]);
 
   function updateQuery(value: string) {
     setQuery(value);
     setHistoryIndex(-1);
     setHistoryOpen(!value.trim());
-    setResults([]);
-    setLocalResults([]);
-    setTotalCount(0);
-    setPageOffset(0);
-    setSelected(null);
-    setError(null);
-    setLoading(false);
+    resetSearch();
   }
 
   function updateLevelFilter(value: CatalogLevelFilter) {
     setLevelFilter(value);
-    setResults([]);
-    setLocalResults([]);
-    setTotalCount(0);
+    resetSearch();
+  }
+
+  function resetSearch() {
+    setSearchResult(EMPTY_RESULTS);
     setPageOffset(0);
     setSelected(null);
     setError(null);
@@ -722,7 +714,7 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
                   <>
                     <div><dt>Core Model</dt><dd>{selected.microchip_ic_information.core_model}</dd></div>
                     <div><dt>{zh ? "原廠身分證據" : "Manufacturer identity evidence"}</dt><dd>{selected.microchip_ic_information.identity_state} · {zh ? "資訊完整性" : "Information complete"}: {selected.microchip_ic_information.information_complete ? "YES" : "NO"}{selected.microchip_ic_information.source.pdf_revision ? ` · ${selected.microchip_ic_information.source.pdf_revision} p.${selected.microchip_ic_information.source.pdf_printed_pages?.join(" / ") ?? "—"}` : ""}</dd></div>
-                    <div><dt>Catalog Level</dt><dd>{catalogLevelLabel(selected.catalog_level, zh)}</dd></div>
+                    <div><dt>Catalog Level</dt><dd>{catalogLevelLabel(selected.catalog_level)}</dd></div>
                     <div><dt>Programming Qualification</dt><dd>{selected.programming_qualification?.state ?? selected.microchip_ic_information.programming_state} · {selected.catalog_level >= 2 ? (zh ? "已達 L2" : "Level 2 reached") : (zh ? "尚未取得 L2" : "Level 2 not reached")}</dd></div>
                     <div><dt>PLASMA Verification</dt><dd>{selected.catalog_level === 3 ? "L3 VERIFIED" : selected.microchip_ic_information.compatibility_state} · {selected.catalog_level === 3 ? (zh ? "已達 L3" : "Level 3 reached") : (zh ? "尚未取得 L3" : "Level 3 not reached")}</dd></div>
                   </>

@@ -7,6 +7,9 @@ on:
     branches: [main]
     paths:
       - "data/device-catalog/**"
+      - "data/ic-support/profiles/programming/**"
+      - "data/ic-support/profiles/memory-geometry/**"
+      - "data/ic-support/target/**"
       - "software/python/plasma_web/device_catalog*.py"
       - "software/python/plasma_web/catalog_sqlite*.py"
       - "software/python/plasma_web/legacy_device_selector.py"
@@ -20,6 +23,11 @@ on:
       - "software/python/plasma_web/openocd_software_qualification.py"
       - "software/python/plasma_web/nxp_kl25_qualification.py"
       - "release/plasma-openocd-engine.json"
+      - "release/plasma-openocd-engine-artifacts.json"
+      - "scripts/ci/validate-engine-qualification-evidence.py"
+      - "scripts/ci/component-artifact-cache.py"
+      - "scripts/ci/merged-validation-evidence.py"
+      - "scripts/control-station-runtime.py"
       - "release/openocd-qualification/**"
       - "release/physical-compatibility/**"
       - "software/python/plasma_core/manufacturer_device_basic.py"
@@ -37,9 +45,24 @@ on:
       - "software/python/tests/test_route_evidence_admission.py"
       - "software/python/tests/test_physical_compatibility_l3.py"
       - ".github/workflows/python-icpn-sqlite.yml"
+      - "software/python/plasma_core/ic_support.py"
+      - "software/python/plasma_web/route_evidence_admission.py"
+      - "software/python/plasma_web/catalog_promotion_framework.py"
+      - "software/python/plasma_web/nxp_manufacturer_device_evidence.py"
+      - "software/python/plasma_web/nxp_mcxa_route_evidence.py"
+      - "software/python/plasma_web/microchip_phase1_admission_guard.py"
+      - "software/python/plasma_web/microchip_pic32mx_route_evidence.py"
+      - "software/python/plasma_web/microchip_saml1x_route_evidence.py"
+      - "software/python/plasma_web/microchip_upstream_openocd_evidence.py"
+      - "software/python/plasma_web/c5_host_loader_guard.py"
+      - "software/python/plasma_web/h5_host_readback_guard.py"
+
   pull_request:
     paths:
       - "data/device-catalog/**"
+      - "data/ic-support/profiles/programming/**"
+      - "data/ic-support/profiles/memory-geometry/**"
+      - "data/ic-support/target/**"
       - "software/python/plasma_web/device_catalog*.py"
       - "software/python/plasma_web/catalog_sqlite*.py"
       - "software/python/plasma_web/legacy_device_selector.py"
@@ -53,6 +76,11 @@ on:
       - "software/python/plasma_web/openocd_software_qualification.py"
       - "software/python/plasma_web/nxp_kl25_qualification.py"
       - "release/plasma-openocd-engine.json"
+      - "release/plasma-openocd-engine-artifacts.json"
+      - "scripts/ci/validate-engine-qualification-evidence.py"
+      - "scripts/ci/component-artifact-cache.py"
+      - "scripts/ci/merged-validation-evidence.py"
+      - "scripts/control-station-runtime.py"
       - "release/openocd-qualification/**"
       - "release/physical-compatibility/**"
       - "software/python/plasma_core/manufacturer_device_basic.py"
@@ -70,6 +98,18 @@ on:
       - "software/python/tests/test_route_evidence_admission.py"
       - "software/python/tests/test_physical_compatibility_l3.py"
       - ".github/workflows/python-icpn-sqlite.yml"
+      - "software/python/plasma_core/ic_support.py"
+      - "software/python/plasma_web/route_evidence_admission.py"
+      - "software/python/plasma_web/catalog_promotion_framework.py"
+      - "software/python/plasma_web/nxp_manufacturer_device_evidence.py"
+      - "software/python/plasma_web/nxp_mcxa_route_evidence.py"
+      - "software/python/plasma_web/microchip_phase1_admission_guard.py"
+      - "software/python/plasma_web/microchip_pic32mx_route_evidence.py"
+      - "software/python/plasma_web/microchip_saml1x_route_evidence.py"
+      - "software/python/plasma_web/microchip_upstream_openocd_evidence.py"
+      - "software/python/plasma_web/c5_host_loader_guard.py"
+      - "software/python/plasma_web/h5_host_readback_guard.py"
+
   workflow_dispatch:
 
 concurrency:
@@ -78,6 +118,8 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
+  pull-requests: read
 
 jobs:
   icpn-sqlite:
@@ -93,5 +135,152 @@ jobs:
           cache-dependency-path: software/python/pyproject.toml
       - name: Install Python tests
         run: python -m pip install -e "./software/python[dev]"
+      - name: Validate reusable SHA-pinned Engine evidence
+        run: python scripts/ci/validate-engine-qualification-evidence.py
+      - name: Verify merged PR validation evidence and promote exact Catalog payload
+        id: promotion
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mode="$(python scripts/ci/component-artifact-cache.py promote-component --component icpn-catalog \
+            --payload "$RUNNER_TEMP/catalog-component" --receipt "$RUNNER_TEMP/catalog-component-receipt.json" \
+            --sealed "$RUNNER_TEMP/catalog-component-sealed")"
+          [[ "$mode" == PROMOTED || "$mode" == MISS ]]
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          if [[ "$mode" == PROMOTED ]]; then
+            key="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["build_inputs_sha256"])' "$RUNNER_TEMP/catalog-component-receipt.json")"
+            echo "key=$key" >> "$GITHUB_OUTPUT"
+          fi
+          echo "Catalog exact PR promotion: $mode" >> "$GITHUB_STEP_SUMMARY"
       - name: Run ICPN SQLite pytest suite
+        if: steps.promotion.outputs.mode != 'PROMOTED'
         run: python -m pytest -q software/python/tests --plasma-ci-suite=icpn-sqlite --durations=30
+
+      - name: Restore exact-input qualified Catalog snapshot
+        if: steps.promotion.outputs.mode != 'PROMOTED'
+        id: catalog-cache
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mode="$(python scripts/ci/component-artifact-cache.py restore --component icpn-catalog \
+            --payload "$RUNNER_TEMP/catalog-component" --receipt "$RUNNER_TEMP/catalog-component-receipt.json")"
+          [[ "$mode" == HIT || "$mode" == MISS ]]
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "Catalog component cache: $mode" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish immutable product Catalog candidate on cache miss
+        if: steps.catalog-cache.outputs.mode == 'MISS'
+        id: catalog-build
+        shell: bash
+        run: |
+          set -euo pipefail
+          payload="$RUNNER_TEMP/catalog-component"
+          mkdir "$payload"
+          python scripts/control-station-runtime.py publish-catalog --output "$payload/product.sqlite3" > "$payload/product-revision.json"
+          python scripts/ci/component-artifact-cache.py seal --component icpn-catalog \
+            --payload "$payload" --receipt "$RUNNER_TEMP/catalog-component-receipt.json" \
+            --sealed "$RUNNER_TEMP/catalog-component-sealed"
+          key="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["build_inputs_sha256"])' "$RUNNER_TEMP/catalog-component-receipt.json")"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+
+      - name: Exercise real cold-to-warm Catalog payload (isolated fixture)
+        if: steps.catalog-cache.outputs.mode == 'MISS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import importlib.util, json, os, sys
+          from pathlib import Path
+          spec = importlib.util.spec_from_file_location("catalog_cache_fixture", "scripts/ci/component-artifact-cache.py")
+          cache = importlib.util.module_from_spec(spec)
+          sys.modules[spec.name] = cache
+          spec.loader.exec_module(cache)
+          root = Path(os.environ["RUNNER_TEMP"])
+          cold = root / "catalog-component"
+          warm = root / "catalog-component-warm-fixture"
+          sealed = root / "catalog-component-sealed"
+          receipt = json.loads((sealed / "receipt.json").read_bytes())
+          inputs = cache.catalog_inputs(cache.ROOT)
+          identity = dict(source_sha=os.environ["GITHUB_SHA"],
+                          repository=os.environ["GITHUB_REPOSITORY"],
+                          run_id=int(os.environ["GITHUB_RUN_ID"]),
+                          run_attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]))
+          assert cache.unpack(sealed, warm, inputs, **identity) == receipt
+          assert cache.tree_records(cold) == cache.tree_records(warm)
+          # Wrong source identity must not materialize a product snapshot.
+          bad = root / "catalog-component-wrong-producer"
+          try:
+              cache.unpack(sealed, bad, inputs, **dict(identity, source_sha="0"*40))
+          except cache.CacheError:
+              assert not bad.exists()
+          else:
+              raise AssertionError("wrong producer accepted")
+          print("Catalog cold/warm exact snapshot bytes + wrong producer rejection PASS")
+          PY
+
+      - name: Verify product Catalog snapshot and retain original provenance
+        run: python scripts/ci/component-artifact-cache.py verify --component icpn-catalog --payload "$RUNNER_TEMP/catalog-component"
+
+      - name: Upload Catalog component evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-catalog-component-evidence-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/catalog-component-receipt.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish qualified Catalog component (trusted main only)
+        if: >
+          steps.catalog-cache.outputs.mode == 'MISS' &&
+          github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-component-v1-icpn-catalog-${{ steps.catalog-build.outputs.key }}
+          path: |
+            ${{ runner.temp }}/catalog-component-sealed/payload.tar
+            ${{ runner.temp }}/catalog-component-sealed/receipt.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload sealed PR Catalog candidate
+        if: >-
+          steps.catalog-cache.outputs.mode == 'MISS' &&
+          github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' &&
+          github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == 1
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-catalog-pr-candidate-attempt-1
+          path: |
+            ${{ runner.temp }}/catalog-component-sealed/payload.tar
+            ${{ runner.temp }}/catalog-component-sealed/receipt.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Record exact validation evidence
+        if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
+        run: python3 scripts/ci/merged-validation-evidence.py record "$RUNNER_TEMP/validation.json"
+      - name: Upload exact validation evidence
+        if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-merged-validation-v1-${{ github.job }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/validation.json
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Publish promoted Catalog component (trusted main only)
+        if: >-
+          steps.promotion.outputs.mode == 'PROMOTED' &&
+          github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-component-v1-icpn-catalog-${{ steps.promotion.outputs.key }}
+          path: |
+            ${{ runner.temp }}/catalog-component-sealed/payload.tar
+            ${{ runner.temp }}/catalog-component-sealed/receipt.json
+            ${{ runner.temp }}/catalog-component-sealed/promotion.json
+          if-no-files-found: error
+          retention-days: 30

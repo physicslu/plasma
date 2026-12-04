@@ -5,6 +5,11 @@ on:
     branches: [main]
     paths:
       - "**/*.md"
+      - ".github/component-ownership.json"
+      - ".github/validate-component-ownership.py"
+      - "scripts/**"
+      - "tools/engineering/**"
+      - "release/plasma-openocd-engine.json"
       - ".github/ci-workstreams.json"
       - ".github/device-catalog-ci-trigger-debt.json"
       - "scripts/tests/test-public-doc-sanitization.sh"
@@ -13,8 +18,11 @@ on:
       - "scripts/tests/test-adr0002-cross-vendor-discovery.py"
       - "scripts/tests/test-canonical-terminology-guard.py"
       - "scripts/tests/test-ci-domain-boundaries.py"
+      - "scripts/ci/validate-engine-qualification-evidence.py"
       - "scripts/ci/device-catalog-trigger-governance.py"
       - "scripts/ci/ppu-network-trigger.py"
+      - "scripts/ci/component-artifact-cache.py"
+      - "scripts/ci/merged-validation-evidence.py"
       - "scripts/plasmactl"
       - "utilities/plasmactl/backends/plasmactl-z2-ps"
       - "utilities/plasmactl/backends/**"
@@ -23,12 +31,15 @@ on:
       - "software/python/**"
       - "software/web/**"
       - ".github/workflows/python-tests.yml"
+      - ".github/workflows/web-tests.yml"
+      - ".github/workflows/ppu-bootstrap.yml"
       - ".github/workflows/python-batch-stress.yml"
       - ".github/workflows/python-icpn-sqlite.yml"
       - ".github/workflows/ic-support-validation.yml"
       - ".github/workflows/ppu-release.yml"
       - ".github/workflows/z2-ps-release.yml"
       - ".github/workflows/openocd-software-qualification.yml"
+      - ".github/workflows/plasma-openocd-engine.yml"
       - ".github/workflows/persistent-integration-host.yml"
       - ".github/workflows/mock-cd.yml"
       - ".github/workflows/mock-cd-browser.yml"
@@ -46,6 +57,11 @@ on:
   pull_request:
     paths:
       - "**/*.md"
+      - ".github/component-ownership.json"
+      - ".github/validate-component-ownership.py"
+      - "scripts/**"
+      - "tools/engineering/**"
+      - "release/plasma-openocd-engine.json"
       - ".github/ci-workstreams.json"
       - ".github/device-catalog-ci-trigger-debt.json"
       - "scripts/tests/test-public-doc-sanitization.sh"
@@ -54,8 +70,11 @@ on:
       - "scripts/tests/test-adr0002-cross-vendor-discovery.py"
       - "scripts/tests/test-canonical-terminology-guard.py"
       - "scripts/tests/test-ci-domain-boundaries.py"
+      - "scripts/ci/validate-engine-qualification-evidence.py"
       - "scripts/ci/device-catalog-trigger-governance.py"
       - "scripts/ci/ppu-network-trigger.py"
+      - "scripts/ci/component-artifact-cache.py"
+      - "scripts/ci/merged-validation-evidence.py"
       - "scripts/plasmactl"
       - "utilities/plasmactl/backends/plasmactl-z2-ps"
       - "utilities/plasmactl/backends/**"
@@ -64,12 +83,15 @@ on:
       - "software/python/**"
       - "software/web/**"
       - ".github/workflows/python-tests.yml"
+      - ".github/workflows/web-tests.yml"
+      - ".github/workflows/ppu-bootstrap.yml"
       - ".github/workflows/python-batch-stress.yml"
       - ".github/workflows/python-icpn-sqlite.yml"
       - ".github/workflows/ic-support-validation.yml"
       - ".github/workflows/ppu-release.yml"
       - ".github/workflows/z2-ps-release.yml"
       - ".github/workflows/openocd-software-qualification.yml"
+      - ".github/workflows/plasma-openocd-engine.yml"
       - ".github/workflows/persistent-integration-host.yml"
       - ".github/workflows/mock-cd.yml"
       - ".github/workflows/mock-cd-browser.yml"
@@ -99,6 +121,8 @@ jobs:
       documentation: ${{ steps.route.outputs.documentation }}
       terminology: ${{ steps.route.outputs.terminology }}
       ci_boundaries: ${{ steps.route.outputs.ci_boundaries }}
+      component_ownership: ${{ steps.route.outputs.component_ownership }}
+      engineering_pilot: ${{ steps.route.outputs.engineering_pilot }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -163,14 +187,20 @@ jobs:
               ".github/ci-workstreams.json",
               ".github/device-catalog-ci-trigger-debt.json",
               "scripts/tests/test-ci-domain-boundaries.py",
+              "scripts/ci/validate-engine-qualification-evidence.py",
               "scripts/ci/device-catalog-trigger-governance.py",
               "scripts/ci/ppu-network-trigger.py",
+              "scripts/ci/component-artifact-cache.py",
+              "scripts/ci/merged-validation-evidence.py",
               ".github/workflows/control-station-runtime.yml",
               ".github/workflows/python-tests.yml",
+              ".github/workflows/web-tests.yml",
+              ".github/workflows/ppu-bootstrap.yml",
               ".github/workflows/ic-support-validation.yml",
               ".github/workflows/ppu-release.yml",
               ".github/workflows/z2-ps-release.yml",
               ".github/workflows/openocd-software-qualification.yml",
+              ".github/workflows/plasma-openocd-engine.yml",
               ".github/workflows/persistent-integration-host.yml",
               ".github/workflows/device-catalog-stm32-family-validation.yml",
               ".github/workflows/repository-contracts.yml",
@@ -188,9 +218,38 @@ jobs:
           )
           ci_boundaries = any(
               path in ci_boundary_exact
+              or path.startswith("utilities/plasmactl/backends/")
               or path.startswith(".github/workflows/device-catalog-")
               for path in changed
           )
+
+          component_ownership = any(
+              path.startswith(("scripts/", "tools/engineering/")) or path in {
+                  ".github/component-ownership.json",
+                  ".github/validate-component-ownership.py",
+                  ".github/workflows/repository-contracts.yml",
+                  ".github/workflows/ppu-bootstrap.yml",
+                  ".github/workflows/z2-ps-release.yml",
+                  "release/plasma-openocd-engine.json",
+              } for path in changed
+          )
+
+          engineering_pilot = any(path in {
+              ".github/component-ownership.json",
+              ".github/validate-component-ownership.py",
+              ".github/workflows/repository-contracts.yml",
+              "scripts/tests/test-local-ai-harness.sh",
+              "specs/engineering-dispatch/development-tasks-v1.json",
+              "scripts/tests/test_plasma_development_dispatch.py",
+              "scripts/local-ai-harness",
+              "tools/engineering/local-ai/local-ai-harness",
+              "scripts/plasma_path3_session_resume_probe.py",
+              "tools/engineering/experiments/plasma_path3_session_resume_probe.py",
+              "scripts/experiments/plasma_auto4_branch_probe.py",
+              "tools/engineering/experiments/plasma_auto4_branch_probe.py",
+              "scripts/experiments/plasma_three_path_nine_nine.py",
+              "tools/engineering/experiments/plasma_three_path_nine_nine.py",
+          } for path in changed)
 
           output = Path(os.environ["GITHUB_OUTPUT"])
           with output.open("a", encoding="utf-8") as stream:
@@ -198,7 +257,10 @@ jobs:
               stream.write(f"terminology={'true' if terminology else 'false'}\n")
               stream.write(f"ci_boundaries={'true' if ci_boundaries else 'false'}\n")
 
-          if not documentation and not terminology and not ci_boundaries:
+              stream.write(f"component_ownership={'true' if component_ownership else 'false'}\n")
+              stream.write(f"engineering_pilot={'true' if engineering_pilot else 'false'}\n")
+
+          if not documentation and not terminology and not ci_boundaries and not component_ownership:
               raise SystemExit("repository-contract trigger matched but no contract owner was selected")
           PY
 
@@ -254,9 +316,36 @@ jobs:
           python-version: "3.12"
       - name: Lock Device Catalog / AI research / software CI boundaries
         run: python scripts/tests/test-ci-domain-boundaries.py
+      - name: Record complete CBO workflow routing inventory
+        run: python3 scripts/ci/merged-validation-evidence.py inventory "$RUNNER_TEMP/cbo-ci-inventory.json"
+      - name: Upload CBO workflow routing inventory
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-cbo-ci-inventory
+          path: ${{ runner.temp }}/cbo-ci-inventory.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Self-test PPU network heavy-gate routing
         run: python scripts/ci/ppu-network-trigger.py --self-test
       - name: Enforce Device Catalog CI trigger governance
         env:
           PLASMA_CI_GOVERNANCE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: python scripts/ci/device-catalog-trigger-governance.py
+
+  component-ownership:
+    needs: route-contracts
+    if: needs.route-contracts.outputs.component_ownership == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate Component Ownership and known product shipment boundaries
+        run: python .github/validate-component-ownership.py
+      - name: Check pilot CLI and synthetic Import regression (no Codex)
+        if: needs.route-contracts.outputs.engineering_pilot == 'true'
+        run: python .github/validate-component-ownership.py --pilot-regression

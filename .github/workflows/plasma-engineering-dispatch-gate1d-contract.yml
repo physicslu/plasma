@@ -6,7 +6,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/plasma-engineering-dispatch-gate1d-contract.yml"
-      - "scripts/plasma_engineering_dispatch_gate1d.py"
+      - "tools/engineering/contracts/plasma_engineering_dispatch_gate1d.py"
       - "scripts/tests/test_plasma_engineering_dispatch_gate1d.py"
       - "specs/engineering-dispatch/**"
       - "docs/architecture/plasma-engineering-dispatch-v1.md"
@@ -14,7 +14,7 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/plasma-engineering-dispatch-gate1d-contract.yml"
-      - "scripts/plasma_engineering_dispatch_gate1d.py"
+      - "tools/engineering/contracts/plasma_engineering_dispatch_gate1d.py"
       - "scripts/tests/test_plasma_engineering_dispatch_gate1d.py"
       - "specs/engineering-dispatch/**"
       - "docs/architecture/plasma-engineering-dispatch-v1.md"
@@ -35,8 +35,8 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m py_compile \
-            scripts/plasma_engineering_dispatch_gate1d.py \
+            tools/engineering/contracts/plasma_engineering_dispatch_gate1d.py \
             scripts/tests/test_plasma_engineering_dispatch_gate1d.py
           python3 scripts/tests/test_plasma_engineering_dispatch_gate1d.py
-          python3 scripts/plasma_engineering_dispatch_gate1d.py proposal \
+          python3 tools/engineering/contracts/plasma_engineering_dispatch_gate1d.py proposal \
             --proposal specs/engineering-dispatch/claim-protection-ruleset-v1.json

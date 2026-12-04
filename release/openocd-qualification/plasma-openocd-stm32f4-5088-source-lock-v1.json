@@ -7,7 +7,7 @@
     "source_repository": "https://github.com/openocd-org/openocd.git",
     "source_commit": "5088db4c9154ca833c6d558381074b33672e127a",
     "engine_id_x86_64": "0.12.0+dev-5088db4c9154-10104501d1712952",
-    "artifact_sha256_x86_64": "e1ec78e849fa821ed81a5abf3641aa68df802d2fc5508ad747277f8711ea3a77",
+    "artifact_sha256_x86_64": "ab10b1306fab516a5c227fb0e48682778e4370909078823c7bb69a66947e95de",
     "target_config": "tcl/target/stm32f4x.cfg",
     "flash_driver": "src/flash/nor/stm32f2x.c"
   },
@@ -72,7 +72,7 @@
   },
   "qualification_packet": {
     "path": "release/openocd-qualification/plasma-openocd-5088-stm32f4-20261202-v1.json",
-    "sha256": "9c9271c0167dbccb86ecdcb8c6429a9fb1b15f3311d5273e886526064d4702c6"
+    "sha256": "d8192419e9e1f5c411664ee58213d533b24ff5629751a12fcde9ac9f50f7f718"
   },
   "profiles": {
     "data/ic-support/profiles/programming/stm32f4-f401bc-flash-v1.json": "edc53f1ed51ae9b1efb8d750d7f320e29c1d8ddcb8dbe63c4cb07bb04a68bcf9",

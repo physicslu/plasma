@@ -18,14 +18,28 @@ const bff = await read("app/api/manager/bootstrap-bff.ts");
 const panel = await read("app/operator-ui/programming-job-panel.tsx");
 const selector = await read("app/operator-ui/programming-source-selector.tsx");
 const view = await read("app/operator-ui/programming-run-view.tsx");
+const runLog = await read("app/programming/programming-run-log.ts");
 
 test("both managed modes show one warning per PPU for a failed Batch time sync", () => {
-  assert.match(emode, /Object\.entries\(next\.time_sync \?\? \{\}\)/);
+  assert.match(runLog, /export function timeSyncLogLines\(batch: ProgrammingBatch\)/);
+  assert.match(runLog, /observation\.status !== "SYNCED" && observation\.status !== "CORRECTED"/);
+  assert.match(emode, /for \(const line of timeSyncLogLines\(next\)\)/);
   assert.match(emode, /loggedTimeSync\.current\.has\(key\)/);
-  assert.match(emode, /!\["SYNCED", "CORRECTED"\]\.includes\(observation\.status\)/);
-  assert.match(pmode, /Object\.entries\(batch\.time_sync \?\? \{\}\)/);
+  assert.match(pmode, /for \(const line of timeSyncLogLines\(batch\)\)/);
   assert.match(pmode, /loggedRecords\.current\.has\(key\)/);
-  assert.match(pmode, /observation\.status === "SYNCED" \|\| observation\.status === "CORRECTED" \? "INFO" : "WARN"/);
+  assert.match(pmode, /line\.failed \? "WARN" : "INFO"/);
+});
+
+test("both modes use one source-file readiness rule and PMode retains unknown starts", () => {
+  assert.match(core, /export function sourceFileReadiness\(source: ProgrammingSource, file: File \| null\)/);
+  assert.match(emode, /sourceFileReadiness\(source, file\)/);
+  assert.match(pmode, /sourceFileReadiness\(programmingSource, managedFile\)/);
+  assert.match(pmode, /function needsStartHold\(batch: ProgrammingBatch, snapshot: ServerBatchSnapshot\)/);
+  assert.match(pmode, /batch\.units\.some\(unit => unit\.outcome === "OUTCOME_UNKNOWN"\)/);
+  assert.match(pmode, /batch\.outcome === "PASS" && snapshot\.state !== "success"/);
+  assert.match(pmode, /recordObservedStart\(current, snapshot\)/);
+  assert.match(pmode, /recordObservedStart\(managerTruth, restored\)/);
+  assert.match(pmode, /recordObservedStart\(next, snapshot, true\)/);
 });
 
 test("formal Console routes EMode Programming to the Manager backend, never the Mock runtime", () => {
@@ -217,8 +231,9 @@ test("EMode Batch Policy: Repeat / Retry / Stop Policy are decided by the Manage
   assert.doesNotMatch(emode, /abortLabel="ABORT"|cancelJob|\/cancel/);
   assert.match(emode, /stopProgrammingBatch\(/);
   assert.doesNotMatch(emode, /siteRetryLimit|site_retry_limit|repeat_count/);
-  // PASS is counted once per Batch, from the Batch verdict.
-  assert.match(emode, /const verdict = batch \? batchVerdict\(batch\)\.verdict : null;/);
+  // The terminal Log uses the Manager Batch verdict; the Site rows use their own verdicts.
+  assert.match(emode, /const \{ verdict, reason \} = batchVerdict\(final\);/);
+  assert.match(emode, /batchSiteVerdict\(batch, unit, runOfUnit\(batch, unit\)\)\.verdict/);
 });
 
 test("Image is the default Source; switching clears file, plan and validation state only", () => {
@@ -311,7 +326,7 @@ test("PR-D Manager controls Retry/Stop and the Browser restores durable Batch by
 });
 
 test("PMode retains Factory UI and no Mock is presented as HIL acceptance", () => {
-  assert.match(factory, /useJobSetting<ProgrammingSource>\("pmode\.source", "image"\)/);
+  assert.match(factory, /useJobSetting<ProgrammingSource>\(`\$\{jobMode\}\.source`, "image"\)/);
   assert.match(factory, /source=\{\{ value: programmingSource, disabled: batchRunning, onChange: changeProgrammingSource \}\}/);
   assert.match(factory, /repeatDisabled: batchRunning,/);
   assert.match(factoryBackend, /readyLabel: "MANAGER BATCH READY"/);
@@ -433,7 +448,13 @@ test("PR-C: the Console reaches the canonical Batch resource, never an alias-sco
 
 test("PR-C: EMode selects many Sites of one PPU and sends one Target Set", () => {
   assert.match(emode, /const \[chosenSiteIds, setChosenSiteIds\] = useJobSetting<number\[\]>\("emode\.siteIds", \[\]\);/);
-  assert.match(emode, /const next = chosenSiteIds\.includes\(id\)/);
+  assert.match(emode, /updateSiteSelection\(chosenSiteIds\.includes\(id\)/);
+  assert.match(emode, /\(\) => \[\.\.\.chosenSiteIds\]\.sort\(/);
+  assert.doesNotMatch(emode, /chosenSiteIds\.filter\(id => capabilities/);
+  assert.match(emode, /unavailableSiteIds\.length \? notReady\("SITE NOT READY"/);
+  assert.match(emode, /const baseBlock = ppuBlock[\s\S]*?unavailableSiteIds\.length/);
+  assert.match(emode, /if \(baseBlock\) return baseBlock;/);
+  assert.match(emode, /if \(startLock\.current \|\| !readiness\.ready/);
   assert.match(api, /targets: input\.targets[\s\S]*\? input\.targets\.map\(/);
   assert.match(api, /: \[\{ ppu_alias: input\.alias, site_ids: \[\.\.\.input\.siteIds\] \}\]/);
   // One PPU per Batch in EMode: the Target Set is built from one alias.

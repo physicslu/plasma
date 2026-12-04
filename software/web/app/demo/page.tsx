@@ -68,6 +68,13 @@ export default function DemoLandingPage() {
             <p>{zh ? "管理本地料號與官方 Catalog 候選版本、來源證據及修訂紀錄。" : "Manage local ICs, official Catalog candidates, source evidence, and revision history."}</p>
             <strong>{zh ? "開啟 IC Management →" : "Open IC Management →"}</strong>
           </Link>
+
+          <Link className="demoCard fleet" href="/fleet/mock">
+            <div className="demoCardHead"><span>06</span><b>MOCK RESULT</b></div>
+            <h2>PMode Mock</h2>
+            <p>{zh ? "獨立的模擬量產操作入口。透過正式 Manager 與 Mock PPU 執行；結果不代表實體燒錄驗證。" : "Standalone simulated factory flow through the Manager and Mock PPU. Results are not physical programming qualification."}</p>
+            <strong>{zh ? "開啟 Mock PMode →" : "Open Mock PMode →"}</strong>
+          </Link>
         </div>
 
         <div className="demoBoundary">

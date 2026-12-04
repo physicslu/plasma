@@ -212,14 +212,20 @@ def _record_running_code(paths: ServicePaths) -> None:
         sys.stderr.write(f"plasma-bootstrap running-code evidence unavailable: {exc}\n")
 
 
+# A shared Mock Bootstrap hosts several distinct device instances. Dynamic
+# script imports must not expose a partially initialized module to peers.
+_SCRIPT_LOAD_LOCK = threading.RLock()
+
+
 def _load_script(path: Path, module_name: str) -> ModuleType:
-    spec = importlib.util.spec_from_file_location(module_name, path)
-    if spec is None or spec.loader is None:
-        raise BootstrapServiceError(f"cannot load bootstrap module: {path}")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+    with _SCRIPT_LOAD_LOCK:
+        spec = importlib.util.spec_from_file_location(module_name, path)
+        if spec is None or spec.loader is None:
+            raise BootstrapServiceError(f"cannot load bootstrap module: {path}")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        spec.loader.exec_module(module)
+        return module
 
 
 def _atomic_json(path: Path, payload: Mapping[str, Any], mode: int = 0o600) -> None:
@@ -2190,8 +2196,8 @@ def arm_mock_enrollment_ticket(server: "BootstrapHTTPServer", ticket_file: Path)
     return True
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    args = _parser().parse_args(argv)
+def create_server(args: argparse.Namespace) -> BootstrapHTTPServer:
+    """Build one canonical Bootstrap server with its own device-local services."""
     paths = ServicePaths(
         product_root=args.product_root,
         state_root=args.state_root,
@@ -2210,14 +2216,24 @@ def main(argv: Sequence[str] | None = None) -> int:
         site_recovery_script=args.site_recovery_script,
         gateway_port=args.gateway_port,
     )
+    base = _load_script(paths.bootstrap_script, "plasma_ppu_bootstrap_base")
+    server = BootstrapHTTPServer((args.host, args.port), paths=paths, base_module=base)
     try:
-        base = _load_script(paths.bootstrap_script, "plasma_ppu_bootstrap_base")
-        server = BootstrapHTTPServer((args.host, args.port), paths=paths, base_module=base)
         _record_running_code(paths)
         server.start_controller_services()
         if args.mock_enrollment_ticket_file is not None:
             arm_mock_enrollment_ticket(server, args.mock_enrollment_ticket_file)
-        print(f"ppu-bootstrap-service: listening on {args.host}:{args.port}", flush=True)
+    except BaseException:
+        server.server_close()
+        raise
+    print(f"ppu-bootstrap-service: listening on {args.host}:{args.port}", flush=True)
+    return server
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    try:
+        server = create_server(args)
         try:
             server.serve_forever()
         except KeyboardInterrupt:

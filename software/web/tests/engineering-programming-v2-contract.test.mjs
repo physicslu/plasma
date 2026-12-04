@@ -69,7 +69,11 @@ test("LIVE SITE STATUS owns Batch Site selection while keeping every PPU Site vi
   // Every Site the Manager Fleet reports is a row, selected or not.
   assert.match(workspace, /\{\(ppu\?\.sites \?\? \[\]\)\.map\(site => \{/);
   assert.match(workspace, /const started = \[\.\.\.siteIds\];/);
-  assert.match(workspace, /disabled=\{active \|\| !capability\?\.programmable\}/);
+  // Keep an unavailable selected Site checked and allow explicit removal only while idle.
+  assert.match(workspace, /disabled=\{active \|\| \(!selected && !capability\?\.programmable\)\}/);
+  assert.match(workspace, /const unavailableSiteIds = siteIds\.filter\(id => !capabilities\.get\(id\)\?\.programmable\);/);
+  assert.match(workspace, /unavailableSiteIds\.length \? notReady\("SITE NOT READY"/);
+  assert.match(workspace, /if \(active \|\| \(!chosenSiteIds\.includes\(id\) && !capabilities\.get\(id\)\?\.programmable\)\) return;/);
 });
 
 test("Engineering Batch Summary uses Manager Batch statistics and Production KPI vocabulary", async () => {

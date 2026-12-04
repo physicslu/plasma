@@ -1,0 +1,152 @@
+{
+  "schema_version": "0.1.0",
+  "profile_id": "stm32f7-f72x73x-flash-v1",
+  "kind": "programming",
+  "status": "reviewed_source_only",
+  "provider_source_lock_id": "plasma-openocd-stm32f7-5088-v1",
+  "scope": {
+    "manufacturer": "STMicroelectronics",
+    "series": [
+      "STM32F722",
+      "STM32F723",
+      "STM32F730",
+      "STM32F732",
+      "STM32F733"
+    ],
+    "base_devices": [
+      "STM32F722IC",
+      "STM32F722IE",
+      "STM32F722RC",
+      "STM32F722RE",
+      "STM32F722VC",
+      "STM32F722VE",
+      "STM32F722ZC",
+      "STM32F722ZE",
+      "STM32F723IC",
+      "STM32F723IE",
+      "STM32F723VC",
+      "STM32F723VE",
+      "STM32F723ZC",
+      "STM32F723ZE",
+      "STM32F730I8",
+      "STM32F730R8",
+      "STM32F730V8",
+      "STM32F730Z8",
+      "STM32F732IE",
+      "STM32F732RE",
+      "STM32F732VE",
+      "STM32F732ZE",
+      "STM32F733IE",
+      "STM32F733VE",
+      "STM32F733ZE"
+    ],
+    "exact_device_id": "0x452"
+  },
+  "evidence": [
+    {
+      "source_id": "st_rm0431_rev4_f7",
+      "sections": [
+        "p.69 flash organization tables including F730 64 KiB",
+        "section 3.3 program/erase and protection",
+        "electronic signature FLASH_SIZE"
+      ]
+    },
+    {
+      "source_id": "st_es0360_rev5_f7",
+      "sections": [
+        "p.1 Tables 1–2 exact base and REV_ID 0x1000",
+        "2.1.1 cache write-through",
+        "2.2.3 SWD, 2.2.4 PCROP"
+      ]
+    },
+    {
+      "source_id": "st_f7_open_pin_data_45c04599",
+      "sections": [
+        "Exact ordering-pattern match, 82 observed Git blobs; package, SWD signals, DIE, Flash size and DTCM in candidate packet"
+      ]
+    }
+  ],
+  "data": {
+    "main_flash_start": "0x08000000",
+    "device_id_register": "0xE0042000",
+    "flash_size_register": "0x1FF07A22",
+    "expected_device_id": "0x452",
+    "reviewed_rev_ids": [
+      "0x1000"
+    ],
+    "supported_flash_sizes_bytes": [
+      65536,
+      262144,
+      524288
+    ],
+    "flash_size_read_fail_closed": true,
+    "user_flash_size_override_as_authority": false,
+    "program_granularity_bytes": 2,
+    "byte_tail_supported": true,
+    "block_write_halfword": true,
+    "block_write_fallback_halfword": true,
+    "electrical": {
+      "vdd_programming_v": {
+        "min": 2.7,
+        "max": 3.6
+      },
+      "swd_io_supply": "VDD",
+      "swd_probe_level_must_match_supply": true,
+      "external_vpp_required": false,
+      "psize_program": "x16",
+      "psize_erase": "x8"
+    },
+    "required_operations": [
+      "probe",
+      "erase",
+      "program",
+      "read",
+      "verify"
+    ],
+    "allowed_bank_modes": [
+      "single"
+    ],
+    "bank_mode": "single only",
+    "required_protection": {
+      "rdp_level": 0,
+      "wrp_unprotected": true,
+      "pcrop_disabled": true,
+      "nwrp_all_12_bits_unprotected": true
+    },
+    "work_area": {
+      "start": "0x20000000",
+      "size_bytes": 65536,
+      "exclusive_dtcm": true,
+      "config_override": "WORKAREASIZE=0x10000"
+    },
+    "blocked_operations": [
+      "mass_erase",
+      "full_bank_mass_erase",
+      "readout_unlock",
+      "option_erase",
+      "option_write",
+      "security_mutation",
+      "otp_program",
+      "qspi_program",
+      "itcm_alias_program",
+      "bank_mode_change"
+    ],
+    "control_bits": {
+      "PG": "0x00000001",
+      "SER": "0x00000002",
+      "MER": "0x00000004",
+      "STRT": "0x00010000",
+      "LOCK": "0x80000000"
+    },
+    "operation_mode_bits": [
+      "PG",
+      "SER"
+    ],
+    "operation_mode_mask": "0x00000003"
+  },
+  "acceptance_boundary": {
+    "software_state": "SUPPORTED",
+    "physical_programming_qualified": false,
+    "runtime_execution_authorized": false
+  }
+}

@@ -90,7 +90,11 @@ CONFIRM_TOKEN = "PROGRAM"
 ACK_TOKEN = "OUTCOME_UNKNOWN_RECONCILED"
 UPLOAD_CHUNK_BYTES = 256 * 1024
 PLAN_TTL_S = 30 * 60
-MAX_PLANS = 16
+# A single PPU can own every lane of an admitted Batch. Keep this bound
+# shared with Batch admission, not a smaller global LRU that evicts live
+# Plans while other PPUs are preparing their own Jobs.
+MAX_SITES_PER_BATCH = 64
+MAX_PLANS_PER_PPU = MAX_SITES_PER_BATCH
 #: Bundle v3 and the Resource Set are pure functions of the Route and the
 #: bytes, so a Batch walking many Sites behind one Route builds them once.
 MAX_BUNDLE_CACHE = 4
@@ -1385,8 +1389,11 @@ class BundleProgrammingWorkflow:
             now = self.monotonic()
             for key in [k for k, p in self._plans.items() if now - p.created_monotonic > PLAN_TTL_S]:
                 del self._plans[key]
-            while len(self._plans) >= MAX_PLANS:
-                del self._plans[min(self._plans, key=lambda k: self._plans[k].created_monotonic)]
+            if sum(p.alias == alias for p in self._plans.values()) >= MAX_PLANS_PER_PPU:
+                # Never evict a valid unconsumed Plan. Expiry/explicit void
+                # remain the only ways to discard an unstarted Plan.
+                raise ProgrammingError(409, "programming_plan_capacity",
+                                       "PPU pending Plan capacity reached")
             self._plans[plan_id] = _Plan(
                 plan_id, alias, site, now, built, route, payload, operation=operation,
                 operations=operations, resource_set_sha256=resource_sha, image=image, image_asset=image_asset,
@@ -1416,7 +1423,8 @@ class BundleProgrammingWorkflow:
                                    self._journal_failure or self._control_failure)
 
     def start(self, alias: str, body: Mapping[str, Any], *,
-              execution_owner_id: str | None = None) -> dict[str, Any]:
+              execution_owner_id: str | None = None,
+              mock_runtime: Mapping[str, Any] | None = None) -> dict[str, Any]:
         if not isinstance(body, Mapping) or set(body) != {"plan_id", "confirm"}:
             raise ProgrammingError(400, "invalid_request", "run requires only plan_id and confirm")
         if body["confirm"] != CONFIRM_TOKEN:
@@ -1446,6 +1454,11 @@ class BundleProgrammingWorkflow:
                                        "an incompatible programming run is in progress on this PPU")
             if execution_owner_id is not None:
                 plan.payload["execution_owner_id"] = execution_owner_id
+            if mock_runtime is not None:
+                if self.ppu_class(alias) != PPU_CLASS_MOCK or execution_owner_id is None:
+                    raise ProgrammingError(403, "mock_runtime_class_required",
+                                           "Mock runtime settings require a Mock Batch")
+                plan.payload["mock_runtime"] = dict(mock_runtime)
             # One plan, one run: a consumed plan can never be re-submitted.
             del self._plans[plan.plan_id]
             run = _Run(run_id=secrets.token_hex(16), alias=alias, site=plan.site,
@@ -1916,6 +1929,8 @@ class BundleProgrammingWorkflow:
             raise _StepFailure("RESOURCE_RESERVATION_MISSING", outcome="BLOCKED")
         payload["execution_owner_id"] = plan.payload["execution_owner_id"]
         payload["resource_reservation_token"] = session["reservation"]["token"]
+        if plan.payload.get("mock_runtime") is not None:
+            payload["mock_runtime"] = plan.payload["mock_runtime"]
         if plan.image is not None:
             payload["image_asset"] = plan.image_asset
             payload["asset_base64"] = base64.b64encode(plan.image).decode("ascii")

@@ -1,4 +1,5 @@
-import { managerApiBase, managerRoutingRequired, validPpuAlias } from "./manager-bff";
+import { managerApiBase, managerRoutingRequired, publicMockAliasAllowed, publicMockDemo, publicMockDenied, validPpuAlias } from "./manager-bff";
+import { beginPublicDemoMutation, publicDemoMutationDenied, recordPublicDemoBatch, setPublicDemoSubmissionUncertain } from "../../public-demo-session";
 import {
   hasMaintenanceCapability,
   issueMaintenanceCapabilityCookie,
@@ -166,6 +167,8 @@ export async function relayManagerBootstrapRequest(
 ): Promise<Response> {
   const normalizedAlias = alias.trim();
   const normalizedAction = action.replace(/^\/+|\/+$/g, "");
+  if (publicMockDemo() && (!publicMockAliasAllowed(normalizedAlias) ||
+      (request.method !== "GET" && normalizedAction !== "enrollment"))) return publicMockDenied();
   if (!validPpuAlias(normalizedAlias)) {
     return json(400, {
       ok: false,
@@ -191,6 +194,7 @@ export async function relayManagerBootstrapRequest(
     }
   }
 
+  let releaseMutation: (() => void) | undefined;
   try {
     managerRoutingRequired();
     const suffix = normalizedAction ? `/${normalizedAction}` : "";
@@ -204,6 +208,11 @@ export async function relayManagerBootstrapRequest(
           error: { code: "bootstrap_request_too_large", message: "Bootstrap browser request exceeds BFF limit" },
         });
       }
+    }
+    if (publicMockDemo() && request.method === "POST") {
+      const lease = beginPublicDemoMutation(request);
+      if (!lease) return publicDemoMutationDenied();
+      releaseMutation = lease;
     }
     const response = await fetch(target, {
       method: request.method,
@@ -255,6 +264,8 @@ export async function relayManagerBootstrapRequest(
       ok: false,
       error: { code: "manager_unavailable", message: "Manager Bootstrap path is unavailable" },
     });
+  } finally {
+    releaseMutation?.();
   }
 }
 
@@ -348,6 +359,10 @@ export async function relayManagerProgrammingRequest(
   resource: string,
 ): Promise<Response> {
   const normalizedResource = resource.replace(/^\/+|\/+$/g, "");
+  if (publicMockDemo() && request.method !== "GET" &&
+      !(/^(batches|batches\/[0-9a-f]{32}\/(stop|continue)|starts|starts\/[0-9a-f]{32}\/void)$/.test(normalizedResource))) {
+    return publicMockDenied();
+  }
   if (!programmingResourceAllowed(request.method, normalizedResource)) {
     return json(404, {
       ok: false,
@@ -369,6 +384,23 @@ export async function relayManagerProgrammingRequest(
           message: "Bootstrap browser request exceeds BFF limit",
         },
       });
+    }
+    if (publicMockDemo() && normalizedResource === "batches") {
+      let batch: { repeat?: unknown; retry_limit?: unknown; targets?: unknown };
+      try { batch = JSON.parse(new TextDecoder().decode(body)); }
+      catch { return publicMockDenied(); }
+      const targets = batch.targets;
+      if (!Array.isArray(targets) || targets.length < 1 || targets.length > 8 ||
+          targets.some(target => !target || typeof target.ppu_alias !== "string"
+            || !publicMockAliasAllowed(target.ppu_alias)
+            || !Array.isArray(target.site_ids) || target.site_ids.length < 1 || target.site_ids.length > 8
+            || target.site_ids.some((site: unknown) => typeof site !== "number" || !Number.isInteger(site) || site < 1 || site > 8)
+            || new Set(target.site_ids).size !== target.site_ids.length) ||
+          new Set(targets.map(target => target.ppu_alias)).size !== targets.length ||
+          typeof batch.repeat !== "number" || !Number.isInteger(batch.repeat) || batch.repeat < 1 || batch.repeat > 20 ||
+          typeof batch.retry_limit !== "number" || !Number.isInteger(batch.retry_limit) || batch.retry_limit < 0 || batch.retry_limit > 2) {
+        return publicMockDenied();
+      }
     }
     let aliases: string[] | null | "unreadable";
     try {
@@ -404,6 +436,7 @@ export async function relayManagerProgrammingRequest(
         },
       });
     }
+    if (publicMockDemo() && aliases.some(alias => !publicMockAliasAllowed(alias))) return publicMockDenied();
     try {
       for (const alias of aliases) {
         if (!hasMaintenanceCapability(request, alias)) return maintenanceCapabilityRequired();
@@ -442,10 +475,19 @@ export async function relayManagerProgrammingRequest(
     }
   }
 
+  let releaseMutation: (() => void) | undefined;
   try {
     managerRoutingRequired();
     const query = programmingReadQuery(request, normalizedResource);
-    const response = await fetch(`${managerApiBase()}/api/programming/${normalizedResource}${query}`, {
+    const publicBatchStart = publicMockDemo() && normalizedResource === "batches" && request.method === "POST";
+    const target = `${managerApiBase()}/api/programming/${normalizedResource}${query}`;
+    if (publicMockDemo() && request.method !== "GET") {
+      const lease = beginPublicDemoMutation(request);
+      if (!lease) return publicDemoMutationDenied();
+      releaseMutation = lease;
+    }
+    if (publicBatchStart) setPublicDemoSubmissionUncertain(true);
+    const response = await fetch(target, {
       method: request.method,
       headers: {
         Accept: "application/json",
@@ -467,11 +509,34 @@ export async function relayManagerProgrammingRequest(
         },
       });
     }
+    // Only a definitive JSON 4xx refusal can release a failed submission.
+    // Transport errors, 5xx and malformed/ambiguous replies retain the latch.
+    if (publicBatchStart && response.status >= 400 && response.status < 500 && response.status !== 408) {
+      try {
+        const refused = JSON.parse(new TextDecoder().decode(payload)) as { ok?: boolean; error?: { code?: string } };
+        if (refused.ok === false && typeof refused.error?.code === "string") {
+          setPublicDemoSubmissionUncertain(false);
+        }
+      } catch { /* Malformed refusal: retain the uncertain submission. */ }
+    }
+    if (publicBatchStart && response.status === 202) {
+      try {
+        const accepted = JSON.parse(new TextDecoder().decode(payload)) as { batch?: { batch_id?: string } };
+        if (!accepted.batch?.batch_id || !recordPublicDemoBatch(accepted.batch.batch_id)) throw new Error("batch id missing");
+        setPublicDemoSubmissionUncertain(false);
+      } catch {
+        return json(502, { ok: false, error: {
+          code: "public_demo_batch_untracked", message: "Accepted Mock Batch could not be tracked",
+        } });
+      }
+    }
     return new Response(payload, { status: response.status, headers: responseHeaders(response) });
   } catch {
     return json(503, {
       ok: false,
       error: { code: "manager_unavailable", message: "Manager programming path is unavailable" },
     });
+  } finally {
+    releaseMutation?.();
   }
 }
