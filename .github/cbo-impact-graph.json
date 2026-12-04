@@ -6,11 +6,12 @@
     "CATALOG_DATA": [
       "CATALOG_CONSUMER"
     ],
-    "CATALOG_CONSUMER": [],
+    "CATALOG_CONSUMER": [
+      "CONTROLLER_PACKAGE"
+    ],
     "CATALOG_SCHEMA": [
       "CATALOG_DATA",
       "CONTROLLER_API",
-      "DEPLOYMENT",
       "RUNTIME"
     ],
     "CATALOG_ADMISSION": [
@@ -23,22 +24,22 @@
     "PROGRAMMING_PROFILE": [
       "CATALOG_CONSUMER",
       "RUNTIME",
-      "DEPLOYMENT"
+      "PPU_PACKAGE"
     ],
     "ENGINE": [
       "CATALOG_ADMISSION",
       "RUNTIME",
-      "DEPLOYMENT"
+      "PPU_PACKAGE"
     ],
     "RUNTIME": [
-      "DEPLOYMENT"
+      "PPU_PACKAGE"
     ],
     "CONTROLLER_API": [
       "WEB",
-      "DEPLOYMENT"
+      "CONTROLLER_PACKAGE"
     ],
     "WEB": [
-      "DEPLOYMENT"
+      "CONTROLLER_PACKAGE"
     ],
     "PL": [
       "PS_PL_ABI"
@@ -47,11 +48,18 @@
       "PL",
       "RUNTIME"
     ],
-    "DEPLOYMENT": [],
+    "DEPLOYMENT": [
+      "CONTROLLER_PACKAGE",
+      "PPU_PACKAGE",
+      "RELEASE_FORMAT"
+    ],
     "SHARED": [],
     "CI_GOVERNANCE": [],
     "DOCUMENTATION": [],
-    "UNKNOWN": []
+    "UNKNOWN": [],
+    "CONTROLLER_PACKAGE": [],
+    "PPU_PACKAGE": [],
+    "RELEASE_FORMAT": []
   },
   "full_validation": [
     "UNKNOWN",
@@ -167,10 +175,17 @@
         "*"
       ]
     },
-    "DEPLOYMENT": {
+    "DOCUMENTATION": {
+      "repository-contracts.yml": [
+        "documentation"
+      ]
+    },
+    "CONTROLLER_PACKAGE": {
       "control-station-runtime.yml": [
         "runtime-package"
-      ],
+      ]
+    },
+    "PPU_PACKAGE": {
       "ppu-release.yml": [
         "route-ppu-network",
         "z2-installer-python310-bootstrap",
@@ -178,14 +193,11 @@
       ],
       "z2-ps-release.yml": [
         "*"
-      ],
-      "product-release.yml": [
-        "release-format"
       ]
     },
-    "DOCUMENTATION": {
-      "repository-contracts.yml": [
-        "documentation"
+    "RELEASE_FORMAT": {
+      "product-release.yml": [
+        "release-format"
       ]
     }
   },
@@ -196,7 +208,9 @@
     ],
     "CATALOG_CONSUMER": [
       "data/device-catalog/production/README.md",
-      ".github/workflows/web-tests.yml"
+      ".github/workflows/web-tests.yml",
+      "scripts/control-station-runtime.py",
+      "scripts/ppu-runtime.py"
     ],
     "CATALOG_SCHEMA": [
       "software/python/plasma_web/catalog_product_projection.py",
@@ -252,7 +266,20 @@
     "DOCUMENTATION": [
       ".github/workflows/repository-contracts.yml"
     ],
-    "UNKNOWN": []
+    "UNKNOWN": [],
+    "CONTROLLER_PACKAGE": [
+      "scripts/control-station-runtime.py",
+      ".github/workflows/control-station-runtime.yml"
+    ],
+    "PPU_PACKAGE": [
+      "scripts/ppu-runtime.py",
+      ".github/workflows/ppu-release.yml",
+      ".github/workflows/z2-ps-release.yml"
+    ],
+    "RELEASE_FORMAT": [
+      "release/product.json",
+      ".github/workflows/product-release.yml"
+    ]
   },
   "review_only_candidates": {
     "pl-site-pin-mux.yml": [
@@ -268,5 +295,5 @@
       "CATALOG_DATA"
     ]
   },
-  "notes": "Job IDs are conceptual validation requirements, not authorization to dispatch. Unmapped workflows and all manual, scheduled, workflow_call, privileged, release and required checks remain preserved; proposed extras are review candidates only. Existing event and branch filters remain unchanged. No active skip."
+  "notes": "Job IDs are conceptual validation requirements, not authorization to dispatch. Unmapped workflows and all manual, scheduled, workflow_call, privileged, release and required checks remain preserved; proposed extras are review candidates only. Existing event and branch filters remain unchanged. No active skip. Controller packaging consumes Catalog snapshots; PPU runtime expressly excludes Catalog data and Catalog-only modules. Controller-only changes do not imply PPU packaging. Manual/release dispatch remains separate."
 }

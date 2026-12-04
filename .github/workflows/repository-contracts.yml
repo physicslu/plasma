@@ -330,9 +330,10 @@ jobs:
         env:
           IMPACT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           IMPACT_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          IMPACT_EVENT: ${{ github.event_name }}
         run: |
           python3 .github/cbo-impact-shadow.py --self-test
-          python3 .github/cbo-impact-shadow.py --base "$IMPACT_BASE" --head "$IMPACT_HEAD" --inventory "$RUNNER_TEMP/cbo-ci-inventory.json" --output "$RUNNER_TEMP/cbo-impact-shadow.json"
+          python3 .github/cbo-impact-shadow.py --base "$IMPACT_BASE" --head "$IMPACT_HEAD" --event "$IMPACT_EVENT" --baseline-dir .github/cbo-impact-baseline --inventory "$RUNNER_TEMP/cbo-ci-inventory.json" --output "$RUNNER_TEMP/cbo-impact-shadow.json"
       - name: Upload CBO-1E shadow classification
         uses: actions/upload-artifact@v4
         with:

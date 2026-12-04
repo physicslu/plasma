@@ -8,6 +8,7 @@ import json
 import posixpath
 import re
 import subprocess
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -193,9 +194,9 @@ def closure(labels, graph):
             return seen
         seen = nxt
 
-def analyze(base, head, graph, inventory):
+def analyze(base, head, graph, inventory, event="pull_request"):
     result = {"schema":"plasma.cbo-impact-shadow.v1","mode":"shadow","skip_authorized":False,
-              "base":base,"head":head,"paths":[],"direct":[],"closure":[],"data_only_candidate":False,
+              "base":base,"head":head,"event":event,"paths":[],"direct":[],"closure":[],"data_only_candidate":False,
               "reasons":[],"proposed_review_only":[],"preserve":[],"required_validation":[]}
     live = {r["workflow"]:r for r in inventory["workflows"]}
     require(len(live)==inventory["total"],"inventory count mismatch")
@@ -210,8 +211,12 @@ def analyze(base, head, graph, inventory):
         require(all(re.fullmatch(r"[0-9a-f]{40}",ref or "") for ref in (base,head)), "unavailable SHA")
         for ref in (base,head):
             require(git("rev-parse",ref+"^{commit}").decode().strip()==ref,"unavailable commit")
-        # Compare PR merge base with head; caller records the original base too.
-        effective = git("merge-base",base,head).decode().strip()
+        require(event in ("pull_request","push"), "unsupported event")
+        merge_bases = git("merge-base","--all",base,head).decode().splitlines()
+        require(len(merge_bases)==1, "ambiguous merge base")
+        effective = merge_bases[0]
+        if event=="push":
+            require(effective==base, "non-fast-forward push; review full impact")
         result["effective_base"] = effective
         raw = git("diff","--raw","-z","--no-renames",effective,head).split(b"\0")
         require(raw[-1]==b"" and (len(raw)-1)%2==0,"malformed diff")
@@ -223,6 +228,7 @@ def analyze(base, head, graph, inventory):
             require(not path.startswith("/") and posixpath.normpath(path)==path,"invalid diff path")
             status = meta[-1]
             changes.append((status,path))
+            result["paths"].append({"status":status,"path":path,"owners":[],"labels":["UNKNOWN"]})
             if status not in ("A","D","M") or (status=="M" and meta[0][1:] != meta[1]):
                 labels.add("UNKNOWN")
             if any(mode not in ("000000","100644","100755") for mode in (meta[0][1:],meta[1])):
@@ -233,15 +239,15 @@ def analyze(base, head, graph, inventory):
         for ref in (effective,head):
             source = object_json(blob(ref,OWNER))
             owners.append({r["source"]:r["component"] for r in source["inventory"]})
-        for status,path in changes:
+        for index,(status,path) in enumerate(changes):
             a,owner_a = direct(path,owners[0],bound)
             b,owner_b = direct(path,owners[1],bound)
             # Ownership removal/addition is reviewed, not inferred harmless.
             if owner_a != owner_b:
                 a.add("UNKNOWN")
             labels.update(a|b)
-            result["paths"].append({"status":status,"path":path,"owners":sorted({x for x in (owner_a,owner_b) if x}),
-                                    "labels":sorted(a|b)})
+            result["paths"][index] = {"status":status,"path":path,"owners":sorted({x for x in (owner_a,owner_b) if x}),
+                                    "labels":sorted(a|b)}
         if "CATALOG_DATA" in labels:
             extra,pure,reasons = catalog_delta(old,new,lambda p:blob(effective,p),lambda p:blob(head,p),changes)
             labels.update(extra)
@@ -275,8 +281,8 @@ def analyze(base, head, graph, inventory):
 
 def self_test():
     graph = object_json((ROOT/GRAPH).read_bytes())
-    require(closure({"CATALOG_DATA"},graph)=={"CATALOG_DATA","CATALOG_CONSUMER"},"data closure")
-    require({"ENGINE","RUNTIME","DEPLOYMENT"}<=closure({"CATALOG_ADMISSION"},graph),"admission closure")
+    require(closure({"CATALOG_DATA"},graph)=={"CATALOG_DATA","CATALOG_CONSUMER","CONTROLLER_PACKAGE"},"data closure")
+    require({"ENGINE","RUNTIME","PPU_PACKAGE","CONTROLLER_PACKAGE"}<=closure({"CATALOG_ADMISSION"},graph),"admission closure")
     require({"PL","PS_PL_ABI","RUNTIME"}<=closure({"PL"},graph),"ABI closure")
     require(direct("software/web/app/page.tsx",{},set())[0]=={"WEB"},"web class")
     require("UNKNOWN" in direct("future/new.bin",{},set())[0],"unknown class")
@@ -300,13 +306,118 @@ def self_test():
     b,m1=fixture(dict(row,flash_size="64"))
     require("PROGRAMMING_PROFILE" in catalog_delta(m0,m1,lambda p:a,lambda p:b,edits)[0],"geometry")
     require("UNKNOWN" in catalog_delta(m0,m1,lambda p:a,lambda p:b+b"x",edits)[0],"integrity failure")
-    print("CBO-1E shadow self-test: PASS")
+    require("PPU_PACKAGE" not in closure({"WEB"},graph),"unrelated PPU package")
+    git_regression(graph)
+    print("CBO-1E shadow self-test: PASS (semantic fixtures and real Git diff)")
+
+
+def git_regression(graph):
+    global ROOT
+    original = ROOT
+    route_jobs = {}
+    for routes in graph["routes"].values():
+        for workflow,jobs in routes.items():
+            route_jobs.setdefault(workflow,set()).update("fixture" if j=="*" else j for j in jobs)
+    inventory = {"total":len(route_jobs),"workflows":[{"workflow":w,"job_ids":sorted(j)} for w,j in route_jobs.items()]}
+    with tempfile.TemporaryDirectory(prefix="cbo-impact-fixture-") as temp:
+        ROOT = Path(temp)
+        try:
+            git("init","-q")
+            git("config","user.name","CBO fixture")
+            git("config","user.email","fixture@example.invalid")
+            path = "data/device-catalog/research/a.csv"
+            def write(relative, data):
+                target = ROOT / relative
+                target.parent.mkdir(parents=True,exist_ok=True)
+                target.write_bytes(data)
+            def catalog(grade,extra=False,route=""):
+                row={k:"" for k in FIELDS}
+                row.update(manufacturer="ST",family="F",icpn="X",temperature_grade=grade,openocd_target_config=route)
+                stream=io.StringIO(newline="")
+                writer=csv.DictWriter(stream,fieldnames=FIELDS)
+                writer.writeheader();writer.writerow(row)
+                if extra:
+                    writer.writerow(dict(row,icpn="Y"))
+                raw=stream.getvalue().encode()
+                source={"manufacturer":"ST","family":"F","path":"../research/a.csv","row_count":2 if extra else 1,
+                        "sha256":hashlib.sha256(raw).hexdigest(),
+                        "git_blob_sha":hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\0"+raw,usedforsecurity=False).hexdigest()}
+                m={"schema_version":1,"catalog_id":"plasma-icpn","catalog_version":"1.0.0","status":"production",
+                   "selection_policy":"admitted_exact_manufacturer_part_number_only","sources":[source]}
+                write(path,raw);write(MANIFEST,json.dumps(m).encode())
+            def commit():
+                git("add","-A");git("commit","-qm","fixture")
+                return git("rev-parse","HEAD").decode().strip()
+            write(OWNER,b'{"inventory":[]}')
+            catalog("A")
+            base=commit()
+            catalog("B")
+            pure=commit()
+            result=analyze(base,pure,graph,inventory)
+            require(result["data_only_candidate"] and not result["full_validation"]
+                    and "PPU_PACKAGE" not in result["closure"]
+                    and "CONTROLLER_PACKAGE" in result["closure"],"real Git data-only")
+            require(len(result["paths"])==2 and not result["skip_authorized"],"real Git audit")
+            catalog("B",route="new-target")
+            mapped=commit()
+            require("ENGINE" in analyze(pure,mapped,graph,inventory)["closure"],"mapping delta")
+            catalog("B",extra=True,route="new-target")
+            added=commit()
+            require("CATALOG_ADMISSION" in analyze(mapped,added,graph,inventory)["closure"],"new identity")
+            write("software/web/app/page.tsx",b"export default 1;\n")
+            web=commit()
+            require("WEB" in analyze(added,web,graph,inventory)["closure"],"web-only")
+            require("ENGINE" in analyze(pure,web,graph,inventory)["closure"],"mixed domain")
+            write("future/unowned.bin",b"unknown")
+            unknown=commit()
+            require(analyze(web,unknown,graph,inventory)["full_validation"],"unmapped full validation")
+            (ROOT/path).rename(ROOT/"data/device-catalog/research/b.csv")
+            renamed=commit()
+            result=analyze(unknown,renamed,graph,inventory)
+            require(result["full_validation"] and {r["status"] for r in result["paths"]}=={"A","D"},"rename/delete fail closed")
+            require(analyze("0"*40,renamed,graph,inventory)["full_validation"],"unavailable base")
+            require(analyze(renamed,base,graph,inventory,event="push")["full_validation"],"non-fast-forward push")
+        finally:
+            ROOT=original
+
+def replay_baseline(directory,graph,inventory):
+    cases=[object_json(path.read_bytes()) for path in sorted(directory.glob("pr-*.json"))]
+    require({c["pr"] for c in cases}=={1595,1601,1606,1614,1653} and len(cases)==5,"incomplete historical sample")
+    output=[]
+    for case in cases:
+        analysis=analyze(case["base"],case["head"],graph,inventory)
+        observed=[]
+        total=0
+        for run in case["runs"]:
+            require(run["head_sha"]==case["head"] and run["event"]=="pull_request" and run["status"]=="completed",
+                    "baseline run identity mismatch")
+            workflow=run["path"].split("/")[-1]
+            candidate=workflow in analysis["proposed_review_only"]
+            for job in run["jobs"]:
+                elapsed=job["runner_elapsed_seconds"]
+                if elapsed is not None:
+                    require(type(elapsed) in (int,float) and elapsed>=0,"invalid observed duration")
+                    total+=elapsed
+                observed.append({"workflow":workflow,"run_id":run["id"],"job_id":job["id"],"name":job["name"],
+                                 "conclusion":job["conclusion"],"runner_elapsed_seconds":elapsed,
+                                 "disposition":"REVIEW_ONLY" if candidate else "PRESERVE"})
+        observed_workflows={r["workflow"] for r in observed}
+        output.append({"pr":case["pr"],"domain":case["domain"],"base":case["base"],"head":case["head"],
+                       "base_provenance":case["base_provenance"],"analysis":analysis,
+                       "observed_jobs":observed,"observed_runner_seconds":total,
+                       "required_not_observed":sorted({r["workflow"] for r in analysis["required_validation"]}-observed_workflows)
+                           if not analysis["full_validation"] else [],
+                       "observed_candidate_seconds":sum(r["runner_elapsed_seconds"] or 0 for r in observed if r["disposition"]=="REVIEW_ONLY"),
+                       "measured_saved_seconds":0,"false_skip_assessment":"NOT_VERIFIED: historical event eligibility/base and full dependency proof are not established; no skip activated"})
+    return output
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--self-test",action="store_true")
     p.add_argument("--base")
     p.add_argument("--head")
+    p.add_argument("--event",default="pull_request")
+    p.add_argument("--baseline-dir",type=Path)
     p.add_argument("--inventory",type=Path)
     p.add_argument("--output",type=Path)
     a=p.parse_args()
@@ -314,7 +425,14 @@ def main():
         self_test()
         return
     require(a.inventory and a.output,"inventory and output required")
-    result=analyze(a.base,a.head,object_json((ROOT/GRAPH).read_bytes()),object_json(a.inventory.read_bytes()))
+    graph=object_json((ROOT/GRAPH).read_bytes())
+    inventory=object_json(a.inventory.read_bytes())
+    result=analyze(a.base,a.head,graph,inventory,event=a.event)
+    if a.baseline_dir:
+        result["historical_replay"]=replay_baseline(a.baseline_dir,graph,inventory)
+        print("CBO-1E observed baseline:",json.dumps([{"pr":x["pr"],"seconds":x["observed_runner_seconds"],
+               "jobs":len(x["observed_jobs"]),"full_validation":x["analysis"]["full_validation"],
+               "candidate_seconds":x["observed_candidate_seconds"],"saved_seconds":0} for x in result["historical_replay"]]))
     a.output.write_text(json.dumps(result,indent=2,sort_keys=True)+"\n",encoding="utf-8")
     print("CBO-1E shadow:",json.dumps({k:result[k] for k in ("direct","closure","full_validation","data_only_candidate","skip_authorized","actual_comparison")}))
 
