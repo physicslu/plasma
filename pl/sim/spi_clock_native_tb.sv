@@ -22,25 +22,45 @@ module spi_clock_native_tb;
         .sck_o(sck_o),.sck_t(sck_t),.io0_o(io0_o),.io0_t(io0_t),
         .ss_o(ss_o),.ss_t(ss_t),.io1_i(miso));
     plasma_spi_nor_peer peer(.sck(sck),.mosi(mosi),.cs_n(cs_n),.miso(miso));
+    // Bound individual transactions; the global watchdog is only a last resort.
+    // Sample handshakes on the rising edge, drive VALID/READY on falling edges.
+    localparam int AXI_TIMEOUT_CYCLES = 200000; // 2 ms at 100 MHz
     task automatic wr(input logic [31:0] addr, data);
+        bit aw_done, w_done;
+        aw_done=0; w_done=0;
+        $display("SPI_CLOCK_NATIVE_TRACE write addr=%h data=%h t=%0t",addr,data,$time);
         @(negedge clk);
         awaddr=addr; wdata=data; awvalid=1; wvalid=1;
-        fork
-            begin do @(posedge clk); while(!awready); @(negedge clk); awvalid=0; end
-            begin do @(posedge clk); while(!wready); @(negedge clk); wvalid=0; end
-        join
-        wait(bvalid);
-        @(negedge clk);
-        if (bresp!==0) $fatal(1,"write response %h at %h",bresp,addr);
+        for(int i=0;i<AXI_TIMEOUT_CYCLES && (!aw_done || !w_done);i++) begin
+            @(posedge clk);
+            if(awvalid && awready===1'b1) aw_done=1;
+            if(wvalid && wready===1'b1) w_done=1;
+            @(negedge clk);
+            if(aw_done) awvalid=0;
+            if(w_done) wvalid=0;
+        end
+        if(!aw_done || !w_done)
+            $fatal(1,"AXI write request timeout addr=%h AW=%b W=%b",addr,aw_done,w_done);
+        for(int i=0;i<AXI_TIMEOUT_CYCLES && bvalid!==1'b1;i++) @(negedge clk);
+        if(bvalid!==1'b1) $fatal(1,"AXI B timeout addr=%h",addr);
+        if(bresp!==0) $fatal(1,"write response %h at %h",bresp,addr);
         bready=1;
         @(negedge clk); bready=0;
     endtask
     task automatic rd(input logic [31:0] addr,output logic [31:0] data);
+        bit ar_done;
+        ar_done=0;
         @(negedge clk); araddr=addr; arvalid=1;
-        do @(posedge clk); while(!arready);
-        @(negedge clk); arvalid=0;
-        wait(rvalid); @(negedge clk);
-        if (rresp!==0) $fatal(1,"read response %h at %h",rresp,addr);
+        for(int i=0;i<AXI_TIMEOUT_CYCLES && !ar_done;i++) begin
+            @(posedge clk);
+            if(arready===1'b1) ar_done=1;
+            @(negedge clk);
+        end
+        if(!ar_done) $fatal(1,"AXI AR timeout addr=%h",addr);
+        arvalid=0;
+        for(int i=0;i<AXI_TIMEOUT_CYCLES && rvalid!==1'b1;i++) @(negedge clk);
+        if(rvalid!==1'b1) $fatal(1,"AXI R timeout addr=%h",addr);
+        if(rresp!==0) $fatal(1,"read response %h at %h",rresp,addr);
         data=rdata; rready=1;
         @(negedge clk); rready=0;
     endtask
@@ -55,8 +75,13 @@ module spi_clock_native_tb;
     end
     task automatic configure(input integer n);
         logic [31:0] d;
+        $display("SPI_CLOCK_NATIVE_TRACE configure div=%0d",n);
         wr('h0c,n);
-        do rd('h10,d); while(d[0]);
+        for(int i=0;i<10000;i++) begin
+            rd('h10,d);
+            if(d[0]===1'b0) break;
+        end
+        if(d[0]!==1'b0) $fatal(1,"divider pending timeout div=%0d status=%h",n);
         if(d[1]) $fatal(1,"divider denied");
         rd('h08,d);
         if(d!==n) $fatal(1,"divider readback");
@@ -66,6 +91,7 @@ module spi_clock_native_tb;
         logic [31:0] d,cr;
         logic [31:0] rx;
         cr=32'h186 | (mode[1]?32'h8:0) | (mode[0]?32'h10:0);
+        $display("SPI_CLOCK_NATIVE_TRACE JEDEC div=%0d mode=%0d",expect_div,mode);
         quiescent=0;
         peer.cpol=mode[1]; peer.cpha=mode[0];
         wr(SPI+'h40,32'ha);
@@ -79,7 +105,13 @@ module spi_clock_native_tb;
         wr(SPI+'h60,cr&~32'h100);
         rx=0;
         for(int i=0;i<4;i++) begin
-            do rd(SPI+'h64,d); while(d[0]);
+            for(int poll=0;poll<1500;poll++) begin
+                rd(SPI+'h64,d);
+                if(d[0]===1'b0) break;
+                #2000;
+            end
+            if(d[0]!==1'b0)
+                $fatal(1,"SPI RX timeout div=%0d mode=%0d byte=%0d status=%h edges=%0d cs=%b",expect_div,mode,i,d,edges,cs_n);
             rd(SPI+'h6c,d); rx={rx[23:0],d[7:0]};
         end
         wr(SPI+'h60,cr);
@@ -96,7 +128,9 @@ module spi_clock_native_tb;
         logic [31:0] d;
         repeat(20) @(negedge clk); resetn=1;
         #20000;
+        $display("SPI_CLOCK_NATIVE_TRACE read divider ID");
         rd(0,d); if(d!==32'h53434431) $fatal(1,"divider ID");
+        $display("SPI_CLOCK_NATIVE_TRACE divider ID=%h",d);
         rd('h08,d); if(d!==32) $fatal(1,"reset divisor");
         configure(250); jedec(0);
         configure(32); for(int m=0;m<4;m++) jedec(m);
