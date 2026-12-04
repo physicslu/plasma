@@ -271,7 +271,7 @@ def test_invalid_intent_never_creates_state_file(tmp_path,field,value):
 
 
 def test_module_is_inert_without_hardware_entrypoint():
-    source=(ROOT/"scripts"/"plasma_path2_persistent_lease.py").read_text()
+    source=(ROOT/"tools/engineering/runtime/plasma_path2_persistent_lease.py").read_text()
     assert "if __name__" not in source
     assert "import subprocess" not in source
     assert "import paramiko" not in source

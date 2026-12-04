@@ -168,7 +168,7 @@ class Gate1CSafetyTests(unittest.TestCase):
                           "runs-on: [self-hosted","contents: write","OPENAI_API_KEY:",
                           "GITHUB_TOKEN:"):
             self.assertNotIn(forbidden,wf)
-        src=(ROOT/"scripts/plasma_engineering_dispatch_gate1c.py").read_text()
+        src=(ROOT/"tools/engineering/contracts/plasma_engineering_dispatch_gate1c.py").read_text()
         for forbidden in ("import subprocess","urllib.request","os.system("):
             self.assertNotIn(forbidden,src)
 
