@@ -1872,6 +1872,8 @@ class GenericWorkOrderContracts(unittest.TestCase):
                     calls.append(kwargs["env"])
                     if route == "fallback":
                         raise dev.LiveMonitorUnavailable("MONITOR_LOG_UNAVAILABLE")
+                    # Model the existing streaming contract, including evidence.
+                    args[3].write_bytes(b"=== Synthetic stream evidence ===\n")
                     return 0
                 with patch.dict(os.environ, env, clear=True), \
                         patch.object(dev.subprocess, "run", side_effect=stub) as run, \

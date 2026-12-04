@@ -38,7 +38,7 @@ Use native CLI, SSH, USB/TTY, Sigrok and project build/test tools within the app
 ### Owner checkout Git trust (ordinary Path 3)
 
 The trusted Dispatcher appends exactly one command-scope `safe.directory`
-entry for `/storage/projects/plasma/repo` to the ordinary Codex child
+entry for the canonical `<owner-checkout>` defined in root AGENTS.md to the ordinary Codex child
 environment (`GIT_CONFIG_COUNT` / `GIT_CONFIG_KEY_n` /
 `GIT_CONFIG_VALUE_n`). Existing valid environment pairs retain their order;
 malformed pairs fail closed with a non-sensitive diagnostic. Streaming,
@@ -47,10 +47,10 @@ The parent process, Git global/local files, Path 2, and explicitly authorized
 unsandboxed hardware invocation are unchanged. No wildcard is added.
 This does not modify Codex shell-environment filtering, Git credentials,
 Linux DAC/ACL, sandbox boundaries, or owner-checkout write authority.
-Use `git --no-optional-locks -C /storage/projects/plasma/repo` for authorized
+Use `git --no-optional-locks -C <owner-checkout>` for authorized
 read-only observations. If the installed Codex shell policy drops these
 variables, report that limitation and use the exact per-command
-`-c safe.directory=/storage/projects/plasma/repo` for an approved read-only
+`-c safe.directory=<owner-checkout>` for an approved read-only
 diagnostic; do not relax filters or use a wildcard. The owner checkout
 must stay clean on main; source synchronization is a separate authorized
 operation. Candidate tests are not evidence of live trusted-main adoption.
