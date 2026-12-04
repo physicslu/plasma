@@ -1,0 +1,107 @@
+"""Host-only SPI transport regression: no device, /dev/mem or FPGA."""
+from collections import deque
+
+import pytest
+
+from plasma_interfaces.axi_spi import (
+    AxiSpiTransport, SpiTransportError, CR, SR, ISR, SS, TX, RX,
+    EN, INHIBIT, CPOL, CPHA, RX_EMPTY, RX_FULL, TX_EMPTY, TX_FULL,
+    FIFO_DEPTH,
+)
+
+BASE = 0x43200000
+
+
+class FakeSpi:
+    def __init__(self, *, hang=False, overrun=False):
+        self.cr, self.ss, self.flags = INHIBIT, 1, 0
+        self.tx, self.rx = deque(), deque()
+        self.writes, self.transmitted = [], []
+        self.hang, self.overrun = hang, overrun
+
+    def read32(self, address):
+        offset = address - BASE
+        if offset == CR:
+            return self.cr
+        if offset == SS:
+            return self.ss
+        if offset == ISR:
+            return self.flags
+        if offset == RX:
+            return self.rx.popleft()
+        assert offset == SR
+        # Independent shift progress: TX empty can precede RX final byte.
+        if not self.cr & INHIBIT and self.tx and not self.hang:
+            byte = self.tx.popleft()
+            self.transmitted.append(byte)
+            self.rx.append(byte ^ 0xFF)
+            if self.overrun:
+                self.flags |= 0x20
+        return ((RX_EMPTY if not self.rx else 0) |
+                (RX_FULL if len(self.rx) == FIFO_DEPTH else 0) |
+                (TX_EMPTY if not self.tx else 0) |
+                (TX_FULL if len(self.tx) == FIFO_DEPTH else 0))
+
+    def write32(self, address, value):
+        offset = address - BASE
+        self.writes.append((offset, value))
+        if offset == CR:
+            if value & INHIBIT and not self.cr & INHIBIT:
+                assert not self.tx and not self.rx
+            self.cr = value
+        elif offset == SS:
+            assert self.cr & INHIBIT
+            self.ss = value
+        elif offset == TX:
+            assert self.cr & INHIBIT and self.ss == 0
+            assert len(self.tx) < FIFO_DEPTH
+            self.tx.append(value)
+        else:
+            raise AssertionError(offset)
+
+
+def driver(fake, **kw):
+    return AxiSpiTransport(fake.read32, fake.write32, base=BASE, **kw)
+
+
+@pytest.mark.parametrize("mode", range(4))
+@pytest.mark.parametrize("length", [1, 4, 255, 256, 257, 1024])
+def test_full_duplex_fifo_and_single_cs(mode, length):
+    fake = FakeSpi()
+    spi = driver(fake, mode=mode)
+    spi.initialize()
+    assert bool(fake.cr & CPOL) == bool(mode & 2)
+    assert bool(fake.cr & CPHA) == bool(mode & 1)
+    tx = bytes(i % 256 for i in range(length))
+    assert spi.transfer(tx) == bytes(b ^ 0xFF for b in tx)
+    assert bytes(fake.transmitted) == tx
+    assert [v for o, v in fake.writes if o == SS] == [1, 0, 1]
+    assert spi.safe_cleanup() and not fake.cr & EN
+
+
+def test_invalid_and_stale_state_no_writes():
+    fake = FakeSpi()
+    spi = driver(fake)
+    with pytest.raises(SpiTransportError, match="SPI_TRANSFER_INVALID"):
+        spi.transfer(b"x")
+    assert not fake.writes
+    fake.ss = 0
+    with pytest.raises(SpiTransportError, match="SPI_CONTROLLER_NOT_IDLE"):
+        spi.initialize()
+    assert not fake.writes
+    assert spi.uncertain
+
+
+@pytest.mark.parametrize("fault", ["hang", "overrun"])
+def test_fault_retains_uncertain_state_no_retry_or_mmio_cleanup(fault):
+    fake = FakeSpi(hang=fault == "hang", overrun=fault == "overrun")
+    ticks = iter(i / 10 for i in range(100))
+    spi = driver(fake, clock=lambda: next(ticks, 100.0), timeout_s=1)
+    spi.initialize()
+    with pytest.raises(SpiTransportError, match="SPI_TIMEOUT|SPI_CONTROLLER_FAULT"):
+        spi.transfer(b"x")
+    writes = list(fake.writes)
+    assert spi.uncertain and not spi.safe_cleanup()
+    with pytest.raises(SpiTransportError, match="SPI_TRANSFER_INVALID"):
+        spi.transfer(b"x")
+    assert fake.writes == writes
