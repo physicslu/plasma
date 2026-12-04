@@ -65,9 +65,16 @@ async function runProgram(
       await expect(row.locator(".engineeringResult")).toHaveText("PASS");
     } catch (error) {
       console.error("MOCK_BROWSER_SITE_RESULT_MISMATCH", JSON.stringify({
-        batch_id: sent.batchId, expected_site: siteId, manager: batch,
-        ppu: await workspace.getByLabel("Engineering PPU", { exact: true }).inputValue(),
-        row: await row.innerText(), log: await engineeringLog(workspace).innerText(),
+        batch_id: sent.batchId, expected_site: siteId,
+        manager: { outcome: batch.outcome, counts: batch.counts,
+          units: batch.units.map(unit => ({ alias: unit.ppu_alias, site: unit.site_id,
+            attempts: unit.attempts.map(attempt => ({ outcome: attempt.outcome,
+              run_id: attempt.run_id, job_key: attempt.job_key })) })) },
+        ui: await Promise.allSettled([
+          workspace.getByLabel("Engineering PPU", { exact: true }).inputValue({ timeout: 1000 }),
+          row.innerText({ timeout: 1000 }),
+          engineeringLog(workspace).innerText({ timeout: 1000 }),
+        ]),
       }));
       throw error;
     }

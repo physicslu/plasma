@@ -108,7 +108,16 @@ jobs:
       - name: Install PPU build and test dependencies
         run: python -m pip install ./software/python pytest
 
+      - name: Verify merged PR validation evidence for PPU packaging regression
+        id: packaging-evidence
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/merged-validation-evidence.py check build-ppu-release
       - name: Run PPU packaging regression tests
+        if: steps.packaging-evidence.outputs.reuse != 'true'
         run: >-
           python -m pytest -q
           software/python/tests/test_ppu_runtime.py

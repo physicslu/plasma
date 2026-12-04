@@ -307,7 +307,16 @@ jobs:
           "$PLASMA_TEST_OPENOCD" -c 'adapter list' -c shutdown 2>&1 | grep -w dummy
           cd "$GITHUB_WORKSPACE"
           python -m pytest -q software/python/tests/test_openocd_rpc_worker_real.py
+      - name: Verify merged PR validation evidence for PS source suite
+        id: source-evidence
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/merged-validation-evidence.py check test
       - name: Run pytest (PS / Python only; PL covered by pl-*.yml)
+        if: steps.source-evidence.outputs.reuse != 'true'
         # CI suite routing is owned by software/python/tests/conftest.py.
         # Packaging runs explicitly; ICPN/SQLite has a dedicated path-filtered job.
         run: python -m pytest -q software/python/tests --plasma-ci-suite=general --durations=30

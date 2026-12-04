@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.metadata
+import importlib.util
 import io
 import json
 import os
@@ -22,7 +24,6 @@ MAX_BYTES = 65536
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 WORKFLOWS = {
     ".github/workflows/mock-cd.yml": {"full-stack-smoke"},
-    ".github/workflows/mock-cd-browser.yml": {"browser-runtime"},
     ".github/workflows/web-tests.yml": {"test", "e2e", "integration-source"},
     ".github/workflows/python-icpn-sqlite.yml": {"icpn-sqlite"},
     ".github/workflows/python-tests.yml": {"test"},
@@ -55,6 +56,30 @@ def workflow_path():
     return path
 
 
+def runner_identity(path):
+    # Hosted image and platform must match. For mixed Python jobs also bind
+    # installed package metadata (including wheel RECORD hashes) and the
+    # interpreter; an external environment delta is a MISS, not assumed equal.
+    env = {key: os.environ.get(key, "") for key in
+           ("ImageOS", "ImageVersion", "RUNNER_OS", "RUNNER_ARCH")}
+    require(all(env.values()), "hosted runner image identity is unavailable")
+    if path in (".github/workflows/python-tests.yml",
+                ".github/workflows/python-icpn-sqlite.yml",
+                ".github/workflows/z2-ps-release.yml"):
+        import sys
+        rows = []
+        for dist in importlib.metadata.distributions():
+            name = dist.metadata.get("Name")
+            require(isinstance(name, str) and name, "distribution identity is missing")
+            record = dist.read_text("RECORD")
+            require(isinstance(record, str), "distribution RECORD is missing")
+            rows.append((name.lower(), dist.version, hashlib.sha256(record.encode()).hexdigest()))
+        require(rows, "Python dependency inventory missing")
+        env["python"] = sys.version
+        env["packages"] = hashlib.sha256(json.dumps(sorted(rows)).encode()).hexdigest()
+    return env
+
+
 def artifact_name(job, attempt):
     return f"plasma-merged-validation-v1-{job}-{attempt}"
 
@@ -74,7 +99,7 @@ def record(output):
                "head": parents[1], "base": parents[0], "checkout": checkout, "tree": tree,
                "workflow": path, "workflow_blob": git("rev-parse", "HEAD:" + path),
                "job": job, "run": int(os.environ["GITHUB_RUN_ID"]),
-               "attempt": int(os.environ["GITHUB_RUN_ATTEMPT"])}
+               "attempt": int(os.environ["GITHUB_RUN_ATTEMPT"]), "runner": runner_identity(path)}
     output.write_text(json.dumps(receipt, sort_keys=True) + "\n", encoding="utf-8")
 
 
@@ -134,7 +159,8 @@ def verify_run(api, *, repo, path, jobs, pr, base, head, tree, blob, run):
         receipt = verify_zip(api(f"repos/{repo}/actions/artifacts/{aid}/zip", binary=True), artifact)
         expected = {"schema": SCHEMA, "repository": repo, "pr": pr["number"],
                     "head": head, "base": base, "tree": tree, "workflow": path,
-                    "workflow_blob": blob, "job": name, "run": run_id, "attempt": 1}
+                    "workflow_blob": blob, "job": name, "run": run_id, "attempt": 1,
+                    "runner": runner_identity(path)}
         require(isinstance(receipt, dict) and set(receipt) == set(expected) | {"checkout"}
                 and all(receipt.get(k) == v for k, v in expected.items()),
                 "receipt identity mismatch")
@@ -206,6 +232,7 @@ def self_test():
             repo, path = "example/plasma", ".github/workflows/mock-cd.yml"
             base, head, tree, merged, tested, blob = (c * 40 for c in "abcdef")
             job = "full-stack-smoke"
+            runner = {"ImageOS": "ubuntu24", "ImageVersion": "fixture", "RUNNER_OS": "Linux", "RUNNER_ARCH": "X64"}
             pr = {"number": 9, "merged": True, "merged_at": "observed", "merge_commit_sha": merged,
                   "base": {"ref": "main", "repo": {"full_name": repo}},
                   "head": {"ref": "agent/test", "sha": head, "repo": {"full_name": repo}}}
@@ -216,7 +243,7 @@ def self_test():
                  "conclusion": "success", "steps": [{"name": "Upload exact validation evidence", "conclusion": "success"}]}
             receipt = {"schema": SCHEMA, "repository": repo, "pr": 9, "head": head, "base": base,
                        "checkout": tested, "tree": tree, "workflow": path, "workflow_blob": blob,
-                       "job": job, "run": 10, "attempt": 1}
+                       "job": job, "run": 10, "attempt": 1, "runner": runner}
             out = io.BytesIO()
             with zipfile.ZipFile(out, "w") as z:
                 z.writestr("validation.json", json.dumps(receipt))
@@ -243,7 +270,7 @@ def self_test():
                 self.fail("unexpected API")
             args = dict(repo=repo, path=path, jobs=[job], checkout=merged, tree=tree,
                         parents=[base, head], before=base)
-            with patch(__name__ + ".git", return_value=blob):
+            with patch(__name__ + ".git", return_value=blob), patch(__name__ + ".runner_identity", return_value=runner):
                 self.assertEqual(lookup(api, **args)[0]["artifact_id"], 12)
                 for obj, key, bad in (
                     (pr, "merged", False), (pr, "merge_commit_sha", "0"*40),
@@ -260,6 +287,9 @@ def self_test():
                     with self.assertRaises(ValueError):
                         lookup(api, **args)
                     obj[key] = old
+                with patch(__name__ + ".runner_identity", return_value={**runner, "ImageVersion": "different"}):
+                    with self.assertRaises(ValueError):
+                        lookup(api, **args)
                 for delta in ({"before": head}, {"parents": [base]}, {"tree": "0"*40}):
                     with self.assertRaises(ValueError):
                         lookup(api, **{**args, **delta})
@@ -267,10 +297,79 @@ def self_test():
     return 0 if result.wasSuccessful() else 1
 
 
+def inventory(output):
+    # Existing static trigger parser already owns the safety classification.
+    # Retain raw on: blocks to capture every event's path/branch/type filters;
+    # never infer permission to suppress an unreviewed workflow.
+    parser = ROOT / "tools/engineering/contracts/plasma_engineering_dispatch_gate1c.py"
+    spec = importlib.util.spec_from_file_location("cbo_workflow_inventory", parser)
+    require(spec and spec.loader, "existing workflow parser missing")
+    audit = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(audit)
+    directory = ROOT / ".github/workflows"
+    paths = sorted([*directory.glob("*.yml"), *directory.glob("*.yaml")])
+    decisions = {
+        "mock-cd.yml": "reuse-exact-historical-validation",
+        "web-tests.yml": "reuse-exact-historical-validation",
+        "mock-cd-browser.yml": "preserve-intermittent-site-result",
+        "python-tests.yml": "mixed-reuse-source-tests-promote-components",
+        "python-icpn-sqlite.yml": "mixed-promote-exact-catalog-or-revalidate",
+        "z2-ps-release.yml": "mixed-repack-current-release-preserve-archive",
+        "ppu-release.yml": "mixed-promote-runtime-preserve-release-validation",
+        "ppu-bootstrap.yml": "preserve-current-sha-bootstrap-archive",
+        "control-station-runtime.yml": "preserve-manual-controller-publisher",
+        "repository-contracts.yml": "preserve-delta-and-governance",
+        "plasma-engineering-runtime-dispatch.yml": "preserve-authority-and-unique-routes",
+        "plasma-engineering-dispatch-gate1c-contract.yml": "preserve-safety-audit",
+    }
+    rows = []
+    counts = {}
+    for path in paths:
+        source = path.read_text(encoding="utf-8")
+        row = audit.inspect_workflow(path.name, source)
+        events, errors = audit.triggers(source)
+        lines = source.splitlines()
+        headers = [i for i, line in enumerate(lines) if audit.ON.match(line)]
+        route = []
+        if len(headers) == 1:
+            for index, line in enumerate(lines[headers[0]:]):
+                if index and line.strip() and not line[0].isspace() and not line.startswith("#"):
+                    break
+                route.append(line)
+        job_section = source.split("\njobs:\n", 1)
+        jobs = re.findall(r"^  ([A-Za-z0-9_-]+):\s*(?:#.*)?$", job_section[1], re.M) if len(job_section) == 2 else []
+        disposition = decisions.get(path.name)
+        if disposition is None:
+            if errors:
+                disposition = "preserve-unclassified-review-required"
+            elif row["privilege_hints"]:
+                disposition = "preserve-protected-workflow"
+            elif "push" in events and "pull_request" in events:
+                disposition = "preserve-dual-trigger-not-reviewed-for-reuse"
+            elif "push" in events:
+                disposition = "preserve-push-route"
+            elif "pull_request" in events:
+                disposition = "preserve-pr-route"
+            else:
+                disposition = "preserve-manual-scheduled-or-other-event"
+        counts[disposition] = counts.get(disposition, 0) + 1
+        rows.append({**row, "push_branch_patterns": events.get("push", []),
+                     "route_parse_errors": errors, "routing_yaml": "\n".join(route),
+                     "job_ids": jobs, "disposition": disposition})
+    require(len(rows) == len(paths) and paths and sum(counts.values()) == len(paths),
+            "workflow inventory incomplete")
+    report = {"schema": "plasma.cbo-workflow-inventory.v1", "tree": git("rev-parse", "HEAD^{tree}"),
+              "total": len(rows), "dispositions": counts, "workflows": rows}
+    output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    print("CBO-1D workflow inventory:", json.dumps({"total": len(rows), "dispositions": counts}, sort_keys=True))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("self-test")
+    inv = sub.add_parser("inventory")
+    inv.add_argument("output", type=Path)
     rec = sub.add_parser("record")
     rec.add_argument("output", type=Path)
     chk = sub.add_parser("check")
@@ -278,6 +377,9 @@ def main():
     args = parser.parse_args()
     if args.command == "self-test":
         return self_test()
+    if args.command == "inventory":
+        inventory(args.output)
+        return 0
     if args.command == "record":
         try:
             record(args.output)

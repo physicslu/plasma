@@ -392,6 +392,15 @@ def validate_component_build_boundaries() -> None:
     browser = read("mock-cd-browser.yml")
     require(browser, "Main Browser verification stays live", owner="Mock Browser safety")
     forbid(browser, "reuse-validation:", owner="Mock Browser safety")
+    for workflow in ("python-tests.yml", "ppu-release.yml"):
+        contract = read(workflow)
+        require(contract, "Upload exact validation evidence", owner=workflow)
+        require(contract, "promote-component", owner=workflow)
+        require(contract, "promotion.json", owner=workflow)
+        require(contract, "pull-requests: read", owner=workflow)
+    require(read("python-tests.yml"), "if: steps.source-evidence.outputs.reuse != 'true'", owner="PS source reuse")
+    require(read("ppu-release.yml"), "if: steps.packaging-evidence.outputs.reuse != 'true'", owner="PPU packaging reuse")
+    require(read("repository-contracts.yml"), "Record complete CBO workflow routing inventory", owner="CI inventory")
 
 
 def validate_component_job_scope() -> None:

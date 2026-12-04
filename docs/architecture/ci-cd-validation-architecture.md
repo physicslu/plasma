@@ -433,8 +433,27 @@ post-merge incident (run 47247113602, job 144753083385) remains unresolved:
 Manager Batch PASS and Console Batch log PASS but SITE-02 result remained
 unsettled in the UI. Same-tree PASS alone is not evidence that the
 intermittent behavior is fixed. Preserve original full browser verification.
-Other mixed validation reductions are pending proof of exact job scope and
-environment; a component promotion alone does not authorize dropping tests.
+PS general pytest and PPU packaging-source regressions may reuse only the
+verified exact-tree job result; this does not suppress their current-main
+publisher or archive-specific verification. Hosted image identity is part of
+the validation receipt. Mixed Python jobs also bind interpreter and installed
+distribution RECORD fingerprints; environment changes are a MISS.
+
+The complete routing inventory is emitted by the existing Repository
+Contracts job using the existing Engineering Safety static trigger parser.
+Every checked-in workflow receives a disposition; unreviewed or ambiguous
+routes are retained, not silently disabled. The raw event routing blocks
+preserve branch/path/type filters for later review.
+
+Baseline #1634 actual main push 4fe522e4d911: ten workflows, 3106 non-skipped
+job-seconds (51.77 aggregate runner-minutes, including 185 seconds of failed
+Mock Browser and 46 seconds of SWPC archive jobs). Measured duplicate-heavy
+steps: PS pytest 449 seconds, ICPN pytest 595, Web E2E 758, Web source/SSR 7,
+Mock CD full-stack 36. Combined 1845 seconds is a conditional gross upper
+bound for these measured steps only, not realized savings or elapsed CI time;
+promotion/verification overhead and MISS paths remain. Main-only publication,
+archive-bound checks, manual dispatch, protected workflows, unique routing,
+and historical failures remain live where equivalent evidence is unavailable.
 
 Catalog consumer: the existing manual Control Station Linux packaging job
 can resolve a verified exact-input snapshot before entering its isolated
