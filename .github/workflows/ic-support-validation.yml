@@ -62,6 +62,8 @@ jobs:
         run: |
           python data/ic-support/test_stm32f7_qualification_staging.py
           python data/ic-support/test_stm32g4_qualification_staging.py
+      - name: Validate STM32L4 exact inventory
+        run: python data/ic-support/test_stm32l4_qualification_staging.py
       - name: Validate IC Support pilot
         run: python data/ic-support/validate.py
       - name: Validate IC Support semantic invariants
@@ -319,6 +321,8 @@ jobs:
                 --output /evidence/stm32f7-unified-$ARCH.json
               python3 /repo/data/ic-support/validate_stm32g4_openocd_noinit.py --engine-root \$root \
                 --output /evidence/stm32g4-unified-$ARCH.json
+              python3 /repo/data/ic-support/validate_stm32l4_openocd_noinit.py --engine-root \$root \
+                --output /evidence/stm32l4-unified-$ARCH.json
               chown -R $(id -u):$(id -g) /evidence"
           cat "$RUNNER_TEMP"/evidence/*.json
       - uses: actions/upload-artifact@v4
