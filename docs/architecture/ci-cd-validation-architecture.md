@@ -393,6 +393,23 @@ missing evidence, direct-main changes and untrusted artifacts. No third Gate,
 deployment or physical operations. This is an approved follow-on scope, not a
 claim that duplicate triggers have already been removed.
 
+#### CBO-1D candidate — first validation-only cohort
+
+The initial cohort is Mock CD, Mock Browser and Web validation. Keep their
+existing PR, branch and manual routes; on main push only, check whether the
+push is one actual two-parent PR merge, with the same first parent as the push
+before SHA. Match the merged same-repository PR, successful first-attempt
+workflow and named jobs, exact workflow blob and synthetic checkout tree and
+parents. A small per-job immutable JSON receipt is bound to GitHub's artifact
+digest and successful upload step; its original run/job/artifact identities
+remain visible in the main summary. No downloaded executable is run.
+Missing, expired, unavailable or mismatched evidence is a MISS and runs
+the existing checks. This is historical exact-source validation, not a claim
+that external toolchains or dependencies have just been requalified. Manual
+dispatch and non-main pushes retain their original behavior. No production
+component promotion or archive changes in this cohort. Mixed validation and
+publication remain separate CBO-1D work.
+
 Catalog consumer: the existing manual Control Station Linux packaging job
 can resolve a verified exact-input snapshot before entering its isolated
 loopback namespace, then supply the artifact and revision to the canonical

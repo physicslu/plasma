@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/mock-cd.yml"
+      - "scripts/ci/merged-validation-evidence.py"
       - "scripts/mock-cd.py"
       # Built-in Mock PPU: its PPU control plane and the committed Mock Route.
       - "scripts/ppu*.py"
@@ -19,6 +20,7 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/mock-cd.yml"
+      - "scripts/ci/merged-validation-evidence.py"
       - "scripts/mock-cd.py"
       # Built-in Mock PPU: its PPU control plane and the committed Mock Route.
       - "scripts/ppu*.py"
@@ -40,7 +42,30 @@ permissions:
   contents: read
 
 jobs:
+  reuse-validation:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      reuse: ${{ steps.evidence.outputs.reuse }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify merged PR validation evidence
+        id: evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/merged-validation-evidence.py check full-stack-smoke
+
   full-stack-smoke:
+    needs: reuse-validation
+    if: ${{ !cancelled() && needs.reuse-validation.outputs.reuse != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -102,4 +127,17 @@ jobs:
           name: mock-cd-acceptance
           path: artifacts/mock-cd/
           if-no-files-found: warn
+          retention-days: 14
+
+      - name: Record exact validation evidence
+        if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
+        working-directory: .
+        run: python3 scripts/ci/merged-validation-evidence.py record "$RUNNER_TEMP/validation.json"
+      - name: Upload exact validation evidence
+        if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-merged-validation-v1-${{ github.job }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/validation.json
+          if-no-files-found: ignore
           retention-days: 14

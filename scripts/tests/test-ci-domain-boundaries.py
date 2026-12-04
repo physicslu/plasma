@@ -380,6 +380,16 @@ def validate_component_build_boundaries() -> None:
     require(read("web-tests.yml"), "node --test software/web/tests/source-integration.test.mjs",
             owner="SWPC integration source-only Web contract")
 
+    subprocess.run(["python3", str(ROOT / "scripts/ci/merged-validation-evidence.py"), "self-test"], check=True)
+    for workflow in ("mock-cd.yml", "mock-cd-browser.yml", "web-tests.yml"):
+        contract = read(workflow)
+        for event in ("pull_request", "push"):
+            assert routes(paths_for(contract, event), "scripts/ci/merged-validation-evidence.py"), (workflow, event)
+        require(contract, "Verify merged PR validation evidence", owner=workflow)
+        require(contract, "Upload exact validation evidence", owner=workflow)
+        require(contract, "github.event_name == 'push' && github.ref == 'refs/heads/main'", owner=workflow)
+        require(contract, "pull-requests: read", owner=workflow)
+
 
 def validate_component_job_scope() -> None:
     """Execute the actual Workflow shell routers on synthetic Git commits."""
@@ -447,6 +457,7 @@ def main() -> int:
     validate_p1_path_filter_contracts()
     validate_component_build_boundaries()
     validate_component_job_scope()
+
 
     python_tests = read("python-tests.yml")
     pl_host = read("pl-z2-swd-gpio.yml")
