@@ -667,7 +667,7 @@ def test_same_resources_new_firmware_reuses_ppu_verified_resources(tmp_path):
     assert coord.active_sha == other.archive_sha256
     # U7: every Job is sent under its Batch Reservation (owner + token).
     assert set(gateway.posts[0]) == {
-        "site_id", "operations", "timeout_s", "target", "provider", "profile",
+        "site_id", "job_id", "operations", "timeout_s", "target", "provider", "profile",
         "job_binding", "execution_intent", "image_asset", "asset_base64",
         "execution_owner_id", "resource_reservation_token"}
 
