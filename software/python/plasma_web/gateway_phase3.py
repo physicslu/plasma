@@ -19,6 +19,8 @@ from .runtime_activation import (
     desired_runtime_revision,
 )
 from .shared_image_mock_provider import SharedImageMockEngineeringPPUProvider
+from .mock_runtime_settings import MockRuntimeSettingsController
+from plasma_core.config import load_config
 
 
 SITE_RUNTIME_ACTIVATION_PATH = "/api/settings/sites/activation"
@@ -252,6 +254,8 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         help="Persistent Mock runtime profile YAML (default: <engineering-mock-root>/mock-runtime.yaml)",
     )
+    parser.add_argument("--managed-mock-profile", type=Path,
+                        help="Shared Mock Batch settings, without creating Engineering PPUs")
     return parser
 
 
@@ -332,6 +336,16 @@ def main(
         parser.error(f"static root must contain index.html: {args.static_root}")
 
     _configure_handler(handler_class, args)
+    handler_class.managed_mock_settings = None
+    if args.managed_mock_profile is not None:
+        # This settings-only mode must never enable the surface on a physical
+        # or mixed PPU. The ordinary G13 write admission remains in front.
+        config = load_config(args.ppu_config)
+        if not config.sites or any(site.interface != "mock" for site in config.sites):
+            parser.error("--managed-mock-profile requires an all-Mock PPU")
+        if args.engineering_mock or args.engineering_configured_mock:
+            parser.error("--managed-mock-profile cannot create a second settings owner")
+        handler_class.managed_mock_settings = MockRuntimeSettingsController(args.managed_mock_profile)
     provider: EngineeringPPUProvider | None = None
     try:
         provider = _build_provider(args)

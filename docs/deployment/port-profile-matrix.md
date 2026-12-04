@@ -27,7 +27,7 @@ Port numbers are profile defaults, not one global topology. A port is meaningful
 | Profile / lane | Console/BFF | Manager | Plasma Gateway | Additional ingress | Notes |
 |---|---|---|---|---|---|
 | `integration` | development runtime, normally `5173` | optional `127.0.0.1:18180` | `:18080` | none by default | SWPC development/integration ownership |
-| Render `plasma-demo` | public Render `$PORT` | `127.0.0.1:18180` | `127.0.0.1:18080` | none | single-service public Mock composition |
+| Render `plasma-demo` | public Render `$PORT` | `127.0.0.1:18180` | eight dedicated Mock loopback endpoints in `127.0.80.0/24` | none | single-service public Mock composition |
 | packaged macOS / Windows Control Station | package Console default `:18000` | `127.0.0.1:18180` | configured remote PPU | none | platform packaging default; product contract remains shared |
 | `local-control-station` | `127.0.0.1:18190` | `127.0.0.1:18280` | configured PPU endpoint | none | Linux user-systemd reference; loopback-only local services |
 | `swpc-z2like` PPU | separate Control Station | separate Control Station | `127.0.0.1:18080` full local Gateway | none | x86_64 engineering surrogate only; host `18081` retired |
@@ -71,3 +71,5 @@ For real `z2-ps`, `18080` and `18081` bind to the explicitly selected trusted Z2
 When diagnosing a port mismatch, first identify the active profile or scenario. The expected value is the profile/scenario contract above, not whichever port appears most often in the repository.
 
 Executable scripts remain authoritative for actual defaults; this document is the canonical human-readable cross-profile map and must be updated when those defaults intentionally change.
+
+The built-in managed Mock fleet uses distinct loopback hosts for each PPU, retaining its established Gateway/Bootstrap/Runtime ports. This is a local simulation topology, not a physical PPU network requirement.

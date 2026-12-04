@@ -27,6 +27,8 @@ test("public demo fixes PPU selection and denies registry, physical alias and ha
       "http://127.0.0.1:10000/api/manager/registry", { method: "POST", body: "{}" },
     ))).status, 403);
     assert.equal((await bff.relayManagerPpuAliasRequest(new Request(url), "physical-ppu", "/api/status")).status, 403);
+    for (const alias of ["render-demo-ppu", ...Array.from({ length: 7 }, (_, i) => `render-demo-ppu-0${i + 2}`)]) assert.equal(bff.publicMockAliasAllowed(alias), true);
+    for (const alias of ["render-demo-ppu-01", "render-demo-ppu-09", "render-demo-ppu-08-extra"]) assert.equal(bff.publicMockAliasAllowed(alias), false);
     assert.equal((await bff.relayManagerPpuAliasRequest(new Request(url, {
       method: "POST", body: "{}",
     }), "render-demo-ppu", "/api/settings/sites/1")).status, 403);
@@ -38,6 +40,35 @@ test("public demo fixes PPU selection and denies registry, physical alias and ha
     globalThis.fetch = fetchBefore;
     if (before === undefined) delete process.env.PLASMA_PUBLIC_MOCK_DEMO;
     else process.env.PLASMA_PUBLIC_MOCK_DEMO = before;
+  }
+});
+
+test("Mock fleet settings scope ignores a selected physical PPU", async () => {
+  const before = process.env.PLASMA_MANAGER_MOCK_SETTINGS_ALIAS;
+  const fetchBefore = globalThis.fetch;
+  const forwarded = [];
+  try {
+    process.env.PLASMA_MANAGER_MOCK_SETTINGS_ALIAS = "mock-ppu-01";
+    globalThis.fetch = async url => {
+      forwarded.push(String(url));
+      return String(url).endsWith("/api/fleet")
+        ? Response.json({ ppus: [{ alias: "physical-ppu", ppu_class: "physical" },
+          { alias: "mock-ppu-01", ppu_class: "mock" }] })
+        : Response.json({ ok: true, mock_runtime: {} });
+    };
+    const response = await bff.relayManagerPpuRequest(new Request(
+      "http://127.0.0.1:10000/api/manager/ppu/api/mock/runtime?scope=mock-fleet", {
+        headers: { Cookie: "plasma-manager-ppu-alias=physical-ppu" },
+      }), "/api/mock/runtime");
+    assert.equal(response.status, 200);
+    assert.ok(forwarded.at(-1).endsWith("/api/ppus/mock-ppu-01/gateway/api/mock/runtime"));
+    process.env.PLASMA_MANAGER_MOCK_SETTINGS_ALIAS = "physical-ppu";
+    assert.equal((await bff.relayManagerPpuRequest(new Request(
+      "http://127.0.0.1:10000/api/manager/ppu/api/mock/runtime?scope=mock-fleet"), "/api/mock/runtime")).status, 503);
+  } finally {
+    globalThis.fetch = fetchBefore;
+    if (before === undefined) delete process.env.PLASMA_MANAGER_MOCK_SETTINGS_ALIAS;
+    else process.env.PLASMA_MANAGER_MOCK_SETTINGS_ALIAS = before;
   }
 });
 
@@ -116,6 +147,9 @@ test("idle reset excludes late and in-flight mutations and preserves unknown out
   t.mock.timers.tick(5000);
   assert.equal(fetchMock.mock.callCount(), 1);
   assert.equal(sessions.admitPublicDemoVisitor(first.id).status, 503);
+  assert.equal(sessions.admitPublicDemoVisitor(undefined, true).status, 503);
+  assert.equal(sessions.admitPublicDemoVisitor("forged", true).status, 503);
+  assert.equal(sessions.admitPublicDemoVisitor(first.id, true).allowed, true);
   assert.equal(sessions.beginPublicDemoMutation(request), null);
   resolveLookup(Response.json({ batch: { state: "finished", outcome: "OUTCOME_UNKNOWN" } }));
   await flush();
@@ -130,6 +164,11 @@ test("idle reset excludes late and in-flight mutations and preserves unknown out
   resolveLookup(new Response(null, { status: 503 }));
   await flush();
   assert.equal(exit.mock.callCount(), 0);
+  t.mock.timers.tick(5000);
+  assert.equal(sessions.admitPublicDemoVisitor(first.id, true).allowed, true);
+  resolveLookup(Response.json({ batch: { state: "finished", outcome: "PASS" } }));
+  await flush();
+  assert.equal(exit.mock.callCount(), 0, "owner read cancels idle rotation");
   t.mock.timers.tick(5000);
   resolveLookup(Response.json({ batch: { state: "finished", outcome: "PASS" } }));
   await flush();

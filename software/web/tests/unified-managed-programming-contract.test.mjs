@@ -326,7 +326,7 @@ test("PR-D Manager controls Retry/Stop and the Browser restores durable Batch by
 });
 
 test("PMode retains Factory UI and no Mock is presented as HIL acceptance", () => {
-  assert.match(factory, /useJobSetting<ProgrammingSource>\("pmode\.source", "image"\)/);
+  assert.match(factory, /useJobSetting<ProgrammingSource>\(`\$\{jobMode\}\.source`, "image"\)/);
   assert.match(factory, /source=\{\{ value: programmingSource, disabled: batchRunning, onChange: changeProgrammingSource \}\}/);
   assert.match(factory, /repeatDisabled: batchRunning,/);
   assert.match(factoryBackend, /readyLabel: "MANAGER BATCH READY"/);

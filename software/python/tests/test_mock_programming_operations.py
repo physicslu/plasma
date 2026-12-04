@@ -288,8 +288,47 @@ def test_verify_mismatch_is_a_safe_failure_and_never_writes(tmp_path: Path):
             assert result.state is not JobState.SUCCESS
             assert result.error.error_code == ErrorCode.VERIFY_FAILED.value
             assert result.error.failure_source == "mismatch"
+            evidence = result.error.context["site_worker_result"]
+            assert evidence["safe_off"] is True and evidence["result"] == "FAIL"
+            assert evidence["evidence_kind"] == "simulated"
+            assert result.error.context["job_id"] == result.job_id
+            assert result.error.context["site_id"] == SITE
+            assert manager.interfaces[SITE].site_safe is True
+            assert manager._job_safe_off_proven(result.job_id)
             # A failed Verify wrote nothing.
             assert site_flash(manager, SITE, LOAD_ADDRESS, LENGTH) == IMAGE_A
+        finally:
+            await manager.shutdown()
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("safe_off_fails", [False, True])
+def test_injected_bound_program_failure_reports_only_observed_mock_close(
+        tmp_path: Path, safe_off_fails: bool):
+    async def scenario():
+        manager, identity = await started_manager(
+            mock_config(tmp_path, failures={"program": 1}, safe_off_fails=safe_off_fails))
+        try:
+            result = await manager.submit(programming_request(
+                identity, ("erase", "program", "verify"), IMAGE_A))
+            assert result.state is not JobState.SUCCESS
+            assert result.error.error_code == ErrorCode.PROGRAM_FAILED.value
+            interface = manager.interfaces[SITE]
+            assert interface.site_safe is (not safe_off_fails)
+            assert interface.safe_off_count == (0 if safe_off_fails else 1)
+            assert manager._job_safe_off_proven(result.job_id) is (not safe_off_fails)
+            if safe_off_fails:
+                assert result.error.context["safe_off"] is False
+                assert "site_worker_result" not in result.error.context
+            else:
+                context = result.error.context
+                assert context["job_id"] == result.job_id
+                assert context["site_worker_result"] == {
+                    "site": SITE, "operation": "programming", "result": "FAIL",
+                    "safe_off": True, "steps": {"erase": {
+                        "erase_address": LOAD_ADDRESS, "erase_length": LENGTH}},
+                    "evidence_kind": "simulated",
+                }
         finally:
             await manager.shutdown()
     asyncio.run(scenario())

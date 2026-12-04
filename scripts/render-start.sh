@@ -60,7 +60,16 @@ fi
 unset PLASMA_DEVICE_CATALOG_MANIFEST PLASMA_IC_SUPPORT_ROOT PLASMA_RUNTIME_EVIDENCE_ROOT
 export PLASMA_CATALOG_PRODUCT_ONLY=1
 export PLASMA_PROGRAMMING_ROUTES_ROOT="${repo_root}/data/opf/programming-routes"
-export NO_PROXY="127.0.0.1,${mock_host},localhost,${NO_PROXY:-}"
+mock_host_last="${mock_host##*.}"
+if (( mock_host_last > 247 )); then
+  printf '[render-start] Eight Mock PPUs require eight consecutive loopback hosts\n' >&2
+  exit 64
+fi
+mock_no_proxy=""
+for (( index=0; index<8; index++ )); do
+  mock_no_proxy+="127.0.80.$((mock_host_last + index)),"
+done
+export NO_PROXY="127.0.0.1,${mock_no_proxy}localhost,${NO_PROXY:-}"
 export no_proxy="${NO_PROXY}"
 export PLASMA_MANAGER_SSE_SERVICE_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
 export PLASMA_CONTROLLER_SSE_READ_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
@@ -95,13 +104,10 @@ mkdir -p "${run_root}/logs" "${run_root}/engineering" "${run_root}/manager-state
 export PLASMA_MOCK_RUNTIME_PROFILE_PATH="${run_root}/engineering/mock-runtime.yaml"
 python - <<'PY'
 import os
-from plasma_web.mock_runtime_settings import MockRuntimeSettingsController
+from pathlib import Path
+from plasma_web.mock_runtime_settings import initialize_demo_settings
 
-controller = MockRuntimeSettingsController(os.environ["PLASMA_MOCK_RUNTIME_PROFILE_PATH"])
-settings = controller.current()
-settings["enabled"] = False
-controller.update({key: settings[key] for key in (
-    "enabled", "default_image_size_bytes", "operations", "seed")})
+initialize_demo_settings(Path(os.environ["PLASMA_MOCK_RUNTIME_PROFILE_PATH"]))
 PY
 manager_config="${run_root}/manager.yaml"
 observation_db="${run_root}/manager-observations.sqlite3"
@@ -192,7 +198,7 @@ fi
 python -m plasma_server.mock_ppu serve \
   --root "${run_root}/mock-ppu" \
   --control-plane "${repo_root}/scripts" \
-  --alias "${ppu_alias}" --ppu-id "${ppu_alias}" --sites 8 \
+  --alias "${ppu_alias}" --ppu-id "${ppu_alias}" --sites 8 --fleet-size 8 \
   --host "${mock_host}" --gateway-port "${gateway_port}" --server-port "${server_port}" \
   --manager-url "http://127.0.0.1:${manager_port}" \
   --log-dir "${run_root}/logs" "${mock_args[@]}" &
@@ -207,16 +213,19 @@ from urllib.error import URLError
 from urllib.request import urlopen
 
 port, alias, pid = int(sys.argv[1]), sys.argv[2], int(sys.argv[3])
-deadline = time.monotonic() + 90
+deadline = time.monotonic() + 120
+expected = {alias, *(f"{alias}-{index:02d}" for index in range(2, 9))}
 while time.monotonic() < deadline:
     try:
         os.kill(pid, 0)
         with urlopen(f"http://127.0.0.1:{port}/api/fleet", timeout=2) as response:
             fleet = json.load(response)
         ppus = fleet.get("ppus", [])
-        if (len(ppus) == 1 and ppus[0].get("alias") == alias
-                and ppus[0].get("ppu_class") == "mock"
-                and ppus[0].get("observation", {}).get("state") == "current"):
+        if ({ppu.get("alias") for ppu in ppus} == expected and len(ppus) == 8
+                and all(ppu.get("ppu_class") == "mock"
+                        and ppu.get("observation", {}).get("state") == "current"
+                        and (ppu.get("ppu") or {}).get("site_count") == 8
+                        for ppu in ppus)):
             break
     except (OSError, URLError, TimeoutError, ValueError):
         pass
