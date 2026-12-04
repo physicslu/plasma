@@ -531,7 +531,7 @@ class BundleProgrammingWorkflow:
         fd, name = tempfile.mkstemp(prefix=f".{self.journal_path.name}.", dir=parent)
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as stream:
-                json.dump(payload, stream, sort_keys=True)
+                stream.write(json.dumps(payload, sort_keys=True))
                 stream.flush()
                 os.fsync(stream.fileno())
             os.chmod(name, 0o600)
