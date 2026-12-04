@@ -123,3 +123,14 @@ def test_internal_safety_constants_no_external_ports():
     assert not re.search(r"force\s+\S*(permit_i|fault_i)",tb)
     assert "plasma-multi-v3" in (PROJECT/"verify_hwh.py").read_text()
     assert "plasma-multi-v2" not in (PROJECT/"verify_hwh.py").read_text()
+
+
+def test_spi_clock_divider_candidate(tmp_path):
+    # Host RTL only, no native AMD IP model or hardware claim.
+    output = tmp_path / "spi_divider.vvp"
+    subprocess.run(["iverilog", "-g2012", "-s", "spi_clock_divider_tb",
+                    "-o", str(output), str(PL/"rtl/site/spi_clock_divider.sv"),
+                    str(PL/"sim/spi_clock_divider_tb.sv")], check=True)
+    result = subprocess.run(["vvp", str(output)], text=True, capture_output=True,
+                            check=True, timeout=30)
+    assert "SPI_CLOCK_DIVIDER_HOST PASS" in result.stdout
