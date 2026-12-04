@@ -1,7 +1,7 @@
 {
   "schema": "plasma.repository.component-ownership.v1",
   "baseline_source_sha": "e520c13b0e0347ae284172c216eda871400c88aa",
-  "status": "inventory; proposed migration only",
+  "status": "active source ownership; bounded engineering migration dispositions recorded",
   "authority": {
     "bootstrap": "scripts/ppu-bootstrap-installer.py:control_plane_files",
     "runtime": "scripts/ppu-runtime.py:_control_plane_source/_build_control_plane",
@@ -636,7 +636,7 @@
   },
   "migration": {
     "default": "hold source and installed paths; proposed destination is a group, not a filename-level relocation authorization",
-    "review_required": "All destinations are provisional: resolve runtime imports, installed paths, alternate artifact consumers, CI filters and Path 2 callsites before moving. Target-side engineering recovery remains separate from product shipment.",
+    "review_required": "Component destinations outside completed canonical moves are proposals. Review actual imports, installed paths, artifact consumers, CI filters and execution contracts before future moves; do not change authority by directory migration.",
     "order": [
       "engineering non-shipping tools",
       "PL board configuration",
@@ -821,7 +821,7 @@
           "canonical": "tools/engineering/diagnostics/plasma-codex-hil-tool-inventory.py",
           "mode": "100644",
           "callers": [
-            "scripts/plasma-codex-hil-tool-inventory-contract.py",
+            "tools/engineering/diagnostics/plasma-codex-hil-tool-inventory-contract.py",
             ".github/workflows/plasma-codex-hil-tool-inventory.yml"
           ],
           "removal": "RAO-4 only after caller and signed-path retirement",
@@ -867,8 +867,8 @@
           "canonical": "tools/engineering/diagnostics/plasma-codex-z2-readiness-inner.sh",
           "mode": "100644",
           "callers": [
-            "scripts/plasma-codex-z2-readiness.sh",
-            "scripts/plasma-codex-z2-readiness-contract.py",
+            "tools/engineering/diagnostics/plasma-codex-z2-readiness.sh",
+            "tools/engineering/diagnostics/plasma-codex-z2-readiness-contract.py",
             ".github/workflows/plasma-codex-z2-readiness.yml"
           ],
           "removal": "RAO-4 only after caller and signed-path retirement",
@@ -880,8 +880,8 @@
           "canonical": "tools/engineering/diagnostics/plasma-codex-z2-readiness.py",
           "mode": "100644",
           "callers": [
-            "scripts/plasma-codex-z2-readiness-inner.sh",
-            "scripts/plasma-codex-z2-readiness-contract.py",
+            "tools/engineering/diagnostics/plasma-codex-z2-readiness-inner.sh",
+            "tools/engineering/diagnostics/plasma-codex-z2-readiness-contract.py",
             "scripts/tests/test-plasma-codex-z2-readiness.py",
             ".github/workflows/plasma-codex-z2-readiness.yml"
           ],
@@ -894,7 +894,7 @@
           "canonical": "tools/engineering/diagnostics/plasma-codex-z2-readiness.sh",
           "mode": "100644",
           "callers": [
-            "scripts/plasma-codex-z2-readiness-contract.py",
+            "tools/engineering/diagnostics/plasma-codex-z2-readiness-contract.py",
             ".github/workflows/plasma-codex-z2-readiness.yml"
           ],
           "removal": "RAO-4 only after caller and signed-path retirement",
@@ -1151,7 +1151,7 @@
             "scripts/tests/test_plasma_engineering_dispatch_gate1d.py",
             ".github/workflows/plasma-engineering-dispatch-gate1d-contract.yml",
             "docs/architecture/plasma-engineering-dispatch-v1.md",
-            "scripts/plasma_engineering_claim_canary.py",
+            "tools/engineering/contracts/plasma_engineering_claim_canary.py",
             "scripts/tests/test_plasma_engineering_claim_canary.py",
             ".github/workflows/plasma-engineering-claim-canary.yml",
             ".github/workflows/plasma-engineering-claim-canary-contract.yml"
@@ -1200,7 +1200,7 @@
             "scripts/tests/test_plasma_engineering_software_pr_pilot.py",
             ".github/workflows/plasma-engineering-software-pr-pilot-contract.yml",
             "docs/development/plasma-engineering-software-pr-pilot.md",
-            "scripts/plasma_engineering_software_pr_broker.py"
+            "tools/engineering/contracts/plasma_engineering_software_pr_broker.py"
           ],
           "removal": "RAO-4 only after caller and signed-path retirement",
           "retired": true,
@@ -1859,7 +1859,7 @@
       ]
     }
   },
-  "notes": "# RAO-2 Component ownership (migration planning only)\nThis inventory is a source ownership and migration-planning contract, not a\nnew execution allowlist or product packager. The existing CBO-1A dependency\nboundary remains authoritative for CI routing. No product code, install paths,\nBundle v3, Root policy, CLI, or Path 2/3 authority is changed.\nThe manifest enumerates every tracked scripts file at the pinned baseline.\nComponent destinations are proposals, not proof that a script is safe to move.\nController wheelhouse is a dual-use source shipped as manager/prepare-venv.py. Only known shipment\nclosures are checked, not all possible artifacts or dynamic imports. Product\ncapable means it may ship, not that every member ships. The factory Bootstrap,\nfull-copy runtime, PS kit, and Engine admission inputs remain owned by their\nexisting executable inventories. The OPP diagnostic source kit is separate.\nController and PPU share Python sources today; neither package splitting nor\nCatalog promotion is included here.\nA source move must preserve existing installed paths and consumers, update\nthe actual packager/CI input mapping and verify source and artifact identity.\nPath 2 currently admits Python under scripts/, pl/, software/ and the\nscripts/plasmactl Bash entrypoint; tools/ is not automatically admitted.\nDo not widen that authority, relocate the trusted entrypoint or duplicate\nbuild logic merely for directory cleanup. Path 3 retains its exact Work Order\nand sandbox; shared tools are called only where already authorized.\nMigration sequence: classify and verify first, then non-shipping tools;\nboard configurations; Controller packaging; PS control plane/Root; shared\nPython/Catalog only if justified. Existing entrypoints remain until a separately\napproved migration preserves callers. SWPC new physical paths and full\ndynamic dependency closure remain unverified.",
+  "notes": "# RAO — repository ownership and final architecture contract\nThis manifest describes current source ownership within scripts/ and\ntools/engineering/. The original baseline_source_sha and migration batches\nare historical audit evidence, not a source-version allowlist.\nThe tracked inventory is validated against the checkout by Repository\ncontracts CI. Component destinations are proposals unless an actual canonical\nmapping establishes the move. Caller lists record known repository references,\nnot a complete dynamic or external SWPC caller graph.\n\nRAO-4A disposed all 51 original engineering migration subjects: 17 legacy\nwrappers retired, 19 necessary compatibility entrypoints retained, and 15\noriginal sources retained. There are 36 mapped canonical implementations.\nSee migration.rao4a for retention reasons and removal boundaries. These are\nbounded historical dispositions, not a target file count for future changes.\nRemove a retained entry only when its actual callers and source/authorization\ncontracts permit it; preserve historical evidence without reactivating retired\nbehavior. Keep exactly one mapped canonical implementation per migrated tool.\n\nOwnership is independent of authorization and shipping. Product-capable means\na source may ship, not that every member ships. Existing executable inventories\nown factory Bootstrap, Runtime, PS kit, Controller and Engine admission\ninputs. Controller wheelhouse is a dual-use source shipped as manager/prepare-venv.py.\nThe OPP diagnostic source kit remains separate. Existing CBO routing and\nprovenance contracts remain authoritative; this manifest is not a packager or\nnew CI routing/authorization system. No product install paths, Bundle v3,\nRoot policy, CLI or Path 2/3 authority changes are implied.\n\nPath 2 admits Python under scripts/, pl/, software/ and the scripts/plasmactl\nBash entrypoint; tools/ is not automatically admitted. Path 3 retains its\ntrusted main Dispatcher, exact candidate SHA, Work Order and sandbox/OS\npermissions. Do not widen authority or relocate trusted entrypoints merely for\ndirectory cleanup. External SWPC callers, dynamic dependency closure and\nphysical qualification remain NOT_VERIFIED/NOT_RUN in this source-only review.\nFuture ownership changes update this inventory and existing validation in the\nsame PR. No separate RAO framework, gate or permanent file-count requirement.",
   "classification_evidence": {
     "scripts/control-station-wheelhouse.py": "Controller runtime packager copies it to manager/prepare-venv.py; build and install dual use.",
     "scripts/control-station-installer-rollback-fixture.py": "Module docstring: disposable failure fixture, never product installer.",
