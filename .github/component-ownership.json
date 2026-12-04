@@ -332,11 +332,8 @@
       "canonical_source": "tools/engineering/monitoring/plasma_engineering_activity.py"
     },
     {"source": "scripts/plasma_engineering_claim_canary.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/contracts/plasma_engineering_claim_canary.py"},
-    {"source": "scripts/plasma_engineering_dispatch_gate1b.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/contracts/plasma_engineering_dispatch_gate1b.py"},
-    {"source": "scripts/plasma_engineering_dispatch_gate1c.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/contracts/plasma_engineering_dispatch_gate1c.py"},
     {"source": "scripts/plasma_engineering_dispatch_gate1d.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/contracts/plasma_engineering_dispatch_gate1d.py"},
     {"source": "scripts/plasma_engineering_dispatch_v1.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/dispatch/plasma_engineering_dispatch_v1.py"},
-    {"source": "scripts/plasma_engineering_gate1_executor.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/contracts/plasma_engineering_gate1_executor.py"},
     {
       "source": "scripts/plasma_engineering_hil.py",
       "component": "tools.engineering",
@@ -1173,7 +1170,10 @@
             ".github/workflows/plasma-engineering-dispatch-gate1c-contract.yml",
             "docs/architecture/plasma-engineering-dispatch-v1.md"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "Offline contract-only implementation; known hosted workflow, tests and documentation use canonical path. No registered Path 2 task identified.",
+          "acceptance": "existing offline module tests"
         },
         {
           "legacy": "scripts/plasma_engineering_dispatch_gate1d.py",
@@ -1201,7 +1201,10 @@
             ".github/workflows/plasma-engineering-dispatch-gate1b-contract.yml",
             "docs/architecture/plasma-engineering-dispatch-v1.md"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "Offline contract-only implementation; known hosted workflow, tests and documentation use canonical path. No registered Path 2 task identified.",
+          "acceptance": "existing offline module tests"
         },
         {
           "legacy": "scripts/plasma_engineering_gate1_executor.py",
@@ -1213,7 +1216,10 @@
             ".github/workflows/plasma-engineering-gate1-executor-contract.yml",
             "docs/architecture/plasma-engineering-dispatch-v1.md"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "Offline contract-only implementation; known hosted workflow, tests and documentation use canonical path. No registered Path 2 task identified.",
+          "acceptance": "existing offline module tests"
         },
         {
           "legacy": "scripts/plasma_engineering_software_pr_pilot.py",

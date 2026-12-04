@@ -152,7 +152,7 @@ verification and rollback. Never bulk-retire the LA2016 Direct path.
 
 ### 6.1 GitHub cross-run claim CAS
 
-`scripts/plasma_engineering_dispatch_gate1b.py` builds a **GitHub
+`tools/engineering/contracts/plasma_engineering_dispatch_gate1b.py` builds a **GitHub
 create-ref request** for the approved, immutable Work Order:
 
 ```text
@@ -263,7 +263,7 @@ than assuming that all workflows only run on `main`.
 
 ### 7.1 Claim Ruleset Preflight
 
-`scripts/plasma_engineering_dispatch_gate1c.py check-rulesets`
+`tools/engineering/contracts/plasma_engineering_dispatch_gate1c.py check-rulesets`
 examines a read-only JSON snapshot of GitHub's **detailed** rulesets.
 It requires an active branch ruleset with exact
 `refs/heads/plasma-engineering-claims/**/*` selector, no excluded
@@ -505,7 +505,7 @@ permission, self-hosted runner or privileged account is introduced.
 
 ### 9.3 Read-only contract artifact
 
-`scripts/plasma_engineering_gate1_executor.py` is a **small offline
+`tools/engineering/contracts/plasma_engineering_gate1_executor.py` is a **small offline
 selection planner**. It validates the existing frozen Work Order and
 capability policy, accepts only `chatgpt` or `codex`, and emits a
 SHA256-bound route intent including Work Order hash, executor,
