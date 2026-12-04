@@ -121,7 +121,7 @@ test("a stale busy Site after Batch PASS blocks the next Start without shrinking
   await expect.poll(() => counters.batches.length).toBe(1);
   // Model the old Fleet snapshot surviving the Manager's terminal Batch.
   ppu.busySites = [3];
-  const row = workspace.locator("tr", { has: site3 });
+  const row = workspace.locator("tr", { has: page.getByLabel("Select SITE 3 for programming") });
   await expect(row).toHaveAttribute("data-site-programmable", "false", { timeout: 15_000 });
   await expect(jobLog(workspace)).toContainText("[RESULT] PASS · Batch", { timeout: 30_000 });
   await expect(workspace.getByTestId("managed-readiness")).toContainText("SITE NOT READY");
