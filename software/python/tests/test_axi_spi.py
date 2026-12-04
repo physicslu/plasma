@@ -18,6 +18,7 @@ class FakeSpi:
         self.tx, self.rx = deque(), deque()
         self.writes, self.transmitted = [], []
         self.hang, self.overrun = hang, overrun
+        self.pipeline = None
 
     def read32(self, address):
         offset = address - BASE
@@ -31,12 +32,15 @@ class FakeSpi:
             return self.rx.popleft()
         assert offset == SR
         # Independent shift progress: TX empty can precede RX final byte.
-        if not self.cr & INHIBIT and self.tx and not self.hang:
-            byte = self.tx.popleft()
-            self.transmitted.append(byte)
-            self.rx.append(byte ^ 0xFF)
-            if self.overrun:
-                self.flags |= 0x20
+        if not self.cr & INHIBIT and not self.hang:
+            if self.pipeline is not None:
+                byte, self.pipeline = self.pipeline, None
+                self.transmitted.append(byte)
+                self.rx.append(byte ^ 0xFF)
+                if self.overrun:
+                    self.flags |= 0x20
+            elif self.tx:
+                self.pipeline = self.tx.popleft()
         return ((RX_EMPTY if not self.rx else 0) |
                 (RX_FULL if len(self.rx) == FIFO_DEPTH else 0) |
                 (TX_EMPTY if not self.tx else 0) |
@@ -47,7 +51,7 @@ class FakeSpi:
         self.writes.append((offset, value))
         if offset == CR:
             if value & INHIBIT and not self.cr & INHIBIT:
-                assert not self.tx and not self.rx
+                assert not self.tx and not self.rx and self.pipeline is None
             self.cr = value
         elif offset == SS:
             assert self.cr & INHIBIT
@@ -105,3 +109,31 @@ def test_fault_retains_uncertain_state_no_retry_or_mmio_cleanup(fault):
     with pytest.raises(SpiTransportError, match="SPI_TRANSFER_INVALID"):
         spi.transfer(b"x")
     assert fake.writes == writes
+
+
+def test_exact_site_mmio_apertures(tmp_path):
+    from plasma_interfaces.axi_spi import site_apertures
+    from plasma_interfaces.linux_mmio import LinuxMMIO, MMIOError
+    apertures = site_apertures(1)
+    assert tuple(item.base for item in apertures) == (BASE, 0x43400000)
+    with pytest.raises(MMIOError, match="exact transport"):
+        LinuxMMIO(apertures[:1], device=str(tmp_path / "axi"),
+                  owner_lock=str(tmp_path / "lock"), site_owner=1,
+                  site_owner_protocol="spi")
+    with pytest.raises(ValueError, match="SPI_SITE_INVALID"):
+        site_apertures(3)
+
+
+def test_session_reuses_router_lease_and_releases_after_controller(monkeypatch):
+    from plasma_interfaces import axi_spi
+    from test_axi_iic import FakeRouter
+    monkeypatch.setattr(axi_spi, "_verify_owned_leases", lambda *args: None)
+    monkeypatch.setattr(axi_spi, "_verify_admission", lambda *args: None)
+    fake, router = FakeSpi(), FakeRouter()
+    router.capability = 4
+    spi = driver(fake)
+    with axi_spi.SpiProgrammingSession(
+            spi, router, site=1, resource=(BASE, 0x43400000, 0xBA98)) as session:
+        assert session.transfer(b"\x9f\x00") == b"\x60\xff"
+    assert router.calls == ["admit", "stage", "commit", "lease", "cleanup"]
+    assert not fake.cr & EN

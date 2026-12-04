@@ -8,6 +8,11 @@ from __future__ import annotations
 
 import time
 from typing import Callable
+from pathlib import Path
+import stat
+
+from .linux_mmio import MMIOAperture, SiteMMIO
+from .axi_iic import site_apertures as iic_apertures
 
 ISR, CR, SR, TX, RX, SS = 0x20, 0x60, 0x64, 0x68, 0x6C, 0x70
 EN, MASTER, CPOL, CPHA, MANUAL, INHIBIT = 2, 4, 8, 16, 128, 256
@@ -16,6 +21,8 @@ IRQ_ERRORS = 0x23  # MODF, slave MODF, DRR overrun (PG153)
 FIFO_DEPTH = 256
 SCK_HZ = 781250  # 50 MHz / (16 * 4), nominal, not a measured rate
 MAX_TRANSFER = 65536
+ADMISSION_DIR = Path('/run/plasma-z2-swd05')
+SPI_ROUTE = 0xBA98
 
 
 class SpiTransportError(RuntimeError):
@@ -160,3 +167,138 @@ class AxiSpiTransport:
             return False
         self.started = False
         return True
+
+
+def _verify_admission(site: int, resource: tuple[int, int, int]) -> None:
+    """Consume the existing Root-issued, short-lived SPI Site admission."""
+    try:
+        path = ADMISSION_DIR / f"spi-site{site}-admission"
+        info = path.lstat()
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or
+                info.st_mode & 0o077 or not 0 < info.st_size <= 4096):
+            raise ValueError("untrusted record")
+        values = dict(line.split("=", 1) for line in path.read_text().splitlines())
+        boot_id = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+        expected = {"schema": "plasma.spi.ps-admission.v1", "site_id": str(site),
+                    "boot_id": boot_id, "spi_base": f"0x{resource[0]:08X}",
+                    "pin_router_base": f"0x{resource[1]:08X}",
+                    "spi_route": f"0x{resource[2]:012X}",
+                    "manager_operating": "1", "active_image_attested": "1",
+                    "owner_scan_complete": "1"}
+        valid = (all(values.get(key) == value for key, value in expected.items()) and
+                 int(values.get("record_expires_epoch", "0")) > time.time())
+    except (OSError, ValueError) as exc:
+        raise SpiTransportError("SPI_ADMISSION_INVALID") from exc
+    if not valid:
+        raise SpiTransportError("SPI_ADMISSION_INVALID")
+
+
+def _verify_owned_leases(transport, router, site: int) -> None:
+    spi = getattr(transport.read32, "__self__", None)
+    route = getattr(router._read32, "__self__", None)
+    if (not isinstance(spi, SiteMMIO) or not isinstance(route, SiteMMIO) or
+            getattr(transport.write32, "__self__", None) is not spi or
+            getattr(router._write32, "__self__", None) is not route or
+            spi._parent is not route._parent or
+            spi._parent.site_owner != site or
+            spi._parent.site_owner_protocol != "spi" or
+            spi.site_id != site or route.site_id != site or
+            spi.base != transport.base or route.base != router.base or
+            spi._parent._owners.get(spi.base) is not spi or
+            spi._parent._owners.get(route.base) is not route):
+        raise SpiTransportError("SPI_SITE_LEASE_INVALID")
+
+
+
+def site_apertures(site: int) -> tuple[MMIOAperture, MMIOAperture]:
+    if type(site) is not int or site not in (1, 2):
+        raise ValueError("SPI_SITE_INVALID")
+    base = 0x43200000 + (site - 1) * 0x10000
+    return (MMIOAperture(base, frozenset({ISR, CR, SR, RX, SS}),
+                        frozenset({CR, TX, SS}), size=0x10000),
+            iic_apertures(site)[1])
+
+
+class SpiProgrammingSession:
+    """One Root-admitted Site and existing native Router lease.
+
+    The trusted caller must retain the admission record on uncertainty.
+    """
+    def __init__(self, transport: AxiSpiTransport, router, *, site: int,
+                 resource: tuple[int, int, int]):
+        apertures = site_apertures(site)
+        expected = (apertures[0].base, apertures[1].base, SPI_ROUTE)
+        if (resource != expected or transport.base != expected[0] or
+                router.site_id != site or router.base != expected[1]):
+            raise ValueError("SPI_SITE_RESOURCE_MISMATCH")
+        self.transport, self.router, self.site = transport, router, site
+        self.resource, self.active, self.engaged_status = resource, False, 0
+
+    def __enter__(self):
+        _verify_owned_leases(self.transport, self.router, self.site)
+        _verify_admission(self.site, self.resource)
+        r = self.router
+        r.admit()
+        if not r.capability & 4:
+            raise SpiTransportError("SPI_CAPABILITY_ABSENT")
+        status = r.status()
+        direction, _, _ = r.gpio_state()
+        if (not status & 8 or status & 1 or r.native_lock() or direction or
+                r.active() or r.shadow() or r.pad_oe()):
+            raise SpiTransportError("SPI_ROUTER_NOT_IDLE")
+        try:
+            # Prepare inactive CS and idle clock before any route is driven.
+            self.transport.initialize()
+            r.stage_route(SPI_ROUTE)
+            self.engaged_status = r.commit()
+            if r.active() != SPI_ROUTE or r.pad_oe():
+                self.transport._fail("SPI_ROUTE_UNPROVEN")
+            r.lease_acquire()
+            if r.native_lock() != 1:
+                self.transport._fail("SPI_LEASE_UNPROVEN")
+            self.active = True
+            self._check_route()
+            return self
+        except BaseException:
+            self.transport.uncertain = True
+            self.active = False
+            raise
+
+    def _check_route(self) -> None:
+        r = self.router
+        if r.counters["poisoned"]:
+            self.transport._fail("SPI_ROUTE_UNPROVEN")
+        status = r.status()
+        if (not status & 8 or status & 1 or
+                r.active() != SPI_ROUTE or r.native_lock() != 1 or
+                ((status >> 16) & 0xFF) != ((self.engaged_status >> 16) & 0xFF)):
+            self.transport._fail("SPI_ROUTE_UNPROVEN")
+
+    def transfer(self, tx: bytes) -> bytes:
+        if not self.active or self.transport.uncertain:
+            raise SpiTransportError("SPI_SESSION_INVALID", uncertain=self.transport.uncertain)
+        try:
+            self._check_route()
+            data = self.transport.transfer(tx)
+            self._check_route()
+            return data
+        except BaseException:
+            self.transport.uncertain = True
+            raise
+
+    def __exit__(self, _type, _value, _traceback):
+        self.active = False
+        if self.transport.uncertain or self.router.counters["poisoned"]:
+            raise SpiTransportError("SPI_RELEASE_UNPROVEN", uncertain=True)
+        try:
+            self._check_route()
+            if not self.transport.safe_cleanup():
+                self.transport._fail("SPI_RELEASE_UNPROVEN")
+            report = self.router.safe_cleanup()
+            if (report["native_lock"] or report["active"] or report["pad_oe"] or
+                    report["gpio_dir"] or ((report["status"] >> 16) & 0xFF) !=
+                    ((self.engaged_status >> 16) & 0xFF)):
+                self.transport._fail("SPI_RELEASE_UNPROVEN")
+        except BaseException:
+            self.transport.uncertain = True
+            raise
