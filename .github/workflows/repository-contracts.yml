@@ -326,6 +326,20 @@ jobs:
           path: ${{ runner.temp }}/cbo-ci-inventory.json
           if-no-files-found: error
           retention-days: 14
+      - name: CBO-1E read-only shadow classification and regression
+        env:
+          IMPACT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          IMPACT_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          python3 .github/cbo-impact-shadow.py --self-test
+          python3 .github/cbo-impact-shadow.py --base "$IMPACT_BASE" --head "$IMPACT_HEAD" --inventory "$RUNNER_TEMP/cbo-ci-inventory.json" --output "$RUNNER_TEMP/cbo-impact-shadow.json"
+      - name: Upload CBO-1E shadow classification
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-cbo-impact-shadow
+          path: ${{ runner.temp }}/cbo-impact-shadow.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Self-test PPU network heavy-gate routing
         run: python scripts/ci/ppu-network-trigger.py --self-test
       - name: Enforce Device Catalog CI trigger governance

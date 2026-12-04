@@ -1,0 +1,322 @@
+#!/usr/bin/env python3
+"""Read-only CBO-1E shadow classification; never emits a skip/control output."""
+import argparse
+import csv
+import hashlib
+import io
+import json
+import posixpath
+import re
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+GRAPH = ".github/cbo-impact-graph.json"
+OWNER = ".github/component-ownership.json"
+MANIFEST = "data/device-catalog/production/icpn-v1-manifest.json"
+FIELDS = ("manufacturer","icpn","family","series","base_device","package","pin_count",
+          "flash_size","temperature_grade","option_suffix","cmsis_device_name",
+          "existing_identifier","existing_identifier_kind","mapping_status",
+          "openocd_target_config","source_type","source_reference","source_authority",
+          "verification_status")
+MANIFEST_KEYS = {"schema_version","catalog_id","catalog_version","status","selection_policy","sources"}
+SOURCE_KEYS = {"manufacturer","family","path","row_count","git_blob_sha","sha256"}
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+def git(*args):
+    return subprocess.check_output(["git", *args], cwd=ROOT, stderr=subprocess.PIPE)
+
+def blob(ref, path):
+    return git("show", ref + ":" + path)
+
+def object_json(data):
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            require(key not in result, "duplicate JSON key")
+            result[key] = value
+        return result
+    return json.loads(data, object_pairs_hook=unique)
+
+def manifest(raw):
+    data = object_json(raw)
+    require(set(data) == MANIFEST_KEYS and data["schema_version"] == 1
+            and data["catalog_id"] == "plasma-icpn" and data["status"] == "production"
+            and data["selection_policy"] == "admitted_exact_manufacturer_part_number_only",
+            "unsupported production manifest")
+    sources = {}
+    for row in data["sources"]:
+        require(set(row) == SOURCE_KEYS and isinstance(row["path"], str), "source contract")
+        path = posixpath.normpath(posixpath.join(posixpath.dirname(MANIFEST), row["path"]))
+        require(path.startswith("data/device-catalog/") and path.endswith(".csv")
+                and "\\" not in row["path"] and not row["path"].startswith("/")
+                and path not in sources and type(row["row_count"]) is int
+                and row["row_count"] >= 0, "ambiguous source binding")
+        sources[path] = row
+    require(bool(sources), "empty source set")
+    return {k:v for k,v in data.items() if k != "sources"}, sources
+
+def rows(raw, binding):
+    require(hashlib.sha256(raw).hexdigest() == binding["sha256"], "source SHA256 mismatch")
+    require(hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw,
+                         usedforsecurity=False).hexdigest() == binding["git_blob_sha"], "blob identity mismatch")
+    reader = csv.DictReader(io.StringIO(raw.decode("utf-8"), newline=""), strict=True)
+    require(tuple(reader.fieldnames or ()) == FIELDS, "canonical header mismatch")
+    out = {}
+    for row in reader:
+        require(set(row) == set(FIELDS) and all(isinstance(v,str) for v in row.values()), "invalid CSV row")
+        key = (row["manufacturer"],row["icpn"])
+        require(all(key) and key not in out and row["manufacturer"] == binding["manufacturer"]
+                and row["family"] == binding["family"], "invalid/duplicate identity or family")
+        out[key] = row
+    require(len(out) == binding["row_count"], "source row count mismatch")
+    return out
+
+def catalog_delta(old, new, read_old, read_new, changes):
+    labels = {"CATALOG_DATA"}
+    reasons = []
+    try:
+        m0,s0 = old
+        m1,s1 = new
+        if m0 != m1:
+            labels.add("CATALOG_SCHEMA")
+        if set(s0) != set(s1):
+            labels.add("CATALOG_ADMISSION")
+        global_keys = [set(), set()]
+        changed_fields = set()
+        for path in sorted(set(s0) | set(s1)):
+            snapshots = []
+            for index, (sources, read) in enumerate(((s0,read_old),(s1,read_new))):
+                records = rows(read(path), sources[path]) if path in sources else {}
+                require(not global_keys[index].intersection(records), "duplicate cross-source identity")
+                global_keys[index].update(records)
+                snapshots.append(records)
+            a,b = snapshots
+            if set(a) != set(b):
+                labels.add("CATALOG_ADMISSION")
+            if path in s0 and path in s1:
+                if any(s0[path][k] != s1[path][k] for k in ("manufacturer","family","path")):
+                    labels.add("CATALOG_ADMISSION")
+            for key in a.keys() & b.keys():
+                changed_fields.update(f for f in FIELDS if a[key][f] != b[key][f])
+        sensitive = changed_fields - {"temperature_grade"}
+        if sensitive:
+            labels.add("CATALOG_ADMISSION")
+        if sensitive & {"package","pin_count","flash_size","option_suffix","base_device","series"}:
+            labels.add("PROGRAMMING_PROFILE")
+        if sensitive & {"cmsis_device_name","existing_identifier","existing_identifier_kind","mapping_status","openocd_target_config"}:
+            labels.add("ENGINE")
+        reasons.append("changed canonical fields: " + ",".join(sorted(changed_fields)))
+        pure = labels == {"CATALOG_DATA"} and changed_fields == {"temperature_grade"} and all(
+            status == "M" and path in (set(s0) | {MANIFEST}) for status,path in changes)
+        if not pure and labels == {"CATALOG_DATA"}:
+            labels.add("UNKNOWN")
+        return labels,pure,reasons
+    except (ValueError,TypeError,KeyError,UnicodeError,csv.Error,OSError,subprocess.SubprocessError) as exc:
+        return labels | {"CATALOG_SCHEMA","UNKNOWN"},False,["catalog semantic evidence unavailable: "+str(exc)]
+
+def direct(path, ownership, bound):
+    labels = set()
+    owner = ownership.get(path)
+    if path == MANIFEST or path in bound:
+        labels.add("CATALOG_DATA")
+    elif path.startswith("data/device-catalog/"):
+        # Research can be consumed by multiple contracts; do not infer harmlessness.
+        labels.update(("CATALOG_RESEARCH","UNKNOWN"))
+    if path.startswith(("data/ic-support/profiles/","data/ic-support/socket-profiles/",
+                        "data/ic-support/bindings/","data/ic-support/execution-ir/",
+                        "data/ic-support/schema/","data/opf/programming-routes/")):
+        labels.add("PROGRAMMING_PROFILE")
+    if path.startswith(("data/ic-support/admission/","release/physical-compatibility/")):
+        labels.add("CATALOG_ADMISSION")
+    if path.startswith(("data/ic-support/research/","data/ic-support/evidence/","data/ic-support/evidence-pack/","data/ic-support/manufacturer-baseline/")):
+        labels.update(("CATALOG_RESEARCH","UNKNOWN"))
+    if path in ("release/plasma-openocd-engine.json","release/plasma-openocd-engine-artifacts.json","release/openocd.json","scripts/ci/inject-plasma-openocd5088-native.py") or path.startswith(("release/openocd-qualification/","data/ic-support/target/","software/native/swd/","software/native/pin_router/")):
+        labels.add("ENGINE")
+    if path.startswith(("software/native/","software/python/plasma_interfaces/","software/python/native/")):
+        labels.update(("RUNTIME","PS_PL_ABI"))
+    if path.startswith(("software/python/plasma_server/","software/python/plasma_handlers/","software/python/plasma_opf/")):
+        labels.add("RUNTIME")
+    if path.startswith(("software/python/plasma_manager/","software/python/plasma_client/","software/python/plasma_web/")):
+        labels.add("CONTROLLER_API")
+    if path.startswith("software/python/plasma_web/"):
+        name = path.rsplit("/",1)[-1]
+        if name.startswith(("device_catalog","catalog_sqlite","catalog_product_projection","legacy_device_selector")):
+            labels.add("CATALOG_SCHEMA")
+        if name.startswith(("backend_","catalog_engineering","catalog_promotion","family_ready","programming_qualification","route_evidence","openocd_","stm32","nxp_","microchip_","physical_compatibility","h5_","c5_")):
+            labels.add("CATALOG_ADMISSION")
+        if name.startswith(("runtime_","site_","controller_admission","gateway","configured_mock","shared_image")):
+            labels.add("RUNTIME")
+    if path.startswith("software/python/plasma_core/"):
+        labels.add("SHARED")
+        if path.endswith(("/ic_support.py","/manufacturer_device_basic.py")):
+            labels.add("PROGRAMMING_PROFILE")
+    if path.startswith("software/web/"):
+        labels.add("WEB")
+    if path.startswith("pl/"):
+        labels.update(("PL","PS_PL_ABI"))
+    if path.startswith("packaging/") or path in ("release/product.json","render.yaml"):
+        labels.add("DEPLOYMENT")
+    if path.startswith(("utilities/plasmactl/","software/python/config/")) or path == "software/python/pyproject.toml":
+        labels.add("SHARED")
+    if path.startswith((".github/","scripts/ci/","docs/archive/ci-workflows/","docs/development/")) or path == "AGENTS.md":
+        labels.add("CI_GOVERNANCE")
+    if path == "docs/README.md":
+        labels.add("DOCUMENTATION")
+    if owner:
+        if owner.startswith("ppu.ps."):
+            labels.update(("RUNTIME","DEPLOYMENT"))
+        elif owner in ("tools.packaging","tools.deployment","controller.install"):
+            labels.add("DEPLOYMENT")
+        elif owner == "tools.build.pl":
+            labels.add("PL")
+        elif owner == "tools.build.openocd":
+            labels.add("ENGINE")
+        elif owner == "catalog.tools":
+            labels.add("CATALOG_ADMISSION")
+        elif owner == "ci":
+            labels.add("CI_GOVERNANCE")
+        else:
+            labels.add("SHARED")
+    if not labels:
+        labels.add("UNKNOWN")
+    return labels,owner
+
+def closure(labels, graph):
+    seen = set(labels)
+    while True:
+        nxt = seen | {v for u in seen for v in graph["edges"][u]}
+        if nxt == seen:
+            return seen
+        seen = nxt
+
+def analyze(base, head, graph, inventory):
+    result = {"schema":"plasma.cbo-impact-shadow.v1","mode":"shadow","skip_authorized":False,
+              "base":base,"head":head,"paths":[],"direct":[],"closure":[],"data_only_candidate":False,
+              "reasons":[],"proposed_review_only":[],"preserve":[],"required_validation":[]}
+    live = {r["workflow"]:r for r in inventory["workflows"]}
+    require(len(live)==inventory["total"],"inventory count mismatch")
+    require(set(graph["edges"]) == set(graph["evidence"]), "graph evidence coverage")
+    require(all(v in graph["edges"] for vs in graph["edges"].values() for v in vs),"invalid edge")
+    for routes in graph["routes"].values():
+        for workflow, jobs in routes.items():
+            require(workflow in live and ("*" in jobs or set(jobs)<=set(live[workflow]["job_ids"])),
+                    "unresolved workflow/job mapping: "+workflow)
+    labels = set()
+    try:
+        require(all(re.fullmatch(r"[0-9a-f]{40}",ref or "") for ref in (base,head)), "unavailable SHA")
+        for ref in (base,head):
+            require(git("rev-parse",ref+"^{commit}").decode().strip()==ref,"unavailable commit")
+        # Compare PR merge base with head; caller records the original base too.
+        effective = git("merge-base",base,head).decode().strip()
+        result["effective_base"] = effective
+        raw = git("diff","--raw","-z","--no-renames",effective,head).split(b"\0")
+        require(raw[-1]==b"" and (len(raw)-1)%2==0,"malformed diff")
+        changes = []
+        for i in range(0,len(raw)-1,2):
+            meta = raw[i].decode().split()
+            require(len(meta)==5,"malformed diff entry")
+            path = raw[i+1].decode("utf-8")
+            require(not path.startswith("/") and posixpath.normpath(path)==path,"invalid diff path")
+            status = meta[-1]
+            changes.append((status,path))
+            if status not in ("A","D","M") or (status=="M" and meta[0][1:] != meta[1]):
+                labels.add("UNKNOWN")
+            if any(mode not in ("000000","100644","100755") for mode in (meta[0][1:],meta[1])):
+                labels.add("UNKNOWN")
+        old,new = manifest(blob(effective,MANIFEST)),manifest(blob(head,MANIFEST))
+        bound = set(old[1])|set(new[1])
+        owners = []
+        for ref in (effective,head):
+            source = object_json(blob(ref,OWNER))
+            owners.append({r["source"]:r["component"] for r in source["inventory"]})
+        for status,path in changes:
+            a,owner_a = direct(path,owners[0],bound)
+            b,owner_b = direct(path,owners[1],bound)
+            # Ownership removal/addition is reviewed, not inferred harmless.
+            if owner_a != owner_b:
+                a.add("UNKNOWN")
+            labels.update(a|b)
+            result["paths"].append({"status":status,"path":path,"owners":sorted({x for x in (owner_a,owner_b) if x}),
+                                    "labels":sorted(a|b)})
+        if "CATALOG_DATA" in labels:
+            extra,pure,reasons = catalog_delta(old,new,lambda p:blob(effective,p),lambda p:blob(head,p),changes)
+            labels.update(extra)
+            result["reasons"].extend(reasons)
+            result["data_only_candidate"] = pure and labels == {"CATALOG_DATA"}
+        if not changes:
+            labels.add("UNKNOWN")
+    except (ValueError,KeyError,TypeError,UnicodeError,OSError,subprocess.SubprocessError) as exc:
+        labels.add("UNKNOWN")
+        result["reasons"].append("diff or authority unavailable: "+str(exc))
+    expanded = closure(labels,graph)
+    result["direct"],result["closure"] = sorted(labels),sorted(expanded)
+    full = bool(expanded.intersection(graph["full_validation"]))
+    result["full_validation"] = full
+    required = {}
+    for label in expanded:
+        for workflow,jobs in graph["routes"].get(label,{}).items():
+            required.setdefault(workflow,set()).update(live[workflow]["job_ids"] if "*" in jobs else jobs)
+    if full:
+        required = {w:set(r["job_ids"]) for w,r in live.items()}
+    result["required_validation"] = [{"workflow":w,"jobs":sorted(j)} for w,j in sorted(required.items())]
+    result["preserve"] = sorted(live)
+    # Even reviewed candidates are never actionable; manual/scheduled, privileged,
+    # required, unknown routes and actual job outcomes have not been reconciled.
+    if result["data_only_candidate"] and not full:
+        for w in sorted(graph["review_only_candidates"]):
+            if w in live and w not in required:
+                result["proposed_review_only"].append(w)
+    result["actual_comparison"] = "NOT_RUN: requires exact event/head observed runner jobs; never infer skips from static paths"
+    return result
+
+def self_test():
+    graph = object_json((ROOT/GRAPH).read_bytes())
+    require(closure({"CATALOG_DATA"},graph)=={"CATALOG_DATA","CATALOG_CONSUMER"},"data closure")
+    require({"ENGINE","RUNTIME","DEPLOYMENT"}<=closure({"CATALOG_ADMISSION"},graph),"admission closure")
+    require({"PL","PS_PL_ABI","RUNTIME"}<=closure({"PL"},graph),"ABI closure")
+    require(direct("software/web/app/page.tsx",{},set())[0]=={"WEB"},"web class")
+    require("UNKNOWN" in direct("future/new.bin",{},set())[0],"unknown class")
+    require("CI_GOVERNANCE" in direct("docs/archive/ci-workflows/a.yml",{},set())[0],"archive class")
+    path="data/device-catalog/research/a.csv"
+    row={k:"" for k in FIELDS};row.update(manufacturer="ST",family="F",icpn="X",temperature_grade="A")
+    def fixture(r):
+        stream=io.StringIO(newline="")
+        writer=csv.DictWriter(stream,fieldnames=FIELDS);writer.writeheader();writer.writerow(r)
+        raw=stream.getvalue().encode()
+        binding={"manufacturer":"ST","family":"F","path":"../research/a.csv","row_count":1,
+                 "sha256":hashlib.sha256(raw).hexdigest(),
+                 "git_blob_sha":hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\0"+raw,usedforsecurity=False).hexdigest()}
+        return raw,({}, {path:binding})
+    a,m0=fixture(row)
+    b,m1=fixture(dict(row,temperature_grade="B"))
+    edits=[("M",path),("M",MANIFEST)]
+    require(catalog_delta(m0,m1,lambda p:a,lambda p:b,edits)[1],"valid data correction")
+    b,m1=fixture(dict(row,openocd_target_config="changed"))
+    require("ENGINE" in catalog_delta(m0,m1,lambda p:a,lambda p:b,edits)[0],"engine mapping")
+    b,m1=fixture(dict(row,flash_size="64"))
+    require("PROGRAMMING_PROFILE" in catalog_delta(m0,m1,lambda p:a,lambda p:b,edits)[0],"geometry")
+    require("UNKNOWN" in catalog_delta(m0,m1,lambda p:a,lambda p:b+b"x",edits)[0],"integrity failure")
+    print("CBO-1E shadow self-test: PASS")
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--self-test",action="store_true")
+    p.add_argument("--base")
+    p.add_argument("--head")
+    p.add_argument("--inventory",type=Path)
+    p.add_argument("--output",type=Path)
+    a=p.parse_args()
+    if a.self_test:
+        self_test()
+        return
+    require(a.inventory and a.output,"inventory and output required")
+    result=analyze(a.base,a.head,object_json((ROOT/GRAPH).read_bytes()),object_json(a.inventory.read_bytes()))
+    a.output.write_text(json.dumps(result,indent=2,sort_keys=True)+"\n",encoding="utf-8")
+    print("CBO-1E shadow:",json.dumps({k:result[k] for k in ("direct","closure","full_validation","data_only_candidate","skip_authorized","actual_comparison")}))
+
+if __name__=="__main__":
+    main()
