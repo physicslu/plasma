@@ -43,9 +43,6 @@ class EngineeringPPUProvider(Protocol):
         self,
         facility_id: str,
         ppu_id: str,
-        *,
-        site_id: int | None = None,
-        job_id: str | None = None,
     ) -> dict[str, Any]: ...
 
     def read_output_file(
@@ -292,11 +289,8 @@ class MockEngineeringPPUProvider:
         self,
         facility_id: str,
         ppu_id: str,
-        *,
-        site_id: int | None = None,
-        job_id: str | None = None,
     ) -> dict[str, Any]:
-        return await self._client(facility_id, ppu_id).status(site_id=site_id, job_id=job_id)
+        return await self._client(facility_id, ppu_id).status()
 
     def read_output_file(
         self,

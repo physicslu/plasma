@@ -217,7 +217,7 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
             self._json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": {"message": str(exc)}})
 
     def _local_snapshot(self) -> dict[str, Any]:
-        snapshot = _run(self.client_factory().status(job_id=None, site_id=None))
+        snapshot = _run(self.client_factory().status())
         if not isinstance(snapshot, dict) or snapshot.get("ok") is not True:
             raise RuntimeError("local Plasma Server is not ready")
         ppu = snapshot.get("ppu")
@@ -327,11 +327,8 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
                 facility_id, ppu_id, tail = engineering
                 query = parse_qs(parsed.query, keep_blank_values=True)
                 if tail == ["api", "status"]:
-                    _require_declared_keys(query, allowed={"job", "site"}, label="status query")
-                    job = _query_value(query, "job")
-                    site = _query_value(query, "site")
-                    site_id = _parse_site_id(site) if site is not None else None
-                    ppu_level_observation = job is None and site_id is None
+                    _require_declared_keys(query, allowed=set(), label="status query")
+                    ppu_level_observation = True
                     started_at = time.monotonic()
                     if ppu_level_observation:
                         _gateway_diagnostic(
@@ -344,8 +341,6 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
                             self.engineering_provider.status(
                                 facility_id,
                                 ppu_id,
-                                site_id=site_id,
-                                job_id=job,
                             )
                         )
                     except Exception as exc:
@@ -382,16 +377,16 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
 
             if parsed.path == "/api/status":
                 query = parse_qs(parsed.query, keep_blank_values=True)
-                _require_declared_keys(query, allowed={"job", "site"}, label="status query")
-                job = _query_value(query, "job")
-                site = _query_value(query, "site")
-                site_id = _parse_site_id(site) if site is not None else None
+                _require_declared_keys(query, allowed=set(), label="status query")
                 self._json(
                     HTTPStatus.OK,
-                    _run(self.client_factory().status(job_id=job, site_id=site_id)),
+                    _run(self.client_factory().status()),
                 )
                 return
             parts = parsed.path.split("/")
+            if len(parts) == 5 and parts[1:3] == ["api", "jobs"] and parts[4] == "receipt":
+                self._receipt(parts[3])
+                return
             if len(parts) == 6 and parts[1:3] == ["api", "jobs"] and parts[4] == "files":
                 self._download(parts[3], unquote(parts[5]))
                 return
@@ -420,6 +415,41 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
         if requested.parent != job_directory or filename not in allowed or not requested.is_file():
             raise ValueError("output file does not belong to this job")
         self._binary(requested)
+
+    def _receipt(self, job_id: str) -> None:
+        """Read one persisted terminal Job for explicit recovery or diagnostics."""
+        validate_job_id(job_id)
+        directory = ((self.job_output_root or self.output_root) / job_id).resolve()
+        root = (self.job_output_root or self.output_root).resolve()
+        if directory.parent != root:
+            raise ValueError("invalid job output path")
+        state_path, result_path = directory / "job_state.json", directory / "result.json"
+        if state_path.resolve().parent != directory or result_path.resolve().parent != directory:
+            raise ValueError("invalid Job receipt storage path")
+        if not state_path.is_file() or not result_path.is_file():
+            raise ValueError("terminal Job receipt is unavailable")
+        if state_path.stat().st_size > 1024 * 1024 or result_path.stat().st_size > 1024 * 1024:
+            raise ValueError("terminal Job receipt exceeds read limit")
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+        result = json.loads(result_path.read_text(encoding="utf-8"))
+        if (not isinstance(state, dict) or not isinstance(result, dict)
+                or state.get("job_id") != job_id or result.get("job_id") != job_id
+                or state.get("site_id") != result.get("site_id")
+                or state.get("operation") != result.get("operation")
+                or state.get("state") != result.get("state")
+                or state.get("state") not in {"success", "failed", "error", "cancelled"}):
+            raise ValueError("terminal Job receipt identity is inconsistent")
+        self._json(HTTPStatus.OK, {"ok": True, "job": {
+            "job_id": job_id, "site_id": state["site_id"],
+            "operation": state["operation"], "state": state["state"],
+            "attempt": state.get("attempt"), "job_binding": state.get("job_binding"),
+            "stage": state.get("stage"), "stage_state": state.get("stage_state"),
+            "stage_states": state.get("stage_states"),
+            "stage_events": state.get("stage_events"),
+            "attempt_history": state.get("attempt_history"),
+            "progress_percent": state.get("progress_percent"),
+            "bytes_done": state.get("bytes_done"), "bytes_total": state.get("bytes_total"),
+            "result": result}})
 
     @staticmethod
     def _inline_asset(body: dict[str, Any]) -> ProgrammingAsset:
@@ -463,7 +493,7 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
         else:
             image_operation = operation.value in bundle_v3.IMAGE_OPERATIONS
         selector = "operations" if programming else "operation"
-        common = {"site_id", selector, "timeout_s", "target", "provider", "profile", "job_binding",
+        common = {"site_id", "job_id", selector, "timeout_s", "target", "provider", "profile", "job_binding",
                   "execution_intent", "mock_runtime"}
         required = {"site_id", selector, "target", "provider", "profile", "job_binding",
                     "execution_intent"}
@@ -551,7 +581,7 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
                 map_data = {"sections": [{"name": "flash", "address": job_range["address"],
                                           "length": job_range["length"]}]}
         return JobRequest(
-            site_id=site_id, operation=operation, image=image, map_data=map_data,
+            site_id=site_id, job_id=body.get("job_id"), operation=operation, image=image, map_data=map_data,
             timeout_s=float(body.get("timeout_s", default_timeout_s)),
             client_id=client_id, target=body["target"], metadata=metadata,
             max_retries=0,
@@ -568,6 +598,7 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
             body,
             allowed={
                 "site_id",
+                "job_id",
                 "operation",
                 "timeout_s",
                 "map_data",
@@ -612,7 +643,7 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
             return self._job_image_request(body, operation, client_id=client_id,
                                            default_timeout_s=default_timeout_s)
 
-        common_fields = {"site_id", "operation", "timeout_s", "map_data", "target", "provider", "profile"}
+        common_fields = {"site_id", "job_id", "operation", "timeout_s", "map_data", "target", "provider", "profile"}
         image_operations = {Operation.PROGRAM, Operation.VERIFY}
         if operation is Operation.READ:
             allowed_fields = common_fields | {"offset", "length"}
@@ -667,6 +698,7 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
             })
         return JobRequest(
             site_id=site_id,
+            job_id=body.get("job_id"),
             operation=operation,
             image=image,
             map_data=map_data,
@@ -738,8 +770,26 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
                     {"ok": False, "error": {"message": "not found"}},
                 )
                 return
-            request = self._job_request(self._body(), client_id="plasma-web")
-            self._json(HTTPStatus.ACCEPTED, _run(self.client_factory().start(request)))
+            body = self._body()
+            _require_declared_keys(body, allowed={"jobs", "image_asset", "asset_base64"},
+                                   required={"jobs"}, label="PPU Job command")
+            jobs = body["jobs"]
+            if not isinstance(jobs, list) or not 1 <= len(jobs) <= 32:
+                raise ValueError("jobs must contain 1..32 Site requests")
+            if any(not isinstance(job, dict) for job in jobs):
+                raise ValueError("each Site Job must be an object")
+            shared = {key: body[key] for key in ("image_asset", "asset_base64") if key in body}
+            if any(set(job) & set(shared) for job in jobs):
+                raise ValueError("Site Job cannot override shared Image")
+            requests = [self._job_request({**job, **shared}, client_id="plasma-web")
+                        for job in jobs]
+            sites = [request.site_id for request in requests]
+            if len(set(sites)) != len(sites):
+                raise ValueError("duplicate site_id in PPU Job command")
+            if len({request.job_id for request in requests}) != len(requests):
+                raise ValueError("duplicate job_id in PPU Job command")
+            self._json(HTTPStatus.ACCEPTED,
+                       _run(self.client_factory().start_many(requests)))
         except Exception as exc:
             self._error(exc)
 

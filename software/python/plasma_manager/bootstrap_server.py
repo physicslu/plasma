@@ -130,6 +130,7 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
                     gate=self._operation_gate(),
                     request_timeout_s=config.request_timeout_s,
                     journal_path=journal,
+                    status_observer=cls.aggregator,
                 )
             return cls.programming_workflow
 

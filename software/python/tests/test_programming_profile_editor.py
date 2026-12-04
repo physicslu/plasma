@@ -698,7 +698,7 @@ def test_stop_queuing_keeps_the_frozen_revision_and_queues_nothing(tmp_path, cat
     original = gateways["z2"].relay
 
     def relay(method, path, **kw):
-        if method == "GET" and path.startswith("/api/status?job=") and not seen:
+        if method == "GET" and path == "/api/status" and gateways["z2"].posts and not seen:
             edit_then_delete()
             seen["view"] = batches.request_stop_batch(next(iter(batches._batches)),
                                                       {"stop": "STOP_QUEUING"})

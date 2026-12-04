@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
 from datetime import datetime, timezone
+from threading import Lock
 from typing import Any, Callable
 
 from .client import PPUHTTPError, PPUHttpClient, PPUTransportError
@@ -29,6 +31,25 @@ class FleetAggregator:
         self.config = config
         self.client_factory = client_factory
         self.registry_provider = registry_provider
+        self._status_guard = Lock()
+        self._status_locks: dict[str, Lock] = {}
+        self._status_versions: dict[str, int] = {}
+        self._status_recent: dict[str, dict[str, Any]] = {}
+
+    def observe_status(self, endpoint: str, read: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+        """One fresh PPU Status read for concurrent UI and transaction observers."""
+        with self._status_guard:
+            lock = self._status_locks.setdefault(endpoint, Lock())
+            seen_version = self._status_versions.get(endpoint, 0)
+        with lock:
+            if self._status_versions.get(endpoint, 0) != seen_version:
+                return deepcopy(self._status_recent[endpoint])
+            # A failed read never turns a stale cache entry into admission
+            # evidence. Other PPUs use different locks and remain independent.
+            status = read()
+            self._status_recent[endpoint] = deepcopy(status)
+            self._status_versions[endpoint] = seen_version + 1
+            return status
 
     def _registry_entries(self) -> tuple[PPURegistryEntry, ...]:
         return self.registry_provider() if self.registry_provider is not None else self.config.ppus
@@ -174,7 +195,7 @@ class FleetAggregator:
                 raise PPUHTTPError("/api/health/ready and /api/node disagree on ppu_id")
             result["contract_compatible"] = True
 
-            _, status = client.status()
+            status = self.observe_status(entry.endpoint, lambda: client.status()[1])
             self._validate_status(node, status)
             result["ppu"] = dict(node["ppu"])
             result["sites"] = list(status["sites"])

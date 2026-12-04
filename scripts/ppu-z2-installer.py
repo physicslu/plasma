@@ -886,9 +886,9 @@ def _systemctl(*args: str) -> None:
 
 
 def _resource_readiness(gateway_host: str, opener) -> dict[str, object]:
-    """Read the already-existing site-scoped status; a resolver is mandatory
+    """Read the PPU status; a resolver is mandatory
     even with no Active Programming Resources yet. No Job or PL action."""
-    url = f"http://{gateway_host}:18080/api/status?site=1"
+    url = f"http://{gateway_host}:18080/api/status"
     with opener.open(url, timeout=2.0) as response:
         payload = json.loads(response.read(65537).decode("utf-8"))
         if response.status != 200:
