@@ -58,6 +58,8 @@ jobs:
         run: git diff --check origin/main...HEAD
       - name: Validate STM32F3 exact qualification and negative admission
         run: python data/ic-support/test_stm32f3_qualification_staging.py
+      - name: Validate STM32F7 exact candidate inventory
+        run: python data/ic-support/test_stm32f7_qualification_staging.py
       - name: Validate IC Support pilot
         run: python data/ic-support/validate.py
       - name: Validate IC Support semantic invariants
