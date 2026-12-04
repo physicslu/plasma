@@ -195,10 +195,10 @@ def _verify_admission(site: int, resource: tuple[int, int, int]) -> None:
 
 def _verify_owned_leases(transport, router, site: int) -> None:
     spi = getattr(transport.read32, "__self__", None)
-    route = getattr(router._read32, "__self__", None)
+    route = getattr(getattr(router, "_read32", None), "__self__", None)
     if (not isinstance(spi, SiteMMIO) or not isinstance(route, SiteMMIO) or
             getattr(transport.write32, "__self__", None) is not spi or
-            getattr(router._write32, "__self__", None) is not route or
+            getattr(getattr(router, "_write32", None), "__self__", None) is not route or
             spi._parent is not route._parent or
             spi._parent.site_owner != site or
             spi._parent.site_owner_protocol != "spi" or
