@@ -100,7 +100,7 @@ class RuntimeContracts(unittest.TestCase):
                 runtime.require_reviewed_activation(path, activation)
         self.assertIn(
             "require_reviewed_activation(",
-            (ROOT / "scripts/plasma_engineering_runtime_v1.py").read_text(),
+            (ROOT / "tools/engineering/dispatch/plasma_engineering_runtime_v1.py").read_text(),
         )
 
     def test_both_path_bindings_and_digest(self):
@@ -255,7 +255,7 @@ class RuntimeContracts(unittest.TestCase):
         yml = WORKFLOW.read_text()
         self.assertIn("workflow_dispatch:", yml)
         self.assertIn("PLASMA_ENGINEERING_DISPATCH_ENABLED", yml)
-        self.assertIn("plasma-engineering-claims", (ROOT / "scripts/plasma_engineering_runtime_v1.py").read_text())
+        self.assertIn("plasma-engineering-claims", (ROOT / "tools/engineering/dispatch/plasma_engineering_runtime_v1.py").read_text())
         self.assertIn("createRef", yml)
         self.assertIn("plasma-dispatch-isolated", yml)
         self.assertIn("persist-credentials: false", yml)

@@ -265,7 +265,7 @@ class DispatchGate1AContracts(unittest.TestCase):
         out = json.loads(completed.stdout)
         self.assertEqual(out["status"], "VALIDATED_OFFLINE_ONLY_NO_DISPATCH")
         self.assertIs(out["runtime_enabled"], False)
-        source = (ROOT / "scripts/plasma_engineering_dispatch_v1.py").read_text()
+        source = (ROOT / "tools/engineering/dispatch/plasma_engineering_dispatch_v1.py").read_text()
         self.assertNotIn("import subprocess",source)
         self.assertNotIn("import requests",source)
         self.assertNotIn("os.system(",source)

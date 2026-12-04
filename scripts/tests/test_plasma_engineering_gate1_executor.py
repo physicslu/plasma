@@ -162,7 +162,7 @@ class Gate1ExecutorContracts(unittest.TestCase):
                         "plasma-codex-la2016-diagnose.yml"):
             self.assertFalse((OLD_WFS/retired).exists())
         self.assertTrue((OLD_WFS/"plasma-codex-software-mvp.yml").is_file())
-        src=(ROOT/"scripts/plasma_engineering_gate1_executor.py").read_text()
+        src=(ROOT/"tools/engineering/contracts/plasma_engineering_gate1_executor.py").read_text()
         for forbidden in ("import subprocess","urllib.request","os.system(", "paramiko",
                           "create_ref(", "run_codex("):
             self.assertNotIn(forbidden,src)
