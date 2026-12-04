@@ -1,6 +1,6 @@
 # Control Station Runtime Acceptance Evidence
 
-> Status: **Current clean-runtime acceptance definition**. CI evidence is produced by `.github/workflows/control-station-runtime.yml` and is valid only for the commit that the workflow tests.
+> Status: **Current clean-runtime acceptance definition**. CI evidence is produced by `.github/workflows/control-station-runtime.yml` and is valid only for the commit that the workflow tests. Full platform acceptance remains manually dispatched. Linux-only host acceptance also runs for PRs changing the exact packaging recipes or shared component cache helper (not ordinary application/Catalog changes; no main push trigger). A verified reused Console retains its original build SHA, while the enclosing release uses the current source. The cold-miss fixture runs the existing smoke on restored Console and Catalog bytes.
 
 The acceptance runner is:
 

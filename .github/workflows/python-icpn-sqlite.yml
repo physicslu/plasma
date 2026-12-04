@@ -25,6 +25,8 @@ on:
       - "release/plasma-openocd-engine.json"
       - "release/plasma-openocd-engine-artifacts.json"
       - "scripts/ci/validate-engine-qualification-evidence.py"
+      - "scripts/ci/component-artifact-cache.py"
+      - "scripts/control-station-runtime.py"
       - "release/openocd-qualification/**"
       - "release/physical-compatibility/**"
       - "software/python/plasma_core/manufacturer_device_basic.py"
@@ -75,6 +77,8 @@ on:
       - "release/plasma-openocd-engine.json"
       - "release/plasma-openocd-engine-artifacts.json"
       - "scripts/ci/validate-engine-qualification-evidence.py"
+      - "scripts/ci/component-artifact-cache.py"
+      - "scripts/control-station-runtime.py"
       - "release/openocd-qualification/**"
       - "release/physical-compatibility/**"
       - "software/python/plasma_core/manufacturer_device_basic.py"
@@ -112,6 +116,7 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   icpn-sqlite:
@@ -131,3 +136,91 @@ jobs:
         run: python scripts/ci/validate-engine-qualification-evidence.py
       - name: Run ICPN SQLite pytest suite
         run: python -m pytest -q software/python/tests --plasma-ci-suite=icpn-sqlite --durations=30
+
+      - name: Restore exact-input qualified Catalog snapshot
+        id: catalog-cache
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mode="$(python scripts/ci/component-artifact-cache.py restore --component icpn-catalog \
+            --payload "$RUNNER_TEMP/catalog-component" --receipt "$RUNNER_TEMP/catalog-component-receipt.json")"
+          [[ "$mode" == HIT || "$mode" == MISS ]]
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "Catalog component cache: $mode" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish immutable product Catalog candidate on cache miss
+        if: steps.catalog-cache.outputs.mode == 'MISS'
+        id: catalog-build
+        shell: bash
+        run: |
+          set -euo pipefail
+          payload="$RUNNER_TEMP/catalog-component"
+          mkdir "$payload"
+          python scripts/control-station-runtime.py publish-catalog --output "$payload/product.sqlite3" > "$payload/product-revision.json"
+          python scripts/ci/component-artifact-cache.py seal --component icpn-catalog \
+            --payload "$payload" --receipt "$RUNNER_TEMP/catalog-component-receipt.json" \
+            --sealed "$RUNNER_TEMP/catalog-component-sealed"
+          key="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["build_inputs_sha256"])' "$RUNNER_TEMP/catalog-component-receipt.json")"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+
+      - name: Exercise real cold-to-warm Catalog payload (isolated fixture)
+        if: steps.catalog-cache.outputs.mode == 'MISS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import importlib.util, json, os, sys
+          from pathlib import Path
+          spec = importlib.util.spec_from_file_location("catalog_cache_fixture", "scripts/ci/component-artifact-cache.py")
+          cache = importlib.util.module_from_spec(spec)
+          sys.modules[spec.name] = cache
+          spec.loader.exec_module(cache)
+          root = Path(os.environ["RUNNER_TEMP"])
+          cold = root / "catalog-component"
+          warm = root / "catalog-component-warm-fixture"
+          sealed = root / "catalog-component-sealed"
+          receipt = json.loads((sealed / "receipt.json").read_bytes())
+          inputs = cache.catalog_inputs(cache.ROOT)
+          identity = dict(source_sha=os.environ["GITHUB_SHA"],
+                          repository=os.environ["GITHUB_REPOSITORY"],
+                          run_id=int(os.environ["GITHUB_RUN_ID"]),
+                          run_attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]))
+          assert cache.unpack(sealed, warm, inputs, **identity) == receipt
+          assert cache.tree_records(cold) == cache.tree_records(warm)
+          # Wrong source identity must not materialize a product snapshot.
+          bad = root / "catalog-component-wrong-producer"
+          try:
+              cache.unpack(sealed, bad, inputs, **dict(identity, source_sha="0"*40))
+          except cache.CacheError:
+              assert not bad.exists()
+          else:
+              raise AssertionError("wrong producer accepted")
+          print("Catalog cold/warm exact snapshot bytes + wrong producer rejection PASS")
+          PY
+
+      - name: Verify product Catalog snapshot and retain original provenance
+        run: python scripts/ci/component-artifact-cache.py verify --component icpn-catalog --payload "$RUNNER_TEMP/catalog-component"
+
+      - name: Upload Catalog component evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-catalog-component-evidence-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/catalog-component-receipt.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish qualified Catalog component (trusted main only)
+        if: >
+          steps.catalog-cache.outputs.mode == 'MISS' &&
+          github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-component-v1-icpn-catalog-${{ steps.catalog-build.outputs.key }}
+          path: |
+            ${{ runner.temp }}/catalog-component-sealed/payload.tar
+            ${{ runner.temp }}/catalog-component-sealed/receipt.json
+          if-no-files-found: error
+          retention-days: 30

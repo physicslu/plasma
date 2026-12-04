@@ -21,6 +21,7 @@ on:
       - "scripts/ci/validate-engine-qualification-evidence.py"
       - "scripts/ci/device-catalog-trigger-governance.py"
       - "scripts/ci/ppu-network-trigger.py"
+      - "scripts/ci/component-artifact-cache.py"
       - "scripts/plasmactl"
       - "utilities/plasmactl/backends/plasmactl-z2-ps"
       - "utilities/plasmactl/backends/**"
@@ -71,6 +72,7 @@ on:
       - "scripts/ci/validate-engine-qualification-evidence.py"
       - "scripts/ci/device-catalog-trigger-governance.py"
       - "scripts/ci/ppu-network-trigger.py"
+      - "scripts/ci/component-artifact-cache.py"
       - "scripts/plasmactl"
       - "utilities/plasmactl/backends/plasmactl-z2-ps"
       - "utilities/plasmactl/backends/**"
@@ -186,6 +188,7 @@ jobs:
               "scripts/ci/validate-engine-qualification-evidence.py",
               "scripts/ci/device-catalog-trigger-governance.py",
               "scripts/ci/ppu-network-trigger.py",
+              "scripts/ci/component-artifact-cache.py",
               ".github/workflows/control-station-runtime.yml",
               ".github/workflows/python-tests.yml",
               ".github/workflows/web-tests.yml",

@@ -27,7 +27,8 @@ export function consoleBuildDetails(identity: ConsoleBuildIdentity): string {
     `Product Version: v${identity.productVersion}`,
     `Build Type: ${identity.mode.toUpperCase()}`,
     `Source SHA: ${identity.gitSha ?? "UNKNOWN"}`,
-    `Release ID: ${identity.releaseId ?? "NOT AVAILABLE"}`,
+    // This ID describes the actual Console build, not the containing Controller release.
+    `Console Build ID: ${identity.releaseId ?? "NOT AVAILABLE"}`,
     `Source: ${identity.source}`,
     ...(identity.dirty ? ["Uncommitted changes: YES (not an immutable release)"] : []),
   ].join("\n");

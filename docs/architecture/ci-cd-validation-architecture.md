@@ -327,3 +327,166 @@ platform-specific package acceptance remains explicit. CBO-1B unifies the PPU pr
 ### CBO-1B single PPU producer
 
 The existing Z2 PS workflow owns the union of the former automatic PPU and Z2 inputs. Its original Z2 paths retain Kit scope; the marked PPU-only additions select acceptance without unnecessary Python/Engine/Kit jobs. Unknown diff identity and manual Z2 dispatch select the full Kit. The existing PPU release workflow is reusable/manual only; standalone dispatch remains explicit. The PPU producer builds and qualifies once, then publishes immutable same-run bytes. ARMv7, Network Phase 1/2 and the Kit use those bytes (tests may still create isolated packager fixtures). The Kit verifies exact source SHA, producer identity and digest. No deployment, new Root authority, or cross-run cache follows from a CI PASS.
+
+### CBO-1C — exact-input component cache (PPU candidate)
+
+The engineering-only component helper derives the PPU input identity from the
+existing package and Catalog-only exclusion inventory, canonical Bootstrap
+closure, actual PyYAML files/license, recipe and build host toolchain. It checks
+copied repository bytes against the checkout rather than using Git SHA as the
+cache key. The cached object is the Runtime payload, not a release archive;
+the existing single producer creates a fresh Release Identity v2 and all
+same-run consumers continue to verify its exact archive digest.
+
+Use the existing Actions immutable artifacts as a bounded cross-run cache:
+only the existing PPU producer may publish after its acceptance, on trusted
+main, first run attempt. Restore looks up an exact input key and independently
+validates the producing repository, workflow, completed successful main run,
+ancestor source, artifact ID and GitHub-provided ZIP digest before opening the
+sealed TAR. Missing or expired eligible artifacts are misses; malformed or
+inconsistent trusted artifacts fail closed. Every restore runs the canonical
+Runtime verifier; the normal current-release tests, QEMU and kit qualification
+remain mandatory. The receipt retains the original source SHA, run and digest,
+and is separate engineering evidence, not a new deployed format. The PR
+cold/warm fixture does not publish a trusted cache. The first trusted main
+candidate must still complete its run before reuse. No cross-platform reuse,
+manual device operations, new publishing authority or change to Root policy.
+
+The independent ICPN SQLite workflow can use the same exact-key transport for
+an immutable schema-v5 product snapshot. Its conservative input inventory
+reuses the publisher's committed data/evidence export and all Python package
+sources. Existing Catalog tests still run before candidate publication. The
+snapshot verifier reads the artifact against its trusted revision and never
+updates a Manager database. Controller/Render consumer integration and the
+Wheelhouse, Console and PL contracts remain in progress.
+
+### CBO-1D — owner-approved CI deduplication (follow-on to CBO-1C)
+
+Merge approval remains the second and final owner gate. A successful merge
+closes the PR; post-merge publication is not a new approval or completion gate.
+PR acceptance is the authoritative validation path. For an already accepted
+merge tree, do not repeat identical build/test work on branch push and main
+push. Evidence reuse is conditional on the exact tested checkout/tree,
+workflow and input identities, successful required jobs, trusted producer,
+and immutable artifact digests. Preserve manual, scheduled, hardware and
+explicit research workflows and validation that has no equivalent PR
+evidence. Branch pushes without a PR require a deliberate routing decision;
+do not silently disable uncovered validation.
+
+Observed duplicate example: PR #1632's tested merge tree and actual main
+merge share tree d725fe3ad7a3ca8d63e0116a836789e642fa7925; both executed
+seven workflows successfully. The post-merge runs also have main-only
+archive/cache responsibilities. CBO-1D must separate those responsibilities
+from repeated validation and integrate CBO-1C's trusted artifact promotion.
+A PR artifact does not become trusted merely by being named main: promotion
+must bind the actual merged PR and validated source tree, verify original
+producer run/job/attempt/artifact identities, and execute only the existing
+authorized publisher. Preserve original producer provenance and current
+Release Identity; if identity depends on the commit SHA, repack or perform
+the affected necessary check rather than falsely relabeling an old artifact.
+
+Work remaining: inventory all workflow event/branch/path routes and distinguish
+pure validation, mixed validation/publication, manual and unique jobs;
+remove duplicate entrypoints only where coverage is proven; integrate
+publication/archives with CBO-1C and validate merge-tree match/mismatch,
+missing evidence, direct-main changes and untrusted artifacts. No third Gate,
+deployment or physical operations. This is an approved follow-on scope, not a
+claim that duplicate triggers have already been removed.
+
+Catalog consumer: the existing manual Control Station Linux packaging job
+can resolve a verified exact-input snapshot before entering its isolated
+loopback namespace, then supply the artifact and revision to the canonical
+runtime packager. On miss it retains canonical publication. macOS/Windows
+and Render/SWPC live preparation are unchanged; no cross-platform cache
+compatibility or live deployment claim. The ICPN workflow also exercises
+local cold-to-warm restore of actual product snapshot bytes on a miss.
+
+Controller C04 input locking: the existing wheelhouse producer now offers
+an explicit connected resolve-inputs operation. It resolves runtime and
+build-backend binary wheels into separate exact-hash locks before the
+application build. The optional locked build creates a temporary isolated
+builder, installs the locked backend without an index, builds the
+application from clean staging without dependency resolution/build
+isolation, then assembles the unchanged offline wheelhouse format and
+verifies dependency bytes. Existing build callers remain compatible.
+Python PS CI uses this path and retains its network-denied installation
+and Manager smoke. This is a pre-build lock for a resolved candidate, not
+yet a persistent cross-run dependency lock or C05 cache: an index
+resolution still occurs for each candidate until qualified input reuse
+is implemented. No dependency version or hash was invented.
+
+C04 regression correction: setuptools may contain nested vendored distribution
+metadata. The canonical wheel lock/license parser must select exactly one
+top-level distribution METADATA and continue rejecting ambiguous roots.
+The CI scope contract includes the new pre-build resolution step.
+
+C05 candidate extends the same qualified immutable artifact transport to
+two Controller components on hosted Linux x86_64: resolved binary
+runtime/backend inputs and the complete application wheelhouse. The former
+uses the recipe, platform, Python/pip and effective resolver configuration
+identity; it deliberately freezes the accepted resolved inputs for the
+artifact retention window (30 days) rather than silently selecting the
+latest index versions for unrelated commits. Expiry or input identity
+change invokes canonical connected resolution. The latter additionally
+binds the actual resolved lock digests and application source closure.
+Both cache candidates are verified by the canonical wheelhouse tool;
+the full wheelhouse must match the resolved runtime lock exactly.
+Existing OS-network-denied install and Manager ASGI smoke remain
+mandatory on hits and misses. Main publication follows the complete
+existing Python PS job and isolated cold/warm byte equality. No PR
+publishes a trusted cache, and no live main hit is claimed. Other
+platforms and local deployment publishers retain their original path.
+The explicit dependency-refresh and CBO-1D promotion policy remain
+follow-on work; no perpetual freshness claim.
+
+C06 candidate: product standalone Console cache (Linux x86_64 only) uses
+the existing manual Controller packaging workflow, not the Cloudflare/Worker
+or Demo build. It binds committed Web source/lockfile, product manifest,
+recipe, Node/npm, host ABI, and a fixed isolated build profile. A miss
+builds the actual checkout in a disposable detached local clone, with a
+restricted environment and the canonical npm ci / build:product commands.
+The optional product build profile records the genuine embedded Console
+build identity in the validated payload; its receipt must agree with the
+original producer SHA. A hit preserves those exact bytes and the original
+Console build ID, while the containing Controller Release Identity v2
+continues to use the current release source. The Console tooltip labels
+the original ID as Console Build ID rather than implying that it is the
+current Controller release ID. No bundle rewriting. The same existing
+runtime packaging and offline smoke run on a hit or miss. Other platforms,
+Render, SWPC and Worker builds keep their existing behavior. Actual
+manual packaging cold/warm, size bounds and toolchain qualification
+remain to be observed; the source test alone is not runtime acceptance.
+
+C08 host-only PL contract: the current generic Path 2 Vivado build passes
+PLASMA_SOURCE_SHA into Tcl. In particular z2-swd-independent verify_hwh.py
+requires the hardware-visible BUILD_ID derived from the original SHA and
+pairs the BIN/manifest Image ID with that SHA. Therefore source-independent
+PL closure equality is not sufficient for a cross-commit build bypass.
+The read-only inventory derives a conservative full PL closure using the
+existing authenticate_host_inputs and project contract, binds the reviewed
+driver, board repository and independently observed full toolchain identity,
+and includes source SHA in the actual build key. Candidate inspection checks
+matching identities, original receipt, BIT/HWH/report and log digests and
+the existing paired-image verifier. Results are review-required or rebuild,
+not trusted publication or Root admission. The hosted tests are synthetic
+contract fixtures, not synthesis/timing/HIL evidence. No automatic Vivado
+cache bypass, producer trust promotion, build dispatch, or FPGA load is
+introduced. Until exact source-bound hardware identity and actual trusted
+host toolchain/producer evidence allow reuse, retain canonical run_generic.
+
+C06/C07 acceptance entrypoint: retain explicit full platform Controller
+runtime packaging and use the existing workflow for Linux-only PR
+qualification of changes to the narrowly enumerated packaging recipes
+and component helper. No main push trigger or new workflow; ordinary
+Web, Manager and ICPN source/data changes do not trigger this packaging
+matrix. On Console cold miss the real sealed payload is restored, compared
+byte for byte, and used for the existing Render runtime and clean-extract
+Controller release acceptance. Linux Controller packaging also consumes
+the existing verified C05 dependency/complete-wheelhouse artifacts or
+uses the canonical locked build on a miss. The Catalog consumer uses a
+trusted HIT or an isolated canonical publisher/restore fixture on MISS,
+then supplies the actual snapshot/revision pair to the current release
+assembler. Only the designated component producers may publish trusted
+cache artifacts; the secondary packaging consumer and PR cannot do so.
+Manual macOS/Windows acceptance, Render/SWPC live deployment, actual
+trusted-main HIT and future CBO-1D publication promotion remain separate.

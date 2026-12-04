@@ -1,0 +1,562 @@
+#!/usr/bin/env python3
+"""Engineering-only immutable component artifact cache; never a product installer.
+
+A cache is an acceleration hint, not a release or authority. A restored payload
+must have an exact input identity, a trusted completed main run, a matching
+artifact digest, and its canonical component verifier. No PR publishes a trusted
+cache. Missing/expired candidates are misses; invalid trusted candidates fail.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import importlib.util
+import io
+import json
+import os
+import platform
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tarfile
+import tempfile
+import zipfile
+import zlib
+from pathlib import Path, PurePosixPath
+
+ROOT = Path(__file__).resolve().parents[2]
+SCHEMA = "plasma.component-artifact.v1"
+SHA256 = re.compile(r"[0-9a-f]{64}\Z")
+SHA40 = re.compile(r"[0-9a-f]{40}\Z")
+MAX_BYTES = 128 * 1024 * 1024
+PPU = "ppu-runtime"
+CATALOG = "icpn-catalog"
+CONTROLLER_INPUTS = "controller-wheel-inputs"
+CONTROLLER_WHEELHOUSE = "controller-wheelhouse"
+CONSOLE = "console-product"
+TRUSTED_WORKFLOWS = {
+    PPU: {".github/workflows/ppu-release.yml", ".github/workflows/z2-ps-release.yml"},
+    CATALOG: {".github/workflows/python-icpn-sqlite.yml"},
+    CONTROLLER_INPUTS: {".github/workflows/python-tests.yml"},
+    CONTROLLER_WHEELHOUSE: {".github/workflows/python-tests.yml"},
+    CONSOLE: {".github/workflows/control-station-runtime.yml"},
+}
+
+
+class CacheError(ValueError):
+    pass
+
+
+def require(condition, message):
+    if not condition:
+        raise CacheError(message)
+
+
+def encoded(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+
+
+def digest(value):
+    return hashlib.sha256(value).hexdigest()
+
+
+def file_digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def git(repo, *args):
+    return subprocess.check_output(["git", "-C", str(repo), *args])
+
+
+def load_script(path, name):
+    spec = importlib.util.spec_from_file_location(name, path)
+    require(spec is not None and spec.loader is not None, "missing component packager")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def regular(path):
+    require(not path.is_symlink() and path.is_file(), "unsafe or missing input: " + str(path))
+    return {"sha256": file_digest(path), "mode": stat.S_IMODE(path.stat().st_mode)}
+
+
+def tree_records(root, *, excluded=(), ignore_python_cache=False):
+    require(root.is_dir() and not root.is_symlink(), "unsafe component directory")
+    excluded = set(excluded)
+    records = {}
+    for directory, dirs, files in os.walk(root, followlinks=False):
+        parent = Path(directory)
+        if ignore_python_cache:
+            dirs[:] = [name for name in dirs if name != "__pycache__"]
+            files = [name for name in files if not name.endswith((".pyc", ".pyo"))]
+        for name in sorted(dirs + files):
+            item = parent / name
+            rel = item.relative_to(root).as_posix()
+            if rel in excluded:
+                continue
+            require(not item.is_symlink(), "symlink in component: " + rel)
+            if item.is_dir():
+                records[rel] = {"directory": True, "mode": stat.S_IMODE(item.stat().st_mode)}
+            else:
+                records[rel] = regular(item)
+    return records
+
+
+def committed_files(repo, paths):
+    """Bind exact copied repository bytes to the checkout, not a mutable worktree."""
+    result = {}
+    for name in sorted(set(paths)):
+        path = repo / name
+        entry = regular(path)
+        # A source file copied into a product must belong to the actual
+        # checkout. Compare raw committed bytes (no clean/EOL filter).
+        try:
+            blob = git(repo, "show", "HEAD:" + name)
+        except subprocess.CalledProcessError as exc:
+            raise CacheError("untracked product input: " + name) from exc
+        require(entry["sha256"] == digest(blob), "modified product input: " + name)
+        result[name] = entry
+    return result
+
+
+def ppu_inputs(repo):
+    tool = load_script(repo / "scripts/ppu-runtime.py", "component_ppu_packager")
+    installer = tool._load_script(repo / "scripts/ppu-bootstrap-installer.py", "component_bootstrap_inventory")
+    paths = ["scripts/ppu-runtime.py", "scripts/ppu-bootstrap-installer.py",
+             "scripts/ppu-z2-installer.py", "software/python/pyproject.toml",
+             "scripts/ci/component-artifact-cache.py"]
+    layout = {}
+    for package in tool.PPU_PACKAGES:
+        prefix = "software/python/" + package
+        omitted = [name[len(package)+1:] for name in tool.CATALOG_ONLY_MODULES if name.startswith(package + "/")]
+        records = tree_records(repo / prefix, excluded=omitted, ignore_python_cache=True)
+        for name, record in records.items():
+            if record.get("directory"):
+                layout[prefix + "/" + name] = record
+            else:
+                paths.append(prefix + "/" + name)
+    paths.extend(name if name.startswith(("pl/", "software/")) else "scripts/" + name
+                 for name in installer.control_plane_files())
+    version, license_text = tool._pyyaml_license()
+    return {"schema": SCHEMA, "component": PPU, "target": "linux-armv7l",
+            "files": committed_files(repo, paths), "directories": layout,
+            "toolchain": {"python": sys.version, "implementation": sys.implementation.name,
+                          "abi": sys.implementation.cache_tag, "os": platform.system(),
+                          "machine": platform.machine(), "libc": platform.libc_ver(),
+                          "zlib": zlib.ZLIB_RUNTIME_VERSION},
+            "dependencies": {"PyYAML": {"version": version,
+                                         "files": tree_records(tool._yaml_package_dir(), ignore_python_cache=True),
+                                         "license_sha256": digest(license_text.encode("utf-8"))}}}
+
+
+def catalog_inputs(repo):
+    # Reuse the actual publisher export closure. Be conservative until the
+    # publisher's transitive evidence/import closure has a narrower contract.
+    import sqlite3
+    import tomllib
+    publisher = load_script(repo / "scripts/control-station-runtime.py", "component_catalog_publisher")
+    package_root = repo / "software/python"
+    project = tomllib.loads((package_root / "pyproject.toml").read_text(encoding="utf-8"))
+    paths = ["scripts/control-station-runtime.py", "scripts/ci/component-artifact-cache.py",
+             "software/python/pyproject.toml"]
+    for package in project["tool"]["setuptools"]["packages"]:
+        prefix = "software/python/" + package
+        paths.extend(prefix + "/" + name for name, record in
+                     tree_records(repo / prefix, ignore_python_cache=True).items()
+                     if not record.get("directory"))
+    with tempfile.TemporaryDirectory(prefix="component-catalog-inputs-") as temporary:
+        exported = Path(temporary)
+        publisher._export_canonical_catalog(repo, exported)
+        data = tree_records(exported)
+    # The Python publisher uses the actual current checkout and its installed
+    # dependencies. Keep dependency evidence conservative (no network solve).
+    ppu = load_script(repo / "scripts/ppu-runtime.py", "component_catalog_yaml")
+    version, license_text = ppu._pyyaml_license()
+    return {"schema": SCHEMA, "component": CATALOG, "target": "sqlite-product-v5",
+            "files": committed_files(repo, paths), "exported_inputs": data,
+            "toolchain": {"python": sys.version, "abi": sys.implementation.cache_tag,
+                          "os": platform.system(), "machine": platform.machine(),
+                          "sqlite": sqlite3.sqlite_version, "libc": platform.libc_ver()},
+            "dependencies": {"PyYAML": {"version": version,
+                                         "files": tree_records(ppu._yaml_package_dir(), ignore_python_cache=True),
+                                         "license_sha256": digest(license_text.encode("utf-8"))}}}
+
+
+def controller_inputs(repo, component, resolved=None):
+    # The resolver is an explicit frozen-input policy, not a floating
+    # "latest dependencies" guarantee. Expiry or recipe/target change
+    # causes a connected resolve. Do not reuse across host or Python ABI.
+    import importlib.metadata
+    import sysconfig
+    import tomllib
+    project = repo / "software/python"
+    tool = load_script(repo / "scripts/control-station-wheelhouse.py", "component_wheelhouse_inputs")
+    paths = ["scripts/control-station-wheelhouse.py", "scripts/ci/component-artifact-cache.py",
+             "software/python/pyproject.toml"]
+    target = tool.release_target()
+    require(target["platform"] == "linux" and target["architecture"] == "x86_64",
+            "Controller cache initially qualified only on Linux x86_64")
+    # Bind effective pip resolver configuration without disclosing its
+    # contents (an index configuration may contain credentials).
+    config = subprocess.check_output([sys.executable, "-m", "pip", "config", "list"],
+                                     env=tool._resolver_environment(), timeout=30)
+    identity = {"schema": SCHEMA, "component": component, "target": target,
+                "toolchain": {"python": sys.version, "abi": sys.implementation.cache_tag,
+                              "platform": sysconfig.get_platform(), "libc": platform.libc_ver(),
+                              "pip": importlib.metadata.version("pip")},
+                "resolver_config_sha256": digest(config),
+                "policy": "exact-binary-resolved-inputs-v1"}
+    if component == CONTROLLER_WHEELHOUSE:
+        require(resolved is not None, "wheelhouse requires verified resolved inputs")
+        manifest = tool.validate_resolved_inputs(project, resolved)
+        config = tomllib.loads((project / "pyproject.toml").read_text(encoding="utf-8"))
+        paths.append("software/python/" + config["project"]["readme"])
+        for package in config["tool"]["setuptools"]["packages"]:
+            prefix = "software/python/" + package
+            paths.extend(prefix + "/" + name for name, record in
+                         tree_records(repo / prefix, ignore_python_cache=True).items()
+                         if not record.get("directory"))
+        identity["resolved_inputs"] = manifest
+    else:
+        require(component == CONTROLLER_INPUTS and resolved is None, "invalid Controller input selection")
+    identity["files"] = committed_files(repo, paths)
+    return identity
+
+
+def console_environment(home):
+    # A dedicated cache profile cannot inherit arbitrary VITE_/PLASMA_,
+    # npm, Worker secrets or host settings. Other product build callers
+    # continue to use their existing environment.
+    # npm rejects loading one config path at both user and global scope.
+    # Use distinct empty files within the caller's private temporary HOME.
+    user_config = home / "npm-user.config"
+    global_config = home / "npm-global.config"
+    for config in (user_config, global_config):
+        with config.open("x", encoding="utf-8"):
+            pass
+    return {"PATH": os.environ["PATH"], "HOME": str(home), "CI": "true",
+            "LANG": "C.UTF-8", "TZ": "UTC", "NPM_CONFIG_USERCONFIG": str(user_config),
+            "NPM_CONFIG_GLOBALCONFIG": str(global_config),
+            "PLASMA_COMPONENT_CACHE_BUILD": "1"}
+
+
+def console_inputs(repo):
+    require(platform.system() == "Linux" and platform.machine() == "x86_64",
+            "Console cache initially qualified only on Linux x86_64")
+    web = repo / "software/web"
+    require(not any(web.glob(".env*")), "local Web environment is not cache eligible")
+    require(not git(repo, "ls-files", "--others", "--exclude-standard", "--", "software/web").strip(),
+            "untracked Web source is not cache eligible")
+    paths = git(repo, "ls-files", "-z", "--", "software/web").decode().strip("\0").split("\0")
+    paths.extend(["release/product.json", "scripts/ci/component-artifact-cache.py",
+                  "scripts/control-station-runtime.py", ".github/workflows/control-station-runtime.yml"])
+    with tempfile.TemporaryDirectory(prefix="console-input-env-") as temporary:
+        env = console_environment(Path(temporary))
+        node = json.loads(subprocess.check_output(
+            ["node", "-p", "JSON.stringify(process.versions)"], env=env, timeout=30))
+        npm = subprocess.check_output(["npm", "--version"], env=env, cwd=web, timeout=30).decode().strip()
+    return {"schema": SCHEMA, "component": CONSOLE, "target": "linux-x86_64-product",
+            "files": committed_files(repo, paths), "profile": "isolated-product-build-v1",
+            "toolchain": {"node": node, "npm": npm, "libc": platform.libc_ver(),
+                          "os_release_sha256": file_digest(Path("/etc/os-release"))}}
+
+
+def build_console(repo, output):
+    # Keep the only existing product build script; use a clean source export
+    # to prevent generated or ignored source/config files entering the bundle.
+    # A detached checkout is required because the existing Build SHA must
+    # truthfully describe the actual build, not a later release commit.
+    require(not output.exists() and not output.is_symlink(), "refusing to overwrite Console output")
+    before = console_inputs(repo)
+    with tempfile.TemporaryDirectory(prefix="component-console-build-") as temporary:
+        root = Path(temporary)
+        checkout = root / "checkout"
+        home = root / "home"
+        home.mkdir()
+        subprocess.run(["git", "-C", str(repo), "clone", "--quiet", "--shared", "--no-checkout",
+                        str(repo), str(checkout)], check=True)
+        sha = git(repo, "rev-parse", "HEAD").decode().strip()
+        subprocess.run(["git", "-C", str(checkout), "checkout", "--quiet", "--detach", sha], check=True)
+        web = checkout / "software/web"
+        env = console_environment(home)
+        subprocess.run(["npm", "ci"], cwd=web, env=env, check=True, timeout=900)
+        subprocess.run(["npm", "run", "build:product"], cwd=web, env=env, check=True, timeout=900)
+        payload = web / "dist/standalone"
+        verify_component(payload, CONSOLE, repo, inputs=before, source_sha=sha)
+        require(console_inputs(repo) == before, "Console build inputs changed during build")
+        output.parent.mkdir(parents=True, exist_ok=True)
+        # Publish only a completely validated directory.
+        with tempfile.TemporaryDirectory(prefix=".console-payload-", dir=output.parent) as staging:
+            candidate = Path(staging) / "payload"
+            shutil.copytree(payload, candidate)
+            candidate.rename(output)
+
+
+def component_inputs(repo, component, resolved=None):
+    if component == PPU:
+        return ppu_inputs(repo)
+    if component == CATALOG:
+        return catalog_inputs(repo)
+    if component == CONSOLE:
+        return console_inputs(repo)
+    return controller_inputs(repo, component, resolved)
+
+
+def verify_component(payload, component, repo=ROOT, inputs=None, source_sha=None):
+    if component == PPU:
+        load_script(repo / "scripts/ppu-runtime.py", "component_restore_ppu").validate_runtime(payload)
+    elif component == CATALOG:
+        require(set(tree_records(payload)) == {"product.sqlite3", "product-revision.json"},
+                "unexpected Catalog artifact members")
+        metadata = json.loads((payload / "product-revision.json").read_bytes())
+        require(set(metadata) == {"revision_sha256"} and
+                type(metadata["revision_sha256"]) is str and SHA256.fullmatch(metadata["revision_sha256"]),
+                "invalid Catalog revision identity")
+        # Invoke the existing read-only product schema, integrity and revision
+        # verifier. Never activate or replace an existing Manager database.
+        subprocess.run([sys.executable, "-I", "-B", "-c",
+                        "import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); "
+                        "from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository; "
+                        "CatalogSqliteShadowRepository(Path(sys.argv[2])).read_product_snapshot(expected_revision=sys.argv[3])",
+                        str(repo / "software/python"), str(payload / "product.sqlite3"),
+                        metadata["revision_sha256"]], check=True)
+    elif component == CONSOLE:
+        tool = load_script(repo / "scripts/control-station-runtime.py", "component_console_verify")
+        tool._validate_standalone_console(payload)
+        provenance = json.loads((payload / "console-build-provenance.json").read_bytes())
+        version = json.loads((repo / "release/product.json").read_bytes())["product_version"]
+        sha = provenance.get("gitSha")
+        require(set(provenance) == {"productVersion", "mode", "gitSha", "shortSha", "releaseId", "source", "dirty"}
+                and isinstance(sha, str) and SHA40.fullmatch(sha)
+                and provenance["mode"] == "build" and provenance["dirty"] is False
+                and provenance["productVersion"] == version
+                and provenance["shortSha"] == sha[:12]
+                and provenance["releaseId"] == version + "-" + sha[:12]
+                and provenance["source"] == "git-checkout",
+                "invalid Console build provenance")
+        if source_sha is not None:
+            require(sha == source_sha, "Console build provenance differs from actual producer source")
+    elif component in (CONTROLLER_INPUTS, CONTROLLER_WHEELHOUSE):
+        tool = load_script(repo / "scripts/control-station-wheelhouse.py", "component_wheelhouse_verify")
+        if component == CONTROLLER_INPUTS:
+            tool.validate_resolved_inputs(repo / "software/python", payload)
+        else:
+            records = tree_records(payload)
+            require(all("/" not in name and not record.get("directory") and
+                        (name == "requirements.lock" or name.endswith(".whl"))
+                        for name, record in records.items()), "unexpected wheelhouse members")
+            expected = tool.lock_bytes(payload)
+            require((payload / "requirements.lock").read_bytes() == expected,
+                    "wheelhouse lock mismatch")
+            if inputs is not None:
+                runtime_lock = b"\n".join(line for line in expected.splitlines()
+                                          if not line.startswith(b"plasma-multichannel==")) + b"\n"
+                require(digest(runtime_lock) == inputs["resolved_inputs"]["locks_sha256"]["runtime"],
+                        "wheelhouse does not match resolved runtime lock")
+    else:
+        raise CacheError("component verifier not implemented")
+
+
+def key_for(inputs):
+    return digest(encoded(inputs))
+
+
+def artifact_name(component, key):
+    require(component in TRUSTED_WORKFLOWS and SHA256.fullmatch(key), "invalid component identity")
+    return "plasma-component-v1-" + component + "-" + key
+
+
+def seal(payload, destination, inputs, *, source_sha, repository, run_id, run_attempt):
+    require(SHA40.fullmatch(source_sha) and re.fullmatch(r"[^/]+/[^/]+", repository)
+            and type(run_id) is int and run_id > 0 and type(run_attempt) is int and run_attempt > 0,
+            "invalid producer identity")
+    verify_component(payload, inputs["component"], inputs=inputs, source_sha=source_sha)
+    records = tree_records(payload)
+    require(records, "empty payload")
+    destination.mkdir(parents=True, exist_ok=False)
+    archive = destination / "payload.tar"
+    with tarfile.open(archive, "w", format=tarfile.PAX_FORMAT) as stream:
+        for name in sorted(records):
+            stream.add(payload / name, arcname=name, recursive=False)
+    require(archive.stat().st_size <= MAX_BYTES, "component payload exceeds bound")
+    receipt = {"schema": SCHEMA, "component": inputs["component"], "target": inputs["target"],
+               "build_inputs_sha256": key_for(inputs), "artifact_sha256": file_digest(archive),
+               "producer_source_sha": source_sha, "repository": repository,
+               "producer_run_id": run_id, "producer_attempt": run_attempt}
+    (destination / "receipt.json").write_bytes(encoded(receipt) + b"\n")
+    return receipt
+
+
+def verify_receipt(receipt, inputs, *, source_sha, repository, run_id, run_attempt):
+    require(set(receipt) == {"schema", "component", "target", "build_inputs_sha256", "artifact_sha256",
+                             "producer_source_sha", "repository", "producer_run_id", "producer_attempt"},
+            "invalid receipt fields")
+    expected = {"schema": SCHEMA, "component": inputs["component"], "target": inputs["target"],
+                "build_inputs_sha256": key_for(inputs), "producer_source_sha": source_sha,
+                "repository": repository, "producer_run_id": run_id, "producer_attempt": run_attempt}
+    require(all(receipt.get(k) == v for k, v in expected.items()), "component receipt identity mismatch")
+    require(type(receipt.get("artifact_sha256")) is str and SHA256.fullmatch(receipt["artifact_sha256"]),
+            "invalid component digest")
+
+
+def unpack(sealed, output, inputs, *, source_sha, repository, run_id, run_attempt):
+    require(set(tree_records(sealed)) == {"payload.tar", "receipt.json"}, "invalid sealed component file set")
+    receipt = json.loads((sealed / "receipt.json").read_bytes())
+    verify_receipt(receipt, inputs, source_sha=source_sha, repository=repository,
+                   run_id=run_id, run_attempt=run_attempt)
+    archive = sealed / "payload.tar"
+    require(archive.stat().st_size <= MAX_BYTES and file_digest(archive) == receipt["artifact_sha256"],
+            "component payload digest mismatch")
+    require(not output.exists() and not output.is_symlink(), "refusing to overwrite component output")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".component-restore-", dir=output.parent) as temporary:
+        root = Path(temporary) / "payload"
+        root.mkdir()
+        seen = set()
+        directories = []
+        with tarfile.open(archive, "r:") as stream:
+            for member in stream:
+                name = member.name
+                path = PurePosixPath(name)
+                require(name == path.as_posix() and not path.is_absolute() and
+                        path.parts and all(part not in ("", ".", "..") for part in path.parts) and
+                        "\\" not in name and name not in seen, "unsafe or duplicate component member")
+                require(member.isdir() or member.isfile(), "non-regular component member")
+                require(0 <= member.mode <= 0o777 and 0 <= member.size <= MAX_BYTES,
+                        "unsafe component member mode or size")
+                seen.add(name)
+                target = root.joinpath(*path.parts)
+                if member.isdir():
+                    target.mkdir(parents=True, exist_ok=True)
+                    directories.append((target, member.mode))
+                else:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    with target.open("xb") as dest, stream.extractfile(member) as src:
+                        shutil.copyfileobj(src, dest)
+                    target.chmod(member.mode)
+            require(seen, "empty component archive")
+        for directory, mode in reversed(directories):
+            directory.chmod(mode)
+        # The canonical component validator is also run before the output
+        # becomes visible to the existing release producer.
+        verify_component(root, inputs["component"], inputs=inputs, source_sha=source_sha)
+        root.rename(output)
+    return receipt
+
+
+def gh(*args):
+    return subprocess.check_output(["gh", "api", *args], timeout=180)
+
+
+def trusted_run(run, repository, component):
+    return (run.get("status") == "completed" and run.get("conclusion") == "success" and
+            run.get("head_branch") == "main" and run.get("event") in ("push", "workflow_dispatch") and
+            (run.get("head_repository") or {}).get("full_name") == repository and
+            (run.get("repository") or {}).get("full_name") == repository and
+            str(run.get("path", "")).split("@", 1)[0] in TRUSTED_WORKFLOWS[component] and
+            isinstance(run.get("head_sha"), str) and SHA40.fullmatch(run["head_sha"]) and
+            type(run.get("run_attempt")) is int and run["run_attempt"] == 1)
+
+
+def restore(repo, inputs, output, receipt_path, repository):
+    name = artifact_name(inputs["component"], key_for(inputs))
+    require(re.fullmatch(r"[^/]+/[^/]+", repository), "invalid repository identity")
+    listing = json.loads(gh("--method", "GET", f"repos/{repository}/actions/artifacts",
+                            "-f", "name=" + name, "-F", "per_page=100"))
+    require(listing["total_count"] <= 100, "ambiguous component artifact inventory")
+    for item in listing["artifacts"]:
+        if item.get("expired") or item.get("name") != name:
+            continue
+        run_id = (item.get("workflow_run") or {}).get("id")
+        if type(run_id) is not int or run_id <= 0:
+            continue
+        run = json.loads(gh(f"repos/{repository}/actions/runs/{run_id}"))
+        if not trusted_run(run, repository, inputs["component"]):
+            continue
+        require(run["id"] == run_id and (item.get("workflow_run") or {}).get("head_sha") == run["head_sha"],
+                "producer run identity mismatch")
+        ancestry = subprocess.run(["git", "-C", str(repo), "merge-base", "--is-ancestor",
+                                   run["head_sha"], "HEAD"], check=False)
+        require(ancestry.returncode == 0, "producer is not an ancestor of this checkout")
+        artifact_id = item.get("id")
+        require(type(artifact_id) is int and artifact_id > 0, "invalid component artifact ID")
+        # GitHub's artifact metadata is the independent trust root, not a
+        # sidecar downloaded from an unverified cache. No name-only restore.
+        outer_digest = item.get("digest")
+        require(isinstance(outer_digest, str) and outer_digest.startswith("sha256:") and
+                SHA256.fullmatch(outer_digest[7:]), "missing trusted artifact digest")
+        require(type(item.get("size_in_bytes")) is int and 0 < item["size_in_bytes"] <= MAX_BYTES,
+                "component artifact size outside bound")
+        content = gh(f"repos/{repository}/actions/artifacts/{artifact_id}/zip")
+        require(len(content) <= MAX_BYTES and digest(content) == outer_digest[7:],
+                "trusted Actions artifact digest mismatch")
+        with tempfile.TemporaryDirectory(prefix="component-download-") as temporary:
+            sealed = Path(temporary)
+            with zipfile.ZipFile(io.BytesIO(content)) as stream:
+                members = stream.infolist()
+                require(len(members) == 2 and {m.filename for m in members} == {"payload.tar", "receipt.json"},
+                        "unexpected Actions artifact members")
+                for member in members:
+                    require(not member.is_dir() and member.file_size <= MAX_BYTES and
+                            not stat.S_ISLNK(member.external_attr >> 16), "unsafe Actions artifact member")
+                    (sealed / member.filename).write_bytes(stream.read(member))
+            receipt = unpack(sealed, output, inputs, source_sha=run["head_sha"],
+                             repository=repository, run_id=run_id, run_attempt=run["run_attempt"])
+        receipt_path.write_bytes(encoded({**receipt, "restored_artifact_id": artifact_id}) + b"\n")
+        return True
+    return False
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    for name in ("inputs", "restore", "seal", "verify", "build-console"):
+        cmd = sub.add_parser(name)
+        cmd.add_argument("--component", choices=list(TRUSTED_WORKFLOWS), required=True)
+        cmd.add_argument("--repo", type=Path, default=ROOT)
+        cmd.add_argument("--resolved-inputs", type=Path)
+        if name != "inputs":
+            cmd.add_argument("--payload", type=Path, required=True)
+        if name in ("restore", "seal"):
+            cmd.add_argument("--receipt", type=Path, required=True)
+        if name == "seal":
+            cmd.add_argument("--sealed", type=Path, required=True)
+    args = parser.parse_args()
+    try:
+        if args.command == "build-console":
+            require(args.component == CONSOLE, "build-console requires Console component")
+            build_console(args.repo.resolve(), args.payload)
+            print("BUILT")
+            return 0
+        if args.command == "verify":
+            verify_component(args.payload, args.component, args.repo.resolve())
+            print("VERIFIED")
+            return 0
+        inputs = component_inputs(args.repo.resolve(), args.component, args.resolved_inputs)
+        if args.command == "inputs":
+            print(key_for(inputs))
+        elif args.command == "restore":
+            hit = restore(args.repo, inputs, args.payload, args.receipt, os.environ["GITHUB_REPOSITORY"])
+            print("HIT" if hit else "MISS")
+        else:
+            receipt = seal(args.payload, args.sealed, inputs,
+                           source_sha=git(args.repo, "rev-parse", "HEAD").decode().strip(),
+                           repository=os.environ["GITHUB_REPOSITORY"],
+                           run_id=int(os.environ["GITHUB_RUN_ID"]),
+                           run_attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]))
+            args.receipt.write_bytes(encoded(receipt) + b"\n")
+            print("SEALED")
+    except (CacheError, OSError, ValueError, KeyError, subprocess.SubprocessError, tarfile.TarError,
+            zipfile.BadZipFile) as exc:
+        print(f"component-artifact-cache: {exc}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
