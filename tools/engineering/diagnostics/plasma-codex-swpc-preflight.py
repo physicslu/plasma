@@ -92,8 +92,8 @@ def self_test() -> None:
         "runs-on: [self-hosted, linux, x64, plasma-integration]",
         "needs: authorize", "ref: ${{ github.sha }}",
         "persist-credentials: false",
-        "python3 scripts/plasma-codex-swpc-preflight.py event",
-        "python3 scripts/plasma-codex-swpc-preflight.py inspect",
+        "python3 tools/engineering/diagnostics/plasma-codex-swpc-preflight.py event",
+        "python3 tools/engineering/diagnostics/plasma-codex-swpc-preflight.py inspect",
         "timeout-minutes: 10", "contents: read",
     )
     assert all(token in workflow for token in mandatory), [

@@ -242,12 +242,6 @@
       "canonical_source": "tools/engineering/provisioning/plasma-codex-hardware-parity.py"
     },
     {
-      "source": "scripts/plasma-codex-hil-tool-inventory.py",
-      "component": "tools.engineering",
-      "entrypoint_kind": "compatibility",
-      "canonical_source": "tools/engineering/diagnostics/plasma-codex-hil-tool-inventory.py"
-    },
-    {
       "source": "scripts/plasma-codex-host-provision.sh",
       "component": "tools.engineering",
       "entrypoint_kind": "compatibility",
@@ -257,18 +251,6 @@
     {"source": "scripts/plasma-codex-pilot-contract.py", "component": "tools.engineering"},
     {"source": "scripts/plasma-codex-pilot-inner.sh", "component": "tools.engineering"},
     {"source": "scripts/plasma-codex-pilot.sh", "component": "tools.engineering"},
-    {
-      "source": "scripts/plasma-codex-swpc-preflight.py",
-      "component": "tools.engineering",
-      "entrypoint_kind": "compatibility",
-      "canonical_source": "tools/engineering/diagnostics/plasma-codex-swpc-preflight.py"
-    },
-    {
-      "source": "scripts/plasma-codex-worker-readiness.py",
-      "component": "tools.engineering",
-      "entrypoint_kind": "compatibility",
-      "canonical_source": "tools/engineering/provisioning/plasma-codex-worker-readiness.py"
-    },
     {"source": "scripts/plasma-codex-z2-login-contract.py", "component": "tools.engineering"},
     {"source": "scripts/plasma-codex-z2-login-inner.sh", "component": "tools.engineering"},
     {"source": "scripts/plasma-codex-z2-login.py", "component": "tools.engineering"},
@@ -318,7 +300,6 @@
       "entrypoint_kind": "compatibility",
       "canonical_source": "tools/engineering/monitoring/plasma_engineering_activity.py"
     },
-    {"source": "scripts/plasma_engineering_claim_canary.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/contracts/plasma_engineering_claim_canary.py"},
     {"source": "scripts/plasma_engineering_dispatch_v1.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/dispatch/plasma_engineering_dispatch_v1.py"},
     {
       "source": "scripts/plasma_engineering_hil.py",
@@ -835,7 +816,9 @@
           "callers": [
             ".github/workflows/plasma-codex-worker-provisioning.yml"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "Repository workflow-only readiness helper; existing self-test and compile use canonical source; manual administrator provisioning entry retained. No external caller verified."
         },
         {
           "legacy": "scripts/plasma-codex-hil-tool-inventory-contract.py",
@@ -857,7 +840,9 @@
             "scripts/plasma-codex-hil-tool-inventory-contract.py",
             ".github/workflows/plasma-codex-hil-tool-inventory.yml"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "Historical passive HIL inventory workflow; direct canonical self-test/inspection path and static contract updated. Retired issue-comment trigger remains disabled; no hardware inspection performed."
         },
         {
           "legacy": "scripts/plasma-codex-swpc-preflight.py",
@@ -866,7 +851,9 @@
           "callers": [
             ".github/workflows/plasma-codex-swpc-preflight.yml"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "Historical SWPC preflight workflow with retired issue-comment trigger; same canonical operation and negative authorization contract, no live inspection."
         },
         {
           "legacy": "scripts/plasma_codex_device_permission_diagnostic.py",
@@ -1257,7 +1244,9 @@
             ".github/workflows/plasma-engineering-claim-canary.yml",
             ".github/workflows/plasma-engineering-claim-canary-contract.yml"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "One-shot protected canary workflow imports canonical implementation from the same trusted event SHA; exact event, permissions, actor checks and actual implementation unchanged. No live canary invocation."
         },
         {
           "legacy": "scripts/plasma_path2_persistent_lease.py",

@@ -10,6 +10,7 @@ import json
 import re
 import subprocess
 from pathlib import Path
+from fnmatch import fnmatchcase
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / ".github/component-ownership.json"
@@ -217,7 +218,10 @@ def batch2_regression(batch, *, run_cloud=True):
         source = text(route["workflow"])
         for old, new in route["pairs"]:
             old_count, new_count = source.count(f'- "{old}"'), source.count(f'- "{new}"')
-            require(new_count > 0 and (old_count == 0 if old in retired else old_count == new_count),
+            matching = [mapping["legacy"] for mapping in batch["mappings"]
+                        if fnmatchcase(mapping["legacy"], old)]
+            retired_route = bool(matching) and all(path in retired for path in matching)
+            require(new_count > 0 and (old_count == 0 if retired_route else old_count == new_count),
                     "canonical trigger parity missing: " + new)
     # The legacy Work Order deliberately continues to name the real, unmoved
     # login helper. Do not substitute a wrapper into its source allowance.

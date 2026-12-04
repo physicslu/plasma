@@ -11,8 +11,8 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
-import plasma_engineering_claim_canary as canary
 sys.path.insert(0, str(ROOT / "tools/engineering/contracts"))
+import plasma_engineering_claim_canary as canary
 import plasma_engineering_dispatch_gate1d as gate
 RULE = ROOT / "specs/engineering-dispatch/claim-protection-ruleset-v1.json"
 WF = ROOT / ".github/workflows/plasma-engineering-claim-canary.yml"
