@@ -211,6 +211,7 @@ ENGINEERING_ONLY_MODULES = (
     "plasma_web/backend_source_reference.py",
     "plasma_web/c5_host_loader_guard.py",
     "plasma_web/catalog_engineering_display.py",
+    "plasma_web/catalog_engineering_repository.py",
     "plasma_web/family_ready.py",
     "plasma_web/h5_host_readback_guard.py",
     "plasma_web/microchip_phase1_admission_guard.py",

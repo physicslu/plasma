@@ -136,6 +136,22 @@ def main():
     admission = engine["packaging"]["admission"]
     required = {p for p in closure if p.startswith("scripts/")} | ps_kit_sources() | controller_sources() | {admission}
     check(data, tracked, required)
+    catalog = data["catalog_python_boundary"]
+    require(data["components"][catalog["component"]]["shipment_policy"] == "not-product",
+            "Catalog engineering sources must not ship")
+    wheel_path, wheel_name = catalog["authority"].split(":")
+    ppu_path, ppu_name = catalog["ppu_authority"].split(":")
+    wheel = literal(wheel_name, text(wheel_path))
+    ppu = literal(ppu_name, text(ppu_path))
+    require(len(wheel) == len(set(wheel)) and set(wheel) <= set(ppu),
+            "Catalog engineering ownership must exclude both product artifacts")
+    for name in wheel:
+        require((ROOT / catalog["source_root"] / name).is_file(), "missing engineering source: " + name)
+    require({"plasma_web/catalog_engineering_repository.py", "plasma_web/catalog_engineering_display.py"} <= set(wheel),
+            "Catalog engineering implementations lack ownership")
+    require("plasma_web/catalog_sqlite_repository.py" not in wheel and
+            "plasma_web/catalog_product_projection.py" not in wheel,
+            "product Catalog validation must remain in Controller")
     # Negative regression: a shipped script cannot be reclassified as an
     # Engineering Tool and a newly tracked script cannot silently escape inventory.
     import copy

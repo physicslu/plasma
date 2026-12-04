@@ -19,6 +19,7 @@ on:
       - "software/python/plasma_web/family_ready.py"
       - "software/python/plasma_web/catalog_product_projection.py"
       - "software/python/plasma_web/catalog_engineering_display.py"
+      - "software/python/plasma_web/catalog_engineering_repository.py"
       - "software/python/plasma_web/backend_*.py"
       - "software/python/plasma_web/openocd_*registry.py"
       - "software/python/plasma_web/openocd_software_qualification.py"
@@ -75,6 +76,7 @@ on:
       - "software/python/plasma_web/family_ready.py"
       - "software/python/plasma_web/catalog_product_projection.py"
       - "software/python/plasma_web/catalog_engineering_display.py"
+      - "software/python/plasma_web/catalog_engineering_repository.py"
       - "software/python/plasma_web/backend_*.py"
       - "software/python/plasma_web/openocd_*registry.py"
       - "software/python/plasma_web/openocd_software_qualification.py"
@@ -193,6 +195,46 @@ jobs:
             --sealed "$RUNNER_TEMP/catalog-component-sealed"
           key="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["build_inputs_sha256"])' "$RUNNER_TEMP/catalog-component-receipt.json")"
           echo "key=$key" >> "$GITHUB_OUTPUT"
+
+      - name: Verify Catalog revision parity across engineering separation
+        if: github.event_name == 'pull_request' && steps.catalog-cache.outputs.mode == 'MISS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Only exercise the publisher delta while its engineering split is
+          # being introduced; no new workflow or qualification authority.
+          if git cat-file -e HEAD^1:software/python/plasma_web/catalog_engineering_repository.py 2>/dev/null; then exit 0; fi
+          test -f software/python/plasma_web/catalog_engineering_repository.py || exit 0
+          baseline="$RUNNER_TEMP/icpn-sep-baseline"
+          mkdir -p "$baseline"
+          git archive HEAD^1 -- software/python scripts/control-station-runtime.py | tar -x -C "$baseline"
+          python - "$baseline" <<'PY'
+          import importlib.util, json, os, subprocess, sys, tempfile
+          from pathlib import Path
+          def load(path, name):
+              spec = importlib.util.spec_from_file_location(name, path)
+              mod = importlib.util.module_from_spec(spec)
+              sys.modules[name] = mod
+              spec.loader.exec_module(mod)
+              return mod
+          root = Path.cwd()
+          previous = Path(sys.argv[1])
+          publisher = load(root / "scripts/control-station-runtime.py", "new_catalog_publisher")
+          old = load(previous / "scripts/control-station-runtime.py", "old_catalog_publisher")
+          with tempfile.TemporaryDirectory(prefix="icpn-sep-parity-") as directory:
+              canonical = Path(directory)
+              publisher._export_canonical_catalog(root, canonical)
+              target = canonical / "baseline.sqlite3"
+              result = subprocess.run([sys.executable, "-I", "-B", "-c", old._PUBLISH_CATALOG,
+                                       str(canonical), str(previous / "software/python"), str(target)],
+                                      cwd=canonical, check=True, capture_output=True, text=True, timeout=900)
+              before = json.loads(result.stdout.strip().splitlines()[-1])["revision_sha256"]
+              after = json.loads((Path(os.environ["RUNNER_TEMP"]) / "catalog-component/product-revision.json").read_text())["revision_sha256"]
+              assert before == after, (before, after)
+              print("Catalog Revision parity: PASS", before, after)
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+                  print("Catalog Revision parity: PASS", before, after, file=summary)
+          PY
 
       - name: Exercise real cold-to-warm Catalog payload (isolated fixture)
         if: steps.catalog-cache.outputs.mode == 'MISS'

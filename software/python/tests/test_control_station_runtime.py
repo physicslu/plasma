@@ -491,3 +491,13 @@ def test_controller_wheel_cache_key_ignores_source_qualification(tmp_path: Path,
     product.write_bytes(product.read_bytes() + b"\n# product validation change\n")
     commit("product delta")
     assert key() != baseline
+
+
+def test_source_only_catalog_repository_is_absent_from_staged_product(tmp_path: Path):
+    tool = runtime._wheelhouse_tool()
+    source = tmp_path / "source"
+    tool.stage_product_source(ROOT / "software/python", source)
+    probe = """import importlib.util, sys\nfrom plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository\nfrom plasma_web.catalog_product_projection import validate_product_qualification\nimport plasma_web.legacy_device_selector\nassert importlib.util.find_spec("plasma_web.catalog_engineering_repository") is None\nassert importlib.util.find_spec("plasma_web.catalog_engineering_display") is None\nassert not any("catalog_engineering" in name for name in sys.modules)\n"""
+    subprocess.run([sys.executable, "-I", "-B", "-c",
+                    f"import sys; sys.path.insert(0, {str(source)!r}); exec({probe!r})"],
+                   cwd=tmp_path, check=True, timeout=30)

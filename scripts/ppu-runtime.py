@@ -44,6 +44,7 @@ PPU_PACKAGES = (
 # Server, Gateway and activation helper never import them.
 CATALOG_ONLY_MODULES = (
     "plasma_web/catalog_engineering_display.py",
+    "plasma_web/catalog_engineering_repository.py",
     "plasma_web/catalog_product_projection.py",
     "plasma_web/family_ready.py",
     "plasma_web/physical_compatibility.py",
