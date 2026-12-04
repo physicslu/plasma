@@ -415,7 +415,7 @@ LA2016/Z2/DUT path for the canary. Do not try to remove a correctly
 protected test ref automatically: it is intentionally permanent
 until a separately authorized administrative retention procedure.
 
-`scripts/plasma_engineering_dispatch_gate1d.py` checks proposal
+`tools/engineering/contracts/plasma_engineering_dispatch_gate1d.py` checks proposal
 fields, performs conservative read-only Ruleset read-back validation,
 detects overlapping rulesets, and validates *synthetic canary receipt
 shape*. **Receipt shape alone is not trusted proof of actual GitHub
