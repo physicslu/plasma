@@ -115,6 +115,26 @@ def validate_inventory(packet):
     require(review_counts == pin_source["review_counts"] == {
         "PIN_CONTENT_MATCHED": 392, "PIN_PACKAGE_LABEL_REVIEW": 43,
         "PIN_COUNT_CONFLICT": 9, "EXACT_FILENAME_NOT_FOUND": 5}, "review counts drift")
+    applicability = packet["errata_applicability_review"]
+    actual = {}
+    unlisted = []
+    for r in records:
+        c = applicability["cohorts"][r["batch"]]
+        listed = r["base_device"] in c["listed_base_devices"]
+        revs = c["document_revision_scope_by_series"].get(
+            r["series"], c["document_revision_scope_by_series"].get("*", [])) if listed else []
+        require(r["errata_applicability"] == {
+            "document": c["errata"]["document"], "revision": c["errata"]["revision"],
+            "base_listed": listed, "document_rev_ids": revs, "device_id": c["device_id"],
+            "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED" if listed else "BASE_NOT_LISTED"},
+            "errata applicability drift")
+        require(not listed or bool(revs), "missing documented revisions")
+        k = actual.setdefault(r["batch"], {"listed": 0, "unlisted": 0})
+        k["listed" if listed else "unlisted"] += 1
+        if not listed:
+            unlisted.append(r["icpn"])
+    require(actual == applicability["counts"] and unlisted == applicability["unlisted_icpns"],
+            "errata applicability reconciliation")
     print("STM32L4_INVENTORY_ONLY_PASS: 449 exact identities; 189 observed XMLs; 0 promotions")
 
 
