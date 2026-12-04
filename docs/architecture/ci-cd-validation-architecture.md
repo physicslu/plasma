@@ -430,9 +430,16 @@ ARMv7 acceptance; no relabeling or direct promotion of PR release archives.
 
 Mock Browser is deliberately not deduplicated on main while the #1634
 post-merge incident (run 47247113602, job 144753083385) remains unresolved:
-Manager Batch PASS and Console Batch log PASS but SITE-02 result remained
-unsettled in the UI. Same-tree PASS alone is not evidence that the
-intermittent behavior is fixed. Preserve original full browser verification.
+The original Playwright trace (artifact 15795026494, SHA256
+b47b4a43152ef58792250e4f6e0d5f332a580bbe3e49b341c685268a623296e5)
+proves that the first Batch contained Sites 1/2 and passed both. Fleet at
+6425 ms still reported Site 2 running. The second POST at 8495 ms carried
+only Site 1; Fleet did not report Site 2 idle until 9454 ms. The EMode
+selection was filtered by current programmability, silently shrinking
+the requested Target Set. Preserve operator selection, block Start until
+every chosen Site is ready, allow explicit deselection, and regress stale
+Fleet between two Batches. Do not extend assertion timeouts or hide the
+incident. Preserve original full browser verification.
 PS general pytest and PPU packaging-source regressions may reuse only the
 verified exact-tree job result; this does not suppress their current-main
 publisher or archive-specific verification. Hosted image identity is part of

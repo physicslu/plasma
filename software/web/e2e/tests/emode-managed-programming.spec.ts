@@ -101,6 +101,67 @@ test("Image is the default Source; E / P / V are three checked, independent chec
   await expect(start).toBeEnabled();
 });
 
+
+test("a stale busy Site after Batch PASS blocks the next Start without shrinking the selected Target Set", async ({ page }) => {
+  const ppu: MockPpu = { ...Z2, enabledSites: [2, 3], busySites: [] };
+  const counters = await mockManager(page, {
+    ppus: [ppu], routes: [operationsRoute()], concurrentLanes: true,
+    script: () => ({ runningPolls: 2 }),
+  });
+  const workspace = await open(page);
+  const job = await selectIc(page);
+  const site2 = workspace.getByLabel("Select SITE 2 for programming");
+  const site3 = workspace.getByLabel("Select SITE 3 for programming");
+  await site2.check();
+  await site3.check();
+  await job.getByLabel("Engineering Programming Image file").setInputFiles(firmwareFile);
+  const start = job.getByRole("button", { name: /START PROGRAMMING/ });
+  await expect(start).toBeEnabled();
+  await start.click();
+  await expect.poll(() => counters.batches.length).toBe(1);
+  // Model the old Fleet snapshot surviving the Manager's terminal Batch.
+  ppu.busySites = [3];
+  const row = workspace.locator("tr", { has: site3 });
+  await expect(row).toHaveAttribute("data-site-programmable", "false", { timeout: 15_000 });
+  await expect(jobLog(workspace)).toContainText("[RESULT] PASS · Batch", { timeout: 30_000 });
+  await expect(workspace.getByTestId("managed-readiness")).toContainText("SITE NOT READY");
+  await expect(site2).toBeChecked();
+  await expect(site3).toBeChecked();
+  await expect(start).toBeDisabled();
+  expect(counters.batches).toHaveLength(1);
+  expect(counters.issued).toHaveLength(1);
+  // A later Fleet observation makes the complete selection ready again.
+  ppu.busySites = [];
+  await expect(start).toBeEnabled({ timeout: 15_000 });
+  await start.click();
+  await expect.poll(() => counters.batches.length).toBe(2);
+  for (const item of counters.batches) {
+    expect(item.body.targets).toEqual([{ ppu_alias: "z2", site_ids: [2, 3] }]);
+  }
+  await expect(start).toBeEnabled({ timeout: 30_000 });
+});
+
+test("an unavailable selected Site can be explicitly deselected, never silently omitted", async ({ page }) => {
+  const ppu: MockPpu = { ...Z2, enabledSites: [2, 3], busySites: [] };
+  const counters = await mockManager(page, { ppus: [ppu], routes: [operationsRoute()] });
+  const workspace = await open(page);
+  const job = await selectIc(page);
+  await workspace.getByLabel("Select SITE 2 for programming").check();
+  const site3 = workspace.getByLabel("Select SITE 3 for programming");
+  await site3.check();
+  await job.getByLabel("Engineering Programming Image file").setInputFiles(firmwareFile);
+  const start = job.getByRole("button", { name: /START PROGRAMMING/ });
+  await expect(start).toBeEnabled();
+  ppu.busySites = [3];
+  await expect(start).toBeDisabled({ timeout: 15_000 });
+  await expect(site3).toBeChecked();
+  await expect(site3).toBeEnabled();
+  await site3.uncheck();
+  await expect(start).toBeEnabled();
+  expect(counters.batches).toHaveLength(0);
+  expect(counters.issued).toHaveLength(0);
+});
+
 const COMBINATIONS: Array<{ uncheck: string[]; operations: string[]; image: boolean }> = [
   { uncheck: ["program", "verify"], operations: ["erase"], image: false },
   { uncheck: ["erase", "verify"], operations: ["program"], image: true },

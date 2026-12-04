@@ -395,11 +395,14 @@ export default function ManagedProgrammingWorkspace() {
     () => new Map((ppu?.sites ?? []).map(site => [site.site_id, siteCapability(site, routes, icpn)] as const)),
     [ppu, routes, icpn],
   );
-  // A Site stays selected only while the PPU reports it ready and a compatible IC Profile exists.
+  // Selection is the operator's Target Set, not the current Fleet readiness
+  // projection. A stale busy Site after a terminal Batch must block the next
+  // Start instead of silently shrinking the request to the ready subset.
   const siteIds = useMemo(
-    () => chosenSiteIds.filter(id => capabilities.get(id)?.programmable).sort((left, right) => left - right),
-    [chosenSiteIds, capabilities],
+    () => [...chosenSiteIds].sort((left, right) => left - right),
+    [chosenSiteIds],
   );
+  const unavailableSiteIds = siteIds.filter(id => !capabilities.get(id)?.programmable);
   // Only Operations a committed Route Profile declares can be selected, and a
   // Batch is one list for every Site in it: an Operation only SOME Sites
   // declare is not offered, because the Manager would refuse that Site alone.
@@ -453,7 +456,9 @@ export default function ManagedProgrammingWorkspace() {
     return null;
   })();
   const baseBlock = ppuBlock
-    ?? (!siteIds.length ? notReady("NO SITE", `Select at least one Site qualified for ${icpn}.`) : null);
+    ?? (!siteIds.length ? notReady("NO SITE", `Select at least one Site qualified for ${icpn}.`)
+      : unavailableSiteIds.length ? notReady("SITE NOT READY",
+        `${unavailableSiteIds.map(siteLabel).join(", ")}: wait for the Manager Fleet to report ready, or explicitly deselect unavailable Sites. Nothing is submitted to a subset.`) : null);
 
   const readiness: Readiness = (() => {
     if (baseBlock) return baseBlock;
@@ -656,11 +661,8 @@ export default function ManagedProgrammingWorkspace() {
     appendLog(`[OPS] ${list.length ? list.map(name => name.toUpperCase()).join(" → ") : "none"}`, false, "USR");
   }
 
-  function toggleSite(id: number) {
+  function updateSiteSelection(next: number[]) {
     if (active) return;
-    const next = chosenSiteIds.includes(id)
-      ? chosenSiteIds.filter(item => item !== id)
-      : [...chosenSiteIds, id].sort((left, right) => left - right);
     setChosenSiteIds(next);
     clearRunState();
     // A Batch over fewer Sites than before can no longer reach the old
@@ -669,6 +671,13 @@ export default function ManagedProgrammingWorkspace() {
       ? (next.length ? { kind: "failed_sites", threshold: next.length } : { kind: "never" })
       : current));
     appendLog(`[SITE] SELECTION · ${next.length ? next.map(siteLabel).join(", ") : "none"}`, false, "USR");
+  }
+
+  function toggleSite(id: number) {
+    if (active || (!chosenSiteIds.includes(id) && !capabilities.get(id)?.programmable)) return;
+    updateSiteSelection(chosenSiteIds.includes(id)
+      ? chosenSiteIds.filter(item => item !== id)
+      : [...chosenSiteIds, id].sort((left, right) => left - right));
   }
 
   // Manual Repeat: Start pressed while Sites wait continues ONLY the Sites
@@ -1254,6 +1263,11 @@ export default function ManagedProgrammingWorkspace() {
             {!readiness.ready && phase === "idle" && (
               <div className="engineeringBoundaryNote warning" role="status" data-testid="managed-readiness">
                 <b>{readiness.label}</b><span>{readiness.reason}</span>
+                {!active && ppu && unavailableSiteIds.length > 0 && (
+                  <button type="button" onClick={() => updateSiteSelection(siteIds.filter(id => capabilities.get(id)?.programmable))}>
+                    Deselect unavailable Sites
+                  </button>
+                )}
               </div>
             )}
             {blockedMessage && (
@@ -1358,7 +1372,7 @@ export default function ManagedProgrammingWorkspace() {
                             type="checkbox"
                             aria-label={`Select SITE ${site.site_id} for programming`}
                             checked={selected}
-                            disabled={active || !capability?.programmable}
+                            disabled={active || (!selected && !capability?.programmable)}
                             onChange={() => toggleSite(site.site_id)}
                           />
                         )}
