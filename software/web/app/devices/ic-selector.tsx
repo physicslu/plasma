@@ -633,9 +633,9 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
                         <div><dt>External VPP</dt><dd>{selected.programming_qualification.programming.electrical.external_vpp_required ? (zh ? "需要" : "Required") : (zh ? "不需要" : "Not required")}</dd></div>
                         )}
                         {selected.flash_size !== formatFlashBytes(selected.programming_qualification.programming.flash_geometry.main_flash_size_bytes) && <div><dt>{zh ? "燒錄 Flash 容量" : "Programming Flash size"}</dt><dd>{formatFlashBytes(selected.programming_qualification.programming.flash_geometry.main_flash_size_bytes)}</dd></div>}
-                        <div><dt>{zh ? "Erase 單位" : "Erase unit"}</dt><dd>{selected.programming_qualification.programming.flash_geometry.erase_unit_bytes} bytes</dd></div>
+                        <div><dt>{zh ? "Erase 單位" : "Erase unit"}</dt><dd>{selected.programming_qualification.programming.flash_geometry.variants?.some(v => v.dbank !== undefined) ? selected.programming_qualification.programming.flash_geometry.variants.map(v => `${v.bank_mode}: ${v.erase_unit_bytes} bytes`).join(" / ") : `${selected.programming_qualification.programming.flash_geometry.erase_unit_bytes ?? "—"} bytes`}</dd></div>
                         <div><dt>{zh ? "Program 單位" : "Program unit"}</dt><dd>{selected.programming_qualification.programming.flash_geometry.program_unit} · {selected.programming_qualification.programming.flash_geometry.program_unit_bytes} bytes</dd></div>
-                        <div><dt>{zh ? "Page Count" : "Page count"}</dt><dd>{selected.programming_qualification.programming.flash_geometry.page_count}</dd></div>
+                        <div><dt>{zh ? "Page Count" : "Page count"}</dt><dd>{selected.programming_qualification.programming.flash_geometry.variants?.some(v => v.dbank !== undefined) ? selected.programming_qualification.programming.flash_geometry.variants.map(v => `${v.bank_mode}: ${v.page_count}`).join(" / ") : selected.programming_qualification.programming.flash_geometry.page_count ?? "—"}</dd></div>
                       </>
                     )}
                     {Object.keys(selected.programming_qualification.operations).length > 0 && (
