@@ -5,7 +5,7 @@ source [file join $here board_profiles.tcl]
 set out $::env(PLASMA_BUILD_DIR)
 set board [plasma_board::profile $::env(PLASMA_TARGET)]
 create_project spi_clock_poc [file join $out project] -part [dict get $board part]
-add_files -norecurse [list [file join $pl rtl/site/spi_clock_divider.sv] [file join $pl rtl/site/spi_clock_divider_axi.sv]]
+add_files -norecurse [list [file join $pl rtl/site/spi_clock_divider.sv] [file join $pl rtl/site/spi_clock_divider_axi.sv] [file join $pl rtl/site/spi_clock_bus_guard.sv]]
 set_property file_type SystemVerilog [get_files *.sv]
 create_bd_design spi_clock_poc
 proc wire_poc {args} {
@@ -21,6 +21,7 @@ create_bd_port -dir I -type rst resetn
 set_property CONFIG.POLARITY ACTIVE_LOW [get_bd_ports resetn]
 create_bd_port -dir I quiescent
 create_bd_cell -type module -reference spi_clock_divider_axi clkdiv
+create_bd_cell -type module -reference spi_clock_bus_guard guard
 create_bd_cell -type ip -vlnv xilinx.com:ip:axi_interconnect:2.1 fabric
 set_property -dict [list CONFIG.NUM_SI 1 CONFIG.NUM_MI 2] [get_bd_cells fabric]
 create_bd_cell -type ip -vlnv xilinx.com:ip:axi_clock_converter:2.1 crossing
@@ -35,13 +36,15 @@ set_property CONFIG.ASSOCIATED_BUSIF S_AXI [get_bd_ports clk_100m]
 set_property CONFIG.ASSOCIATED_RESET resetn [get_bd_ports clk_100m]
 connect_bd_intf_net [get_bd_intf_ports S_AXI] [get_bd_intf_pins fabric/S00_AXI]
 connect_bd_intf_net [get_bd_intf_pins fabric/M00_AXI] [get_bd_intf_pins clkdiv/S_AXI]
-connect_bd_intf_net [get_bd_intf_pins fabric/M01_AXI] [get_bd_intf_pins crossing/S_AXI]
+connect_bd_intf_net [get_bd_intf_pins fabric/M01_AXI] [get_bd_intf_pins guard/S_AXI]
+connect_bd_intf_net [get_bd_intf_pins guard/M_AXI] [get_bd_intf_pins crossing/S_AXI]
 connect_bd_intf_net [get_bd_intf_pins crossing/M_AXI] [get_bd_intf_pins spi/AXI_LITE]
-wire_poc clk_100m clkdiv/s_axi_aclk fabric/ACLK fabric/S00_ACLK fabric/M00_ACLK fabric/M01_ACLK crossing/s_axi_aclk
-wire_poc resetn clkdiv/s_axi_aresetn fabric/ARESETN fabric/S00_ARESETN fabric/M00_ARESETN fabric/M01_ARESETN crossing/s_axi_aresetn
+wire_poc clk_100m clkdiv/s_axi_aclk fabric/ACLK fabric/S00_ACLK fabric/M00_ACLK fabric/M01_ACLK crossing/s_axi_aclk guard/aclk
+wire_poc resetn clkdiv/s_axi_aresetn fabric/ARESETN fabric/S00_ARESETN fabric/M00_ARESETN fabric/M01_ARESETN crossing/s_axi_aresetn guard/aresetn
 wire_poc clkdiv/ref_clk crossing/m_axi_aclk spi/s_axi_aclk spi/ext_spi_clk
 wire_poc clkdiv/local_resetn crossing/m_axi_aresetn spi/s_axi_aresetn
-wire_poc quiescent clkdiv/quiescent
+wire_poc quiescent guard/site_idle
+wire_poc guard/quiescent clkdiv/quiescent
 create_bd_cell -type ip -vlnv xilinx.com:ip:xlconstant:1.1 one
 set_property CONFIG.CONST_VAL 1 [get_bd_cells one]
 foreach name {ss_i spisel sck_i io0_i io2_i io3_i} {
@@ -51,7 +54,8 @@ foreach name {sck_o sck_t io0_o io0_t ss_o ss_t io1_i} {
     make_bd_pins_external -name $name [get_bd_pins spi/$name]
 }
 assign_bd_address -offset 0x00000000 -range 4K -target_address_space [get_bd_addr_spaces S_AXI] [get_bd_addr_segs -of_objects [get_bd_intf_pins clkdiv/S_AXI]]
-assign_bd_address -offset 0x00010000 -range 64K -target_address_space [get_bd_addr_spaces S_AXI] [get_bd_addr_segs -of_objects [get_bd_intf_pins spi/AXI_LITE]]
+assign_bd_address -offset 0x00010000 -range 64K -target_address_space [get_bd_addr_spaces S_AXI] [get_bd_addr_segs -of_objects [get_bd_intf_pins guard/S_AXI]]
+assign_bd_address -offset 0x00010000 -range 64K -target_address_space [get_bd_addr_spaces -of_objects [get_bd_intf_pins guard/M_AXI]] [get_bd_addr_segs -of_objects [get_bd_intf_pins spi/AXI_LITE]]
 validate_bd_design
 if {[get_property CONFIG.ACLK_ASYNC [get_bd_cells crossing]] != 1 ||
     [get_property CONFIG.C_SCK_RATIO [get_bd_cells spi]] != 2 ||
