@@ -463,6 +463,110 @@ def trusted_run(run, repository, component):
             type(run.get("run_attempt")) is int and run["run_attempt"] == 1)
 
 
+def promoted_catalog_origin(promotion, receipt, run, repository):
+    # A completed trusted-main publisher is the trust root. Its immutable
+    # envelope preserves the original candidate receipt, not a rewritten SHA.
+    require(set(promotion) == {"schema", "repository", "publisher_source_sha",
+                              "publisher_run_id", "publisher_attempt", "origin",
+                              "candidate_artifact_id", "candidate_digest", "payload_sha256"}
+            and promotion["schema"] == "plasma.catalog-promotion.v1"
+            and promotion["repository"] == repository
+            and promotion["publisher_source_sha"] == run["head_sha"]
+            and promotion["publisher_run_id"] == run["id"]
+            and promotion["publisher_attempt"] == run["run_attempt"] == 1
+            and promotion["payload_sha256"] == receipt["artifact_sha256"],
+            "promotion publisher identity mismatch")
+    origin = promotion["origin"]
+    require(set(origin) == {"job", "job_id", "run_id", "artifact_id", "digest", "checkout",
+                           "pr", "head", "base", "tree"}
+            and origin["job"] == "icpn-sqlite"
+            and all(type(origin[key]) is int and origin[key] > 0
+                    for key in ("job_id", "run_id", "artifact_id", "pr"))
+            and all(isinstance(origin[key], str) and SHA40.fullmatch(origin[key])
+                    for key in ("checkout", "head", "base", "tree"))
+            and type(promotion["candidate_artifact_id"]) is int
+            and promotion["candidate_artifact_id"] > 0
+            and all(isinstance(x, str) and x.startswith("sha256:") and SHA256.fullmatch(x[7:])
+                    for x in (origin["digest"], promotion["candidate_digest"]))
+            and receipt["component"] == CATALOG
+            and receipt["repository"] == repository
+            and receipt["producer_source_sha"] == origin["checkout"]
+            and receipt["producer_run_id"] == origin["run_id"]
+            and receipt["producer_attempt"] == 1,
+            "promotion origin identity mismatch")
+    return {"source_sha": origin["checkout"], "run_id": origin["run_id"], "run_attempt": 1}
+
+
+def download_sealed_zip(content, sealed, *, allow_promotion=False):
+    with zipfile.ZipFile(io.BytesIO(content)) as stream:
+        members = stream.infolist()
+        names = {m.filename for m in members}
+        expected = {"payload.tar", "receipt.json"}
+        require(len(members) == len(names) and
+                (names == expected or (allow_promotion and names == expected | {"promotion.json"})),
+                "unexpected Actions artifact members")
+        require(sum(m.file_size for m in members) <= MAX_BYTES, "expanded artifact exceeds bound")
+        for member in members:
+            require(not member.is_dir() and member.file_size <= MAX_BYTES and
+                    not stat.S_ISLNK(member.external_attr >> 16), "unsafe Actions artifact member")
+            (sealed / member.filename).write_bytes(stream.read(member))
+
+
+def promote_catalog(repo, inputs, output, receipt_path, destination):
+    require(inputs["component"] == CATALOG and repo.resolve() == ROOT.resolve()
+            and os.environ.get("GITHUB_RUN_ATTEMPT") == "1", "Catalog promotion is ineligible")
+    proof = load_script(repo / "scripts/ci/merged-validation-evidence.py", "merged_catalog_evidence")
+    origin, = proof.check(["icpn-sqlite"])
+    repository = os.environ["GITHUB_REPOSITORY"]
+    run_id = origin["run_id"]
+    root = f"repos/{repository}/actions/runs/{run_id}"
+    jobs = json.loads(gh(root + "/attempts/1/jobs?per_page=100"))
+    require(jobs["total_count"] <= 100, "ambiguous candidate jobs")
+    matched = [j for j in jobs["jobs"] if j["id"] == origin["job_id"]]
+    require(len(matched) == 1 and any(s.get("name") == "Upload sealed PR Catalog candidate"
+                                      and s.get("conclusion") == "success"
+                                      for s in matched[0].get("steps", [])),
+            "candidate upload was not successful")
+    listing = json.loads(gh(root + "/artifacts?per_page=100"))
+    require(listing["total_count"] <= 100, "ambiguous candidate artifacts")
+    found = [a for a in listing["artifacts"] if
+             a.get("name") == "plasma-catalog-pr-candidate-attempt-1" and not a.get("expired")]
+    require(len(found) == 1, "no sealed PR Catalog candidate")
+    artifact = found[0]
+    aid = artifact["id"]
+    outer = artifact.get("digest")
+    require(type(aid) is int and aid > 0 and type(artifact.get("size_in_bytes")) is int
+            and 0 < artifact["size_in_bytes"] <= MAX_BYTES
+            and isinstance(outer, str) and outer.startswith("sha256:") and SHA256.fullmatch(outer[7:]),
+            "invalid candidate artifact metadata")
+    content = gh(f"repos/{repository}/actions/artifacts/{aid}/zip")
+    require(len(content) <= MAX_BYTES and digest(content) == outer[7:], "candidate artifact digest mismatch")
+    require(not destination.exists() and not output.exists() and not receipt_path.exists(),
+            "promotion output already exists")
+    with tempfile.TemporaryDirectory(prefix=".catalog-promotion-", dir=destination.parent) as temp:
+        staging = Path(temp)
+        sealed = staging / "sealed"
+        sealed.mkdir()
+        download_sealed_zip(content, sealed)
+        # Same exact input/toolchain key, actual PR checkout, original bytes
+        # and canonical product revision/integrity verification are mandatory.
+        receipt = unpack(sealed, staging / "payload", inputs, source_sha=origin["checkout"],
+                         repository=repository, run_id=run_id, run_attempt=1)
+        current = git(repo, "rev-parse", "HEAD").decode().strip()
+        promotion = {"schema": "plasma.catalog-promotion.v1", "repository": repository,
+                     "publisher_source_sha": current, "publisher_run_id": int(os.environ["GITHUB_RUN_ID"]),
+                     "publisher_attempt": 1, "origin": origin, "candidate_artifact_id": aid,
+                     "candidate_digest": outer, "payload_sha256": receipt["artifact_sha256"]}
+        promoted_catalog_origin(promotion, receipt, {"head_sha": current,
+                                "id": promotion["publisher_run_id"], "run_attempt": 1}, repository)
+        (sealed / "promotion.json").write_bytes(encoded(promotion) + b"\n")
+        (staging / "receipt.json").write_bytes(encoded({**receipt, "promotion": promotion}) + b"\n")
+        sealed.rename(destination)
+        (staging / "payload").rename(output)
+        (staging / "receipt.json").rename(receipt_path)
+    return True
+
+
 def restore(repo, inputs, output, receipt_path, repository):
     name = artifact_name(inputs["component"], key_for(inputs))
     require(re.fullmatch(r"[^/]+/[^/]+", repository), "invalid repository identity")
@@ -497,17 +601,17 @@ def restore(repo, inputs, output, receipt_path, repository):
                 "trusted Actions artifact digest mismatch")
         with tempfile.TemporaryDirectory(prefix="component-download-") as temporary:
             sealed = Path(temporary)
-            with zipfile.ZipFile(io.BytesIO(content)) as stream:
-                members = stream.infolist()
-                require(len(members) == 2 and {m.filename for m in members} == {"payload.tar", "receipt.json"},
-                        "unexpected Actions artifact members")
-                for member in members:
-                    require(not member.is_dir() and member.file_size <= MAX_BYTES and
-                            not stat.S_ISLNK(member.external_attr >> 16), "unsafe Actions artifact member")
-                    (sealed / member.filename).write_bytes(stream.read(member))
-            receipt = unpack(sealed, output, inputs, source_sha=run["head_sha"],
-                             repository=repository, run_id=run_id, run_attempt=run["run_attempt"])
-        receipt_path.write_bytes(encoded({**receipt, "restored_artifact_id": artifact_id}) + b"\n")
+            download_sealed_zip(content, sealed, allow_promotion=inputs["component"] == CATALOG)
+            origin = dict(source_sha=run["head_sha"], run_id=run_id, run_attempt=run["run_attempt"])
+            promotion = None
+            if (sealed / "promotion.json").exists():
+                promotion = json.loads((sealed / "promotion.json").read_bytes())
+                origin = promoted_catalog_origin(promotion, json.loads((sealed / "receipt.json").read_bytes()),
+                                                 run, repository)
+                (sealed / "promotion.json").unlink()
+            receipt = unpack(sealed, output, inputs, repository=repository, **origin)
+        receipt_path.write_bytes(encoded({**receipt, "restored_artifact_id": artifact_id,
+                                         **({"promotion": promotion} if promotion else {})}) + b"\n")
         return True
     return False
 
@@ -515,16 +619,16 @@ def restore(repo, inputs, output, receipt_path, repository):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("inputs", "restore", "seal", "verify", "build-console"):
+    for name in ("inputs", "restore", "seal", "verify", "build-console", "promote-catalog"):
         cmd = sub.add_parser(name)
         cmd.add_argument("--component", choices=list(TRUSTED_WORKFLOWS), required=True)
         cmd.add_argument("--repo", type=Path, default=ROOT)
         cmd.add_argument("--resolved-inputs", type=Path)
         if name != "inputs":
             cmd.add_argument("--payload", type=Path, required=True)
-        if name in ("restore", "seal"):
+        if name in ("restore", "seal", "promote-catalog"):
             cmd.add_argument("--receipt", type=Path, required=True)
-        if name == "seal":
+        if name in ("seal", "promote-catalog"):
             cmd.add_argument("--sealed", type=Path, required=True)
     args = parser.parse_args()
     try:
@@ -538,6 +642,16 @@ def main():
             print("VERIFIED")
             return 0
         inputs = component_inputs(args.repo.resolve(), args.component, args.resolved_inputs)
+        if args.command == "promote-catalog":
+            try:
+                promote_catalog(args.repo, inputs, args.payload, args.receipt, args.sealed)
+            except (CacheError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError,
+                    tarfile.TarError, zipfile.BadZipFile) as exc:
+                print(f"Catalog promotion MISS: {exc}", file=sys.stderr)
+                print("MISS")
+            else:
+                print("PROMOTED")
+            return 0
         if args.command == "inputs":
             print(key_for(inputs))
         elif args.command == "restore":

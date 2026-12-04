@@ -381,7 +381,7 @@ def validate_component_build_boundaries() -> None:
             owner="SWPC integration source-only Web contract")
 
     subprocess.run(["python3", str(ROOT / "scripts/ci/merged-validation-evidence.py"), "self-test"], check=True)
-    for workflow in ("mock-cd.yml", "mock-cd-browser.yml", "web-tests.yml"):
+    for workflow in ("mock-cd.yml", "mock-cd-browser.yml", "web-tests.yml", "python-icpn-sqlite.yml"):
         contract = read(workflow)
         for event in ("pull_request", "push"):
             assert routes(paths_for(contract, event), "scripts/ci/merged-validation-evidence.py"), (workflow, event)

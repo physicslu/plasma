@@ -24,6 +24,7 @@ WORKFLOWS = {
     ".github/workflows/mock-cd.yml": {"full-stack-smoke"},
     ".github/workflows/mock-cd-browser.yml": {"browser-runtime"},
     ".github/workflows/web-tests.yml": {"test", "e2e", "integration-source"},
+    ".github/workflows/python-icpn-sqlite.yml": {"icpn-sqlite"},
 }
 
 
@@ -137,7 +138,8 @@ def verify_run(api, *, repo, path, jobs, pr, base, head, tree, blob, run):
                 and [p["sha"] for p in c["parents"]] == [base, head],
                 "tested Git tree or parents mismatch")
         verified.append({"job": name, "job_id": j["id"], "run_id": run_id,
-                         "artifact_id": aid, "digest": artifact["digest"], "checkout": checkout})
+                         "artifact_id": aid, "digest": artifact["digest"], "checkout": checkout,
+                         "pr": pr["number"], "head": head, "base": base, "tree": tree})
     return verified
 
 

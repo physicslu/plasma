@@ -408,7 +408,19 @@ the existing checks. This is historical exact-source validation, not a claim
 that external toolchains or dependencies have just been requalified. Manual
 dispatch and non-main pushes retain their original behavior. No production
 component promotion or archive changes in this cohort. Mixed validation and
-publication remain separate CBO-1D work.
+publication are addressed separately below.
+
+Catalog promotion candidate: a successful PR cold build may upload its sealed
+snapshot and original receipt under a non-trusted candidate name. A main push
+can skip the ICPN pytest suite only after the same exact-tree validation proof,
+matching Catalog input/toolchain key, successful candidate upload and immutable
+artifact digest, canonical snapshot verification, and successful preparation of
+the original payload and a distinct main promotion receipt. Main publishes via
+the existing Catalog workflow; future restores still require a successful
+trusted-main publisher and its digest and check the original source/run identity.
+Missing or invalid candidates run the original tests/build. No PR receives
+publication authority; no snapshot is activated in Manager. Controller and PPU
+promotion remain pending.
 
 Catalog consumer: the existing manual Control Station Linux packaging job
 can resolve a verified exact-input snapshot before entering its isolated
