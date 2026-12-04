@@ -95,6 +95,10 @@ def check(data, tracked, required):
     for row in rows:
         require(row["component"] in groups, "unknown component: " + row["source"])
     for row in rows:
+        if row.get("entrypoint_kind") == "canonical":
+            require(row["source"].startswith("tools/engineering/") and
+                    groups[row["component"]]["shipment_policy"] == "not-product",
+                    "invalid canonical engineering ownership: " + row["source"])
         if row.get("entrypoint_kind") == "compatibility":
             target = row.get("canonical_source")
             require(row["source"].startswith("scripts/") and
@@ -105,6 +109,12 @@ def check(data, tracked, required):
                     "compatibility target is not canonical")
             require(groups[row["component"]]["shipment_policy"] == "not-product",
                     "engineering compatibility entry has product shipment role")
+    mappings = [row for key in ("pilot", "batch2", "batch3")
+                for row in data["migration"][key]["mappings"]]
+    targets = [row["canonical"] for row in mappings]
+    require(len(targets) == len(set(targets)), "duplicate canonical migration target")
+    require(set(targets) == {row["source"] for row in rows if row.get("entrypoint_kind") == "canonical"},
+            "canonical migration inventory mismatch")
     for path in required:
         require(path in by_path, "shipped script absent: " + path)
         require(groups[by_path[path]]["shipment_policy"] == "product-capable",
@@ -131,8 +141,15 @@ def main():
     import copy
     bad = copy.deepcopy(data)
     next(row for row in bad["inventory"] if row["source"] == "scripts/plasmactl")["component"] = "tools.engineering"
+    duplicate = copy.deepcopy(data)
+    pilot = duplicate["migration"]["pilot"]["mappings"]
+    pilot[1]["canonical"] = pilot[0]["canonical"]
+    orphan = copy.deepcopy(data)
+    next(row for row in orphan["inventory"] if row.get("entrypoint_kind") == "canonical").pop("entrypoint_kind")
     for candidate, files, label in (
         (bad, tracked, "engineering shipment"),
+        (duplicate, tracked, "duplicate canonical target"),
+        (orphan, tracked, "unmapped canonical target"),
         (data, tracked | {"scripts/unclassified-probe.py"}, "unclassified source"),
     ):
         try:
@@ -155,17 +172,41 @@ def main():
             == active, "unmapped compatibility entry")
     for mapping in mappings:
         old, new = mapping["legacy"], mapping["canonical"]
+        require((ROOT / new).is_file() and not (ROOT / new).is_symlink() and
+                (ROOT / new).stat().st_mode & 0o777 == int(mapping["mode"][-3:], 8),
+                "canonical source or mode mismatch: " + new)
+        for caller in mapping["callers"]:
+            require((ROOT / caller).is_file(), "recorded caller missing: " + caller)
         if mapping.get("retired", False):
-            require(mapping.get("retirement_reason") and old not in tracked and not (ROOT / old).exists(),
+            require(mapping.get("retirement_reason") and old not in tracked and
+                    not (ROOT / old).exists() and not (ROOT / old).is_symlink(),
                     "retired compatibility entry resurrected: " + old)
             require(any(row["source"] == new and row.get("entrypoint_kind") == "canonical"
                         for row in data["inventory"]), "retired entry lost canonical source: " + new)
             continue
         row = next(x for x in data["inventory"] if x["source"] == old)
         require(row.get("canonical_source") == new, "migration mapping mismatch")
-        require(not (ROOT / old).is_symlink() and not (ROOT / new).is_symlink(),
-                "Path 2 compatibility must be a regular file")
+        require((ROOT / old).is_file() and not (ROOT / old).is_symlink() and
+                (ROOT / old).stat().st_mode & 0o777 == int(mapping["mode"][-3:], 8),
+                "compatibility source or mode mismatch: " + old)
         require(new in text(old), "fixed canonical entrypoint missing")
+    # Audit literal retired paths in live workflow/source roots. Historical
+    # migration metadata and prose are excluded; dynamic/external callers are
+    # not established by this check. Keep the existing negative assertion.
+    retired = [row["legacy"] for row in mappings if row.get("retired", False)]
+    if retired:
+        result = subprocess.run(["git", "grep", "-n", "-I", "-F",
+                                 *[arg for path in retired for arg in ("-e", path)], "--",
+                                 ".github/workflows", "scripts", "tools/engineering",
+                                 "utilities/plasmactl", "software/python", "pl",
+                                 "specs/engineering-dispatch", ":(exclude,glob)**/*.md"],
+                                cwd=ROOT, capture_output=True, text=True, check=False)
+        require(result.returncode in (0, 1), "retired caller scan failed: " + result.stderr)
+        negative = 'self.assertFalse((ROOT / "scripts/plasma_engineering_software_pr_broker.py").exists())'
+        stale = [line for line in result.stdout.splitlines()
+                 if not (line.startswith("scripts/tests/test_plasma_engineering_software_pr_broker.py:")
+                         and line.split(":", 2)[-1].strip() == negative)]
+        require(not stale, "retired literal caller: " + "; ".join(stale))
     batch2_regression(data["migration"]["batch2"])
     batch2_regression(data["migration"]["batch3"], run_cloud=False)
     batch3_dispositions(data)
