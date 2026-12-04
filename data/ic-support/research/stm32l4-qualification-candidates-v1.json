@@ -3553,7 +3553,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-64KiB"
     },
     {
       "icpn": "STM32L412C8T6TR",
@@ -3587,7 +3588,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-64KiB"
     },
     {
       "icpn": "STM32L412C8U6",
@@ -3621,7 +3623,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-64KiB"
     },
     {
       "icpn": "STM32L412C8U6TR",
@@ -3655,7 +3658,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-64KiB"
     },
     {
       "icpn": "STM32L412CBT3",
@@ -3689,7 +3693,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-128KiB"
     },
     {
       "icpn": "STM32L412CBT3TR",
@@ -3723,7 +3728,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-128KiB"
     },
     {
       "icpn": "STM32L412CBT6",
@@ -3757,7 +3763,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-128KiB"
     },
     {
       "icpn": "STM32L412CBT6P",
@@ -3791,7 +3798,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-128KiB"
     },
     {
       "icpn": "STM32L412CBT6TR",
@@ -3825,7 +3833,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-128KiB"
     },
     {
       "icpn": "STM32L412CBU6",
@@ -3859,7 +3868,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-128KiB"
     },
     {
       "icpn": "STM32L412CBU6P",
@@ -3893,7 +3903,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-128KiB"
     },
     {
       "icpn": "STM32L412CBU6TR",
@@ -3927,7 +3938,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-128KiB"
     },
     {
       "icpn": "STM32L412K8T6",
@@ -3961,7 +3973,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-64KiB"
     },
     {
       "icpn": "STM32L412K8T6TR",
@@ -3995,7 +4008,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-64KiB"
     },
     {
       "icpn": "STM32L412K8U6",
@@ -4029,7 +4043,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-64KiB"
     },
     {
       "icpn": "STM32L412K8U6TR",
@@ -4063,7 +4078,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-64KiB"
     },
     {
       "icpn": "STM32L412KBT3",
@@ -4097,7 +4113,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-128KiB"
     },
     {
       "icpn": "STM32L412KBT3TR",
@@ -4131,7 +4148,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-128KiB"
     },
     {
       "icpn": "STM32L412KBT6",
@@ -4165,7 +4183,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-128KiB"
     },
     {
       "icpn": "STM32L412KBT6TR",
@@ -4199,7 +4218,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-128KiB"
     },
     {
       "icpn": "STM32L412KBU3",
@@ -4233,7 +4253,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-128KiB"
     },
     {
       "icpn": "STM32L412KBU6",
@@ -4267,7 +4288,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-128KiB"
     },
     {
       "icpn": "STM32L412KBU6TR",
@@ -4301,7 +4323,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-128KiB"
     },
     {
       "icpn": "STM32L412R8I6",
@@ -4335,7 +4358,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-64KiB"
     },
     {
       "icpn": "STM32L412R8T6",
@@ -4369,7 +4393,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-64KiB"
     },
     {
       "icpn": "STM32L412R8T6TR",
@@ -4403,7 +4428,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-64KiB"
     },
     {
       "icpn": "STM32L412RBI6",
@@ -4437,7 +4463,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-128KiB"
     },
     {
       "icpn": "STM32L412RBI6P",
@@ -4471,7 +4498,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-128KiB"
     },
     {
       "icpn": "STM32L412RBT3",
@@ -4505,7 +4533,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-128KiB"
     },
     {
       "icpn": "STM32L412RBT6",
@@ -4539,7 +4568,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-128KiB"
     },
     {
       "icpn": "STM32L412RBT6P",
@@ -4573,7 +4603,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-128KiB"
     },
     {
       "icpn": "STM32L412RBT6TR",
@@ -4607,7 +4638,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-128KiB"
     },
     {
       "icpn": "STM32L412T8Y6TR",
@@ -4641,7 +4673,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-64KiB"
     },
     {
       "icpn": "STM32L412TBY3TR",
@@ -4675,7 +4708,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-128KiB"
     },
     {
       "icpn": "STM32L412TBY6PTR",
@@ -4709,7 +4743,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-128KiB"
     },
     {
       "icpn": "STM32L412TBY6TR",
@@ -4743,7 +4778,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-128KiB"
     },
     {
       "icpn": "STM32L422CBT6",
@@ -4777,7 +4813,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-128KiB"
     },
     {
       "icpn": "STM32L422CBU6",
@@ -4811,7 +4848,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-128KiB"
     },
     {
       "icpn": "STM32L422KBT6",
@@ -4845,7 +4883,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-128KiB"
     },
     {
       "icpn": "STM32L422KBU6",
@@ -4879,7 +4918,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-128KiB"
     },
     {
       "icpn": "STM32L422RBI6",
@@ -4913,7 +4953,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-128KiB"
     },
     {
       "icpn": "STM32L422RBT6",
@@ -4947,7 +4988,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-128KiB"
     },
     {
       "icpn": "STM32L422TBY6TR",
@@ -4981,7 +5023,8 @@
         ],
         "device_id": "0x464",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B1-128KiB"
     },
     {
       "icpn": "STM32L431CBT3",
@@ -5016,7 +5059,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-128KiB"
     },
     {
       "icpn": "STM32L431CBT3TR",
@@ -5051,7 +5095,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-128KiB"
     },
     {
       "icpn": "STM32L431CBT6",
@@ -5086,7 +5131,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-128KiB"
     },
     {
       "icpn": "STM32L431CBT6TR",
@@ -5121,7 +5167,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-128KiB"
     },
     {
       "icpn": "STM32L431CBU6",
@@ -5156,7 +5203,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-128KiB"
     },
     {
       "icpn": "STM32L431CBU6TR",
@@ -5191,7 +5239,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-128KiB"
     },
     {
       "icpn": "STM32L431CBY6TR",
@@ -5228,7 +5277,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-128KiB"
     },
     {
       "icpn": "STM32L431CBY7TR",
@@ -5265,7 +5315,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-128KiB"
     },
     {
       "icpn": "STM32L431CCT6",
@@ -5300,7 +5351,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L431CCT6TR",
@@ -5335,7 +5387,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L431CCU6",
@@ -5370,7 +5423,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L431CCU6TR",
@@ -5405,7 +5459,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L431CCU7",
@@ -5440,7 +5495,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L431CCU7TR",
@@ -5475,7 +5531,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L431CCY3TR",
@@ -5512,7 +5569,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L431CCY6TR",
@@ -5549,7 +5607,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L431KBU3",
@@ -5584,7 +5643,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-128KiB"
     },
     {
       "icpn": "STM32L431KBU3TR",
@@ -5619,7 +5679,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-128KiB"
     },
     {
       "icpn": "STM32L431KBU6",
@@ -5654,7 +5715,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-128KiB"
     },
     {
       "icpn": "STM32L431KBU6TR",
@@ -5689,7 +5751,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-128KiB"
     },
     {
       "icpn": "STM32L431KCU6",
@@ -5724,7 +5787,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L431KCU6TR",
@@ -5759,7 +5823,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L431RBI3",
@@ -5794,7 +5859,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-128KiB"
     },
     {
       "icpn": "STM32L431RBI3TR",
@@ -5829,7 +5895,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-128KiB"
     },
     {
       "icpn": "STM32L431RBI6",
@@ -5864,7 +5931,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-128KiB"
     },
     {
       "icpn": "STM32L431RBI6TR",
@@ -5899,7 +5967,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-128KiB"
     },
     {
       "icpn": "STM32L431RBT6",
@@ -5934,7 +6003,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-128KiB"
     },
     {
       "icpn": "STM32L431RBT6TR",
@@ -5969,7 +6039,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-128KiB"
     },
     {
       "icpn": "STM32L431RBY6TR",
@@ -6004,7 +6075,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-128KiB"
     },
     {
       "icpn": "STM32L431RCI6",
@@ -6039,7 +6111,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L431RCI6TR",
@@ -6074,7 +6147,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L431RCT6",
@@ -6109,7 +6183,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L431RCT6TR",
@@ -6144,7 +6219,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L431RCY6TR",
@@ -6179,7 +6255,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L431VCI3",
@@ -6214,7 +6291,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L431VCI3TR",
@@ -6249,7 +6327,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L431VCI6",
@@ -6284,7 +6363,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L431VCI6TR",
@@ -6319,7 +6399,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L431VCI7",
@@ -6354,7 +6435,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L431VCI7TR",
@@ -6389,7 +6471,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L431VCT6",
@@ -6424,7 +6507,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L431VCT6TR",
@@ -6459,7 +6543,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L432KBU6",
@@ -6494,7 +6579,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-128KiB"
     },
     {
       "icpn": "STM32L432KBU6TR",
@@ -6529,7 +6615,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-128KiB"
     },
     {
       "icpn": "STM32L432KCU3",
@@ -6564,7 +6651,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L432KCU3TR",
@@ -6599,7 +6687,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L432KCU6",
@@ -6634,7 +6723,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L432KCU6TR",
@@ -6669,7 +6759,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L433CBT6",
@@ -6704,7 +6795,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-128KiB"
     },
     {
       "icpn": "STM32L433CBT7",
@@ -6739,7 +6831,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-128KiB"
     },
     {
       "icpn": "STM32L433CBU6",
@@ -6774,7 +6867,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-128KiB"
     },
     {
       "icpn": "STM32L433CBY6TR",
@@ -6811,7 +6905,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-128KiB"
     },
     {
       "icpn": "STM32L433CCT3",
@@ -6846,7 +6941,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L433CCT3TR",
@@ -6881,7 +6977,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L433CCT6",
@@ -6916,7 +7013,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L433CCT6TR",
@@ -6951,7 +7049,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L433CCU3",
@@ -6986,7 +7085,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L433CCU3TR",
@@ -7021,7 +7121,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L433CCU6",
@@ -7056,7 +7157,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L433CCU6TR",
@@ -7091,7 +7193,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L433CCY3TR",
@@ -7128,7 +7231,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L433CCY6TR",
@@ -7165,7 +7269,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L433RBI6",
@@ -7200,7 +7305,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-128KiB"
     },
     {
       "icpn": "STM32L433RBT6",
@@ -7235,7 +7341,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-128KiB"
     },
     {
       "icpn": "STM32L433RBY6TR",
@@ -7270,7 +7377,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-128KiB"
     },
     {
       "icpn": "STM32L433RCI3",
@@ -7305,7 +7413,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L433RCI6",
@@ -7340,7 +7449,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L433RCI6TR",
@@ -7375,7 +7485,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L433RCT3",
@@ -7410,7 +7521,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L433RCT3TR",
@@ -7445,7 +7557,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L433RCT6",
@@ -7480,7 +7593,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L433RCT6P",
@@ -7515,7 +7629,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L433RCT6TR",
@@ -7550,7 +7665,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L433RCY3TR",
@@ -7585,7 +7701,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L433RCY6STR",
@@ -7617,7 +7734,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L433RCY6TR",
@@ -7652,7 +7770,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L433VCI3",
@@ -7687,7 +7806,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L433VCI6",
@@ -7722,7 +7842,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L433VCI6TR",
@@ -7757,7 +7878,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L433VCT3",
@@ -7792,7 +7914,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L433VCT6",
@@ -7827,7 +7950,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L433VCT6TR",
@@ -7862,7 +7986,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L442KCU6",
@@ -7897,7 +8022,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L442KCU6TR",
@@ -7932,7 +8058,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L443CCF6TR",
@@ -7969,7 +8096,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L443CCT6",
@@ -8004,7 +8132,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L443CCT6TR",
@@ -8039,7 +8168,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L443CCU6",
@@ -8074,7 +8204,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L443CCY6TR",
@@ -8111,7 +8242,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L443RCI3",
@@ -8146,7 +8278,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L443RCI3TR",
@@ -8181,7 +8314,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L443RCI6",
@@ -8216,7 +8350,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L443RCI6TR",
@@ -8251,7 +8386,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L443RCT6",
@@ -8286,7 +8422,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L443RCT6TR",
@@ -8321,7 +8458,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L443RCY6TR",
@@ -8356,7 +8494,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L443VCI6",
@@ -8391,7 +8530,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L443VCT6",
@@ -8426,7 +8566,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L443VCT6TR",
@@ -8461,7 +8602,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L443VCT7",
@@ -8496,7 +8638,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L443VCT7TR",
@@ -8531,7 +8674,8 @@
         ],
         "device_id": "0x435",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B2-256KiB"
     },
     {
       "icpn": "STM32L451CCU3",
@@ -8565,7 +8709,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-256KiB"
     },
     {
       "icpn": "STM32L451CCU3TR",
@@ -8599,7 +8744,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-256KiB"
     },
     {
       "icpn": "STM32L451CCU6",
@@ -8633,7 +8779,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-256KiB"
     },
     {
       "icpn": "STM32L451CCU6TR",
@@ -8667,7 +8814,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-256KiB"
     },
     {
       "icpn": "STM32L451CET6",
@@ -8701,7 +8849,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L451CEU3",
@@ -8735,7 +8884,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L451CEU6",
@@ -8769,7 +8919,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L451CEU6TR",
@@ -8803,7 +8954,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L451RCI6",
@@ -8837,7 +8989,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-256KiB"
     },
     {
       "icpn": "STM32L451RCI6TR",
@@ -8871,7 +9024,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-256KiB"
     },
     {
       "icpn": "STM32L451RCT3",
@@ -8905,7 +9059,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-256KiB"
     },
     {
       "icpn": "STM32L451RCT3TR",
@@ -8939,7 +9094,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-256KiB"
     },
     {
       "icpn": "STM32L451RCT6",
@@ -8973,7 +9129,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-256KiB"
     },
     {
       "icpn": "STM32L451REI3",
@@ -9007,7 +9164,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L451REI6",
@@ -9041,7 +9199,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L451REI6TR",
@@ -9075,7 +9234,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L451RET6",
@@ -9109,7 +9269,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L451RET6TR",
@@ -9143,7 +9304,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L451REY6TR",
@@ -9177,7 +9339,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L451VCI6",
@@ -9211,7 +9374,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-256KiB"
     },
     {
       "icpn": "STM32L451VCT6",
@@ -9245,7 +9409,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-256KiB"
     },
     {
       "icpn": "STM32L451VEI6",
@@ -9279,7 +9444,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L451VEI6TR",
@@ -9313,7 +9479,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L451VET6",
@@ -9347,7 +9514,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L451VET6TR",
@@ -9381,7 +9549,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L452CCU6",
@@ -9415,7 +9584,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-256KiB"
     },
     {
       "icpn": "STM32L452CET6",
@@ -9449,7 +9619,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L452CEU3",
@@ -9483,7 +9654,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L452CEU3TR",
@@ -9517,7 +9689,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L452CEU6",
@@ -9551,7 +9724,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L452RCI6",
@@ -9585,7 +9759,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-256KiB"
     },
     {
       "icpn": "STM32L452RCT6",
@@ -9619,7 +9794,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-256KiB"
     },
     {
       "icpn": "STM32L452RCT6TR",
@@ -9653,7 +9829,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-256KiB"
     },
     {
       "icpn": "STM32L452REI3",
@@ -9687,7 +9864,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L452REI6",
@@ -9721,7 +9899,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L452RET3",
@@ -9755,7 +9934,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L452RET6",
@@ -9789,7 +9969,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L452RET6P",
@@ -9823,7 +10004,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L452RET6TR",
@@ -9857,7 +10039,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L452REY3TR",
@@ -9891,7 +10074,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L452REY6PTR",
@@ -9925,7 +10109,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L452REY6TR",
@@ -9959,7 +10144,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L452VCI6",
@@ -9993,7 +10179,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-256KiB"
     },
     {
       "icpn": "STM32L452VCT6",
@@ -10027,7 +10214,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-256KiB"
     },
     {
       "icpn": "STM32L452VEI3",
@@ -10061,7 +10249,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L452VEI3TR",
@@ -10095,7 +10284,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L452VEI6",
@@ -10129,7 +10319,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L452VEI6TR",
@@ -10163,7 +10354,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L452VET3",
@@ -10197,7 +10389,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L452VET6",
@@ -10231,7 +10424,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L462CET6",
@@ -10265,7 +10459,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L462CEU6",
@@ -10299,7 +10494,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L462CEU6TR",
@@ -10333,7 +10529,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L462REI6",
@@ -10367,7 +10564,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L462RET6",
@@ -10401,7 +10599,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L462RET6TR",
@@ -10435,7 +10634,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L462REY6TR",
@@ -10469,7 +10669,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L462VEI6",
@@ -10503,7 +10704,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L462VEI6TR",
@@ -10537,7 +10739,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L462VET6",
@@ -10571,7 +10774,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L462VET6TR",
@@ -10605,7 +10809,8 @@
         ],
         "device_id": "0x462",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B3-512KiB"
     },
     {
       "icpn": "STM32L471QEI3TR",
@@ -10641,7 +10846,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-512KiB"
     },
     {
       "icpn": "STM32L471QEI6",
@@ -10677,7 +10883,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-512KiB"
     },
     {
       "icpn": "STM32L471QEI6TR",
@@ -10713,7 +10920,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-512KiB"
     },
     {
       "icpn": "STM32L471QEI7",
@@ -10749,7 +10957,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-512KiB"
     },
     {
       "icpn": "STM32L471QEI7TR",
@@ -10785,7 +10994,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-512KiB"
     },
     {
       "icpn": "STM32L471QGI6",
@@ -10821,7 +11031,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L471QGI6TR",
@@ -10857,7 +11068,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L471RET3",
@@ -10891,7 +11103,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-512KiB"
     },
     {
       "icpn": "STM32L471RET3TR",
@@ -10925,7 +11138,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-512KiB"
     },
     {
       "icpn": "STM32L471RET6",
@@ -10959,7 +11173,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-512KiB"
     },
     {
       "icpn": "STM32L471RET6TR",
@@ -10993,7 +11208,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-512KiB"
     },
     {
       "icpn": "STM32L471RGT6",
@@ -11027,7 +11243,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L471RGT6TR",
@@ -11061,7 +11278,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L471VET6",
@@ -11095,7 +11313,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-512KiB"
     },
     {
       "icpn": "STM32L471VET6TR",
@@ -11129,7 +11348,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-512KiB"
     },
     {
       "icpn": "STM32L471VGT3",
@@ -11163,7 +11383,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L471VGT6",
@@ -11197,7 +11418,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L471VGT6TR",
@@ -11231,7 +11453,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L471ZEJ3",
@@ -11267,7 +11490,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-512KiB"
     },
     {
       "icpn": "STM32L471ZEJ3TR",
@@ -11303,7 +11527,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-512KiB"
     },
     {
       "icpn": "STM32L471ZEJ6",
@@ -11339,7 +11564,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-512KiB"
     },
     {
       "icpn": "STM32L471ZEJ6TR",
@@ -11375,7 +11601,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-512KiB"
     },
     {
       "icpn": "STM32L471ZET6",
@@ -11409,7 +11636,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-512KiB"
     },
     {
       "icpn": "STM32L471ZET6TR",
@@ -11443,7 +11671,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-512KiB"
     },
     {
       "icpn": "STM32L471ZGJ6",
@@ -11479,7 +11708,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L471ZGT6",
@@ -11513,7 +11743,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L475RCT3",
@@ -11547,7 +11778,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-256KiB"
     },
     {
       "icpn": "STM32L475RCT6",
@@ -11581,7 +11813,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-256KiB"
     },
     {
       "icpn": "STM32L475RCT7",
@@ -11615,7 +11848,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-256KiB"
     },
     {
       "icpn": "STM32L475RCT7TR",
@@ -11649,7 +11883,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-256KiB"
     },
     {
       "icpn": "STM32L475RET6",
@@ -11683,7 +11918,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-512KiB"
     },
     {
       "icpn": "STM32L475RET6TR",
@@ -11717,7 +11953,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-512KiB"
     },
     {
       "icpn": "STM32L475RGT6",
@@ -11751,7 +11988,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L475RGT6TR",
@@ -11785,7 +12023,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L475RGT7",
@@ -11819,7 +12058,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L475RGT7TR",
@@ -11853,7 +12093,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L475VCT6",
@@ -11887,7 +12128,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-256KiB"
     },
     {
       "icpn": "STM32L475VET6",
@@ -11921,7 +12163,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-512KiB"
     },
     {
       "icpn": "STM32L475VET6TR",
@@ -11955,7 +12198,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-512KiB"
     },
     {
       "icpn": "STM32L475VGT6",
@@ -11989,7 +12233,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L476JEY6TR",
@@ -12024,7 +12269,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-512KiB"
     },
     {
       "icpn": "STM32L476JGY3TR",
@@ -12059,7 +12305,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L476JGY6PTR",
@@ -12094,7 +12341,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L476JGY6STR",
@@ -12126,7 +12374,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L476JGY6TR",
@@ -12161,7 +12410,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L476JGY7TR",
@@ -12196,7 +12446,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L476MEY6TR",
@@ -12231,7 +12482,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-512KiB"
     },
     {
       "icpn": "STM32L476MGY3TR",
@@ -12266,7 +12518,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L476MGY6MTR",
@@ -12298,7 +12551,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L476MGY6TR",
@@ -12333,7 +12587,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L476QEI6",
@@ -12370,7 +12625,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-512KiB"
     },
     {
       "icpn": "STM32L476QEI6TR",
@@ -12407,7 +12663,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-512KiB"
     },
     {
       "icpn": "STM32L476QGI3",
@@ -12444,7 +12701,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L476QGI3TR",
@@ -12481,7 +12739,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L476QGI6",
@@ -12518,7 +12777,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L476QGI6P",
@@ -12555,7 +12815,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L476QGI6TR",
@@ -12592,7 +12853,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L476RCT6",
@@ -12627,7 +12889,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-256KiB"
     },
     {
       "icpn": "STM32L476RCT6TR",
@@ -12662,7 +12925,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-256KiB"
     },
     {
       "icpn": "STM32L476RET6",
@@ -12697,7 +12961,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-512KiB"
     },
     {
       "icpn": "STM32L476RET6TR",
@@ -12732,7 +12997,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-512KiB"
     },
     {
       "icpn": "STM32L476RGT3",
@@ -12767,7 +13033,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L476RGT6",
@@ -12802,7 +13069,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L476RGT6TR",
@@ -12837,7 +13105,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L476VCT6",
@@ -12872,7 +13141,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-256KiB"
     },
     {
       "icpn": "STM32L476VCT6TR",
@@ -12907,7 +13177,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-256KiB"
     },
     {
       "icpn": "STM32L476VET6",
@@ -12942,7 +13213,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-512KiB"
     },
     {
       "icpn": "STM32L476VET6TR",
@@ -12977,7 +13249,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-512KiB"
     },
     {
       "icpn": "STM32L476VGT3",
@@ -13012,7 +13285,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L476VGT6",
@@ -13047,7 +13321,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L476VGT6TR",
@@ -13082,7 +13357,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L476VGT7",
@@ -13117,7 +13393,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L476VGT7TR",
@@ -13152,7 +13429,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L476ZET6",
@@ -13187,7 +13465,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-512KiB"
     },
     {
       "icpn": "STM32L476ZET6TR",
@@ -13222,7 +13501,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-512KiB"
     },
     {
       "icpn": "STM32L476ZGJ6",
@@ -13259,7 +13539,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L476ZGT3",
@@ -13294,7 +13575,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L476ZGT6",
@@ -13329,7 +13611,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L476ZGT6TR",
@@ -13364,7 +13647,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L486JGY6TR",
@@ -13399,7 +13683,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L486QGI6",
@@ -13434,7 +13719,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L486QGI6TR",
@@ -13469,7 +13755,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L486RGT6",
@@ -13504,7 +13791,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L486RGT6TR",
@@ -13539,7 +13827,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L486RGT7",
@@ -13574,7 +13863,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L486RGT7TR",
@@ -13609,7 +13899,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L486VGT3",
@@ -13644,7 +13935,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L486VGT3TR",
@@ -13679,7 +13971,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L486VGT6",
@@ -13714,7 +14007,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L486VGT6TR",
@@ -13749,7 +14043,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L486VGT7",
@@ -13784,7 +14079,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L486VGT7TR",
@@ -13819,7 +14115,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L486ZGT3",
@@ -13854,7 +14151,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L486ZGT6",
@@ -13889,7 +14187,8 @@
         ],
         "device_id": "0x415",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B4-1024KiB"
     },
     {
       "icpn": "STM32L496AEI6",
@@ -13923,7 +14222,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-512KiB"
     },
     {
       "icpn": "STM32L496AGI3",
@@ -13957,7 +14257,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L496AGI6",
@@ -13991,7 +14292,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L496AGI6P",
@@ -14025,7 +14327,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L496QEI6",
@@ -14059,7 +14362,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-512KiB"
     },
     {
       "icpn": "STM32L496QEI6TR",
@@ -14093,7 +14397,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-512KiB"
     },
     {
       "icpn": "STM32L496QGI3",
@@ -14127,7 +14432,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L496QGI6",
@@ -14161,7 +14467,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L496QGI6P",
@@ -14195,7 +14502,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L496QGI6S",
@@ -14229,7 +14537,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L496QGI6STR",
@@ -14263,7 +14572,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L496RET6",
@@ -14297,7 +14607,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-512KiB"
     },
     {
       "icpn": "STM32L496RET6TR",
@@ -14331,7 +14642,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-512KiB"
     },
     {
       "icpn": "STM32L496RGT3",
@@ -14365,7 +14677,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L496RGT3TR",
@@ -14399,7 +14712,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L496RGT6",
@@ -14433,7 +14747,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L496RGT6P",
@@ -14467,7 +14782,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L496RGT6TR",
@@ -14501,7 +14817,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L496VET3",
@@ -14535,7 +14852,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-512KiB"
     },
     {
       "icpn": "STM32L496VET6",
@@ -14569,7 +14887,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-512KiB"
     },
     {
       "icpn": "STM32L496VET6TR",
@@ -14603,7 +14922,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-512KiB"
     },
     {
       "icpn": "STM32L496VGT3",
@@ -14637,7 +14957,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L496VGT6",
@@ -14671,7 +14992,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L496VGT6P",
@@ -14705,7 +15027,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L496VGT6TR",
@@ -14739,7 +15062,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L496VGY6PTR",
@@ -14773,7 +15097,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L496VGY6TR",
@@ -14807,7 +15132,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L496WGY6PST",
@@ -14838,7 +15164,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L496WGY6PTR",
@@ -14872,7 +15199,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L496ZET6",
@@ -14906,7 +15234,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-512KiB"
     },
     {
       "icpn": "STM32L496ZET6TR",
@@ -14940,7 +15269,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-512KiB"
     },
     {
       "icpn": "STM32L496ZGT3",
@@ -14974,7 +15304,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L496ZGT6",
@@ -15008,7 +15339,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L496ZGT6P",
@@ -15042,7 +15374,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L496ZGT6TR",
@@ -15076,7 +15409,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L4A6AGI6",
@@ -15110,7 +15444,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L4A6AGI6P",
@@ -15144,7 +15479,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L4A6QGI6",
@@ -15178,7 +15514,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L4A6QGI6P",
@@ -15212,7 +15549,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L4A6RGT6",
@@ -15246,7 +15584,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L4A6RGT6P",
@@ -15280,7 +15619,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L4A6RGT6TR",
@@ -15314,7 +15654,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L4A6RGT7",
@@ -15348,7 +15689,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L4A6RGT7TR",
@@ -15382,7 +15724,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L4A6VGT6",
@@ -15416,7 +15759,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L4A6VGT6P",
@@ -15450,7 +15794,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L4A6VGT6PTR",
@@ -15484,7 +15829,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L4A6VGT6TR",
@@ -15518,7 +15864,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L4A6VGY6PTR",
@@ -15552,7 +15899,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L4A6VGY6TR",
@@ -15586,7 +15934,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L4A6ZGT6",
@@ -15620,7 +15969,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L4A6ZGT6P",
@@ -15654,7 +16004,8 @@
         ],
         "device_id": "0x461",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B5-1024KiB"
     },
     {
       "icpn": "STM32L4P5AEI6",
@@ -15688,7 +16039,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-512KiB"
     },
     {
       "icpn": "STM32L4P5AGI6",
@@ -15722,7 +16074,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-1024KiB"
     },
     {
       "icpn": "STM32L4P5AGI6P",
@@ -15756,7 +16109,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-1024KiB"
     },
     {
       "icpn": "STM32L4P5CET6",
@@ -15790,7 +16144,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-512KiB"
     },
     {
       "icpn": "STM32L4P5CEU6",
@@ -15824,7 +16179,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-512KiB"
     },
     {
       "icpn": "STM32L4P5CGT6",
@@ -15858,7 +16214,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-1024KiB"
     },
     {
       "icpn": "STM32L4P5CGT6P",
@@ -15892,7 +16249,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-1024KiB"
     },
     {
       "icpn": "STM32L4P5CGU6",
@@ -15926,7 +16284,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-1024KiB"
     },
     {
       "icpn": "STM32L4P5CGU6P",
@@ -15960,7 +16319,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-1024KiB"
     },
     {
       "icpn": "STM32L4P5QEI6",
@@ -15994,7 +16354,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-512KiB"
     },
     {
       "icpn": "STM32L4P5QGI6",
@@ -16028,7 +16389,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-1024KiB"
     },
     {
       "icpn": "STM32L4P5QGI6P",
@@ -16062,7 +16424,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-1024KiB"
     },
     {
       "icpn": "STM32L4P5QGI6S",
@@ -16096,7 +16459,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-1024KiB"
     },
     {
       "icpn": "STM32L4P5QGI6STR",
@@ -16130,7 +16494,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-1024KiB"
     },
     {
       "icpn": "STM32L4P5QGI6TR",
@@ -16164,7 +16529,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-1024KiB"
     },
     {
       "icpn": "STM32L4P5RET6",
@@ -16198,7 +16564,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-512KiB"
     },
     {
       "icpn": "STM32L4P5RGT6",
@@ -16232,7 +16599,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-1024KiB"
     },
     {
       "icpn": "STM32L4P5RGT6P",
@@ -16266,7 +16634,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-1024KiB"
     },
     {
       "icpn": "STM32L4P5VET6",
@@ -16300,7 +16669,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-512KiB"
     },
     {
       "icpn": "STM32L4P5VET6TR",
@@ -16334,7 +16704,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-512KiB"
     },
     {
       "icpn": "STM32L4P5VEY6TR",
@@ -16368,7 +16739,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-512KiB"
     },
     {
       "icpn": "STM32L4P5VGT6",
@@ -16402,7 +16774,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-1024KiB"
     },
     {
       "icpn": "STM32L4P5VGT6P",
@@ -16436,7 +16809,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-1024KiB"
     },
     {
       "icpn": "STM32L4P5VGY6PTR",
@@ -16470,7 +16844,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-1024KiB"
     },
     {
       "icpn": "STM32L4P5VGY6TR",
@@ -16504,7 +16879,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-1024KiB"
     },
     {
       "icpn": "STM32L4P5ZET6",
@@ -16538,7 +16914,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-512KiB"
     },
     {
       "icpn": "STM32L4P5ZGT6",
@@ -16572,7 +16949,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-1024KiB"
     },
     {
       "icpn": "STM32L4P5ZGT6P",
@@ -16606,7 +16984,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-1024KiB"
     },
     {
       "icpn": "STM32L4P5ZGT6TR",
@@ -16640,7 +17019,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-1024KiB"
     },
     {
       "icpn": "STM32L4Q5AGI6",
@@ -16674,7 +17054,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-1024KiB"
     },
     {
       "icpn": "STM32L4Q5AGI6P",
@@ -16708,7 +17089,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-1024KiB"
     },
     {
       "icpn": "STM32L4Q5CGT6",
@@ -16742,7 +17124,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-1024KiB"
     },
     {
       "icpn": "STM32L4Q5CGT6P",
@@ -16776,7 +17159,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-1024KiB"
     },
     {
       "icpn": "STM32L4Q5CGU6",
@@ -16810,7 +17194,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-1024KiB"
     },
     {
       "icpn": "STM32L4Q5CGU6P",
@@ -16844,7 +17229,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-1024KiB"
     },
     {
       "icpn": "STM32L4Q5QGI6",
@@ -16878,7 +17264,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-1024KiB"
     },
     {
       "icpn": "STM32L4Q5QGI6P",
@@ -16912,7 +17299,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-1024KiB"
     },
     {
       "icpn": "STM32L4Q5RGT3",
@@ -16946,7 +17334,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-1024KiB"
     },
     {
       "icpn": "STM32L4Q5RGT6",
@@ -16980,7 +17369,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-1024KiB"
     },
     {
       "icpn": "STM32L4Q5RGT6P",
@@ -17014,7 +17404,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-1024KiB"
     },
     {
       "icpn": "STM32L4Q5VGT6",
@@ -17048,7 +17439,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-1024KiB"
     },
     {
       "icpn": "STM32L4Q5VGT6P",
@@ -17082,7 +17474,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-1024KiB"
     },
     {
       "icpn": "STM32L4Q5VGY6PTR",
@@ -17116,7 +17509,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-1024KiB"
     },
     {
       "icpn": "STM32L4Q5VGY6TR",
@@ -17150,7 +17544,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-1024KiB"
     },
     {
       "icpn": "STM32L4Q5ZGT6",
@@ -17184,7 +17579,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-1024KiB"
     },
     {
       "icpn": "STM32L4Q5ZGT6P",
@@ -17218,7 +17614,8 @@
         ],
         "device_id": "0x471",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B6-1024KiB"
     },
     {
       "icpn": "STM32L4R5AGI6",
@@ -17256,7 +17653,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-1024KiB"
     },
     {
       "icpn": "STM32L4R5AII6",
@@ -17294,7 +17692,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-2048KiB"
     },
     {
       "icpn": "STM32L4R5AII6P",
@@ -17332,7 +17731,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-2048KiB"
     },
     {
       "icpn": "STM32L4R5QGI6",
@@ -17370,7 +17770,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-1024KiB"
     },
     {
       "icpn": "STM32L4R5QGI6S",
@@ -17408,7 +17809,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-1024KiB"
     },
     {
       "icpn": "STM32L4R5QGI6STR",
@@ -17446,7 +17848,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-1024KiB"
     },
     {
       "icpn": "STM32L4R5QGI6TR",
@@ -17484,7 +17887,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-1024KiB"
     },
     {
       "icpn": "STM32L4R5QII6",
@@ -17522,7 +17926,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-2048KiB"
     },
     {
       "icpn": "STM32L4R5QII6P",
@@ -17560,7 +17965,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-2048KiB"
     },
     {
       "icpn": "STM32L4R5QII6TR",
@@ -17598,7 +18004,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-2048KiB"
     },
     {
       "icpn": "STM32L4R5VGT6",
@@ -17634,7 +18041,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-1024KiB"
     },
     {
       "icpn": "STM32L4R5VIT6",
@@ -17670,7 +18078,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-2048KiB"
     },
     {
       "icpn": "STM32L4R5VIT6TR",
@@ -17706,7 +18115,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-2048KiB"
     },
     {
       "icpn": "STM32L4R5ZGT6",
@@ -17742,7 +18152,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-1024KiB"
     },
     {
       "icpn": "STM32L4R5ZGT6TR",
@@ -17778,7 +18189,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-1024KiB"
     },
     {
       "icpn": "STM32L4R5ZGY6TR",
@@ -17814,7 +18226,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-1024KiB"
     },
     {
       "icpn": "STM32L4R5ZIT6",
@@ -17850,7 +18263,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-2048KiB"
     },
     {
       "icpn": "STM32L4R5ZIT6P",
@@ -17886,7 +18300,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-2048KiB"
     },
     {
       "icpn": "STM32L4R5ZIY6TR",
@@ -17922,7 +18337,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-2048KiB"
     },
     {
       "icpn": "STM32L4R7AII6",
@@ -17960,7 +18376,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-2048KiB"
     },
     {
       "icpn": "STM32L4R7VIT6",
@@ -17996,7 +18413,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-2048KiB"
     },
     {
       "icpn": "STM32L4R7ZIT6",
@@ -18032,7 +18450,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-2048KiB"
     },
     {
       "icpn": "STM32L4R9AGI6",
@@ -18070,7 +18489,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-1024KiB"
     },
     {
       "icpn": "STM32L4R9AII6",
@@ -18108,7 +18528,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-2048KiB"
     },
     {
       "icpn": "STM32L4R9VGT6",
@@ -18144,7 +18565,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-1024KiB"
     },
     {
       "icpn": "STM32L4R9VIT6",
@@ -18180,7 +18602,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-2048KiB"
     },
     {
       "icpn": "STM32L4R9ZGJ6",
@@ -18218,7 +18641,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-1024KiB"
     },
     {
       "icpn": "STM32L4R9ZGT6",
@@ -18254,7 +18678,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-1024KiB"
     },
     {
       "icpn": "STM32L4R9ZGY6TR",
@@ -18290,7 +18715,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-1024KiB"
     },
     {
       "icpn": "STM32L4R9ZIJ6",
@@ -18328,7 +18754,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-2048KiB"
     },
     {
       "icpn": "STM32L4R9ZIT6",
@@ -18364,7 +18791,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-2048KiB"
     },
     {
       "icpn": "STM32L4R9ZIY6PTR",
@@ -18400,7 +18828,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-2048KiB"
     },
     {
       "icpn": "STM32L4R9ZIY6TR",
@@ -18436,7 +18865,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-2048KiB"
     },
     {
       "icpn": "STM32L4S5AII3",
@@ -18474,7 +18904,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-2048KiB"
     },
     {
       "icpn": "STM32L4S5AII3TR",
@@ -18512,7 +18943,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-2048KiB"
     },
     {
       "icpn": "STM32L4S5AII6",
@@ -18550,7 +18982,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-2048KiB"
     },
     {
       "icpn": "STM32L4S5QII3P",
@@ -18583,7 +19016,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-2048KiB"
     },
     {
       "icpn": "STM32L4S5QII6",
@@ -18621,7 +19055,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-2048KiB"
     },
     {
       "icpn": "STM32L4S5VIT3",
@@ -18657,7 +19092,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-2048KiB"
     },
     {
       "icpn": "STM32L4S5VIT6",
@@ -18693,7 +19129,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-2048KiB"
     },
     {
       "icpn": "STM32L4S5VIT6TR",
@@ -18729,7 +19166,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-2048KiB"
     },
     {
       "icpn": "STM32L4S5ZIT6",
@@ -18765,7 +19203,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-2048KiB"
     },
     {
       "icpn": "STM32L4S5ZIY6TR",
@@ -18801,7 +19240,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-2048KiB"
     },
     {
       "icpn": "STM32L4S7AII6",
@@ -18839,7 +19279,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-2048KiB"
     },
     {
       "icpn": "STM32L4S7VIT6",
@@ -18875,7 +19316,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-2048KiB"
     },
     {
       "icpn": "STM32L4S7ZIT6",
@@ -18911,7 +19353,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-2048KiB"
     },
     {
       "icpn": "STM32L4S9AII6",
@@ -18949,7 +19392,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-2048KiB"
     },
     {
       "icpn": "STM32L4S9VIT6",
@@ -18985,7 +19429,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-2048KiB"
     },
     {
       "icpn": "STM32L4S9ZIJ6",
@@ -19023,7 +19468,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-2048KiB"
     },
     {
       "icpn": "STM32L4S9ZIJ6TR",
@@ -19061,7 +19507,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-2048KiB"
     },
     {
       "icpn": "STM32L4S9ZIT6",
@@ -19097,7 +19544,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-2048KiB"
     },
     {
       "icpn": "STM32L4S9ZIY6TR",
@@ -19133,7 +19581,8 @@
         ],
         "device_id": "0x470",
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
-      }
+      },
+      "geometry_candidate_id": "L4-B7-2048KiB"
     }
   ],
   "non_claims": [
@@ -19189,19 +19638,39 @@
       "status": "PENDING_REVIEW_NO_PROMOTION"
     },
     "no_sram_candidate": {
-      "status": "SOURCE_PATH_OBSERVED_NOT_QUALIFIED",
+      "status": "NOINIT_CONFIG_VERIFIED_SOURCE_PATH_REVIEWED_NOT_OPERATION_QUALIFIED",
       "config_override": "WORKAREASIZE=0",
       "pinned_source_files": {
         "src/target/armv7m.c": "6db73553047c08aaf5479465c2cba3eb5347747d",
-        "src/flash/nor/core.c": "d8c7d5c15133bad6224c0fb6ed71e10af21d7d85"
+        "src/flash/nor/core.c": "d8c7d5c15133bad6224c0fb6ed71e10af21d7d85",
+        "src/target/arm_adi_v5.c": "8089b2d1d64dddff36f567abacfe1867dd13c342"
       },
       "observations": [
-        "target_alloc_working_area_try creates a zero-size host-side area when size=0; positive allocations cannot succeed.",
-        "stm32l4_write_block returns ERROR_TARGET_RESOURCE_NOT_AVAILABLE when loader allocation fails; stm32l4_write falls back to direct aligned Flash writes.",
-        "armv7m_checksum_memory returns before loader write when allocation fails; target_checksum_memory falls back to host-buffer read and CRC.",
-        "armv7m blank check returns resource unavailable on allocation failure; caller fallback still to be reviewed.",
-        "NoInit configuration acceptance and actual constrained operation contract not yet established; no L2 promotion."
-      ]
+        "Positive-sized target working-area allocations cannot fit when WORKAREASIZE=0 (target.c target_alloc_working_area_try).",
+        "Program: stm32l4_write_block returns resource unavailable before SRAM upload; stm32l4_write falls back to direct two 32-bit writes per doubleword, waits BSY, checks errors.",
+        "Read: default_flash_read -> target_read_buffer; Verify: armv7m_checksum_memory allocation failure -> target_checksum_memory fallback to host buffer CRC.",
+        "Blank check: armv7m_blank_check_memory allocation failure -> default_flash_blank_check falls back to default_flash_mem_blank_check on first failure.",
+        "Page erase: stm32l4_erase uses register operations without loading SRAM algorithm.",
+        "CFG noinit confirms zero work area; actual operation not run. Existing direct-write routine checks BSY and error flags but does not explicitly test/clear EOP as RM0394 standard sequence describes; review equivalence and independent verify before qualification.",
+        "No performance measurements; no-sram is a candidate for source-only bounded operations, not a new global runtime default."
+      ],
+      "noinit_receipt": {
+        "workflow_run_id": 47357945662,
+        "job_id": 145127584169,
+        "head_sha": "745bd9f07fdcfc6d29226a89ea8eda3f8c15d89e",
+        "proof": {
+          "result": "PASS",
+          "scope": "pinned_unified_engine_config_only_noinit",
+          "engine_id": "0.12.0+dev-5088db4c9154-a6f5c8d07442abea",
+          "target_config_git_blob_sha1": "db31149b17dc9195f397dd4c34d4bfaa8f5f429c",
+          "target_config_sha256": "f9cfde60819893d6fd0b3154838728ceb1a7ce7cbe13e20fa40dd4f4a5b74599",
+          "negative_dummy_transport": "PASS",
+          "configured_work_area_bytes": 0,
+          "no_sram_operation_path_qualified": false,
+          "operations_executed": [],
+          "physical_programming_qualified": false
+        }
+      }
     },
     "flash_geometry_candidate_by_batch": {
       "L4-B1": {
@@ -19565,5 +20034,933 @@
     },
     "unlisted_icpns": [],
     "non_claim": "Applicability is not operation qualification or runtime admission."
+  },
+  "geometry_review": {
+    "status": "SOURCE_RECONCILED_CANDIDATES_ONLY",
+    "manuals": {
+      "RM0394": {
+        "revision": 5,
+        "url": "https://www.st.com/resource/en/reference_manual/rm0394-stm32l41xxx42xxx43xxx44xxx45xxx46xxx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf.pdf",
+        "scope": "Indexed Rev 5 Table 8, sections 3.3.7 and 3.5.2/3.5.3; screenshot unavailable; raw PDF bytes not attested."
+      },
+      "RM0351": {
+        "revision": 10,
+        "url": "https://www.st.com/resource/en/reference_manual/dm00083560-stm32l47xxx-and-stm32l48xxx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf",
+        "scope": "Indexed Rev 10 Tables 8–10 and FLASH_CR BKER/PNB; screenshot unavailable; raw PDF bytes not attested."
+      },
+      "RM0432": {
+        "revision": 9,
+        "url": "https://www.st.com/resource/en/reference_manual/rm0432-stm32l4-series-system-memory-power-control-stmicroelectronics.pdf",
+        "scope": "Indexed Rev 9 Tables 6–11, section 3.3.1, OPTR bits 21/22 and FLASH_CR BKER/PNB; apparent stale/erroneous wording in reduced-capacity notes; table geometry agrees with pinned driver; screenshot unavailable; raw PDF bytes not attested."
+      }
+    },
+    "classes": {
+      "L4-B1": {
+        "id": "0x464",
+        "sizes": [
+          64,
+          128
+        ],
+        "rm": "RM0394"
+      },
+      "L4-B2": {
+        "id": "0x435",
+        "sizes": [
+          128,
+          256
+        ],
+        "rm": "RM0394"
+      },
+      "L4-B3": {
+        "id": "0x462",
+        "sizes": [
+          256,
+          512
+        ],
+        "rm": "RM0394"
+      },
+      "L4-B4": {
+        "id": "0x415",
+        "sizes": [
+          256,
+          512,
+          1024
+        ],
+        "rm": "RM0351"
+      },
+      "L4-B5": {
+        "id": "0x461",
+        "sizes": [
+          512,
+          1024
+        ],
+        "rm": "RM0351"
+      },
+      "L4-B6": {
+        "id": "0x471",
+        "sizes": [
+          512,
+          1024
+        ],
+        "rm": "RM0432"
+      },
+      "L4-B7": {
+        "id": "0x470",
+        "sizes": [
+          1024,
+          2048
+        ],
+        "rm": "RM0432"
+      }
+    },
+    "profiles": {
+      "L4-B1-64KiB": {
+        "device_id": "0x464",
+        "reference_manual": "RM0394",
+        "flash_size_bytes": 65536,
+        "main_flash_start": "0x08000000",
+        "main_flash_end": "0x0800FFFF",
+        "program_unit_bytes": 8,
+        "bank_mode_selector": null,
+        "status": "GEOMETRY_SOURCE_RECONCILED_NOT_OPERATION_QUALIFIED",
+        "variants": [
+          {
+            "bank_mode": "single",
+            "selector_value": null,
+            "erase_unit_bytes": 2048,
+            "page_count": 32,
+            "banks": [
+              {
+                "bank": 1,
+                "start": "0x08000000",
+                "end": "0x0800FFFF",
+                "size_bytes": 65536,
+                "page_count": 32,
+                "first_logical_sector_index": 0,
+                "first_rm_page_number": 0,
+                "first_pnb_value": 0,
+                "last_pnb_value": 31,
+                "bker": 0,
+                "first_flash_cr_page_select": "0x00000000",
+                "last_flash_cr_page_select": "0x000000F8"
+              }
+            ]
+          }
+        ],
+        "exact_icpn_count": 12
+      },
+      "L4-B1-128KiB": {
+        "device_id": "0x464",
+        "reference_manual": "RM0394",
+        "flash_size_bytes": 131072,
+        "main_flash_start": "0x08000000",
+        "main_flash_end": "0x0801FFFF",
+        "program_unit_bytes": 8,
+        "bank_mode_selector": null,
+        "status": "GEOMETRY_SOURCE_RECONCILED_NOT_OPERATION_QUALIFIED",
+        "variants": [
+          {
+            "bank_mode": "single",
+            "selector_value": null,
+            "erase_unit_bytes": 2048,
+            "page_count": 64,
+            "banks": [
+              {
+                "bank": 1,
+                "start": "0x08000000",
+                "end": "0x0801FFFF",
+                "size_bytes": 131072,
+                "page_count": 64,
+                "first_logical_sector_index": 0,
+                "first_rm_page_number": 0,
+                "first_pnb_value": 0,
+                "last_pnb_value": 63,
+                "bker": 0,
+                "first_flash_cr_page_select": "0x00000000",
+                "last_flash_cr_page_select": "0x000001F8"
+              }
+            ]
+          }
+        ],
+        "exact_icpn_count": 31
+      },
+      "L4-B2-128KiB": {
+        "device_id": "0x435",
+        "reference_manual": "RM0394",
+        "flash_size_bytes": 131072,
+        "main_flash_start": "0x08000000",
+        "main_flash_end": "0x0801FFFF",
+        "program_unit_bytes": 8,
+        "bank_mode_selector": null,
+        "status": "GEOMETRY_SOURCE_RECONCILED_NOT_OPERATION_QUALIFIED",
+        "variants": [
+          {
+            "bank_mode": "single",
+            "selector_value": null,
+            "erase_unit_bytes": 2048,
+            "page_count": 64,
+            "banks": [
+              {
+                "bank": 1,
+                "start": "0x08000000",
+                "end": "0x0801FFFF",
+                "size_bytes": 131072,
+                "page_count": 64,
+                "first_logical_sector_index": 0,
+                "first_rm_page_number": 0,
+                "first_pnb_value": 0,
+                "last_pnb_value": 63,
+                "bker": 0,
+                "first_flash_cr_page_select": "0x00000000",
+                "last_flash_cr_page_select": "0x000001F8"
+              }
+            ]
+          }
+        ],
+        "exact_icpn_count": 28
+      },
+      "L4-B2-256KiB": {
+        "device_id": "0x435",
+        "reference_manual": "RM0394",
+        "flash_size_bytes": 262144,
+        "main_flash_start": "0x08000000",
+        "main_flash_end": "0x0803FFFF",
+        "program_unit_bytes": 8,
+        "bank_mode_selector": null,
+        "status": "GEOMETRY_SOURCE_RECONCILED_NOT_OPERATION_QUALIFIED",
+        "variants": [
+          {
+            "bank_mode": "single",
+            "selector_value": null,
+            "erase_unit_bytes": 2048,
+            "page_count": 128,
+            "banks": [
+              {
+                "bank": 1,
+                "start": "0x08000000",
+                "end": "0x0803FFFF",
+                "size_bytes": 262144,
+                "page_count": 128,
+                "first_logical_sector_index": 0,
+                "first_rm_page_number": 0,
+                "first_pnb_value": 0,
+                "last_pnb_value": 127,
+                "bker": 0,
+                "first_flash_cr_page_select": "0x00000000",
+                "last_flash_cr_page_select": "0x000003F8"
+              }
+            ]
+          }
+        ],
+        "exact_icpn_count": 73
+      },
+      "L4-B3-256KiB": {
+        "device_id": "0x462",
+        "reference_manual": "RM0394",
+        "flash_size_bytes": 262144,
+        "main_flash_start": "0x08000000",
+        "main_flash_end": "0x0803FFFF",
+        "program_unit_bytes": 8,
+        "bank_mode_selector": null,
+        "status": "GEOMETRY_SOURCE_RECONCILED_NOT_OPERATION_QUALIFIED",
+        "variants": [
+          {
+            "bank_mode": "single",
+            "selector_value": null,
+            "erase_unit_bytes": 2048,
+            "page_count": 128,
+            "banks": [
+              {
+                "bank": 1,
+                "start": "0x08000000",
+                "end": "0x0803FFFF",
+                "size_bytes": 262144,
+                "page_count": 128,
+                "first_logical_sector_index": 0,
+                "first_rm_page_number": 0,
+                "first_pnb_value": 0,
+                "last_pnb_value": 127,
+                "bker": 0,
+                "first_flash_cr_page_select": "0x00000000",
+                "last_flash_cr_page_select": "0x000003F8"
+              }
+            ]
+          }
+        ],
+        "exact_icpn_count": 17
+      },
+      "L4-B3-512KiB": {
+        "device_id": "0x462",
+        "reference_manual": "RM0394",
+        "flash_size_bytes": 524288,
+        "main_flash_start": "0x08000000",
+        "main_flash_end": "0x0807FFFF",
+        "program_unit_bytes": 8,
+        "bank_mode_selector": null,
+        "status": "GEOMETRY_SOURCE_RECONCILED_NOT_OPERATION_QUALIFIED",
+        "variants": [
+          {
+            "bank_mode": "single",
+            "selector_value": null,
+            "erase_unit_bytes": 2048,
+            "page_count": 256,
+            "banks": [
+              {
+                "bank": 1,
+                "start": "0x08000000",
+                "end": "0x0807FFFF",
+                "size_bytes": 524288,
+                "page_count": 256,
+                "first_logical_sector_index": 0,
+                "first_rm_page_number": 0,
+                "first_pnb_value": 0,
+                "last_pnb_value": 255,
+                "bker": 0,
+                "first_flash_cr_page_select": "0x00000000",
+                "last_flash_cr_page_select": "0x000007F8"
+              }
+            ]
+          }
+        ],
+        "exact_icpn_count": 44
+      },
+      "L4-B4-512KiB": {
+        "device_id": "0x415",
+        "reference_manual": "RM0351",
+        "flash_size_bytes": 524288,
+        "main_flash_start": "0x08000000",
+        "main_flash_end": "0x0807FFFF",
+        "program_unit_bytes": 8,
+        "bank_mode_selector": {
+          "register": "FLASH_OPTR",
+          "bit": 21,
+          "mode0": "single",
+          "mode1": "dual"
+        },
+        "status": "GEOMETRY_SOURCE_RECONCILED_NOT_OPERATION_QUALIFIED",
+        "variants": [
+          {
+            "bank_mode": "single",
+            "selector_value": 0,
+            "erase_unit_bytes": 2048,
+            "page_count": 256,
+            "banks": [
+              {
+                "bank": 1,
+                "start": "0x08000000",
+                "end": "0x0807FFFF",
+                "size_bytes": 524288,
+                "page_count": 256,
+                "first_logical_sector_index": 0,
+                "first_rm_page_number": 0,
+                "first_pnb_value": 0,
+                "last_pnb_value": 255,
+                "bker": 0,
+                "first_flash_cr_page_select": "0x00000000",
+                "last_flash_cr_page_select": "0x000007F8"
+              }
+            ]
+          },
+          {
+            "bank_mode": "dual",
+            "selector_value": 1,
+            "erase_unit_bytes": 2048,
+            "page_count": 256,
+            "banks": [
+              {
+                "bank": 1,
+                "start": "0x08000000",
+                "end": "0x0803FFFF",
+                "size_bytes": 262144,
+                "page_count": 128,
+                "first_logical_sector_index": 0,
+                "first_rm_page_number": 0,
+                "first_pnb_value": 0,
+                "last_pnb_value": 127,
+                "bker": 0,
+                "first_flash_cr_page_select": "0x00000000",
+                "last_flash_cr_page_select": "0x000003F8"
+              },
+              {
+                "bank": 2,
+                "start": "0x08040000",
+                "end": "0x0807FFFF",
+                "size_bytes": 262144,
+                "page_count": 128,
+                "first_logical_sector_index": 128,
+                "first_rm_page_number": 256,
+                "first_pnb_value": 0,
+                "last_pnb_value": 127,
+                "bker": 1,
+                "first_flash_cr_page_select": "0x00000800",
+                "last_flash_cr_page_select": "0x00000BF8"
+              }
+            ]
+          }
+        ],
+        "exact_icpn_count": 31
+      },
+      "L4-B4-1024KiB": {
+        "device_id": "0x415",
+        "reference_manual": "RM0351",
+        "flash_size_bytes": 1048576,
+        "main_flash_start": "0x08000000",
+        "main_flash_end": "0x080FFFFF",
+        "program_unit_bytes": 8,
+        "bank_mode_selector": null,
+        "status": "GEOMETRY_SOURCE_RECONCILED_NOT_OPERATION_QUALIFIED",
+        "variants": [
+          {
+            "bank_mode": "dual",
+            "selector_value": null,
+            "erase_unit_bytes": 2048,
+            "page_count": 512,
+            "banks": [
+              {
+                "bank": 1,
+                "start": "0x08000000",
+                "end": "0x0807FFFF",
+                "size_bytes": 524288,
+                "page_count": 256,
+                "first_logical_sector_index": 0,
+                "first_rm_page_number": 0,
+                "first_pnb_value": 0,
+                "last_pnb_value": 255,
+                "bker": 0,
+                "first_flash_cr_page_select": "0x00000000",
+                "last_flash_cr_page_select": "0x000007F8"
+              },
+              {
+                "bank": 2,
+                "start": "0x08080000",
+                "end": "0x080FFFFF",
+                "size_bytes": 524288,
+                "page_count": 256,
+                "first_logical_sector_index": 256,
+                "first_rm_page_number": 256,
+                "first_pnb_value": 0,
+                "last_pnb_value": 255,
+                "bker": 1,
+                "first_flash_cr_page_select": "0x00000800",
+                "last_flash_cr_page_select": "0x00000FF8"
+              }
+            ]
+          }
+        ],
+        "exact_icpn_count": 54
+      },
+      "L4-B4-256KiB": {
+        "device_id": "0x415",
+        "reference_manual": "RM0351",
+        "flash_size_bytes": 262144,
+        "main_flash_start": "0x08000000",
+        "main_flash_end": "0x0803FFFF",
+        "program_unit_bytes": 8,
+        "bank_mode_selector": {
+          "register": "FLASH_OPTR",
+          "bit": 21,
+          "mode0": "single",
+          "mode1": "dual"
+        },
+        "status": "GEOMETRY_SOURCE_RECONCILED_NOT_OPERATION_QUALIFIED",
+        "variants": [
+          {
+            "bank_mode": "single",
+            "selector_value": 0,
+            "erase_unit_bytes": 2048,
+            "page_count": 128,
+            "banks": [
+              {
+                "bank": 1,
+                "start": "0x08000000",
+                "end": "0x0803FFFF",
+                "size_bytes": 262144,
+                "page_count": 128,
+                "first_logical_sector_index": 0,
+                "first_rm_page_number": 0,
+                "first_pnb_value": 0,
+                "last_pnb_value": 127,
+                "bker": 0,
+                "first_flash_cr_page_select": "0x00000000",
+                "last_flash_cr_page_select": "0x000003F8"
+              }
+            ]
+          },
+          {
+            "bank_mode": "dual",
+            "selector_value": 1,
+            "erase_unit_bytes": 2048,
+            "page_count": 128,
+            "banks": [
+              {
+                "bank": 1,
+                "start": "0x08000000",
+                "end": "0x0801FFFF",
+                "size_bytes": 131072,
+                "page_count": 64,
+                "first_logical_sector_index": 0,
+                "first_rm_page_number": 0,
+                "first_pnb_value": 0,
+                "last_pnb_value": 63,
+                "bker": 0,
+                "first_flash_cr_page_select": "0x00000000",
+                "last_flash_cr_page_select": "0x000001F8"
+              },
+              {
+                "bank": 2,
+                "start": "0x08020000",
+                "end": "0x0803FFFF",
+                "size_bytes": 131072,
+                "page_count": 64,
+                "first_logical_sector_index": 64,
+                "first_rm_page_number": 256,
+                "first_pnb_value": 0,
+                "last_pnb_value": 63,
+                "bker": 1,
+                "first_flash_cr_page_select": "0x00000800",
+                "last_flash_cr_page_select": "0x000009F8"
+              }
+            ]
+          }
+        ],
+        "exact_icpn_count": 9
+      },
+      "L4-B5-512KiB": {
+        "device_id": "0x461",
+        "reference_manual": "RM0351",
+        "flash_size_bytes": 524288,
+        "main_flash_start": "0x08000000",
+        "main_flash_end": "0x0807FFFF",
+        "program_unit_bytes": 8,
+        "bank_mode_selector": {
+          "register": "FLASH_OPTR",
+          "bit": 21,
+          "mode0": "single",
+          "mode1": "dual"
+        },
+        "status": "GEOMETRY_SOURCE_RECONCILED_NOT_OPERATION_QUALIFIED",
+        "variants": [
+          {
+            "bank_mode": "single",
+            "selector_value": 0,
+            "erase_unit_bytes": 2048,
+            "page_count": 256,
+            "banks": [
+              {
+                "bank": 1,
+                "start": "0x08000000",
+                "end": "0x0807FFFF",
+                "size_bytes": 524288,
+                "page_count": 256,
+                "first_logical_sector_index": 0,
+                "first_rm_page_number": 0,
+                "first_pnb_value": 0,
+                "last_pnb_value": 255,
+                "bker": 0,
+                "first_flash_cr_page_select": "0x00000000",
+                "last_flash_cr_page_select": "0x000007F8"
+              }
+            ]
+          },
+          {
+            "bank_mode": "dual",
+            "selector_value": 1,
+            "erase_unit_bytes": 2048,
+            "page_count": 256,
+            "banks": [
+              {
+                "bank": 1,
+                "start": "0x08000000",
+                "end": "0x0803FFFF",
+                "size_bytes": 262144,
+                "page_count": 128,
+                "first_logical_sector_index": 0,
+                "first_rm_page_number": 0,
+                "first_pnb_value": 0,
+                "last_pnb_value": 127,
+                "bker": 0,
+                "first_flash_cr_page_select": "0x00000000",
+                "last_flash_cr_page_select": "0x000003F8"
+              },
+              {
+                "bank": 2,
+                "start": "0x08040000",
+                "end": "0x0807FFFF",
+                "size_bytes": 262144,
+                "page_count": 128,
+                "first_logical_sector_index": 128,
+                "first_rm_page_number": 256,
+                "first_pnb_value": 0,
+                "last_pnb_value": 127,
+                "bker": 1,
+                "first_flash_cr_page_select": "0x00000800",
+                "last_flash_cr_page_select": "0x00000BF8"
+              }
+            ]
+          }
+        ],
+        "exact_icpn_count": 10
+      },
+      "L4-B5-1024KiB": {
+        "device_id": "0x461",
+        "reference_manual": "RM0351",
+        "flash_size_bytes": 1048576,
+        "main_flash_start": "0x08000000",
+        "main_flash_end": "0x080FFFFF",
+        "program_unit_bytes": 8,
+        "bank_mode_selector": null,
+        "status": "GEOMETRY_SOURCE_RECONCILED_NOT_OPERATION_QUALIFIED",
+        "variants": [
+          {
+            "bank_mode": "dual",
+            "selector_value": null,
+            "erase_unit_bytes": 2048,
+            "page_count": 512,
+            "banks": [
+              {
+                "bank": 1,
+                "start": "0x08000000",
+                "end": "0x0807FFFF",
+                "size_bytes": 524288,
+                "page_count": 256,
+                "first_logical_sector_index": 0,
+                "first_rm_page_number": 0,
+                "first_pnb_value": 0,
+                "last_pnb_value": 255,
+                "bker": 0,
+                "first_flash_cr_page_select": "0x00000000",
+                "last_flash_cr_page_select": "0x000007F8"
+              },
+              {
+                "bank": 2,
+                "start": "0x08080000",
+                "end": "0x080FFFFF",
+                "size_bytes": 524288,
+                "page_count": 256,
+                "first_logical_sector_index": 256,
+                "first_rm_page_number": 256,
+                "first_pnb_value": 0,
+                "last_pnb_value": 255,
+                "bker": 1,
+                "first_flash_cr_page_select": "0x00000800",
+                "last_flash_cr_page_select": "0x00000FF8"
+              }
+            ]
+          }
+        ],
+        "exact_icpn_count": 42
+      },
+      "L4-B6-512KiB": {
+        "device_id": "0x471",
+        "reference_manual": "RM0432",
+        "flash_size_bytes": 524288,
+        "main_flash_start": "0x08000000",
+        "main_flash_end": "0x0807FFFF",
+        "program_unit_bytes": 8,
+        "bank_mode_selector": {
+          "register": "FLASH_OPTR",
+          "bit": 21,
+          "mode0": "single",
+          "mode1": "dual"
+        },
+        "status": "GEOMETRY_SOURCE_RECONCILED_NOT_OPERATION_QUALIFIED",
+        "variants": [
+          {
+            "bank_mode": "single",
+            "selector_value": 0,
+            "erase_unit_bytes": 8192,
+            "page_count": 64,
+            "banks": [
+              {
+                "bank": 1,
+                "start": "0x08000000",
+                "end": "0x0807FFFF",
+                "size_bytes": 524288,
+                "page_count": 64,
+                "first_logical_sector_index": 0,
+                "first_rm_page_number": 0,
+                "first_pnb_value": 0,
+                "last_pnb_value": 63,
+                "bker": 0,
+                "first_flash_cr_page_select": "0x00000000",
+                "last_flash_cr_page_select": "0x000001F8"
+              }
+            ]
+          },
+          {
+            "bank_mode": "dual",
+            "selector_value": 1,
+            "erase_unit_bytes": 4096,
+            "page_count": 128,
+            "banks": [
+              {
+                "bank": 1,
+                "start": "0x08000000",
+                "end": "0x0803FFFF",
+                "size_bytes": 262144,
+                "page_count": 64,
+                "first_logical_sector_index": 0,
+                "first_rm_page_number": 0,
+                "first_pnb_value": 0,
+                "last_pnb_value": 63,
+                "bker": 0,
+                "first_flash_cr_page_select": "0x00000000",
+                "last_flash_cr_page_select": "0x000001F8"
+              },
+              {
+                "bank": 2,
+                "start": "0x08040000",
+                "end": "0x0807FFFF",
+                "size_bytes": 262144,
+                "page_count": 64,
+                "first_logical_sector_index": 64,
+                "first_rm_page_number": 0,
+                "first_pnb_value": 0,
+                "last_pnb_value": 63,
+                "bker": 1,
+                "first_flash_cr_page_select": "0x00000800",
+                "last_flash_cr_page_select": "0x000009F8"
+              }
+            ]
+          }
+        ],
+        "exact_icpn_count": 9
+      },
+      "L4-B6-1024KiB": {
+        "device_id": "0x471",
+        "reference_manual": "RM0432",
+        "flash_size_bytes": 1048576,
+        "main_flash_start": "0x08000000",
+        "main_flash_end": "0x080FFFFF",
+        "program_unit_bytes": 8,
+        "bank_mode_selector": {
+          "register": "FLASH_OPTR",
+          "bit": 22,
+          "mode0": "single",
+          "mode1": "dual"
+        },
+        "status": "GEOMETRY_SOURCE_RECONCILED_NOT_OPERATION_QUALIFIED",
+        "variants": [
+          {
+            "bank_mode": "single",
+            "selector_value": 0,
+            "erase_unit_bytes": 8192,
+            "page_count": 128,
+            "banks": [
+              {
+                "bank": 1,
+                "start": "0x08000000",
+                "end": "0x080FFFFF",
+                "size_bytes": 1048576,
+                "page_count": 128,
+                "first_logical_sector_index": 0,
+                "first_rm_page_number": 0,
+                "first_pnb_value": 0,
+                "last_pnb_value": 127,
+                "bker": 0,
+                "first_flash_cr_page_select": "0x00000000",
+                "last_flash_cr_page_select": "0x000003F8"
+              }
+            ]
+          },
+          {
+            "bank_mode": "dual",
+            "selector_value": 1,
+            "erase_unit_bytes": 4096,
+            "page_count": 256,
+            "banks": [
+              {
+                "bank": 1,
+                "start": "0x08000000",
+                "end": "0x0807FFFF",
+                "size_bytes": 524288,
+                "page_count": 128,
+                "first_logical_sector_index": 0,
+                "first_rm_page_number": 0,
+                "first_pnb_value": 0,
+                "last_pnb_value": 127,
+                "bker": 0,
+                "first_flash_cr_page_select": "0x00000000",
+                "last_flash_cr_page_select": "0x000003F8"
+              },
+              {
+                "bank": 2,
+                "start": "0x08080000",
+                "end": "0x080FFFFF",
+                "size_bytes": 524288,
+                "page_count": 128,
+                "first_logical_sector_index": 128,
+                "first_rm_page_number": 0,
+                "first_pnb_value": 0,
+                "last_pnb_value": 127,
+                "bker": 1,
+                "first_flash_cr_page_select": "0x00000800",
+                "last_flash_cr_page_select": "0x00000BF8"
+              }
+            ]
+          }
+        ],
+        "exact_icpn_count": 37
+      },
+      "L4-B7-1024KiB": {
+        "device_id": "0x470",
+        "reference_manual": "RM0432",
+        "flash_size_bytes": 1048576,
+        "main_flash_start": "0x08000000",
+        "main_flash_end": "0x080FFFFF",
+        "program_unit_bytes": 8,
+        "bank_mode_selector": {
+          "register": "FLASH_OPTR",
+          "bit": 21,
+          "mode0": "single",
+          "mode1": "dual"
+        },
+        "status": "GEOMETRY_SOURCE_RECONCILED_NOT_OPERATION_QUALIFIED",
+        "variants": [
+          {
+            "bank_mode": "single",
+            "selector_value": 0,
+            "erase_unit_bytes": 8192,
+            "page_count": 128,
+            "banks": [
+              {
+                "bank": 1,
+                "start": "0x08000000",
+                "end": "0x080FFFFF",
+                "size_bytes": 1048576,
+                "page_count": 128,
+                "first_logical_sector_index": 0,
+                "first_rm_page_number": 0,
+                "first_pnb_value": 0,
+                "last_pnb_value": 127,
+                "bker": 0,
+                "first_flash_cr_page_select": "0x00000000",
+                "last_flash_cr_page_select": "0x000003F8"
+              }
+            ]
+          },
+          {
+            "bank_mode": "dual",
+            "selector_value": 1,
+            "erase_unit_bytes": 4096,
+            "page_count": 256,
+            "banks": [
+              {
+                "bank": 1,
+                "start": "0x08000000",
+                "end": "0x0807FFFF",
+                "size_bytes": 524288,
+                "page_count": 128,
+                "first_logical_sector_index": 0,
+                "first_rm_page_number": 0,
+                "first_pnb_value": 0,
+                "last_pnb_value": 127,
+                "bker": 0,
+                "first_flash_cr_page_select": "0x00000000",
+                "last_flash_cr_page_select": "0x000003F8"
+              },
+              {
+                "bank": 2,
+                "start": "0x08080000",
+                "end": "0x080FFFFF",
+                "size_bytes": 524288,
+                "page_count": 128,
+                "first_logical_sector_index": 128,
+                "first_rm_page_number": 0,
+                "first_pnb_value": 0,
+                "last_pnb_value": 127,
+                "bker": 1,
+                "first_flash_cr_page_select": "0x00000800",
+                "last_flash_cr_page_select": "0x00000BF8"
+              }
+            ]
+          }
+        ],
+        "exact_icpn_count": 14
+      },
+      "L4-B7-2048KiB": {
+        "device_id": "0x470",
+        "reference_manual": "RM0432",
+        "flash_size_bytes": 2097152,
+        "main_flash_start": "0x08000000",
+        "main_flash_end": "0x081FFFFF",
+        "program_unit_bytes": 8,
+        "bank_mode_selector": {
+          "register": "FLASH_OPTR",
+          "bit": 22,
+          "mode0": "single",
+          "mode1": "dual"
+        },
+        "status": "GEOMETRY_SOURCE_RECONCILED_NOT_OPERATION_QUALIFIED",
+        "variants": [
+          {
+            "bank_mode": "single",
+            "selector_value": 0,
+            "erase_unit_bytes": 8192,
+            "page_count": 256,
+            "banks": [
+              {
+                "bank": 1,
+                "start": "0x08000000",
+                "end": "0x081FFFFF",
+                "size_bytes": 2097152,
+                "page_count": 256,
+                "first_logical_sector_index": 0,
+                "first_rm_page_number": 0,
+                "first_pnb_value": 0,
+                "last_pnb_value": 255,
+                "bker": 0,
+                "first_flash_cr_page_select": "0x00000000",
+                "last_flash_cr_page_select": "0x000007F8"
+              }
+            ]
+          },
+          {
+            "bank_mode": "dual",
+            "selector_value": 1,
+            "erase_unit_bytes": 4096,
+            "page_count": 512,
+            "banks": [
+              {
+                "bank": 1,
+                "start": "0x08000000",
+                "end": "0x080FFFFF",
+                "size_bytes": 1048576,
+                "page_count": 256,
+                "first_logical_sector_index": 0,
+                "first_rm_page_number": 0,
+                "first_pnb_value": 0,
+                "last_pnb_value": 255,
+                "bker": 0,
+                "first_flash_cr_page_select": "0x00000000",
+                "last_flash_cr_page_select": "0x000007F8"
+              },
+              {
+                "bank": 2,
+                "start": "0x08100000",
+                "end": "0x081FFFFF",
+                "size_bytes": 1048576,
+                "page_count": 256,
+                "first_logical_sector_index": 256,
+                "first_rm_page_number": 0,
+                "first_pnb_value": 0,
+                "last_pnb_value": 255,
+                "bker": 1,
+                "first_flash_cr_page_select": "0x00000800",
+                "last_flash_cr_page_select": "0x00000FF8"
+              }
+            ]
+          }
+        ],
+        "exact_icpn_count": 38
+      }
+    },
+    "operation_constraints": [
+      "Exact raw capacity and DEV_ID/REV_ID must be confirmed; no driver max-size fallback or override as authority.",
+      "Unswapped address mapping only; no bank mode change, BFB2 or bank swap authority.",
+      "Main flash only; no OTP, external flash, option or protection mutation.",
+      "Bank-local PNB and BKER are distinct from contiguous logical sector indices. WRP/PCROP semantics and revision-specific errata are separately reviewed before L2."
+    ],
+    "non_claim": "These candidate geometry records are not installed runtime profiles or L2 provider bindings."
   }
 }

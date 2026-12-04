@@ -135,6 +135,69 @@ def validate_inventory(packet):
             unlisted.append(r["icpn"])
     require(actual == applicability["counts"] and unlisted == applicability["unlisted_icpns"],
             "errata applicability reconciliation")
+    geometries = packet["geometry_review"]["profiles"]
+    classes = packet["geometry_review"]["classes"]
+    expected_sizes = ((64, 128), (128, 256), (256, 512), (256, 512, 1024),
+                      (512, 1024), (512, 1024), (1024, 2048))
+    require(len(geometries) == 15, "geometry cohort count")
+    used_geometries = {}
+    for r in records:
+        batch = r["batch"]
+        kib = size_kib(r["flash_size"])
+        i = int(batch[-1]) - 1
+        require(kib in expected_sizes[i] and classes[batch]["sizes"] == list(expected_sizes[i]),
+                "capacity class drift")
+        key = f"{batch}-{kib}KiB"
+        require(r["geometry_candidate_id"] == key, "geometry exact binding drift")
+        g = geometries[key]
+        used_geometries[key] = used_geometries.get(key, 0) + 1
+        size = kib * 1024
+        start = 0x08000000
+        rm = ("RM0394" if i < 3 else "RM0351" if i < 5 else "RM0432")
+        devid = ("0x464", "0x435", "0x462", "0x415", "0x461", "0x471", "0x470")[i]
+        require(g["device_id"] == devid and g["reference_manual"] == rm
+                and g["flash_size_bytes"] == size and g["program_unit_bytes"] == 8
+                and int(g["main_flash_start"], 16) == start
+                and int(g["main_flash_end"], 16) == start + size - 1
+                and g["status"] == "GEOMETRY_SOURCE_RECONCILED_NOT_OPERATION_QUALIFIED",
+                "geometry scope drift")
+        modes = [1] if i < 3 else [2] if i < 5 and kib == 1024 else [1, 2]
+        bit = None if i < 3 or i < 5 and kib == 1024 else (
+            21 if i < 5 or kib != expected_sizes[i][-1] else 22)
+        selector = None if bit is None else {
+            "register": "FLASH_OPTR", "bit": bit, "mode0": "single", "mode1": "dual"}
+        require(g["bank_mode_selector"] == selector and len(g["variants"]) == len(modes),
+                "geometry mode selection drift")
+        for n, variant in zip(modes, g["variants"]):
+            page = 2048 if i < 5 else 8192 if n == 1 else 4096
+            require(variant["bank_mode"] == ("single" if n == 1 else "dual")
+                    and variant["selector_value"] == (None if bit is None else n - 1)
+                    and variant["erase_unit_bytes"] == page
+                    and variant["page_count"] == size // page
+                    and len(variant["banks"]) == n, "geometry variant drift")
+            span = size // n
+            for b, bank in enumerate(variant["banks"]):
+                pages = span // page
+                require(bank["bank"] == b + 1 and int(bank["start"], 16) == start + b * span
+                        and int(bank["end"], 16) == start + (b + 1) * span - 1
+                        and bank["size_bytes"] == span and bank["page_count"] == pages
+                        and bank["first_logical_sector_index"] == b * pages
+                        and bank["first_rm_page_number"] == (256 if rm == "RM0351" and b else 0)
+                        and bank["first_pnb_value"] == 0 and bank["last_pnb_value"] == pages - 1
+                        and 1 <= pages <= 256 and bank["bker"] == b
+                        and int(bank["first_flash_cr_page_select"], 16) == b << 11
+                        and int(bank["last_flash_cr_page_select"], 16) == ((b << 11) | ((pages - 1) << 3)),
+                        "bank extent or PNB/BKER drift")
+    require(set(used_geometries) == set(geometries)
+            and all(geometries[k]["exact_icpn_count"] == n for k, n in used_geometries.items()),
+            "geometry coverage drift")
+    proof = packet["source_review_discovery"]["no_sram_candidate"]["noinit_receipt"]["proof"]
+    require(proof["result"] == proof["negative_dummy_transport"] == "PASS"
+            and proof["configured_work_area_bytes"] == 0
+            and proof["target_config_git_blob_sha1"] == "db31149b17dc9195f397dd4c34d4bfaa8f5f429c"
+            and proof["operations_executed"] == [] and not proof["physical_programming_qualified"]
+            and not proof["no_sram_operation_path_qualified"], "noinit scope drift")
+    print("STM32L4_GEOMETRY_CANDIDATE_PASS: 15 capacity cohorts; 449 exact identities; no L2 promotions")
     print("STM32L4_INVENTORY_ONLY_PASS: 449 exact identities; 189 observed XMLs; 0 promotions")
 
 
