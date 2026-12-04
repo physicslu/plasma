@@ -8,7 +8,7 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from openocd_backend_evolution_v631 import backend_state as backend_state_v631, rewind_v631_backend
+from openocd_backend_evolution_v631 import backend_state as backend_state_v631, rewind_v631_backend, rewind_g4_pin_correction
 
 ROOT=Path(__file__).resolve().parents[3]
 HERE=Path(__file__).resolve().parent
@@ -59,7 +59,8 @@ def main()->int:
     with G4.open(newline="",encoding="utf-8") as f:
         rows=list(csv.DictReader(f))
     v631_state=backend_state_v631(rows,"STM32G4")
-    publication_rows=rewind_v631_backend(rows,"STM32G4")
+    historical_rows=list(csv.DictReader(io.StringIO(rewind_g4_pin_correction(data).decode("utf-8"))))
+    publication_rows=rewind_v631_backend(historical_rows,"STM32G4")
     hist=io.StringIO(newline="")
     hw=csv.DictWriter(hist,fieldnames=list(publication_rows[0]),lineterminator="\n")
     hw.writeheader();hw.writerows(publication_rows)

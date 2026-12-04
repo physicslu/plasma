@@ -112,3 +112,59 @@ def rewind_v631_backend(rows:Iterable[Mapping[str,str]],family:str)->list[dict[s
             historical["openocd_target_config"]=""
         out.append(historical)
     return out
+
+# The later exact G483PEI6 package correction is independently locked.
+# Preserve frozen v6.31 and publication receipts; rewind only in memory.
+G4_HISTORICAL_SOURCE = {
+    "manufacturer": "STMicroelectronics", "family": "STM32G4",
+    "path": "../research/stm32g4-commercial-icpn.csv", "row_count": 273,
+    "git_blob_sha": "c5e4b8c9fadf511467160af609d3468b615e587c",
+    "sha256": "4844510cb8da4527da5296400c4a8a3c21c40cd6a0f74e06e2e8d978c4a133cb",
+}
+G4_CORRECTED_SOURCE = {
+    **G4_HISTORICAL_SOURCE,
+    "git_blob_sha": "487723f73c417b7db9a5343cfd6837d5354af634",
+    "sha256": "b3dcfa904978c4defe00fac0cca833f54f28fa541bdd4b5e629c2247542f45ad",
+}
+
+
+def _matches_g4_source(raw: bytes, source: dict) -> bool:
+    return (hashlib.sha256(raw).hexdigest() == source["sha256"]
+            and hashlib.sha1(f"blob {len(raw)}\0".encode() + raw).hexdigest() == source["git_blob_sha"])
+
+
+def rewind_g4_pin_correction(raw: bytes) -> bytes:
+    """Require exact corrected bytes, inverse one field, recheck historical bytes."""
+    import io
+    if _matches_g4_source(raw, G4_HISTORICAL_SOURCE):
+        return raw
+    if not _matches_g4_source(raw, G4_CORRECTED_SOURCE):
+        raise BackendEvolutionError("unreviewed G4 source evolution")
+    reader = csv.DictReader(io.StringIO(raw.decode("utf-8")))
+    rows = list(reader)
+    matching = [row for row in rows if row["icpn"] == "STM32G483PEI6"]
+    if len(matching) != 1 or matching[0]["package"] != "UFBGA" or matching[0]["pin_count"] != "121":
+        raise BackendEvolutionError("G4 correction exact identity drift")
+    matching[0]["pin_count"] = "128"
+    out = io.StringIO(newline="")
+    writer = csv.DictWriter(out, fieldnames=reader.fieldnames, lineterminator="\n")
+    writer.writeheader()
+    writer.writerows(rows)
+    historical = out.getvalue().encode("utf-8")
+    if not _matches_g4_source(historical, G4_HISTORICAL_SOURCE):
+        raise BackendEvolutionError("G4 inverse historical bytes drift")
+    return historical
+
+
+def rewind_g4_manifest_source(manifest: dict) -> None:
+    matches = [i for i, s in enumerate(manifest["sources"])
+               if s.get("manufacturer") == "STMicroelectronics" and s.get("family") == "STM32G4"]
+    if len(matches) != 1:
+        raise BackendEvolutionError("G4 historical source missing or duplicated")
+    index = matches[0]
+    source = manifest["sources"][index]
+    raw = (HERE / "stm32g4-commercial-icpn.csv").read_bytes()
+    if source not in (G4_HISTORICAL_SOURCE, G4_CORRECTED_SOURCE) or not _matches_g4_source(raw, source):
+        raise BackendEvolutionError("G4 manifest/source lock drift")
+    rewind_g4_pin_correction(raw)
+    manifest["sources"][index] = dict(G4_HISTORICAL_SOURCE)
