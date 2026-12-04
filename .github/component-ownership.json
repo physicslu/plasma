@@ -312,7 +312,6 @@
     {"source": "scripts/plasma_development_codex_sandbox.py", "component": "tools.engineering"},
     {"source": "scripts/plasma_development_dispatch.py", "component": "tools.engineering"},
     {"source": "scripts/plasma_development_stage_transport.py", "component": "tools.engineering"},
-    {"source": "scripts/plasma_dispatch_run_tracking.cjs", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/runtime/plasma_dispatch_run_tracking.cjs"},
     {
       "source": "scripts/plasma_engineering_activity.py",
       "component": "tools.engineering",
@@ -337,7 +336,6 @@
     {"source": "scripts/plasma_hil_a2_cpu_only.py", "component": "tools.diagnostics"},
     {"source": "scripts/plasma_hil_timing.py", "component": "tools.diagnostics"},
     {"source": "scripts/plasma_host_observe.py", "component": "tools.diagnostics"},
-    {"source": "scripts/plasma_hosted_workflow_dispatch.cjs", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/runtime/plasma_hosted_workflow_dispatch.cjs"},
     {"source": "scripts/plasma_multi_protocol_host_build.py", "component": "tools.build.pl"},
     {"source": "scripts/plasma_path2_persistent_lease.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/runtime/plasma_path2_persistent_lease.py"},
     {
@@ -1296,7 +1294,9 @@
             "scripts/tests/test_plasma_engineering_runtime_v1.py",
             ".github/workflows/plasma-engineering-runtime-dispatch.yml"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "Internal CommonJS module; existing GitHub-hosted workflow checks out exact trusted main SHA and directly imports the same canonical module. No event, scope, permissions or execution change."
         },
         {
           "legacy": "scripts/plasma_hosted_workflow_dispatch.cjs",
@@ -1308,7 +1308,9 @@
             "scripts/tests/test_plasma_engineering_runtime_v1.py",
             ".github/workflows/plasma-engineering-runtime-dispatch.yml"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "Internal CommonJS module; existing GitHub-hosted workflow checks out exact trusted main SHA and directly imports the same canonical module. No event, scope, permissions or execution change."
         },
         {
           "legacy": "scripts/plasma_codex_native_preflight.py",

@@ -291,7 +291,7 @@ class RuntimeContracts(unittest.TestCase):
             self.assertNotIn("self-hosted", job)
             self.assertIn("ref: " + "$" + "{{ needs.development-authorize.outputs.trusted_sha }}", job)
             self.assertIn("persist-credentials: false", job)
-            self.assertIn("require('./scripts/plasma_dispatch_run_tracking.cjs')", job)
+            self.assertIn("require('./tools/engineering/runtime/plasma_dispatch_run_tracking.cjs')", job)
         self.assertEqual(workflow.count("issues: write"), 2)
         self.assertIn("always() &&", final)
         self.assertIn("needs.development-execute.result", final)
@@ -372,7 +372,7 @@ const github={rest:{repos:{getBranch:async()=>({data:{commit:{sha:branch}}})},ac
  assert.equal(await dispatch({github,context,env:{...env,GITHUB_RUN_ATTEMPT:"2"}}),"DENIED"); assert.equal(posts,n);
 })().catch(e=>{console.error(e);process.exitCode=1});
 '''
-        result = subprocess.run(["node", "-e", source, str(ROOT / "scripts/plasma_hosted_workflow_dispatch.cjs")],
+        result = subprocess.run(["node", "-e", source, str(ROOT / "tools/engineering/runtime/plasma_hosted_workflow_dispatch.cjs")],
                                 text=True, capture_output=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -495,7 +495,7 @@ const data=c=>JSON.parse(c.body.split("\x60\x60\x60json\n")[1].split("\n\x60\x60
 })().catch(e=>{console.error(e);process.exitCode=1});
 '''
         result = subprocess.run(
-            ["node", "-e", source, str(ROOT / "scripts/plasma_dispatch_run_tracking.cjs")],
+            ["node", "-e", source, str(ROOT / "tools/engineering/runtime/plasma_dispatch_run_tracking.cjs")],
             text=True, capture_output=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("RUN_TRACKING_CONTRACT_PASS", result.stdout)
