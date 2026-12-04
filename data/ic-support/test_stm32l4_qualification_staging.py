@@ -79,7 +79,43 @@ def validate_inventory(packet):
                     "pin-source binding drift")
     counts = [sum(len(r["pin_xml_candidates"]) == i for r in records) for i in (0, 1)]
     require(counts == [5, 444], "pin-source inventory count drift")
-    print("STM32L4_INVENTORY_ONLY_PASS: 449 exact identities; 0 promotions")
+    pin_source = packet["manufacturer_pin_source"]
+    observed = pin_source["observed_files"]
+    require(len(observed) == pin_source["observed_file_count"] == 189, "observed blob count drift")
+    used = set()
+    review_counts = {}
+    dies = ("DIE464", "DIE435", "DIE462", "DIE415", "DIE461", "DIE471", "DIE470")
+    for r in records:
+        candidates = r["pin_xml_candidates"]
+        if not candidates:
+            state, issues = "EXACT_FILENAME_NOT_FOUND", ["exact_filename_not_found"]
+        else:
+            b = candidates[0]
+            path = b["path"]
+            used.add(path)
+            p = observed[path]
+            require(p["git_blob_sha1"] == b["git_blob_sha1"]
+                    and p["refname"] == Path(path).stem
+                    and p["die"] == dies[int(r["batch"][-1]) - 1], "pin observation binding drift")
+            require(size_kib(r["flash_size"]) in p["flash_kib"]
+                    and p["PA13"]["debug_signal_observed"]
+                    and p["PA14"]["debug_signal_observed"]
+                    and p["PA13"]["position"] and p["PA14"]["position"]
+                    and p["PA13"]["position"] != p["PA14"]["position"], "capacity/SWD observation drift")
+            if p["package"] == r["package"] + str(r["pin_count"]):
+                state, issues = "PIN_CONTENT_MATCHED", []
+            else:
+                state = ("PIN_PACKAGE_LABEL_REVIEW" if p["package"].endswith(str(r["pin_count"]))
+                         else "PIN_COUNT_CONFLICT")
+                issues = ["package_label_or_pin_count_diff"]
+        require(r["pin_evidence_state"] == state and r["pin_content_issues"] == issues,
+                f"{r['icpn']}: pin review classification drift")
+        review_counts[state] = review_counts.get(state, 0) + 1
+    require(used == set(observed), "orphan observation")
+    require(review_counts == pin_source["review_counts"] == {
+        "PIN_CONTENT_MATCHED": 392, "PIN_PACKAGE_LABEL_REVIEW": 43,
+        "PIN_COUNT_CONFLICT": 9, "EXACT_FILENAME_NOT_FOUND": 5}, "review counts drift")
+    print("STM32L4_INVENTORY_ONLY_PASS: 449 exact identities; 189 observed XMLs; 0 promotions")
 
 
 def pin_observation(raw):
