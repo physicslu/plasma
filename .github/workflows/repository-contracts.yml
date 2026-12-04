@@ -54,6 +54,15 @@ on:
       - ".github/workflows/plasma-hil-a15-armv7-qemu.yml"
       - ".github/workflows/device-catalog-*.yml"
       - ".github/workflows/repository-contracts.yml"
+      - "data/device-catalog/**"
+      - "data/ic-support/**"
+      - "data/opf/**"
+      - "software/native/**"
+      - "pl/**"
+      - "packaging/**"
+      - "release/**"
+      - ".github/cbo-impact-*"
+      - ".github/cbo-impact-baseline/**"
   pull_request:
     paths:
       - "**/*.md"
@@ -106,6 +115,15 @@ on:
       - ".github/workflows/plasma-hil-a15-armv7-qemu.yml"
       - ".github/workflows/device-catalog-*.yml"
       - ".github/workflows/repository-contracts.yml"
+      - "data/device-catalog/**"
+      - "data/ic-support/**"
+      - "data/opf/**"
+      - "software/native/**"
+      - "pl/**"
+      - "packaging/**"
+      - "release/**"
+      - ".github/cbo-impact-*"
+      - ".github/cbo-impact-baseline/**"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -261,9 +279,31 @@ jobs:
               stream.write(f"component_ownership={'true' if component_ownership else 'false'}\n")
               stream.write(f"engineering_pilot={'true' if engineering_pilot else 'false'}\n")
 
-          if not documentation and not terminology and not ci_boundaries and not component_ownership:
+          shadow_scope = any(path.startswith(("data/device-catalog/", "data/ic-support/", "data/opf/",
+                                               "software/native/", "pl/", "packaging/", "release/",
+                                               ".github/cbo-impact-")) for path in changed)
+          if not documentation and not terminology and not ci_boundaries and not component_ownership and not shadow_scope:
               raise SystemExit("repository-contract trigger matched but no contract owner was selected")
           PY
+
+      - name: CBO-1E read-only shadow classification and regression
+        env:
+          IMPACT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          IMPACT_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          IMPACT_EVENT: ${{ github.event_name }}
+          IMPACT_BRANCH: ${{ github.base_ref || github.ref_name }}
+          IMPACT_ACTION: ${{ github.event.action }}
+        run: |
+          python3 scripts/ci/merged-validation-evidence.py inventory "$RUNNER_TEMP/cbo-shadow-inventory.json"
+          python3 .github/cbo-impact-shadow.py --self-test
+          python3 .github/cbo-impact-shadow.py --base "$IMPACT_BASE" --head "$IMPACT_HEAD" --event "$IMPACT_EVENT" --branch "$IMPACT_BRANCH" --action "$IMPACT_ACTION" --baseline-dir .github/cbo-impact-baseline --inventory "$RUNNER_TEMP/cbo-shadow-inventory.json" --output "$RUNNER_TEMP/cbo-impact-shadow.json"
+      - name: Upload CBO-1E shadow classification
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-cbo-impact-shadow
+          path: ${{ runner.temp }}/cbo-impact-shadow.json
+          if-no-files-found: error
+          retention-days: 14
 
   documentation:
     needs: route-contracts
@@ -324,21 +364,6 @@ jobs:
         with:
           name: plasma-cbo-ci-inventory
           path: ${{ runner.temp }}/cbo-ci-inventory.json
-          if-no-files-found: error
-          retention-days: 14
-      - name: CBO-1E read-only shadow classification and regression
-        env:
-          IMPACT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-          IMPACT_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
-          IMPACT_EVENT: ${{ github.event_name }}
-        run: |
-          python3 .github/cbo-impact-shadow.py --self-test
-          python3 .github/cbo-impact-shadow.py --base "$IMPACT_BASE" --head "$IMPACT_HEAD" --event "$IMPACT_EVENT" --baseline-dir .github/cbo-impact-baseline --inventory "$RUNNER_TEMP/cbo-ci-inventory.json" --output "$RUNNER_TEMP/cbo-impact-shadow.json"
-      - name: Upload CBO-1E shadow classification
-        uses: actions/upload-artifact@v4
-        with:
-          name: plasma-cbo-impact-shadow
-          path: ${{ runner.temp }}/cbo-impact-shadow.json
           if-no-files-found: error
           retention-days: 14
       - name: Self-test PPU network heavy-gate routing

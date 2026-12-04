@@ -194,9 +194,102 @@ def closure(labels, graph):
             return seen
         seen = nxt
 
-def analyze(base, head, graph, inventory, event="pull_request"):
+
+def simple_glob(pattern, value):
+    """Supported subset only; slash-aware star and double-star, no negations."""
+    require(isinstance(pattern,str) and pattern and not re.search(r"[!+?\[\]{}\\]",pattern),
+            "unsupported GitHub glob")
+    # GitHub path filters use * within a segment and ** across segments.
+    pieces = re.split(r"(\*\*/|\*\*|\*)",pattern)
+    return bool(re.fullmatch("".join(
+        "(?:.*/)?" if p=="**/" else ".*" if p=="**" else "[^/]*" if p=="*" else re.escape(p)
+        for p in pieces),value))
+
+def trigger_eligibility(row,event,branch,action,paths):
+    """Bounded static route prediction; never substitutes for Actions observations."""
+    if event not in ("pull_request","push") or not branch or not paths or len(paths)>300:
+        return "UNKNOWN"
+    if row.get("route_parse_errors") or row.get("risks") or row.get("privilege_hints"):
+        return "UNKNOWN"
+    if event not in row.get("events",[]):
+        return "NO_EVENT" if row.get("events") else "UNKNOWN"
+    try:
+        block=row["routing_yaml"].splitlines()
+        require(block and block[0].strip()=="on:", "unsupported on syntax")
+        current=None
+        field=None
+        filters={}
+        for raw in block[1:]:
+            if not raw.strip() or raw.lstrip().startswith("#"):
+                continue
+            top=re.fullmatch(r"  ([a-z_]+):\s*",raw)
+            if top:
+                current=top[1]
+                field=None
+                continue
+            if current!=event:
+                continue
+            key=re.fullmatch(r"    (paths|branches|types):\s*(.*)",raw)
+            if key:
+                field=key[1]
+                require(field not in filters,"duplicate filter")
+                filters[field]=[]
+                if key[2]:
+                    value=key[2]
+                    require(value.startswith("[") and value.endswith("]"),"unsupported inline filter")
+                    filters[field]=[part.strip().strip("\"'") for part in value[1:-1].split(",")]
+                    field=None
+                continue
+            item=re.fullmatch(r"      - (.+)",raw)
+            require(item and field,"unsupported event filter")
+            value=item[1]
+            if value.startswith(("'",'"')):
+                require(value[-1]==value[0],"invalid quoted filter")
+                value=value[1:-1]
+            require(value and " #" not in value,"unsupported filter scalar")
+            filters[field].append(value)
+        require(all(filters.values()),"empty filter")
+        if event=="pull_request":
+            if not action:
+                return "UNKNOWN"
+            if action not in filters.get("types",["opened","synchronize","reopened"]):
+                return "NO_ACTION"
+        elif "types" in filters:
+            return "UNKNOWN"
+        if "branches" in filters and not any(simple_glob(p,branch) for p in filters["branches"]):
+            return "NO_BRANCH"
+        if "paths" in filters:
+            # A pattern unsupported anywhere makes the result unknown, not false.
+            for p in filters["paths"]:
+                simple_glob(p,"")
+            if not any(simple_glob(p,path) for p in filters["paths"] for path in paths):
+                return "NO_PATH"
+        return "MATCH"
+    except (ValueError,KeyError,TypeError,IndexError):
+        return "UNKNOWN"
+
+def route_comparison(result,inventory,branch,action):
+    paths=[p["path"] for p in result["paths"]]
+    complete_paths=bool(result.get("effective_base")) and not any(
+        reason.startswith("diff or authority unavailable") for reason in result["reasons"])
+    reviewed=set(result["proposed_review_only"])
+    rows=[]
+    for item in inventory["workflows"]:
+        workflow=item["workflow"]
+        eligibility=trigger_eligibility(item,result["event"],branch,action,paths) if complete_paths else "UNKNOWN"
+        # Never count a workflow already excluded by today's native path filter.
+        disposition="REVIEW_ONLY" if workflow in reviewed and eligibility=="MATCH" else "PRESERVE"
+        rows.append({"workflow":workflow,"static_eligibility":eligibility,"disposition":disposition})
+    result["route_comparison"]=rows
+    result["proposed_review_only"]=[r["workflow"] for r in rows if r["disposition"]=="REVIEW_ONLY"]
+    result["native_filter_exclusions"]=[r["workflow"] for r in rows if r["workflow"] in reviewed and
+                                      r["static_eligibility"] in ("NO_EVENT","NO_ACTION","NO_BRANCH","NO_PATH")]
+    result["route_prediction_limits"]="Static subset; no proof of GitHub scheduling, 300-file truncation, event-base identity or safe job suppression. Unknown and protected routes remain preserved."
+    return result
+
+def analyze(base, head, graph, inventory, event="pull_request", branch=None, action=None):
     result = {"schema":"plasma.cbo-impact-shadow.v1","mode":"shadow","skip_authorized":False,
-              "base":base,"head":head,"event":event,"paths":[],"direct":[],"closure":[],"data_only_candidate":False,
+              "base":base,"head":head,"event":event,"branch":branch,"action":action,"paths":[],"direct":[],"closure":[],"data_only_candidate":False,
               "reasons":[],"proposed_review_only":[],"preserve":[],"required_validation":[]}
     live = {r["workflow"]:r for r in inventory["workflows"]}
     require(len(live)==inventory["total"],"inventory count mismatch")
@@ -277,7 +370,7 @@ def analyze(base, head, graph, inventory, event="pull_request"):
             if w in live and w not in required:
                 result["proposed_review_only"].append(w)
     result["actual_comparison"] = "NOT_RUN: requires exact event/head observed runner jobs; never infer skips from static paths"
-    return result
+    return route_comparison(result,inventory,branch,action)
 
 def self_test():
     graph = object_json((ROOT/GRAPH).read_bytes())
@@ -308,6 +401,7 @@ def self_test():
     require("UNKNOWN" in catalog_delta(m0,m1,lambda p:a,lambda p:b+b"x",edits)[0],"integrity failure")
     require("PPU_PACKAGE" not in closure({"WEB"},graph),"unrelated PPU package")
     git_regression(graph)
+    route_regression()
     print("CBO-1E shadow self-test: PASS (semantic fixtures and real Git diff)")
 
 
@@ -380,6 +474,23 @@ def git_regression(graph):
         finally:
             ROOT=original
 
+
+def route_regression():
+    row={"workflow":"fpga.yml","events":["pull_request","push"],"route_parse_errors":[],
+         "risks":[],"privilege_hints":[],"routing_yaml":"on:\n  pull_request:\n    paths:\n      - 'pl/**'\n  push:\n    branches: [main]\n    paths:\n      - 'pl/**'"}
+    require(trigger_eligibility(row,"pull_request","main","synchronize",["data/device-catalog/a.csv"])=="NO_PATH","catalog already excluded")
+    require(trigger_eligibility(row,"pull_request","main","synchronize",["pl/rtl/site/a.sv"])=="MATCH","PL path match")
+    require(trigger_eligibility(row,"push","agent/x",None,["pl/rtl/a.sv"])=="NO_BRANCH","push branch")
+    require(trigger_eligibility(row,"pull_request","main","closed",["pl/rtl/a.sv"])=="NO_ACTION","PR action")
+    require(trigger_eligibility(row,"pull_request","main","synchronize",["pl/a"]*301)=="UNKNOWN","diff limit")
+    require(trigger_eligibility(dict(row,privilege_hints=["SELF_HOSTED"]),"push","main",None,["pl/a"])=="UNKNOWN","protected")
+    require(trigger_eligibility(dict(row,routing_yaml=row["routing_yaml"].replace("pl/**","!pl/**")),"push","main",None,["pl/a"])=="UNKNOWN","negative glob")
+    require(simple_glob("pl/**/*.sv","pl/a.sv") and not simple_glob("pl/*.sv","pl/rtl/a.sv"),"glob semantics")
+    result={"event":"pull_request","paths":[{"path":"data/device-catalog/a.csv"}],
+            "effective_base":"fixture","reasons":[],"proposed_review_only":["fpga.yml"]}
+    route_comparison(result,{"workflows":[row]},"main","synchronize")
+    require(result["proposed_review_only"]==[] and result["native_filter_exclusions"]==["fpga.yml"],"no fictitious savings")
+
 def replay_baseline(directory,graph,inventory):
     cases=[object_json(path.read_bytes()) for path in sorted(directory.glob("pr-*.json"))]
     require({c["pr"] for c in cases}=={1595,1601,1606,1614,1653} and len(cases)==5,"incomplete historical sample")
@@ -417,6 +528,8 @@ def main():
     p.add_argument("--base")
     p.add_argument("--head")
     p.add_argument("--event",default="pull_request")
+    p.add_argument("--branch")
+    p.add_argument("--action")
     p.add_argument("--baseline-dir",type=Path)
     p.add_argument("--inventory",type=Path)
     p.add_argument("--output",type=Path)
@@ -427,14 +540,14 @@ def main():
     require(a.inventory and a.output,"inventory and output required")
     graph=object_json((ROOT/GRAPH).read_bytes())
     inventory=object_json(a.inventory.read_bytes())
-    result=analyze(a.base,a.head,graph,inventory,event=a.event)
+    result=analyze(a.base,a.head,graph,inventory,event=a.event,branch=a.branch,action=a.action)
     if a.baseline_dir:
         result["historical_replay"]=replay_baseline(a.baseline_dir,graph,inventory)
         print("CBO-1E observed baseline:",json.dumps([{"pr":x["pr"],"seconds":x["observed_runner_seconds"],
                "jobs":len(x["observed_jobs"]),"full_validation":x["analysis"]["full_validation"],
                "candidate_seconds":x["observed_candidate_seconds"],"saved_seconds":0} for x in result["historical_replay"]]))
     a.output.write_text(json.dumps(result,indent=2,sort_keys=True)+"\n",encoding="utf-8")
-    print("CBO-1E shadow:",json.dumps({k:result[k] for k in ("direct","closure","full_validation","data_only_candidate","skip_authorized","actual_comparison")}))
+    print("CBO-1E shadow:",json.dumps({k:result[k] for k in ("direct","closure","full_validation","data_only_candidate","skip_authorized","actual_comparison","native_filter_exclusions")}))
 
 if __name__=="__main__":
     main()
