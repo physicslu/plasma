@@ -182,9 +182,9 @@ def test_public_pkg_cli_requires_release_artifact_not_raw_runtime() -> None:
 
 
 def test_launch_wrappers_use_recorded_absolute_runtime_paths_not_shell_path() -> None:
-    manager = (REPO_ROOT / "packaging" / "macos" / "run-manager.sh").read_text(encoding="utf-8")
-    console = (REPO_ROOT / "packaging" / "macos" / "run-console.sh").read_text(encoding="utf-8")
-    postinstall = (REPO_ROOT / "packaging" / "macos" / "postinstall.sh").read_text(encoding="utf-8")
+    manager = (REPO_ROOT / "controller" / "packaging" / "macos" / "run-manager.sh").read_text(encoding="utf-8")
+    console = (REPO_ROOT / "controller" / "packaging" / "macos" / "run-console.sh").read_text(encoding="utf-8")
+    postinstall = (REPO_ROOT / "controller" / "packaging" / "macos" / "postinstall.sh").read_text(encoding="utf-8")
     assert 'PYTHON_PATH="$RELEASE_ROOT/manager-venv/bin/python"' in manager
     assert 'MANAGER_ENTRY="$RELEASE_ROOT/runtime/manager/run-manager.py"' in manager
     assert "manager.pyz" not in manager
@@ -207,10 +207,10 @@ def test_launch_wrappers_use_recorded_absolute_runtime_paths_not_shell_path() ->
 
 
 def test_launchagents_are_per_user_and_product_services_are_loopback_only() -> None:
-    manager = (REPO_ROOT / "packaging" / "macos" / "com.plasma.manager.plist").read_text(encoding="utf-8")
-    console = (REPO_ROOT / "packaging" / "macos" / "com.plasma.console.plist").read_text(encoding="utf-8")
-    run_console = (REPO_ROOT / "packaging" / "macos" / "run-console.sh").read_text(encoding="utf-8")
-    postinstall = (REPO_ROOT / "packaging" / "macos" / "postinstall.sh").read_text(encoding="utf-8")
+    manager = (REPO_ROOT / "controller" / "packaging" / "macos" / "com.plasma.manager.plist").read_text(encoding="utf-8")
+    console = (REPO_ROOT / "controller" / "packaging" / "macos" / "com.plasma.console.plist").read_text(encoding="utf-8")
+    run_console = (REPO_ROOT / "controller" / "packaging" / "macos" / "run-console.sh").read_text(encoding="utf-8")
+    postinstall = (REPO_ROOT / "controller" / "packaging" / "macos" / "postinstall.sh").read_text(encoding="utf-8")
     assert "com.plasma.manager" in manager
     assert "com.plasma.console" in console
     assert 'export HOST="127.0.0.1"' in run_console
@@ -221,7 +221,7 @@ def test_launchagents_are_per_user_and_product_services_are_loopback_only() -> N
 
 
 def test_pilot_uninstall_preserves_user_mutable_data_by_contract() -> None:
-    uninstall = (REPO_ROOT / "packaging" / "macos" / "uninstall-pilot.sh").read_text(encoding="utf-8")
+    uninstall = (REPO_ROOT / "controller" / "packaging" / "macos" / "uninstall-pilot.sh").read_text(encoding="utf-8")
     assert 'rm -rf "$PRODUCT_ROOT/releases" "$PRODUCT_ROOT/current" "$PRODUCT_ROOT/install"' in uninstall
     assert "Application Support/Plasma/config" not in uninstall
     assert "Library/Logs/Plasma" not in uninstall
@@ -230,7 +230,7 @@ def test_pilot_uninstall_preserves_user_mutable_data_by_contract() -> None:
 
 
 def test_service_control_uses_installed_owner_and_checked_lifecycle():
-    script = (REPO_ROOT / "packaging/macos/service-control.sh").read_text(encoding="utf-8")
+    script = (REPO_ROOT / "controller/packaging/macos/service-control.sh").read_text(encoding="utf-8")
     assert 'INSTALL_USER_FILE="$PRODUCT_ROOT/install/user"' in script
     assert '/bin/launchctl bootout "$DOMAIN/$label"' in script
     assert 'while /bin/launchctl print "$DOMAIN/$label"' in script

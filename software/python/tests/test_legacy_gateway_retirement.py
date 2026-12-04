@@ -19,7 +19,7 @@ def test_public_preview_host_is_allowed_without_restoring_direct_gateway_ownersh
     # The public hostname is an ingress alias for the same SWPC Web runtime.
     # It must not reappear as a Browser-owned/default remote Gateway endpoint.
     direct_gateway_ownership_paths = (
-        "packaging/windows/run-console.ps1",
+        "controller/packaging/windows/run-console.ps1",
         "scripts/plasmactl",
         "utilities/plasmactl/backends/plasmactl-integration",
         "software/web/app/layout.tsx",
@@ -31,7 +31,7 @@ def test_public_preview_host_is_allowed_without_restoring_direct_gateway_ownersh
 
 
 def test_windows_control_station_launcher_is_explicitly_managed() -> None:
-    launcher = _source("packaging/windows/run-console.ps1")
+    launcher = _source("controller/packaging/windows/run-console.ps1")
     assert "$env:PLASMA_FLEET_UI_ENABLED = '1'" in launcher
     assert "$env:PLASMA_CONTROL_STATION_MODE = 'managed'" in launcher
     assert "$env:PLASMA_MANAGER_API_URL = 'http://127.0.0.1:18180'" in launcher

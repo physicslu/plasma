@@ -160,7 +160,7 @@ def test_wheel_runtime_identity_rejects_modified_lock(tmp_path: Path, monkeypatc
 
 def test_pinned_browser_assets_ship_their_original_notices() -> None:
     import hashlib
-    notices = (ROOT / "packaging/controller" / runtime.ASSET_NOTICES).read_bytes()
+    notices = (ROOT / "controller/packaging/common" / runtime.ASSET_NOTICES).read_bytes()
     assert hashlib.sha256(notices).hexdigest() == runtime.ASSET_NOTICES_SHA256
     for name in (b"swagger-ui-bundle.js", b"swagger-ui.css", b"redoc.standalone.js",
                  b"favicon.png", b"Swagger UI 5.32.6", b"ReDoc 2.5.3",
@@ -284,7 +284,7 @@ def test_native_rollback_fixture_targets_only_activation_boundary():
     assert spec and spec.loader
     fixture = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(fixture)
-    template = (ROOT / "packaging/macos/postinstall.sh").read_text(encoding="utf-8")
+    template = (ROOT / "controller/packaging/macos/postinstall.sh").read_text(encoding="utf-8")
     injected = fixture.inject_pkg_failure(template)
     point = 'set_current "$RELEASE_ROOT"\n'
     assert injected == template.replace(point, point + f'fail "{fixture.FAULT}"\n', 1)

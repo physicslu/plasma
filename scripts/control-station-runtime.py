@@ -488,7 +488,7 @@ def _build_wheel_runtime(repo_root: Path, output_dir: Path, wheelhouse: Path,
         target = license_root / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(content)
-    asset_notices = (repo_root / "packaging" / "controller" / ASSET_NOTICES).read_bytes()
+    asset_notices = (repo_root / "controller" / "packaging" / "common" / ASSET_NOTICES).read_bytes()
     if hashlib.sha256(asset_notices).hexdigest() != ASSET_NOTICES_SHA256:
         raise RuntimePackagingError("bundled Swagger/ReDoc asset notices are missing or modified")
     (license_root / ASSET_NOTICES).write_bytes(asset_notices)

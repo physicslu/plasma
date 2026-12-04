@@ -65,8 +65,8 @@ def test_winsw_hash_fails_closed(tmp_path: Path) -> None:
 
 
 def test_windows_service_launchers_only_use_bundled_runtimes() -> None:
-    manager = (REPO_ROOT / "packaging" / "windows" / "run-manager.ps1").read_text(encoding="utf-8")
-    console = (REPO_ROOT / "packaging" / "windows" / "run-console.ps1").read_text(encoding="utf-8")
+    manager = (REPO_ROOT / "controller" / "packaging" / "windows" / "run-manager.ps1").read_text(encoding="utf-8")
+    console = (REPO_ROOT / "controller" / "packaging" / "windows" / "run-console.ps1").read_text(encoding="utf-8")
 
     assert "Resolve-BundledPython" in manager
     assert "..\\host-runtime\\python\\python.exe" in manager
@@ -145,7 +145,7 @@ def test_stage_and_wix_source_keep_scm_mutable_config_and_bundled_runtime_bounda
 ) -> None:
     module = _load()
     repo = tmp_path / "repo"
-    packaging = repo / "packaging" / "windows"
+    packaging = repo / "controller" / "packaging" / "windows"
     packaging.mkdir(parents=True)
     for name in (
         "run-manager.ps1",

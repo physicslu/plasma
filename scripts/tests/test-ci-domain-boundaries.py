@@ -238,6 +238,7 @@ def validate_p1_path_filter_contracts() -> None:
         "scripts/control-station-runtime-acceptance.py",
         "scripts/control-station-runtime.py",
         "scripts/control-station-wheelhouse.py",
+        "controller/packaging/**",
         "software/web/scripts/build-product.mjs",
         "software/web/scripts/validate-product-runtime.mjs",
     }, ("Controller packaging PR recipe scope", pr_paths)

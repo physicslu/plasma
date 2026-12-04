@@ -175,7 +175,7 @@ def stage_payload(
         node_runtime_dir=node_runtime_dir,
     )
     bin_dir.mkdir()
-    packaging = repo_root / "packaging" / "windows"
+    packaging = repo_root / "controller" / "packaging" / "windows"
     for name in ("run-manager.ps1", "run-console.ps1", "plasma-manager-service.xml", "plasma-console-service.xml"):
         source = packaging / name
         if not source.is_file():

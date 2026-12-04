@@ -11,6 +11,7 @@ on:
       - "scripts/control-station-runtime-acceptance.py"
       - "scripts/control-station-runtime.py"
       - "scripts/control-station-wheelhouse.py"
+      - "controller/packaging/**"
       - "software/web/scripts/build-product.mjs"
       - "software/web/scripts/validate-product-runtime.mjs"
 
@@ -120,6 +121,12 @@ jobs:
           software/python/tests/test_control_station_release.py
           software/python/tests/test_product_release.py
           software/python/tests/test_render_deployment.py
+          software/python/tests/test_macos_control_station_installer.py
+          software/python/tests/test_windows_control_station_installer.py
+          software/python/tests/test_manager_registry_deployment_seeds.py
+          software/python/tests/test_legacy_gateway_retirement.py
+      - name: Verify Console launcher source contract
+        run: node --test software/web/tests/managed-programming-route-contract.test.mjs
       - name: Verify packaged Manager Selector and committed Catalog (Linux)
         if: runner.os == 'Linux'
         run: >-

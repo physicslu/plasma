@@ -129,7 +129,7 @@ def stage_payload(
     launchd_target.mkdir()
 
     for name in ("run-manager.sh", "run-console.sh", "service-control.sh", "uninstall-pilot.sh"):
-        source = repo_root / "packaging" / "macos" / name
+        source = repo_root / "controller" / "packaging" / "macos" / name
         if not source.is_file():
             raise MacOSInstallerError(f"missing macOS packaging file: {source}")
         target = bin_target / name
@@ -137,7 +137,7 @@ def stage_payload(
         target.chmod(0o755)
 
     for name in ("com.plasma.manager.plist", "com.plasma.console.plist"):
-        source = repo_root / "packaging" / "macos" / name
+        source = repo_root / "controller" / "packaging" / "macos" / name
         if not source.is_file():
             raise MacOSInstallerError(f"missing macOS packaging file: {source}")
         shutil.copy2(source, launchd_target / name)
@@ -183,7 +183,7 @@ def _stage_scripts(
     release_id: str,
 ) -> None:
     scripts_dir.mkdir(parents=True)
-    template = (repo_root / "packaging" / "macos" / "postinstall.sh").read_text(encoding="utf-8")
+    template = (repo_root / "controller" / "packaging" / "macos" / "postinstall.sh").read_text(encoding="utf-8")
     if "__PLASMA_VERSION__" not in template or "__PLASMA_RELEASE_ID__" not in template:
         raise MacOSInstallerError("postinstall template is missing release identity placeholders")
     postinstall = scripts_dir / "postinstall"

@@ -11,7 +11,7 @@ const managedConfig = await readFile(new URL("../app/api/manager/ppu/route.ts", 
 const communicationHealth = await readFile(new URL("../app/fleet/communication-health.ts", import.meta.url), "utf8");
 const bootstrapBff = await readFile(new URL("../app/api/manager/bootstrap-bff.ts", import.meta.url), "utf8");
 const layout = await readFile(new URL("../app/layout.tsx", import.meta.url), "utf8");
-const macConsoleLauncher = await readFile(new URL("../../../packaging/macos/run-console.sh", import.meta.url), "utf8");
+const macConsoleLauncher = await readFile(new URL("../../../controller/packaging/macos/run-console.sh", import.meta.url), "utf8");
 
 test("Control Station routing is always the Manager PPU prefix and legacy Browser routing storage is wiped (U10)", () => {
   assert.match(workspace, /return `\$\{window\.location\.origin\}\/api\/manager\/ppu`/);
