@@ -372,6 +372,7 @@
     {"source": "scripts/ppu_provider_options.py", "component": "ppu.ps.providers"},
     {"source": "scripts/ppu_runtime_local_readiness.py", "component": "ppu.ps.install"},
     {"source": "scripts/ppu_site_adapter_abi5.py", "component": "ppu.ps.runtime"},
+    {"source": "scripts/ppu_site_adapter_iic.py", "component": "ppu.ps.runtime"},
     {"source": "scripts/ppu_site_engine.py", "component": "ppu.ps.runtime"},
     {"source": "scripts/ppu_site_recovery.py", "component": "ppu.ps.runtime"},
     {"source": "scripts/ppu_site_worker.py", "component": "ppu.ps.runtime"},

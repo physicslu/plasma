@@ -142,13 +142,24 @@ def ppu_inputs(repo):
                 paths.append(prefix + "/" + name)
     paths.extend(name if name.startswith(("pl/", "software/")) else "scripts/" + name
                  for name in installer.control_plane_files())
+    cc = shutil.which("arm-linux-gnueabihf-gcc")
+    native_toolchain = None
+    if cc:
+        native_toolchain = {
+            "compiler_sha256": file_digest(Path(cc).resolve()),
+            "version": subprocess.check_output([cc, "--version"], text=True).strip(),
+            "target": subprocess.check_output([cc, "-dumpmachine"], text=True).strip(),
+            "packages": sorted(line for line in subprocess.check_output(
+                ["dpkg-query", "-W", "-f=${Package}=${Version}\\n"],
+                text=True).splitlines() if "arm-linux-gnueabihf" in line or "armhf-cross" in line),
+        }
     version, license_text = tool._pyyaml_license()
     return {"schema": SCHEMA, "component": PPU, "target": "linux-armv7l",
             "files": committed_files(repo, paths), "directories": layout,
             "toolchain": {"python": sys.version, "implementation": sys.implementation.name,
                           "abi": sys.implementation.cache_tag, "os": platform.system(),
                           "machine": platform.machine(), "libc": platform.libc_ver(),
-                          "zlib": zlib.ZLIB_RUNTIME_VERSION},
+                          "zlib": zlib.ZLIB_RUNTIME_VERSION, "native_pin_router": native_toolchain},
             "dependencies": {"PyYAML": {"version": version,
                                          "files": tree_records(tool._yaml_package_dir(), ignore_python_cache=True),
                                          "license_sha256": digest(license_text.encode("utf-8"))}}}

@@ -63,7 +63,7 @@ def factory_sources():
     end = workflow.index("python - \"$root/manifest.json\"", start)
     section = workflow[start:end]
     # The canonical factory step copies the same sources as the installer.
-    return set(re.findall(r"(?<![\w/])(?:scripts|pl/hil|software/python)/[\w./-]+\.(?:py|json)\b", section)) | (
+    return set(re.findall(r"(?<![\w/])(?:scripts|pl/hil|software/python|software/native/pin_router)/[\w./-]+\.(?:py|json|c|h)\b", section)) | (
         {"scripts/z2/plasma-path2-root-entry"} if "cp scripts/z2/plasma-path2-root-entry " in section else set()
     )
 

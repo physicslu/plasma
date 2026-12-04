@@ -72,7 +72,12 @@ def test_packaged_opf_contract_imports_from_isolated_zipapp(tmp_path: Path) -> N
         f"sys.path.insert(0, {str(app)!r}); "
         "from plasma_opf import TimeoutPolicy, OPF_PROGRAMMING_SCHEMA; "
         "assert OPF_PROGRAMMING_SCHEMA == 'plasma.opf.programming.v1'; "
-        "assert TimeoutPolicy(5000, 12000).default_timeout_ms == 5000"
+        "assert TimeoutPolicy(5000, 12000).default_timeout_ms == 5000; "
+        "from plasma_opf.profile_v2 import parse_profile_v2; "
+        "from plasma_interfaces.eeprom_24c import Eeprom24cProvider; "
+        "from plasma_interfaces.axi_iic import IicProgrammingSession; "
+        "from plasma_interfaces.pin_router import load_library, validate_armv7_library; "
+        "assert Eeprom24cProvider.__module__.startswith('plasma_interfaces.')"
     )
     result = subprocess.run(
         [sys.executable, "-I", "-S", "-B", "-c", probe], cwd=tmp_path,
@@ -462,3 +467,13 @@ def test_component_promotion_preserves_original_sealed_bytes_and_trusted_publish
         with pytest.raises(cache.CacheError, match="promotion .* identity mismatch"):
             cache.promoted_component_origin(invalid, receipt, run, repository)
 
+
+
+def test_runtime_rejects_non_arm_pin_router_library(tmp_path):
+    output = tmp_path / "runtime"
+    runtime.build_runtime(repo_root=ROOT, output_dir=output)
+    library = output / runtime.PIN_ROUTER_LIBRARY
+    library.parent.mkdir()
+    library.write_bytes(b"not-an-arm-elf")
+    with pytest.raises(runtime.PPURuntimePackagingError, match="PIN_ROUTER_ARM_ELF_INVALID"):
+        runtime.validate_runtime(output)
