@@ -3205,8 +3205,8 @@
   },
   "iterations_per_mode": 30,
   "source": {
-    "historical_snapshots": "/storage/projects/plasma/evidence/shared/wo2-m1-hil-timing-20261120/run",
-    "perf01b": "/tmp/perf01b.BnQl7V"
+    "historical_snapshots": "shared WO2-M1 evidence archive, Batch and Run journal snapshots",
+    "perf01b": "PERF-01B accepted evidence, B04-R1..R5 Manager GET responses"
   },
   "warmups_per_mode": 4
 }
