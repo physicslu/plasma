@@ -40,6 +40,7 @@ on:
       - "scripts/plasma_cs_deploy_preflight.py"
       - "scripts/control-station-runtime.py"
       - "scripts/control-station-wheelhouse.py"
+      - "scripts/ci/component-artifact-cache.py"
       - "scripts/render-start.sh"
       - "scripts/ci/runtime-data-root-contract.py"
       - "scripts/local-ai-harness"
@@ -88,6 +89,7 @@ on:
       - "scripts/plasma_cs_deploy_preflight.py"
       - "scripts/control-station-runtime.py"
       - "scripts/control-station-wheelhouse.py"
+      - "scripts/ci/component-artifact-cache.py"
       - "scripts/render-start.sh"
       - "scripts/ci/runtime-data-root-contract.py"
       - "scripts/local-ai-harness"
@@ -106,6 +108,7 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   test:
@@ -154,17 +157,57 @@ jobs:
           required=true
           if [ -n "$comparison" ] && changes="$(git diff --no-renames --name-only "$comparison" HEAD)"; then
             required=false
-            if printf '%s\n' "$changes" | grep -Eq '^(software/python/(plasma_(core|interfaces|handlers|opf|server|client|web|manager)/|pyproject\.toml$|README\.md$|tests/test_control_station_.*\.py$|tests/test_manager_asgi.*\.py$)|scripts/control-station-(runtime|wheelhouse)\.py$|\.github/workflows/python-tests\.yml$)'; then
+            if printf '%s\n' "$changes" | grep -Eq '^(software/python/(plasma_(core|interfaces|handlers|opf|server|client|web|manager)/|pyproject\.toml$|README\.md$|tests/test_control_station_.*\.py$|tests/test_manager_asgi.*\.py$)|scripts/control-station-(runtime|wheelhouse)\.py$|scripts/ci/component-artifact-cache\.py$|\.github/workflows/python-tests\.yml$)'; then
               required=true
             fi
           fi
           echo "required=$required" >> "$GITHUB_OUTPUT"
           echo "Controller product wheelhouse acceptance required: $required" >> "$GITHUB_STEP_SUMMARY"
+      - name: Resolve and lock Controller dependency and build-backend wheels
+        if: steps.wheelhouse-scope.outputs.required == 'true'
+        id: controller-inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/controller-resolved-inputs"
+          receipt="$RUNNER_TEMP/controller-inputs-receipt.json"
+          cache=scripts/ci/component-artifact-cache.py
+          mode="$(python "$cache" restore --component controller-wheel-inputs --payload "$root" --receipt "$receipt")"
+          if [[ "$mode" == MISS ]]; then
+            python scripts/control-station-wheelhouse.py resolve-inputs --project software/python --output "$root"
+            python "$cache" seal --component controller-wheel-inputs --payload "$root" --receipt "$receipt" --sealed "$RUNNER_TEMP/controller-inputs-sealed"
+          else
+            [[ "$mode" == HIT ]]
+          fi
+          key="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["build_inputs_sha256"])' "$receipt")"
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+          echo "Controller resolved inputs cache: $mode" >> "$GITHUB_STEP_SUMMARY"
       - name: Build Controller candidate offline wheelhouse (connected publisher)
         if: steps.wheelhouse-scope.outputs.required == 'true'
-        run: >-
-          python scripts/control-station-wheelhouse.py build
-          --project software/python --wheelhouse "${{ runner.temp }}/controller-wheelhouse"
+        id: controller-wheelhouse
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/controller-wheelhouse"
+          inputs="$RUNNER_TEMP/controller-resolved-inputs"
+          receipt="$RUNNER_TEMP/controller-wheelhouse-receipt.json"
+          cache=scripts/ci/component-artifact-cache.py
+          mode="$(python "$cache" restore --component controller-wheelhouse --resolved-inputs "$inputs" --payload "$root" --receipt "$receipt")"
+          if [[ "$mode" == MISS ]]; then
+            python scripts/control-station-wheelhouse.py build --project software/python --wheelhouse "$root" --resolved-inputs "$inputs"
+            python "$cache" seal --component controller-wheelhouse --resolved-inputs "$inputs" --payload "$root" --receipt "$receipt" --sealed "$RUNNER_TEMP/controller-wheelhouse-sealed"
+          else
+            [[ "$mode" == HIT ]]
+          fi
+          key="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["build_inputs_sha256"])' "$receipt")"
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+          echo "Controller wheelhouse component cache: $mode" >> "$GITHUB_STEP_SUMMARY"
       - name: Install Controller wheelhouse with OS network denied (host-only)
         if: steps.wheelhouse-scope.outputs.required == 'true'
         run: |
@@ -259,6 +302,78 @@ jobs:
         # CI suite routing is owned by software/python/tests/conftest.py.
         # Packaging runs explicitly; ICPN/SQLite has a dedicated path-filtered job.
         run: python -m pytest -q software/python/tests --plasma-ci-suite=general --durations=30
+
+      - name: Verify actual Controller cold-to-warm component bytes
+        if: steps.wheelhouse-scope.outputs.required == 'true'
+        shell: bash
+        env:
+          INPUT_MODE: ${{ steps.controller-inputs.outputs.mode }}
+          WHEEL_MODE: ${{ steps.controller-wheelhouse.outputs.mode }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import importlib.util, os, sys
+          from pathlib import Path
+          spec = importlib.util.spec_from_file_location("controller_cache_fixture", "scripts/ci/component-artifact-cache.py")
+          cache = importlib.util.module_from_spec(spec)
+          sys.modules[spec.name] = cache
+          spec.loader.exec_module(cache)
+          root = Path(os.environ["RUNNER_TEMP"])
+          resolved = root / "controller-resolved-inputs"
+          identity = dict(source_sha=os.environ["GITHUB_SHA"], repository=os.environ["GITHUB_REPOSITORY"],
+                          run_id=int(os.environ["GITHUB_RUN_ID"]), run_attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]))
+          for component, mode, folder, sealed, dep in (
+              (cache.CONTROLLER_INPUTS, os.environ["INPUT_MODE"], resolved, root / "controller-inputs-sealed", None),
+              (cache.CONTROLLER_WHEELHOUSE, os.environ["WHEEL_MODE"], root / "controller-wheelhouse",
+               root / "controller-wheelhouse-sealed", resolved),
+          ):
+              if mode == "MISS":
+                  inputs = cache.component_inputs(cache.ROOT, component, dep)
+                  warm = root / (component + "-warm-fixture")
+                  cache.unpack(sealed, warm, inputs, **identity)
+                  assert cache.tree_records(warm) == cache.tree_records(folder)
+                  print(component + " cold/warm exact bytes PASS")
+              else:
+                  assert mode == "HIT"
+          PY
+      - name: Upload Controller component receipts
+        if: steps.wheelhouse-scope.outputs.required == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-controller-component-evidence-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/controller-inputs-receipt.json
+            ${{ runner.temp }}/controller-wheelhouse-receipt.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Publish qualified Controller input lock (trusted main only)
+        if: >
+          steps.wheelhouse-scope.outputs.required == 'true' &&
+          steps.controller-inputs.outputs.mode == 'MISS' &&
+          github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-component-v1-controller-wheel-inputs-${{ steps.controller-inputs.outputs.key }}
+          path: |
+            ${{ runner.temp }}/controller-inputs-sealed/payload.tar
+            ${{ runner.temp }}/controller-inputs-sealed/receipt.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Publish qualified Controller wheelhouse (trusted main only)
+        if: >
+          steps.wheelhouse-scope.outputs.required == 'true' &&
+          steps.controller-wheelhouse.outputs.mode == 'MISS' &&
+          github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-component-v1-controller-wheelhouse-${{ steps.controller-wheelhouse.outputs.key }}
+          path: |
+            ${{ runner.temp }}/controller-wheelhouse-sealed/payload.tar
+            ${{ runner.temp }}/controller-wheelhouse-sealed/receipt.json
+          if-no-files-found: error
+          retention-days: 30
 
 
   # Product OpenOCD integration and adapter admission are qualified by the

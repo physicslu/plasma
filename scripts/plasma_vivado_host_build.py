@@ -439,3 +439,116 @@ def verify_paired_image_outputs(build: Path, verified: dict, source_sha: str) ->
             verified["image_id"].endswith(source_sha[:12]) and
             verified.get("source_sha") == source_sha,
             "BUILD_PAIRED_IMAGE_SOURCE_OR_MANIFEST_MISMATCH")
+
+
+def host_component_input_identity(task: dict, *, workspace: Path, approval: dict,
+                                  observed_toolchain: dict) -> dict:
+    """Read-only conservative PL input inventory, not a build/load authority.
+
+    The actual trusted host must independently establish the full installed
+    Vivado and board repository identity; a version label alone is insufficient.
+    This contract does not run Vivado or authorize a cache producer.
+    """
+    plan = generic_project_contract(task, workspace=workspace, approval=approval)
+    closure = authenticate_host_inputs(workspace, plan["source_sha"])
+    require(type(observed_toolchain) is dict and set(observed_toolchain) == {
+        "vivado_version", "vivado_build", "installation_sha256", "board_tree_sha",
+        "host_abi", "python_version"
+    }, "BUILD_CACHE_TOOLCHAIN_IDENTITY_MISSING")
+    require(observed_toolchain["vivado_version"] == task["toolchain"] and
+            all(type(observed_toolchain[field]) is str and
+                bool(observed_toolchain[field].strip()) for field in observed_toolchain) and
+            re.fullmatch(r"[0-9a-f]{64}", observed_toolchain["installation_sha256"]) is not None and
+            BOARD_SHA40.fullmatch(observed_toolchain["board_tree_sha"]) is not None,
+            "BUILD_CACHE_TOOLCHAIN_IDENTITY_INVALID")
+    root = workspace.resolve(strict=True)
+    driver = "scripts/plasma_vivado_host_build.py"
+    raw = subprocess.check_output(["git", "--no-replace-objects", "-C", str(root),
+                                   "show", plan["source_sha"] + ":" + driver], timeout=30)
+    require((root / driver).is_file() and not (root / driver).is_symlink() and
+            (root / driver).read_bytes() == raw, "BUILD_CACHE_DRIVER_INPUT_MISMATCH")
+    inputs = {"schema": "plasma.pl-host-component.v1", "project": task["project"],
+              "board_repo_sha": task["board_repo_sha"], "toolchain": observed_toolchain,
+              "files_sha256": {**closure["files_sha256"], driver: hashlib.sha256(raw).hexdigest()},
+              "recipe": {"jobs": 4, "prepare_version": "0.1.0",
+                         "contract": {k: v for k, v in plan.items()
+                                      if k not in ("project_dir", "source_sha")}}}
+    # Keep source-independent closure for diagnosis, but the existing
+    # project build contract supplies PLASMA_SOURCE_SHA to Tcl and may bake
+    # it into hardware-visible BUILD_ID. It is a real build input today.
+    digest = lambda value: hashlib.sha256(json.dumps(value, sort_keys=True,
+                         separators=(",", ":"), ensure_ascii=True).encode("ascii")).hexdigest()
+    return {"schema": inputs["schema"], "project": task["project"],
+            "source_sha": plan["source_sha"], "closure_sha256": digest(inputs),
+            "build_inputs_sha256": digest({**inputs, "source_sha": plan["source_sha"]})}
+
+
+def check_host_component_candidate(*, expected: dict, producer: dict,
+                                   receipt: dict, build_dir: Path) -> dict:
+    """Offline receipt/bytes consistency check only.
+
+    A caller must independently authenticate the producer and its input
+    inventory. This function never marks a candidate qualified, publishes
+    a cache, executes a verifier supplied by an artifact, or skips run_generic.
+    """
+    require(type(expected) is dict and type(producer) is dict and
+            set(expected) == set(producer) == {"schema", "project", "source_sha",
+                                              "closure_sha256", "build_inputs_sha256"} and
+            expected["schema"] == producer["schema"] == "plasma.pl-host-component.v1",
+            "BUILD_CACHE_INPUT_IDENTITY_INVALID")
+    for identity in (expected, producer):
+        require(type(identity["source_sha"]) is str and BOARD_SHA40.fullmatch(identity["source_sha"]) and
+                all(type(identity[k]) is str and re.fullmatch(r"[0-9a-f]{64}", identity[k])
+                    for k in ("closure_sha256", "build_inputs_sha256")),
+                "BUILD_CACHE_INPUT_IDENTITY_INVALID")
+    if producer["source_sha"] != expected["source_sha"]:
+        return {"status": "REBUILD_REQUIRED", "reason": "SOURCE_BOUND_PL_IMAGE",
+                "physical_load": "NOT_RUN", "z2_hil": "NOT_RUN"}
+    if producer != expected:
+        return {"status": "REBUILD_REQUIRED", "reason": "BUILD_INPUT_IDENTITY_CHANGED",
+                "physical_load": "NOT_RUN", "z2_hil": "NOT_RUN"}
+    require(type(receipt) is dict and receipt.get("source_sha") == producer["source_sha"] and
+            receipt.get("project") == producer["project"] and
+            receipt.get("status") == "HOST_BUILD_EVIDENCE_READY_REVIEW_REQUIRED" and
+            receipt.get("execution_path") == "path2-cli" and
+            receipt.get("execution_capability") == "vivado-host-build" and
+            receipt.get("physical_load") == receipt.get("z2_hil") == "NOT_RUN",
+            "BUILD_CACHE_RECEIPT_IDENTITY_MISMATCH")
+    root = build_dir.resolve(strict=True)
+    require(not build_dir.is_symlink(), "BUILD_CACHE_OUTPUT_ESCAPE")
+    def check_file(path, expected_digest, limit):
+        require(path.is_file() and not path.is_symlink() and
+                path.resolve() == path and path.is_relative_to(root) and
+                0 < path.stat().st_size <= limit and
+                type(expected_digest) is str and re.fullmatch(r"[0-9a-f]{64}", expected_digest) and
+                hashlib.sha256(path.read_bytes()).hexdigest() == expected_digest,
+                "BUILD_CACHE_ARTIFACT_MISMATCH")
+    # Original build layout is preserved. A new caller must still invoke
+    # the canonical project verifier and admission contract before use.
+    for pattern, field, limit in (("*.runs/impl_1/system_wrapper.bit", "bit_sha256", 16_000_000),
+                                  ("*.gen/sources_1/bd/system/hw_handoff/system.hwh",
+                                   "hwh_sha256", 4_000_000)):
+        matches = list((root / "project").glob(pattern))
+        require(len(matches) == 1, "BUILD_CACHE_ARTIFACT_MISMATCH")
+        check_file(matches[0], receipt.get(field), limit)
+    reports = receipt.get("report_sha256")
+    require(type(reports) is dict and set(GENERIC_REPORTS) <= set(reports) and
+            all(type(name) is str and re.fullmatch(r"[a-z_]+\.rpt", name) for name in reports),
+            "BUILD_CACHE_REPORT_IDENTITY_INVALID")
+    for name, value in reports.items():
+        check_file(root / "reports" / name, value, 8_000_000)
+    for name, field in (("vivado-stdout.log", "vivado_stdout_sha256"),
+                        ("vivado-stderr.log", "vivado_stderr_sha256")):
+        path = root / name
+        # stderr may legitimately be empty.
+        require(path.is_file() and not path.is_symlink() and path.resolve() == path and
+                path.stat().st_size <= 2_000_000 and
+                hashlib.sha256(path.read_bytes()).hexdigest() == receipt.get(field),
+                "BUILD_CACHE_ARTIFACT_MISMATCH")
+        require(not any(token in path.read_bytes() for token in (b"ERROR:", b"CRITICAL WARNING:")),
+                "BUILD_CACHE_ARTIFACT_MISMATCH")
+    # The current canonical paired-image verifier also requires the actual
+    # source-bound Image ID and original manifest path. Do not rewrite either.
+    verify_paired_image_outputs(root, receipt, producer["source_sha"])
+    return {"status": "HOST_BYTES_MATCH_REVIEW_REQUIRED", "source_sha": producer["source_sha"],
+            "physical_load": "NOT_RUN", "z2_hil": "NOT_RUN"}

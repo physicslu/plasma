@@ -202,5 +202,57 @@ class GenericVivadoContracts(unittest.TestCase):
                                   executor=lambda *_a, **_kw: self.fail("tool launched"))
 
 
+    def test_host_cache_contract_preserves_source_bound_image_and_receipt(self):
+        identity = {"schema": "plasma.pl-host-component.v1",
+                    "project": "pl/projects/z2-swd-independent",
+                    "source_sha": SHA, "closure_sha256": "c"*64, "build_inputs_sha256": "d"*64}
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td).resolve()
+            result = build.check_host_component_candidate(
+                expected={**identity, "source_sha": "b"*40}, producer=identity, receipt={}, build_dir=root)
+            self.assertEqual(result["reason"], "SOURCE_BOUND_PL_IMAGE")
+            result = build.check_host_component_candidate(
+                expected={**identity, "build_inputs_sha256": "e"*64}, producer=identity,
+                receipt={}, build_dir=root)
+            self.assertEqual(result["reason"], "BUILD_INPUT_IDENTITY_CHANGED")
+            stem = "z2_swd_independent"
+            bit = root / "project" / (stem + ".runs/impl_1/system_wrapper.bit")
+            hwh = root / "project" / (stem + ".gen/sources_1/bd/system/hw_handoff/system.hwh")
+            reports = root / "reports"
+            reports.mkdir()
+            def write(path, content):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(content)
+                return hashlib.sha256(content).hexdigest()
+            receipt = {"status": "HOST_BUILD_EVIDENCE_READY_REVIEW_REQUIRED",
+                       "execution_path": "path2-cli", "execution_capability": "vivado-host-build",
+                       "project": identity["project"], "source_sha": SHA,
+                       "physical_load": "NOT_RUN", "z2_hil": "NOT_RUN",
+                       "bit_sha256": write(bit, b"synthetic bit bytes"),
+                       "hwh_sha256": write(hwh, b"synthetic hwh bytes"),
+                       "report_sha256": {name: write(reports / name, b"synthetic report")
+                                         for name in build.GENERIC_REPORTS},
+                       "vivado_stdout_sha256": write(root / "vivado-stdout.log", b"fixture only"),
+                       "vivado_stderr_sha256": write(root / "vivado-stderr.log", b"")}
+            result = build.check_host_component_candidate(expected=identity, producer=identity,
+                                                           receipt=receipt, build_dir=root)
+            self.assertEqual(result["status"], "HOST_BYTES_MATCH_REVIEW_REQUIRED")
+            self.assertEqual(result["physical_load"], "NOT_RUN")
+            bit.write_bytes(b"corrupt")
+            with self.assertRaisesRegex(build.BuildDenied, "BUILD_CACHE_ARTIFACT_MISMATCH"):
+                build.check_host_component_candidate(expected=identity, producer=identity,
+                                                     receipt=receipt, build_dir=root)
+            with self.assertRaisesRegex(build.BuildDenied, "BUILD_CACHE_RECEIPT_IDENTITY_MISMATCH"):
+                build.check_host_component_candidate(expected=identity, producer=identity,
+                    receipt={**receipt, "source_sha": "b"*40}, build_dir=root)
+
+    def test_host_cache_inventory_requires_full_observed_toolchain(self):
+        with patch.object(build, "authenticate_host_inputs",
+                          return_value={"pinned_sha": SHA, "files_sha256": {"pl/fixture": "f"*64}}):
+            with self.assertRaisesRegex(build.BuildDenied, "BUILD_CACHE_TOOLCHAIN_IDENTITY_MISSING"):
+                build.host_component_input_identity(task("pl/projects/z2-swd-independent"),
+                    workspace=ROOT, approval=APPROVAL, observed_toolchain={"vivado_version": "2026.1"})
+
+
 if __name__ == "__main__":
     unittest.main()

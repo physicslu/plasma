@@ -89,3 +89,15 @@ test("explicit immutable source metadata works when packaged outside git", () =>
   });
   assert.equal(identity.releaseId, "0.2.1-abcdef123456");
 });
+
+test("Console build identity is not relabeled as the containing Controller release", () => {
+  const label = readFileSync(new URL("../app/build-identity.ts", import.meta.url), "utf8");
+  assert.ok(label.includes("Console Build ID:"));
+  assert.ok(!label.includes("Release ID:"));
+  const original = identityFromProvenance({ productVersion: VERSION, mode: "build",
+    gitSha: SHA, source: "git-checkout" });
+  const currentControllerRelease = identityFromProvenance({ productVersion: VERSION,
+    mode: "build", gitSha: OTHER });
+  assert.notEqual(original.releaseId, currentControllerRelease.releaseId);
+  assert.equal(original.gitSha, SHA);
+});
