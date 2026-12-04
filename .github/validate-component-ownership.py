@@ -149,10 +149,17 @@ def main():
     batches = [data["migration"]["pilot"], data["migration"]["batch2"], data["migration"]["batch3"]]
     mappings = [row for batch in batches for row in batch["mappings"]]
     require(len({row["legacy"] for row in mappings}) == len(mappings), "duplicate migration mapping")
+    active = {row["legacy"] for row in mappings if not row.get("retired", False)}
     require({row["source"] for row in data["inventory"] if row.get("entrypoint_kind") == "compatibility"}
-            == {row["legacy"] for row in mappings}, "unmapped compatibility entry")
+            == active, "unmapped compatibility entry")
     for mapping in mappings:
         old, new = mapping["legacy"], mapping["canonical"]
+        if mapping.get("retired", False):
+            require(mapping.get("retirement_reason") and old not in tracked and not (ROOT / old).exists(),
+                    "retired compatibility entry resurrected: " + old)
+            require(any(row["source"] == new and row.get("entrypoint_kind") == "canonical"
+                        for row in data["inventory"]), "retired entry lost canonical source: " + new)
+            continue
         row = next(x for x in data["inventory"] if x["source"] == old)
         require(row.get("canonical_source") == new, "migration mapping mismatch")
         require(not (ROOT / old).is_symlink() and not (ROOT / new).is_symlink(),
@@ -173,7 +180,7 @@ def batch2_regression(batch, *, run_cloud=True):
     # for their behavior. The Cloud test below uses only temporary fake tools.
     for mapping in batch["mappings"]:
         old, new = mapping["legacy"], mapping["canonical"]
-        for path in (old, new):
+        for path in ((new,) if mapping.get("retired", False) else (old, new)):
             if path.endswith(".py"):
                 compile(text(path), path, "exec")
             elif path.endswith(".cjs"):
@@ -183,6 +190,8 @@ def batch2_regression(batch, *, run_cloud=True):
                 subprocess.run(["bash", "-n", str(ROOT / path)], check=True, timeout=5)
             require((ROOT / path).stat().st_mode & 0o777 == int(mapping["mode"][-3:], 8),
                     "entrypoint mode mismatch: " + path)
+        if mapping.get("retired", False):
+            continue
         source = text(old)
         if old.endswith(".py"):
             expected = ('#!/usr/bin/env python3\n'
@@ -203,10 +212,12 @@ def batch2_regression(batch, *, run_cloud=True):
                         'repo="$(cd "$(dirname "$script_path")/.." && pwd)"\n'
                         f'exec bash "$repo/{new}" "$@"\n')
         require(source == expected, "compatibility entrypoint changed: " + old)
+    retired = {mapping["legacy"] for mapping in batch["mappings"] if mapping.get("retired", False)}
     for route in batch["routing"]:
         source = text(route["workflow"])
         for old, new in route["pairs"]:
-            require(source.count(f'- "{old}"') == source.count(f'- "{new}"') > 0,
+            old_count, new_count = source.count(f'- "{old}"'), source.count(f'- "{new}"')
+            require(new_count > 0 and (old_count == 0 if old in retired else old_count == new_count),
                     "canonical trigger parity missing: " + new)
     # The legacy Work Order deliberately continues to name the real, unmoved
     # login helper. Do not substitute a wrapper into its source allowance.
@@ -218,7 +229,7 @@ def batch2_regression(batch, *, run_cloud=True):
         print(f'RAO-3A-2: {len(batch["mappings"])} fixed entrypoints, syntax, modes, routing and Cloud fixture PASS')
     else:
         for mapping in batch["mappings"]:
-            if mapping.get("acceptance") == "existing offline module tests":
+            if mapping.get("retired", False) or mapping.get("acceptance") == "existing offline module tests":
                 continue  # Never invoke native inspection or resource operations here.
             def help_result(relative):
                 result = subprocess.run([sys.executable, "-B", str(ROOT / relative), "--help"],

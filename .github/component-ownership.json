@@ -350,7 +350,6 @@
       "canonical_source": "tools/engineering/monitoring/plasma_engineering_monitor.py"
     },
     {"source": "scripts/plasma_engineering_runtime_v1.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/dispatch/plasma_engineering_runtime_v1.py"},
-    {"source": "scripts/plasma_engineering_software_pr_broker.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/contracts/plasma_engineering_software_pr_broker.py"},
     {"source": "scripts/plasma_engineering_software_pr_pilot.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/contracts/plasma_engineering_software_pr_pilot.py"},
     {"source": "scripts/plasma_hil_a2_cpu_only.py", "component": "tools.diagnostics"},
     {"source": "scripts/plasma_hil_timing.py", "component": "tools.diagnostics"},
@@ -1239,7 +1238,10 @@
             ".github/workflows/plasma-engineering-software-pr-pilot-contract.yml",
             "docs/development/plasma-engineering-software-pr-pilot.md"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "Offline module-only broker; hosted tests and workflow import canonical source, no CLI or execution authority.",
+          "acceptance": "existing offline module tests"
         },
         {
           "legacy": "scripts/plasma_engineering_claim_canary.py",

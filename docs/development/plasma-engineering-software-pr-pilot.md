@@ -85,7 +85,7 @@ python3 scripts/plasma_engineering_software_pr_pilot.py \
 (cd /tmp/plasma-software-pr-artifacts && sha256sum -c SHA256SUMS)
 ```
 
-The hosted workflow also calls `scripts/plasma_engineering_software_pr_broker.py`
+The hosted workflow also calls `tools/engineering/contracts/plasma_engineering_software_pr_broker.py`
 after the candidate is produced. It uses a deterministic, in-memory
 `MockPublisher` to simulate branch creation and PR publication and
 produces `mock-publisher-receipt.json`; no actual GitHub ref/PR is
