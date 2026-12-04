@@ -299,6 +299,49 @@ class PlasmaServer:
                 token=metadata["token"], threshold_ms=metadata["threshold_ms"],
                 budget_ms=metadata["budget_ms"]))
 
+        if metadata.get("operation") == "jobs":
+            jobs = frame.map_data.get("jobs")
+            if (set(metadata) != {"protocol_version", "message_type", "operation"}
+                    or metadata.get("message_type") != "request"
+                    or set(frame.map_data) != {"jobs"}
+                    or not isinstance(jobs, list) or not 1 <= len(jobs) <= 32):
+                raise PlasmaError(ErrorCode.INVALID_ARGUMENT, "jobs must contain 1..32 Site requests")
+            if any(not isinstance(item, dict) or set(item) != {"metadata", "map_data"}
+                   or not isinstance(item["metadata"], dict)
+                   or not isinstance(item["map_data"], dict)
+                   or item["metadata"].get("operation") == "jobs"
+                   or item["metadata"].get("wait_for_completion") is not False
+                   for item in jobs):
+                raise PlasmaError(ErrorCode.INVALID_ARGUMENT, "Job envelope is invalid")
+            sites = [item["metadata"].get("site_id") for item in jobs]
+            if (any(type(site) is not int or site < 1 for site in sites)
+                    or len(set(sites)) != len(sites)):
+                raise PlasmaError(ErrorCode.INVALID_ARGUMENT, "jobs contain invalid or duplicate site_id")
+            job_ids = [item["metadata"].get("job_id") for item in jobs]
+            if (any(type(job_id) is not str or not job_id for job_id in job_ids)
+                    or len(set(job_ids)) != len(job_ids)):
+                raise PlasmaError(ErrorCode.INVALID_ARGUMENT, "jobs contain missing or duplicate job_id")
+            admissions = []
+            for site, item in zip(sites, jobs, strict=True):
+                nested = item.get("metadata")
+                map_data = item.get("map_data")
+                job_id = nested.get("job_id")
+                try:
+                    result = await self._dispatch(Frame(metadata=nested, map_data=map_data,
+                                                        binary=frame.binary), peer)
+                    accepted = result.metadata["job"]
+                    admissions.append({"site_id": site, "job_id": job_id,
+                                       "accepted": True, "job": {
+                                           "site_id": accepted["site_id"],
+                                           "job_id": accepted["job_id"],
+                                           "state": accepted["state"]}})
+                except PlasmaError as exc:
+                    admissions.append({"site_id": site, "job_id": job_id,
+                                       "accepted": False,
+                                       "error": ErrorDetail.from_exception(exc, site_id=site,
+                                                                           job_id=job_id).to_dict()})
+            return self._success({"admissions": admissions})
+
         try:
             operation = Operation(str(metadata["operation"]))
         except (KeyError, ValueError) as exc:
@@ -315,7 +358,12 @@ class PlasmaServer:
                 job_id=metadata.get("target_job_id"),
                 protocol_version=protocol_version,
             )
-            return self._success(result)
+            terminal = result.pop("terminal_evidence", None)
+            if terminal is None:
+                return self._success(result)
+            response = self._success(result)
+            response.map_data = {"terminal_evidence": terminal}
+            return response
 
         if operation is Operation.CANCEL:
             target_job_id = metadata.get("target_job_id")

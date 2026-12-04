@@ -575,10 +575,26 @@ class Stack:
         return {**body, "execution_owner_id": owner, "resource_reservation_token": held[2]}
 
     async def api(self, method, endpoint, payload=None):
+        # These C3 scenarios express one Site operation at a time. Translate
+        # that operation to the canonical PPU command at the HTTP boundary.
+        requested_job = None
+        if method == "GET" and endpoint.startswith("/api/status?job="):
+            requested_job = endpoint.split("?job=", 1)[1]
+            endpoint = "/api/status"
         if (method, endpoint) == ("POST", "/api/jobs") and isinstance(payload, dict) \
                 and "execution_owner_id" not in payload:
             # As the Manager does: every Job is sent under its Batch Reservation.
-            payload = await self.reserved(payload, required=False)
+            if "jobs" in payload:
+                payload = {**payload, "jobs": [await self.reserved(job, required=False)
+                                                 for job in payload["jobs"]]}
+            else:
+                payload = await self.reserved(payload, required=False)
+        single_command = (method, endpoint) == ("POST", "/api/jobs") and isinstance(payload, dict) \
+            and "jobs" not in payload
+        if single_command:
+            shared = {key: payload[key] for key in ("image_asset", "asset_base64") if key in payload}
+            payload = {"jobs": [{key: value for key, value in payload.items() if key not in shared}],
+                       **shared}
 
         def request():
             if self.in_process:
@@ -603,7 +619,22 @@ class Stack:
                 return response.status, (json.loads(raw) if "application/json" in kind else raw)
             finally:
                 conn.close()
-        return await asyncio.wait_for(asyncio.to_thread(request), timeout=10)
+        status, answer = await asyncio.wait_for(asyncio.to_thread(request), timeout=10)
+        if single_command and status == 202:
+            admission = answer["admissions"][0]
+            if admission["accepted"]:
+                return status, {"job": admission["job"]}
+            return 400, {"error": admission["error"]}
+        if requested_job is not None and status == 200:
+            matches = [item for item in answer["terminal_evidence"]
+                       if item["job_id"] == requested_job]
+            if not matches:
+                matches = [item["latest_job"] for item in answer["sites"]
+                           if isinstance(item.get("latest_job"), dict)
+                           and item["latest_job"]["job_id"] == requested_job]
+            if matches:
+                return status, {"job": matches[0]}
+        return status, answer
 
     async def flash(self, image: bytes, **extra):
         # Simulate the Console's explicit per-Job IC selection.  SiteConfig's

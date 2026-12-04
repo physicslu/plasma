@@ -289,14 +289,24 @@ def install_resolver(stack, resource, *, generation_delta=0, calls=None):
 
 
 async def submit(stack, body):
-    status, received = await stack.api("POST", "/api/jobs", body)
+    shared = {key: body[key] for key in ("image_asset", "asset_base64") if key in body}
+    command = {"jobs": [{key: value for key, value in body.items() if key not in shared}],
+               **shared}
+    status, received = await stack.api("POST", "/api/jobs", command)
     if status != 202:
         return status, received
-    job_id = received["job"]["job_id"]
+    admission = received["admissions"][0]
+    if admission["accepted"] is not True:
+        return status, received
+    job_id = admission["job_id"]
     for _ in range(500):
-        _, result = await stack.api("GET", "/api/status?job=" + job_id)
-        if result["job"]["state"] in TERMINAL:
-            return status, result["job"]
+        _, observation = await stack.api("GET", "/api/status")
+        terminal = [item for item in observation.get("terminal_evidence", [])
+                    if item.get("job_id") == job_id]
+        if terminal:
+            receipt_status, receipt = await stack.api("GET", f"/api/jobs/{job_id}/receipt")
+            if receipt_status == 200:
+                return status, receipt["job"]
         await asyncio.sleep(0.02)
     raise AssertionError("Host-only C3 Job not terminal")
 
@@ -327,15 +337,15 @@ def test_firmware_a_then_b_reuse_same_active_resources_on_c3():
                     assert echo["asset_set_sha256"] == active["asset_set_sha256"]
                     assert echo["generation"] == active["generation"]
                     assert bytes(stack.sim.memory[:len(firmware)]) == firmware
-                assert len(stack.sim.argvs) == 2 and len(calls) == 2
+                assert len(stack.sim.argvs) == 2 and len(calls) >= 2
                 # Active Set unchanged: no activation, no FPGA reload.
                 assert assets.read_active(stack.opf["product_root"]) == active
-                status, ppu = await stack.api("GET", "/api/status?site=2")
+                status, ppu = await stack.api("GET", "/api/status")
                 report = ppu["ppu"]["active_resources"]
                 assert report["state"] == "VERIFIED"
                 assert report["resource_set_sha256"] == bundle_v3.resource_set_sha256(resource)
                 _, unscoped = await stack.api("GET", "/api/status")
-                assert "active_resources" not in unscoped["ppu"]
+                assert unscoped["ppu"]["active_resources"]["state"] == "VERIFIED"
     run(scenario())
 
 
@@ -435,7 +445,7 @@ def test_real_resolver_reuses_resources_and_writes_firmware_b_at_its_binding_add
             async with stack:
                 resource = bundle_v3.resource_set_descriptor(c3_route())
                 assert stack.manager._active_resource_resolver is not None
-                status, ppu = await stack.api("GET", "/api/status?site=2")
+                status, ppu = await stack.api("GET", "/api/status")
                 report = ppu["ppu"]["active_resources"]
                 assert report["state"] == "VERIFIED", report
                 assert report["resource_set_sha256"] == built.resource_set_sha256 \

@@ -132,13 +132,17 @@ class WebMockEndToEndTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([item["site_id"] for item in topology["sites"] if item["enabled"]], [1, 2])
 
         image = bytes(range(64))
+        asset = self.asset_body(image, "web-e2e.bin")
         status, refused, _ = await self.request(
             "POST",
             "/api/jobs",
-            {"site_id": 2, "operation": "program", **self.asset_body(image, "web-e2e.bin")},
+            {"jobs": [{"site_id": 2, "operation": "program", **{
+                key: value for key, value in asset.items() if key != "asset_base64"}}],
+             "asset_base64": asset["asset_base64"]},
         )
-        self.assertEqual(status, 409)
-        self.assertIn("Reservation required", refused["error"]["message"])
+        self.assertEqual(status, 202)
+        self.assertFalse(refused["admissions"][0]["accepted"])
+        self.assertIn("Reservation required", refused["admissions"][0]["error"]["message"])
         status, after, _ = await self.request("GET", "/api/status")
         self.assertEqual(status, 200)
         self.assertFalse(after["ppu"]["execution"]["busy"])

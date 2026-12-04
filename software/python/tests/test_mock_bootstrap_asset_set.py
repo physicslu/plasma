@@ -83,7 +83,7 @@ def _readiness(site_interface: str, row_interface: str) -> dict:
                    "queued_jobs": 0, "interface": row_interface}],
     }
     responses = {"/api/health/ready": {"ok": True, "execution": "ready"},
-                 "/api/status?site=1": status}
+                 "/api/status": status}
     workflow = SimpleNamespace(_gateway_get=lambda client, path: responses[path],
                                _batch_session=lambda alias, owner: None,
                                monotonic=lambda: 0.0)

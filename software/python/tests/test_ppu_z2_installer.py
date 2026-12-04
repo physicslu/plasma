@@ -713,7 +713,7 @@ def test_install_resource_readiness_distinguishes_missing_resolver_from_no_activ
         def read(self, limit):
             return json.dumps({"ppu": {"active_resources": {"state": state}}}).encode()
     def open_status(url, timeout):
-        assert url == "http://192.168.2.99:18080/api/status?site=1"
+        assert url == "http://192.168.2.99:18080/api/status"
         return nullcontext(Response())
     opener = SimpleNamespace(open=open_status)
     if state in ("VERIFIED", "UNAVAILABLE"):

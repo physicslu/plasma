@@ -15,6 +15,7 @@ from plasma_web.gateway import PlasmaWebHandler
 
 class FakeClient:
     last_request = None
+    last_requests = None
     last_status_kwargs = None
 
     async def status(self, **kwargs):
@@ -25,9 +26,12 @@ class FakeClient:
             "sites": [{"site_id": 1}],
         }
 
-    async def start(self, request):
-        FakeClient.last_request = request
-        return {"ok": True, "job": {"job_id": "web-job-1", "site_id": request.site_id, "state": "queued"}}
+    async def start_many(self, requests):
+        FakeClient.last_requests = requests
+        return {"ok": True, "admissions": [
+            {"site_id": request.site_id, "job_id": request.job_id,
+             "accepted": True, "job": {"job_id": request.job_id, "state": "queued"}}
+            for request in requests]}
 
     async def cancel(self, job_id):
         return {"ok": True, "job": {"job_id": job_id, "cancel_requested": True}}
@@ -78,11 +82,12 @@ class WebGatewayTests(unittest.TestCase):
         self.assertIn("ppu", payload)
         self.assertIn("sites", payload)
 
-    def test_status_accepts_one_based_site_query(self):
-        status, payload, _ = self.request("GET", "/api/status?site=1")
-        self.assertEqual(status, 200)
-        self.assertTrue(payload["ok"])
-        self.assertEqual(FakeClient.last_status_kwargs["site_id"], 1)
+    def test_legacy_site_and_job_status_queries_are_retired(self):
+        for query in ("site=1", "job=old-job"):
+            with self.subTest(query=query):
+                status, payload, _ = self.request("GET", "/api/status?" + query)
+                self.assertEqual(status, 400)
+                self.assertFalse(payload["ok"])
 
     def test_start_program_materializes_image_asset(self):
         image = b"\x01\x02\x03"
@@ -90,7 +95,7 @@ class WebGatewayTests(unittest.TestCase):
         status, payload, _ = self.request(
             "POST",
             "/api/jobs",
-            {
+            {"jobs": [{
                 "site_id": 1,
                 "operation": "program",
                 "asset_name": "app.bin",
@@ -98,46 +103,92 @@ class WebGatewayTests(unittest.TestCase):
                 "asset_format": "binary",
                 "asset_size": len(image),
                 "asset_sha256": sha256,
-                "asset_base64": base64.b64encode(image).decode(),
+            }], "asset_base64": base64.b64encode(image).decode(),
             },
         )
         self.assertEqual(status, 202)
-        self.assertEqual(payload["job"]["job_id"], "web-job-1")
-        self.assertEqual(FakeClient.last_request.image, image)
-        self.assertEqual(FakeClient.last_request.site_id, 1)
-        self.assertEqual(FakeClient.last_request.metadata["image_name"], "app.bin")
-        self.assertEqual(FakeClient.last_request.metadata["source_asset_sha256"], sha256)
+        self.assertEqual(payload["admissions"][0]["job_id"], FakeClient.last_requests[0].job_id)
+        self.assertEqual(FakeClient.last_requests[0].image, image)
+        self.assertEqual(FakeClient.last_requests[0].site_id, 1)
+        self.assertEqual(FakeClient.last_requests[0].metadata["image_name"], "app.bin")
+        self.assertEqual(FakeClient.last_requests[0].metadata["source_asset_sha256"], sha256)
 
     def test_start_job_rejects_non_integer_or_zero_site_id(self):
         for site_id in (True, 1.5, 0, -1, "1.5"):
             with self.subTest(site_id=site_id):
                 status, payload, _ = self.request(
-                    "POST", "/api/jobs", {"site_id": site_id, "operation": "erase"}
+                    "POST", "/api/jobs", {"jobs": [{"site_id": site_id, "operation": "erase"}]}
                 )
                 self.assertEqual(status, 400)
                 self.assertFalse(payload["ok"])
 
+    def test_one_or_more_sites_use_same_ppu_command_schema(self):
+        for sites in ([1], [1, 2]):
+            with self.subTest(sites=sites):
+                status, payload, _ = self.request("POST", "/api/jobs", {"jobs": [
+                    {"site_id": site, "operation": "erase"} for site in sites]})
+                self.assertEqual(status, 202)
+                self.assertEqual([row["site_id"] for row in payload["admissions"]], sites)
+                self.assertEqual([request.site_id for request in FakeClient.last_requests], sites)
+
+    def test_single_site_payload_without_jobs_is_retired(self):
+        status, payload, _ = self.request(
+            "POST", "/api/jobs", {"site_id": 1, "operation": "erase"})
+        self.assertEqual(status, 400)
+        self.assertFalse(payload["ok"])
+
+    def test_ppu_command_refuses_duplicate_site_before_send(self):
+        FakeClient.last_requests = None
+        status, payload, _ = self.request("POST", "/api/jobs", {"jobs": [
+            {"site_id": 1, "operation": "erase"},
+            {"site_id": 1, "operation": "erase"}]})
+        self.assertEqual(status, 400)
+        self.assertFalse(payload["ok"])
+        self.assertIsNone(FakeClient.last_requests)
+
+    def test_terminal_receipt_reads_persisted_binding_and_result(self):
+        job_id = "receipt-job-1"
+        directory = self.output_root / job_id
+        directory.mkdir(exist_ok=True)
+        state = {"job_id": job_id, "site_id": 1, "operation": "programming",
+                 "state": "success", "job_binding": {"job_binding_sha256": "a" * 64},
+                 "attempt": 1}
+        result = {"job_id": job_id, "site_id": 1, "operation": "programming",
+                  "state": "success", "details": {"programming": {"safe_off": True}}}
+        (directory / "job_state.json").write_text(json.dumps(state))
+        (directory / "result.json").write_text(json.dumps(result))
+
+        status, payload, _ = self.request("GET", f"/api/jobs/{job_id}/receipt")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["job"]["job_binding"], state["job_binding"])
+        self.assertEqual(payload["job"]["result"], result)
+
+        (directory / "result.json").write_text(json.dumps({**result, "site_id": 2}))
+        status, payload, _ = self.request("GET", f"/api/jobs/{job_id}/receipt")
+        self.assertEqual(status, 400)
+        self.assertFalse(payload["ok"])
+
     def test_verify_requires_programming_asset(self):
         status, payload, _ = self.request(
-            "POST", "/api/jobs", {"site_id": 1, "operation": "verify"}
+            "POST", "/api/jobs", {"jobs": [{"site_id": 1, "operation": "verify"}]}
         )
         self.assertEqual(status, 400)
         self.assertFalse(payload["ok"])
 
     def test_read_without_asset_uses_logical_range(self):
         status, _, _ = self.request(
-            "POST", "/api/jobs", {"site_id": 1, "operation": "read", "offset": 12, "length": 4}
+            "POST", "/api/jobs", {"jobs": [{"site_id": 1, "operation": "read", "offset": 12, "length": 4}]}
         )
         self.assertEqual(status, 202)
-        self.assertEqual(FakeClient.last_request.image, b"")
+        self.assertEqual(FakeClient.last_requests[0].image, b"")
         self.assertEqual(
-            FakeClient.last_request.map_data["sections"],
+            FakeClient.last_requests[0].map_data["sections"],
             [{"name": "flash", "address": 12, "length": 4}],
         )
 
     def test_read_rejects_invalid_range(self):
         status, payload, _ = self.request(
-            "POST", "/api/jobs", {"site_id": 1, "operation": "read", "offset": -1, "length": 4}
+            "POST", "/api/jobs", {"jobs": [{"site_id": 1, "operation": "read", "offset": -1, "length": 4}]}
         )
         self.assertEqual(status, 400)
         self.assertFalse(payload["ok"])
@@ -156,7 +207,7 @@ class WebGatewayTests(unittest.TestCase):
         for values in invalid_ranges:
             with self.subTest(**values):
                 status, payload, _ = self.request(
-                    "POST", "/api/jobs", {"site_id": 1, "operation": "read", **values}
+                    "POST", "/api/jobs", {"jobs": [{"site_id": 1, "operation": "read", **values}]}
                 )
                 self.assertEqual(status, 400)
                 self.assertFalse(payload["ok"])

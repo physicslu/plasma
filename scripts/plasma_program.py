@@ -197,7 +197,7 @@ def get_gateway(host: str, endpoint: str) -> dict:
 def readiness(host: str, chosen: Selection) -> dict:
     health = get_gateway(host, "/api/health/ready")
     node = get_gateway(host, "/api/node")
-    status = get_gateway(host, "/api/status?site=" + str(chosen.site))
+    status = get_gateway(host, "/api/status")
     ppu = status.get("ppu")
     ident = node.get("ppu")
     require(type(ppu) is dict and type(ident) is dict
@@ -206,10 +206,11 @@ def readiness(host: str, chosen: Selection) -> dict:
     lease = ppu.get("execution")
     activation = ppu.get("runtime_activation")
     sites = status.get("sites")
+    matches = ([row for row in sites if type(row) is dict
+                and row.get("site_id") == chosen.site] if type(sites) is list else [])
     require(type(lease) is dict and type(activation) is dict
-            and type(sites) is list and len(sites) == 1
-            and type(sites[0]) is dict, "PPU_STATUS_UNTRUSTED")
-    site = sites[0]
+            and len(matches) == 1, "PPU_STATUS_UNTRUSTED")
+    site = matches[0]
     require(health.get("ok") is True and health.get("execution") == "ready"
             and lease.get("busy") is False and lease.get("active_job_count") == 0
             and activation.get("active") is False

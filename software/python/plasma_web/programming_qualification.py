@@ -6,6 +6,12 @@ legacy phase-prefixed fields. Catalog Level never grants Job/Batch execution aut
 """
 from __future__ import annotations
 
+import csv
+import hashlib
+import json
+import re
+from pathlib import Path
+
 from copy import deepcopy
 from functools import cached_property, lru_cache
 from typing import Any, Protocol
@@ -62,6 +68,167 @@ class ProgrammingQualificationProvider(Protocol):
 def _require(condition: bool, reason: str) -> None:
     if not condition:
         raise DeviceCatalogIntegrityError(f"Programming qualification: {reason}")
+
+
+# Bounded STM32L4 exact source-only adapter. Keep in this existing Catalog-only
+# module while CBO ownership work is separate; no new packaging boundary.
+_L4_PACKET = "data/ic-support/research/stm32l4-qualification-candidates-v1.json"
+_L4_PACKET_BLOB = "8d52855d2b73dad9bcd9500da0428bde16164e7e"
+_L4_CATALOG = "data/device-catalog/research/stm32l4-commercial-icpn.csv"
+_L4_ENGINE = "release/plasma-openocd-engine.json"
+_L4_ARTIFACTS = "release/plasma-openocd-engine-artifacts.json"
+_L4_VENDOR = "STMicroelectronics"
+_L4_LOCK = "plasma-openocd-stm32l4-5088-v1"
+_L4_CFG = "tcl/target/stm32l4x.cfg"
+_L4_SOURCE = "5088db4c9154ca833c6d558381074b33672e127a"
+_L4_CLASSES = {
+    "L4-B1": ("0x464", ("0x1000",), (64, 128)),
+    "L4-B2": ("0x435", ("0x1000", "0x1001"), (128, 256)),
+    "L4-B3": ("0x462", ("0x2001",), (256, 512)),
+}
+
+
+class _Stm32L4QualificationProvider:
+    """Explicit exact keys, immutable reviewed source evidence, no execution."""
+
+    def __init__(self, catalog: DeviceCatalog, root: Path) -> None:
+        def load(name, expected):
+            raw = (root / name).read_bytes()
+            _require(hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
+                     == expected, "STM32L4 source lock drift: " + name)
+            return json.loads(raw)
+        packet = load(_L4_PACKET, _L4_PACKET_BLOB)
+        _require(packet["status"] == "reviewed_source_only_partial"
+                 and packet["provider_source_lock_id"] == _L4_LOCK
+                 and packet["pinned_engine"] == {"source_commit": _L4_SOURCE,
+                     "target_config": _L4_CFG, "flash_driver": "stm32l4x"}
+                 and packet["reviewed_operation_scope"] == ["probe", "erase", "program", "read", "verify"]
+                 and packet["l2_disposition"]["total_supported"] == 187
+                 and packet["l2_disposition"]["total_retained_l1"] == 262, "STM32L4 review boundary")
+        engine = load(_L4_ENGINE, packet["engine_input_locks"]["manifest_blob_sha1"])["upstream"]
+        artifact = load(_L4_ARTIFACTS, packet["engine_input_locks"]["artifact_pins_blob_sha1"])["artifacts"]
+        _require(engine["commit"] == _L4_SOURCE and engine["version"] == "0.12.0+dev"
+                 and artifact["armv7l"]["engine_id"] ==
+                     packet["source_review_discovery"]["no_sram_candidate"]["noinit_receipt"]["proof"]["engine_id"],
+                 "STM32L4 pinned Engine identity")
+        raw = (root / _L4_CATALOG).read_bytes()
+        _require(hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
+                 == packet["catalog"]["manifest_git_blob_sha1"]
+                 and hashlib.sha256(raw).hexdigest() == packet["catalog"]["manifest_sha256"],
+                 "STM32L4 exact catalog lock")
+        inventory = {e["icpn"]: e for e in csv.DictReader(raw.decode().splitlines())}
+        records = packet["records"]
+        _require(len(records) == len(inventory) == 449
+                 and {e["icpn"] for e in records} == set(inventory)
+                 and packet["reviewed_exact_keys"] == [[_L4_VENDOR, e["icpn"]] for e in records
+                                                       if e["catalog_promotion_authorized"]],
+                 "STM32L4 exact inventory binding")
+        profiles = {p: load(p, sha) for p, sha in packet["reviewed_profiles"].items()}
+        _require(len(profiles) == 9 and all(p["status"] == "reviewed_source_only"
+                 and p["provider_source_lock_id"] == _L4_LOCK and p["evidence"]
+                 for p in profiles.values()), "STM32L4 profile locks")
+        self._entries = {}
+        for e in records:
+            icpn = e["icpn"]
+            row, inv = catalog.resolve(_L4_VENDOR, icpn), inventory[icpn]
+            _require(row is not None and row.production_admitted and row.identity_state == "IDENTIFIED"
+                     and row.mapping_status == "mapped" and row.target_config == e["target_config"] == _L4_CFG
+                     and row.subfamily == inv["series"] == e["series"]
+                     and row.base_device == inv["base_device"] == e["base_device"]
+                     and row.package == inv["package"] == e["package"]
+                     and int(row.pin_count or 0) == int(inv["pin_count"]) == e["pin_count"]
+                     and row.flash_size == inv["flash_size"] == e["flash_size"]
+                     and (row.option_suffix or "") == inv["option_suffix"] == e["option_suffix"]
+                     and row.source_reference == inv["source_reference"] == e["source_reference"]
+                     and e["physical_programming_qualified"] is False and e["runtime_execution_authorized"] is False,
+                     "STM32L4 exact identity drift: " + icpn)
+            if not e["catalog_promotion_authorized"]:
+                _require(e["qualification_state"] == "RETAIN_L1" and bool(e["l2_review_reasons"]),
+                         "STM32L4 missing hold reason: " + icpn)
+                continue
+            _require(e["batch"] in _L4_CLASSES and e["qualification_state"] == "SUPPORTED_SOURCE_ONLY"
+                     and e["pin_evidence_state"] == "PIN_CONTENT_MATCHED"
+                     and not e["pin_content_issues"] and not e["l2_review_reasons"]
+                     and e["option_suffix"] in ("", "TR"), "STM32L4 inadmissible row: " + icpn)
+            devid, revs, sizes = _L4_CLASSES[e["batch"]]
+            size = int(e["flash_size"].split()[0]) * 1024
+            c = packet["reviewed_programming_classes"][e["batch"]]
+            p, g = profiles[e["programming_profile_path"]], profiles[e["geometry_path"]]
+            data, geom = p["data"], g["data"]
+            x = e["pin_xml_candidates"][0]
+            pin = packet["manufacturer_pin_source"]["observed_files"][x["path"]]
+            pattern = re.sub(r"\(([A-Z0-9-]+)\)", lambda m: "[" + m[1].replace("-", "") + "]", Path(x["path"]).stem)
+            _require(len(e["pin_xml_candidates"]) == 1
+                     and re.fullmatch(pattern.replace("x", "[0-9]") + "(?:TR)?", icpn)
+                     and pin["git_blob_sha1"] == x["git_blob_sha1"] and pin["die"] == "DIE" + devid[2:]
+                     and pin["package"] == e["package"] + str(e["pin_count"])
+                     and size // 1024 in pin["flash_kib"]
+                     and pin["PA13"]["debug_signal_observed"] and pin["PA14"]["debug_signal_observed"]
+                     and pin["PA13"]["position"] != pin["PA14"]["position"]
+                     and e["errata_applicability"]["base_listed"]
+                     and e["errata_applicability"]["device_id"] == devid
+                     and e["errata_applicability"]["document_rev_ids"] == e["reviewed_rev_ids"] == list(revs)
+                     and c["id"] == devid and c["revs"] == list(revs) and size // 1024 in sizes
+                     and e["base_device"] in c["base_devices"] and e["series"] in c["series"]
+                     and e["official_document_ids"] == c["evidence_ids"]
+                     and all(k in packet["official_documents"] for k in e["official_document_ids"]),
+                     "STM32L4 exact pin/revision applicability: " + icpn)
+            _require(p["kind"] == "programming" and p["profile_id"] == e["programming_profile_id"]
+                     and data["expected_device_id"] == devid and data["reviewed_rev_ids"] == list(revs)
+                     and data["supported_flash_sizes_bytes"] == [n * 1024 for n in sizes]
+                     and data["flash_size_read_fail_closed"] is True
+                     and data["user_flash_size_override_as_authority"] is False
+                     and data["required_operations"] == packet["reviewed_operation_scope"]
+                     and data["blocked_operations"] == packet["blocked_operations"]
+                     and data["required_protection"] == {"rdp_level": 0, "wrp_unprotected": True,
+                         "pcrop_disabled": True, "firewall_inactive": True}
+                     and data["work_area"] == {"start": "0x20000000", "size_bytes": 0,
+                         "config_override": "WORKAREASIZE=0", "target_sram_loader_allowed": False}
+                     and data["required_postcondition"] == {"byte_readback_match": True,
+                         "ecc_flags_clear": True, "flash_error_flags_clear": True}
+                     and data["electrical"]["vdd_programming_v"] == {"min": 2.7, "max": 3.6}
+                     and data["source_only_constraints"] == c["limits"]
+                     and g["kind"] == "memory_geometry" and g["profile_id"] == e["geometry_id"]
+                     and geom == {"main_flash_start": "0x08000000", "main_flash_size_bytes": size,
+                         "main_flash_end": f"0x{0x08000000 + size - 1:08X}", "page_size_bytes": 2048,
+                         "page_count": size // 2048, "erase_granularity_bytes": 2048,
+                         "program_granularity_bytes": 8, "bank_organization": "single"},
+                     "STM32L4 programming/geometry profile drift: " + icpn)
+            self._entries[(_L4_VENDOR, icpn)] = (e, data, geom)
+        _require(len(self._entries) == 187, "STM32L4 exact reviewed count drift")
+        self._provider = {"provider_id": "plasma-openocd", "version": engine["version"],
+                          "source_commit": _L4_SOURCE, "runtime_id": artifact["x86_64"]["engine_id"],
+                          "target_config": _L4_CFG, "flash_driver": "stm32l4x"}
+
+    @property
+    def reviewed_exact_keys(self):
+        return tuple(self._entries)
+
+    def lookup(self, manufacturer, exact_icpn):
+        return self.describe(manufacturer, exact_icpn) if (manufacturer, exact_icpn) in self._entries else None
+
+    def describe(self, manufacturer, exact_icpn):
+        entry = self._entries.get((manufacturer, exact_icpn))
+        if entry is None:
+            return {"software_state": "UNKNOWN", "reviewed": False}
+        e, data, g = entry
+        return {"schema_version": "1.0.0", "registry_id": _L4_LOCK, "software_state": "SUPPORTED",
+                "reviewed": True, "provider": dict(self._provider),
+                "operations": {op: {"state": "SUPPORTED", "scope": "host_only_source_review"}
+                               for op in data["required_operations"]},
+                "programming": {"programming_profile_id": e["programming_profile_id"],
+                    "memory_geometry_profile_id": e["geometry_id"], "debug_transport": ["SWD"],
+                    "electrical": deepcopy(data["electrical"]),
+                    "flash_geometry": {"main_flash_start": g["main_flash_start"],
+                        "main_flash_size_bytes": g["main_flash_size_bytes"], "erase_unit": "page",
+                        "erase_unit_bytes": 2048, "page_count": g["page_count"],
+                        "program_unit": "doubleword", "program_unit_bytes": 8},
+                    "blocked_operations": list(data["blocked_operations"]),
+                    "backend_constraints": [*data["source_only_constraints"],
+                        "Reviewed DEV_ID " + data["expected_device_id"] + "; REV_ID: "
+                        + ", ".join(data["reviewed_rev_ids"])]},
+                "installed_runtime_attested": False, "hardware_runtime_ready": False,
+                "physical_programming_qualified": False}
 
 
 class ProgrammingQualificationRegistry:
@@ -377,6 +544,11 @@ def get_default_programming_qualification_registry() -> ProgrammingQualification
     stm32g4 = get_default_stm32g4_qualification_provider()
     if stm32g4 is not None:
         providers.append(stm32g4)
+    from .runtime_evidence_root import default_runtime_evidence_root, source_files_available
+    root = default_runtime_evidence_root()
+    if source_files_available(root, (_L4_PACKET, _L4_CATALOG, _L4_ENGINE, _L4_ARTIFACTS)):
+        assert root is not None
+        providers.append(_Stm32L4QualificationProvider(catalog, root))
     return ProgrammingQualificationRegistry(
         catalog,
         tuple(providers),

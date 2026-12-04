@@ -108,12 +108,12 @@ class ProgrammingQualificationRegistryTests(unittest.TestCase):
 
     def test_default_registry_preserves_st_77_and_adds_f4_l2_without_downgrading_l3(self):
         registry = get_default_programming_qualification_registry()
-        self.assertEqual(registry.summary["reviewed_exact_icpns"], 1975)
-        self.assertEqual(registry.summary["catalog_level_2_programmable_exact_icpns"], 1974)
+        self.assertEqual(registry.summary["reviewed_exact_icpns"], 2162)
+        self.assertEqual(registry.summary["catalog_level_2_programmable_exact_icpns"], 2161)
         self.assertEqual(registry.summary["catalog_level_3_verified_exact_icpns"], 77)
         self.assertEqual(registry.summary["catalog_level_3_direct_hil_exact_icpns"], 1)
         self.assertEqual(registry.summary["catalog_level_3_family_ready_exact_icpns"], 76)
-        self.assertEqual(registry.summary["catalog_level_counts"], {"0": 204, "1": 3707, "2": 1897, "3": 77})
+        self.assertEqual(registry.summary["catalog_level_counts"], {"0": 204, "1": 3520, "2": 2084, "3": 77})
 
         blue_pill = registry.describe("STMicroelectronics", "STM32F103C8T6")
         self.assertEqual(blue_pill["catalog_level"], 3)
@@ -313,8 +313,8 @@ def test_stm32g0_four_batches_exact_source_qualification_and_negative_admission(
         assert provider.lookup("STMicroelectronics", icpn) is None
     for icpn in ("STM32G0B1", "STM32G0B1CB", "STM32G0B1CBT6-NONEXISTENT"):
         assert registry.describe("STMicroelectronics", icpn)["catalog_level"] not in (2, 3)
-    assert registry.summary["catalog_level_counts"] == {"0": 204, "1": 3707,
-                                                          "2": 1897, "3": 77}
+    assert registry.summary["catalog_level_counts"] == {"0": 204, "1": 3520,
+                                                          "2": 2084, "3": 77}
 
 
 def test_stm32f4_387_exact_sector_and_admission() -> None:
@@ -580,3 +580,55 @@ def test_stm32f7_exact_source_only_admission() -> None:
         variants = proof["programming"]["flash_geometry"]["variants"]
         if entry["batch"] == "F7-B3" and entry["flash_size_bytes"] == 1024 * 1024:
             assert [v["ndbank"] for v in variants] == [1]
+
+
+def test_stm32l4_bounded_exact_dispositions_and_product_projection(tmp_path):
+    import pytest
+    from plasma_web.catalog_product_projection import project_product_qualification
+    from plasma_web.programming_qualification import (
+        _Stm32L4QualificationProvider, _L4_PACKET, _L4_CATALOG, _L4_ENGINE, _L4_ARTIFACTS,
+    )
+    root = Path(__file__).resolve().parents[3]
+    packet = json.loads((root / _L4_PACKET).read_text())
+    catalog = get_default_device_catalog()
+    provider = _Stm32L4QualificationProvider(catalog, root)
+    registry = get_default_programming_qualification_registry()
+    assert len(provider.reviewed_exact_keys) == 187
+    for e in packet["records"]:
+        icpn = e["icpn"]
+        q = registry.describe("STMicroelectronics", icpn)
+        ok = e["catalog_promotion_authorized"]
+        assert q["catalog_level"] == (2 if ok else 1)
+        assert q["job_selectable"] is ok
+        assert not q["execution_authorized"] and not q["physical_programming_qualified"]
+        assert not q["installed_runtime_attested"] and not q["hardware_runtime_ready"]
+        assert not q["ppu_ready"] and not q["socket_ready"]
+        if ok:
+            p = q["programming"]
+            g = p["flash_geometry"]
+            assert g["erase_unit_bytes"] == 2048 and g["program_unit_bytes"] == 8
+            assert g["main_flash_size_bytes"] == int(e["flash_size"].split()[0]) * 1024
+            assert "target_sram_loader" in p["blocked_operations"]
+            assert any("WORKAREASIZE=0" in x for x in p["backend_constraints"])
+            assert project_product_qualification(catalog.resolve("STMicroelectronics", icpn), q)["programming"] == p
+        else:
+            assert e["l2_review_reasons"] and provider.lookup("STMicroelectronics", icpn) is None
+    assert provider.lookup("STMicroelectronics", "STM32L412") is None
+    assert provider.lookup("Other vendor", packet["records"][0]["icpn"]) is None
+    for rel in (_L4_PACKET, _L4_CATALOG, _L4_ENGINE, _L4_ARTIFACTS, *packet["reviewed_profiles"]):
+        dest = tmp_path / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(root / rel, dest)
+    _Stm32L4QualificationProvider(catalog, tmp_path)
+    f = tmp_path / _L4_PACKET
+    original = f.read_bytes()
+    tampered = json.loads(original)
+    tampered["records"][0]["reviewed_rev_ids"].append("0x2001")
+    f.write_text(json.dumps(tampered))
+    with pytest.raises(DeviceCatalogIntegrityError, match="source lock drift"):
+        _Stm32L4QualificationProvider(catalog, tmp_path)
+    f.write_bytes(original)
+    prof = tmp_path / next(iter(packet["reviewed_profiles"]))
+    prof.write_bytes(prof.read_bytes() + b" ")
+    with pytest.raises(DeviceCatalogIntegrityError, match="source lock drift"):
+        _Stm32L4QualificationProvider(catalog, tmp_path)

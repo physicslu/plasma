@@ -148,7 +148,7 @@ class GatewayStatusObservabilityTests(unittest.TestCase):
         self.assertGreaterEqual(response["response_write_elapsed_ms"], 0)
         self.assertGreaterEqual(response["total_elapsed_ms"], response["provider_elapsed_ms"])
 
-    def test_job_specific_status_does_not_emit_ppu_level_noise(self):
+    def test_job_specific_status_query_is_retired(self):
         self.provider.fail = False
         capture = io.StringIO()
         with redirect_stdout(capture):
@@ -156,8 +156,7 @@ class GatewayStatusObservabilityTests(unittest.TestCase):
                 "/api/engineering/targets/mock-facility-01/mock-facility-01-ppu-01/api/status?job=job-1&site=1"
             )
 
-        self.assertEqual(status, 200)
-        self.assertEqual(self.diagnostic_events(capture.getvalue()), [])
+        self.assertEqual(status, 400)
 
     def test_ppu_level_failure_logs_elapsed_error_and_request_boundary(self):
         self.provider.fail = True

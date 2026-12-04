@@ -63,16 +63,19 @@ def validate_inventory(packet):
             "exact inventory reconciliation")
     require(tuple(sum(r["batch"] == f"L4-B{i}" for r in records)
                   for i in range(1, 8)) == COUNTS, "batch reconciliation")
-    require(packet["status"] == "inventory_only_not_qualification"
-            and not packet["reviewed_exact_keys"], "no L2 admission in inventory stage")
+    require(packet["status"] == "reviewed_source_only_partial"
+            and len(packet["reviewed_exact_keys"]) == 187, "bounded exact admission")
     for r, row in zip(records, rows):
         for k in ("icpn", "series", "base_device", "package", "flash_size",
                   "temperature_grade", "option_suffix", "source_reference", "source_authority"):
             require(r[k] == row[k], f"{r['icpn']}: {k} drift")
         require(r["pin_count"] == int(row["pin_count"])
                 and r["target_config"] == row["openocd_target_config"] == "tcl/target/stm32l4x.cfg"
-                and r["qualification_state"] == "PENDING_REVIEW"
-                and r["catalog_promotion_authorized"] is False, "identity or promotion drift")
+                and r["qualification_state"] in ("SUPPORTED_SOURCE_ONLY", "RETAIN_L1"), "identity or promotion drift")
+        require(r["catalog_promotion_authorized"] == (r["qualification_state"] == "SUPPORTED_SOURCE_ONLY")
+                and bool(r["l2_review_reasons"]) != r["catalog_promotion_authorized"]
+                and not r["physical_programming_qualified"] and not r["runtime_execution_authorized"],
+                "L2 review or non-authority drift")
         for item in r["pin_xml_candidates"]:
             require(filename_pattern(item["path"]).fullmatch(r["icpn"]) is not None
                     and re.fullmatch(r"[0-9a-f]{40}", item["git_blob_sha1"]) is not None,
@@ -197,8 +200,18 @@ def validate_inventory(packet):
             and proof["target_config_git_blob_sha1"] == "db31149b17dc9195f397dd4c34d4bfaa8f5f429c"
             and proof["operations_executed"] == [] and not proof["physical_programming_qualified"]
             and not proof["no_sram_operation_path_qualified"], "noinit scope drift")
-    print("STM32L4_GEOMETRY_CANDIDATE_PASS: 15 capacity cohorts; 449 exact identities; no L2 promotions")
-    print("STM32L4_INVENTORY_ONLY_PASS: 449 exact identities; 189 observed XMLs; 0 promotions")
+    reviewed = [r for r in records if r["catalog_promotion_authorized"]]
+    require(len(reviewed) == 187 and len(records) - len(reviewed) == 262
+            and packet["reviewed_exact_keys"] == [["STMicroelectronics", r["icpn"]] for r in reviewed]
+            and all(r["batch"] in ("L4-B1", "L4-B2", "L4-B3") and
+                    r["pin_evidence_state"] == "PIN_CONTENT_MATCHED" and
+                    r["option_suffix"] in ("", "TR") for r in reviewed), "source-only exact boundary")
+    require(tuple(sum(r["batch"] == f"L4-B{i}" for r in reviewed) for i in range(1, 8))
+            == (38, 90, 59, 0, 0, 0, 0), "supported exact cohort drift")
+    for path, sha in packet["reviewed_profiles"].items():
+        require(blob((ROOT / path).read_bytes()) == sha, "profile source lock drift")
+    print("STM32L4_GEOMETRY_CANDIDATE_PASS: 15 capacity cohorts; 449 exact identities")
+    print("STM32L4_DISPOSITION_PASS: 187 source-only L2 candidates; 262 retained L1")
 
 
 def pin_observation(raw):

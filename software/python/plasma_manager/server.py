@@ -94,6 +94,7 @@ _MANAGED_GET_PATTERNS = tuple(
         r"^/api/mock/runtime$",
         r"^/api/engineering/targets$",
         rf"^/api/jobs/{_SEGMENT}/files/{_SEGMENT}$",
+        rf"^/api/jobs/{_SEGMENT}/receipt$",
         rf"^/api/engineering/targets/{_SEGMENT}/{_SEGMENT}/api/status$",
         rf"^/api/engineering/targets/{_SEGMENT}/{_SEGMENT}/api/jobs/{_SEGMENT}/files/{_SEGMENT}$",
     )

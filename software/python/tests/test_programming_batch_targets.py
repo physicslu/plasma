@@ -119,24 +119,35 @@ class MultiplexGateway(FakeGateway):
                     self.resource_reservation = None
                     return self._resp(200, {'reservation': {'state': 'RELEASED'}})
                 return self._resp(200, {'reservation': dict(self.resource_reservation)})
-            if method == 'GET' and path.startswith('/api/status?site='):
+            if method == 'GET' and path == '/api/status':
                 status, headers, raw = super().relay(method, path, **kwargs)
+                payload = json.loads(raw)
                 if status == 200 and self.resource_reservation is not None:
-                    payload = json.loads(raw)
                     payload['ppu']['resource_reservation'] = {
                         key: value for key, value in self.resource_reservation.items()
                         if key != 'token'}
-                    return self._resp(status, payload)
-                return status, headers, raw
+                if not getattr(self, '_status_jobs_managed', False):
+                    for job_id, child in list(self.jobs.items())[-32:]:
+                        _, _, job_raw = child.relay('GET', '/api/status?job=' + job_id, **kwargs)
+                        job = json.loads(job_raw)['job']
+                        if job['state'] in ('queued', 'running'):
+                            next(row for row in payload['sites'] if row['site_id'] == job['site_id'])['latest_job'] = job
+                        else:
+                            payload['terminal_evidence'].append(job)
+                return self._resp(status, payload)
             if method == 'POST' and path == '/api/jobs':
+                command = json.loads(kwargs['body'])
+                assert len(command['jobs']) == 1
                 options = dict(self.job_kwargs)
                 if isinstance(self.job_final, list):
                     options['job_final'] = self.job_final[min(len(self.posts), len(self.job_final) - 1)]
                 child = FakeGateway(**options)
-                job_id = 'job-20261109-120000-%08x' % (0x0123abcd + len(self.posts))
+                job_id = command['jobs'][0]['job_id']
                 child._job_id = lambda: job_id
                 # Keep possibly-sent posts even when the answer is lost.
-                self.posts.append(json.loads(kwargs['body']))
+                self.posts.append({**command['jobs'][0],
+                                   **{key: command[key] for key in ('image_asset', 'asset_base64')
+                                      if key in command}})
                 self.jobs[job_id] = child
                 return child.relay(method, path, **kwargs)
             if method == 'GET' and path.startswith('/api/status?job='):
@@ -287,7 +298,7 @@ def test_two_ppus_each_run_their_own_sites(tmp_path):
     batches, workflow, gateways, _c = rig(tmp_path, aliases=("z2", "z2b"))
     started = batches.start_batch(with_start(workflow, [one("z2", 2, 3), one("z2b", 2)]))
     batch = batches.status_batch(started["batch"]["batch_id"])["batch"]
-    assert batch["outcome"] == "PASS" and batch["execution_status"] == "COMPLETED"
+    assert batch["outcome"] == "PASS" and batch["execution_status"] == "COMPLETED", batch
     assert units_of(batch) == [("z2", 2, "PASS", "FINISHED"), ("z2", 3, "PASS", "FINISHED"),
                                ("z2b", 2, "PASS", "FINISHED")]
     assert batch["counts"]["pass"] == 3 and batch["counts"]["sites"] == 3
@@ -761,7 +772,7 @@ def test_a_stop_mid_batch_leaves_the_running_site_alone_and_queues_nothing(tmp_p
 
     def relay(method, path, **kw):
         # The operator presses stop while the first Site's Job is running.
-        if method == "GET" and path.startswith("/api/status?job=") and not seen:
+        if method == "GET" and path == "/api/status" and gateways["z2"].posts and not seen:
             batch_id = next(iter(batches._batches))
             seen["view"] = batches.request_stop_batch(batch_id, {"stop": "STOP_QUEUING"})
             stopped.set()
@@ -801,7 +812,7 @@ def break_gateway(gateways, alias, exc):
     original = gateways[alias].relay
 
     def relay(method, path, **kw):
-        if method == "GET" and path.startswith("/api/status?site="):
+        if method == "GET" and path == "/api/status":
             raise exc
         return original(method, path, **kw)
 
@@ -984,9 +995,10 @@ def busy_site(gateway, site):
 
     def relay(method, path, **kw):
         status, headers, payload = original(method, path, **kw)
-        if method == "GET" and path == f"/api/status?site={site}":
+        if method == "GET" and path == "/api/status":
             data = json.loads(payload)
-            data["sites"][0].update(state="busy", current_job_id=f"job-site-{site}")
+            next(row for row in data["sites"] if row["site_id"] == site).update(
+                state="busy", current_job_id=f"job-site-{site}")
             payload = json.dumps(data).encode()
         return status, headers, payload
 
