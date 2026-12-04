@@ -43,6 +43,10 @@ PPU_PACKAGES = (
 # runtime ships no Catalog data and none of these Catalog-only modules; the
 # Server, Gateway and activation helper never import them.
 CATALOG_ONLY_MODULES = (
+    "plasma_web/catalog_engineering_display.py",
+    "plasma_web/catalog_product_projection.py",
+    "plasma_web/family_ready.py",
+    "plasma_web/physical_compatibility.py",
     "plasma_core/ic_support.py",
     "plasma_core/manufacturer_device_basic.py",
     "plasma_web/legacy_device_selector.py",

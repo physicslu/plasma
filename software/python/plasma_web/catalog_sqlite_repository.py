@@ -414,7 +414,7 @@ class CatalogSqliteShadowRepository:
         arbitrary qualification registry, live replacement or migration is accepted.
         """
         from .catalog_product_projection import project_product_display, project_product_qualification, project_product_record
-        from .legacy_device_selector import prepare_product_display
+        from .catalog_engineering_display import prepare_product_display
         from .programming_qualification import get_default_programming_qualification_registry
 
         if not isinstance(actor, str) or not actor.strip():

@@ -181,8 +181,8 @@ class VersionedProviderRegistryTests(unittest.TestCase):
         from plasma_web.legacy_device_selector import _device_search_payload
         candidates = BackendCandidateRegistry(self.catalog)
         with (
-            patch("plasma_web.legacy_device_selector.get_default_backend_candidate_registry", return_value=candidates),
-            patch("plasma_web.legacy_device_selector.get_default_openocd_provider_registry", return_value=self.provider),
+            patch("plasma_web.catalog_engineering_display.get_default_backend_candidate_registry", return_value=candidates),
+            patch("plasma_web.catalog_engineering_display.get_default_openocd_provider_registry", return_value=self.provider),
         ):
             for part, expected in (
                 ("STM32F103C8T6", "plasma-openocd"),
