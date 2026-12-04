@@ -26,9 +26,12 @@ module site_pin_axi #(
     parameter bit ENABLE_SWD = 1'b1,
     parameter bit ENABLE_UART = 1'b1,
     parameter bit ENABLE_SPI = 1'b1,
-    parameter bit ENABLE_IIC = 1'b1
+    parameter bit ENABLE_IIC = 1'b1,
+    parameter bit ENABLE_SPI_CLOCK_GUARD = 1'b0
 ) (
  input logic clk, rst_n, permit, fault, site_busy,
+ input logic clock_pending,
+ output logic clock_site_idle,
  input logic [15:0] awaddr, input logic awvalid, output logic awready,
  input logic [31:0] wdata, input logic [3:0] wstrb, input logic wvalid, output logic wready,
  output logic [1:0] bresp, output logic bvalid, input logic bready,
@@ -68,7 +71,14 @@ module site_pin_axi #(
  logic write_fire;
  assign write_fire = aw_pending && w_pending && !bvalid;
  // Present dynamic refusal conditions; each offset selects the ones it obeys.
- assign conditions = {!(done_q && !error_q), inflight_q || route_busy, native_lock,
+ // Clock changes and route/lease acquisition are mutually exclusive.
+ // Preserve the existing RESULT reason encoding (R_INFLIGHT).
+ wire clock_change = ENABLE_SPI_CLOCK_GUARD && clock_pending;
+ assign clock_site_idle = ENABLE_SPI_CLOCK_GUARD && safe && !site_busy &&
+                          !native_lock && !inflight_q && !route_busy &&
+                          active_route == 0 && shadow_q == 0 && gpio_dir == 0 &&
+                          !aw_pending && !w_pending && !bvalid && !awvalid && !wvalid;
+ assign conditions = {!(done_q && !error_q), inflight_q || route_busy || clock_change, native_lock,
                       site_busy, !safe};
  always_comb begin
    access_ok = strb_q == 4'hf;
