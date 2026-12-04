@@ -11,6 +11,7 @@ on:
       - "tools/engineering/contracts/plasma_engineering_dispatch_gate1b.py"
       - "scripts/tests/test_plasma_engineering_dispatch_gate1b.py"
       - "scripts/plasma_engineering_dispatch_v1.py"
+      - "tools/engineering/dispatch/plasma_engineering_dispatch_v1.py"
       - "specs/engineering-dispatch/**"
       - "docs/architecture/plasma-engineering-dispatch-v1.md"
   push:
@@ -21,6 +22,7 @@ on:
       - "tools/engineering/contracts/plasma_engineering_dispatch_gate1b.py"
       - "scripts/tests/test_plasma_engineering_dispatch_gate1b.py"
       - "scripts/plasma_engineering_dispatch_v1.py"
+      - "tools/engineering/dispatch/plasma_engineering_dispatch_v1.py"
       - "specs/engineering-dispatch/**"
       - "docs/architecture/plasma-engineering-dispatch-v1.md"
 

@@ -7,6 +7,8 @@ on:
     paths:
       - ".github/workflows/plasma-engineering-software-pr-pilot-contract.yml"
       - "scripts/plasma_engineering_software_pr_pilot.py"
+      - "scripts/plasma_engineering_dispatch_v1.py"
+      - "tools/engineering/dispatch/plasma_engineering_dispatch_v1.py"
       - "tools/engineering/contracts/plasma_engineering_software_pr_pilot.py"
       - "scripts/plasma_engineering_software_pr_broker.py"
       - "tools/engineering/contracts/plasma_engineering_software_pr_broker.py"
@@ -19,6 +21,8 @@ on:
     paths:
       - ".github/workflows/plasma-engineering-software-pr-pilot-contract.yml"
       - "scripts/plasma_engineering_software_pr_pilot.py"
+      - "scripts/plasma_engineering_dispatch_v1.py"
+      - "tools/engineering/dispatch/plasma_engineering_dispatch_v1.py"
       - "scripts/plasma_engineering_software_pr_broker.py"
       - "tools/engineering/contracts/plasma_engineering_software_pr_broker.py"
       - "tools/engineering/contracts/plasma_engineering_software_pr_pilot.py"

@@ -160,6 +160,7 @@ def main():
         require(new in text(old), "fixed canonical entrypoint missing")
     batch2_regression(data["migration"]["batch2"])
     batch2_regression(data["migration"]["batch3"], run_cloud=False)
+    batch3_dispositions(data)
     unresolved = [row["source"] for row in data["inventory"] if row["component"] == "review"]
     print(f"RAO ownership: PASS ({len(tracked)} tracked source/entrypoint files; {len(closure)} Bootstrap inputs; "
           f"{len(required)} known product-capable scripts; {len(unresolved)} migration holds)")
@@ -175,6 +176,9 @@ def batch2_regression(batch, *, run_cloud=True):
         for path in (old, new):
             if path.endswith(".py"):
                 compile(text(path), path, "exec")
+            elif path.endswith(".cjs"):
+                # Existing runtime contract exercises the Node module behavior.
+                require(bool(text(path).strip()), "empty JavaScript source: " + path)
             else:
                 subprocess.run(["bash", "-n", str(ROOT / path)], check=True, timeout=5)
             require((ROOT / path).stat().st_mode & 0o777 == int(mapping["mode"][-3:], 8),
@@ -187,6 +191,10 @@ def batch2_regression(batch, *, run_cloud=True):
                         f'_canonical = _Path(__file__).resolve().parents[1] / "{new}"\n'
                         '__file__ = str(_canonical)\n'
                         'exec(compile(_canonical.read_bytes(), __file__, "exec"))\n')
+        elif old.endswith(".cjs"):
+            expected = ('"use strict";\n'
+                        '// Fixed legacy entrypoint for the same-checkout engineering implementation.\n'
+                        f'module.exports = require("../{new}");\n')
         else:
             expected = ('#!/usr/bin/env bash\n'
                         '# RAO-3A-2: fixed legacy entrypoint, same-checkout implementation.\n'
@@ -210,6 +218,8 @@ def batch2_regression(batch, *, run_cloud=True):
         print(f'RAO-3A-2: {len(batch["mappings"])} fixed entrypoints, syntax, modes, routing and Cloud fixture PASS')
     else:
         for mapping in batch["mappings"]:
+            if mapping.get("acceptance") == "existing offline module tests":
+                continue  # Never invoke native inspection or resource operations here.
             def help_result(relative):
                 result = subprocess.run([sys.executable, "-B", str(ROOT / relative), "--help"],
                                         cwd=ROOT, capture_output=True, timeout=10)
@@ -218,6 +228,27 @@ def batch2_regression(batch, *, run_cloud=True):
             require(legacy == canonical and legacy[0] == 0 and not legacy[2],
                     "offline CLI help parity: " + mapping["legacy"])
         print(f'{batch["id"]}: {len(batch["mappings"])} fixed entrypoints, syntax, modes, routing and CLI help PASS')
+
+
+def batch3_dispositions(data):
+    batch = data["migration"]["batch3"]
+    moved = {m["legacy"] for m in batch["mappings"]}
+    retained = {m["source"] for m in batch["retained"]}
+    deferred = {m["source"] for m in data["migration"]["batch2"]["deferred"]}
+    require(not moved & retained and moved | retained == deferred and len(deferred) == 29,
+            "RAO-3A-3 disposition coverage mismatch")
+    rows = {m["source"]: m for m in data["inventory"]}
+    for item in batch["retained"]:
+        source = item["source"]
+        require(not rows[source].get("entrypoint_kind") and item["reason"] and
+                item["disposition"] == "retain-current-source", "invalid retained source: " + source)
+        # Historical audit identity, not a version allowlist. Future approved
+        # functional changes are not blocked merely because source bytes change.
+        require(re.fullmatch("[0-9a-f]{40}", item["baseline_blob_sha"]) is not None,
+                "missing retained baseline evidence: " + source)
+        require((ROOT / source).is_file() and not (ROOT / source).is_symlink(),
+                "retained source missing: " + source)
+    print(f"RAO-3A-3 disposition coverage: {len(moved)} moved + {len(retained)} retained = {len(deferred)}")
 
 
 def cloud_regression(mappings):

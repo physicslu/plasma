@@ -317,25 +317,25 @@
       "entrypoint_kind": "compatibility",
       "canonical_source": "tools/engineering/diagnostics/plasma_codex_device_permission_diagnostic.py"
     },
-    {"source": "scripts/plasma_codex_native_preflight.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma_codex_native_preflight.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/access/plasma_codex_native_preflight.py"},
     {"source": "scripts/plasma_codex_postmerge_dispatch.py", "component": "tools.engineering"},
     {"source": "scripts/plasma_codex_software_mvp.py", "component": "tools.engineering"},
     {"source": "scripts/plasma_cs_deploy_preflight.py", "component": "tools.qualification"},
     {"source": "scripts/plasma_development_codex_sandbox.py", "component": "tools.engineering"},
     {"source": "scripts/plasma_development_dispatch.py", "component": "tools.engineering"},
     {"source": "scripts/plasma_development_stage_transport.py", "component": "tools.engineering"},
-    {"source": "scripts/plasma_dispatch_run_tracking.cjs", "component": "tools.engineering"},
+    {"source": "scripts/plasma_dispatch_run_tracking.cjs", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/runtime/plasma_dispatch_run_tracking.cjs"},
     {
       "source": "scripts/plasma_engineering_activity.py",
       "component": "tools.engineering",
       "entrypoint_kind": "compatibility",
       "canonical_source": "tools/engineering/monitoring/plasma_engineering_activity.py"
     },
-    {"source": "scripts/plasma_engineering_claim_canary.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma_engineering_claim_canary.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/contracts/plasma_engineering_claim_canary.py"},
     {"source": "scripts/plasma_engineering_dispatch_gate1b.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/contracts/plasma_engineering_dispatch_gate1b.py"},
     {"source": "scripts/plasma_engineering_dispatch_gate1c.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/contracts/plasma_engineering_dispatch_gate1c.py"},
     {"source": "scripts/plasma_engineering_dispatch_gate1d.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/contracts/plasma_engineering_dispatch_gate1d.py"},
-    {"source": "scripts/plasma_engineering_dispatch_v1.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma_engineering_dispatch_v1.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/dispatch/plasma_engineering_dispatch_v1.py"},
     {"source": "scripts/plasma_engineering_gate1_executor.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/contracts/plasma_engineering_gate1_executor.py"},
     {
       "source": "scripts/plasma_engineering_hil.py",
@@ -349,15 +349,15 @@
       "entrypoint_kind": "compatibility",
       "canonical_source": "tools/engineering/monitoring/plasma_engineering_monitor.py"
     },
-    {"source": "scripts/plasma_engineering_runtime_v1.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma_engineering_runtime_v1.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/dispatch/plasma_engineering_runtime_v1.py"},
     {"source": "scripts/plasma_engineering_software_pr_broker.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/contracts/plasma_engineering_software_pr_broker.py"},
     {"source": "scripts/plasma_engineering_software_pr_pilot.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/contracts/plasma_engineering_software_pr_pilot.py"},
     {"source": "scripts/plasma_hil_a2_cpu_only.py", "component": "tools.diagnostics"},
     {"source": "scripts/plasma_hil_timing.py", "component": "tools.diagnostics"},
     {"source": "scripts/plasma_host_observe.py", "component": "tools.diagnostics"},
-    {"source": "scripts/plasma_hosted_workflow_dispatch.cjs", "component": "tools.engineering"},
+    {"source": "scripts/plasma_hosted_workflow_dispatch.cjs", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/runtime/plasma_hosted_workflow_dispatch.cjs"},
     {"source": "scripts/plasma_multi_protocol_host_build.py", "component": "tools.build.pl"},
-    {"source": "scripts/plasma_path2_persistent_lease.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma_path2_persistent_lease.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/runtime/plasma_path2_persistent_lease.py"},
     {
       "source": "scripts/plasma_path3_session_resume_probe.py",
       "component": "tools.engineering",
@@ -374,7 +374,7 @@
     {"source": "scripts/plasma_site2_root_module_audit.py", "component": "tools.diagnostics"},
     {"source": "scripts/plasma_swd_ab_path2.py", "component": "tools.diagnostics"},
     {"source": "scripts/plasma_swd_host_build.py", "component": "tools.build.pl"},
-    {"source": "scripts/plasma_trusted_z2_ci_artifact.py", "component": "tools.engineering"},
+    {"source": "scripts/plasma_trusted_z2_ci_artifact.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/runtime/plasma_trusted_z2_ci_artifact.py"},
     {"source": "scripts/plasma_vivado_host_build.py", "component": "tools.build.pl"},
     {"source": "scripts/plasma_wordport_program.py", "component": "tools.diagnostics"},
     {"source": "scripts/plasmactl", "component": "shared.cli"},
@@ -627,7 +627,15 @@
     {"source":"tools/engineering/contracts/plasma_engineering_dispatch_gate1b.py","component":"tools.engineering","entrypoint_kind":"canonical"},
     {"source":"tools/engineering/contracts/plasma_engineering_gate1_executor.py","component":"tools.engineering","entrypoint_kind":"canonical"},
     {"source":"tools/engineering/contracts/plasma_engineering_software_pr_pilot.py","component":"tools.engineering","entrypoint_kind":"canonical"},
-    {"source":"tools/engineering/contracts/plasma_engineering_software_pr_broker.py","component":"tools.engineering","entrypoint_kind":"canonical"}
+    {"source":"tools/engineering/contracts/plasma_engineering_software_pr_broker.py","component":"tools.engineering","entrypoint_kind":"canonical"},
+    {"source":"tools/engineering/contracts/plasma_engineering_claim_canary.py","component":"tools.engineering","entrypoint_kind":"canonical"},
+    {"source":"tools/engineering/runtime/plasma_path2_persistent_lease.py","component":"tools.engineering","entrypoint_kind":"canonical"},
+    {"source":"tools/engineering/runtime/plasma_trusted_z2_ci_artifact.py","component":"tools.engineering","entrypoint_kind":"canonical"},
+    {"source":"tools/engineering/runtime/plasma_dispatch_run_tracking.cjs","component":"tools.engineering","entrypoint_kind":"canonical"},
+    {"source":"tools/engineering/runtime/plasma_hosted_workflow_dispatch.cjs","component":"tools.engineering","entrypoint_kind":"canonical"},
+    {"source":"tools/engineering/access/plasma_codex_native_preflight.py","component":"tools.engineering","entrypoint_kind":"canonical"},
+    {"source":"tools/engineering/dispatch/plasma_engineering_dispatch_v1.py","component":"tools.engineering","entrypoint_kind":"canonical"},
+    {"source":"tools/engineering/dispatch/plasma_engineering_runtime_v1.py","component":"tools.engineering","entrypoint_kind":"canonical"}
   ],
   "source_to_artifact": {
     "bootstrap": {
@@ -1152,7 +1160,7 @@
     },
     "batch3": {
       "id": "RAO-3A-3",
-      "scope": "M02 six offline contract implementations; live Claim Canary held for trusted-path review; no execution authority change",
+      "scope": "M02–M06: 14 relocated and 15 retained with explicit reasons; no execution authority change; shared PR coordination recorded, not silently resolved",
       "baseline_source_sha": "cb3123e63b3a9a71b94fb46006a5e08800cee5a7",
       "callsite_inventory": "Known searchable callsites; external SWPC callers not verified",
       "mappings": [
@@ -1232,6 +1240,114 @@
             "docs/development/plasma-engineering-software-pr-pilot.md"
           ],
           "removal": "RAO-4 only after caller and signed-path retirement"
+        },
+        {
+          "legacy": "scripts/plasma_engineering_claim_canary.py",
+          "canonical": "tools/engineering/contracts/plasma_engineering_claim_canary.py",
+          "mode": "100644",
+          "baseline_blob_sha": "2473849cb937661c43a771c7fd9e4960d4fa247f",
+          "acceptance": "CLI help parity",
+          "callers": [
+            "scripts/tests/test_plasma_engineering_claim_canary.py",
+            "docs/development/plasma-engineering-claim-canary.md",
+            ".github/workflows/plasma-engineering-claim-canary.yml",
+            ".github/workflows/plasma-engineering-claim-canary-contract.yml"
+          ],
+          "removal": "RAO-4 only after caller and signed-path retirement"
+        },
+        {
+          "legacy": "scripts/plasma_path2_persistent_lease.py",
+          "canonical": "tools/engineering/runtime/plasma_path2_persistent_lease.py",
+          "mode": "100644",
+          "baseline_blob_sha": "35df952169b60151fa9349b2f3bcef4a4556037a",
+          "acceptance": "existing offline module tests",
+          "callers": [
+            "pl/tests/test_path2_persistent_fpga_lease.py",
+            ".github/workflows/plasma-engineering-runtime-dispatch.yml"
+          ],
+          "removal": "RAO-4 only after caller and signed-path retirement"
+        },
+        {
+          "legacy": "scripts/plasma_trusted_z2_ci_artifact.py",
+          "canonical": "tools/engineering/runtime/plasma_trusted_z2_ci_artifact.py",
+          "mode": "100644",
+          "baseline_blob_sha": "c2a684da7fbda7e3c1f967349fb2dcb9ab167346",
+          "acceptance": "CLI help parity",
+          "callers": [
+            "scripts/tests/test_plasma_trusted_z2_ci_artifact.py",
+            "software/python/tests/test_plasma_trusted_z2_owner_dispatch.py",
+            ".github/workflows/plasma-engineering-runtime-dispatch.yml"
+          ],
+          "removal": "RAO-4 only after caller and signed-path retirement"
+        },
+        {
+          "legacy": "scripts/plasma_dispatch_run_tracking.cjs",
+          "canonical": "tools/engineering/runtime/plasma_dispatch_run_tracking.cjs",
+          "mode": "100644",
+          "baseline_blob_sha": "0d756c72ad65d86e86e8811d3671163a9a8bda21",
+          "acceptance": "existing offline module tests",
+          "callers": [
+            "scripts/tests/test_plasma_engineering_runtime_v1.py",
+            ".github/workflows/plasma-engineering-runtime-dispatch.yml"
+          ],
+          "removal": "RAO-4 only after caller and signed-path retirement"
+        },
+        {
+          "legacy": "scripts/plasma_hosted_workflow_dispatch.cjs",
+          "canonical": "tools/engineering/runtime/plasma_hosted_workflow_dispatch.cjs",
+          "mode": "100644",
+          "baseline_blob_sha": "16e65dda16ba64b7d009572adfb942803e2a8f6b",
+          "acceptance": "existing offline module tests",
+          "callers": [
+            "scripts/tests/test_plasma_engineering_runtime_v1.py",
+            ".github/workflows/plasma-engineering-runtime-dispatch.yml"
+          ],
+          "removal": "RAO-4 only after caller and signed-path retirement"
+        },
+        {
+          "legacy": "scripts/plasma_codex_native_preflight.py",
+          "canonical": "tools/engineering/access/plasma_codex_native_preflight.py",
+          "mode": "100644",
+          "baseline_blob_sha": "af4968d554f575c8d9923ed066e353a1b3ae03e6",
+          "acceptance": "existing offline module tests",
+          "callers": [
+            "scripts/plasma_development_dispatch.py",
+            "scripts/tests/test_plasma_development_blocking.py",
+            "docs/development/plasma-codex-native-preflight.md",
+            ".github/workflows/plasma-engineering-runtime-dispatch.yml"
+          ],
+          "removal": "RAO-4 only after caller and signed-path retirement"
+        },
+        {
+          "legacy": "scripts/plasma_engineering_dispatch_v1.py",
+          "canonical": "tools/engineering/dispatch/plasma_engineering_dispatch_v1.py",
+          "mode": "100644",
+          "baseline_blob_sha": "b98142f2917cd6a74b6d194e088e19f5d72a249a",
+          "acceptance": "CLI help parity",
+          "callers": [
+            "scripts/plasma_development_dispatch.py",
+            "scripts/tests/test_plasma_engineering_dispatch_v1.py",
+            "scripts/plasma_engineering_runtime_v1.py",
+            ".github/workflows/plasma-engineering-runtime-dispatch.yml",
+            ".github/workflows/plasma-engineering-dispatch-contract.yml",
+            ".github/workflows/plasma-engineering-dispatch-gate1b-contract.yml",
+            ".github/workflows/plasma-engineering-gate1-executor-contract.yml",
+            ".github/workflows/plasma-engineering-software-pr-pilot-contract.yml"
+          ],
+          "removal": "RAO-4 only after caller and signed-path retirement"
+        },
+        {
+          "legacy": "scripts/plasma_engineering_runtime_v1.py",
+          "canonical": "tools/engineering/dispatch/plasma_engineering_runtime_v1.py",
+          "mode": "100644",
+          "baseline_blob_sha": "d364a807024dfe08ad0bf020d954aec3edaa6b71",
+          "acceptance": "CLI help parity",
+          "callers": [
+            "scripts/tests/test_plasma_engineering_runtime_v1.py",
+            "docs/architecture/plasma-engineering-runtime-dispatch-v1.md",
+            ".github/workflows/plasma-engineering-runtime-dispatch.yml"
+          ],
+          "removal": "RAO-4 only after caller and signed-path retirement"
         }
       ],
       "routing": [
@@ -1259,6 +1375,10 @@
             [
               "scripts/plasma_engineering_dispatch_gate1d.py",
               "tools/engineering/contracts/plasma_engineering_dispatch_gate1d.py"
+            ],
+            [
+              "scripts/plasma_engineering_claim_canary.py",
+              "tools/engineering/contracts/plasma_engineering_claim_canary.py"
             ]
           ]
         },
@@ -1268,6 +1388,10 @@
             [
               "scripts/plasma_engineering_dispatch_gate1d.py",
               "tools/engineering/contracts/plasma_engineering_dispatch_gate1d.py"
+            ],
+            [
+              "scripts/plasma_engineering_claim_canary.py",
+              "tools/engineering/contracts/plasma_engineering_claim_canary.py"
             ]
           ]
         },
@@ -1277,6 +1401,10 @@
             [
               "scripts/plasma_engineering_dispatch_gate1b.py",
               "tools/engineering/contracts/plasma_engineering_dispatch_gate1b.py"
+            ],
+            [
+              "scripts/plasma_engineering_dispatch_v1.py",
+              "tools/engineering/dispatch/plasma_engineering_dispatch_v1.py"
             ]
           ]
         },
@@ -1286,6 +1414,10 @@
             [
               "scripts/plasma_engineering_gate1_executor.py",
               "tools/engineering/contracts/plasma_engineering_gate1_executor.py"
+            ],
+            [
+              "scripts/plasma_engineering_dispatch_v1.py",
+              "tools/engineering/dispatch/plasma_engineering_dispatch_v1.py"
             ]
           ]
         },
@@ -1299,10 +1431,190 @@
             [
               "scripts/plasma_engineering_software_pr_broker.py",
               "tools/engineering/contracts/plasma_engineering_software_pr_broker.py"
+            ],
+            [
+              "scripts/plasma_engineering_dispatch_v1.py",
+              "tools/engineering/dispatch/plasma_engineering_dispatch_v1.py"
+            ]
+          ]
+        },
+        {
+          "workflow": ".github/workflows/plasma-engineering-runtime-dispatch.yml",
+          "pairs": [
+            [
+              "scripts/plasma_path2_persistent_lease.py",
+              "tools/engineering/runtime/plasma_path2_persistent_lease.py"
+            ],
+            [
+              "scripts/plasma_trusted_z2_ci_artifact.py",
+              "tools/engineering/runtime/plasma_trusted_z2_ci_artifact.py"
+            ],
+            [
+              "scripts/plasma_dispatch_run_tracking.cjs",
+              "tools/engineering/runtime/plasma_dispatch_run_tracking.cjs"
+            ],
+            [
+              "scripts/plasma_hosted_workflow_dispatch.cjs",
+              "tools/engineering/runtime/plasma_hosted_workflow_dispatch.cjs"
+            ],
+            [
+              "scripts/plasma_codex_native_preflight.py",
+              "tools/engineering/access/plasma_codex_native_preflight.py"
+            ],
+            [
+              "scripts/plasma_engineering_dispatch_v1.py",
+              "tools/engineering/dispatch/plasma_engineering_dispatch_v1.py"
+            ],
+            [
+              "scripts/plasma_engineering_runtime_v1.py",
+              "tools/engineering/dispatch/plasma_engineering_runtime_v1.py"
+            ]
+          ]
+        },
+        {
+          "workflow": ".github/workflows/plasma-engineering-dispatch-contract.yml",
+          "pairs": [
+            [
+              "scripts/plasma_engineering_dispatch_v1.py",
+              "tools/engineering/dispatch/plasma_engineering_dispatch_v1.py"
             ]
           ]
         }
-      ]
+      ],
+      "retained": [
+        {
+          "source": "scripts/experiments/plasma_candidate_dispatcher_branch_smoke.py",
+          "baseline_blob_sha": "12c7564ed391e743dc0d5ff67db3aa53f075f640",
+          "mode": "100644",
+          "work_package": "M04",
+          "disposition": "retain-current-source",
+          "reason": "Fixed /work candidate sandbox regression; coordinate shared Dispatcher tests in #1607 before changing fixture path."
+        },
+        {
+          "source": "scripts/plasma-codex-pilot-acceptance.py",
+          "baseline_blob_sha": "b5f64b225a8a88a89d7d8294a2ddab3d1a205bcc",
+          "mode": "100644",
+          "work_package": "M03",
+          "disposition": "retain-current-source",
+          "reason": "Historical evidence verifier quotes exact legacy source paths and bytes; keep entire four-file group without reactivating historical dispatch."
+        },
+        {
+          "source": "scripts/plasma-codex-pilot-contract.py",
+          "baseline_blob_sha": "f6a96fc793ea9d453ecbaf5767796bd889919e07",
+          "mode": "100644",
+          "work_package": "M03",
+          "disposition": "retain-current-source",
+          "reason": "Literal OUTER/INNER source and workflow evidence contract; keep original source."
+        },
+        {
+          "source": "scripts/plasma-codex-pilot-inner.sh",
+          "baseline_blob_sha": "09cc8db255852d850158a7a8b67c34aced748882",
+          "mode": "100644",
+          "work_package": "M03",
+          "disposition": "retain-current-source",
+          "reason": "Historical source-byte evidence input; wrapper would change quoted bytes."
+        },
+        {
+          "source": "scripts/plasma-codex-pilot.sh",
+          "baseline_blob_sha": "2d7533ad8a422fac4ce3b516ac4cf652d424b6a8",
+          "mode": "100644",
+          "work_package": "M03",
+          "disposition": "retain-current-source",
+          "reason": "Historical source-byte evidence input; wrapper would change quoted bytes."
+        },
+        {
+          "source": "scripts/plasma-codex-z2-login-contract.py",
+          "baseline_blob_sha": "4e39365bb3298d37b487509104ff8e5b37ea9e73",
+          "mode": "100644",
+          "work_package": "M03",
+          "disposition": "retain-current-source",
+          "reason": "Keep group bound to immutable HIL A2 source-path allowance and readiness consumer."
+        },
+        {
+          "source": "scripts/plasma-codex-z2-login-inner.sh",
+          "baseline_blob_sha": "57bc69cdcf83b4e17d3de2cf204482d02693548f",
+          "mode": "100644",
+          "work_package": "M03",
+          "disposition": "retain-current-source",
+          "reason": "Keep group bound to immutable HIL A2 source-path allowance and readiness consumer."
+        },
+        {
+          "source": "scripts/plasma-codex-z2-login.py",
+          "baseline_blob_sha": "2922bbbd1cd009381e8fe25b750597e25fb879b7",
+          "mode": "100644",
+          "work_package": "M03",
+          "disposition": "retain-current-source",
+          "reason": "HIL A2 r1 allow_repo_paths explicitly names real helper; prior RAO validator preserves it."
+        },
+        {
+          "source": "scripts/plasma-codex-z2-login.sh",
+          "baseline_blob_sha": "83959fde152d263c33a5ec6219cc5bea23db00ee",
+          "mode": "100644",
+          "work_package": "M03",
+          "disposition": "retain-current-source",
+          "reason": "Keep group bound to immutable HIL A2 source-path allowance and readiness consumer."
+        },
+        {
+          "source": "scripts/plasma_codex_benchmark_usage.py",
+          "baseline_blob_sha": "c837c52fb7d55a25b55ae8971cab8f49718fad66",
+          "mode": "100644",
+          "work_package": "M04",
+          "disposition": "retain-current-source",
+          "reason": "Open #1607 changes implementation and accounting tests; preserve concurrent PR ownership."
+        },
+        {
+          "source": "scripts/plasma_codex_postmerge_dispatch.py",
+          "baseline_blob_sha": "768b00ef789d19871d36769fa25f6a9ef26fd159",
+          "mode": "100644",
+          "work_package": "M03",
+          "disposition": "retain-current-source",
+          "reason": "Historical publisher exact source-path admission lists this implementation and MVP; no authority rewrite in RAO."
+        },
+        {
+          "source": "scripts/plasma_codex_software_mvp.py",
+          "baseline_blob_sha": "dfbf093ed02c187b41f8f0fd59bb4035b99e55a7",
+          "mode": "100644",
+          "work_package": "M03",
+          "disposition": "retain-current-source",
+          "reason": "Historical publisher source-path and evidence binding; retain with postmerge dispatch."
+        },
+        {
+          "source": "scripts/plasma_development_codex_sandbox.py",
+          "baseline_blob_sha": "b3123c12aeaaecb5f6344cbf479f3db6b2747574",
+          "mode": "100644",
+          "work_package": "M05",
+          "disposition": "retain-current-source",
+          "reason": "Legacy isolated sandbox fixture; shared Dispatcher static tests read literal implementation and #1607/#1605 modify those tests. Coordinate retirement instead of adding a wrapper to retired runtime behavior."
+        },
+        {
+          "source": "scripts/plasma_development_stage_transport.py",
+          "baseline_blob_sha": "1804a5550c106fcc18a0b3becdff241bb4755d3f",
+          "mode": "100644",
+          "work_package": "M05",
+          "disposition": "retain-current-source",
+          "reason": "Existing TODO calls for retirement/clarification of historical stage transport; offline and direct-root fixtures still reference it. Keep source while retirement is separately scoped."
+        },
+        {
+          "source": "scripts/plasma_development_dispatch.py",
+          "baseline_blob_sha": "bb0a0ab0cfb4387e55314bbc7127e0ff04f1b096",
+          "mode": "100644",
+          "work_package": "M06",
+          "disposition": "retain-current-source",
+          "reason": "Trusted live entry; #1607/#1605/#1117 all modify same implementation; no competing authority rewrite or shadow copy. Revisit after coordination."
+        }
+      ],
+      "coordination": {
+        "cbo1634": {
+          "head": "b82479daec1254dad286be008eaac4dcb147ee1b",
+          "delta": "Two commits touch controller runtime workflow, Vivado host build, docs and tests; no direct new RAO contract implementation overlap. Ownership manifest still shared across PRs."
+        },
+        "dispatcher_prs": [
+          1607,
+          1605,
+          1117
+        ],
+        "external_swpc_callers": "NOT_VERIFIED"
+      }
     }
   },
   "notes": "# RAO-2 Component ownership (migration planning only)\nThis inventory is a source ownership and migration-planning contract, not a\nnew execution allowlist or product packager. The existing CBO-1A dependency\nboundary remains authoritative for CI routing. No product code, install paths,\nBundle v3, Root policy, CLI, or Path 2/3 authority is changed.\nThe manifest enumerates every tracked scripts file at the pinned baseline.\nComponent destinations are proposals, not proof that a script is safe to move.\nController wheelhouse is a dual-use source shipped as manager/prepare-venv.py. Only known shipment\nclosures are checked, not all possible artifacts or dynamic imports. Product\ncapable means it may ship, not that every member ships. The factory Bootstrap,\nfull-copy runtime, PS kit, and Engine admission inputs remain owned by their\nexisting executable inventories. The OPP diagnostic source kit is separate.\nController and PPU share Python sources today; neither package splitting nor\nCatalog promotion is included here.\nA source move must preserve existing installed paths and consumers, update\nthe actual packager/CI input mapping and verify source and artifact identity.\nPath 2 currently admits Python under scripts/, pl/, software/ and the\nscripts/plasmactl Bash entrypoint; tools/ is not automatically admitted.\nDo not widen that authority, relocate the trusted entrypoint or duplicate\nbuild logic merely for directory cleanup. Path 3 retains its exact Work Order\nand sandbox; shared tools are called only where already authorized.\nMigration sequence: classify and verify first, then non-shipping tools;\nboard configurations; Controller packaging; PS control plane/Root; shared\nPython/Catalog only if justified. Existing entrypoints remain until a separately\napproved migration preserves callers. SWPC new physical paths and full\ndynamic dependency closure remain unverified.",
