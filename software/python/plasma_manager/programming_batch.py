@@ -91,7 +91,7 @@ from pathlib import Path
 from typing import Any, Callable, Generator, Mapping
 
 from .programming import (
-    SHARED_CONTROL_FAILURE, TARGET_NOT_READY, TARGET_STATE_UNAVAILABLE,
+    MAX_SITES_PER_BATCH, SHARED_CONTROL_FAILURE, TARGET_NOT_READY, TARGET_STATE_UNAVAILABLE,
     TARGET_TRANSACTION_UNKNOWN, BatchPreparation, BundleProgrammingWorkflow, JOB_TERMINAL,
     PROGRAMMING, SITE_DENIED_BEFORE_HARDWARE, ProgrammingError, _m0_timing,
 )
@@ -117,7 +117,6 @@ RELEASE_RECHECK_S = 0.5
 #: means another Execution Owner, which is paused for, never waited out.
 RELEASE_PENDING_REASONS = frozenset({"SITE_NOT_READY_OR_BUSY"})
 MAX_TARGETS = 32
-MAX_SITES_PER_BATCH = 64
 STOP_TOKEN = "STOP_QUEUING"
 MAX_BATCHES_RETAINED = 32
 BATCH_TERMINAL = frozenset({"PASS", "FAIL", "PARTIAL", "OUTCOME_UNKNOWN", "BLOCKED"})
