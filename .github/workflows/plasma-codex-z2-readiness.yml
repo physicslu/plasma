@@ -7,7 +7,6 @@ on:
   pull_request:
     paths:
       - ".github/workflows/plasma-codex-z2-readiness.yml"
-      - "scripts/plasma-codex-z2-readiness*"
       - "tools/engineering/diagnostics/plasma-codex-z2-readiness*"
       - "scripts/tests/test-plasma-codex-z2-readiness.py"
       - "docs/development/plasma-codex-z2-readiness.md"
@@ -15,7 +14,6 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/plasma-codex-z2-readiness.yml"
-      - "scripts/plasma-codex-z2-readiness*"
       - "tools/engineering/diagnostics/plasma-codex-z2-readiness*"
       - "docs/development/plasma-codex-z2-readiness.md"
 
@@ -40,10 +38,10 @@ jobs:
         run: |
           set -euo pipefail
           python3 tools/engineering/diagnostics/plasma-codex-z2-readiness-contract.py check
-          python3 scripts/plasma-codex-z2-readiness.py --self-test
+          python3 tools/engineering/diagnostics/plasma-codex-z2-readiness.py --self-test
           python3 scripts/tests/test-plasma-codex-z2-readiness.py
-          python3 -m py_compile scripts/plasma-codex-z2-readiness*.py tools/engineering/diagnostics/plasma-codex-z2-readiness-contract.py
-          bash -n scripts/plasma-codex-z2-readiness.sh scripts/plasma-codex-z2-readiness-inner.sh
+          python3 -m py_compile tools/engineering/diagnostics/plasma-codex-z2-readiness*.py
+          bash -n tools/engineering/diagnostics/plasma-codex-z2-readiness.sh tools/engineering/diagnostics/plasma-codex-z2-readiness-inner.sh
 
   authorize:
     if: >-
@@ -106,7 +104,7 @@ jobs:
           test -z "$(git status --porcelain)"
       - name: Execute fixed read-only SSH-only PS/PL readiness in monitored tmux
         shell: bash
-        run: bash scripts/plasma-codex-z2-readiness.sh
+        run: bash tools/engineering/diagnostics/plasma-codex-z2-readiness.sh
       - name: Summarize sanitized evidence status
         if: always()
         shell: bash

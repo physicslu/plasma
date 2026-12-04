@@ -7,7 +7,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-SCRIPT = Path(__file__).resolve().parents[1] / "plasma-codex-z2-readiness.py"
+SCRIPT = Path(__file__).resolve().parents[2] / "tools/engineering/diagnostics/plasma-codex-z2-readiness.py"
 SPEC = importlib.util.spec_from_file_location("z2_readiness", SCRIPT)
 assert SPEC and SPEC.loader
 subject = importlib.util.module_from_spec(SPEC)

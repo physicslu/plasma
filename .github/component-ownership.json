@@ -256,24 +256,6 @@
     {"source": "scripts/plasma-codex-z2-login.py", "component": "tools.engineering"},
     {"source": "scripts/plasma-codex-z2-login.sh", "component": "tools.engineering"},
     {
-      "source": "scripts/plasma-codex-z2-readiness-inner.sh",
-      "component": "tools.engineering",
-      "entrypoint_kind": "compatibility",
-      "canonical_source": "tools/engineering/diagnostics/plasma-codex-z2-readiness-inner.sh"
-    },
-    {
-      "source": "scripts/plasma-codex-z2-readiness.py",
-      "component": "tools.engineering",
-      "entrypoint_kind": "compatibility",
-      "canonical_source": "tools/engineering/diagnostics/plasma-codex-z2-readiness.py"
-    },
-    {
-      "source": "scripts/plasma-codex-z2-readiness.sh",
-      "component": "tools.engineering",
-      "entrypoint_kind": "compatibility",
-      "canonical_source": "tools/engineering/diagnostics/plasma-codex-z2-readiness.sh"
-    },
-    {
       "source": "scripts/plasma-engineering-monitor.sh",
       "component": "tools.engineering",
       "entrypoint_kind": "compatibility",
@@ -887,7 +869,9 @@
             "scripts/plasma-codex-z2-readiness-contract.py",
             ".github/workflows/plasma-codex-z2-readiness.yml"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "Historical SSH-only readiness workflow and helper chain use direct canonical paths. Immutable HIL A2 login helper remains at its original source path; retired issue-comment route stays disabled."
         },
         {
           "legacy": "scripts/plasma-codex-z2-readiness.py",
@@ -899,7 +883,9 @@
             "scripts/tests/test-plasma-codex-z2-readiness.py",
             ".github/workflows/plasma-codex-z2-readiness.yml"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "Historical SSH-only readiness workflow and helper chain use direct canonical paths. Immutable HIL A2 login helper remains at its original source path; retired issue-comment route stays disabled."
         },
         {
           "legacy": "scripts/plasma-codex-z2-readiness.sh",
@@ -909,7 +895,9 @@
             "scripts/plasma-codex-z2-readiness-contract.py",
             ".github/workflows/plasma-codex-z2-readiness.yml"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "Historical SSH-only readiness workflow and helper chain use direct canonical paths. Immutable HIL A2 login helper remains at its original source path; retired issue-comment route stays disabled."
         },
         {
           "legacy": "scripts/plasma_engineering_hil.py",
