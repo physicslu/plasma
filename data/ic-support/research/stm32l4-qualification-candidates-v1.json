@@ -23,7 +23,402 @@
     "match_rule": "Exact filename grammar: expand parenthesized alternatives and temperature wildcard x; allow terminal TR. Do not infer other ordering options or electrical equivalence.",
     "filename_match_count": 444,
     "unmatched_count": 5,
-    "ambiguous_count": 0
+    "ambiguous_count": 0,
+    "observed_files": {
+      "mcu/STM32L412C8Tx.xml": {
+        "git_blob_sha1": "4bfde6cdf51c1994c466d4381e1f59adf9232f9d",
+        "package": "LQFP48",
+        "die": "DIE464",
+        "flash_kib": 64,
+        "ram_kib": 40,
+        "PA13": {
+          "position": "34",
+          "debug_signal_observed": true
+        },
+        "PA14": {
+          "position": "37",
+          "debug_signal_observed": true
+        }
+      },
+      "mcu/STM32L412C8Ux.xml": {
+        "git_blob_sha1": "3090c15afe5d4aeb1167da7b7e497540522b0840",
+        "package": "UFQFPN48",
+        "die": "DIE464",
+        "flash_kib": 64,
+        "ram_kib": 40,
+        "PA13": {
+          "position": "34",
+          "debug_signal_observed": true
+        },
+        "PA14": {
+          "position": "37",
+          "debug_signal_observed": true
+        }
+      },
+      "mcu/STM32L412CBTx.xml": {
+        "git_blob_sha1": "641a75596cc02abd7e514df59ad871aebfaae6da",
+        "package": "LQFP48",
+        "die": "DIE464",
+        "flash_kib": 128,
+        "ram_kib": 40,
+        "PA13": {
+          "position": "34",
+          "debug_signal_observed": true
+        },
+        "PA14": {
+          "position": "37",
+          "debug_signal_observed": true
+        }
+      },
+      "mcu/STM32L412CBTxP.xml": {
+        "git_blob_sha1": "734e3eccaf1e607a9ba7acb3ab80749d996a1bac",
+        "package": "LQFP48",
+        "die": "DIE464",
+        "flash_kib": 128,
+        "ram_kib": 40,
+        "PA13": {
+          "position": "34",
+          "debug_signal_observed": true
+        },
+        "PA14": {
+          "position": "37",
+          "debug_signal_observed": true
+        }
+      },
+      "mcu/STM32L412CBUx.xml": {
+        "git_blob_sha1": "548e1382daa7df38ac47a28e75b9a36632c04ee5",
+        "package": "UFQFPN48",
+        "die": "DIE464",
+        "flash_kib": 128,
+        "ram_kib": 40,
+        "PA13": {
+          "position": "34",
+          "debug_signal_observed": true
+        },
+        "PA14": {
+          "position": "37",
+          "debug_signal_observed": true
+        }
+      },
+      "mcu/STM32L412CBUxP.xml": {
+        "git_blob_sha1": "27057ace7c08820c7a3368b6a3d5eb6808a5063e",
+        "package": "UFQFPN48",
+        "die": "DIE464",
+        "flash_kib": 128,
+        "ram_kib": 40,
+        "PA13": {
+          "position": "34",
+          "debug_signal_observed": true
+        },
+        "PA14": {
+          "position": "37",
+          "debug_signal_observed": true
+        }
+      },
+      "mcu/STM32L412K8Tx.xml": {
+        "git_blob_sha1": "7296f63785863097c75895e2302495a6e0146b11",
+        "package": "LQFP32",
+        "die": "DIE464",
+        "flash_kib": 64,
+        "ram_kib": 40,
+        "PA13": {
+          "position": "23",
+          "debug_signal_observed": true
+        },
+        "PA14": {
+          "position": "24",
+          "debug_signal_observed": true
+        }
+      },
+      "mcu/STM32L412K8Ux.xml": {
+        "git_blob_sha1": "7a08248022679a8a824ae28a8a7a2daa0c26095b",
+        "package": "UFQFPN32",
+        "die": "DIE464",
+        "flash_kib": 64,
+        "ram_kib": 40,
+        "PA13": {
+          "position": "23",
+          "debug_signal_observed": true
+        },
+        "PA14": {
+          "position": "24",
+          "debug_signal_observed": true
+        }
+      },
+      "mcu/STM32L412KBTx.xml": {
+        "git_blob_sha1": "401c6896c54884376fd2d1c8406774e82d236a52",
+        "package": "LQFP32",
+        "die": "DIE464",
+        "flash_kib": 128,
+        "ram_kib": 40,
+        "PA13": {
+          "position": "23",
+          "debug_signal_observed": true
+        },
+        "PA14": {
+          "position": "24",
+          "debug_signal_observed": true
+        }
+      },
+      "mcu/STM32L412KBUx.xml": {
+        "git_blob_sha1": "f7b570199bf304f4fd617b9f518be8f9f0eff25c",
+        "package": "UFQFPN32",
+        "die": "DIE464",
+        "flash_kib": 128,
+        "ram_kib": 40,
+        "PA13": {
+          "position": "23",
+          "debug_signal_observed": true
+        },
+        "PA14": {
+          "position": "24",
+          "debug_signal_observed": true
+        }
+      },
+      "mcu/STM32L412R8Ix.xml": {
+        "git_blob_sha1": "9d9d40f5a1a4df729788e4299259a59538f0ef4c",
+        "package": "UFBGA64",
+        "die": "DIE464",
+        "flash_kib": 64,
+        "ram_kib": 40,
+        "PA13": {
+          "position": "A8",
+          "debug_signal_observed": true
+        },
+        "PA14": {
+          "position": "A7",
+          "debug_signal_observed": true
+        }
+      },
+      "mcu/STM32L412R8Tx.xml": {
+        "git_blob_sha1": "552bca4775250de5603d3255b6a19a73120e1705",
+        "package": "LQFP64",
+        "die": "DIE464",
+        "flash_kib": 64,
+        "ram_kib": 40,
+        "PA13": {
+          "position": "46",
+          "debug_signal_observed": true
+        },
+        "PA14": {
+          "position": "49",
+          "debug_signal_observed": true
+        }
+      },
+      "mcu/STM32L412RBIx.xml": {
+        "git_blob_sha1": "eccab91075396eb899bad97a077b52b7a894cb52",
+        "package": "UFBGA64",
+        "die": "DIE464",
+        "flash_kib": 128,
+        "ram_kib": 40,
+        "PA13": {
+          "position": "A8",
+          "debug_signal_observed": true
+        },
+        "PA14": {
+          "position": "A7",
+          "debug_signal_observed": true
+        }
+      },
+      "mcu/STM32L412RBIxP.xml": {
+        "git_blob_sha1": "259ecf71667e21505c4171877da1906e25a2f4c1",
+        "package": "UFBGA64",
+        "die": "DIE464",
+        "flash_kib": 128,
+        "ram_kib": 40,
+        "PA13": {
+          "position": "A8",
+          "debug_signal_observed": true
+        },
+        "PA14": {
+          "position": "A7",
+          "debug_signal_observed": true
+        }
+      },
+      "mcu/STM32L412RBTx.xml": {
+        "git_blob_sha1": "3c98af9e6ba3cc9feb04fe9a663fb006784cc3e8",
+        "package": "LQFP64",
+        "die": "DIE464",
+        "flash_kib": 128,
+        "ram_kib": 40,
+        "PA13": {
+          "position": "46",
+          "debug_signal_observed": true
+        },
+        "PA14": {
+          "position": "49",
+          "debug_signal_observed": true
+        }
+      },
+      "mcu/STM32L412RBTxP.xml": {
+        "git_blob_sha1": "fa1cc60dc6e8cbab2adb528ef99264a752b196cf",
+        "package": "LQFP64",
+        "die": "DIE464",
+        "flash_kib": 128,
+        "ram_kib": 40,
+        "PA13": {
+          "position": "46",
+          "debug_signal_observed": true
+        },
+        "PA14": {
+          "position": "49",
+          "debug_signal_observed": true
+        }
+      },
+      "mcu/STM32L412T8Yx.xml": {
+        "git_blob_sha1": "ceba1c19288f8f038dd00d890cfdd0020aaa2dab",
+        "package": "WLCSP36",
+        "die": "DIE464",
+        "flash_kib": 64,
+        "ram_kib": 40,
+        "PA13": {
+          "position": "B2",
+          "debug_signal_observed": true
+        },
+        "PA14": {
+          "position": "A2",
+          "debug_signal_observed": true
+        }
+      },
+      "mcu/STM32L412TBYx.xml": {
+        "git_blob_sha1": "a5e326ae9fd8a959ab6c83fb8064cca605bdf747",
+        "package": "WLCSP36",
+        "die": "DIE464",
+        "flash_kib": 128,
+        "ram_kib": 40,
+        "PA13": {
+          "position": "B2",
+          "debug_signal_observed": true
+        },
+        "PA14": {
+          "position": "A2",
+          "debug_signal_observed": true
+        }
+      },
+      "mcu/STM32L412TBYxP.xml": {
+        "git_blob_sha1": "2ea1fc50428b6cded20588c4889c61088dacb128",
+        "package": "WLCSP36",
+        "die": "DIE464",
+        "flash_kib": 128,
+        "ram_kib": 40,
+        "PA13": {
+          "position": "B2",
+          "debug_signal_observed": true
+        },
+        "PA14": {
+          "position": "A2",
+          "debug_signal_observed": true
+        }
+      },
+      "mcu/STM32L422CBTx.xml": {
+        "git_blob_sha1": "99834923da67bfb19fb71aa96027ca25dd59fc82",
+        "package": "LQFP48",
+        "die": "DIE464",
+        "flash_kib": 128,
+        "ram_kib": 40,
+        "PA13": {
+          "position": "34",
+          "debug_signal_observed": true
+        },
+        "PA14": {
+          "position": "37",
+          "debug_signal_observed": true
+        }
+      },
+      "mcu/STM32L422CBUx.xml": {
+        "git_blob_sha1": "29c8de1f206eb5f3558fcbf0e167776220029631",
+        "package": "UFQFPN48",
+        "die": "DIE464",
+        "flash_kib": 128,
+        "ram_kib": 40,
+        "PA13": {
+          "position": "34",
+          "debug_signal_observed": true
+        },
+        "PA14": {
+          "position": "37",
+          "debug_signal_observed": true
+        }
+      },
+      "mcu/STM32L422KBTx.xml": {
+        "git_blob_sha1": "3938e5d817053d47217813d3a32a79decf117677",
+        "package": "LQFP32",
+        "die": "DIE464",
+        "flash_kib": 128,
+        "ram_kib": 40,
+        "PA13": {
+          "position": "23",
+          "debug_signal_observed": true
+        },
+        "PA14": {
+          "position": "24",
+          "debug_signal_observed": true
+        }
+      },
+      "mcu/STM32L422KBUx.xml": {
+        "git_blob_sha1": "03fa99242f2aed93c880ee03fc95ac2c510b2fca",
+        "package": "UFQFPN32",
+        "die": "DIE464",
+        "flash_kib": 128,
+        "ram_kib": 40,
+        "PA13": {
+          "position": "23",
+          "debug_signal_observed": true
+        },
+        "PA14": {
+          "position": "24",
+          "debug_signal_observed": true
+        }
+      },
+      "mcu/STM32L422RBIx.xml": {
+        "git_blob_sha1": "422f065d7e84b5c51f02d866b19f2410cb7033fb",
+        "package": "UFBGA64",
+        "die": "DIE464",
+        "flash_kib": 128,
+        "ram_kib": 40,
+        "PA13": {
+          "position": "A8",
+          "debug_signal_observed": true
+        },
+        "PA14": {
+          "position": "A7",
+          "debug_signal_observed": true
+        }
+      },
+      "mcu/STM32L422RBTx.xml": {
+        "git_blob_sha1": "8853532cb7ab67569133d0d3cd68abef5dd40ea2",
+        "package": "LQFP64",
+        "die": "DIE464",
+        "flash_kib": 128,
+        "ram_kib": 40,
+        "PA13": {
+          "position": "46",
+          "debug_signal_observed": true
+        },
+        "PA14": {
+          "position": "49",
+          "debug_signal_observed": true
+        }
+      },
+      "mcu/STM32L422TBYx.xml": {
+        "git_blob_sha1": "617687446037e4c2e7cba2e33891135bf7fe4188",
+        "package": "WLCSP36",
+        "die": "DIE464",
+        "flash_kib": 128,
+        "ram_kib": 40,
+        "PA13": {
+          "position": "B2",
+          "debug_signal_observed": true
+        },
+        "PA14": {
+          "position": "A2",
+          "debug_signal_observed": true
+        }
+      }
+    },
+    "observed_file_count": 26,
+    "content_matched_icpn_count": 43,
+    "content_mismatch_icpn_count": 0
   },
   "batch_counts": {
     "L4-B1": 43,
@@ -55,9 +450,10 @@
           "git_blob_sha1": "4bfde6cdf51c1994c466d4381e1f59adf9232f9d"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L412C8T6TR",
@@ -78,9 +474,10 @@
           "git_blob_sha1": "4bfde6cdf51c1994c466d4381e1f59adf9232f9d"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L412C8U6",
@@ -101,9 +498,10 @@
           "git_blob_sha1": "3090c15afe5d4aeb1167da7b7e497540522b0840"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L412C8U6TR",
@@ -124,9 +522,10 @@
           "git_blob_sha1": "3090c15afe5d4aeb1167da7b7e497540522b0840"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L412CBT3",
@@ -147,9 +546,10 @@
           "git_blob_sha1": "641a75596cc02abd7e514df59ad871aebfaae6da"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L412CBT3TR",
@@ -170,9 +570,10 @@
           "git_blob_sha1": "641a75596cc02abd7e514df59ad871aebfaae6da"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L412CBT6",
@@ -193,9 +594,10 @@
           "git_blob_sha1": "641a75596cc02abd7e514df59ad871aebfaae6da"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L412CBT6P",
@@ -216,9 +618,10 @@
           "git_blob_sha1": "734e3eccaf1e607a9ba7acb3ab80749d996a1bac"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L412CBT6TR",
@@ -239,9 +642,10 @@
           "git_blob_sha1": "641a75596cc02abd7e514df59ad871aebfaae6da"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L412CBU6",
@@ -262,9 +666,10 @@
           "git_blob_sha1": "548e1382daa7df38ac47a28e75b9a36632c04ee5"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L412CBU6P",
@@ -285,9 +690,10 @@
           "git_blob_sha1": "27057ace7c08820c7a3368b6a3d5eb6808a5063e"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L412CBU6TR",
@@ -308,9 +714,10 @@
           "git_blob_sha1": "548e1382daa7df38ac47a28e75b9a36632c04ee5"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L412K8T6",
@@ -331,9 +738,10 @@
           "git_blob_sha1": "7296f63785863097c75895e2302495a6e0146b11"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L412K8T6TR",
@@ -354,9 +762,10 @@
           "git_blob_sha1": "7296f63785863097c75895e2302495a6e0146b11"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L412K8U6",
@@ -377,9 +786,10 @@
           "git_blob_sha1": "7a08248022679a8a824ae28a8a7a2daa0c26095b"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L412K8U6TR",
@@ -400,9 +810,10 @@
           "git_blob_sha1": "7a08248022679a8a824ae28a8a7a2daa0c26095b"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L412KBT3",
@@ -423,9 +834,10 @@
           "git_blob_sha1": "401c6896c54884376fd2d1c8406774e82d236a52"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L412KBT3TR",
@@ -446,9 +858,10 @@
           "git_blob_sha1": "401c6896c54884376fd2d1c8406774e82d236a52"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L412KBT6",
@@ -469,9 +882,10 @@
           "git_blob_sha1": "401c6896c54884376fd2d1c8406774e82d236a52"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L412KBT6TR",
@@ -492,9 +906,10 @@
           "git_blob_sha1": "401c6896c54884376fd2d1c8406774e82d236a52"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L412KBU3",
@@ -515,9 +930,10 @@
           "git_blob_sha1": "f7b570199bf304f4fd617b9f518be8f9f0eff25c"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L412KBU6",
@@ -538,9 +954,10 @@
           "git_blob_sha1": "f7b570199bf304f4fd617b9f518be8f9f0eff25c"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L412KBU6TR",
@@ -561,9 +978,10 @@
           "git_blob_sha1": "f7b570199bf304f4fd617b9f518be8f9f0eff25c"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L412R8I6",
@@ -584,9 +1002,10 @@
           "git_blob_sha1": "9d9d40f5a1a4df729788e4299259a59538f0ef4c"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L412R8T6",
@@ -607,9 +1026,10 @@
           "git_blob_sha1": "552bca4775250de5603d3255b6a19a73120e1705"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L412R8T6TR",
@@ -630,9 +1050,10 @@
           "git_blob_sha1": "552bca4775250de5603d3255b6a19a73120e1705"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L412RBI6",
@@ -653,9 +1074,10 @@
           "git_blob_sha1": "eccab91075396eb899bad97a077b52b7a894cb52"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L412RBI6P",
@@ -676,9 +1098,10 @@
           "git_blob_sha1": "259ecf71667e21505c4171877da1906e25a2f4c1"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L412RBT3",
@@ -699,9 +1122,10 @@
           "git_blob_sha1": "3c98af9e6ba3cc9feb04fe9a663fb006784cc3e8"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L412RBT6",
@@ -722,9 +1146,10 @@
           "git_blob_sha1": "3c98af9e6ba3cc9feb04fe9a663fb006784cc3e8"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L412RBT6P",
@@ -745,9 +1170,10 @@
           "git_blob_sha1": "fa1cc60dc6e8cbab2adb528ef99264a752b196cf"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L412RBT6TR",
@@ -768,9 +1194,10 @@
           "git_blob_sha1": "3c98af9e6ba3cc9feb04fe9a663fb006784cc3e8"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L412T8Y6TR",
@@ -791,9 +1218,10 @@
           "git_blob_sha1": "ceba1c19288f8f038dd00d890cfdd0020aaa2dab"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L412TBY3TR",
@@ -814,9 +1242,10 @@
           "git_blob_sha1": "a5e326ae9fd8a959ab6c83fb8064cca605bdf747"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L412TBY6PTR",
@@ -837,9 +1266,10 @@
           "git_blob_sha1": "2ea1fc50428b6cded20588c4889c61088dacb128"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L412TBY6TR",
@@ -860,9 +1290,10 @@
           "git_blob_sha1": "a5e326ae9fd8a959ab6c83fb8064cca605bdf747"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L422CBT6",
@@ -883,9 +1314,10 @@
           "git_blob_sha1": "99834923da67bfb19fb71aa96027ca25dd59fc82"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L422CBU6",
@@ -906,9 +1338,10 @@
           "git_blob_sha1": "29c8de1f206eb5f3558fcbf0e167776220029631"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L422KBT6",
@@ -929,9 +1362,10 @@
           "git_blob_sha1": "3938e5d817053d47217813d3a32a79decf117677"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L422KBU6",
@@ -952,9 +1386,10 @@
           "git_blob_sha1": "03fa99242f2aed93c880ee03fc95ac2c510b2fca"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L422RBI6",
@@ -975,9 +1410,10 @@
           "git_blob_sha1": "422f065d7e84b5c51f02d866b19f2410cb7033fb"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L422RBT6",
@@ -998,9 +1434,10 @@
           "git_blob_sha1": "8853532cb7ab67569133d0d3cd68abef5dd40ea2"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L422TBY6TR",
@@ -1021,9 +1458,10 @@
           "git_blob_sha1": "617687446037e4c2e7cba2e33891135bf7fe4188"
         }
       ],
-      "pin_evidence_state": "FILENAME_ONLY_NOT_REVIEWED",
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
       "qualification_state": "PENDING_REVIEW",
-      "catalog_promotion_authorized": false
+      "catalog_promotion_authorized": false,
+      "pin_content_issues": []
     },
     {
       "icpn": "STM32L431CBT3",
@@ -10344,5 +10782,52 @@
     "No new supported provider, L2 promotion, physical operation, or installed runtime authority.",
     "Unmatched exact variants require manufacturer-specific evidence; no substitution by prefix.",
     "No engine compilation, deployment or hardware."
-  ]
+  ],
+  "official_document_discovery": {
+    "L4_B1": {
+      "reference_manual": {
+        "document": "RM0394 Rev 5",
+        "url": "https://www.st.com/resource/en/reference_manual/rm0394-stm32l41xxx42xxx43xxx44xxx45xxx46xxx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf",
+        "observed_scope": "Indexed Rev 5 text, section 3 and Table 8: single bank, 2 KiB erase pages, 8-byte programming with ECC; full PDF access and screenshot failed; raw PDF SHA256 not attested."
+      },
+      "errata": {
+        "document": "ES0456 Rev 6 (November 2024)",
+        "url": "https://www.st.com/resource/en/errata_sheet/es0456-stm32l412xx422xb-device-errata-stmicroelectronics.pdf",
+        "observed_scope": "PDF text plus visual pages 1, 2, 9; Table 1 covers L412 and L422 base devices; Table 2 only REV_ID 0x1000; §§2.2.2, 2.2.6, 2.2.7, 2.2.10, 2.2.11, 2.2.12 and 2.3.1 relevant to debug, SMPS, ECC, SRAM and protection. Raw PDF SHA256 not attested."
+      }
+    }
+  },
+  "source_review_discovery": {
+    "pinned_openocd_files": {
+      "tcl/target/stm32l4x.cfg": "db31149b17dc9195f397dd4c34d4bfaa8f5f429c",
+      "src/flash/nor/stm32l4x.c": "efdbccb3c189acc661633b005e2c11ba02950379",
+      "src/flash/nor/stm32l4x.h": "7ee62d6636c9c353b67c50da403f54c96b4d5a5e",
+      "src/target/target.c": "b1e28f0087ff5c94b2c77faebb7607705338777f"
+    },
+    "L4_B1": {
+      "device_id": "0x464",
+      "revision_intersection": [
+        "0x1000"
+      ],
+      "main_flash_geometry_candidates": [
+        {
+          "size_bytes": 65536,
+          "page_bytes": 2048,
+          "pages": 32
+        },
+        {
+          "size_bytes": 131072,
+          "page_bytes": 2048,
+          "pages": 64
+        }
+      ],
+      "not_qualified_reasons": [
+        "ES0456 2.2.10: after system reset, first write to an affected SRAM instance can fail; ST requires an initial read for each used SRAM instance (parity conditions matter). Default cfg sets WORKAREASIZE=0xa000, work-area-backup=0, reset-init changes FLASH_ACR and RCC_CR but does not read SRAM; stm32l4_write_block writes loader after allocating area; target.c backup read is conditional. Need prove existing precondition or constrained supported path without Engine change.",
+        "CFG default work area spans 40 KiB from 0x20000000; need bound SRAM instance and parity applicability, avoid assuming total RAM is contiguous and safe.",
+        "Driver probe can fall back to maximum capacity on invalid flash-size read; exact raw-size precondition required.",
+        "SMPS package variants and applicable electrical/protection conditions need source review; no mutation or execution authority."
+      ],
+      "status": "PENDING_REVIEW_NO_PROMOTION"
+    }
+  }
 }
