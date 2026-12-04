@@ -1,6 +1,6 @@
 # CBO-1E E02 — Change ownership and contract classification
 
-Status: Gate 1 E02 mapping; no active CI routing change. Tracking issue #1646, draft PR #1653. Observed source baseline: `51e21cced6396ff29c5402392f2a3e538454ac39`. E01 exact-head CI: nine observed successful PR workflows. This document does not authorize suppression of any check, publication, deployment, hardware operation or merge.
+Status: Gate 1 E02 mapping and owner-approved E08 bounded shadow closeout; no active CI suppression. Tracking issue #1646, draft PR #1653. Observed source baseline: `51e21cced6396ff29c5402392f2a3e538454ac39`. E01 exact-head CI: nine observed successful PR workflows. This document does not authorize suppression of any check, publication, deployment, hardware operation or merge.
 
 ## Authority and boundary
 
@@ -65,4 +65,14 @@ A narrow data-only candidate requires all of the following, to be implemented in
 | Rename/delete of a manifest-bound CSV | Inspect both old and new paths and manifests; not data-only until proven |
 | Archived workflow or active workflow modification | CI_GOVERNANCE, not ordinary documentation |
 
-These are proposed regression expectations, not executed analyzer tests. E02 records direct ownership; E03 must reconcile directional consumers using actual source, packaging closures and workflow contracts; E04 must prove the content classifier and UNKNOWN behavior. E07 shadow comparisons and E08 runner-time evidence remain NOT_RUN. No job routing or execution authority changes in this document.
+The table is the original E02 expectation set, not a claim that every row has an independent real-world run. E03–E07 implemented the shadow graph, classifier and read-only event/path comparison. Hosted semantic and real Git-fixture regression passed at 133f7924fe41 and 2c6d8ab1c180. Actual suppression remains prohibited.
+
+## E08 bounded closeout (owner-approved)
+
+Freeze the analyzer as advisory-only. E01 archived 218 of the 322 baseline workflow definitions, leaving 104 active at the reviewed head. Retain the five historical PR baseline snapshots in .github/cbo-impact-baseline: 52 completed workflow runs, 114 job records, 7,130 elapsed runner seconds (not billed minutes or wall-clock critical path). The five replayed cases selected full validation; observed candidate and measured saved time are both zero. Static inspection of 37 actual Catalog manifest/source paths found no match for the four reviewed FPGA PR filters (and none for their existing push filters). Do not attribute pre-existing exclusions to this work.
+
+Ordinary changes generate only the current shadow classification. Analyzer, baseline, workflow, archive or covered governance changes run full fixture regression, historical replay and direct archived-workflow caller audit in the existing Repository contracts route-contracts job. The advisory report does not control downstream validation jobs. Unknown/privileged routes remain preserved. No new workflow, Framework, publication, deployment or hardware authority.
+
+Direct same-repository reusable-workflow references and workflow_run display-name references are checked against archived definitions. Dynamic, CLI and external callers are not exhaustively established; classic branch protection detail was inaccessible (HTTP 403), while the branch summary reported disabled and the active main ruleset contained no required status-check rule. Owner-approved retirement remains bounded; no additional archival in E08.
+
+Actual optimization savings and a complete false-negative audit for future suppression are NOT_VERIFIED and explicitly outside this bounded shadow closeout. Do not change real CI scheduling based on this analysis without a separately approved implementation scope. Exact-head CI and final PR status remain the actual Gate 2 preflight evidence.

@@ -141,6 +141,7 @@ jobs:
       ci_boundaries: ${{ steps.route.outputs.ci_boundaries }}
       component_ownership: ${{ steps.route.outputs.component_ownership }}
       engineering_pilot: ${{ steps.route.outputs.engineering_pilot }}
+      shadow_regression: ${{ steps.route.outputs.shadow_regression }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -270,6 +271,12 @@ jobs:
               "tools/engineering/experiments/plasma_three_path_nine_nine.py",
           } for path in changed)
 
+          shadow_regression = any(
+              path in ci_boundary_exact
+              or path.startswith((".github/cbo-impact-", ".github/workflows/", "docs/archive/ci-workflows/"))
+              or path == "tools/engineering/contracts/plasma_engineering_dispatch_gate1c.py"
+              for path in changed
+          )
           output = Path(os.environ["GITHUB_OUTPUT"])
           with output.open("a", encoding="utf-8") as stream:
               stream.write(f"documentation={'true' if documentation else 'false'}\n")
@@ -278,6 +285,7 @@ jobs:
 
               stream.write(f"component_ownership={'true' if component_ownership else 'false'}\n")
               stream.write(f"engineering_pilot={'true' if engineering_pilot else 'false'}\n")
+              stream.write(f"shadow_regression={'true' if shadow_regression else 'false'}\n")
 
           shadow_scope = any(path.startswith(("data/device-catalog/", "data/ic-support/", "data/opf/",
                                                "software/native/", "pl/", "packaging/", "release/",
@@ -286,8 +294,9 @@ jobs:
               raise SystemExit("repository-contract trigger matched but no contract owner was selected")
           PY
 
-      - name: CBO-1E read-only shadow classification and regression
+      - name: CBO-1E read-only shadow classification
         env:
+          IMPACT_REGRESSION: ${{ steps.route.outputs.shadow_regression }}
           IMPACT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           IMPACT_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
           IMPACT_EVENT: ${{ github.event_name }}
@@ -295,8 +304,15 @@ jobs:
           IMPACT_ACTION: ${{ github.event.action }}
         run: |
           python3 scripts/ci/merged-validation-evidence.py inventory "$RUNNER_TEMP/cbo-shadow-inventory.json"
-          python3 .github/cbo-impact-shadow.py --self-test
-          python3 .github/cbo-impact-shadow.py --base "$IMPACT_BASE" --head "$IMPACT_HEAD" --event "$IMPACT_EVENT" --branch "$IMPACT_BRANCH" --action "$IMPACT_ACTION" --baseline-dir .github/cbo-impact-baseline --inventory "$RUNNER_TEMP/cbo-shadow-inventory.json" --output "$RUNNER_TEMP/cbo-impact-shadow.json"
+          args=()
+          if [[ "$IMPACT_REGRESSION" == true ]]; then
+            python3 .github/cbo-impact-shadow.py --self-test
+            python3 .github/cbo-impact-shadow.py --archive-audit
+            args+=(--baseline-dir .github/cbo-impact-baseline)
+          else
+            echo "CBO-1E full regression and historical replay: NOT_RUN (ordinary change)"
+          fi
+          python3 .github/cbo-impact-shadow.py --base "$IMPACT_BASE" --head "$IMPACT_HEAD" --event "$IMPACT_EVENT" --branch "$IMPACT_BRANCH" --action "$IMPACT_ACTION" "${args[@]}" --inventory "$RUNNER_TEMP/cbo-shadow-inventory.json" --output "$RUNNER_TEMP/cbo-impact-shadow.json"
       - name: Upload CBO-1E shadow classification
         uses: actions/upload-artifact@v4
         with:

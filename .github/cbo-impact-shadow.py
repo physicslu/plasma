@@ -490,6 +490,13 @@ def route_regression():
             "effective_base":"fixture","reasons":[],"proposed_review_only":["fpga.yml"]}
     route_comparison(result,{"workflows":[row]},"main","synchronize")
     require(result["proposed_review_only"]==[] and result["native_filter_exclusions"]==["fpga.yml"],"no fictitious savings")
+    # The analyzer has no route-control outputs; protected and unresolved
+    # candidates must remain preserved even when their path would match.
+    result={"event":"pull_request","paths":[{"path":"pl/a"}],"effective_base":"fixture",
+            "reasons":[],"proposed_review_only":["fpga.yml"],"skip_authorized":False}
+    route_comparison(result,{"workflows":[dict(row,privilege_hints=["SELF_HOSTED"])]},"main","synchronize")
+    require(result["proposed_review_only"]==[] and not result["skip_authorized"]
+            and result["route_comparison"][0]["disposition"]=="PRESERVE","protected route preserved")
 
 def replay_baseline(directory,graph,inventory):
     cases=[object_json(path.read_bytes()) for path in sorted(directory.glob("pr-*.json"))]
@@ -522,9 +529,51 @@ def replay_baseline(directory,graph,inventory):
                        "measured_saved_seconds":0,"false_skip_assessment":"NOT_VERIFIED: historical event eligibility/base and full dependency proof are not established; no skip activated"})
     return output
 
+
+def archive_audit():
+    """Check executable same-repository workflow references, not prose links."""
+    archive=ROOT/"docs/archive/ci-workflows/cbo-1e-2026-12-04"
+    live=ROOT/".github/workflows"
+    archived={p.name for p in archive.iterdir() if p.suffix in (".yml",".yaml")}
+    require(bool(archived),"archive missing")
+    require(not archived.intersection(p.name for p in live.iterdir()),"archive/live overlap")
+    # Check direct reusable-workflow calls and workflow_run references by display
+    # name. Inspect local composite actions too. Dynamic/CLI callers are not
+    # proved absent by this check.
+    names={}
+    for path in archive.iterdir():
+        if path.name in archived:
+            match=re.search(r"(?m)^name:\s*(.+)$",path.read_text(encoding="utf-8"))
+            if match:
+                names.setdefault(match[1].strip().strip("\"'"),[]).append(path.name)
+    active_names=set()
+    files=sorted([*live.glob("*.yml"),*live.glob("*.yaml")])
+    for path in files:
+        match=re.search(r"(?m)^name:\s*(.+)$",path.read_text(encoding="utf-8"))
+        if match:
+            active_names.add(match[1].strip().strip("\"'"))
+    references=[]
+    for path in files+sorted((ROOT/".github/actions").rglob("action.y*ml")):
+        source=path.read_text(encoding="utf-8")
+        for line in source.splitlines():
+            match=re.match(r"^\s*(?:-\s*)?uses:\s*['\"]?(?:\./|physicslu/plasma/)\.github/workflows/([^@'\"\s#]+)",line)
+            if match and match[1] in archived:
+                references.append([str(path.relative_to(ROOT)),match[1],"reusable_workflow"])
+        # A workflow_run trigger may reference a display name, not a filename.
+        if re.search(r"(?m)^\s{2}workflow_run:",source):
+            block=re.split(r"(?m)^\s{2}workflow_run:",source,maxsplit=1)[1]
+            block=re.split(r"(?m)^  \w[\w-]*:|^\w[\w-]*:",block,maxsplit=1)[0]
+            for name in sorted(set(names)-active_names):
+                if name in block:
+                    references.append([str(path.relative_to(ROOT)),name,"workflow_run"])
+    print("CBO-1E archive caller audit:",json.dumps({"archived":len(archived),"live":len(files),
+          "direct_references":references,"dynamic_cli_external_callers":"NOT_VERIFIED"},sort_keys=True))
+    require(not references,"active workflow references archived definitions")
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--self-test",action="store_true")
+    p.add_argument("--archive-audit",action="store_true")
     p.add_argument("--base")
     p.add_argument("--head")
     p.add_argument("--event",default="pull_request")
@@ -537,6 +586,9 @@ def main():
     if a.self_test:
         self_test()
         return
+    if a.archive_audit:
+        archive_audit()
+        return
     require(a.inventory and a.output,"inventory and output required")
     graph=object_json((ROOT/GRAPH).read_bytes())
     inventory=object_json(a.inventory.read_bytes())
@@ -546,6 +598,7 @@ def main():
         print("CBO-1E observed baseline:",json.dumps([{"pr":x["pr"],"seconds":x["observed_runner_seconds"],
                "jobs":len(x["observed_jobs"]),"full_validation":x["analysis"]["full_validation"],
                "candidate_seconds":x["observed_candidate_seconds"],"saved_seconds":0} for x in result["historical_replay"]]))
+    result["historical_regression"]="EXECUTED" if a.baseline_dir else "NOT_RUN: ordinary change; frozen baseline retained"
     a.output.write_text(json.dumps(result,indent=2,sort_keys=True)+"\n",encoding="utf-8")
     print("CBO-1E shadow:",json.dumps({k:result[k] for k in ("direct","closure","full_validation","data_only_candidate","skip_authorized","actual_comparison","native_filter_exclusions")}))
 
