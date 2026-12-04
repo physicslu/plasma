@@ -86,6 +86,6 @@ def test_get_only_and_job_mismatch_stops_before_ssh():
          patch.object(SCRIPT.http.client, 'HTTPConnection', return_value=conn):
         with pytest.raises(RuntimeError, match='JOB_ID_MISMATCH'):
             SCRIPT.run(HOST, SHA, JOB, helper=helper, preflight=preflight)
-    conn.request.assert_called_once_with('GET', '/api/status?job='+JOB)
+    conn.request.assert_called_once_with('GET', '/api/jobs/'+JOB+'/receipt')
     conn.close.assert_called_once()
     assert not helper.mock_calls and not preflight.mock_calls

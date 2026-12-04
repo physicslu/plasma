@@ -70,10 +70,13 @@ Canonical status routes are:
 
 ```text
 GET /api/engineering/targets/{facility_id}/{ppu_id}/api/status
-GET /api/engineering/targets/{facility_id}/{ppu_id}/api/status?site={site_id}&job={job_id}
 ```
 
-The Gateway owns the PPU request deadline, transient retry/backoff, stable communication error normalization, and response budget for these routes.
+Each response observes the whole PPU: PPU Resource identity, all Site states and
+capabilities, and bounded terminal Job evidence. Site and Job query filters are
+retired. An older terminal Job can be recovered by its exact receipt route.
+The Gateway owns the PPU request deadline, transient retry/backoff, stable
+communication error normalization, and response budget for this route.
 
 When transient PPU communication retries are exhausted, the Gateway returns:
 
@@ -87,6 +90,21 @@ E2002 CONNECTION_TIMEOUT
 An HTTP 503 carrying one of these stable codes is proof that the Browser received a Gateway HTTP response. It is not evidence that the Gateway itself was unreachable. A Browser transport failure with no HTTP response is a different failure boundary and must not be collapsed into the same semantic state.
 
 PPU-level status diagnostics distinguish provider completion from Gateway response writing. `engineering_ppu_status_ok` means the provider payload was obtained; `engineering_ppu_status_response_sent` means the Gateway handler response-write call returned. Neither event by itself proves end-to-end Browser receipt. See [Gateway Communication and Recovery](gateway-communication-recovery.md) for the diagnostic boundary and interpretation rules.
+
+## PPU Job command and recovery
+
+`POST /api/jobs` accepts one PPU command with `jobs` (1–32 distinct Sites).
+Each Site entry carries its own `job_id`, operation, target, Profile and Job
+Binding. The Image fields, when needed, are shared at the command level. The
+response contains an `admissions` entry for every Site; HTTP 202 does not mean
+every Site was accepted. A rejected Site is explicit in its own entry.
+
+`GET /api/status` observes all Sites and carries bounded recent terminal Job
+evidence. `GET /api/jobs/{job_id}/receipt` reads an exact persisted terminal
+Job when its evidence has aged out of the status response. Once submission
+may have reached the PPU, a lost reply requires read-only reconciliation by
+the preassigned `job_id`; it never permits a blind resend. The former
+single-Site POST body and Site/Job status query filters are retired.
 
 ## Server-side Batch routes
 

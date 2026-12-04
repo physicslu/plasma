@@ -246,6 +246,10 @@ class SiteWorker:
             "target": request.target,
             "image_size": request.image_size,
             "image_sha256": request.image_sha256 if request.has_image else None,
+            # The PPU-verified binding survives a Runtime restart alongside the
+            # terminal result; detailed recovery reads never infer it from PASS.
+            "job_binding": runtime.job_binding,
+            "active_asset_set": runtime.active_asset_set,
             "stage": runtime.stage,
             "stage_state": runtime.stage_state,
             "stage_states": dict(runtime.stage_states),

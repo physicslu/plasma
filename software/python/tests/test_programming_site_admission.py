@@ -50,6 +50,7 @@ class AuthoritativePPU(MultiplexGateway):
         self.quiesced = False             # Runtime activation / Asset Set quiesce
         self.refusals: list[tuple[int, str]] = []
         self.max_active = 0
+        self._status_jobs_managed = True
 
     # -- authoritative state (always under self.lock)
     def _settle(self, now):
@@ -85,7 +86,11 @@ class AuthoritativePPU(MultiplexGateway):
     def relay(self, method, path, **kw):
         now = time.monotonic()
         if method == "POST" and path == "/api/jobs":
-            post = json.loads(kw["body"])
+            command = json.loads(kw["body"])
+            assert len(command["jobs"]) == 1
+            post = {**command["jobs"][0],
+                    **{key: command[key] for key in ("image_asset", "asset_base64")
+                       if key in command}}
             site, owner = post["site_id"], post.get("execution_owner_id")
             with self.lock:
                 self._settle(now)
@@ -97,7 +102,7 @@ class AuthoritativePPU(MultiplexGateway):
                     return self._refuse(site, "SITE_BUSY")
                 child = FakeGateway(image=image(), coordinator=self.coordinator,
                                     resource_for=self.resource_for)
-                job_id = f"job-{len(self.jobs) + 1:04d}"
+                job_id = post["job_id"]
                 child._job_id = lambda: job_id
                 child.relay(method, path, **kw)
                 self.jobs[job_id] = {
@@ -107,7 +112,8 @@ class AuthoritativePPU(MultiplexGateway):
                 self.lease_owner = owner
                 self.posts.append(post)
                 self.max_active = max(self.max_active, len(self._running()))
-            return self._resp(202, {"job": {"job_id": job_id, "state": "queued"}})
+            return self._resp(202, {"admissions": [{"site_id": site, "job_id": job_id,
+                "accepted": True, "job": {"job_id": job_id, "site_id": site, "state": "queued"}}]})
         if method == "GET" and path.startswith("/api/status?job="):
             with self.lock:
                 self._settle(now)
@@ -116,10 +122,9 @@ class AuthoritativePPU(MultiplexGateway):
                 child = job["child"]
             return child.relay(method, path, **kw)
         result = super().relay(method, path, **kw)
-        if method == "GET" and path.startswith("/api/status?site="):
+        if method == "GET" and path == "/api/status":
             status, headers, payload = result
             data = json.loads(payload)
-            site = int(path.split("=", 1)[1])
             with self.lock:
                 self._settle(now)
                 running = self._running()
@@ -132,10 +137,21 @@ class AuthoritativePPU(MultiplexGateway):
                                                 "owner_kind": "rest_client",
                                                 "owner_id": self.lease_owner}
                 data["ppu"]["runtime_activation"] = {"active": self.quiesced}
-                if self._running(site):
-                    data["sites"][0].update(state="running", current_job_id="active")
-                elif not self._site_idle(site, now):
-                    data["sites"][0].update(state="stopping")   # releasing SAFE_OFF
+                for row in data["sites"]:
+                    site = row["site_id"]
+                    if self._running(site):
+                        row.update(state="running", current_job_id="active")
+                    elif not self._site_idle(site, now):
+                        row.update(state="stopping")   # releasing SAFE_OFF
+                for job_id, record in list(self.jobs.items())[-32:]:
+                    child = record["child"]
+                    child.polls = 0 if record["terminal_at"] is None else 1
+                    _, _, raw = child.relay("GET", "/api/status?job=" + job_id, **kw)
+                    job = json.loads(raw)["job"]
+                    if job["state"] in ("queued", "running"):
+                        next(row for row in data["sites"] if row["site_id"] == job["site_id"])["latest_job"] = job
+                    else:
+                        data["terminal_evidence"].append(job)
             return status, headers, json.dumps(data).encode()
         return result
 
@@ -286,7 +302,11 @@ def test_t2_same_site_is_refused_at_site_level_never_ppu_wide(tmp_path):
     assert r.workflow._readiness(client, 2, None, batch_id)["state"] == "idle"
     # A second Job for Site 1 is refused by the PPU as SITE_BUSY, not PPU_BUSY.
     post = next(p for p in r.ppu.posts if p["site_id"] == 1)
-    status, _h, _b = r.ppu.relay("POST", "/api/jobs", headers={}, body=json.dumps(post),
+    status, _h, _b = r.ppu.relay("POST", "/api/jobs", headers={},
+                                 body=json.dumps({"jobs": [{k: v for k, v in post.items()
+                                                             if k not in ("image_asset", "asset_base64")}],
+                                                  **{k: post[k] for k in ("image_asset", "asset_base64")
+                                                     if k in post}}),
                                  timeout_s=1, max_response_bytes=1 << 20)
     assert status == 409 and r.ppu.refusals[-1] == (1, "SITE_BUSY")
     batch = r.finish()
@@ -364,7 +384,11 @@ def test_t5_ppu_lease_refuses_a_foreign_post_while_a_batch_holds_it(tmp_path):
     r.start((1,), repeat=1)
     r.until(lambda: r.posted(1) == 1, "Site 1 submitted")
     post = {**r.ppu.posts[0], "site_id": 2, "execution_owner_id": "another-owner"}
-    status, _h, _b = r.ppu.relay("POST", "/api/jobs", headers={}, body=json.dumps(post),
+    status, _h, _b = r.ppu.relay("POST", "/api/jobs", headers={},
+                                 body=json.dumps({"jobs": [{k: v for k, v in post.items()
+                                                             if k not in ("image_asset", "asset_base64")}],
+                                                  **{k: post[k] for k in ("image_asset", "asset_base64")
+                                                     if k in post}}),
                                  timeout_s=1, max_response_bytes=1 << 20)
     assert status == 409 and r.ppu.refusals[-1] == (2, "PPU_BUSY")
     r.finish()

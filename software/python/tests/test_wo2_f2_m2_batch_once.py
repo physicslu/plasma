@@ -120,7 +120,8 @@ def test_per_cycle_call_counts_before_and_after(tmp_path, repeat):
     assert calls["assets"] == 1 and calls["status"] == repeat
     # U4: per Cycle one admission read and one pre-submit read (the separate
     # PREFLIGHT read is gone); plus the Batch's one Reservation identity read.
-    assert b.http["GET /api/status?site"] == 2 * repeat + 1
+    # Admission and Job polling now share one all-Site observation route.
+    assert b.http["GET /api/status"] == 4 * repeat + 1
     assert b.http["GET /api/health/ready"] == 2 * repeat
     assert b.http["POST /api/resource-reservations"] == 2
     assert b.local["routes"] == 1 and b.local["_parse_request"] == 2
@@ -471,7 +472,7 @@ def test_runtime_loads_the_helper_once_and_a_snapshot_never_admits_a_bad_binding
                 assert reader.func.__globals__ is resolver.func.__globals__
                 snapshots = resolver.func.__globals__["_resource_snapshots"]
                 resource = bundle_v3.resource_set_descriptor(c3_route())
-                _status, ppu = await stack.api("GET", "/api/status?site=2")
+                _status, ppu = await stack.api("GET", "/api/status")
                 assert ppu["ppu"]["active_resources"]["state"] == "VERIFIED"
                 assert len(snapshots) == 1  # the Snapshot is warm
                 for path, value in ((("job_binding", "resource_set_sha256"), "0" * 64),
@@ -483,7 +484,8 @@ def test_runtime_loads_the_helper_once_and_a_snapshot_never_admits_a_bad_binding
                         target = target[part]
                     target[path[-1]] = value
                     status, refused = await submit(stack, body)
-                    assert status != 202, (path, refused)
+                    assert (status != 202 or
+                            refused["admissions"][0]["accepted"] is False), (path, refused)
                 assert stack.sim.argvs == []
                 status, job = await submit(stack, job_body(resource, FW_A))
                 assert status == 202 and job["state"] == "success", job

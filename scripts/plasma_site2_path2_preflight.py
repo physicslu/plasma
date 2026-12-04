@@ -218,13 +218,14 @@ def rest_observation(host: str) -> dict:
     try:
         ready=get_json(host,18080,"/api/health/ready")
         node=get_json(host,18080,"/api/node")
-        status=get_json(host,18080,"/api/status?site=2")
+        status=get_json(host,18080,"/api/status")
         ident=node.get("ppu") if type(node.get("ppu")) is dict else {}
         ppu=status.get("ppu") if type(status.get("ppu")) is dict else {}
         lease=ppu.get("execution") if type(ppu.get("execution")) is dict else {}
         activation=ppu.get("runtime_activation") if type(ppu.get("runtime_activation")) is dict else {}
         sites=status.get("sites") if type(status.get("sites")) is list else []
-        site=sites[0] if len(sites)==1 and type(sites[0]) is dict and sites[0].get("site_id")==2 else {}
+        matches=[row for row in sites if type(row) is dict and row.get("site_id")==2]
+        site=matches[0] if len(matches)==1 else {}
         return {
             "status":"OBSERVED",
             "health_ready":ready.get("ok") is True and ready.get("execution")=="ready",

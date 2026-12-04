@@ -86,6 +86,14 @@ class JobRuntime:
             data["result"] = self.result.to_dict(protocol_version)
         return data
 
+    def verification_snapshot(self, protocol_version: str = PROTOCOL_VERSION) -> dict[str, Any]:
+        """Bounded terminal fields needed by Manager verification, without telemetry history."""
+        data = self.snapshot(protocol_version)
+        return {key: data.get(key) for key in (
+            "job_id", "site_id", "operation", "state", "attempt",
+            "job_binding", "stage", "stage_state", "stage_states",
+            "progress_percent", "bytes_done", "bytes_total", "result")}
+
 
 class JobRegistry:
     def __init__(self) -> None:
@@ -94,6 +102,11 @@ class JobRegistry:
     def create(self, request: JobRequest) -> JobRuntime:
         if request.job_id in self._jobs:
             raise PlasmaError(ErrorCode.DUPLICATE_JOB, f"job already exists: {request.job_id}")
+        # Full Job outputs remain on disk for exact-ID recovery; RAM retains a
+        # bounded recent window plus every in-flight Job.
+        terminal = [job_id for job_id, runtime in self._jobs.items() if runtime.state.terminal]
+        for job_id in terminal[:-128]:
+            del self._jobs[job_id]
         future: asyncio.Future[JobResult] = asyncio.get_running_loop().create_future()
         runtime = JobRuntime(request=request, future=future)
         self._jobs[request.job_id] = runtime

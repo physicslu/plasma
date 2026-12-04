@@ -214,9 +214,9 @@ def test_retry_is_refused_when_the_ppu_is_not_released(tmp_path):
 
     def relay(method, path, **kw):
         # After the first Job, the PPU still reports a held execution lease.
-        if method == "GET" and path.startswith("/api/status?job="):
+        if method == "GET" and path == "/api/status" and gateway.posts:
             state["lease_busy"] = True
-        gateway.busy = state["lease_busy"] and path.startswith("/api/status?site=")
+        gateway.busy = state["lease_busy"] and path == "/api/status"
         return original(method, path, **kw)
 
     gateway.relay = relay
@@ -236,7 +236,7 @@ def test_recovery_required_blocks_a_retry(tmp_path):
         calls["n"] += 1
         state = original(alias)
         # The Active Set needs recovery once the first attempt is over.
-        return {**state, "state": "RECOVERY_REQUIRED"} if gateway.posts and gateway.polls >= 2 \
+        return {**state, "state": "RECOVERY_REQUIRED"} if gateway.posts \
             else state
 
     workflow.coordinator.assets = assets
@@ -266,7 +266,7 @@ def test_stop_request_only_stops_queuing_and_never_touches_the_running_job(tmp_p
 
     def relay(method, path, **kw):
         # The operator presses stop while the first Job is running.
-        if method == "GET" and path.startswith("/api/status?job=") and not stopped:
+        if method == "GET" and path == "/api/status" and gateway.posts and not stopped:
             batch_id = next(iter(batches._batches))
             stopped["view"] = batches.request_stop_batch(batch_id, {"stop": "STOP_QUEUING"})
         return original(method, path, **kw)

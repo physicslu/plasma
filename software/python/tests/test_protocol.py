@@ -71,6 +71,23 @@ class ProtocolTests(unittest.TestCase):
             )
         self.assertEqual(caught.exception.code, ErrorCode.PROTOCOL_PAYLOAD_TOO_LARGE)
 
+    def test_ppu_command_uses_existing_map_limit_and_one_binary_image(self) -> None:
+        image = b"I" * 4096
+        frame = Frame(
+            metadata={"protocol_version": PROTOCOL_VERSION,
+                      "message_type": "request", "operation": "jobs"},
+            map_data={"jobs": [{"metadata": {"site_id": site, "job_id": f"job-{site}",
+                                             "binding": "b" * 2048}, "map_data": {}}
+                               for site in range(1, 33)]},
+            binary=image,
+        )
+        encoded = encode_frame(frame)
+        _, metadata_size, map_size, binary_size = HEADER.unpack_from(encoded)
+        self.assertLess(metadata_size, ProtocolLimits().metadata)
+        self.assertLess(map_size, ProtocolLimits().map_data)
+        self.assertEqual(binary_size, len(image))
+        self.assertEqual(decode_frame_bytes(encoded).map_data, frame.map_data)
+
     def test_unsupported_version_rejected_by_encoder(self) -> None:
         with self.assertRaises(PlasmaError) as caught:
             encode_frame(Frame(metadata={"protocol_version": "2.0"}))

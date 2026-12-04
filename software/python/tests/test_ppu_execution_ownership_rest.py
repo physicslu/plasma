@@ -6,7 +6,7 @@ import unittest
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 
-from plasma_core.errors import ErrorCode, PlasmaError
+from plasma_core.errors import ErrorCode
 from plasma_web.gateway import PlasmaWebHandler
 
 
@@ -16,28 +16,28 @@ class OwnershipClient:
     last_request = None
     reject = False
 
-    async def start(self, request):
+    async def start_many(self, requests):
+        request = requests[0]
         OwnershipClient.last_request = request
         if OwnershipClient.reject:
-            raise PlasmaError(
-                ErrorCode.PPU_BUSY,
-                "PPU is owned by another active execution",
-                recoverable=True,
-                context={
-                    "active_owner_kind": "batch",
-                    "active_owner_id": "batch-a",
-                    "requested_owner_kind": request.metadata.get("execution_owner_kind"),
-                    "requested_owner_id": request.metadata.get("execution_owner_id"),
-                },
-            )
+            return {"ok": True, "admissions": [{
+                "site_id": request.site_id, "job_id": request.job_id,
+                "accepted": False, "error": {
+                    "error_code": ErrorCode.PPU_BUSY.value, "error_type": "PPU_BUSY",
+                    "recoverable": True, "context": {
+                        "active_owner_kind": "batch", "active_owner_id": "batch-a",
+                        "requested_owner_kind": request.metadata.get("execution_owner_kind"),
+                        "requested_owner_id": request.metadata.get("execution_owner_id"),
+                    }}}]}
         return {
             "ok": True,
-            "job": {
+            "admissions": [{"site_id": request.site_id, "job_id": request.job_id,
+                            "accepted": True, "job": {
                 "job_id": request.job_id,
                 "site_id": request.site_id,
                 "operation": request.operation.value,
                 "state": "queued",
-            },
+            }}],
         }
 
 
@@ -62,6 +62,7 @@ class PPUExecutionOwnershipRestTests(unittest.TestCase):
         OwnershipClient.reject = False
 
     def post_job(self, body, path="/api/jobs"):
+        body = {"jobs": [body]}
         conn = HTTPConnection("127.0.0.1", self.server.server_port)
         conn.request("POST", path, json.dumps(body).encode(), {"Content-Type": "application/json"})
         response = conn.getresponse()
@@ -79,13 +80,13 @@ class PPUExecutionOwnershipRestTests(unittest.TestCase):
             }
         )
         self.assertEqual(status, 202)
-        self.assertEqual(payload["job"]["site_id"], 1)
+        self.assertEqual(payload["admissions"][0]["site_id"], 1)
         request = OwnershipClient.last_request
         self.assertIsNotNone(request)
         self.assertEqual(request.metadata["execution_owner_kind"], "rest_client")
         self.assertEqual(request.metadata["execution_owner_id"], "client-a")
 
-    def test_ppu_busy_is_http_409_with_structured_conflict_context(self):
+    def test_ppu_busy_is_site_rejection_with_structured_conflict_context(self):
         OwnershipClient.reject = True
         status, payload = self.post_job(
             {
@@ -94,9 +95,9 @@ class PPUExecutionOwnershipRestTests(unittest.TestCase):
                 "execution_owner_id": "client-b",
             }
         )
-        self.assertEqual(status, 409)
-        self.assertFalse(payload["ok"])
-        error = payload["error"]
+        self.assertEqual(status, 202)
+        self.assertFalse(payload["admissions"][0]["accepted"])
+        error = payload["admissions"][0]["error"]
         self.assertEqual(error["error_code"], ErrorCode.PPU_BUSY.value)
         self.assertEqual(error["error_type"], "PPU_BUSY")
         self.assertTrue(error["recoverable"])

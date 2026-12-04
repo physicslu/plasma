@@ -242,15 +242,11 @@ class PlasmaWebHandler(base.PlasmaWebHandler):
             return True
 
         facility_id, ppu_id, _ = engineering
-        ppu_level_observation = False
+        ppu_level_observation = True
         started_at = time.monotonic()
         try:
             query = parse_qs(parsed.query, keep_blank_values=True)
-            base._require_declared_keys(query, allowed={"job", "site"}, label="status query")
-            job = base._query_value(query, "job")
-            site = base._query_value(query, "site")
-            site_id = base._parse_site_id(site) if site is not None else None
-            ppu_level_observation = job is None and site_id is None
+            base._require_declared_keys(query, allowed=set(), label="status query")
             if ppu_level_observation:
                 base._gateway_diagnostic(
                     "engineering_ppu_status_start",
@@ -279,8 +275,6 @@ class PlasmaWebHandler(base.PlasmaWebHandler):
                     lambda: self.engineering_provider.status(
                         facility_id,
                         ppu_id,
-                        site_id=site_id,
-                        job_id=job,
                     ),
                     policy,
                     retry_backoff_s=self.engineering_status_retry_backoff_s,

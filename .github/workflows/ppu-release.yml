@@ -340,7 +340,7 @@ jobs:
           docker run --rm --platform linux/arm/v7 \
             --volume "$runtime:/runtime:ro" \
             arm32v7/python@sha256:45eb5cbc14fe248e7598eb23a5a61424d44e556aed3efa955dfab2ac9a67d91c \
-            python -I -S -B -c 'import sys; sys.path.insert(0, "/runtime/ppu/ppu.pyz"); from pathlib import Path; from plasma_interfaces.pin_router import load_library; load_library(Path("/runtime/ppu/native/libplasma_pin_router.so")); print("ARMv7 native Pin Router layout PASS")'
+            python -I -S -B -c 'import sys; sys.path.insert(0, "/runtime/ppu/ppu.pyz"); from pathlib import Path; from plasma_interfaces.pin_router import load_library; from plasma_interfaces.axi_spi import SCK_HZ, FIFO_DEPTH, site_apertures; assert (SCK_HZ, FIFO_DEPTH) == (781250, 256); assert site_apertures(2)[0].base == 0x43210000; load_library(Path("/runtime/ppu/native/libplasma_pin_router.so")); print("ARMv7 native Pin Router layout PASS")'
 
       - name: Run one-command PPU Network Phase 1 acceptance
         if: needs.route-ppu-network.outputs.network_changed == 'true'
