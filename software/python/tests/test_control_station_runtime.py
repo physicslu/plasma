@@ -483,10 +483,12 @@ def test_controller_wheel_cache_key_ignores_source_qualification(tmp_path: Path,
     def key():
         return cache.key_for(cache.controller_inputs(repo, cache.CONTROLLER_WHEELHOUSE, tmp_path))
     baseline = key()
-    engineering = project / "plasma_web/stm32f7_qualification.py"
-    engineering.write_bytes(engineering.read_bytes() + b"\n# engineering-only change\n")
-    commit("engineering delta")
-    assert key() == baseline
+    for name in ("stm32f7_qualification.py", "stm32g4_qualification.py",
+                 "catalog_engineering_repository.py"):
+        engineering = project / "plasma_web" / name
+        engineering.write_bytes(engineering.read_bytes() + b"\n# engineering-only change\n")
+        commit("engineering delta " + name)
+        assert key() == baseline, name
     product = project / "plasma_web/catalog_product_projection.py"
     product.write_bytes(product.read_bytes() + b"\n# product validation change\n")
     commit("product delta")

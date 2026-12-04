@@ -941,9 +941,8 @@ class SiteManager:
         if type(intent) is not dict:
             raise PlasmaError(ErrorCode.OPERATION_UNSUPPORTED, "EXECUTION_INTENT_REQUIRED")
         try:
-            capabilities = profile_v2.installed_capabilities(
-                kinds["platform-provider"],
-                getattr(self.interfaces.get(request.site_id), "EXECUTION_PROCEDURES", None))
+            capabilities = profile_v2.parse_provider_execution_capabilities(
+                self._capabilities(request.site_id, kinds["platform-provider"], resource))
             execution = profile_v2.managed_execution_identity(
                 resource, capabilities, job_id=request.job_id, job_binding=binding,
                 asset_set_sha256=identity["asset_set_sha256"],
@@ -973,6 +972,8 @@ class SiteManager:
             "icpn": binding["icpn"], "profile": binding["profile"],
             "asset_set_sha256": identity["asset_set_sha256"],
             "generation": identity["generation"],
+            **({"execution_backend": "neutral-memory"}
+               if "memory_base" in resource["constraints"] else {}),
             **execution,
         }
 
@@ -997,11 +998,17 @@ class SiteManager:
             # What the installed interface of this Site can execute, for the
             # Manager's plan; the PPU re-derives it at Job admission.
             **({} if site_id is None else {"execution_capabilities": self._capabilities(
-                site_id, kinds["platform-provider"])}),
+                site_id, kinds["platform-provider"], resource)}),
         }
 
-    def _capabilities(self, site_id: int, provider_id: str) -> dict[str, Any] | None:
-        procedures = getattr(self.interfaces.get(site_id), "EXECUTION_PROCEDURES", None)
+    def _capabilities(self, site_id: int, provider_id: str,
+                      resource: dict[str, Any]) -> dict[str, Any] | None:
+        interface = self.interfaces.get(site_id)
+        if "memory_base" in resource["constraints"]:
+            observe = getattr(interface, "memory_execution_procedures", None)
+            procedures = observe(resource, site_id) if callable(observe) else None
+        else:
+            procedures = getattr(interface, "EXECUTION_PROCEDURES", None)
         try:
             return profile_v2.installed_capabilities(provider_id, procedures).data
         except profile_v2.ProfileV2Error:

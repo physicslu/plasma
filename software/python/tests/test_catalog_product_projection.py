@@ -12,6 +12,37 @@ from plasma_web.device_catalog import DeviceCatalogIntegrityError, get_default_d
 from plasma_web.programming_qualification import get_default_programming_qualification_registry
 
 
+def test_page_bank_variant_projection_rejects_gap_alias_and_bad_mode() -> None:
+    from plasma_web.catalog_product_projection import project_page_bank_variants
+    geometry = {"main_flash_start": "0x08000000", "main_flash_size_bytes": 128 * 1024,
+                "erase_unit": "page", "program_unit": "doubleword", "program_unit_bytes": 8,
+                "variants": [
+                    {"bank_mode": "single", "dbank": 0, "erase_unit_bytes": 4096, "page_count": 32,
+                     "banks": [{"bank": 1, "start": "0x08000000", "size_bytes": 131072,
+                                "page_count": 32, "first_page_index": 0}]},
+                    {"bank_mode": "dual", "dbank": 1, "erase_unit_bytes": 2048, "page_count": 64,
+                     "banks": [{"bank": 1, "start": "0x08000000", "size_bytes": 65536,
+                                "page_count": 32, "first_page_index": 0},
+                               {"bank": 2, "start": "0x08040000", "size_bytes": 65536,
+                                "page_count": 32, "first_page_index": 32}]}]}
+    assert project_page_bank_variants(geometry) == geometry["variants"]
+    for field, bad in (("start", "0x08010000"), ("first_page_index", 0),
+                       ("size_bytes", 131072), ("bank", True)):
+        tamper = deepcopy(geometry)
+        tamper["variants"][1]["banks"][1][field] = bad
+        with pytest.raises(DeviceCatalogIntegrityError, match="DBANK"):
+            project_page_bank_variants(tamper)
+    for bad in (False, 0, None, "1"):
+        tamper = deepcopy(geometry)
+        tamper["variants"][1]["dbank"] = bad
+        with pytest.raises(DeviceCatalogIntegrityError, match="DBANK"):
+            project_page_bank_variants(tamper)
+    tamper = deepcopy(geometry)
+    tamper["erase_unit_bytes"] = 2048
+    with pytest.raises(DeviceCatalogIntegrityError, match="DBANK"):
+        project_page_bank_variants(tamper)
+
+
 def test_current_canonical_catalog_product_projection() -> None:
     catalog = get_default_device_catalog()
     registry = get_default_programming_qualification_registry()

@@ -147,7 +147,8 @@ def main():
             "Catalog engineering ownership must exclude both product artifacts")
     for name in wheel:
         require((ROOT / catalog["source_root"] / name).is_file(), "missing engineering source: " + name)
-    require({"plasma_web/catalog_engineering_repository.py", "plasma_web/catalog_engineering_display.py"} <= set(wheel),
+    require({"plasma_web/catalog_engineering_repository.py", "plasma_web/catalog_engineering_display.py",
+             "plasma_web/stm32g4_qualification.py"} <= set(wheel),
             "Catalog engineering implementations lack ownership")
     require("plasma_web/catalog_sqlite_repository.py" not in wheel and
             "plasma_web/catalog_product_projection.py" not in wheel,

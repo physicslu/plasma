@@ -10,6 +10,8 @@ from openocd_backend_evolution_v631 import (
     backend_state,
     bindings,
     rewind_v631_backend,
+    rewind_g4_pin_correction,
+    rewind_g4_manifest_source,
 )
 
 HERE=Path(__file__).resolve().parent
@@ -139,6 +141,8 @@ def validate()->dict:
     states={}
     for family,path in FAMILY_PATHS.items():
         raw=path.read_bytes()
+        if family == "STM32G4":
+            raw=rewind_g4_pin_correction(raw)
         fields,rows=parse(raw)
         family_current[family]=raw
         family_rows[family]=rows
@@ -214,6 +218,7 @@ def validate()->dict:
     manifest=deepcopy(live_manifest)
     manifest["sources"]=deepcopy(live_sources[:28])
     rewind_f1_source(manifest)
+    rewind_g4_manifest_source(manifest)
     manifest_raw=(json.dumps(manifest,indent=2)+"\n").encode("utf-8")
     req(len(manifest["sources"])==28,"historical ST source-count drift")
     req(sum(int(s["row_count"]) for s in manifest["sources"])==4629,
@@ -300,10 +305,11 @@ def validate()->dict:
     for source in manifest["sources"]:
         path=(MANIFEST.parent/source["path"]).resolve()
         raw=path.read_bytes()
+        if source["family"] == "STM32G4":
+            raw=rewind_g4_pin_correction(raw)
         req(blob(raw)==source["git_blob_sha"],f"{source['family']}: manifest blob binding drift")
         req(sha(raw)==source["sha256"],f"{source['family']}: manifest SHA binding drift")
-        with path.open(newline="",encoding="utf-8") as h:
-            rows=list(csv.DictReader(h))
+        rows=list(csv.DictReader(io.StringIO(raw.decode("utf-8"))))
         req(len(rows)==int(source["row_count"]),f"{source['family']}: row-count drift")
         for row in rows:
             req(row["icpn"] not in rows_by_icpn,f"{row['icpn']}: duplicate Production ICPN")

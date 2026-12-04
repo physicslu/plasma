@@ -234,6 +234,7 @@ ENGINEERING_ONLY_MODULES = (
     "plasma_web/stm32f4_qualification.py",
     "plasma_web/stm32f7_qualification.py",
     "plasma_web/stm32g0_qualification.py",
+    "plasma_web/stm32g4_qualification.py",
 )
 
 

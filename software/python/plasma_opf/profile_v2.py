@@ -588,6 +588,12 @@ def profile_from_resource_set(resource: Mapping[str, Any]) -> Snapshot:
     That embedded document must be canonical and agree with every Route
     field, so there is one execution authority, never two.
     """
+    if isinstance(resource, Mapping) and "memory_base" in resource.get("constraints", {}):
+        try:
+            verified = bundle_v3.parse_resource_set(dict(resource))
+        except bundle_v3.BundleBuildError as exc:
+            raise ProfileV2Error("RESOURCE_SET_INVALID") from exc
+        return parse_profile_v2(verified["programming_profile"])
     try:
         derived = parse_profile_v2(_derived_document(resource))
         embedded = resource.get("programming_profile")
@@ -647,6 +653,7 @@ def apply_profile(route: bundle_v3.ProgrammingRoute,
           "ICPN_MISMATCH")
     _need(identity["profile_id"] == route.profile_id
           and doc["provider"]["id"] == route.provider_id, "PROFILE_ROUTE_MISMATCH")
+    _need(route.flash_profile is not None, "ROUTE_PROFILE_EDIT_UNSUPPORTED")
     settings = _provider_settings(doc["provider"]["settings"])
     regions = doc["memory"]["regions"]
     _need(len(regions) == 1, "PROVIDER_SINGLE_REGION_ONLY")
@@ -694,6 +701,7 @@ def apply_profile(route: bundle_v3.ProgrammingRoute,
 def profile_constraints(route: bundle_v3.ProgrammingRoute) -> dict[str, Any]:
     """What a Profile on this Route may set, and who limits each value."""
     flash = route.flash_profile
+    _need(flash is not None, "ROUTE_PROFILE_EDIT_UNSUPPORTED")
     clock = (flash.get("transport_settings") or {}).get("clock_hz")
     return {
         "base_route": {"route_id": route.route_id, "platform": route.target["platform"],

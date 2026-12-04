@@ -197,17 +197,19 @@ jobs:
           echo "key=$key" >> "$GITHUB_OUTPUT"
 
       - name: Verify Catalog revision parity across engineering separation
-        if: github.event_name == 'pull_request' && steps.catalog-cache.outputs.mode == 'MISS'
+        if: github.event_name == 'pull_request'
         shell: bash
         run: |
           set -euo pipefail
-          # Only exercise the publisher delta while its engineering split is
-          # being introduced; no new workflow or qualification authority.
-          if git cat-file -e HEAD^1:software/python/plasma_web/catalog_engineering_repository.py 2>/dev/null; then exit 0; fi
+          # Use the actual first parent of the tested PR integration commit.
+          # Only exercise the publisher delta while introducing the split.
+          base_sha="$(git rev-parse HEAD^1)"
+          if git cat-file -e "$base_sha:software/python/plasma_web/catalog_engineering_repository.py" 2>/dev/null; then exit 0; fi
           test -f software/python/plasma_web/catalog_engineering_repository.py || exit 0
+          echo "Catalog parity baseline main: $base_sha"
           baseline="$RUNNER_TEMP/icpn-sep-baseline"
           mkdir -p "$baseline"
-          git archive HEAD^1 -- software/python scripts/control-station-runtime.py | tar -x -C "$baseline"
+          git archive "$base_sha" -- software/python scripts/control-station-runtime.py | tar -x -C "$baseline"
           python - "$baseline" <<'PY'
           import importlib.util, json, os, subprocess, sys, tempfile
           from pathlib import Path
@@ -269,6 +271,50 @@ jobs:
           else:
               raise AssertionError("wrong producer accepted")
           print("Catalog cold/warm exact snapshot bytes + wrong producer rejection PASS")
+          PY
+
+      - name: Verify Catalog source-only key invalidation
+        if: github.event_name == 'pull_request' && steps.promotion.outputs.mode != 'PROMOTED'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import importlib.util, json, os, subprocess, sys, tempfile
+          from pathlib import Path
+          spec = importlib.util.spec_from_file_location("catalog_key_regression", "scripts/ci/component-artifact-cache.py")
+          cache = importlib.util.module_from_spec(spec)
+          sys.modules[spec.name] = cache
+          spec.loader.exec_module(cache)
+          relative = "software/python/plasma_web/stm32g4_qualification.py"
+          if not (cache.ROOT / relative).is_file():
+              raise AssertionError("G4 qualification source missing")
+          receipt = json.loads((Path(os.environ["RUNNER_TEMP"]) / "catalog-component-receipt.json").read_bytes())
+          with tempfile.TemporaryDirectory(prefix="catalog-key-fixture-") as temporary:
+              fixture = Path(temporary) / "repo"
+              # Real committed checkout, isolated and never pushed. Preserve
+              # canonical source data, dependencies and recipe inputs.
+              subprocess.run(["git", "clone", "--quiet", "--shared", "--no-checkout",
+                              str(cache.ROOT), str(fixture)], check=True)
+              def git(*args):
+                  return subprocess.check_output(["git", "-C", str(fixture), *args], text=True).strip()
+              git("checkout", "--quiet", "--detach", os.environ["GITHUB_SHA"])
+              before = cache.catalog_inputs(fixture)
+              assert cache.key_for(before) == receipt["build_inputs_sha256"], "fixture baseline key drift"
+              source = fixture / relative
+              source.write_bytes(source.read_bytes() + b"\n# isolated G4 qualification key probe\n")
+              git("add", "--", relative)
+              git("-c", "user.name=Catalog key fixture", "-c", "user.email=fixture@example.invalid",
+                  "commit", "--quiet", "-m", "isolated G4 qualification delta")
+              after = cache.catalog_inputs(fixture)
+              assert set(before["files"]) == set(after["files"])
+              changed = [name for name in before["files"] if before["files"][name] != after["files"][name]]
+              assert changed == [relative], changed
+              assert {k: v for k, v in before.items() if k != "files"} == {k: v for k, v in after.items() if k != "files"}
+              old_key, new_key = cache.key_for(before), cache.key_for(after)
+              assert old_key != new_key, "Catalog key ignored G4 qualification delta"
+              print("Catalog G4 source-only key invalidation: PASS", old_key, new_key)
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+                  print("Catalog G4 source-only key invalidation: PASS", old_key, new_key, file=summary)
           PY
 
       - name: Verify product Catalog snapshot and retain original provenance

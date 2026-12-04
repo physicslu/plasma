@@ -458,12 +458,15 @@ def _validate_publication(record: DeviceCatalogRecord, q: dict[str, Any]) -> Non
                     valid = valid and type(sector["protection_bit"]) is int
                     address += unit
                 valid = valid and address == start + size
+        elif geometry.get("erase_unit") == "page" and "variants" in geometry:
+            from .catalog_product_projection import project_page_bank_variants
+            valid = valid and project_page_bank_variants(geometry) == geometry["variants"]
         else:
             pages = geometry["page_count"]
             erase = geometry["erase_unit_bytes"]
             valid = valid and all(type(n) is int and n > 0 for n in (pages, erase))
             valid = valid and size == pages * erase and erase % write == 0
-    except (KeyError, TypeError, ValueError, IndexError):
+    except (KeyError, TypeError, ValueError, IndexError, DeviceCatalogIntegrityError):
         valid = False
     if not valid:
         raise DeviceCatalogIntegrityError("invalid L2 flash geometry")

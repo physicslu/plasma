@@ -92,6 +92,59 @@ def test_v009_rejects_unaligned_and_out_of_range_access(module) -> None:
     expect_failure(module, "V009", module.validate_program_address, data, 0x0800FFFF, 2, 2)
 
 
+def _g4_page_geometry(size):
+    variants = []
+    for dbank in (0, 1):
+        count = dbank + 1
+        page = 4096 if not dbank else 2048
+        variants.append({"bank_mode": "dual" if dbank else "single", "dbank": dbank,
+                         "erase_unit_bytes": page, "page_count": size // page,
+                         "banks": [{"bank": index + 1,
+                                    "start": f"0x{0x08000000 + index * 0x40000:08X}",
+                                    "size_bytes": size // count,
+                                    "page_count": size // count // page,
+                                    "first_page_index": index * (size // count // page)}
+                                   for index in range(count)]})
+    return {"main_flash_start": "0x08000000", "main_flash_size_bytes": size,
+            "main_flash_end": f"0x{0x08040000 + size // 2 - 1:08X}",
+            "erase_unit": "page", "program_unit": "doubleword", "program_unit_bytes": 8,
+            "variants": variants}
+
+
+def test_g4_dbank_geometry_and_gap(module):
+    for size in (128 * 1024, 256 * 1024, 512 * 1024):
+        data = _g4_page_geometry(size)
+        profile = {"kind": "memory_geometry", "data": data}
+        module.validate_geometry(profile)
+        module.validate_program_address(data, 0x08000000 + size - 8, 8, 8, dbank=0)
+        module.validate_program_address(data, 0x08040000 + size // 2 - 8, 8, 8, dbank=1)
+        module.validate_program_address(data, 0x08040000, 8, 8, dbank=1)
+        for bad in (None, True, 2):
+            try:
+                module.validate_program_address(data, 0x08000000, 8, 8, dbank=bad)
+            except module.SemanticValidationError as exc:
+                assert str(exc).startswith("V009:")
+            else:
+                raise AssertionError("invalid DBANK accepted")
+        if size < 512 * 1024:
+            for start, width in ((0x08000000 + size // 2, 8),
+                                 (0x08000000 + size // 2 - 8, 16)):
+                try:
+                    module.validate_program_address(data, start, width, 8, dbank=1)
+                except module.SemanticValidationError as exc:
+                    assert str(exc).startswith("V009:")
+                else:
+                    raise AssertionError("Flash gap accepted")
+        else:
+            module.validate_program_address(data, 0x0803FFF8, 16, 8, dbank=1)
+        broken = copy.deepcopy(profile)
+        broken["data"]["variants"][1]["banks"][1]["start"] = "0x08020000"
+        expect_failure(module, "V008", module.validate_geometry, broken)
+        broken = copy.deepcopy(profile)
+        broken["data"]["variants"][1]["banks"][1]["first_page_index"] = 0
+        expect_failure(module, "V008", module.validate_geometry, broken)
+
+
 def test_rule_registry_tracks_execution_ir_boundary(module) -> None:
     registry = module.load_json(module.RULES_FILE)
     by_id = {entry["id"]: entry for entry in registry["rules"]}
@@ -109,6 +162,7 @@ def main() -> int:
     test_v007_rejects_representation_mix(module)
     test_v008_rejects_bad_geometry(module)
     test_v009_rejects_unaligned_and_out_of_range_access(module)
+    test_g4_dbank_geometry_and_gap(module)
     test_rule_registry_tracks_execution_ir_boundary(module)
     print("IC Support semantic-validator tests PASS")
     return 0

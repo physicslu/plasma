@@ -13,6 +13,7 @@ ROOT = HERE.parents[2]
 sys.path.insert(0, str(ROOT / "software/python"))
 
 from plasma_web.device_catalog import DeviceCatalog
+from openocd_backend_evolution_v631 import rewind_g4_manifest_source
 
 QUEUE = HERE / "nxp-277-manufacturer-gap-review-v6.csv"
 SUMMARY = HERE / "nxp-277-gap-summary-v6.json"
@@ -128,6 +129,7 @@ class Nxp277GapReviewTests(unittest.TestCase):
                     "git_blob_sha": "c3219788d61591a63aae8cd8df3d25ef15d5c8f3",
                     "sha256": "a2b9463d58d434ff4792f1830b4e6d0fbe75ea3d084568801402aa799c91b0c4",
                 }
+                rewind_g4_manifest_source(current)
                 previous = (json.dumps(current, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
                 original = hashlib.sha1(
                     f"blob {len(previous)}".encode() + bytes([0]) + previous).hexdigest()
