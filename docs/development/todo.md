@@ -6,6 +6,28 @@ An item leaves this register only when its backend invariant, recovery semantics
 
 ## High Priority
 
+### CBO-1E — Change Impact-Based CI Routing (WBS E01–E08)
+
+**Status:** PLANNED / NOT_STARTED — owner backlog decision 2026-12-04; [Issue #1646](https://github.com/physicslu/plasma/issues/1646). Separate follow-on to CBO-1D (#1641); planning only, not implementation Gate 1 approval.
+
+**Problem:** Owner observes ICPN changes triggering unrelated CI. Establish the actual changed paths, dependencies, workflow/job execution and baseline cost before changing routing. CBO-1D avoids repeated equivalent accepted validation; CBO-1E avoids validation not required by change impact. Analyze required jobs first, then apply CBO-1D evidence reuse. Do not expand #1641.
+
+| WBS | Planned task |
+| --- | --- |
+| E01 | Reuse the 322-workflow inventory and measure actual domain routing, unnecessary jobs and baseline job time. |
+| E02 | Map changed files to owned components/contracts; distinguish ICPN data-only changes from schema, profile, engine, ABI and shared tooling. |
+| E03 | Review directional cross-domain dependency graph and transitive impact closure using existing ownership and routing metadata. |
+| E04 | Design auditable deterministic impact analyzer; handle rename/delete, mixed changes, unknown paths, missing diffs and shared contracts. |
+| E05 | Define ICPN, Runtime, Web, FPGA and Deployment event/branch/path/job routing preserving necessary consumers and authority boundaries. |
+| E06 | Fail-safe unknown or ambiguous impact to full relevant validation; full CI if impact cannot be bounded. |
+| E07 | Shadow mode first: compare existing and proposed routing, record false-negative risks; do not suppress CI before qualified acceptance. |
+| E08 | Regression matrix, actual runner-job time measurements, false-skip audit and Gate 2 preflight. |
+
+**Acceptance principle:** ICPN data-only updates should run Catalog and proven affected consumers, not unrelated FPGA synthesis or Deployment packaging. Schema/Programming Profile/Engine changes may require transitive Runtime, API, Web, PL or packaging checks. Do not infer independence from directory names alone. Preserve manual, scheduled, safety, release, unique validation, trusted publisher and immutable release identity contracts. Unknown impact fails closed; no new publication, deployment or hardware authority.
+
+**Scope/accounting:** This entry records eight planned WBS tasks without changing existing aggregate dashboard counts (no audited authoritative WBS count ledger identified in this repository). No CBO-1E executable changes, workflow changes, deployment, hardware operation or Codex. Separate future Gate 1 for implementation; explicit Gate 2 for merge.
+
+
 ### Unified PLASMA OpenOCD Engine — Final Consolidation (Gate 1 2026-11-30, U3+U4+U6)
 
 **Status:** U1 (#1588) and U2 (#1590, deployed, HIL H0–H7 PASS) merged. Final Consolidation is implemented in a Draft PR: Generic and Legacy Native product paths removed; validators, Catalog provider (`plasma-openocd` 0.12.0+dev 5088db4c), L2 source lock (v2 re-binds v1), KL25 CFG lock and L3 (v2 re-binds the U2 HIL) moved to the Unified engine. Design: [§21](../architecture/plasma-unified-openocd-engine-gate1.md), [ADR-0011](../adr/0011-unified-plasma-openocd-engine.md).
