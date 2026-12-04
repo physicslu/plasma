@@ -18,10 +18,14 @@ on:
       - "software/python/plasma_web/physical_compatibility.py"
       - "software/python/plasma_web/family_ready.py"
       - "software/python/plasma_web/catalog_product_projection.py"
+      - "software/python/plasma_web/catalog_engineering_display.py"
+      - "software/python/plasma_web/catalog_engineering_repository.py"
       - "software/python/plasma_web/backend_*.py"
       - "software/python/plasma_web/openocd_*registry.py"
       - "software/python/plasma_web/openocd_software_qualification.py"
       - "software/python/plasma_web/nxp_kl25_qualification.py"
+      - "software/python/plasma_web/stm32*_qualification.py"
+      - "software/python/plasma_web/stm32f103_low_density_candidate.py"
       - "release/plasma-openocd-engine.json"
       - "release/plasma-openocd-engine-artifacts.json"
       - "scripts/ci/validate-engine-qualification-evidence.py"
@@ -71,10 +75,14 @@ on:
       - "software/python/plasma_web/physical_compatibility.py"
       - "software/python/plasma_web/family_ready.py"
       - "software/python/plasma_web/catalog_product_projection.py"
+      - "software/python/plasma_web/catalog_engineering_display.py"
+      - "software/python/plasma_web/catalog_engineering_repository.py"
       - "software/python/plasma_web/backend_*.py"
       - "software/python/plasma_web/openocd_*registry.py"
       - "software/python/plasma_web/openocd_software_qualification.py"
       - "software/python/plasma_web/nxp_kl25_qualification.py"
+      - "software/python/plasma_web/stm32*_qualification.py"
+      - "software/python/plasma_web/stm32f103_low_density_candidate.py"
       - "release/plasma-openocd-engine.json"
       - "release/plasma-openocd-engine-artifacts.json"
       - "scripts/ci/validate-engine-qualification-evidence.py"
@@ -188,6 +196,48 @@ jobs:
           key="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["build_inputs_sha256"])' "$RUNNER_TEMP/catalog-component-receipt.json")"
           echo "key=$key" >> "$GITHUB_OUTPUT"
 
+      - name: Verify Catalog revision parity across engineering separation
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Use the actual first parent of the tested PR integration commit.
+          # Only exercise the publisher delta while introducing the split.
+          base_sha="$(git rev-parse HEAD^1)"
+          if git cat-file -e "$base_sha:software/python/plasma_web/catalog_engineering_repository.py" 2>/dev/null; then exit 0; fi
+          test -f software/python/plasma_web/catalog_engineering_repository.py || exit 0
+          echo "Catalog parity baseline main: $base_sha"
+          baseline="$RUNNER_TEMP/icpn-sep-baseline"
+          mkdir -p "$baseline"
+          git archive "$base_sha" -- software/python scripts/control-station-runtime.py | tar -x -C "$baseline"
+          python - "$baseline" <<'PY'
+          import importlib.util, json, os, subprocess, sys, tempfile
+          from pathlib import Path
+          def load(path, name):
+              spec = importlib.util.spec_from_file_location(name, path)
+              mod = importlib.util.module_from_spec(spec)
+              sys.modules[name] = mod
+              spec.loader.exec_module(mod)
+              return mod
+          root = Path.cwd()
+          previous = Path(sys.argv[1])
+          publisher = load(root / "scripts/control-station-runtime.py", "new_catalog_publisher")
+          old = load(previous / "scripts/control-station-runtime.py", "old_catalog_publisher")
+          with tempfile.TemporaryDirectory(prefix="icpn-sep-parity-") as directory:
+              canonical = Path(directory)
+              publisher._export_canonical_catalog(root, canonical)
+              target = canonical / "baseline.sqlite3"
+              result = subprocess.run([sys.executable, "-I", "-B", "-c", old._PUBLISH_CATALOG,
+                                       str(canonical), str(previous / "software/python"), str(target)],
+                                      cwd=canonical, check=True, capture_output=True, text=True, timeout=900)
+              before = json.loads(result.stdout.strip().splitlines()[-1])["revision_sha256"]
+              after = json.loads((Path(os.environ["RUNNER_TEMP"]) / "catalog-component/product-revision.json").read_text())["revision_sha256"]
+              assert before == after, (before, after)
+              print("Catalog Revision parity: PASS", before, after)
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+                  print("Catalog Revision parity: PASS", before, after, file=summary)
+          PY
+
       - name: Exercise real cold-to-warm Catalog payload (isolated fixture)
         if: steps.catalog-cache.outputs.mode == 'MISS'
         shell: bash
@@ -221,6 +271,50 @@ jobs:
           else:
               raise AssertionError("wrong producer accepted")
           print("Catalog cold/warm exact snapshot bytes + wrong producer rejection PASS")
+          PY
+
+      - name: Verify Catalog source-only key invalidation
+        if: github.event_name == 'pull_request' && steps.promotion.outputs.mode != 'PROMOTED'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import importlib.util, json, os, subprocess, sys, tempfile
+          from pathlib import Path
+          spec = importlib.util.spec_from_file_location("catalog_key_regression", "scripts/ci/component-artifact-cache.py")
+          cache = importlib.util.module_from_spec(spec)
+          sys.modules[spec.name] = cache
+          spec.loader.exec_module(cache)
+          relative = "software/python/plasma_web/stm32g4_qualification.py"
+          if not (cache.ROOT / relative).is_file():
+              raise AssertionError("G4 qualification source missing")
+          receipt = json.loads((Path(os.environ["RUNNER_TEMP"]) / "catalog-component-receipt.json").read_bytes())
+          with tempfile.TemporaryDirectory(prefix="catalog-key-fixture-") as temporary:
+              fixture = Path(temporary) / "repo"
+              # Real committed checkout, isolated and never pushed. Preserve
+              # canonical source data, dependencies and recipe inputs.
+              subprocess.run(["git", "clone", "--quiet", "--shared", "--no-checkout",
+                              str(cache.ROOT), str(fixture)], check=True)
+              def git(*args):
+                  return subprocess.check_output(["git", "-C", str(fixture), *args], text=True).strip()
+              git("checkout", "--quiet", "--detach", os.environ["GITHUB_SHA"])
+              before = cache.catalog_inputs(fixture)
+              assert cache.key_for(before) == receipt["build_inputs_sha256"], "fixture baseline key drift"
+              source = fixture / relative
+              source.write_bytes(source.read_bytes() + b"\n# isolated G4 qualification key probe\n")
+              git("add", "--", relative)
+              git("-c", "user.name=Catalog key fixture", "-c", "user.email=fixture@example.invalid",
+                  "commit", "--quiet", "-m", "isolated G4 qualification delta")
+              after = cache.catalog_inputs(fixture)
+              assert set(before["files"]) == set(after["files"])
+              changed = [name for name in before["files"] if before["files"][name] != after["files"][name]]
+              assert changed == [relative], changed
+              assert {k: v for k, v in before.items() if k != "files"} == {k: v for k, v in after.items() if k != "files"}
+              old_key, new_key = cache.key_for(before), cache.key_for(after)
+              assert old_key != new_key, "Catalog key ignored G4 qualification delta"
+              print("Catalog G4 source-only key invalidation: PASS", old_key, new_key)
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+                  print("Catalog G4 source-only key invalidation: PASS", old_key, new_key, file=summary)
           PY
 
       - name: Verify product Catalog snapshot and retain original provenance

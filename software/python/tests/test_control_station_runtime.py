@@ -413,3 +413,93 @@ def test_console_component_cache_uses_distinct_isolated_npm_configs(tmp_path: Pa
     if shutil.which("npm"):
         subprocess.run(["npm", "--version"], cwd=home, env=env,
                        check=True, capture_output=True, timeout=30)
+
+
+def test_controller_product_staging_excludes_source_qualification(tmp_path: Path):
+    tool = runtime._wheelhouse_tool()
+    source = tmp_path / "source"
+    tool.stage_product_source(ROOT / "software/python", source)
+    original = ROOT / "software/python"
+    for relative in tool.ENGINEERING_ONLY_MODULES:
+        assert (original / relative).is_file(), relative
+        assert not (source / relative).exists(), relative
+    for relative in ("plasma_web/catalog_product_projection.py",
+                     "plasma_web/catalog_sqlite_repository.py",
+                     "plasma_web/catalog_sqlite_selector.py",
+                     "plasma_web/device_catalog.py", "plasma_manager/asgi.py"):
+        assert (source / relative).read_bytes() == (original / relative).read_bytes()
+
+
+def test_product_wheel_rejects_engineering_member(tmp_path: Path):
+    tool = runtime._wheelhouse_tool()
+    wheel = tmp_path / "plasma_multichannel-1.0-py3-none-any.whl"
+    with zipfile.ZipFile(wheel, "w") as archive:
+        archive.writestr("plasma_multichannel-1.0.dist-info/METADATA",
+                         "Metadata-Version: 2.1\nName: plasma-multichannel\nVersion: 1.0\n")
+        archive.writestr("plasma_web/stm32f7_qualification.py", "# source-only")
+    with pytest.raises(ValueError, match="engineering modules in product Wheel"):
+        tool.lock_bytes(tmp_path, required={"plasma-multichannel"})
+
+
+def test_controller_wheel_cache_key_ignores_source_qualification(tmp_path: Path, monkeypatch):
+    import shutil
+    import tomllib
+    tool = runtime._wheelhouse_tool()
+    target = tool.release_target()
+    if target["platform"] != "linux" or target["architecture"] != "x86_64":
+        pytest.skip("Controller component cache is Linux x86_64 only")
+    cache_path = ROOT / "scripts/ci/component-artifact-cache.py"
+    spec = importlib.util.spec_from_file_location("icpn_sep_cache", cache_path)
+    assert spec and spec.loader
+    cache = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cache)
+    repo = tmp_path / "repo"
+    project = repo / "software/python"
+    original = ROOT / "software/python"
+    project.mkdir(parents=True)
+    config = tomllib.loads((original / "pyproject.toml").read_text())
+    for name in ("pyproject.toml", config["project"]["readme"]):
+        shutil.copy2(original / name, project / name)
+    for package in config["tool"]["setuptools"]["packages"]:
+        shutil.copytree(original / package, project / package,
+                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"))
+    for name in ("scripts/control-station-wheelhouse.py", "scripts/ci/component-artifact-cache.py"):
+        path = repo / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / name, path)
+    def git(*args):
+        return subprocess.check_output(["git", "-C", str(repo), *args], text=True).strip()
+    git("init", "-q")
+    git("config", "user.name", "Component fixture")
+    git("config", "user.email", "component@example.invalid")
+    def commit(message):
+        git("add", "-A")
+        git("commit", "-qm", message)
+    commit("baseline")
+    # Keep the resolved dependency identity constant; the actual source key
+    # still comes from committed bytes via the canonical CBO function.
+    monkeypatch.setattr(tool, "validate_resolved_inputs", lambda *_: {"fixture": "same"})
+    monkeypatch.setattr(cache, "load_script", lambda *_: tool)
+    def key():
+        return cache.key_for(cache.controller_inputs(repo, cache.CONTROLLER_WHEELHOUSE, tmp_path))
+    baseline = key()
+    for name in ("stm32f7_qualification.py", "stm32g4_qualification.py",
+                 "catalog_engineering_repository.py"):
+        engineering = project / "plasma_web" / name
+        engineering.write_bytes(engineering.read_bytes() + b"\n# engineering-only change\n")
+        commit("engineering delta " + name)
+        assert key() == baseline, name
+    product = project / "plasma_web/catalog_product_projection.py"
+    product.write_bytes(product.read_bytes() + b"\n# product validation change\n")
+    commit("product delta")
+    assert key() != baseline
+
+
+def test_source_only_catalog_repository_is_absent_from_staged_product(tmp_path: Path):
+    tool = runtime._wheelhouse_tool()
+    source = tmp_path / "source"
+    tool.stage_product_source(ROOT / "software/python", source)
+    probe = """import importlib.util, sys\nfrom plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository\nfrom plasma_web.catalog_product_projection import validate_product_qualification\nimport plasma_web.legacy_device_selector\nassert importlib.util.find_spec("plasma_web.catalog_engineering_repository") is None\nassert importlib.util.find_spec("plasma_web.catalog_engineering_display") is None\nassert not any("catalog_engineering" in name for name in sys.modules)\n"""
+    subprocess.run([sys.executable, "-I", "-B", "-c",
+                    f"import sys; sys.path.insert(0, {str(source)!r}); exec({probe!r})"],
+                   cwd=tmp_path, check=True, timeout=30)

@@ -12,7 +12,7 @@ from unittest.mock import patch
 import pytest
 
 from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository
-from plasma_web import catalog_sqlite_repository as catalog_repository_module
+from plasma_web import catalog_engineering_repository as engineering_repository_module
 from plasma_web.device_catalog import (
     DeviceCatalog,
     DeviceCatalogIntegrityError,
@@ -30,6 +30,7 @@ def _current_source_lock_id() -> str:
     return get_default_openocd_software_qualification_registry().source_lock_id
 from plasma_web.catalog_sqlite_selector import read_selector_view
 from plasma_web import legacy_device_selector as selector
+from plasma_web import catalog_engineering_display as engineering_display
 
 
 @pytest.fixture
@@ -1427,13 +1428,13 @@ def test_official_exact_source_requires_manufacturer_https_and_bounded_redirect(
         def read(self, limit: int):
             assert limit <= 5_000_001
             return b"<html>STM32F103T8U6</html>"
-    monkeypatch.setattr(catalog_repository_module, "urlopen",
+    monkeypatch.setattr(engineering_repository_module, "urlopen",
                         lambda request, timeout: Response(request.full_url))
     assert CatalogSqliteShadowRepository._fetch_official_exact_source(url) == b"<html>STM32F103T8U6</html>"
     with pytest.raises(DeviceCatalogIntegrityError, match="outside admitted manufacturer scope"):
         CatalogSqliteShadowRepository._fetch_official_exact_source(
             "https://example.test/en/microcontrollers-microprocessors/stm32f103t8.html")
-    monkeypatch.setattr(catalog_repository_module, "urlopen",
+    monkeypatch.setattr(engineering_repository_module, "urlopen",
                         lambda request, timeout: Response("https://example.test/forged.html"))
     with pytest.raises(DeviceCatalogIntegrityError, match="redirected outside manufacturer scope"):
         CatalogSqliteShadowRepository._fetch_official_exact_source(url)
@@ -1893,7 +1894,7 @@ def test_product_export_is_fresh_complete_and_revision_bound(tmp_path: Path, mon
                  "get_default_openocd_provider_registry", "get_default_ic_support_resolver",
                  "get_default_manufacturer_device_basic_resolver", "get_default_nxp_manufacturer_device_evidence",
                  "_microchip_ic_information", "microchip_upstream_openocd_evidence"):
-        monkeypatch.setattr(selector, name, unexpected)
+        monkeypatch.setattr(engineering_display, name, unexpected)
     for query in ("STM32F103C8T6", "STM32H5", "STM32C5", "MCX", "ATSAML", "PIC32MX"):
         status, payload = selector.search_response(f"q={query}&limit=3")
         assert status == 200, payload
@@ -1998,14 +1999,14 @@ def test_data_only_display_retains_exact_manufacturer_baseline_without_route_esc
     record = registry._catalog.resolve("STMicroelectronics", "STM32F103C8T6")
     assert record is not None
     canonical = registry.describe(record.vendor, record.identifier)
-    original = selector.prepare_product_display(record, canonical)
+    original = engineering_display.prepare_product_display(record, canonical)
     assert original["selected_profile"]["icpn"] == record.identifier
     published = replace(record, catalog_revision_sha256="1" * 64)
     q = dict(canonical, data_only_publication=True)
-    assert selector.prepare_product_display(
+    assert engineering_display.prepare_product_display(
         published, q, canonical_record=record, canonical_qualification=canonical) == original
     changed = dict(q, catalog_level=2, ppu_ready=False, ppu_readiness_source=None)
-    display = selector.prepare_product_display(
+    display = engineering_display.prepare_product_display(
         published, changed, canonical_record=record, canonical_qualification=canonical)
     for key in ("manufacturer_device_basic_profile", "nxp_manufacturer_device_profile", "selected_profile"):
         assert display[key] == original[key]
@@ -2014,7 +2015,7 @@ def test_data_only_display_retains_exact_manufacturer_baseline_without_route_esc
     assert display["backend_providers"] == []
     assert display["upstream_openocd_evidence"] is None
     wrong = replace(published, package="WRONG_PACKAGE")
-    assert selector.prepare_product_display(
+    assert engineering_display.prepare_product_display(
         wrong, q, canonical_record=record, canonical_qualification=canonical)["selected_profile"] is None
 
 
@@ -2187,3 +2188,11 @@ def test_stm32f2_105_isolated_sqlite_import_stage_publish_rollback(tmp_path: Pat
     assert all(after.qualifications[key] == value for key, value in prior.items())
     repo.rollback(initial, actor="f2-test")
     assert repo.read_active().revision_sha256 == initial
+
+
+def test_catalog_fingerprint_streaming_preserves_canonical_digest():
+    from plasma_web.catalog_sqlite_repository import _digest
+    for metadata, rows in [({}, []), ({"vendor": "測試", "count": 2},
+                            [("st", "abc", '{"x":"\\n"}', None),
+                             ("nxp", "xyz", '{"x":"µ"}', "{}")])]:
+        assert CatalogSqliteShadowRepository._fingerprint(metadata, rows) == _digest({"metadata": metadata, "rows": rows})
