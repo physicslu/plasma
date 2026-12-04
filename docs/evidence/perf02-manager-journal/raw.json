@@ -1,0 +1,3212 @@
+{
+  "cases": {
+    "batch_empty": {
+      "direct_complete_samples_ms": {
+        "new": [
+          1.329698,
+          1.224707,
+          1.207761,
+          1.329321,
+          1.256834,
+          1.296323,
+          1.245077,
+          1.348497,
+          1.31895,
+          1.238996,
+          1.325386,
+          1.274932,
+          1.235841,
+          1.22864,
+          1.311556,
+          1.320785,
+          1.310504,
+          1.287845,
+          1.315549,
+          1.239415,
+          1.327861,
+          1.220348,
+          1.561505,
+          1.356724,
+          1.48528,
+          1.926138,
+          1.957666,
+          2.350263,
+          1.734011,
+          2.334691
+        ],
+        "old": [
+          1.303427,
+          1.310285,
+          1.32876,
+          1.31908,
+          1.217643,
+          1.321742,
+          1.212267,
+          1.220777,
+          1.330679,
+          1.316272,
+          1.328935,
+          1.304467,
+          1.325417,
+          1.20946,
+          1.299699,
+          1.317182,
+          1.222467,
+          1.209561,
+          1.347303,
+          1.239933,
+          1.251802,
+          1.333814,
+          1.226715,
+          1.987572,
+          1.280699,
+          1.731601,
+          1.860064,
+          1.929607,
+          1.945595,
+          2.168429
+        ]
+      },
+      "peak_tracemalloc_bytes": {
+        "new": 6895,
+        "old": 8806
+      },
+      "records": {
+        "batches": 0
+      },
+      "samples": {
+        "new": [
+          {
+            "complete_ms": 1.563346,
+            "flush_fsync_ms": 1.469857,
+            "replace_ms": 0.023057,
+            "serialization_ms": 0.010677,
+            "write_calls": 1,
+            "write_ms": 0.000329
+          },
+          {
+            "complete_ms": 1.328014,
+            "flush_fsync_ms": 1.234999,
+            "replace_ms": 0.023143,
+            "serialization_ms": 0.009795,
+            "write_calls": 1,
+            "write_ms": 0.000414
+          },
+          {
+            "complete_ms": 1.230469,
+            "flush_fsync_ms": 1.143442,
+            "replace_ms": 0.019418,
+            "serialization_ms": 0.010198,
+            "write_calls": 1,
+            "write_ms": 0.000369
+          },
+          {
+            "complete_ms": 1.237875,
+            "flush_fsync_ms": 1.1546,
+            "replace_ms": 0.018981,
+            "serialization_ms": 0.008793,
+            "write_calls": 1,
+            "write_ms": 0.000329
+          },
+          {
+            "complete_ms": 1.226872,
+            "flush_fsync_ms": 1.147372,
+            "replace_ms": 0.019469,
+            "serialization_ms": 0.00992,
+            "write_calls": 1,
+            "write_ms": 0.000281
+          },
+          {
+            "complete_ms": 1.253919,
+            "flush_fsync_ms": 1.157425,
+            "replace_ms": 0.036423,
+            "serialization_ms": 0.008786,
+            "write_calls": 1,
+            "write_ms": 0.000256
+          },
+          {
+            "complete_ms": 1.571268,
+            "flush_fsync_ms": 1.49317,
+            "replace_ms": 0.018694,
+            "serialization_ms": 0.011818,
+            "write_calls": 1,
+            "write_ms": 0.000263
+          },
+          {
+            "complete_ms": 1.607545,
+            "flush_fsync_ms": 1.53382,
+            "replace_ms": 0.018513,
+            "serialization_ms": 0.008417,
+            "write_calls": 1,
+            "write_ms": 0.00026
+          },
+          {
+            "complete_ms": 1.574106,
+            "flush_fsync_ms": 1.500136,
+            "replace_ms": 0.018543,
+            "serialization_ms": 0.008716,
+            "write_calls": 1,
+            "write_ms": 0.000285
+          },
+          {
+            "complete_ms": 1.284155,
+            "flush_fsync_ms": 1.211733,
+            "replace_ms": 0.017751,
+            "serialization_ms": 0.008181,
+            "write_calls": 1,
+            "write_ms": 0.000319
+          },
+          {
+            "complete_ms": 1.224843,
+            "flush_fsync_ms": 1.149293,
+            "replace_ms": 0.018694,
+            "serialization_ms": 0.011661,
+            "write_calls": 1,
+            "write_ms": 0.000286
+          },
+          {
+            "complete_ms": 1.295593,
+            "flush_fsync_ms": 1.208285,
+            "replace_ms": 0.032752,
+            "serialization_ms": 0.008041,
+            "write_calls": 1,
+            "write_ms": 0.000307
+          },
+          {
+            "complete_ms": 1.232181,
+            "flush_fsync_ms": 1.15407,
+            "replace_ms": 0.018629,
+            "serialization_ms": 0.010146,
+            "write_calls": 1,
+            "write_ms": 0.000304
+          },
+          {
+            "complete_ms": 1.234687,
+            "flush_fsync_ms": 1.160927,
+            "replace_ms": 0.018225,
+            "serialization_ms": 0.008185,
+            "write_calls": 1,
+            "write_ms": 0.000294
+          },
+          {
+            "complete_ms": 1.221997,
+            "flush_fsync_ms": 1.148284,
+            "replace_ms": 0.018825,
+            "serialization_ms": 0.008773,
+            "write_calls": 1,
+            "write_ms": 0.000243
+          },
+          {
+            "complete_ms": 1.21643,
+            "flush_fsync_ms": 1.14284,
+            "replace_ms": 0.018449,
+            "serialization_ms": 0.008308,
+            "write_calls": 1,
+            "write_ms": 0.000256
+          },
+          {
+            "complete_ms": 1.241217,
+            "flush_fsync_ms": 1.162717,
+            "replace_ms": 0.01952,
+            "serialization_ms": 0.00962,
+            "write_calls": 1,
+            "write_ms": 0.00026
+          },
+          {
+            "complete_ms": 1.247164,
+            "flush_fsync_ms": 1.158046,
+            "replace_ms": 0.019856,
+            "serialization_ms": 0.018559,
+            "write_calls": 1,
+            "write_ms": 0.000303
+          },
+          {
+            "complete_ms": 1.235731,
+            "flush_fsync_ms": 1.157222,
+            "replace_ms": 0.020918,
+            "serialization_ms": 0.009463,
+            "write_calls": 1,
+            "write_ms": 0.0003
+          },
+          {
+            "complete_ms": 1.622774,
+            "flush_fsync_ms": 1.545949,
+            "replace_ms": 0.019824,
+            "serialization_ms": 0.008617,
+            "write_calls": 1,
+            "write_ms": 0.000305
+          },
+          {
+            "complete_ms": 1.627839,
+            "flush_fsync_ms": 1.551374,
+            "replace_ms": 0.017838,
+            "serialization_ms": 0.010809,
+            "write_calls": 1,
+            "write_ms": 0.000297
+          },
+          {
+            "complete_ms": 1.527925,
+            "flush_fsync_ms": 1.450672,
+            "replace_ms": 0.020711,
+            "serialization_ms": 0.007902,
+            "write_calls": 1,
+            "write_ms": 0.000275
+          },
+          {
+            "complete_ms": 1.29019,
+            "flush_fsync_ms": 1.184909,
+            "replace_ms": 0.020777,
+            "serialization_ms": 0.014498,
+            "write_calls": 1,
+            "write_ms": 0.000312
+          },
+          {
+            "complete_ms": 1.367434,
+            "flush_fsync_ms": 1.221216,
+            "replace_ms": 0.040425,
+            "serialization_ms": 0.01007,
+            "write_calls": 1,
+            "write_ms": 0.000336
+          },
+          {
+            "complete_ms": 1.246757,
+            "flush_fsync_ms": 1.165876,
+            "replace_ms": 0.019249,
+            "serialization_ms": 0.009267,
+            "write_calls": 1,
+            "write_ms": 0.000269
+          },
+          {
+            "complete_ms": 1.212481,
+            "flush_fsync_ms": 1.132641,
+            "replace_ms": 0.019069,
+            "serialization_ms": 0.008921,
+            "write_calls": 1,
+            "write_ms": 0.000295
+          },
+          {
+            "complete_ms": 1.35133,
+            "flush_fsync_ms": 1.205246,
+            "replace_ms": 0.050471,
+            "serialization_ms": 0.009537,
+            "write_calls": 1,
+            "write_ms": 0.00025
+          },
+          {
+            "complete_ms": 1.582349,
+            "flush_fsync_ms": 1.506889,
+            "replace_ms": 0.018991,
+            "serialization_ms": 0.00845,
+            "write_calls": 1,
+            "write_ms": 0.000316
+          },
+          {
+            "complete_ms": 1.520931,
+            "flush_fsync_ms": 1.438773,
+            "replace_ms": 0.019674,
+            "serialization_ms": 0.012645,
+            "write_calls": 1,
+            "write_ms": 0.000268
+          },
+          {
+            "complete_ms": 1.315473,
+            "flush_fsync_ms": 1.168397,
+            "replace_ms": 0.050439,
+            "serialization_ms": 0.00924,
+            "write_calls": 1,
+            "write_ms": 0.000258
+          }
+        ],
+        "old": [
+          {
+            "complete_ms": 1.656794,
+            "flush_fsync_ms": 1.539038,
+            "replace_ms": 0.035354,
+            "serialization_ms": 0.017555,
+            "write_calls": 9,
+            "write_ms": 0.001955
+          },
+          {
+            "complete_ms": 1.266528,
+            "flush_fsync_ms": 1.162063,
+            "replace_ms": 0.022898,
+            "serialization_ms": 0.019951,
+            "write_calls": 9,
+            "write_ms": 0.002116
+          },
+          {
+            "complete_ms": 1.279973,
+            "flush_fsync_ms": 1.175897,
+            "replace_ms": 0.023488,
+            "serialization_ms": 0.019623,
+            "write_calls": 9,
+            "write_ms": 0.00199
+          },
+          {
+            "complete_ms": 1.507298,
+            "flush_fsync_ms": 1.42148,
+            "replace_ms": 0.019538,
+            "serialization_ms": 0.015876,
+            "write_calls": 9,
+            "write_ms": 0.0019
+          },
+          {
+            "complete_ms": 1.232169,
+            "flush_fsync_ms": 1.138985,
+            "replace_ms": 0.02406,
+            "serialization_ms": 0.016055,
+            "write_calls": 9,
+            "write_ms": 0.001879
+          },
+          {
+            "complete_ms": 1.620819,
+            "flush_fsync_ms": 1.532933,
+            "replace_ms": 0.018532,
+            "serialization_ms": 0.018884,
+            "write_calls": 9,
+            "write_ms": 0.002051
+          },
+          {
+            "complete_ms": 1.615509,
+            "flush_fsync_ms": 1.527115,
+            "replace_ms": 0.018861,
+            "serialization_ms": 0.016702,
+            "write_calls": 9,
+            "write_ms": 0.002004
+          },
+          {
+            "complete_ms": 1.566605,
+            "flush_fsync_ms": 1.486828,
+            "replace_ms": 0.018475,
+            "serialization_ms": 0.014603,
+            "write_calls": 9,
+            "write_ms": 0.001985
+          },
+          {
+            "complete_ms": 1.613699,
+            "flush_fsync_ms": 1.533838,
+            "replace_ms": 0.018415,
+            "serialization_ms": 0.01362,
+            "write_calls": 9,
+            "write_ms": 0.001853
+          },
+          {
+            "complete_ms": 1.57619,
+            "flush_fsync_ms": 1.493331,
+            "replace_ms": 0.018148,
+            "serialization_ms": 0.017338,
+            "write_calls": 9,
+            "write_ms": 0.002008
+          },
+          {
+            "complete_ms": 1.306228,
+            "flush_fsync_ms": 1.227496,
+            "replace_ms": 0.018278,
+            "serialization_ms": 0.013727,
+            "write_calls": 9,
+            "write_ms": 0.001813
+          },
+          {
+            "complete_ms": 1.569266,
+            "flush_fsync_ms": 1.482255,
+            "replace_ms": 0.019467,
+            "serialization_ms": 0.016144,
+            "write_calls": 9,
+            "write_ms": 0.002068
+          },
+          {
+            "complete_ms": 1.292503,
+            "flush_fsync_ms": 1.165235,
+            "replace_ms": 0.018619,
+            "serialization_ms": 0.058704,
+            "write_calls": 9,
+            "write_ms": 0.001942
+          },
+          {
+            "complete_ms": 1.250215,
+            "flush_fsync_ms": 1.160193,
+            "replace_ms": 0.018697,
+            "serialization_ms": 0.015048,
+            "write_calls": 9,
+            "write_ms": 0.001929
+          },
+          {
+            "complete_ms": 1.239047,
+            "flush_fsync_ms": 1.160085,
+            "replace_ms": 0.018391,
+            "serialization_ms": 0.013207,
+            "write_calls": 9,
+            "write_ms": 0.001836
+          },
+          {
+            "complete_ms": 1.250077,
+            "flush_fsync_ms": 1.170178,
+            "replace_ms": 0.019048,
+            "serialization_ms": 0.014664,
+            "write_calls": 9,
+            "write_ms": 0.001914
+          },
+          {
+            "complete_ms": 1.236685,
+            "flush_fsync_ms": 1.154585,
+            "replace_ms": 0.019286,
+            "serialization_ms": 0.014182,
+            "write_calls": 9,
+            "write_ms": 0.001782
+          },
+          {
+            "complete_ms": 1.235379,
+            "flush_fsync_ms": 1.147677,
+            "replace_ms": 0.018522,
+            "serialization_ms": 0.017822,
+            "write_calls": 9,
+            "write_ms": 0.001946
+          },
+          {
+            "complete_ms": 1.269468,
+            "flush_fsync_ms": 1.18614,
+            "replace_ms": 0.018251,
+            "serialization_ms": 0.015461,
+            "write_calls": 9,
+            "write_ms": 0.001939
+          },
+          {
+            "complete_ms": 1.582351,
+            "flush_fsync_ms": 1.495354,
+            "replace_ms": 0.018076,
+            "serialization_ms": 0.018233,
+            "write_calls": 9,
+            "write_ms": 0.001869
+          },
+          {
+            "complete_ms": 1.599999,
+            "flush_fsync_ms": 1.516415,
+            "replace_ms": 0.018259,
+            "serialization_ms": 0.015733,
+            "write_calls": 9,
+            "write_ms": 0.001907
+          },
+          {
+            "complete_ms": 1.315145,
+            "flush_fsync_ms": 1.20703,
+            "replace_ms": 0.026995,
+            "serialization_ms": 0.018795,
+            "write_calls": 9,
+            "write_ms": 0.00198
+          },
+          {
+            "complete_ms": 1.331054,
+            "flush_fsync_ms": 1.206483,
+            "replace_ms": 0.026165,
+            "serialization_ms": 0.023627,
+            "write_calls": 9,
+            "write_ms": 0.00271
+          },
+          {
+            "complete_ms": 1.317687,
+            "flush_fsync_ms": 1.166286,
+            "replace_ms": 0.037418,
+            "serialization_ms": 0.017553,
+            "write_calls": 9,
+            "write_ms": 0.0021
+          },
+          {
+            "complete_ms": 1.236956,
+            "flush_fsync_ms": 1.143924,
+            "replace_ms": 0.019376,
+            "serialization_ms": 0.019442,
+            "write_calls": 9,
+            "write_ms": 0.002059
+          },
+          {
+            "complete_ms": 1.303631,
+            "flush_fsync_ms": 1.214468,
+            "replace_ms": 0.020673,
+            "serialization_ms": 0.015134,
+            "write_calls": 9,
+            "write_ms": 0.00199
+          },
+          {
+            "complete_ms": 1.264743,
+            "flush_fsync_ms": 1.157631,
+            "replace_ms": 0.018929,
+            "serialization_ms": 0.015442,
+            "write_calls": 9,
+            "write_ms": 0.001868
+          },
+          {
+            "complete_ms": 1.266368,
+            "flush_fsync_ms": 1.160926,
+            "replace_ms": 0.018653,
+            "serialization_ms": 0.014956,
+            "write_calls": 9,
+            "write_ms": 0.001939
+          },
+          {
+            "complete_ms": 1.359227,
+            "flush_fsync_ms": 1.20813,
+            "replace_ms": 0.051749,
+            "serialization_ms": 0.014131,
+            "write_calls": 9,
+            "write_ms": 0.001855
+          },
+          {
+            "complete_ms": 1.331098,
+            "flush_fsync_ms": 1.191508,
+            "replace_ms": 0.039663,
+            "serialization_ms": 0.014794,
+            "write_calls": 9,
+            "write_ms": 0.001888
+          }
+        ]
+      },
+      "serialized_bytes": 72,
+      "summary": {
+        "new": {
+          "complete_ms": {
+            "max": 1.627839,
+            "median": 1.2871725,
+            "min": 1.212481,
+            "p95": 1.607545
+          },
+          "direct_complete_ms": {
+            "max": 2.350263,
+            "median": 1.3172495,
+            "min": 1.207761,
+            "p95": 1.957666
+          },
+          "flush_fsync_ms": {
+            "max": 1.551374,
+            "median": 1.176653,
+            "min": 1.132641,
+            "p95": 1.53382
+          },
+          "replace_ms": {
+            "max": 0.050471,
+            "median": 0.019443500000000002,
+            "min": 0.017751,
+            "p95": 0.040425
+          },
+          "serialization_ms": {
+            "max": 0.018559,
+            "median": 0.009364999999999998,
+            "min": 0.007902,
+            "p95": 0.012645
+          },
+          "write_ms": {
+            "max": 0.000414,
+            "median": 0.0002945,
+            "min": 0.000243,
+            "p95": 0.000336
+          }
+        },
+        "old": {
+          "complete_ms": {
+            "max": 1.656794,
+            "median": 1.3106865,
+            "min": 1.232169,
+            "p95": 1.615509
+          },
+          "direct_complete_ms": {
+            "max": 2.168429,
+            "median": 1.3167270000000002,
+            "min": 1.20946,
+            "p95": 1.945595
+          },
+          "flush_fsync_ms": {
+            "max": 1.539038,
+            "median": 1.1989955,
+            "min": 1.138985,
+            "p95": 1.532933
+          },
+          "replace_ms": {
+            "max": 0.051749,
+            "median": 0.0189885,
+            "min": 0.018076,
+            "p95": 0.037418
+          },
+          "serialization_ms": {
+            "max": 0.058704,
+            "median": 0.0159655,
+            "min": 0.013207,
+            "p95": 0.019951
+          },
+          "write_ms": {
+            "max": 0.00271,
+            "median": 0.0019405,
+            "min": 0.001782,
+            "p95": 0.0021
+          }
+        }
+      }
+    },
+    "batch_history_21": {
+      "direct_complete_samples_ms": {
+        "new": [
+          2.359113,
+          3.33578,
+          2.662679,
+          3.195925,
+          2.711322,
+          2.916444,
+          2.562653,
+          2.39179,
+          2.704052,
+          2.434218,
+          2.360874,
+          2.442829,
+          2.398216,
+          2.453028,
+          2.515628,
+          3.246353,
+          1.898621,
+          2.123111,
+          2.974045,
+          2.553235,
+          2.400267,
+          2.49453,
+          2.553143,
+          2.936857,
+          3.119377,
+          2.580372,
+          2.349357,
+          2.623892,
+          2.243395,
+          2.203186
+        ],
+        "old": [
+          5.464928,
+          6.051875,
+          5.76666,
+          6.06381,
+          5.889223,
+          5.660701,
+          5.623086,
+          5.626141,
+          5.460562,
+          5.677326,
+          5.296886,
+          5.931424,
+          5.997864,
+          5.49881,
+          5.867895,
+          5.667843,
+          5.356883,
+          5.910506,
+          5.844739,
+          5.72148,
+          5.314595,
+          5.585836,
+          5.621805,
+          5.639652,
+          5.319601,
+          5.687791,
+          5.355329,
+          4.959578,
+          5.076549,
+          5.182713
+        ]
+      },
+      "peak_tracemalloc_bytes": {
+        "new": 456655,
+        "old": 63485
+      },
+      "records": {
+        "batches": 21
+      },
+      "samples": {
+        "new": [
+          {
+            "complete_ms": 2.489661,
+            "flush_fsync_ms": 1.751559,
+            "replace_ms": 0.052812,
+            "serialization_ms": 0.521772,
+            "write_calls": 1,
+            "write_ms": 0.040544
+          },
+          {
+            "complete_ms": 3.229924,
+            "flush_fsync_ms": 2.471013,
+            "replace_ms": 0.06072,
+            "serialization_ms": 0.534995,
+            "write_calls": 1,
+            "write_ms": 0.04189
+          },
+          {
+            "complete_ms": 2.774623,
+            "flush_fsync_ms": 2.032201,
+            "replace_ms": 0.052275,
+            "serialization_ms": 0.528119,
+            "write_calls": 1,
+            "write_ms": 0.039336
+          },
+          {
+            "complete_ms": 2.787564,
+            "flush_fsync_ms": 2.044569,
+            "replace_ms": 0.053162,
+            "serialization_ms": 0.521614,
+            "write_calls": 1,
+            "write_ms": 0.040055
+          },
+          {
+            "complete_ms": 2.828119,
+            "flush_fsync_ms": 2.064869,
+            "replace_ms": 0.051666,
+            "serialization_ms": 0.553323,
+            "write_calls": 1,
+            "write_ms": 0.037938
+          },
+          {
+            "complete_ms": 2.508041,
+            "flush_fsync_ms": 1.765301,
+            "replace_ms": 0.052025,
+            "serialization_ms": 0.531871,
+            "write_calls": 1,
+            "write_ms": 0.039759
+          },
+          {
+            "complete_ms": 2.523404,
+            "flush_fsync_ms": 1.763105,
+            "replace_ms": 0.051787,
+            "serialization_ms": 0.550766,
+            "write_calls": 1,
+            "write_ms": 0.038025
+          },
+          {
+            "complete_ms": 3.201201,
+            "flush_fsync_ms": 2.437533,
+            "replace_ms": 0.063299,
+            "serialization_ms": 0.533812,
+            "write_calls": 1,
+            "write_ms": 0.043009
+          },
+          {
+            "complete_ms": 2.846016,
+            "flush_fsync_ms": 2.079732,
+            "replace_ms": 0.052651,
+            "serialization_ms": 0.548187,
+            "write_calls": 1,
+            "write_ms": 0.043615
+          },
+          {
+            "complete_ms": 2.864334,
+            "flush_fsync_ms": 2.113822,
+            "replace_ms": 0.052299,
+            "serialization_ms": 0.522474,
+            "write_calls": 1,
+            "write_ms": 0.055441
+          },
+          {
+            "complete_ms": 2.931841,
+            "flush_fsync_ms": 2.185408,
+            "replace_ms": 0.052375,
+            "serialization_ms": 0.520839,
+            "write_calls": 1,
+            "write_ms": 0.051277
+          },
+          {
+            "complete_ms": 2.812166,
+            "flush_fsync_ms": 2.042076,
+            "replace_ms": 0.055688,
+            "serialization_ms": 0.540428,
+            "write_calls": 1,
+            "write_ms": 0.050864
+          },
+          {
+            "complete_ms": 2.537171,
+            "flush_fsync_ms": 1.782892,
+            "replace_ms": 0.051457,
+            "serialization_ms": 0.538246,
+            "write_calls": 1,
+            "write_ms": 0.040339
+          },
+          {
+            "complete_ms": 2.922905,
+            "flush_fsync_ms": 2.151917,
+            "replace_ms": 0.05287,
+            "serialization_ms": 0.553593,
+            "write_calls": 1,
+            "write_ms": 0.044055
+          },
+          {
+            "complete_ms": 1.937922,
+            "flush_fsync_ms": 1.169238,
+            "replace_ms": 0.034107,
+            "serialization_ms": 0.608409,
+            "write_calls": 1,
+            "write_ms": 0.044005
+          },
+          {
+            "complete_ms": 1.920302,
+            "flush_fsync_ms": 1.177497,
+            "replace_ms": 0.033676,
+            "serialization_ms": 0.584883,
+            "write_calls": 1,
+            "write_ms": 0.032945
+          },
+          {
+            "complete_ms": 1.926011,
+            "flush_fsync_ms": 1.225349,
+            "replace_ms": 0.028638,
+            "serialization_ms": 0.521979,
+            "write_calls": 1,
+            "write_ms": 0.030932
+          },
+          {
+            "complete_ms": 1.930386,
+            "flush_fsync_ms": 1.235932,
+            "replace_ms": 0.03064,
+            "serialization_ms": 0.502293,
+            "write_calls": 1,
+            "write_ms": 0.028928
+          },
+          {
+            "complete_ms": 2.11083,
+            "flush_fsync_ms": 1.264923,
+            "replace_ms": 0.039516,
+            "serialization_ms": 0.642313,
+            "write_calls": 1,
+            "write_ms": 0.043745
+          },
+          {
+            "complete_ms": 2.025988,
+            "flush_fsync_ms": 1.384933,
+            "replace_ms": 0.02907,
+            "serialization_ms": 0.496591,
+            "write_calls": 1,
+            "write_ms": 0.029581
+          },
+          {
+            "complete_ms": 2.928697,
+            "flush_fsync_ms": 2.139464,
+            "replace_ms": 0.052356,
+            "serialization_ms": 0.552087,
+            "write_calls": 1,
+            "write_ms": 0.059315
+          },
+          {
+            "complete_ms": 2.92502,
+            "flush_fsync_ms": 2.16451,
+            "replace_ms": 0.05155,
+            "serialization_ms": 0.534251,
+            "write_calls": 1,
+            "write_ms": 0.052105
+          },
+          {
+            "complete_ms": 2.897717,
+            "flush_fsync_ms": 2.115417,
+            "replace_ms": 0.051642,
+            "serialization_ms": 0.55112,
+            "write_calls": 1,
+            "write_ms": 0.051726
+          },
+          {
+            "complete_ms": 2.38953,
+            "flush_fsync_ms": 1.67245,
+            "replace_ms": 0.034951,
+            "serialization_ms": 0.538082,
+            "write_calls": 1,
+            "write_ms": 0.041531
+          },
+          {
+            "complete_ms": 2.864608,
+            "flush_fsync_ms": 2.063105,
+            "replace_ms": 0.051404,
+            "serialization_ms": 0.579211,
+            "write_calls": 1,
+            "write_ms": 0.038733
+          },
+          {
+            "complete_ms": 2.905174,
+            "flush_fsync_ms": 2.118261,
+            "replace_ms": 0.050385,
+            "serialization_ms": 0.573493,
+            "write_calls": 1,
+            "write_ms": 0.041338
+          },
+          {
+            "complete_ms": 2.855702,
+            "flush_fsync_ms": 2.093419,
+            "replace_ms": 0.036953,
+            "serialization_ms": 0.5785,
+            "write_calls": 1,
+            "write_ms": 0.042297
+          },
+          {
+            "complete_ms": 2.429383,
+            "flush_fsync_ms": 1.751153,
+            "replace_ms": 0.052778,
+            "serialization_ms": 0.495392,
+            "write_calls": 1,
+            "write_ms": 0.029183
+          },
+          {
+            "complete_ms": 3.299389,
+            "flush_fsync_ms": 2.549221,
+            "replace_ms": 0.050868,
+            "serialization_ms": 0.533781,
+            "write_calls": 1,
+            "write_ms": 0.039786
+          },
+          {
+            "complete_ms": 2.90915,
+            "flush_fsync_ms": 2.145394,
+            "replace_ms": 0.052102,
+            "serialization_ms": 0.544751,
+            "write_calls": 1,
+            "write_ms": 0.044336
+          }
+        ],
+        "old": [
+          {
+            "complete_ms": 9.47798,
+            "flush_fsync_ms": 1.726493,
+            "replace_ms": 0.051669,
+            "serialization_ms": 5.930057,
+            "write_calls": 11035,
+            "write_ms": 1.641123
+          },
+          {
+            "complete_ms": 9.535357,
+            "flush_fsync_ms": 1.823023,
+            "replace_ms": 0.052041,
+            "serialization_ms": 5.934167,
+            "write_calls": 11035,
+            "write_ms": 1.606211
+          },
+          {
+            "complete_ms": 9.719192,
+            "flush_fsync_ms": 2.036038,
+            "replace_ms": 0.051488,
+            "serialization_ms": 5.923101,
+            "write_calls": 11035,
+            "write_ms": 1.58986
+          },
+          {
+            "complete_ms": 10.091091,
+            "flush_fsync_ms": 2.355303,
+            "replace_ms": 0.052839,
+            "serialization_ms": 5.931903,
+            "write_calls": 11035,
+            "write_ms": 1.63276
+          },
+          {
+            "complete_ms": 9.886263,
+            "flush_fsync_ms": 2.071236,
+            "replace_ms": 0.051354,
+            "serialization_ms": 6.062269,
+            "write_calls": 11035,
+            "write_ms": 1.579988
+          },
+          {
+            "complete_ms": 10.025568,
+            "flush_fsync_ms": 2.26782,
+            "replace_ms": 0.055167,
+            "serialization_ms": 5.972053,
+            "write_calls": 11035,
+            "write_ms": 1.611585
+          },
+          {
+            "complete_ms": 10.232574,
+            "flush_fsync_ms": 2.416023,
+            "replace_ms": 0.053258,
+            "serialization_ms": 5.974564,
+            "write_calls": 11035,
+            "write_ms": 1.619702
+          },
+          {
+            "complete_ms": 9.433301,
+            "flush_fsync_ms": 1.703108,
+            "replace_ms": 0.05228,
+            "serialization_ms": 5.947405,
+            "write_calls": 11035,
+            "write_ms": 1.608752
+          },
+          {
+            "complete_ms": 9.775201,
+            "flush_fsync_ms": 1.963011,
+            "replace_ms": 0.051856,
+            "serialization_ms": 6.034271,
+            "write_calls": 11035,
+            "write_ms": 1.607039
+          },
+          {
+            "complete_ms": 10.079545,
+            "flush_fsync_ms": 2.25843,
+            "replace_ms": 0.051878,
+            "serialization_ms": 6.002375,
+            "write_calls": 11035,
+            "write_ms": 1.64634
+          },
+          {
+            "complete_ms": 9.853713,
+            "flush_fsync_ms": 2.059068,
+            "replace_ms": 0.052605,
+            "serialization_ms": 5.974999,
+            "write_calls": 11035,
+            "write_ms": 1.647514
+          },
+          {
+            "complete_ms": 10.005803,
+            "flush_fsync_ms": 2.165287,
+            "replace_ms": 0.053106,
+            "serialization_ms": 6.017232,
+            "write_calls": 11035,
+            "write_ms": 1.646166
+          },
+          {
+            "complete_ms": 9.650214,
+            "flush_fsync_ms": 1.863988,
+            "replace_ms": 0.052346,
+            "serialization_ms": 5.987958,
+            "write_calls": 11035,
+            "write_ms": 1.624975
+          },
+          {
+            "complete_ms": 10.694545,
+            "flush_fsync_ms": 2.248808,
+            "replace_ms": 0.052988,
+            "serialization_ms": 6.489504,
+            "write_calls": 11035,
+            "write_ms": 1.783467
+          },
+          {
+            "complete_ms": 9.673984,
+            "flush_fsync_ms": 1.265771,
+            "replace_ms": 0.040478,
+            "serialization_ms": 6.470747,
+            "write_calls": 11035,
+            "write_ms": 1.791961
+          },
+          {
+            "complete_ms": 10.261296,
+            "flush_fsync_ms": 1.238896,
+            "replace_ms": 0.052579,
+            "serialization_ms": 6.964498,
+            "write_calls": 11035,
+            "write_ms": 1.929126
+          },
+          {
+            "complete_ms": 9.718499,
+            "flush_fsync_ms": 1.247743,
+            "replace_ms": 0.03872,
+            "serialization_ms": 6.527312,
+            "write_calls": 11035,
+            "write_ms": 1.777706
+          },
+          {
+            "complete_ms": 9.571817,
+            "flush_fsync_ms": 1.517062,
+            "replace_ms": 0.050505,
+            "serialization_ms": 6.195337,
+            "write_calls": 11035,
+            "write_ms": 1.702166
+          },
+          {
+            "complete_ms": 10.21034,
+            "flush_fsync_ms": 2.326888,
+            "replace_ms": 0.053289,
+            "serialization_ms": 6.101164,
+            "write_calls": 11035,
+            "write_ms": 1.645614
+          },
+          {
+            "complete_ms": 10.080764,
+            "flush_fsync_ms": 2.068672,
+            "replace_ms": 0.056667,
+            "serialization_ms": 6.17241,
+            "write_calls": 11035,
+            "write_ms": 1.69481
+          },
+          {
+            "complete_ms": 9.87148,
+            "flush_fsync_ms": 2.094053,
+            "replace_ms": 0.051036,
+            "serialization_ms": 5.966938,
+            "write_calls": 11035,
+            "write_ms": 1.637015
+          },
+          {
+            "complete_ms": 9.35328,
+            "flush_fsync_ms": 1.662539,
+            "replace_ms": 0.030808,
+            "serialization_ms": 5.919563,
+            "write_calls": 11035,
+            "write_ms": 1.607558
+          },
+          {
+            "complete_ms": 9.411358,
+            "flush_fsync_ms": 1.748314,
+            "replace_ms": 0.051852,
+            "serialization_ms": 5.91495,
+            "write_calls": 11035,
+            "write_ms": 1.6059
+          },
+          {
+            "complete_ms": 9.783484,
+            "flush_fsync_ms": 2.038975,
+            "replace_ms": 0.051,
+            "serialization_ms": 5.983421,
+            "write_calls": 11035,
+            "write_ms": 1.61082
+          },
+          {
+            "complete_ms": 9.918395,
+            "flush_fsync_ms": 2.015831,
+            "replace_ms": 0.053512,
+            "serialization_ms": 6.066581,
+            "write_calls": 11035,
+            "write_ms": 1.658992
+          },
+          {
+            "complete_ms": 9.939155,
+            "flush_fsync_ms": 2.191935,
+            "replace_ms": 0.051031,
+            "serialization_ms": 5.955774,
+            "write_calls": 11035,
+            "write_ms": 1.621663
+          },
+          {
+            "complete_ms": 9.900687,
+            "flush_fsync_ms": 2.104283,
+            "replace_ms": 0.052171,
+            "serialization_ms": 5.993138,
+            "write_calls": 11035,
+            "write_ms": 1.628445
+          },
+          {
+            "complete_ms": 10.211335,
+            "flush_fsync_ms": 2.339508,
+            "replace_ms": 0.05169,
+            "serialization_ms": 6.061861,
+            "write_calls": 11035,
+            "write_ms": 1.638501
+          },
+          {
+            "complete_ms": 9.89995,
+            "flush_fsync_ms": 2.164954,
+            "replace_ms": 0.051792,
+            "serialization_ms": 5.941057,
+            "write_calls": 11035,
+            "write_ms": 1.619469
+          },
+          {
+            "complete_ms": 9.76463,
+            "flush_fsync_ms": 1.731803,
+            "replace_ms": 0.032776,
+            "serialization_ms": 6.180086,
+            "write_calls": 11035,
+            "write_ms": 1.722937
+          }
+        ]
+      },
+      "serialized_bytes": 69205,
+      "summary": {
+        "new": {
+          "complete_ms": {
+            "max": 3.299389,
+            "median": 2.8201425,
+            "min": 1.920302,
+            "p95": 3.201201
+          },
+          "direct_complete_ms": {
+            "max": 3.33578,
+            "median": 2.5343855,
+            "min": 1.898621,
+            "p95": 3.195925
+          },
+          "flush_fsync_ms": {
+            "max": 2.549221,
+            "median": 2.053837,
+            "min": 1.169238,
+            "p95": 2.437533
+          },
+          "replace_ms": {
+            "max": 0.063299,
+            "median": 0.051726499999999995,
+            "min": 0.028638,
+            "p95": 0.055688
+          },
+          "serialization_ms": {
+            "max": 0.642313,
+            "median": 0.538164,
+            "min": 0.495392,
+            "p95": 0.584883
+          },
+          "write_ms": {
+            "max": 0.059315,
+            "median": 0.0414345,
+            "min": 0.028928,
+            "p95": 0.052105
+          }
+        },
+        "old": {
+          "complete_ms": {
+            "max": 10.694545,
+            "median": 9.878871499999999,
+            "min": 9.35328,
+            "p95": 10.232574
+          },
+          "direct_complete_ms": {
+            "max": 6.06381,
+            "median": 5.632896499999999,
+            "min": 4.959578,
+            "p95": 5.997864
+          },
+          "flush_fsync_ms": {
+            "max": 2.416023,
+            "median": 2.0490215000000003,
+            "min": 1.238896,
+            "p95": 2.339508
+          },
+          "replace_ms": {
+            "max": 0.056667,
+            "median": 0.051866999999999996,
+            "min": 0.030808,
+            "p95": 0.053512
+          },
+          "serialization_ms": {
+            "max": 6.964498,
+            "median": 5.990548,
+            "min": 5.91495,
+            "p95": 6.489504
+          },
+          "write_ms": {
+            "max": 1.929126,
+            "median": 1.6348875,
+            "min": 1.579988,
+            "p95": 1.783467
+          }
+        }
+      }
+    },
+    "batch_perf01b_b04_five": {
+      "direct_complete_samples_ms": {
+        "new": [
+          9.7287,
+          9.859925,
+          10.913321,
+          11.119484,
+          9.681996,
+          9.875227,
+          9.765149,
+          9.540779,
+          9.51363,
+          9.345049,
+          9.671007,
+          9.810071,
+          9.563245,
+          9.546609,
+          9.634663,
+          9.556392,
+          10.066643,
+          9.518495,
+          9.791259,
+          9.523183,
+          9.423397,
+          9.874232,
+          10.248204,
+          10.624586,
+          9.584531,
+          9.510835,
+          9.564296,
+          9.297018,
+          9.969224,
+          9.706164
+        ],
+        "old": [
+          42.158502,
+          41.655081,
+          47.671249,
+          42.656486,
+          42.310663,
+          42.609345,
+          42.109414,
+          42.236826,
+          41.359767,
+          43.185554,
+          41.689412,
+          42.76516,
+          41.805806,
+          41.50918,
+          41.444711,
+          42.513916,
+          41.809116,
+          41.851668,
+          41.678672,
+          42.794172,
+          41.985189,
+          41.541772,
+          44.363447,
+          44.297653,
+          44.139168,
+          43.982015,
+          43.229623,
+          44.66139,
+          44.143052,
+          41.786682
+        ]
+      },
+      "peak_tracemalloc_bytes": {
+        "new": 4276381,
+        "old": 65308
+      },
+      "records": {
+        "batches": 5
+      },
+      "samples": {
+        "new": [
+          {
+            "complete_ms": 9.961467,
+            "flush_fsync_ms": 2.158763,
+            "replace_ms": 0.115608,
+            "serialization_ms": 7.218867,
+            "write_calls": 1,
+            "write_ms": 0.351573
+          },
+          {
+            "complete_ms": 9.318099,
+            "flush_fsync_ms": 2.091235,
+            "replace_ms": 0.116054,
+            "serialization_ms": 6.64967,
+            "write_calls": 1,
+            "write_ms": 0.328312
+          },
+          {
+            "complete_ms": 9.605026,
+            "flush_fsync_ms": 2.128626,
+            "replace_ms": 0.114441,
+            "serialization_ms": 6.84945,
+            "write_calls": 1,
+            "write_ms": 0.350625
+          },
+          {
+            "complete_ms": 9.339491,
+            "flush_fsync_ms": 2.121459,
+            "replace_ms": 0.100924,
+            "serialization_ms": 6.686035,
+            "write_calls": 1,
+            "write_ms": 0.342832
+          },
+          {
+            "complete_ms": 9.595264,
+            "flush_fsync_ms": 2.057194,
+            "replace_ms": 0.105538,
+            "serialization_ms": 6.988287,
+            "write_calls": 1,
+            "write_ms": 0.343974
+          },
+          {
+            "complete_ms": 9.424105,
+            "flush_fsync_ms": 1.953805,
+            "replace_ms": 0.123382,
+            "serialization_ms": 6.902421,
+            "write_calls": 1,
+            "write_ms": 0.35057
+          },
+          {
+            "complete_ms": 9.805935,
+            "flush_fsync_ms": 2.345096,
+            "replace_ms": 0.111929,
+            "serialization_ms": 6.835586,
+            "write_calls": 1,
+            "write_ms": 0.356257
+          },
+          {
+            "complete_ms": 9.760338,
+            "flush_fsync_ms": 2.058724,
+            "replace_ms": 0.12463,
+            "serialization_ms": 7.133168,
+            "write_calls": 1,
+            "write_ms": 0.347095
+          },
+          {
+            "complete_ms": 9.118606,
+            "flush_fsync_ms": 1.888895,
+            "replace_ms": 0.112034,
+            "serialization_ms": 6.663747,
+            "write_calls": 1,
+            "write_ms": 0.343123
+          },
+          {
+            "complete_ms": 9.642712,
+            "flush_fsync_ms": 2.092705,
+            "replace_ms": 0.111061,
+            "serialization_ms": 6.959488,
+            "write_calls": 1,
+            "write_ms": 0.345912
+          },
+          {
+            "complete_ms": 10.0561,
+            "flush_fsync_ms": 1.903646,
+            "replace_ms": 0.145263,
+            "serialization_ms": 7.462238,
+            "write_calls": 1,
+            "write_ms": 0.381975
+          },
+          {
+            "complete_ms": 9.70608,
+            "flush_fsync_ms": 1.999751,
+            "replace_ms": 0.119589,
+            "serialization_ms": 7.152445,
+            "write_calls": 1,
+            "write_ms": 0.342197
+          },
+          {
+            "complete_ms": 13.716549,
+            "flush_fsync_ms": 5.991032,
+            "replace_ms": 0.137965,
+            "serialization_ms": 7.109474,
+            "write_calls": 1,
+            "write_ms": 0.35779
+          },
+          {
+            "complete_ms": 9.896204,
+            "flush_fsync_ms": 2.053519,
+            "replace_ms": 0.162785,
+            "serialization_ms": 7.205409,
+            "write_calls": 1,
+            "write_ms": 0.34989
+          },
+          {
+            "complete_ms": 10.002686,
+            "flush_fsync_ms": 2.312304,
+            "replace_ms": 0.117486,
+            "serialization_ms": 7.069973,
+            "write_calls": 1,
+            "write_ms": 0.364927
+          },
+          {
+            "complete_ms": 9.375256,
+            "flush_fsync_ms": 1.983224,
+            "replace_ms": 0.100858,
+            "serialization_ms": 6.805923,
+            "write_calls": 1,
+            "write_ms": 0.361196
+          },
+          {
+            "complete_ms": 9.792358,
+            "flush_fsync_ms": 2.35313,
+            "replace_ms": 0.117242,
+            "serialization_ms": 6.837394,
+            "write_calls": 1,
+            "write_ms": 0.340279
+          },
+          {
+            "complete_ms": 9.047152,
+            "flush_fsync_ms": 1.973925,
+            "replace_ms": 0.113816,
+            "serialization_ms": 6.538203,
+            "write_calls": 1,
+            "write_ms": 0.341656
+          },
+          {
+            "complete_ms": 9.77265,
+            "flush_fsync_ms": 2.335187,
+            "replace_ms": 0.113495,
+            "serialization_ms": 6.819412,
+            "write_calls": 1,
+            "write_ms": 0.349507
+          },
+          {
+            "complete_ms": 9.343277,
+            "flush_fsync_ms": 2.02907,
+            "replace_ms": 0.110634,
+            "serialization_ms": 6.763179,
+            "write_calls": 1,
+            "write_ms": 0.353403
+          },
+          {
+            "complete_ms": 9.474826,
+            "flush_fsync_ms": 2.044348,
+            "replace_ms": 0.102933,
+            "serialization_ms": 6.852536,
+            "write_calls": 1,
+            "write_ms": 0.346235
+          },
+          {
+            "complete_ms": 9.885001,
+            "flush_fsync_ms": 2.055308,
+            "replace_ms": 0.111536,
+            "serialization_ms": 7.251121,
+            "write_calls": 1,
+            "write_ms": 0.350384
+          },
+          {
+            "complete_ms": 9.56191,
+            "flush_fsync_ms": 2.013047,
+            "replace_ms": 0.129465,
+            "serialization_ms": 6.952804,
+            "write_calls": 1,
+            "write_ms": 0.351907
+          },
+          {
+            "complete_ms": 9.203169,
+            "flush_fsync_ms": 1.880385,
+            "replace_ms": 0.109476,
+            "serialization_ms": 6.773926,
+            "write_calls": 1,
+            "write_ms": 0.340484
+          },
+          {
+            "complete_ms": 9.491545,
+            "flush_fsync_ms": 2.108033,
+            "replace_ms": 0.145221,
+            "serialization_ms": 6.754843,
+            "write_calls": 1,
+            "write_ms": 0.343671
+          },
+          {
+            "complete_ms": 9.279026,
+            "flush_fsync_ms": 2.146272,
+            "replace_ms": 0.105304,
+            "serialization_ms": 6.608634,
+            "write_calls": 1,
+            "write_ms": 0.343567
+          },
+          {
+            "complete_ms": 9.392052,
+            "flush_fsync_ms": 1.99939,
+            "replace_ms": 0.114815,
+            "serialization_ms": 6.816986,
+            "write_calls": 1,
+            "write_ms": 0.345439
+          },
+          {
+            "complete_ms": 9.211997,
+            "flush_fsync_ms": 2.106953,
+            "replace_ms": 0.100608,
+            "serialization_ms": 6.58763,
+            "write_calls": 1,
+            "write_ms": 0.333624
+          },
+          {
+            "complete_ms": 9.76202,
+            "flush_fsync_ms": 2.291619,
+            "replace_ms": 0.11565,
+            "serialization_ms": 6.895878,
+            "write_calls": 1,
+            "write_ms": 0.344724
+          },
+          {
+            "complete_ms": 9.487848,
+            "flush_fsync_ms": 2.292576,
+            "replace_ms": 0.100866,
+            "serialization_ms": 6.614491,
+            "write_calls": 1,
+            "write_ms": 0.334741
+          }
+        ],
+        "old": [
+          {
+            "complete_ms": 93.256923,
+            "flush_fsync_ms": 2.835672,
+            "replace_ms": 0.132708,
+            "serialization_ms": 71.236297,
+            "write_calls": 129062,
+            "write_ms": 18.9422
+          },
+          {
+            "complete_ms": 92.721487,
+            "flush_fsync_ms": 2.900401,
+            "replace_ms": 0.136103,
+            "serialization_ms": 70.67449,
+            "write_calls": 129062,
+            "write_ms": 18.912086
+          },
+          {
+            "complete_ms": 92.933307,
+            "flush_fsync_ms": 2.578685,
+            "replace_ms": 0.137763,
+            "serialization_ms": 71.305937,
+            "write_calls": 129062,
+            "write_ms": 18.775151
+          },
+          {
+            "complete_ms": 98.147805,
+            "flush_fsync_ms": 2.094534,
+            "replace_ms": 0.126478,
+            "serialization_ms": 75.554961,
+            "write_calls": 129062,
+            "write_ms": 20.253561
+          },
+          {
+            "complete_ms": 94.692844,
+            "flush_fsync_ms": 2.352146,
+            "replace_ms": 0.120974,
+            "serialization_ms": 72.824403,
+            "write_calls": 129062,
+            "write_ms": 19.274192
+          },
+          {
+            "complete_ms": 93.533677,
+            "flush_fsync_ms": 2.606023,
+            "replace_ms": 0.138407,
+            "serialization_ms": 71.177779,
+            "write_calls": 129062,
+            "write_ms": 19.495651
+          },
+          {
+            "complete_ms": 92.606306,
+            "flush_fsync_ms": 2.483044,
+            "replace_ms": 0.137152,
+            "serialization_ms": 70.95869,
+            "write_calls": 129062,
+            "write_ms": 18.89482
+          },
+          {
+            "complete_ms": 91.757166,
+            "flush_fsync_ms": 2.278197,
+            "replace_ms": 0.135502,
+            "serialization_ms": 70.478758,
+            "write_calls": 129062,
+            "write_ms": 18.719163
+          },
+          {
+            "complete_ms": 91.578259,
+            "flush_fsync_ms": 2.177275,
+            "replace_ms": 0.13415,
+            "serialization_ms": 70.325963,
+            "write_calls": 129062,
+            "write_ms": 18.71027
+          },
+          {
+            "complete_ms": 90.713705,
+            "flush_fsync_ms": 2.015158,
+            "replace_ms": 0.125222,
+            "serialization_ms": 69.840349,
+            "write_calls": 129062,
+            "write_ms": 18.642242
+          },
+          {
+            "complete_ms": 97.971851,
+            "flush_fsync_ms": 2.179386,
+            "replace_ms": 0.12898,
+            "serialization_ms": 75.375618,
+            "write_calls": 129062,
+            "write_ms": 20.180542
+          },
+          {
+            "complete_ms": 93.364125,
+            "flush_fsync_ms": 2.922753,
+            "replace_ms": 0.139219,
+            "serialization_ms": 71.200315,
+            "write_calls": 129062,
+            "write_ms": 18.987308
+          },
+          {
+            "complete_ms": 93.963954,
+            "flush_fsync_ms": 2.448263,
+            "replace_ms": 0.130489,
+            "serialization_ms": 72.212785,
+            "write_calls": 129062,
+            "write_ms": 19.007274
+          },
+          {
+            "complete_ms": 92.961075,
+            "flush_fsync_ms": 3.013994,
+            "replace_ms": 0.139452,
+            "serialization_ms": 70.999049,
+            "write_calls": 129062,
+            "write_ms": 18.701733
+          },
+          {
+            "complete_ms": 92.909741,
+            "flush_fsync_ms": 1.910865,
+            "replace_ms": 0.124393,
+            "serialization_ms": 71.992171,
+            "write_calls": 129062,
+            "write_ms": 18.766873
+          },
+          {
+            "complete_ms": 92.292874,
+            "flush_fsync_ms": 2.498958,
+            "replace_ms": 0.138595,
+            "serialization_ms": 70.760874,
+            "write_calls": 129062,
+            "write_ms": 18.795132
+          },
+          {
+            "complete_ms": 91.253439,
+            "flush_fsync_ms": 2.065499,
+            "replace_ms": 0.12922,
+            "serialization_ms": 70.270007,
+            "write_calls": 129062,
+            "write_ms": 18.666872
+          },
+          {
+            "complete_ms": 91.684828,
+            "flush_fsync_ms": 2.722977,
+            "replace_ms": 0.137014,
+            "serialization_ms": 70.37307,
+            "write_calls": 129062,
+            "write_ms": 18.337468
+          },
+          {
+            "complete_ms": 92.275048,
+            "flush_fsync_ms": 2.937471,
+            "replace_ms": 0.143598,
+            "serialization_ms": 70.442118,
+            "write_calls": 129062,
+            "write_ms": 18.61782
+          },
+          {
+            "complete_ms": 93.226735,
+            "flush_fsync_ms": 2.22315,
+            "replace_ms": 0.123062,
+            "serialization_ms": 71.866886,
+            "write_calls": 129062,
+            "write_ms": 18.870738
+          },
+          {
+            "complete_ms": 91.565464,
+            "flush_fsync_ms": 2.081642,
+            "replace_ms": 0.116635,
+            "serialization_ms": 70.68912,
+            "write_calls": 129062,
+            "write_ms": 18.548597
+          },
+          {
+            "complete_ms": 92.527684,
+            "flush_fsync_ms": 2.901737,
+            "replace_ms": 0.136239,
+            "serialization_ms": 70.50785,
+            "write_calls": 129062,
+            "write_ms": 18.876166
+          },
+          {
+            "complete_ms": 92.15948,
+            "flush_fsync_ms": 2.595814,
+            "replace_ms": 0.135793,
+            "serialization_ms": 70.721918,
+            "write_calls": 129062,
+            "write_ms": 18.560408
+          },
+          {
+            "complete_ms": 92.321768,
+            "flush_fsync_ms": 2.236453,
+            "replace_ms": 0.14409,
+            "serialization_ms": 71.007713,
+            "write_calls": 129062,
+            "write_ms": 18.826005
+          },
+          {
+            "complete_ms": 93.038847,
+            "flush_fsync_ms": 2.492503,
+            "replace_ms": 0.134742,
+            "serialization_ms": 71.503498,
+            "write_calls": 129062,
+            "write_ms": 18.775195
+          },
+          {
+            "complete_ms": 92.104144,
+            "flush_fsync_ms": 2.289682,
+            "replace_ms": 0.13971,
+            "serialization_ms": 70.731766,
+            "write_calls": 129062,
+            "write_ms": 18.841632
+          },
+          {
+            "complete_ms": 91.429264,
+            "flush_fsync_ms": 2.54624,
+            "replace_ms": 0.137769,
+            "serialization_ms": 70.183667,
+            "write_calls": 129062,
+            "write_ms": 18.426297
+          },
+          {
+            "complete_ms": 93.082428,
+            "flush_fsync_ms": 2.923018,
+            "replace_ms": 0.135726,
+            "serialization_ms": 71.019211,
+            "write_calls": 129062,
+            "write_ms": 18.905653
+          },
+          {
+            "complete_ms": 91.334445,
+            "flush_fsync_ms": 2.442185,
+            "replace_ms": 0.13617,
+            "serialization_ms": 70.15016,
+            "write_calls": 129062,
+            "write_ms": 18.474088
+          },
+          {
+            "complete_ms": 93.920594,
+            "flush_fsync_ms": 3.010733,
+            "replace_ms": 0.134561,
+            "serialization_ms": 71.459014,
+            "write_calls": 129062,
+            "write_ms": 19.217508
+          }
+        ]
+      },
+      "serialized_bytes": 944071,
+      "summary": {
+        "new": {
+          "complete_ms": {
+            "max": 13.716549,
+            "median": 9.578586999999999,
+            "min": 9.047152,
+            "p95": 10.002686
+          },
+          "direct_complete_ms": {
+            "max": 11.119484,
+            "median": 9.6765015,
+            "min": 9.297018,
+            "p95": 10.624586
+          },
+          "flush_fsync_ms": {
+            "max": 5.991032,
+            "median": 2.0749795000000004,
+            "min": 1.880385,
+            "p95": 2.345096
+          },
+          "replace_ms": {
+            "max": 0.162785,
+            "median": 0.1141285,
+            "min": 0.100608,
+            "p95": 0.145221
+          },
+          "serialization_ms": {
+            "max": 7.462238,
+            "median": 6.843422,
+            "min": 6.538203,
+            "p95": 7.218867
+          },
+          "write_ms": {
+            "max": 0.381975,
+            "median": 0.34607350000000003,
+            "min": 0.328312,
+            "p95": 0.361196
+          }
+        },
+        "old": {
+          "complete_ms": {
+            "max": 98.147805,
+            "median": 92.66389649999999,
+            "min": 90.713705,
+            "p95": 94.692844
+          },
+          "direct_complete_ms": {
+            "max": 47.671249,
+            "median": 42.2737445,
+            "min": 41.359767,
+            "p95": 44.363447
+          },
+          "flush_fsync_ms": {
+            "max": 3.013994,
+            "median": 2.4877735000000003,
+            "min": 1.910865,
+            "p95": 2.937471
+          },
+          "replace_ms": {
+            "max": 0.14409,
+            "median": 0.1357595,
+            "min": 0.116635,
+            "p95": 0.13971
+          },
+          "serialization_ms": {
+            "max": 75.554961,
+            "median": 70.9788695,
+            "min": 69.840349,
+            "p95": 72.824403
+          },
+          "write_ms": {
+            "max": 20.253561,
+            "median": 18.8105685,
+            "min": 18.337468,
+            "p95": 19.495651
+          }
+        }
+      }
+    },
+    "run_empty": {
+      "direct_complete_samples_ms": {
+        "new": [
+          2.136035,
+          1.679462,
+          1.632865,
+          1.596023,
+          1.340913,
+          1.253518,
+          1.331568,
+          1.478309,
+          1.243683,
+          1.866731,
+          1.816452,
+          1.989726,
+          1.870965,
+          1.618008,
+          1.675751,
+          2.28048,
+          1.922737,
+          1.573302,
+          1.299415,
+          1.593258,
+          2.095934,
+          1.882546,
+          1.499375,
+          1.398877,
+          1.927755,
+          1.924595,
+          1.930046,
+          1.878022,
+          2.352684,
+          1.770649
+        ],
+        "old": [
+          2.021959,
+          1.607944,
+          1.954912,
+          1.953691,
+          1.285815,
+          1.24214,
+          1.22042,
+          1.499703,
+          1.365889,
+          1.910466,
+          1.867448,
+          1.952384,
+          2.185169,
+          1.355752,
+          1.35975,
+          1.887336,
+          1.905664,
+          1.237187,
+          1.192217,
+          1.921302,
+          1.599475,
+          2.295172,
+          1.905844,
+          1.953003,
+          2.38035,
+          3.974733,
+          3.18115,
+          1.243356,
+          1.596059,
+          1.920173
+        ]
+      },
+      "peak_tracemalloc_bytes": {
+        "new": 6362,
+        "old": 8145
+      },
+      "records": {
+        "runs": 0,
+        "starts": 0
+      },
+      "samples": {
+        "new": [
+          {
+            "complete_ms": 1.267942,
+            "flush_fsync_ms": 1.164945,
+            "replace_ms": 0.019921,
+            "serialization_ms": 0.009126,
+            "write_calls": 1,
+            "write_ms": 0.00035
+          },
+          {
+            "complete_ms": 1.862331,
+            "flush_fsync_ms": 1.768188,
+            "replace_ms": 0.036399,
+            "serialization_ms": 0.008741,
+            "write_calls": 1,
+            "write_ms": 0.000348
+          },
+          {
+            "complete_ms": 1.894515,
+            "flush_fsync_ms": 1.791396,
+            "replace_ms": 0.019198,
+            "serialization_ms": 0.008998,
+            "write_calls": 1,
+            "write_ms": 0.000288
+          },
+          {
+            "complete_ms": 1.87681,
+            "flush_fsync_ms": 1.783498,
+            "replace_ms": 0.036989,
+            "serialization_ms": 0.008492,
+            "write_calls": 1,
+            "write_ms": 0.000325
+          },
+          {
+            "complete_ms": 1.237129,
+            "flush_fsync_ms": 1.154104,
+            "replace_ms": 0.019423,
+            "serialization_ms": 0.01146,
+            "write_calls": 1,
+            "write_ms": 0.000434
+          },
+          {
+            "complete_ms": 2.012272,
+            "flush_fsync_ms": 1.63816,
+            "replace_ms": 0.278647,
+            "serialization_ms": 0.00894,
+            "write_calls": 1,
+            "write_ms": 0.000323
+          },
+          {
+            "complete_ms": 2.158549,
+            "flush_fsync_ms": 1.797178,
+            "replace_ms": 0.01905,
+            "serialization_ms": 0.008981,
+            "write_calls": 1,
+            "write_ms": 0.000277
+          },
+          {
+            "complete_ms": 1.554676,
+            "flush_fsync_ms": 1.48036,
+            "replace_ms": 0.018744,
+            "serialization_ms": 0.008434,
+            "write_calls": 1,
+            "write_ms": 0.0003
+          },
+          {
+            "complete_ms": 1.964549,
+            "flush_fsync_ms": 1.847532,
+            "replace_ms": 0.058472,
+            "serialization_ms": 0.009944,
+            "write_calls": 1,
+            "write_ms": 0.000241
+          },
+          {
+            "complete_ms": 1.927341,
+            "flush_fsync_ms": 1.805009,
+            "replace_ms": 0.063425,
+            "serialization_ms": 0.008733,
+            "write_calls": 1,
+            "write_ms": 0.000259
+          },
+          {
+            "complete_ms": 2.248329,
+            "flush_fsync_ms": 1.887952,
+            "replace_ms": 0.019193,
+            "serialization_ms": 0.008952,
+            "write_calls": 1,
+            "write_ms": 0.000261
+          },
+          {
+            "complete_ms": 1.898403,
+            "flush_fsync_ms": 1.523748,
+            "replace_ms": 0.270226,
+            "serialization_ms": 0.008481,
+            "write_calls": 1,
+            "write_ms": 0.000282
+          },
+          {
+            "complete_ms": 1.618874,
+            "flush_fsync_ms": 1.516791,
+            "replace_ms": 0.019203,
+            "serialization_ms": 0.0088,
+            "write_calls": 1,
+            "write_ms": 0.000275
+          },
+          {
+            "complete_ms": 1.867192,
+            "flush_fsync_ms": 1.79448,
+            "replace_ms": 0.018037,
+            "serialization_ms": 0.008237,
+            "write_calls": 1,
+            "write_ms": 0.000254
+          },
+          {
+            "complete_ms": 1.585512,
+            "flush_fsync_ms": 1.479134,
+            "replace_ms": 0.018817,
+            "serialization_ms": 0.00893,
+            "write_calls": 1,
+            "write_ms": 0.00023
+          },
+          {
+            "complete_ms": 2.212021,
+            "flush_fsync_ms": 1.846941,
+            "replace_ms": 0.272316,
+            "serialization_ms": 0.008304,
+            "write_calls": 1,
+            "write_ms": 0.000282
+          },
+          {
+            "complete_ms": 1.898858,
+            "flush_fsync_ms": 1.82254,
+            "replace_ms": 0.01995,
+            "serialization_ms": 0.008762,
+            "write_calls": 1,
+            "write_ms": 0.00024
+          },
+          {
+            "complete_ms": 1.231844,
+            "flush_fsync_ms": 1.151345,
+            "replace_ms": 0.019595,
+            "serialization_ms": 0.009314,
+            "write_calls": 1,
+            "write_ms": 0.000287
+          },
+          {
+            "complete_ms": 2.00532,
+            "flush_fsync_ms": 1.901996,
+            "replace_ms": 0.019166,
+            "serialization_ms": 0.009142,
+            "write_calls": 1,
+            "write_ms": 0.000276
+          },
+          {
+            "complete_ms": 2.188847,
+            "flush_fsync_ms": 1.832712,
+            "replace_ms": 0.263123,
+            "serialization_ms": 0.008393,
+            "write_calls": 1,
+            "write_ms": 0.000252
+          },
+          {
+            "complete_ms": 1.300756,
+            "flush_fsync_ms": 1.186598,
+            "replace_ms": 0.026218,
+            "serialization_ms": 0.016256,
+            "write_calls": 1,
+            "write_ms": 0.00049
+          },
+          {
+            "complete_ms": 1.294487,
+            "flush_fsync_ms": 1.189089,
+            "replace_ms": 0.025489,
+            "serialization_ms": 0.011368,
+            "write_calls": 1,
+            "write_ms": 0.000389
+          },
+          {
+            "complete_ms": 1.283597,
+            "flush_fsync_ms": 1.144923,
+            "replace_ms": 0.027737,
+            "serialization_ms": 0.017845,
+            "write_calls": 1,
+            "write_ms": 0.000554
+          },
+          {
+            "complete_ms": 1.397769,
+            "flush_fsync_ms": 1.231824,
+            "replace_ms": 0.075392,
+            "serialization_ms": 0.011605,
+            "write_calls": 1,
+            "write_ms": 0.000374
+          },
+          {
+            "complete_ms": 1.586357,
+            "flush_fsync_ms": 1.44977,
+            "replace_ms": 0.027698,
+            "serialization_ms": 0.013479,
+            "write_calls": 1,
+            "write_ms": 0.000372
+          },
+          {
+            "complete_ms": 2.028644,
+            "flush_fsync_ms": 1.899387,
+            "replace_ms": 0.043333,
+            "serialization_ms": 0.012686,
+            "write_calls": 1,
+            "write_ms": 0.000397
+          },
+          {
+            "complete_ms": 1.661078,
+            "flush_fsync_ms": 1.552544,
+            "replace_ms": 0.025763,
+            "serialization_ms": 0.012563,
+            "write_calls": 1,
+            "write_ms": 0.000362
+          },
+          {
+            "complete_ms": 1.252215,
+            "flush_fsync_ms": 1.148871,
+            "replace_ms": 0.020475,
+            "serialization_ms": 0.011288,
+            "write_calls": 1,
+            "write_ms": 0.000396
+          },
+          {
+            "complete_ms": 1.867815,
+            "flush_fsync_ms": 1.784776,
+            "replace_ms": 0.019871,
+            "serialization_ms": 0.010398,
+            "write_calls": 1,
+            "write_ms": 0.000297
+          },
+          {
+            "complete_ms": 1.223556,
+            "flush_fsync_ms": 1.140681,
+            "replace_ms": 0.022173,
+            "serialization_ms": 0.009371,
+            "write_calls": 1,
+            "write_ms": 0.000328
+          }
+        ],
+        "old": [
+          {
+            "complete_ms": 1.373685,
+            "flush_fsync_ms": 1.210991,
+            "replace_ms": 0.0562,
+            "serialization_ms": 0.017529,
+            "write_calls": 13,
+            "write_ms": 0.002313
+          },
+          {
+            "complete_ms": 2.225108,
+            "flush_fsync_ms": 1.834938,
+            "replace_ms": 0.019848,
+            "serialization_ms": 0.017172,
+            "write_calls": 13,
+            "write_ms": 0.002315
+          },
+          {
+            "complete_ms": 1.939651,
+            "flush_fsync_ms": 1.560829,
+            "replace_ms": 0.250324,
+            "serialization_ms": 0.016289,
+            "write_calls": 13,
+            "write_ms": 0.002249
+          },
+          {
+            "complete_ms": 1.6195,
+            "flush_fsync_ms": 1.471335,
+            "replace_ms": 0.019625,
+            "serialization_ms": 0.079921,
+            "write_calls": 13,
+            "write_ms": 0.002385
+          },
+          {
+            "complete_ms": 1.251978,
+            "flush_fsync_ms": 1.15577,
+            "replace_ms": 0.024268,
+            "serialization_ms": 0.016188,
+            "write_calls": 13,
+            "write_ms": 0.002245
+          },
+          {
+            "complete_ms": 1.905506,
+            "flush_fsync_ms": 1.791652,
+            "replace_ms": 0.019836,
+            "serialization_ms": 0.016228,
+            "write_calls": 13,
+            "write_ms": 0.002278
+          },
+          {
+            "complete_ms": 1.888476,
+            "flush_fsync_ms": 1.785974,
+            "replace_ms": 0.038236,
+            "serialization_ms": 0.015357,
+            "write_calls": 13,
+            "write_ms": 0.002254
+          },
+          {
+            "complete_ms": 1.631722,
+            "flush_fsync_ms": 1.541179,
+            "replace_ms": 0.019102,
+            "serialization_ms": 0.021136,
+            "write_calls": 13,
+            "write_ms": 0.002762
+          },
+          {
+            "complete_ms": 1.315123,
+            "flush_fsync_ms": 1.209554,
+            "replace_ms": 0.038444,
+            "serialization_ms": 0.01637,
+            "write_calls": 13,
+            "write_ms": 0.002179
+          },
+          {
+            "complete_ms": 2.277804,
+            "flush_fsync_ms": 1.85675,
+            "replace_ms": 0.019752,
+            "serialization_ms": 0.017603,
+            "write_calls": 13,
+            "write_ms": 0.002267
+          },
+          {
+            "complete_ms": 1.920653,
+            "flush_fsync_ms": 1.794383,
+            "replace_ms": 0.060705,
+            "serialization_ms": 0.015959,
+            "write_calls": 13,
+            "write_ms": 0.002234
+          },
+          {
+            "complete_ms": 1.96066,
+            "flush_fsync_ms": 1.849824,
+            "replace_ms": 0.019674,
+            "serialization_ms": 0.01605,
+            "write_calls": 13,
+            "write_ms": 0.002275
+          },
+          {
+            "complete_ms": 2.19719,
+            "flush_fsync_ms": 1.829564,
+            "replace_ms": 0.265798,
+            "serialization_ms": 0.015894,
+            "write_calls": 13,
+            "write_ms": 0.002195
+          },
+          {
+            "complete_ms": 1.20785,
+            "flush_fsync_ms": 1.123929,
+            "replace_ms": 0.019986,
+            "serialization_ms": 0.016379,
+            "write_calls": 13,
+            "write_ms": 0.002207
+          },
+          {
+            "complete_ms": 1.258552,
+            "flush_fsync_ms": 1.140201,
+            "replace_ms": 0.054645,
+            "serialization_ms": 0.015704,
+            "write_calls": 13,
+            "write_ms": 0.002142
+          },
+          {
+            "complete_ms": 1.932805,
+            "flush_fsync_ms": 1.514117,
+            "replace_ms": 0.01907,
+            "serialization_ms": 0.016331,
+            "write_calls": 13,
+            "write_ms": 0.002203
+          },
+          {
+            "complete_ms": 1.892383,
+            "flush_fsync_ms": 1.525365,
+            "replace_ms": 0.253543,
+            "serialization_ms": 0.015382,
+            "write_calls": 13,
+            "write_ms": 0.002261
+          },
+          {
+            "complete_ms": 1.244426,
+            "flush_fsync_ms": 1.119576,
+            "replace_ms": 0.056476,
+            "serialization_ms": 0.018042,
+            "write_calls": 13,
+            "write_ms": 0.002219
+          },
+          {
+            "complete_ms": 1.882639,
+            "flush_fsync_ms": 1.797497,
+            "replace_ms": 0.018243,
+            "serialization_ms": 0.016333,
+            "write_calls": 13,
+            "write_ms": 0.002115
+          },
+          {
+            "complete_ms": 1.71605,
+            "flush_fsync_ms": 1.602995,
+            "replace_ms": 0.033402,
+            "serialization_ms": 0.016157,
+            "write_calls": 13,
+            "write_ms": 0.002176
+          },
+          {
+            "complete_ms": 1.363063,
+            "flush_fsync_ms": 1.205911,
+            "replace_ms": 0.034136,
+            "serialization_ms": 0.028725,
+            "write_calls": 13,
+            "write_ms": 0.003637
+          },
+          {
+            "complete_ms": 1.316017,
+            "flush_fsync_ms": 1.18988,
+            "replace_ms": 0.030291,
+            "serialization_ms": 0.024768,
+            "write_calls": 13,
+            "write_ms": 0.002979
+          },
+          {
+            "complete_ms": 1.291547,
+            "flush_fsync_ms": 1.161735,
+            "replace_ms": 0.034007,
+            "serialization_ms": 0.021696,
+            "write_calls": 13,
+            "write_ms": 0.002475
+          },
+          {
+            "complete_ms": 1.689205,
+            "flush_fsync_ms": 1.55395,
+            "replace_ms": 0.031225,
+            "serialization_ms": 0.026872,
+            "write_calls": 13,
+            "write_ms": 0.00297
+          },
+          {
+            "complete_ms": 1.331015,
+            "flush_fsync_ms": 1.201593,
+            "replace_ms": 0.026249,
+            "serialization_ms": 0.022018,
+            "write_calls": 13,
+            "write_ms": 0.008817
+          },
+          {
+            "complete_ms": 1.707139,
+            "flush_fsync_ms": 1.514719,
+            "replace_ms": 0.034544,
+            "serialization_ms": 0.032379,
+            "write_calls": 13,
+            "write_ms": 0.004076
+          },
+          {
+            "complete_ms": 1.6461,
+            "flush_fsync_ms": 1.393963,
+            "replace_ms": 0.041317,
+            "serialization_ms": 0.11953,
+            "write_calls": 13,
+            "write_ms": 0.004171
+          },
+          {
+            "complete_ms": 1.260949,
+            "flush_fsync_ms": 1.157805,
+            "replace_ms": 0.02105,
+            "serialization_ms": 0.022361,
+            "write_calls": 13,
+            "write_ms": 0.002472
+          },
+          {
+            "complete_ms": 1.359709,
+            "flush_fsync_ms": 1.181062,
+            "replace_ms": 0.06403,
+            "serialization_ms": 0.018108,
+            "write_calls": 13,
+            "write_ms": 0.002369
+          },
+          {
+            "complete_ms": 1.223523,
+            "flush_fsync_ms": 1.127227,
+            "replace_ms": 0.02474,
+            "serialization_ms": 0.018054,
+            "write_calls": 13,
+            "write_ms": 0.002303
+          }
+        ]
+      },
+      "serialized_bytes": 84,
+      "summary": {
+        "new": {
+          "complete_ms": {
+            "max": 2.248329,
+            "median": 1.8647615,
+            "min": 1.223556,
+            "p95": 2.188847
+          },
+          "direct_complete_ms": {
+            "max": 2.352684,
+            "median": 1.7250554999999999,
+            "min": 1.243683,
+            "p95": 2.136035
+          },
+          "flush_fsync_ms": {
+            "max": 1.901996,
+            "median": 1.595352,
+            "min": 1.140681,
+            "p95": 1.887952
+          },
+          "replace_ms": {
+            "max": 0.278647,
+            "median": 0.023830999999999998,
+            "min": 0.018037,
+            "p95": 0.270226
+          },
+          "serialization_ms": {
+            "max": 0.017845,
+            "median": 0.009062,
+            "min": 0.008237,
+            "p95": 0.013479
+          },
+          "write_ms": {
+            "max": 0.000554,
+            "median": 0.0002985,
+            "min": 0.00023,
+            "p95": 0.000434
+          }
+        },
+        "old": {
+          "complete_ms": {
+            "max": 2.277804,
+            "median": 1.6389109999999998,
+            "min": 1.20785,
+            "p95": 2.19719
+          },
+          "direct_complete_ms": {
+            "max": 3.974733,
+            "median": 1.8965,
+            "min": 1.192217,
+            "p95": 2.38035
+          },
+          "flush_fsync_ms": {
+            "max": 1.85675,
+            "median": 1.492726,
+            "min": 1.119576,
+            "p95": 1.834938
+          },
+          "replace_ms": {
+            "max": 0.265798,
+            "median": 0.0323135,
+            "min": 0.018243,
+            "p95": 0.250324
+          },
+          "serialization_ms": {
+            "max": 0.11953,
+            "median": 0.017350499999999998,
+            "min": 0.015357,
+            "p95": 0.032379
+          },
+          "write_ms": {
+            "max": 0.008817,
+            "median": 0.0022765,
+            "min": 0.002115,
+            "p95": 0.004076
+          }
+        }
+      }
+    },
+    "run_retained_64": {
+      "direct_complete_samples_ms": {
+        "new": [
+          5.129504,
+          5.561551,
+          5.266735,
+          5.688409,
+          5.706072,
+          5.917072,
+          5.893295,
+          5.619634,
+          5.228706,
+          5.722568,
+          5.730682,
+          4.798097,
+          6.083201,
+          4.857698,
+          5.254102,
+          5.452124,
+          6.024637,
+          5.233801,
+          8.884974,
+          4.672075,
+          5.62,
+          6.013935,
+          5.470741,
+          5.174373,
+          6.243405,
+          5.279206,
+          5.421436,
+          5.388275,
+          5.299588,
+          5.937246
+        ],
+        "old": [
+          17.677237,
+          19.710963,
+          18.236049,
+          18.265594,
+          17.833253,
+          17.597871,
+          18.814485,
+          17.568638,
+          18.720108,
+          18.359723,
+          17.948467,
+          17.853836,
+          18.493609,
+          17.550362,
+          17.415828,
+          17.982637,
+          17.813954,
+          18.625923,
+          17.576034,
+          18.72284,
+          17.439682,
+          17.139163,
+          17.919918,
+          19.017599,
+          17.990249,
+          17.517898,
+          18.14645,
+          18.801933,
+          17.582576,
+          17.373019
+        ]
+      },
+      "peak_tracemalloc_bytes": {
+        "new": 2519123,
+        "old": 59755
+      },
+      "records": {
+        "runs": 64,
+        "starts": 87
+      },
+      "samples": {
+        "new": [
+          {
+            "complete_ms": 6.769557,
+            "flush_fsync_ms": 2.837082,
+            "replace_ms": 0.218634,
+            "serialization_ms": 3.399978,
+            "write_calls": 1,
+            "write_ms": 0.153953
+          },
+          {
+            "complete_ms": 5.65846,
+            "flush_fsync_ms": 2.126049,
+            "replace_ms": 0.188759,
+            "serialization_ms": 3.121969,
+            "write_calls": 1,
+            "write_ms": 0.14158
+          },
+          {
+            "complete_ms": 5.126062,
+            "flush_fsync_ms": 1.376821,
+            "replace_ms": 0.222327,
+            "serialization_ms": 3.217943,
+            "write_calls": 1,
+            "write_ms": 0.1537
+          },
+          {
+            "complete_ms": 4.781924,
+            "flush_fsync_ms": 1.357912,
+            "replace_ms": 0.064076,
+            "serialization_ms": 3.143291,
+            "write_calls": 1,
+            "write_ms": 0.14121
+          },
+          {
+            "complete_ms": 6.408989,
+            "flush_fsync_ms": 2.708338,
+            "replace_ms": 0.249714,
+            "serialization_ms": 3.167716,
+            "write_calls": 1,
+            "write_ms": 0.149636
+          },
+          {
+            "complete_ms": 5.237366,
+            "flush_fsync_ms": 1.77431,
+            "replace_ms": 0.176578,
+            "serialization_ms": 3.037616,
+            "write_calls": 1,
+            "write_ms": 0.150204
+          },
+          {
+            "complete_ms": 5.55013,
+            "flush_fsync_ms": 1.660782,
+            "replace_ms": 0.324649,
+            "serialization_ms": 3.325487,
+            "write_calls": 1,
+            "write_ms": 0.151433
+          },
+          {
+            "complete_ms": 5.638028,
+            "flush_fsync_ms": 2.183686,
+            "replace_ms": 0.111469,
+            "serialization_ms": 3.127474,
+            "write_calls": 1,
+            "write_ms": 0.140331
+          },
+          {
+            "complete_ms": 5.910229,
+            "flush_fsync_ms": 2.112291,
+            "replace_ms": 0.295391,
+            "serialization_ms": 3.240904,
+            "write_calls": 1,
+            "write_ms": 0.156761
+          },
+          {
+            "complete_ms": 4.986017,
+            "flush_fsync_ms": 1.388106,
+            "replace_ms": 0.062901,
+            "serialization_ms": 3.289679,
+            "write_calls": 1,
+            "write_ms": 0.155654
+          },
+          {
+            "complete_ms": 4.859496,
+            "flush_fsync_ms": 1.248301,
+            "replace_ms": 0.085422,
+            "serialization_ms": 3.229265,
+            "write_calls": 1,
+            "write_ms": 0.154423
+          },
+          {
+            "complete_ms": 5.742825,
+            "flush_fsync_ms": 2.227059,
+            "replace_ms": 0.065733,
+            "serialization_ms": 3.175004,
+            "write_calls": 1,
+            "write_ms": 0.193262
+          },
+          {
+            "complete_ms": 5.006048,
+            "flush_fsync_ms": 1.388941,
+            "replace_ms": 0.064179,
+            "serialization_ms": 3.252144,
+            "write_calls": 1,
+            "write_ms": 0.153188
+          },
+          {
+            "complete_ms": 6.180429,
+            "flush_fsync_ms": 1.96118,
+            "replace_ms": 0.087721,
+            "serialization_ms": 3.831635,
+            "write_calls": 1,
+            "write_ms": 0.163887
+          },
+          {
+            "complete_ms": 4.842193,
+            "flush_fsync_ms": 1.189278,
+            "replace_ms": 0.066221,
+            "serialization_ms": 3.306797,
+            "write_calls": 1,
+            "write_ms": 0.167112
+          },
+          {
+            "complete_ms": 5.440936,
+            "flush_fsync_ms": 1.942355,
+            "replace_ms": 0.06342,
+            "serialization_ms": 3.141525,
+            "write_calls": 1,
+            "write_ms": 0.146483
+          },
+          {
+            "complete_ms": 5.892263,
+            "flush_fsync_ms": 2.222998,
+            "replace_ms": 0.080458,
+            "serialization_ms": 3.345481,
+            "write_calls": 1,
+            "write_ms": 0.153448
+          },
+          {
+            "complete_ms": 6.188631,
+            "flush_fsync_ms": 2.22533,
+            "replace_ms": 0.071362,
+            "serialization_ms": 3.576845,
+            "write_calls": 1,
+            "write_ms": 0.231184
+          },
+          {
+            "complete_ms": 4.89927,
+            "flush_fsync_ms": 1.360655,
+            "replace_ms": 0.063978,
+            "serialization_ms": 3.222015,
+            "write_calls": 1,
+            "write_ms": 0.163298
+          },
+          {
+            "complete_ms": 4.827052,
+            "flush_fsync_ms": 1.343981,
+            "replace_ms": 0.064165,
+            "serialization_ms": 3.127361,
+            "write_calls": 1,
+            "write_ms": 0.148031
+          },
+          {
+            "complete_ms": 6.024774,
+            "flush_fsync_ms": 2.149756,
+            "replace_ms": 0.276209,
+            "serialization_ms": 3.282407,
+            "write_calls": 1,
+            "write_ms": 0.154744
+          },
+          {
+            "complete_ms": 5.70856,
+            "flush_fsync_ms": 2.135863,
+            "replace_ms": 0.115599,
+            "serialization_ms": 3.217221,
+            "write_calls": 1,
+            "write_ms": 0.155643
+          },
+          {
+            "complete_ms": 5.197598,
+            "flush_fsync_ms": 1.611702,
+            "replace_ms": 0.062925,
+            "serialization_ms": 3.224279,
+            "write_calls": 1,
+            "write_ms": 0.155335
+          },
+          {
+            "complete_ms": 5.008192,
+            "flush_fsync_ms": 1.530025,
+            "replace_ms": 0.064101,
+            "serialization_ms": 3.128923,
+            "write_calls": 1,
+            "write_ms": 0.151164
+          },
+          {
+            "complete_ms": 5.308977,
+            "flush_fsync_ms": 1.774451,
+            "replace_ms": 0.063367,
+            "serialization_ms": 3.226671,
+            "write_calls": 1,
+            "write_ms": 0.152859
+          },
+          {
+            "complete_ms": 5.559908,
+            "flush_fsync_ms": 1.843587,
+            "replace_ms": 0.379601,
+            "serialization_ms": 3.121422,
+            "write_calls": 1,
+            "write_ms": 0.145694
+          },
+          {
+            "complete_ms": 5.459029,
+            "flush_fsync_ms": 1.313441,
+            "replace_ms": 0.06975,
+            "serialization_ms": 3.771499,
+            "write_calls": 1,
+            "write_ms": 0.157598
+          },
+          {
+            "complete_ms": 5.599625,
+            "flush_fsync_ms": 2.254447,
+            "replace_ms": 0.062566,
+            "serialization_ms": 3.055661,
+            "write_calls": 1,
+            "write_ms": 0.143812
+          },
+          {
+            "complete_ms": 5.252512,
+            "flush_fsync_ms": 1.603718,
+            "replace_ms": 0.077377,
+            "serialization_ms": 3.285068,
+            "write_calls": 1,
+            "write_ms": 0.1521
+          },
+          {
+            "complete_ms": 4.875806,
+            "flush_fsync_ms": 1.465251,
+            "replace_ms": 0.064122,
+            "serialization_ms": 3.125289,
+            "write_calls": 1,
+            "write_ms": 0.145261
+          }
+        ],
+        "old": [
+          {
+            "complete_ms": 39.154316,
+            "flush_fsync_ms": 1.628844,
+            "replace_ms": 0.071135,
+            "serialization_ms": 28.073082,
+            "write_calls": 53520,
+            "write_ms": 9.267222
+          },
+          {
+            "complete_ms": 39.299492,
+            "flush_fsync_ms": 2.1912,
+            "replace_ms": 0.071986,
+            "serialization_ms": 28.22696,
+            "write_calls": 53520,
+            "write_ms": 8.734558
+          },
+          {
+            "complete_ms": 38.720761,
+            "flush_fsync_ms": 1.565557,
+            "replace_ms": 0.239503,
+            "serialization_ms": 28.29286,
+            "write_calls": 53520,
+            "write_ms": 8.484443
+          },
+          {
+            "complete_ms": 38.588542,
+            "flush_fsync_ms": 1.882894,
+            "replace_ms": 0.071145,
+            "serialization_ms": 28.175782,
+            "write_calls": 53520,
+            "write_ms": 8.379407
+          },
+          {
+            "complete_ms": 39.251889,
+            "flush_fsync_ms": 2.49878,
+            "replace_ms": 0.276283,
+            "serialization_ms": 27.706143,
+            "write_calls": 53520,
+            "write_ms": 8.630969
+          },
+          {
+            "complete_ms": 40.039247,
+            "flush_fsync_ms": 1.664566,
+            "replace_ms": 0.070236,
+            "serialization_ms": 29.087709,
+            "write_calls": 53520,
+            "write_ms": 9.144743
+          },
+          {
+            "complete_ms": 39.187991,
+            "flush_fsync_ms": 2.081171,
+            "replace_ms": 0.072847,
+            "serialization_ms": 28.097468,
+            "write_calls": 53520,
+            "write_ms": 8.850522
+          },
+          {
+            "complete_ms": 39.39127,
+            "flush_fsync_ms": 1.713047,
+            "replace_ms": 0.074189,
+            "serialization_ms": 28.935722,
+            "write_calls": 53520,
+            "write_ms": 8.584227
+          },
+          {
+            "complete_ms": 39.920523,
+            "flush_fsync_ms": 1.900855,
+            "replace_ms": 0.243706,
+            "serialization_ms": 28.471336,
+            "write_calls": 53520,
+            "write_ms": 9.196274
+          },
+          {
+            "complete_ms": 38.644565,
+            "flush_fsync_ms": 1.658465,
+            "replace_ms": 0.073052,
+            "serialization_ms": 28.341598,
+            "write_calls": 53520,
+            "write_ms": 8.498709
+          },
+          {
+            "complete_ms": 41.485205,
+            "flush_fsync_ms": 2.12827,
+            "replace_ms": 0.076434,
+            "serialization_ms": 29.792901,
+            "write_calls": 53520,
+            "write_ms": 9.395875
+          },
+          {
+            "complete_ms": 38.368853,
+            "flush_fsync_ms": 1.783468,
+            "replace_ms": 0.084649,
+            "serialization_ms": 28.270863,
+            "write_calls": 53520,
+            "write_ms": 8.149872
+          },
+          {
+            "complete_ms": 38.296809,
+            "flush_fsync_ms": 1.008545,
+            "replace_ms": 0.069126,
+            "serialization_ms": 28.742094,
+            "write_calls": 53520,
+            "write_ms": 8.390558
+          },
+          {
+            "complete_ms": 39.78246,
+            "flush_fsync_ms": 2.789269,
+            "replace_ms": 0.088523,
+            "serialization_ms": 28.298331,
+            "write_calls": 53520,
+            "write_ms": 8.497836
+          },
+          {
+            "complete_ms": 39.172379,
+            "flush_fsync_ms": 1.376916,
+            "replace_ms": 0.114239,
+            "serialization_ms": 29.009884,
+            "write_calls": 53520,
+            "write_ms": 8.56953
+          },
+          {
+            "complete_ms": 39.783602,
+            "flush_fsync_ms": 1.698864,
+            "replace_ms": 0.217668,
+            "serialization_ms": 29.007081,
+            "write_calls": 53520,
+            "write_ms": 8.785142
+          },
+          {
+            "complete_ms": 39.264339,
+            "flush_fsync_ms": 2.086256,
+            "replace_ms": 0.075378,
+            "serialization_ms": 28.4511,
+            "write_calls": 53520,
+            "write_ms": 8.559999
+          },
+          {
+            "complete_ms": 39.166899,
+            "flush_fsync_ms": 1.259115,
+            "replace_ms": 0.074874,
+            "serialization_ms": 28.896307,
+            "write_calls": 53520,
+            "write_ms": 8.84676
+          },
+          {
+            "complete_ms": 38.167594,
+            "flush_fsync_ms": 1.179726,
+            "replace_ms": 0.071039,
+            "serialization_ms": 28.405697,
+            "write_calls": 53520,
+            "write_ms": 8.366461
+          },
+          {
+            "complete_ms": 40.075344,
+            "flush_fsync_ms": 2.140367,
+            "replace_ms": 0.113152,
+            "serialization_ms": 28.840879,
+            "write_calls": 53520,
+            "write_ms": 8.892373
+          },
+          {
+            "complete_ms": 39.989401,
+            "flush_fsync_ms": 2.207477,
+            "replace_ms": 0.277971,
+            "serialization_ms": 29.00274,
+            "write_calls": 53520,
+            "write_ms": 8.404826
+          },
+          {
+            "complete_ms": 43.600858,
+            "flush_fsync_ms": 2.242753,
+            "replace_ms": 0.076252,
+            "serialization_ms": 31.690638,
+            "write_calls": 53520,
+            "write_ms": 9.49595
+          },
+          {
+            "complete_ms": 39.647636,
+            "flush_fsync_ms": 1.674986,
+            "replace_ms": 0.073726,
+            "serialization_ms": 29.030605,
+            "write_calls": 53520,
+            "write_ms": 8.735724
+          },
+          {
+            "complete_ms": 39.842143,
+            "flush_fsync_ms": 1.745622,
+            "replace_ms": 0.074382,
+            "serialization_ms": 29.091163,
+            "write_calls": 53520,
+            "write_ms": 8.860465
+          },
+          {
+            "complete_ms": 40.030625,
+            "flush_fsync_ms": 2.480635,
+            "replace_ms": 0.09952,
+            "serialization_ms": 28.491272,
+            "write_calls": 53520,
+            "write_ms": 8.851147
+          },
+          {
+            "complete_ms": 39.280618,
+            "flush_fsync_ms": 1.117405,
+            "replace_ms": 0.091397,
+            "serialization_ms": 28.895896,
+            "write_calls": 53520,
+            "write_ms": 9.031137
+          },
+          {
+            "complete_ms": 38.944062,
+            "flush_fsync_ms": 2.275585,
+            "replace_ms": 0.088537,
+            "serialization_ms": 28.13663,
+            "write_calls": 53520,
+            "write_ms": 8.33008
+          },
+          {
+            "complete_ms": 39.086577,
+            "flush_fsync_ms": 2.396486,
+            "replace_ms": 0.07328,
+            "serialization_ms": 28.051697,
+            "write_calls": 53520,
+            "write_ms": 8.487868
+          },
+          {
+            "complete_ms": 39.721869,
+            "flush_fsync_ms": 1.540581,
+            "replace_ms": 0.070435,
+            "serialization_ms": 29.210098,
+            "write_calls": 53520,
+            "write_ms": 8.807116
+          },
+          {
+            "complete_ms": 39.334453,
+            "flush_fsync_ms": 1.724185,
+            "replace_ms": 0.110981,
+            "serialization_ms": 28.648513,
+            "write_calls": 53520,
+            "write_ms": 8.769014
+          }
+        ]
+      },
+      "serialized_bytes": 473752,
+      "summary": {
+        "new": {
+          "complete_ms": {
+            "max": 6.769557,
+            "median": 5.4499825,
+            "min": 4.781924,
+            "p95": 6.188631
+          },
+          "direct_complete_ms": {
+            "max": 8.884974,
+            "median": 5.516146,
+            "min": 4.672075,
+            "p95": 6.083201
+          },
+          "flush_fsync_ms": {
+            "max": 2.837082,
+            "median": 1.7743805,
+            "min": 1.189278,
+            "p95": 2.254447
+          },
+          "replace_ms": {
+            "max": 0.379601,
+            "median": 0.0743695,
+            "min": 0.062566,
+            "p95": 0.295391
+          },
+          "serialization_ms": {
+            "max": 3.831635,
+            "median": 3.223147,
+            "min": 3.037616,
+            "p95": 3.576845
+          },
+          "write_ms": {
+            "max": 0.231184,
+            "median": 0.153318,
+            "min": 0.140331,
+            "p95": 0.167112
+          }
+        },
+        "old": {
+          "complete_ms": {
+            "max": 43.600858,
+            "median": 39.290054999999995,
+            "min": 38.167594,
+            "p95": 40.075344
+          },
+          "direct_complete_ms": {
+            "max": 19.710963,
+            "median": 17.9341925,
+            "min": 17.139163,
+            "p95": 18.814485
+          },
+          "flush_fsync_ms": {
+            "max": 2.789269,
+            "median": 1.764545,
+            "min": 1.008545,
+            "p95": 2.480635
+          },
+          "replace_ms": {
+            "max": 0.277971,
+            "median": 0.075815,
+            "min": 0.069126,
+            "p95": 0.243706
+          },
+          "serialization_ms": {
+            "max": 31.690638,
+            "median": 28.5698925,
+            "min": 27.706143,
+            "p95": 29.210098
+          },
+          "write_ms": {
+            "max": 9.49595,
+            "median": 8.735140999999999,
+            "min": 8.149872,
+            "p95": 9.267222
+          }
+        }
+      }
+    }
+  },
+  "iterations_per_mode": 30,
+  "source": {
+    "historical_snapshots": "/storage/projects/plasma/evidence/shared/wo2-m1-hil-timing-20261120/run",
+    "perf01b": "/tmp/perf01b.BnQl7V"
+  },
+  "warmups_per_mode": 4
+}
