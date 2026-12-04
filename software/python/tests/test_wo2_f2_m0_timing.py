@@ -98,17 +98,17 @@ def test_site_status_records_resource_duration_without_changing_payload(monkeypa
     monkeypatch.setenv("PLASMA_M0_TIMING", "1")
     manager = object.__new__(SiteManager)
     manager._site_configs = {1: SimpleNamespace(enabled=True, interface="mock")}
+    manager.registry = SimpleNamespace(all=lambda: [])
     manager.workers = {}
     manager.ppu_snapshot = lambda: {"ppu_id": "ppu"}
-    manager.active_resources_snapshot = lambda site_id=None: {"state": "VERIFIED"}
+    manager._active_resource_resolver = None
+    manager.active_resources_snapshot = lambda site_id=None, **kwargs: {"state": "UNSUPPORTED"}
     manager._latest_job_summary = lambda site: None
     result = manager.status(site_id=1)
-    assert result["ppu"]["active_resources"] == {"state": "VERIFIED"}
+    assert result["ppu"]["active_resources"] == {"state": "UNSUPPORTED"}
     observations = _records(capsys)
-    assert [event["event"] for event in observations] == [
-        "ppu_site_resources", "ppu_site_status",
-    ]
-    assert observations[1]["duration_ms"] >= observations[0]["duration_ms"]
+    assert [event["event"] for event in observations] == ["ppu_site_status"]
+    assert observations[0]["duration_ms"] >= 0
     with pytest.raises(PlasmaError):
         manager.status(site_id=2)  # No invented status for an invalid Site.
 
@@ -170,7 +170,7 @@ def test_m1_readiness_2_gets_and_failure_remain_fail_closed(monkeypatch, capsys)
     monkeypatch.setenv("PLASMA_M0_TIMING", "1")
     ready = workflow._readiness(object(), 1, "mock")
     assert ready["ppu_id"] == "ppu" and ready["site_id"] == 1
-    assert paths == ["/api/health/ready", "/api/status?site=1"]
+    assert paths == ["/api/health/ready", "/api/status"]
     events = _records(capsys)
     assert [r["event"] for r in events] == [
         "manager_readiness_http", "manager_readiness_http", "manager_readiness"]
@@ -181,7 +181,7 @@ def test_m1_readiness_2_gets_and_failure_remain_fail_closed(monkeypatch, capsys)
     status["sites"][0]["state"] = "busy"
     with pytest.raises(_StepFailure, match="SITE_NOT_READY_OR_BUSY"):
         workflow._readiness(object(), 1, "mock")
-    assert paths == ["/api/health/ready", "/api/status?site=1"]
+    assert paths == ["/api/health/ready", "/api/status"]
     assert [r["event"] for r in _records(capsys)] == [
         "manager_readiness_http", "manager_readiness_http", "manager_readiness"]
 

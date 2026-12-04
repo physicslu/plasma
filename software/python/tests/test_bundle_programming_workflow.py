@@ -211,27 +211,52 @@ class FakeGateway:
             return self._resp(200, {"reservation": dict(self.resource_reservation)})
         if method == "GET" and path == "/api/health/ready":
             return self._resp(200, {"ok": True, "execution": "ready"})
-        if method == "GET" and path.startswith("/api/status?site="):
+        if method == "GET" and path == "/api/status":
             if self.status_raises:
                 raise TimeoutError("status read lost")
+            resources = self._resources()
+            capabilities = resources.pop("execution_capabilities", None)
             response = {
                 "ppu": {"ppu_id": self.ppu_id,
                         "execution": {"busy": self.busy, "active_job_count": 0},
                         "runtime_activation": {"active": False},
-                        "active_resources": self._resources()},
-                "sites": [{"site_id": int(path.rsplit("=", 1)[1]), "enabled": True,
+                        "active_resources": resources},
+                "sites": [{"site_id": site, "enabled": True,
                            "state": "idle", "current_job_id": None, "queued_jobs": 0,
-                           "interface": self.status_interface, "target": self.status_target}]}
+                           "interface": self.status_interface, "target": self.status_target,
+                           "execution_capabilities": capabilities}
+                          for site in range(1, 9)]}
             if self.resource_reservation is not None:
                 response["ppu"]["resource_reservation"] = {
                     key: value for key, value in self.resource_reservation.items() if key != "token"}
+            response["terminal_evidence"] = []
+            if self.posts and type(self) is FakeGateway:
+                _, _, raw = self.relay("GET", "/api/status?job=" + self._job_id(),
+                                       headers={}, body=None, timeout_s=1,
+                                       max_response_bytes=1 << 20)
+                job = json.loads(raw)["job"]
+                if job["state"] in ("queued", "running"):
+                    row = next(item for item in response["sites"]
+                               if item["site_id"] == job["site_id"])
+                    row["latest_job"] = job
+                else:
+                    response["terminal_evidence"].append(job)
             return self._resp(200, response)
         if method == "POST" and path == "/api/jobs":
-            self.posts.append(json.loads(body))
+            command = json.loads(body)
+            assert len(command["jobs"]) == 1
+            self.posts.append({**command["jobs"][0],
+                               **{key: command[key] for key in ("image_asset", "asset_base64")
+                                  if key in command}})
+            if "job_id" in self.posts[-1]:
+                self._job_id = lambda: self.posts[-1]["job_id"]
             if self.post_raises:
                 raise TimeoutError("job POST response lost")
-            return self._resp(self.post_status, {"ok": True, "job": {
-                "job_id": self._job_id(), "state": "queued"}})
+            return self._resp(self.post_status, {"ok": True, "admissions": [{
+                "site_id": self.posts[-1]["site_id"], "job_id": self._job_id(),
+                "accepted": True, "job": {"job_id": self._job_id(),
+                                           "site_id": self.posts[-1]["site_id"],
+                                           "state": "queued"}}]})
         if method == "GET" and path.startswith("/api/status?job="):
             self.polls += 1
             post = self.posts[-1]
@@ -1678,8 +1703,8 @@ def test_profile_edited_during_a_batch_is_never_adopted(tmp_path):
 
 
 @pytest.mark.parametrize("terminal_state", ["success", "failed"])
-def test_poll_job_skips_identical_nonterminal_progress_only(terminal_state):
-    """PERF-03: repeated telemetry is not another durable transaction."""
+def test_poll_job_keeps_nonterminal_progress_volatile(terminal_state):
+    """PERF-03: live telemetry is never another durable transaction."""
     import threading
     from plasma_manager.programming import _Run
 
@@ -1697,11 +1722,67 @@ def test_poll_job_skips_identical_nonterminal_progress_only(terminal_state):
     final = {"job_id": "job", "state": terminal_state, "progress_percent": 100,
              "result": {"evidence": "terminal"}}
     observations = iter([queued, dict(queued), running, dict(running), final])
-    workflow._gateway_get = lambda _client, _path: {"job": next(observations)}
+    def observe(_client, path):
+        assert path == "/api/status"
+        job = next(observations)
+        return {"terminal_evidence": [job] if job["state"] == terminal_state else [],
+                "sites": [{"site_id": 1, "latest_job": job}]}
+
+    workflow._gateway_get = observe
 
     assert workflow._poll_job(run, object(), "job") == final
-    assert [entry["state"] for entry in persisted] == [
-        "queued", "running", terminal_state,
-    ]
+    assert [entry["state"] for entry in persisted] == [terminal_state]
     assert run.job["job_id"] == "job"
     assert run.job["state"] == terminal_state
+
+
+def test_other_site_journal_write_excludes_live_progress():
+    """A durable update for Site 2 must not persist Site 1 telemetry."""
+    import threading
+    from plasma_manager.programming import _Run
+
+    workflow = object.__new__(BundleProgrammingWorkflow)
+    workflow._lock = threading.RLock()
+    first = _Run("first", ALIAS, 1, {})
+    second = _Run("second", ALIAS, 2, {})
+    first.job = {"job_id": "job-1", "state": "running", "stage": "program",
+                 "progress_percent": 73, "bytes_done": 730}
+    workflow._runs = {run.run_id: run for run in (first, second)}
+    snapshots = []
+    workflow._persist_locked = lambda: snapshots.append(
+        [run.journal_dict() for run in workflow._runs.values()])
+
+    workflow._update(second, job_submission_count=1)
+
+    assert first.job["progress_percent"] == 73
+    assert snapshots[0][0]["job"] == {"job_id": "job-1", "state": "running"}
+    assert snapshots[0][1]["job_submission_count"] == 1
+
+
+def test_polling_gap_fetches_exact_persisted_terminal_receipt():
+    """A newer Job never substitutes for the one the Manager must verify."""
+    import threading
+    from plasma_manager.programming import _Run
+
+    workflow = object.__new__(BundleProgrammingWorkflow)
+    workflow._lock = threading.RLock()
+    workflow.monotonic = lambda: 0.0
+    workflow.job_deadline_s = 10.0
+    run = _Run("run", ALIAS, 2, {})
+    workflow._persist_locked = lambda: None
+    seen = []
+    terminal = {"job_id": "expected-job", "site_id": 2,
+                "state": "success", "result": {"state": "success"}}
+
+    def get(_client, path):
+        seen.append(path)
+        if path == "/api/status":
+            return {"terminal_evidence": [],
+                    "sites": [{"site_id": 2, "latest_job": {
+                        "job_id": "newer-job", "state": "running"}}]}
+        assert path == "/api/jobs/expected-job/receipt"
+        return {"job": terminal}
+
+    workflow._gateway_get = get
+    assert workflow._poll_job(run, object(), "expected-job") == terminal
+    assert seen == ["/api/status", "/api/jobs/expected-job/receipt"]

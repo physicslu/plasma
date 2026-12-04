@@ -185,6 +185,33 @@ class FleetAggregatorTests(unittest.TestCase):
             ppus=tuple(PPURegistryEntry(endpoint=endpoint) for endpoint in endpoints),
         )
 
+    def test_status_observation_coalesces_inflight_read_without_stale_reuse(self):
+        import time
+        aggregator = FleetAggregator(self.config(["http://ppu-2"]), FakePPUClient)
+        barrier = threading.Barrier(3)
+        calls = []
+        results = []
+
+        def read():
+            calls.append(1)
+            time.sleep(0.05)
+            return {"sample": len(calls)}
+
+        def observe():
+            barrier.wait()
+            results.append(aggregator.observe_status("http://ppu-2", read))
+
+        threads = [threading.Thread(target=observe) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        barrier.wait()
+        for thread in threads:
+            thread.join(1)
+            self.assertFalse(thread.is_alive())
+        self.assertEqual(calls, [1])
+        self.assertEqual(results, [{"sample": 1}, {"sample": 1}])
+        self.assertEqual(aggregator.observe_status("http://ppu-2", read), {"sample": 2})
+
     def test_aggregates_heterogeneous_2_4_8_site_ppus(self):
         snapshot = FleetAggregator(
             self.config(["http://ppu-2", "http://ppu-4", "http://ppu-8"]),

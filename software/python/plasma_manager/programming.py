@@ -25,7 +25,7 @@ the Manager then
    verify; any legal selection, all three included): one Job ID, one Site
    lease, one Binding and one receipt. ``read`` is an independent Job whose
    bytes the Manager fetches and re-hashes,
-5. observes ``/api/status?job=`` and verifies the PPU-echoed Binding, Image
+5. observes all-Site ``/api/status`` and verifies the PPU-echoed Binding, Image
    identity, every listed step's range / readback evidence and SAFE_OFF.
 
 This module is deliberately NOT a deployment coordinator or execution router.
@@ -63,6 +63,7 @@ from plasma_opf.site_safety import (  # noqa: F401 - re-exported for Receipt rea
     FAILED_SAFE_OFF_VERIFIED, PRE_HARDWARE_DENIED, SITE_SAFETY_SCHEMA, site_safety_class,
 )
 from plasma_opf import bundle_v3, profile_v2
+from plasma_core.models import new_job_id
 from .shared_control import SharedControlError, shared_boundary, shared_control_reason
 from .bootstrap import PPU_CLASS_MOCK, PPU_CLASS_UNKNOWN, BootstrapManagerError
 from .client import PPUHTTPError, PPUTransportError
@@ -291,6 +292,15 @@ class _Run:
             "auto_retry": "DISABLED", "acknowledged": self.acknowledged,
         }
 
+    def journal_dict(self) -> dict[str, Any]:
+        # Live progress belongs to RAM. A concurrent Site's durable update must
+        # not serialize this Site's stage/percentage into the journal snapshot.
+        data = self.as_dict()
+        job = data["job"]
+        if isinstance(job, dict) and job.get("state") not in JOB_TERMINAL:
+            data["job"] = {key: job[key] for key in ("job_id", "state") if key in job}
+        return data
+
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "_Run":
         run = cls(run_id=str(data["run_id"]), alias=str(data["ppu_alias"]),
@@ -403,10 +413,12 @@ class BundleProgrammingWorkflow:
         job_deadline_s: float = 300.0,
         poll_interval_s: float = 1.0,
         job_poll_interval_s: float | None = 1.0,
+        status_observer: Any | None = None,
     ) -> None:
         self.coordinator = coordinator
         self.registry = registry
         self.gateway_client_factory = gateway_client_factory
+        self.status_observer = status_observer
         self.gate = gate
         self.request_timeout_s = request_timeout_s
         self.routes_root = routes_root
@@ -524,7 +536,7 @@ class BundleProgrammingWorkflow:
             self._forget_unretained_runs_locked(retained_runs)
             return
         payload = {"schema": "plasma.manager.bundle-programming-journal.v1",
-                   "runs": [r.as_dict() for r in runs],
+                   "runs": [r.journal_dict() for r in runs],
                    "starts": [_journal_start(s) for s in starts[-MAX_STARTS_RETAINED:]]}
         parent = self.journal_path.parent
         parent.mkdir(parents=True, exist_ok=True)
@@ -620,6 +632,13 @@ class BundleProgrammingWorkflow:
                                    f"Programming Routes are unavailable: {exc}") from exc
 
     def _gateway_get(self, client: Any, path: str) -> dict[str, Any]:
+        if (path == "/api/status" and self.status_observer is not None
+                and isinstance(getattr(client, "endpoint", None), str)):
+            return self.status_observer.observe_status(
+                client.endpoint, lambda: self._gateway_get_direct(client, path))
+        return self._gateway_get_direct(client, path)
+
+    def _gateway_get_direct(self, client: Any, path: str) -> dict[str, Any]:
         try:
             status, _headers, body = client.relay(
                 "GET", path, headers={"Accept": "application/json"}, body=None,
@@ -660,7 +679,7 @@ class BundleProgrammingWorkflow:
                            duration_ms=round((self.monotonic() - get_started) * 1000, 3))
         get_started = self.monotonic() if os.environ.get("PLASMA_M0_TIMING") == "1" else None
         try:
-            status = self._gateway_get(client, f"/api/status?site={site}")
+            status = self._gateway_get(client, "/api/status")
         finally:
             if get_started is not None:
                 _m0_timing("manager_readiness_http", site_id=site, endpoint="site_status",
@@ -677,9 +696,12 @@ class BundleProgrammingWorkflow:
         lease = ppu.get("execution") if isinstance(ppu.get("execution"), dict) else {}
         activation = ppu.get("runtime_activation")
         sites = status.get("sites")
-        if not (isinstance(sites, list) and len(sites) == 1 and isinstance(sites[0], dict)):
+        if not isinstance(sites, list):
             raise _StepFailure("PPU_STATUS_UNTRUSTED")
-        row = sites[0]
+        matching = [item for item in sites if isinstance(item, dict) and item.get("site_id") == site]
+        if len(matching) != 1 or len({item.get("site_id") for item in sites if isinstance(item, dict)}) != len(sites):
+            raise _StepFailure("PPU_STATUS_UNTRUSTED")
+        row = matching[0]
         # Only the canonical Batch's existing REST owner may share a lease.
         # A busy lease without exact owner evidence remains fail-closed.
         released = lease.get("busy") is False and lease.get("active_job_count") == 0
@@ -706,9 +728,11 @@ class BundleProgrammingWorkflow:
         # actual Site interface is PPU-owned (never an IC-specific Site list).
         if site_interface is not None and row.get("interface") != site_interface:
             raise _StepFailure("SITE_INTERFACE_NOT_READY")
+        resources = ppu.get("active_resources")
+        if isinstance(resources, dict):
+            resources = {**resources, "execution_capabilities": row.get("execution_capabilities")}
         return {"ppu_id": ppu.get("ppu_id"), "site_id": site, "state": "idle",
-                "target": row.get("target"),
-                "active_resources": ppu.get("active_resources")}
+                "target": row.get("target"), "active_resources": resources}
 
     def _unknown_latched(self, alias: str) -> _Run | None:
         for run in self._runs.values():
@@ -814,7 +838,7 @@ class BundleProgrammingWorkflow:
             raise _StepFailure("PPU_RECOVERY_REQUIRED", outcome="BLOCKED")
         record = self._record(alias)
         client = self.gateway_client_factory(record.endpoint, self.request_timeout_s)
-        status = self._gateway_get(client, f"/api/status?site={site}")
+        status = self._gateway_get(client, "/api/status")
         ppu = status.get("ppu") if isinstance(status.get("ppu"), dict) else {}
         ppu_id, report = self._resource_report(ppu.get("ppu_id"), ppu.get("active_resources"))
         return active, ppu_id, report
@@ -1003,14 +1027,20 @@ class BundleProgrammingWorkflow:
         try:
             with shared_boundary("GATEWAY_CLIENT_CONFIGURATION"):
                 client = self.gateway_client_factory(record.endpoint, self.request_timeout_s)
-            status = self._gateway_get(client, f"/api/status?site={site}")
+            status = self._gateway_get(client, "/api/status")
         except SharedControlError:
             raise
         except (_StepFailure, PPUHTTPError) as exc:
             raise ProgrammingError(503, "ppu_resource_identity_unknown",
                                    "PPU Resource identity could not be read; nothing was changed") from exc
         ppu = status.get("ppu") if isinstance(status.get("ppu"), dict) else {}
-        return self._resource_report(ppu.get("ppu_id"), ppu.get("active_resources"))
+        report = ppu.get("active_resources")
+        sites = status.get("sites")
+        matching = [item for item in sites if isinstance(item, dict) and item.get("site_id") == site] if isinstance(sites, list) else []
+        if len(matching) != 1 or not isinstance(report, dict):
+            raise ProgrammingError(503, "ppu_resource_identity_unknown", "PPU Site Resource identity is missing")
+        return self._resource_report(ppu.get("ppu_id"), {
+            **report, "execution_capabilities": matching[0].get("execution_capabilities")})
 
     @staticmethod
     def _resource_report(ppu_id: object, report: object) -> tuple[str, dict[str, Any]]:
@@ -1912,7 +1942,7 @@ class BundleProgrammingWorkflow:
         # Job Image source (OFE-1B): the user's Operation + exact Binding; the
         # Image travels once with the Job, never as a new Resource Bundle.
         payload: dict[str, Any] = {
-            "site_id": run.site, "timeout_s": 180.0,
+            "site_id": run.site, "job_id": new_job_id(), "timeout_s": 180.0,
             "target": plan.route.icpn, "provider": plan.route.provider_id,
             "profile": plan.route.profile_id, "job_binding": plan.binding,
             "execution_intent": {key: plan.payload["execution"][key] for key in (
@@ -1934,6 +1964,11 @@ class BundleProgrammingWorkflow:
         if plan.image is not None:
             payload["image_asset"] = plan.image_asset
             payload["asset_base64"] = base64.b64encode(plan.image).decode("ascii")
+        command = {"jobs": [{key: value for key, value in payload.items()
+                             if key not in {"image_asset", "asset_base64"}}]}
+        for key in ("image_asset", "asset_base64"):
+            if key in payload:
+                command[key] = payload[key]
         if not self.gate.try_begin_managed_write(run.alias):
             raise _StepFailure("PPU_PLATFORM_MAINTENANCE_STARTING", outcome="BLOCKED")
         try:
@@ -1943,14 +1978,15 @@ class BundleProgrammingWorkflow:
                     raise _StepFailure("OUTCOME_UNKNOWN_UNRESOLVED", outcome="BLOCKED")
                 # Submission commits under the same lock as the global latch.
                 # After this durable point it is possibly sent, never resent.
-                self._update(run, job_submission_count=1)
+                self._update(run, job_submission_count=1,
+                             job={"job_id": payload["job_id"], "state": "submission_intent"})
             submit_started = (self.monotonic()
                               if os.environ.get("PLASMA_M0_TIMING") == "1" else None)
             try:
                 status, _headers, body = client.relay(
                     "POST", "/api/jobs",
                     headers={"Accept": "application/json", "Content-Type": "application/json"},
-                    body=json.dumps(payload, sort_keys=True).encode("utf-8"),
+                    body=json.dumps(command, sort_keys=True).encode("utf-8"),
                     timeout_s=max(self.request_timeout_s, 18.0), max_response_bytes=65536)
             except Exception as exc:
                 raise _OutcomeUnknown("JOB_SUBMISSION_OUTCOME_UNKNOWN_DO_NOT_RESUBMIT") from exc
@@ -1966,10 +2002,22 @@ class BundleProgrammingWorkflow:
                 raise _StepFailure(f"JOB_SUBMISSION_REJECTED_HTTP_{status}")
             raise _OutcomeUnknown(f"JOB_SUBMISSION_HTTP_{status}_DO_NOT_RESUBMIT")
         try:
-            job = json.loads(body).get("job")
+            admissions = json.loads(body).get("admissions")
+            if (not isinstance(admissions, list) or len(admissions) != 1
+                    or admissions[0].get("site_id") != run.site):
+                raise ValueError("PPU admission identity is untrusted")
+            if admissions[0].get("accepted") is False:
+                raise _StepFailure("JOB_SUBMISSION_REJECTED_BY_PPU")
+            if admissions[0].get("accepted") is not True:
+                raise ValueError("PPU admission verdict is missing")
+            job = admissions[0].get("job")
             job_id = job["job_id"]
-            if type(job_id) is not str or not job_id:
+            if (type(job_id) is not str or job_id != payload["job_id"]
+                    or admissions[0].get("job_id") != job_id
+                    or job.get("site_id") != run.site):
                 raise ValueError
+        except _StepFailure:
+            raise
         except Exception as exc:
             raise _OutcomeUnknown("JOB_ID_UNKNOWN_DO_NOT_RESUBMIT") from exc
         _m0_timing("manager_submit_ack", run_id=run.run_id,
@@ -1983,21 +2031,45 @@ class BundleProgrammingWorkflow:
         deadline = self.monotonic() + self.job_deadline_s
         while True:
             try:
-                job = self._gateway_get(client, "/api/status?job=" + quote(job_id, safe="")).get("job")
+                status = self._gateway_get(client, "/api/status")
+                terminal = status.get("terminal_evidence")
+                if not isinstance(terminal, list):
+                    raise ValueError("terminal evidence is missing")
+                matched = [item for item in terminal if isinstance(item, dict)
+                           and item.get("job_id") == job_id]
+                if len(matched) > 1:
+                    raise ValueError("duplicate terminal evidence")
+                if matched:
+                    job = matched[0]
+                else:
+                    sites = status.get("sites")
+                    rows = ([item for item in sites if isinstance(item, dict)
+                             and item.get("site_id") == run.site]
+                            if isinstance(sites, list) else [])
+                    if len(rows) != 1:
+                        raise ValueError("Site observation is missing")
+                    latest = rows[0].get("latest_job")
+                    if (isinstance(latest, dict) and latest.get("job_id") == job_id
+                            and latest.get("state") in ("queued", "running")):
+                        job = latest
+                    else:
+                        job = self._gateway_get(client, "/api/jobs/" + quote(job_id, safe="")
+                                                + "/receipt").get("job")
             except Exception as exc:
                 raise _OutcomeUnknown("JOB_STATUS_UNKNOWN_DO_NOT_RESUBMIT") from exc
             if not isinstance(job, dict) or job.get("job_id") != job_id:
                 raise _OutcomeUnknown("JOB_STATUS_IDENTITY_UNKNOWN")
             progress = {k: job.get(k) for k in ("job_id", "state", "stage", "stage_state", "stage_states", "stage_events", "attempt", "progress_percent",
                                                 "bytes_done", "bytes_total")}
-            # An identical nonterminal observation adds no recovery evidence.
-            # Keep the comparison and the changed-state write under the same
-            # existing lock. Terminal observations always retain the old
-            # persistence boundary, even when the progress fields match.
+            # Progress and stage are volatile. Preserve the accepted Job ID in
+            # the journal; terminal evidence still crosses the durable barrier.
             with self._lock:
                 terminal = job.get("state") in JOB_TERMINAL
-                if terminal or run.job != progress:
+                if terminal:
                     self._update(run, job=progress)
+                else:
+                    run.job = progress
+                    run.updated_at = _now()
             if terminal:
                 return job
             if job.get("state") not in ("queued", "running") or self.monotonic() >= deadline:

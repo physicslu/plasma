@@ -32,10 +32,16 @@ class EventGateway(MultiplexGateway):
         self.sealed = set()
         self.safe_off_by_site = {}
         self.worker_failure_by_site = {}
+        self.progress_by_site = {}
+        self._status_jobs_managed = True
 
     def relay(self, method, path, **kw):
         if method == "POST" and path == "/api/jobs":
-            post = json.loads(kw["body"])
+            command = json.loads(kw["body"])
+            assert len(command["jobs"]) == 1
+            post = {**command["jobs"][0],
+                    **{key: command[key] for key in ("image_asset", "asset_base64")
+                       if key in command}}
             site = post["site_id"]
             if self.before_post:
                 self.before_post(post)
@@ -48,7 +54,7 @@ class EventGateway(MultiplexGateway):
                                     job_final=self.finals.get(site, "success"),
                                     safe_off=self.safe_off_by_site.get(site, True))
                 child.worker_failure = self.worker_failure_by_site.get(site, False)
-                job_id = f"job-{len(self.jobs) + 1}"
+                job_id = post["job_id"]
                 child._job_id = lambda: job_id
                 child.relay(method, path, **kw)
                 self.jobs[job_id] = child
@@ -58,7 +64,8 @@ class EventGateway(MultiplexGateway):
                 self.submitted[site].set()
             if site in self.unknown:
                 raise TimeoutError("lost POST answer; never resend")
-            return self._resp(202, {"job": {"job_id": job_id, "state": "queued"}})
+            return self._resp(202, {"admissions": [{"site_id": site, "job_id": job_id,
+                "accepted": True, "job": {"job_id": job_id, "site_id": site, "state": "queued"}}]})
         if method == "GET" and path.startswith("/api/status?job="):
             child = self.jobs[path.split("=", 1)[1]]
             site = child.posts[0]["site_id"]
@@ -72,7 +79,7 @@ class EventGateway(MultiplexGateway):
                 self.observed[site].set()
             return result
         result = super().relay(method, path, **kw)
-        if method == "GET" and path.startswith("/api/status?site="):
+        if method == "GET" and path == "/api/status":
             status, headers, payload = result
             data = json.loads(payload)
             with self.lock:
@@ -80,11 +87,25 @@ class EventGateway(MultiplexGateway):
                     data["ppu"]["execution"] = {
                         "busy": True, "active_job_count": len(self.active),
                         "owner_kind": "rest_client", "owner_id": next(iter(self.active.values()))}
-                    site = int(path.split("=", 1)[1])
-                    if site in self.active:
-                        data["sites"][0].update(state="busy", current_job_id="active")
-            if int(path.split("=", 1)[1]) in self.sealed:
-                data["sites"][0]["state"] = "sealed"
+                    for row in data["sites"]:
+                        if row["site_id"] in self.active:
+                            row.update(state="busy", current_job_id="active")
+            for row in data["sites"]:
+                if row["site_id"] in self.sealed:
+                    row["state"] = "sealed"
+            for job_id, child in list(self.jobs.items())[-32:]:
+                site = child.posts[0]["site_id"]
+                child.polls = 1 if self.release[site].is_set() else 0
+                _, _, raw = child.relay("GET", "/api/status?job=" + job_id, **kw)
+                job = json.loads(raw)["job"]
+                if job["state"] in ("queued", "running"):
+                    job.update(self.progress_by_site.get(site, {}))
+                    next(row for row in data["sites"] if row["site_id"] == site)["latest_job"] = job
+                else:
+                    data["terminal_evidence"].append(job)
+                    with self.lock:
+                        self.active.pop(site, None)
+                        self.observed[site].set()
             return status, headers, json.dumps(data).encode()
         return result
 
@@ -184,10 +205,15 @@ def test_every_running_site_reports_its_own_progress(tmp_path, count):
                       for sequence, (stage, state) in enumerate(
                           (("erase", "started"), ("erase", "completed"),
                            ("program", "started")), 1)]
-            h.workflow._update(run, job={**run.job, "state": "running", "stage": "program",
-                                         "progress_percent": 30 + run.site,
-                                         "stage_states": {"erase": "completed", "program": "started"},
-                                         "stage_events": events, "attempt": 1})
+            gateway.progress_by_site[run.site] = {
+                "state": "running", "stage": "program", "progress_percent": 30 + run.site,
+                "stage_states": {"erase": "completed", "program": "started"},
+                "stage_events": events, "attempt": 1}
+        deadline = time.monotonic() + WAIT
+        while not all((run.job or {}).get("stage") == "program"
+                      for run in list(h.workflow._runs.values())):
+            assert time.monotonic() < deadline, "Site progress was not observed"
+            time.sleep(0.001)
         live = h.batches.status_batch(h.started["batch"]["batch_id"])["batch"]
         assert live["current_run"]["site_id"] in range(1, count + 1)
         for unit in live["units"]:
@@ -569,7 +595,7 @@ def test_pre_submit_blocked_lane_cannot_delay_healthy_post(tmp_path, stage, shar
             body['site_id'] if stage == 'plan' else h.workflow._plans[body['plan_id']].site)
         if (alias, site) != ('z2', 1):
             assert entered.wait(WAIT), 'establish slow HTTP before healthy dispatch'
-        phase.current = stage
+        phase.current = stage if (alias, site) == ('z2', 1) else None
         if stage == 'plan':
             # Hold the plan's own Site status read: without admission
             # evidence the plan reads it (WO-2 F2 M2 fallback path).
@@ -583,7 +609,7 @@ def test_pre_submit_blocked_lane_cannot_delay_healthy_post(tmp_path, stage, shar
     client = h.workflow.gateway_client_factory(h.workflow._record('z2').endpoint, 5)
     relay = client.relay
     def remote(method, path, **kwargs):
-        if (method == 'GET' and path == '/api/status?site=1'
+        if (method == 'GET' and path == '/api/status'
                 and getattr(phase, 'current', None) == stage):
             entered.set()
             assert release.wait(WAIT), 'test must release slow remote HTTP'

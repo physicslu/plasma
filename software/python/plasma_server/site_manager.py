@@ -977,12 +977,13 @@ class SiteManager:
             **execution,
         }
 
-    def active_resources_snapshot(self, site_id: int | None = None) -> dict[str, Any]:
+    def active_resources_snapshot(self, site_id: int | None = None, *,
+                                  _identity: dict[str, Any] | None = None) -> dict[str, Any]:
         """Read-only PPU-derived Resource identity for the Manager reuse decision."""
         if self._active_resource_resolver is None:
             return {"state": "UNSUPPORTED"}
         try:
-            identity = self._resolve_active_resources()
+            identity = _identity if _identity is not None else self._resolve_active_resources()
         except PlasmaError as exc:
             return {"state": "UNAVAILABLE", "reason": exc.message[:200]}
         resource = identity["resource_set"]
@@ -1063,6 +1064,9 @@ class SiteManager:
 
         enqueue_started = (time.monotonic()
                            if os.environ.get("PLASMA_M0_TIMING") == "1" else None)
+        if self.output.job_directory(request.job_id).exists():
+            raise PlasmaError(ErrorCode.DUPLICATE_JOB,
+                              f"persisted Job already exists: {request.job_id}")
         # Reserve before reading Active identity or resolving a hardware route.
         # The same lease excludes activation/FPGA reload through every queued
         # Job, retry and cancellation cleanup, across the whole PPU.
@@ -1203,7 +1207,11 @@ class SiteManager:
                 "stage": runtime.stage,
                 "stage_state": runtime.stage_state,
                 "stage_states": dict(runtime.stage_states),
+                "stage_events": [dict(item) for item in runtime.stage_events[-8:]],
                 "progress_percent": runtime.progress_percent,
+                "bytes_done": runtime.bytes_done,
+                "bytes_total": runtime.bytes_total,
+                "attempt": runtime.attempt,
                 "created_at": runtime.created_at,
                 "started_at": runtime.started_at,
                 "updated_at": runtime.updated_at,
@@ -1230,6 +1238,35 @@ class SiteManager:
         if job_id:
             return {"job": self.registry.get(job_id).snapshot(protocol_version)}
         site_ids = [site_id] if site_id is not None else sorted(self._site_configs)
+        # Resolve the PPU-wide Active Set once for the whole observation. Each
+        # Site retains its own installed execution capabilities.
+        identity = None
+        if self._active_resource_resolver is not None:
+            try:
+                identity = self._resolve_active_resources()
+            except PlasmaError:
+                pass
+        resources = self.active_resources_snapshot(_identity=identity) if identity is not None else (
+            {"state": "UNAVAILABLE"} if self._active_resource_resolver is not None
+            else {"state": "UNSUPPORTED"})
+        terminal_evidence = []
+        terminal_count_by_site: dict[int, int] = {}
+        terminal_evidence_overflow = 0
+        evidence_bytes = 0
+        for runtime in reversed(self.registry.all()):
+            current_id = runtime.request.site_id
+            if current_id in site_ids and runtime.state.terminal and runtime.result is not None:
+                if terminal_count_by_site.get(current_id, 0) >= 16 or len(terminal_evidence) >= 32:
+                    terminal_evidence_overflow += 1
+                    continue
+                evidence = runtime.verification_snapshot(protocol_version)
+                size = len(json.dumps(evidence, separators=(",", ":")).encode("utf-8"))
+                if evidence_bytes + size <= 512 * 1024:
+                    terminal_evidence.append(evidence)
+                    evidence_bytes += size
+                    terminal_count_by_site[current_id] = terminal_count_by_site.get(current_id, 0) + 1
+                else:
+                    terminal_evidence_overflow += 1
         sites: list[dict[str, Any]] = []
         for current_id in site_ids:
             config = self._site_configs.get(current_id)
@@ -1248,23 +1285,29 @@ class SiteManager:
                     "queued_jobs": worker.queue.qsize() if worker else 0,
                     "interface": config.interface if config.enabled else None,
                     "target": (worker.current.request.target if worker and worker.current else None),
+                    "current_operation": (worker.current.request.operation.value
+                                          if worker and worker.current else None),
+                    "current_stage": (worker.current.stage if worker and worker.current else None),
+                    "current_progress": (worker.current.progress_percent
+                                         if worker and worker.current else None),
+                    "execution_capabilities": (
+                        self._capabilities(current_id, resources["provider"],
+                                           identity["resource_set"])
+                        if resources.get("state") == "VERIFIED" and config.enabled else None
+                    ),
                 }
             )
         ppu = self.ppu_snapshot()
-        if site_id is not None:
-            # Site-scoped status (Manager readiness) carries the PPU-derived
-            # Resource identity; unscoped UI polling does not pay for it.
-            resources_started = time.monotonic() if status_started is not None else None
-            try:
-                ppu["active_resources"] = self.active_resources_snapshot(site_id)
-            finally:
-                if resources_started is not None:
-                    _m0_timing("ppu_site_resources", site_id=site_id,
-                               duration_ms=round((time.monotonic() - resources_started) * 1000, 3))
+        ppu["active_resources"] = resources
+        if site_id is not None and resources.get("state") == "VERIFIED":
+            ppu["active_resources"] = {
+                **resources, "execution_capabilities": sites[0]["execution_capabilities"]}
         if site_id is not None and status_started is not None:
             _m0_timing("ppu_site_status", site_id=site_id,
                        duration_ms=round((time.monotonic() - status_started) * 1000, 3))
         return {
             "ppu": ppu,
             "sites": sites,
+            "terminal_evidence": terminal_evidence,
+            "terminal_evidence_overflow": terminal_evidence_overflow,
         }

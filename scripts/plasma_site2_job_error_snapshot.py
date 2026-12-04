@@ -104,7 +104,7 @@ def run(host,sha,job_id,*,helper=None,preflight=None):
     if not JOB.fullmatch(job_id):raise RuntimeError("JOB_ID_DENIED")
     conn=http.client.HTTPConnection(host,18080,timeout=9)
     try:
-        conn.request("GET","/api/status?job="+quote(job_id,safe=""))
+        conn.request("GET","/api/jobs/"+quote(job_id,safe="")+"/receipt")
         resp=conn.getresponse()
         raw=resp.read(65537)
         if resp.status!=200 or len(raw)>65536:raise RuntimeError("GATEWAY_JOB_GET_FAILED")

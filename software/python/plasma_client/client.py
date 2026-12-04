@@ -168,6 +168,22 @@ class PlasmaClient:
             )
         )
 
+    async def start_many(self, requests: list[JobRequest]) -> dict[str, Any]:
+        """Submit independent Site Jobs in one PPU frame with one shared Image."""
+        if not requests or len(requests) > 32:
+            raise ValueError("jobs must contain 1..32 Site requests")
+        image = requests[0].image
+        if any(request.image != image for request in requests):
+            raise ValueError("all Site Jobs in one PPU command must share an Image")
+        return await self.send(Frame(
+            metadata={"protocol_version": self.protocol_version,
+                      "message_type": "request", "operation": "jobs"},
+            map_data={"jobs": [{"metadata": {**request.protocol_metadata(self.protocol_version),
+                                             "wait_for_completion": False},
+                                "map_data": request.map_data} for request in requests]},
+            binary=image,
+        ))
+
     async def wait_for_job(
         self,
         job_id: str,
@@ -257,7 +273,8 @@ class PlasmaClient:
             metadata["site_id"] = site_id
         if job_id is not None:
             metadata["target_job_id"] = job_id
-        return await self.send(Frame(metadata=metadata))
+        response = await self._exchange(Frame(metadata=metadata))
+        return {**response.metadata, **response.map_data}
 
     async def cancel(self, job_id: str) -> dict[str, Any]:
         return await self.send(

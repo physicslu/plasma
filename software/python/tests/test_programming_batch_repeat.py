@@ -43,11 +43,14 @@ class ScriptedGateway(MultiplexGateway):
     def relay(self, method, path, **kwargs):
         with self.job_lock:
             if method == "POST" and path == "/api/jobs":
-                site = json.loads(kwargs["body"])["job_binding"]["site_id"]
+                command = json.loads(kwargs["body"])
+                site = command["jobs"][0]["job_binding"]["site_id"]
                 queue = self.script.get(site) or ["success"]
                 final = queue.pop(0) if len(queue) > 1 else queue[0]
                 if final == "lost":
-                    self.posts.append(json.loads(kwargs["body"]))
+                    self.posts.append({**command["jobs"][0], **{
+                        key: command[key] for key in ("image_asset", "asset_base64")
+                        if key in command}})
                     raise TimeoutError("job POST response lost")
                 saved = dict(self.job_kwargs)
                 refusal = {"denied": "denied", "failed_safe": "failed_safe",

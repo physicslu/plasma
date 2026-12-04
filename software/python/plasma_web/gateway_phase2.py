@@ -82,7 +82,7 @@ class PPUNetworkActivationSupportMixin:
             base.PlasmaClient(
                 cls._network_activation_plasma_host,
                 cls._network_activation_plasma_port,
-            ).status(job_id=None, site_id=None)
+            ).status()
         )
         if not isinstance(snapshot, dict) or snapshot.get("ok") is not True:
             raise PPUNetworkActivationError(

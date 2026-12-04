@@ -99,13 +99,13 @@ class EngineeringWebGatewayTests(unittest.TestCase):
     def test_selected_facility_ppu_and_site_reach_provider(self):
         status, payload = self.request(
             "GET",
-            "/api/engineering/targets/mock-facility-02/mock-facility-02-ppu-03/api/status?site=6",
+            "/api/engineering/targets/mock-facility-02/mock-facility-02-ppu-03/api/status",
         )
         self.assertEqual(status, 200)
         self.assertEqual(payload["ppu"]["site_count"], 6)
         self.assertEqual(
             FakeEngineeringProvider.last_status,
-            ("mock-facility-02", "mock-facility-02-ppu-03", 6, None),
+            ("mock-facility-02", "mock-facility-02-ppu-03", None, None),
         )
 
 

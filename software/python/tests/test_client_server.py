@@ -16,6 +16,7 @@ from plasma_server.server import PlasmaServer
 from plasma_server.site_manager import SiteManager
 
 from tests.helpers import make_config, reserved_client
+from tests.test_mock_programming_operations import reserved_request
 
 
 class ClientServerTests(unittest.IsolatedAsyncioTestCase):
@@ -77,6 +78,86 @@ class ClientServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(first["result"]["state"], "failed")
         self.assertEqual(first["result"]["error"]["error_code"], ErrorCode.PROGRAM_FAILED.value)
         self.assertEqual(second["result"]["state"], "success")
+
+    async def test_ppu_command_partially_admits_independent_sites(self) -> None:
+        client = await self.start_server(enabled_sites=2, max_concurrent_jobs=2)
+        first = reserved_request(self.server.manager, JobRequest(site_id=1, operation=Operation.ERASE))
+        disabled = reserved_request(self.server.manager, JobRequest(site_id=8, operation=Operation.ERASE))
+
+        response = await client.start_many([first, disabled])
+
+        self.assertEqual([row["site_id"] for row in response["admissions"]], [1, 8])
+        self.assertEqual([row["accepted"] for row in response["admissions"]], [True, False], response)
+        self.assertEqual(response["admissions"][0]["job_id"], first.job_id)
+        self.assertEqual(response["admissions"][1]["job_id"], disabled.job_id)
+        self.assertEqual(response["admissions"][1]["error"]["error_code"],
+                         ErrorCode.SITE_DISABLED.value)
+        result = await client.wait_for_job(first.job_id, poll_interval_s=0.01, timeout_s=2)
+        self.assertEqual(result["result"]["state"], "success")
+
+    async def test_ppu_command_rejects_duplicate_sites_before_enqueue(self) -> None:
+        client = await self.start_server(enabled_sites=2)
+        first = JobRequest(site_id=1, operation=Operation.ERASE)
+        second = JobRequest(site_id=1, operation=Operation.ERASE)
+        with self.assertRaises(PlasmaError) as caught:
+            await client.start_many([first, second])
+        self.assertEqual(caught.exception.code, ErrorCode.INVALID_ARGUMENT)
+        with self.assertRaises(PlasmaError) as missing:
+            await client.status(job_id=first.job_id)
+        self.assertEqual(missing.exception.code, ErrorCode.JOB_NOT_FOUND)
+
+    async def test_ppu_command_shares_one_image_and_keeps_site_jobs_independent(self) -> None:
+        client = await self.start_server(enabled_sites=2, max_concurrent_jobs=2)
+        image = b"one-ppu-image"
+        jobs = [reserved_request(self.server.manager,
+                                 JobRequest(site_id=site, operation=Operation.PROGRAM,
+                                            image=image)) for site in (1, 2)]
+
+        response = await client.start_many(jobs)
+
+        self.assertTrue(all(row["accepted"] for row in response["admissions"]), response)
+        self.assertEqual([row["job_id"] for row in response["admissions"]],
+                         [job.job_id for job in jobs])
+        results = await asyncio.gather(*(client.wait_for_job(job.job_id, timeout_s=2)
+                                         for job in jobs))
+        self.assertEqual([item["result"]["state"] for item in results],
+                         ["success", "success"])
+
+    async def test_terminal_evidence_survives_next_job_on_same_site(self) -> None:
+        client = await self.start_server(enabled_sites=1)
+        first = reserved_request(self.server.manager,
+                                 JobRequest(site_id=1, operation=Operation.ERASE))
+        await client.start_many([first])
+        await client.wait_for_job(first.job_id, timeout_s=2)
+        second = reserved_request(self.server.manager,
+                                  JobRequest(site_id=1, operation=Operation.ERASE))
+        await client.start_many([second])
+        status = await client.status()
+        evidence = {item["job_id"]: item for item in status["terminal_evidence"]}
+        self.assertIn(first.job_id, evidence)
+        self.assertEqual(evidence[first.job_id]["state"], "success")
+        self.assertEqual(evidence[first.job_id]["site_id"], 1)
+        self.assertIn("stage_states", evidence[first.job_id])
+        self.assertIn("progress_percent", evidence[first.job_id])
+        self.assertNotIn("stage_events", evidence[first.job_id])
+
+    async def test_ppu_restart_refuses_persisted_duplicate_job_id(self) -> None:
+        client = await self.start_server(enabled_sites=1)
+        first = reserved_request(self.server.manager,
+                                 JobRequest(site_id=1, operation=Operation.ERASE))
+        await client.start_many([first])
+        await client.wait_for_job(first.job_id, timeout_s=2)
+        await self.server.close()
+        self.server = None
+
+        restarted = await self.start_server(enabled_sites=1)
+        repeated = JobRequest(site_id=1, operation=Operation.ERASE,
+                              job_id=first.job_id)
+        response = await restarted.start_many([repeated])
+
+        self.assertFalse(response["admissions"][0]["accepted"])
+        self.assertEqual(response["admissions"][0]["error"]["error_code"],
+                         ErrorCode.DUPLICATE_JOB.value)
 
     async def test_disabled_site_returns_structured_remote_error(self) -> None:
         client = await self.start_server(enabled_sites=2)
