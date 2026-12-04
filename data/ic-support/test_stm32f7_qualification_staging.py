@@ -1,60 +1,81 @@
 #!/usr/bin/env python3
-"""Exact F7 candidate inventory and source boundary; not L2 admission."""
-import csv
-import hashlib
+"""STM32F7 exact source-only qualification and configuration boundaries."""
 import json
-import re
+import shutil
+import sys
+import tempfile
 import unittest
-from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PACKET = ROOT / "data/ic-support/research/stm32f7-qualification-candidates-v1.json"
+sys.path.insert(0, str(ROOT / "software/python"))
+from plasma_web.device_catalog import DeviceCatalogIntegrityError, get_default_device_catalog
+from plasma_web.stm32f7_qualification import (
+    Stm32F7QualificationProvider, PACKET, CATALOG, ENGINE, ARTIFACTS, VENDOR, sector_variants,
+)
 
 
-class Stm32F7CandidateTests(unittest.TestCase):
-    def test_exact_inventory_and_pinned_pin_sources(self):
-        packet = json.loads(PACKET.read_text())
-        raw = (ROOT / packet["catalog_path"]).read_bytes()
-        digest = hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
-        self.assertEqual(digest, packet["catalog_blob_sha1"])
-        with (ROOT / packet["catalog_path"]).open(newline="") as fh:
-            source = {r["icpn"]: r for r in csv.DictReader(fh)}
-        records = packet["records"]
-        self.assertEqual(len(records), 173)
-        self.assertEqual(len({r["icpn"] for r in records}), 173)
-        self.assertEqual(set(source), {r["icpn"] for r in records})
-        self.assertEqual(Counter(r["batch"] for r in records),
-                         {"F7-B1": 53, "F7-B2": 54, "F7-B3": 66})
-        files = packet["manufacturer_pin_source"]["files"]
-        self.assertEqual(len(files), 82)
-        self.assertEqual(set(files), {r["pin_source"] for r in records})
-        for r in records:
-            with self.subTest(icpn=r["icpn"]):
-                row = source[r["icpn"]]
-                for key in ("series", "base_device", "package", "source_reference", "option_suffix"):
-                    self.assertEqual(r[key], row[key])
-                self.assertEqual(r["pin_count"], int(row["pin_count"]))
-                self.assertEqual(r["flash_size_bytes"], int(row["flash_size"].split()[0]) * 1024)
-                self.assertEqual(r["target_config"], "tcl/target/stm32f7x.cfg")
-                self.assertEqual(row["openocd_target_config"], r["target_config"])
-                self.assertRegex(files[r["pin_source"]]["git_blob_sha1"], r"^[0-9a-f]{40}$")
-                pattern = Path(r["pin_source"]).stem
-                pattern = re.sub(r"\(([A-Z0-9])-([A-Z0-9])\)", r"[\1-\2]", pattern)
-                pattern = re.sub(r"x$", "[0-9]", pattern)
-                self.assertIsNotNone(re.fullmatch(pattern + "(?:TR)?", r["icpn"]))
+class Stm32F7QualificationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.catalog = get_default_device_catalog()
+        cls.provider = Stm32F7QualificationProvider(cls.catalog, ROOT)
+        cls.packet = json.loads((ROOT / PACKET).read_text())
 
-    def test_source_review_not_promotion(self):
-        packet = json.loads(PACKET.read_text())
-        self.assertEqual(packet["status"], "candidate_review_pending")
-        self.assertEqual(packet["non_claims"], {
-            "physical_programming_qualified": False,
-            "runtime_execution_authorized": False,
-            "l2_promoted": False,
-        })
-        self.assertTrue(packet["pending_reviews"])
-        self.assertEqual(packet["provider"]["source_commit"],
-                         "5088db4c9154ca833c6d558381074b33672e127a")
+    def test_all_exact_candidates_and_boundaries(self):
+        self.assertEqual(len(self.provider.reviewed_exact_keys), 173)
+        for entry in self.packet["records"]:
+            key = entry["icpn"]
+            with self.subTest(icpn=key):
+                proof = self.provider.lookup(VENDOR, key)
+                self.assertEqual(proof["software_state"], "SUPPORTED")
+                self.assertFalse(proof["physical_programming_qualified"])
+                self.assertFalse(proof["hardware_runtime_ready"])
+                self.assertFalse(proof["installed_runtime_attested"])
+                self.assertEqual(proof["programming"]["flash_geometry"]["main_flash_size_bytes"],
+                                 entry["flash_size_bytes"])
+                self.assertIn("itcm_alias_program", proof["programming"]["blocked_operations"])
+                self.assertIn("bank_mode_change", proof["programming"]["blocked_operations"])
+        self.assertIsNone(self.provider.lookup(VENDOR, "STM32F722IE"))
+        self.assertIsNone(self.provider.lookup("Other vendor", self.packet["records"][0]["icpn"]))
+
+    def test_value_line_and_sector_encoding(self):
+        a, b = (sector_variants(batch, 64 * 1024)[0]["sectors"] for batch in ("F7-B1", "F7-B2"))
+        self.assertEqual([s["size_bytes"] for s in a], [16384] * 4)
+        self.assertEqual([s["size_bytes"] for s in b], [32768] * 2)
+        single = sector_variants("F7-B3", 1024 * 1024)
+        self.assertEqual([v["ndbank"] for v in single], [1])
+        dual = sector_variants("F7-B3", 2 * 1024 * 1024)[1]
+        self.assertEqual(dual["ndbank"], 0)
+        self.assertEqual(len(dual["sectors"]), 24)
+        self.assertEqual(dual["sectors"][12]["hardware_sector_encoding"], 16)
+        self.assertEqual(dual["sectors"][12]["protection_bit"], 6)
+        self.assertEqual(dual["sectors"][-1]["protection_bit"], 11)
+        for batch, size in (("F7-B1", 1024 * 1024), ("F7-B3", 65536), ("F7-B2", 0)):
+            with self.assertRaises(DeviceCatalogIntegrityError):
+                sector_variants(batch, size)
+
+    def test_tamper_and_unreviewed_revision_rejected(self):
+        paths = (PACKET, CATALOG, ENGINE, ARTIFACTS, *self.packet["reviewed_profiles"])
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            for path in paths:
+                target = root / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(ROOT / path, target)
+            Stm32F7QualificationProvider(self.catalog, root)
+            original = (root / PACKET).read_bytes()
+            changed = json.loads(original)
+            changed["device_classes"]["F7-B1"]["reviewed_rev_ids"].append("0x1001")
+            (root / PACKET).write_text(json.dumps(changed))
+            with self.assertRaises(DeviceCatalogIntegrityError):
+                Stm32F7QualificationProvider(self.catalog, root)
+            (root / PACKET).write_bytes(original)
+            path = next(iter(self.packet["reviewed_profiles"]))
+            with (root / path).open("ab") as f:
+                f.write(b" ")
+            with self.assertRaises(DeviceCatalogIntegrityError):
+                Stm32F7QualificationProvider(self.catalog, root)
 
 
 if __name__ == "__main__":

@@ -313,6 +313,8 @@ jobs:
                 --output /evidence/stm32f2-unified-$ARCH.json
               python3 /repo/data/ic-support/validate_stm32f3_openocd_noinit.py --engine-root \$root \
                 --output /evidence/stm32f3-unified-$ARCH.json
+              python3 /repo/data/ic-support/validate_stm32f7_openocd_noinit.py --engine-root \$root \
+                --output /evidence/stm32f7-unified-$ARCH.json
               chown -R $(id -u):$(id -g) /evidence"
           cat "$RUNNER_TEMP"/evidence/*.json
       - uses: actions/upload-artifact@v4

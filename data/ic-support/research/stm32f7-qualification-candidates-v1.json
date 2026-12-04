@@ -1,6 +1,6 @@
 {
   "schema_version": "0.1.0",
-  "status": "candidate_review_pending",
+  "status": "reviewed_source_only",
   "manufacturer": "STMicroelectronics",
   "catalog_path": "data/device-catalog/research/stm32f7-commercial-icpn.csv",
   "catalog_blob_sha1": "838b09f46e255506d71151fb4bac530a0bfe56b8",
@@ -280,283 +280,1491 @@
       },
       "mcu/STM32F730R8Tx.xml": {
         "git_blob_sha1": "1cf4bb59786b3b10d0bfd223f51615fe48b3c7b6",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "LQFP64",
+        "die": "452",
+        "flash_kib": [
+          64
+        ],
+        "ram_kib": 192,
+        "dtcm_kib": 64,
+        "pins": {
+          "PA13": {
+            "position": "46",
+            "signal": true
+          },
+          "PA14": {
+            "position": "49",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F730V8Tx.xml": {
         "git_blob_sha1": "93ccad3aeea7d7d357bcf41e1565947fb7757a64",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "LQFP100",
+        "die": "452",
+        "flash_kib": [
+          64
+        ],
+        "ram_kib": 192,
+        "dtcm_kib": 64,
+        "pins": {
+          "PA13": {
+            "position": "72",
+            "signal": true
+          },
+          "PA14": {
+            "position": "76",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F730Z8Tx.xml": {
         "git_blob_sha1": "698e273901d88df0ed5b3ec86bc2d7d9c5834059",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "LQFP144",
+        "die": "452",
+        "flash_kib": [
+          64
+        ],
+        "ram_kib": 192,
+        "dtcm_kib": 64,
+        "pins": {
+          "PA13": {
+            "position": "105",
+            "signal": true
+          },
+          "PA14": {
+            "position": "109",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F732IEKx.xml": {
         "git_blob_sha1": "0a61850395e1f161dc900db54879e341620ebb48",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "UFBGA176",
+        "die": "452",
+        "flash_kib": [
+          512
+        ],
+        "ram_kib": 192,
+        "dtcm_kib": 64,
+        "pins": {
+          "PA13": {
+            "position": "A15",
+            "signal": true
+          },
+          "PA14": {
+            "position": "A14",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F732IETx.xml": {
         "git_blob_sha1": "e7d7b2326b1f538c055357abf8ecb38ef024ca91",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "LQFP176",
+        "die": "452",
+        "flash_kib": [
+          512
+        ],
+        "ram_kib": 192,
+        "dtcm_kib": 64,
+        "pins": {
+          "PA13": {
+            "position": "124",
+            "signal": true
+          },
+          "PA14": {
+            "position": "137",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F732RETx.xml": {
         "git_blob_sha1": "561632a7a4bba285f028481803f37896871f9faa",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "LQFP64",
+        "die": "452",
+        "flash_kib": [
+          512
+        ],
+        "ram_kib": 192,
+        "dtcm_kib": 64,
+        "pins": {
+          "PA13": {
+            "position": "46",
+            "signal": true
+          },
+          "PA14": {
+            "position": "49",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F732VETx.xml": {
         "git_blob_sha1": "33b16273a2038ecdb05161506898461bc35c561c",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "LQFP100",
+        "die": "452",
+        "flash_kib": [
+          512
+        ],
+        "ram_kib": 192,
+        "dtcm_kib": 64,
+        "pins": {
+          "PA13": {
+            "position": "72",
+            "signal": true
+          },
+          "PA14": {
+            "position": "76",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F732ZETx.xml": {
         "git_blob_sha1": "959545dc15f54524153cbc9d3b03a2a8e07b591b",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "LQFP144",
+        "die": "452",
+        "flash_kib": [
+          512
+        ],
+        "ram_kib": 192,
+        "dtcm_kib": 64,
+        "pins": {
+          "PA13": {
+            "position": "105",
+            "signal": true
+          },
+          "PA14": {
+            "position": "109",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F733IEKx.xml": {
         "git_blob_sha1": "86f90da1585ffb074d139fa1e98d2e35539227e5",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "UFBGA176",
+        "die": "452",
+        "flash_kib": [
+          512
+        ],
+        "ram_kib": 192,
+        "dtcm_kib": 64,
+        "pins": {
+          "PA13": {
+            "position": "A15",
+            "signal": true
+          },
+          "PA14": {
+            "position": "A14",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F733IETx.xml": {
         "git_blob_sha1": "91436562669ad84485a6687998f5d7b36d87c24c",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "LQFP176",
+        "die": "452",
+        "flash_kib": [
+          512
+        ],
+        "ram_kib": 192,
+        "dtcm_kib": 64,
+        "pins": {
+          "PA13": {
+            "position": "124",
+            "signal": true
+          },
+          "PA14": {
+            "position": "137",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F733VETx.xml": {
         "git_blob_sha1": "f329c29394ae0f86edb1bc231f8804dca6874c72",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "LQFP100",
+        "die": "452",
+        "flash_kib": [
+          512
+        ],
+        "ram_kib": 192,
+        "dtcm_kib": 64,
+        "pins": {
+          "PA13": {
+            "position": "72",
+            "signal": true
+          },
+          "PA14": {
+            "position": "76",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F733VEYx.xml": {
         "git_blob_sha1": "76675ea41f4b73077a8260b175615477fee990d4",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "WLCSP100",
+        "die": "452",
+        "flash_kib": [
+          512
+        ],
+        "ram_kib": 192,
+        "dtcm_kib": 64,
+        "pins": {
+          "PA13": {
+            "position": "B1",
+            "signal": true
+          },
+          "PA14": {
+            "position": "C4",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F733ZEIx.xml": {
         "git_blob_sha1": "f645433e424de14dc6f8f7c62cd2fd51e6582a8d",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "UFBGA144",
+        "die": "452",
+        "flash_kib": [
+          512
+        ],
+        "ram_kib": 192,
+        "dtcm_kib": 64,
+        "pins": {
+          "PA13": {
+            "position": "A12",
+            "signal": true
+          },
+          "PA14": {
+            "position": "A11",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F733ZETx.xml": {
         "git_blob_sha1": "95ae908206697f9dc85b14ced6b2021a96bf86bd",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "LQFP144",
+        "die": "452",
+        "flash_kib": [
+          512
+        ],
+        "ram_kib": 192,
+        "dtcm_kib": 64,
+        "pins": {
+          "PA13": {
+            "position": "105",
+            "signal": true
+          },
+          "PA14": {
+            "position": "109",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F745I(E-G)Kx.xml": {
         "git_blob_sha1": "abe8a0ba12a8e25eba87a7b35b07d82a76d9a448",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "UFBGA176",
+        "die": "449",
+        "flash_kib": [
+          512,
+          1024
+        ],
+        "ram_kib": 320,
+        "dtcm_kib": 64,
+        "pins": {
+          "PA13": {
+            "position": "A15",
+            "signal": true
+          },
+          "PA14": {
+            "position": "A14",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F745I(E-G)Tx.xml": {
         "git_blob_sha1": "a5f3a7d7f864291c14198508cb2702dcbae2ac04",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "LQFP176",
+        "die": "449",
+        "flash_kib": [
+          512,
+          1024
+        ],
+        "ram_kib": 320,
+        "dtcm_kib": 64,
+        "pins": {
+          "PA13": {
+            "position": "124",
+            "signal": true
+          },
+          "PA14": {
+            "position": "137",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F745V(E-G)Hx.xml": {
         "git_blob_sha1": "1a8648ab9e26f95a4684232260306281aced4bfa",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "TFBGA100",
+        "die": "449",
+        "flash_kib": [
+          512,
+          1024
+        ],
+        "ram_kib": 320,
+        "dtcm_kib": 64,
+        "pins": {
+          "PA13": {
+            "position": "A10",
+            "signal": true
+          },
+          "PA14": {
+            "position": "A9",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F745V(E-G)Tx.xml": {
         "git_blob_sha1": "263806e2baf73e78f26d4248cac98f13f6438197",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "LQFP100",
+        "die": "449",
+        "flash_kib": [
+          512,
+          1024
+        ],
+        "ram_kib": 320,
+        "dtcm_kib": 64,
+        "pins": {
+          "PA13": {
+            "position": "72",
+            "signal": true
+          },
+          "PA14": {
+            "position": "76",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F745Z(E-G)Tx.xml": {
         "git_blob_sha1": "c562578842417f3b3aa014acd4f68ba57250b96b",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "LQFP144",
+        "die": "449",
+        "flash_kib": [
+          512,
+          1024
+        ],
+        "ram_kib": 320,
+        "dtcm_kib": 64,
+        "pins": {
+          "PA13": {
+            "position": "105",
+            "signal": true
+          },
+          "PA14": {
+            "position": "109",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F746I(E-G)Kx.xml": {
         "git_blob_sha1": "08c57944f165a39409623aba435406bbe5375da1",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "UFBGA176",
+        "die": "449",
+        "flash_kib": [
+          512,
+          1024
+        ],
+        "ram_kib": 320,
+        "dtcm_kib": 64,
+        "pins": {
+          "PA13": {
+            "position": "A15",
+            "signal": true
+          },
+          "PA14": {
+            "position": "A14",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F746IETx.xml": {
         "git_blob_sha1": "fddcf88187f959f309c1f6e4a63649c3d731763d",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "LQFP176",
+        "die": "449",
+        "flash_kib": [
+          512
+        ],
+        "ram_kib": 320,
+        "dtcm_kib": 64,
+        "pins": {
+          "PA13": {
+            "position": "124",
+            "signal": true
+          },
+          "PA14": {
+            "position": "137",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F746IGTx.xml": {
         "git_blob_sha1": "8fcd692f36ccf9d9a679034ae7d8e674eb08a004",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "LQFP176",
+        "die": "449",
+        "flash_kib": [
+          1024
+        ],
+        "ram_kib": 320,
+        "dtcm_kib": 64,
+        "pins": {
+          "PA13": {
+            "position": "124",
+            "signal": true
+          },
+          "PA14": {
+            "position": "137",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F746NEHx.xml": {
         "git_blob_sha1": "196837bd7e5f508fc41ee1987487b7c0902969eb",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "TFBGA216",
+        "die": "449",
+        "flash_kib": [
+          512
+        ],
+        "ram_kib": 320,
+        "dtcm_kib": 64,
+        "pins": {
+          "PA13": {
+            "position": "A15",
+            "signal": true
+          },
+          "PA14": {
+            "position": "A14",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F746NGHx.xml": {
         "git_blob_sha1": "3affdfaa1b75479f6a8aa6ac42b091c390dfe92e",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "TFBGA216",
+        "die": "449",
+        "flash_kib": [
+          1024
+        ],
+        "ram_kib": 320,
+        "dtcm_kib": 64,
+        "pins": {
+          "PA13": {
+            "position": "A15",
+            "signal": true
+          },
+          "PA14": {
+            "position": "A14",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F746V(E-G)Hx.xml": {
         "git_blob_sha1": "8758eb39810f45215ba7f7267d1ddc4bc719bc78",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "TFBGA100",
+        "die": "449",
+        "flash_kib": [
+          512,
+          1024
+        ],
+        "ram_kib": 320,
+        "dtcm_kib": 64,
+        "pins": {
+          "PA13": {
+            "position": "A10",
+            "signal": true
+          },
+          "PA14": {
+            "position": "A9",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F746VETx.xml": {
         "git_blob_sha1": "b218642e8adcdc7d30c0ffcb06fe3f9a33a3c985",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "LQFP100",
+        "die": "449",
+        "flash_kib": [
+          512
+        ],
+        "ram_kib": 320,
+        "dtcm_kib": 64,
+        "pins": {
+          "PA13": {
+            "position": "72",
+            "signal": true
+          },
+          "PA14": {
+            "position": "76",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F746VGTx.xml": {
         "git_blob_sha1": "bc4e6ff3ad995309816dfb8dbbc550868213afbe",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "LQFP100",
+        "die": "449",
+        "flash_kib": [
+          1024
+        ],
+        "ram_kib": 320,
+        "dtcm_kib": 64,
+        "pins": {
+          "PA13": {
+            "position": "72",
+            "signal": true
+          },
+          "PA14": {
+            "position": "76",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F746ZETx.xml": {
         "git_blob_sha1": "74467d34305ed1197f3419a905e340123e01a043",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "LQFP144",
+        "die": "449",
+        "flash_kib": [
+          512
+        ],
+        "ram_kib": 320,
+        "dtcm_kib": 64,
+        "pins": {
+          "PA13": {
+            "position": "105",
+            "signal": true
+          },
+          "PA14": {
+            "position": "109",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F746Z(E-G)Yx.xml": {
         "git_blob_sha1": "54f12ab14b23b5376442b8fcdaab7e019e14acc8",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "WLCSP143",
+        "die": "449",
+        "flash_kib": [
+          512,
+          1024
+        ],
+        "ram_kib": 320,
+        "dtcm_kib": 64,
+        "pins": {
+          "PA13": {
+            "position": "D3",
+            "signal": true
+          },
+          "PA14": {
+            "position": "B1",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F746ZGTx.xml": {
         "git_blob_sha1": "191f27b2ea9c5e729497d4f26112e915eb535632",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "LQFP144",
+        "die": "449",
+        "flash_kib": [
+          1024
+        ],
+        "ram_kib": 320,
+        "dtcm_kib": 64,
+        "pins": {
+          "PA13": {
+            "position": "105",
+            "signal": true
+          },
+          "PA14": {
+            "position": "109",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F750N8Hx.xml": {
         "git_blob_sha1": "bbff26694331307fa06a9599d14b75ec389dfed5",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "TFBGA216",
+        "die": "449",
+        "flash_kib": [
+          64
+        ],
+        "ram_kib": 320,
+        "dtcm_kib": 64,
+        "pins": {
+          "PA13": {
+            "position": "A15",
+            "signal": true
+          },
+          "PA14": {
+            "position": "A14",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F750V8Tx.xml": {
         "git_blob_sha1": "4c7b2f2db4a1cd6c3c945ebf8ee4c5a7b3c62992",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "LQFP100",
+        "die": "449",
+        "flash_kib": [
+          64
+        ],
+        "ram_kib": 320,
+        "dtcm_kib": 64,
+        "pins": {
+          "PA13": {
+            "position": "72",
+            "signal": true
+          },
+          "PA14": {
+            "position": "76",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F750Z8Tx.xml": {
         "git_blob_sha1": "53081db188825c6d834bbf541d1dacd1b3a0650f",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "LQFP144",
+        "die": "449",
+        "flash_kib": [
+          64
+        ],
+        "ram_kib": 320,
+        "dtcm_kib": 64,
+        "pins": {
+          "PA13": {
+            "position": "105",
+            "signal": true
+          },
+          "PA14": {
+            "position": "109",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F756IGKx.xml": {
         "git_blob_sha1": "e253d7b8d4d11e80c9e381077748cbfce7fd5853",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "UFBGA176",
+        "die": "449",
+        "flash_kib": [
+          1024
+        ],
+        "ram_kib": 320,
+        "dtcm_kib": 64,
+        "pins": {
+          "PA13": {
+            "position": "A15",
+            "signal": true
+          },
+          "PA14": {
+            "position": "A14",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F756IGTx.xml": {
         "git_blob_sha1": "c7e1072c12b33b795394da838e3ff4f8dccb0c01",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "LQFP176",
+        "die": "449",
+        "flash_kib": [
+          1024
+        ],
+        "ram_kib": 320,
+        "dtcm_kib": 64,
+        "pins": {
+          "PA13": {
+            "position": "124",
+            "signal": true
+          },
+          "PA14": {
+            "position": "137",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F756NGHx.xml": {
         "git_blob_sha1": "c71b263e6440cafddc4d860456b78d81cdd6fcf2",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "TFBGA216",
+        "die": "449",
+        "flash_kib": [
+          1024
+        ],
+        "ram_kib": 320,
+        "dtcm_kib": 64,
+        "pins": {
+          "PA13": {
+            "position": "A15",
+            "signal": true
+          },
+          "PA14": {
+            "position": "A14",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F756VGHx.xml": {
         "git_blob_sha1": "5dea4c105a7194503b84fd5fa9c28659a530da8a",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "TFBGA100",
+        "die": "449",
+        "flash_kib": [
+          1024
+        ],
+        "ram_kib": 320,
+        "dtcm_kib": 64,
+        "pins": {
+          "PA13": {
+            "position": "A10",
+            "signal": true
+          },
+          "PA14": {
+            "position": "A9",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F756VGTx.xml": {
         "git_blob_sha1": "f1c5c46efa5ad548088c196bee09194f6a2a421d",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "LQFP100",
+        "die": "449",
+        "flash_kib": [
+          1024
+        ],
+        "ram_kib": 320,
+        "dtcm_kib": 64,
+        "pins": {
+          "PA13": {
+            "position": "72",
+            "signal": true
+          },
+          "PA14": {
+            "position": "76",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F756ZGTx.xml": {
         "git_blob_sha1": "efd22bda95c43d518754b4451e9cdedd9d70959c",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "LQFP144",
+        "die": "449",
+        "flash_kib": [
+          1024
+        ],
+        "ram_kib": 320,
+        "dtcm_kib": 64,
+        "pins": {
+          "PA13": {
+            "position": "105",
+            "signal": true
+          },
+          "PA14": {
+            "position": "109",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F756ZGYx.xml": {
         "git_blob_sha1": "e67b2d63f8a7171ad3be2dcae61b63f252b81d04",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "WLCSP143",
+        "die": "449",
+        "flash_kib": [
+          1024
+        ],
+        "ram_kib": 320,
+        "dtcm_kib": 64,
+        "pins": {
+          "PA13": {
+            "position": "D3",
+            "signal": true
+          },
+          "PA14": {
+            "position": "B1",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F765I(G-I)Kx.xml": {
         "git_blob_sha1": "eaedd0b7743cc323a50038c3578c8db41c572ef7",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "UFBGA176",
+        "die": "451",
+        "flash_kib": [
+          1024,
+          2048
+        ],
+        "ram_kib": 384,
+        "dtcm_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "A15",
+            "signal": true
+          },
+          "PA14": {
+            "position": "A14",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F765I(G-I)Tx.xml": {
         "git_blob_sha1": "31d1442c51fea9ef170d2e65bd9e1d99f18c17e1",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "LQFP176",
+        "die": "451",
+        "flash_kib": [
+          1024,
+          2048
+        ],
+        "ram_kib": 384,
+        "dtcm_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "124",
+            "signal": true
+          },
+          "PA14": {
+            "position": "137",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F765N(G-I)Hx.xml": {
         "git_blob_sha1": "5e0718726c56db635d6987b636f5f9b7f44ac216",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "TFBGA216",
+        "die": "451",
+        "flash_kib": [
+          1024,
+          2048
+        ],
+        "ram_kib": 384,
+        "dtcm_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "A15",
+            "signal": true
+          },
+          "PA14": {
+            "position": "A14",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F765V(G-I)Hx.xml": {
         "git_blob_sha1": "469199ea3a185a5cdb347bdbc27bab47175504fd",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "TFBGA100",
+        "die": "451",
+        "flash_kib": [
+          1024,
+          2048
+        ],
+        "ram_kib": 384,
+        "dtcm_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "A10",
+            "signal": true
+          },
+          "PA14": {
+            "position": "A9",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F765V(G-I)Tx.xml": {
         "git_blob_sha1": "afc4d2478a07711c7afabfecc617a532343ab47f",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "LQFP100",
+        "die": "451",
+        "flash_kib": [
+          1024,
+          2048
+        ],
+        "ram_kib": 384,
+        "dtcm_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "72",
+            "signal": true
+          },
+          "PA14": {
+            "position": "76",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F765Z(G-I)Tx.xml": {
         "git_blob_sha1": "dc0406f4a780d5eea2a41481997e22106cd2c6e6",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "LQFP144",
+        "die": "451",
+        "flash_kib": [
+          1024,
+          2048
+        ],
+        "ram_kib": 384,
+        "dtcm_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "105",
+            "signal": true
+          },
+          "PA14": {
+            "position": "109",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F767I(G-I)Kx.xml": {
         "git_blob_sha1": "a20babf1d2ddc390ddaad229bbfaa30ce748cb25",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "UFBGA176",
+        "die": "451",
+        "flash_kib": [
+          1024,
+          2048
+        ],
+        "ram_kib": 384,
+        "dtcm_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "A15",
+            "signal": true
+          },
+          "PA14": {
+            "position": "A14",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F767I(G-I)Tx.xml": {
         "git_blob_sha1": "b57528d7a4084598c4326facdfb2cb43ced7e966",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "LQFP176",
+        "die": "451",
+        "flash_kib": [
+          1024,
+          2048
+        ],
+        "ram_kib": 384,
+        "dtcm_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "124",
+            "signal": true
+          },
+          "PA14": {
+            "position": "137",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F767N(G-I)Hx.xml": {
         "git_blob_sha1": "fec8f4fdfed768c373bbca6d6d182fe3153bce62",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "TFBGA216",
+        "die": "451",
+        "flash_kib": [
+          1024,
+          2048
+        ],
+        "ram_kib": 384,
+        "dtcm_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "A15",
+            "signal": true
+          },
+          "PA14": {
+            "position": "A14",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F767VGHx.xml": {
         "git_blob_sha1": "7f6f7ee3ae5eb535f0762608b9c9f507a578fb44",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "TFBGA100",
+        "die": "451",
+        "flash_kib": [
+          1024
+        ],
+        "ram_kib": 384,
+        "dtcm_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "A10",
+            "signal": true
+          },
+          "PA14": {
+            "position": "A9",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F767VGTx.xml": {
         "git_blob_sha1": "fad4ba0c24382df971544b19a5607ba5427c792d",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "LQFP100",
+        "die": "451",
+        "flash_kib": [
+          1024
+        ],
+        "ram_kib": 384,
+        "dtcm_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "72",
+            "signal": true
+          },
+          "PA14": {
+            "position": "76",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F767VIHx.xml": {
         "git_blob_sha1": "59bb5f942d0cd892b8222a8b6a2638fabd67ee10",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "TFBGA100",
+        "die": "451",
+        "flash_kib": [
+          2048
+        ],
+        "ram_kib": 384,
+        "dtcm_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "A10",
+            "signal": true
+          },
+          "PA14": {
+            "position": "A9",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F767VITx.xml": {
         "git_blob_sha1": "6fe7306133212ee9df678a1e6678d8c3ed774b31",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "LQFP100",
+        "die": "451",
+        "flash_kib": [
+          2048
+        ],
+        "ram_kib": 384,
+        "dtcm_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "72",
+            "signal": true
+          },
+          "PA14": {
+            "position": "76",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F767ZGTx.xml": {
         "git_blob_sha1": "df06ad5e41945580e641ad2256bfeaf43b223554",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "LQFP144",
+        "die": "451",
+        "flash_kib": [
+          1024
+        ],
+        "ram_kib": 384,
+        "dtcm_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "105",
+            "signal": true
+          },
+          "PA14": {
+            "position": "109",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F767ZITx.xml": {
         "git_blob_sha1": "fffbf1e9995f433937c1f6fa05556effa88db92a",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "LQFP144",
+        "die": "451",
+        "flash_kib": [
+          2048
+        ],
+        "ram_kib": 384,
+        "dtcm_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "105",
+            "signal": true
+          },
+          "PA14": {
+            "position": "109",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F769A(G-I)Yx.xml": {
         "git_blob_sha1": "fcfd786d87b603b51f699c9bf40762dd93799cd2",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "WLCSP180",
+        "die": "451",
+        "flash_kib": [
+          1024,
+          2048
+        ],
+        "ram_kib": 384,
+        "dtcm_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "D2",
+            "signal": true
+          },
+          "PA14": {
+            "position": "A3",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F769IGTx.xml": {
         "git_blob_sha1": "b409daa9aa0cb50d942d6e9e5a9d374e296bbec0",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "LQFP176",
+        "die": "451",
+        "flash_kib": [
+          1024
+        ],
+        "ram_kib": 384,
+        "dtcm_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "128",
+            "signal": true
+          },
+          "PA14": {
+            "position": "137",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F769IITx.xml": {
         "git_blob_sha1": "0bf0205221f1e0edd290a209ed276f703a0f6495",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "LQFP176",
+        "die": "451",
+        "flash_kib": [
+          2048
+        ],
+        "ram_kib": 384,
+        "dtcm_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "128",
+            "signal": true
+          },
+          "PA14": {
+            "position": "137",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F769NGHx.xml": {
         "git_blob_sha1": "5e54061a2a07dc3b22cf7093bbb1e2fd59078bd4",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "TFBGA216",
+        "die": "451",
+        "flash_kib": [
+          1024
+        ],
+        "ram_kib": 384,
+        "dtcm_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "A15",
+            "signal": true
+          },
+          "PA14": {
+            "position": "A14",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F769NIHx.xml": {
         "git_blob_sha1": "9075c850b19229d9d428bad385e3f7ec3ece41e9",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "TFBGA216",
+        "die": "451",
+        "flash_kib": [
+          2048
+        ],
+        "ram_kib": 384,
+        "dtcm_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "A15",
+            "signal": true
+          },
+          "PA14": {
+            "position": "A14",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F777IIKx.xml": {
         "git_blob_sha1": "b4114050ac5d6f63c2097ac53385d25f8572a4e1",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "UFBGA176",
+        "die": "451",
+        "flash_kib": [
+          2048
+        ],
+        "ram_kib": 384,
+        "dtcm_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "A15",
+            "signal": true
+          },
+          "PA14": {
+            "position": "A14",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F777IITx.xml": {
         "git_blob_sha1": "fbc4a8e6817e07401674b3f6ef887a4b4d45bdbf",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "LQFP176",
+        "die": "451",
+        "flash_kib": [
+          2048
+        ],
+        "ram_kib": 384,
+        "dtcm_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "124",
+            "signal": true
+          },
+          "PA14": {
+            "position": "137",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F777NIHx.xml": {
         "git_blob_sha1": "ae496ad4b1eb2c86b6fd9c424a98e07858b302ef",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "TFBGA216",
+        "die": "451",
+        "flash_kib": [
+          2048
+        ],
+        "ram_kib": 384,
+        "dtcm_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "A15",
+            "signal": true
+          },
+          "PA14": {
+            "position": "A14",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F777VIHx.xml": {
         "git_blob_sha1": "6a786105423fc9b75593e8baf36c932211518601",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "TFBGA100",
+        "die": "451",
+        "flash_kib": [
+          2048
+        ],
+        "ram_kib": 384,
+        "dtcm_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "A10",
+            "signal": true
+          },
+          "PA14": {
+            "position": "A9",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F777VITx.xml": {
         "git_blob_sha1": "5aad50871cafca4bc87b68a55f0b0c5f4165fdad",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "LQFP100",
+        "die": "451",
+        "flash_kib": [
+          2048
+        ],
+        "ram_kib": 384,
+        "dtcm_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "72",
+            "signal": true
+          },
+          "PA14": {
+            "position": "76",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F777ZITx.xml": {
         "git_blob_sha1": "cd8472107321b120c6f7b13af24e307bff02947b",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "LQFP144",
+        "die": "451",
+        "flash_kib": [
+          2048
+        ],
+        "ram_kib": 384,
+        "dtcm_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "105",
+            "signal": true
+          },
+          "PA14": {
+            "position": "109",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F778AIYx.xml": {
         "git_blob_sha1": "8e7b0bed290128e941ec9f467f33360214504cf6",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "WLCSP180",
+        "die": "451",
+        "flash_kib": [
+          2048
+        ],
+        "ram_kib": 384,
+        "dtcm_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "D2",
+            "signal": true
+          },
+          "PA14": {
+            "position": "A3",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F779AIYx.xml": {
         "git_blob_sha1": "9edf04396a9d801a661f4f2d212a9b2f952c655d",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "WLCSP180",
+        "die": "451",
+        "flash_kib": [
+          2048
+        ],
+        "ram_kib": 384,
+        "dtcm_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "D2",
+            "signal": true
+          },
+          "PA14": {
+            "position": "A3",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F779IITx.xml": {
         "git_blob_sha1": "f61fed6b8cd42b25f1a22bb12b886954ff5b28d6",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "LQFP176",
+        "die": "451",
+        "flash_kib": [
+          2048
+        ],
+        "ram_kib": 384,
+        "dtcm_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "128",
+            "signal": true
+          },
+          "PA14": {
+            "position": "137",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32F779NIHx.xml": {
         "git_blob_sha1": "761eefb87f6f26c98917588f06fde2397e285565",
-        "status": "identified_not_read"
+        "status": "observed",
+        "package": "TFBGA216",
+        "die": "451",
+        "flash_kib": [
+          2048
+        ],
+        "ram_kib": 384,
+        "dtcm_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "A15",
+            "signal": true
+          },
+          "PA14": {
+            "position": "A14",
+            "signal": true
+          }
+        }
       }
     }
   },
@@ -631,16 +1839,13 @@
       "bank_select": "FLASH_OPTCR.nDBANK"
     }
   },
-  "pending_reviews": [
-    "Official PDF original byte receipts or explicit reviewed-facts integrity disposition",
-    "Errata exact base applicability including F723RC/RE if absent from ES0360 Table 1",
-    "Flash programming/protection and Cortex-M7 cache/work area safety; nDBANK/SNB/protection mapping",
-    "Exact source-only programming profiles and qualification Provider registration; no L2 admission until verified"
-  ],
+  "pending_reviews": [],
   "non_claims": {
     "physical_programming_qualified": false,
     "runtime_execution_authorized": false,
-    "l2_promoted": false
+    "installed_runtime_attested": false,
+    "hardware_runtime_ready": false,
+    "l3_promoted": false
   },
   "records": [
     {
@@ -655,7 +1860,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f722ic.pdf#identity=stm32f7-phase4.6b-official-st-discovery-2026-09-09-retained-20260909T080415Z-776ebeaf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F722I(C-E)Kx.xml"
+      "pin_source": "mcu/STM32F722I(C-E)Kx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-256k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-256k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F722ICT6",
@@ -669,7 +1884,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f722ic.pdf#identity=stm32f7-phase4.6b-official-st-discovery-2026-09-09-retained-20260909T080415Z-776ebeaf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F722I(C-E)Tx.xml"
+      "pin_source": "mcu/STM32F722I(C-E)Tx.xml",
+      "observed_swdio": "124",
+      "observed_swclk": "137",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-256k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-256k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F722IEK6",
@@ -683,7 +1908,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f722ic.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F722I(C-E)Kx.xml"
+      "pin_source": "mcu/STM32F722I(C-E)Kx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F722IET6",
@@ -697,7 +1932,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f722ic.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F722I(C-E)Tx.xml"
+      "pin_source": "mcu/STM32F722I(C-E)Tx.xml",
+      "observed_swdio": "124",
+      "observed_swclk": "137",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F722IET7",
@@ -711,7 +1956,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f722ic.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F722I(C-E)Tx.xml"
+      "pin_source": "mcu/STM32F722I(C-E)Tx.xml",
+      "observed_swdio": "124",
+      "observed_swclk": "137",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F722RCT6",
@@ -725,7 +1980,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f722ic.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F722R(C-E)Tx.xml"
+      "pin_source": "mcu/STM32F722R(C-E)Tx.xml",
+      "observed_swdio": "46",
+      "observed_swclk": "49",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-256k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-256k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F722RET6",
@@ -739,7 +2004,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f722ic.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F722R(C-E)Tx.xml"
+      "pin_source": "mcu/STM32F722R(C-E)Tx.xml",
+      "observed_swdio": "46",
+      "observed_swclk": "49",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F722RET6TR",
@@ -753,7 +2028,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f722ic.pdf",
       "option_suffix": "TR",
-      "pin_source": "mcu/STM32F722R(C-E)Tx.xml"
+      "pin_source": "mcu/STM32F722R(C-E)Tx.xml",
+      "observed_swdio": "46",
+      "observed_swclk": "49",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F722RET7",
@@ -767,7 +2052,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f722ic.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F722R(C-E)Tx.xml"
+      "pin_source": "mcu/STM32F722R(C-E)Tx.xml",
+      "observed_swdio": "46",
+      "observed_swclk": "49",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F722RET7TR",
@@ -781,7 +2076,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f722ic.pdf",
       "option_suffix": "TR",
-      "pin_source": "mcu/STM32F722R(C-E)Tx.xml"
+      "pin_source": "mcu/STM32F722R(C-E)Tx.xml",
+      "observed_swdio": "46",
+      "observed_swclk": "49",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F722VCT6",
@@ -795,7 +2100,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f722ic.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F722V(C-E)Tx.xml"
+      "pin_source": "mcu/STM32F722V(C-E)Tx.xml",
+      "observed_swdio": "72",
+      "observed_swclk": "76",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-256k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-256k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F722VCT6TR",
@@ -809,7 +2124,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f722ic.pdf",
       "option_suffix": "TR",
-      "pin_source": "mcu/STM32F722V(C-E)Tx.xml"
+      "pin_source": "mcu/STM32F722V(C-E)Tx.xml",
+      "observed_swdio": "72",
+      "observed_swclk": "76",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-256k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-256k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F722VET6",
@@ -823,7 +2148,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f722ic.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F722V(C-E)Tx.xml"
+      "pin_source": "mcu/STM32F722V(C-E)Tx.xml",
+      "observed_swdio": "72",
+      "observed_swclk": "76",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F722VET6TR",
@@ -837,7 +2172,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f722ic.pdf",
       "option_suffix": "TR",
-      "pin_source": "mcu/STM32F722V(C-E)Tx.xml"
+      "pin_source": "mcu/STM32F722V(C-E)Tx.xml",
+      "observed_swdio": "72",
+      "observed_swclk": "76",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F722VET7",
@@ -851,7 +2196,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f722ic.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F722V(C-E)Tx.xml"
+      "pin_source": "mcu/STM32F722V(C-E)Tx.xml",
+      "observed_swdio": "72",
+      "observed_swclk": "76",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F722VET7TR",
@@ -865,7 +2220,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f722ic.pdf",
       "option_suffix": "TR",
-      "pin_source": "mcu/STM32F722V(C-E)Tx.xml"
+      "pin_source": "mcu/STM32F722V(C-E)Tx.xml",
+      "observed_swdio": "72",
+      "observed_swclk": "76",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F722ZCT6",
@@ -879,7 +2244,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f722ic.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F722Z(C-E)Tx.xml"
+      "pin_source": "mcu/STM32F722Z(C-E)Tx.xml",
+      "observed_swdio": "105",
+      "observed_swclk": "109",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-256k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-256k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F722ZET6",
@@ -893,7 +2268,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f722ic.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F722Z(C-E)Tx.xml"
+      "pin_source": "mcu/STM32F722Z(C-E)Tx.xml",
+      "observed_swdio": "105",
+      "observed_swclk": "109",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F722ZET6TR",
@@ -907,7 +2292,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f722ic.pdf",
       "option_suffix": "TR",
-      "pin_source": "mcu/STM32F722Z(C-E)Tx.xml"
+      "pin_source": "mcu/STM32F722Z(C-E)Tx.xml",
+      "observed_swdio": "105",
+      "observed_swclk": "109",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F722ZET7",
@@ -921,7 +2316,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f722ic.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F722Z(C-E)Tx.xml"
+      "pin_source": "mcu/STM32F722Z(C-E)Tx.xml",
+      "observed_swdio": "105",
+      "observed_swclk": "109",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F723ICK6",
@@ -935,7 +2340,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f722ic.pdf#identity=stm32f7-phase4.6b-official-st-discovery-2026-09-09-retained-20260909T080415Z-776ebeaf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F723I(C-E)Kx.xml"
+      "pin_source": "mcu/STM32F723I(C-E)Kx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-256k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-256k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F723ICT6",
@@ -949,7 +2364,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f722ic.pdf#identity=stm32f7-phase4.6b-official-st-discovery-2026-09-09-retained-20260909T080415Z-776ebeaf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F723I(C-E)Tx.xml"
+      "pin_source": "mcu/STM32F723I(C-E)Tx.xml",
+      "observed_swdio": "124",
+      "observed_swclk": "137",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-256k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-256k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F723IEK6",
@@ -963,7 +2388,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f722ic.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F723I(C-E)Kx.xml"
+      "pin_source": "mcu/STM32F723I(C-E)Kx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F723IET6",
@@ -977,7 +2412,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f722ic.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F723I(C-E)Tx.xml"
+      "pin_source": "mcu/STM32F723I(C-E)Tx.xml",
+      "observed_swdio": "124",
+      "observed_swclk": "137",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F723IET7",
@@ -991,7 +2436,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f722ic.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F723I(C-E)Tx.xml"
+      "pin_source": "mcu/STM32F723I(C-E)Tx.xml",
+      "observed_swdio": "124",
+      "observed_swclk": "137",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F723VCT6",
@@ -1005,7 +2460,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f722ic.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F723V(C-E)Tx.xml"
+      "pin_source": "mcu/STM32F723V(C-E)Tx.xml",
+      "observed_swdio": "72",
+      "observed_swclk": "76",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-256k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-256k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F723VCY6TR",
@@ -1019,7 +2484,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f722ic.pdf",
       "option_suffix": "TR",
-      "pin_source": "mcu/STM32F723V(C-E)Yx.xml"
+      "pin_source": "mcu/STM32F723V(C-E)Yx.xml",
+      "observed_swdio": "B1",
+      "observed_swclk": "C4",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-256k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-256k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F723VET6",
@@ -1033,7 +2508,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f722ic.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F723V(C-E)Tx.xml"
+      "pin_source": "mcu/STM32F723V(C-E)Tx.xml",
+      "observed_swdio": "72",
+      "observed_swclk": "76",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F723VEY6TR",
@@ -1047,7 +2532,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f722ic.pdf",
       "option_suffix": "TR",
-      "pin_source": "mcu/STM32F723V(C-E)Yx.xml"
+      "pin_source": "mcu/STM32F723V(C-E)Yx.xml",
+      "observed_swdio": "B1",
+      "observed_swclk": "C4",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F723ZCI6",
@@ -1061,7 +2556,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f722ic.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F723Z(C-E)Ix.xml"
+      "pin_source": "mcu/STM32F723Z(C-E)Ix.xml",
+      "observed_swdio": "A12",
+      "observed_swclk": "A11",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-256k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-256k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F723ZCT6",
@@ -1075,7 +2580,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f722ic.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F723Z(C-E)Tx.xml"
+      "pin_source": "mcu/STM32F723Z(C-E)Tx.xml",
+      "observed_swdio": "105",
+      "observed_swclk": "109",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-256k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-256k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F723ZEI6",
@@ -1089,7 +2604,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f722ic.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F723Z(C-E)Ix.xml"
+      "pin_source": "mcu/STM32F723Z(C-E)Ix.xml",
+      "observed_swdio": "A12",
+      "observed_swclk": "A11",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F723ZET6",
@@ -1103,7 +2628,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f722ic.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F723Z(C-E)Tx.xml"
+      "pin_source": "mcu/STM32F723Z(C-E)Tx.xml",
+      "observed_swdio": "105",
+      "observed_swclk": "109",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F723ZET7",
@@ -1117,7 +2652,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f722ic.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F723Z(C-E)Tx.xml"
+      "pin_source": "mcu/STM32F723Z(C-E)Tx.xml",
+      "observed_swdio": "105",
+      "observed_swclk": "109",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F730I8K6",
@@ -1131,7 +2676,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f730i8.pdf#identity=stm32f7-phase4.6b-official-st-discovery-2026-09-09-retained-20260909T080415Z-776ebeaf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F730I8Kx.xml"
+      "pin_source": "mcu/STM32F730I8Kx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-64k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-64k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F730I8K6TR",
@@ -1145,7 +2700,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f730i8.pdf#identity=stm32f7-phase4.6b-official-st-discovery-2026-09-09-retained-20260909T080415Z-776ebeaf",
       "option_suffix": "TR",
-      "pin_source": "mcu/STM32F730I8Kx.xml"
+      "pin_source": "mcu/STM32F730I8Kx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-64k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-64k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F730R8T6",
@@ -1159,7 +2724,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f730i8.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F730R8Tx.xml"
+      "pin_source": "mcu/STM32F730R8Tx.xml",
+      "observed_swdio": "46",
+      "observed_swclk": "49",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-64k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-64k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F730V8T6",
@@ -1173,7 +2748,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f730i8.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F730V8Tx.xml"
+      "pin_source": "mcu/STM32F730V8Tx.xml",
+      "observed_swdio": "72",
+      "observed_swclk": "76",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-64k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-64k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F730V8T6TR",
@@ -1187,7 +2772,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f730i8.pdf",
       "option_suffix": "TR",
-      "pin_source": "mcu/STM32F730V8Tx.xml"
+      "pin_source": "mcu/STM32F730V8Tx.xml",
+      "observed_swdio": "72",
+      "observed_swclk": "76",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-64k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-64k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F730Z8T6",
@@ -1201,7 +2796,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f730i8.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F730Z8Tx.xml"
+      "pin_source": "mcu/STM32F730Z8Tx.xml",
+      "observed_swdio": "105",
+      "observed_swclk": "109",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-64k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-64k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F730Z8T6TR",
@@ -1215,7 +2820,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f730i8.pdf",
       "option_suffix": "TR",
-      "pin_source": "mcu/STM32F730Z8Tx.xml"
+      "pin_source": "mcu/STM32F730Z8Tx.xml",
+      "observed_swdio": "105",
+      "observed_swclk": "109",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-64k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-64k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F732IEK6",
@@ -1229,7 +2844,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f732ie.pdf#identity=stm32f7-phase4.6b-official-st-discovery-2026-09-09-retained-20260909T080415Z-776ebeaf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F732IEKx.xml"
+      "pin_source": "mcu/STM32F732IEKx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F732IET6",
@@ -1243,7 +2868,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f732ie.pdf#identity=stm32f7-phase4.6b-official-st-discovery-2026-09-09-retained-20260909T080415Z-776ebeaf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F732IETx.xml"
+      "pin_source": "mcu/STM32F732IETx.xml",
+      "observed_swdio": "124",
+      "observed_swclk": "137",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F732RET6",
@@ -1257,7 +2892,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f732ie.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F732RETx.xml"
+      "pin_source": "mcu/STM32F732RETx.xml",
+      "observed_swdio": "46",
+      "observed_swclk": "49",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F732VET6",
@@ -1271,7 +2916,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f732ie.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F732VETx.xml"
+      "pin_source": "mcu/STM32F732VETx.xml",
+      "observed_swdio": "72",
+      "observed_swclk": "76",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F732VET6TR",
@@ -1285,7 +2940,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f732ie.pdf",
       "option_suffix": "TR",
-      "pin_source": "mcu/STM32F732VETx.xml"
+      "pin_source": "mcu/STM32F732VETx.xml",
+      "observed_swdio": "72",
+      "observed_swclk": "76",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F732ZET6",
@@ -1299,7 +2964,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f732ie.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F732ZETx.xml"
+      "pin_source": "mcu/STM32F732ZETx.xml",
+      "observed_swdio": "105",
+      "observed_swclk": "109",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F733IEK6",
@@ -1313,7 +2988,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f732ie.pdf#identity=stm32f7-phase4.6b-official-st-discovery-2026-09-09-retained-20260909T080415Z-776ebeaf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F733IEKx.xml"
+      "pin_source": "mcu/STM32F733IEKx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F733IET6",
@@ -1327,7 +3012,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f732ie.pdf#identity=stm32f7-phase4.6b-official-st-discovery-2026-09-09-retained-20260909T080415Z-776ebeaf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F733IETx.xml"
+      "pin_source": "mcu/STM32F733IETx.xml",
+      "observed_swdio": "124",
+      "observed_swclk": "137",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F733VET6",
@@ -1341,7 +3036,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f732ie.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F733VETx.xml"
+      "pin_source": "mcu/STM32F733VETx.xml",
+      "observed_swdio": "72",
+      "observed_swclk": "76",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F733VEY6TR",
@@ -1355,7 +3060,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f732ie.pdf",
       "option_suffix": "TR",
-      "pin_source": "mcu/STM32F733VEYx.xml"
+      "pin_source": "mcu/STM32F733VEYx.xml",
+      "observed_swdio": "B1",
+      "observed_swclk": "C4",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F733ZEI6",
@@ -1369,7 +3084,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f732ie.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F733ZEIx.xml"
+      "pin_source": "mcu/STM32F733ZEIx.xml",
+      "observed_swdio": "A12",
+      "observed_swclk": "A11",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F733ZET6",
@@ -1383,7 +3108,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f732ie.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F733ZETx.xml"
+      "pin_source": "mcu/STM32F733ZETx.xml",
+      "observed_swdio": "105",
+      "observed_swclk": "109",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "geometry_id": "stm32f7-f72x73x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ]
     },
     {
       "icpn": "STM32F745IEK6",
@@ -1397,7 +3132,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f745ie.pdf#identity=stm32f7-phase4.6b-official-st-discovery-2026-09-09-retained-20260909T080415Z-776ebeaf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F745I(E-G)Kx.xml"
+      "pin_source": "mcu/STM32F745I(E-G)Kx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F745IEK6TR",
@@ -1411,7 +3156,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f745ie.pdf#identity=stm32f7-phase4.6b-official-st-discovery-2026-09-09-retained-20260909T080415Z-776ebeaf",
       "option_suffix": "TR",
-      "pin_source": "mcu/STM32F745I(E-G)Kx.xml"
+      "pin_source": "mcu/STM32F745I(E-G)Kx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F745IEK7",
@@ -1425,7 +3180,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f745ie.pdf#identity=stm32f7-phase4.6b-official-st-discovery-2026-09-09-retained-20260909T080415Z-776ebeaf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F745I(E-G)Kx.xml"
+      "pin_source": "mcu/STM32F745I(E-G)Kx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F745IEK7TR",
@@ -1439,7 +3204,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f745ie.pdf#identity=stm32f7-phase4.6b-official-st-discovery-2026-09-09-retained-20260909T080415Z-776ebeaf",
       "option_suffix": "TR",
-      "pin_source": "mcu/STM32F745I(E-G)Kx.xml"
+      "pin_source": "mcu/STM32F745I(E-G)Kx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F745IET6",
@@ -1453,7 +3228,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f745ie.pdf#identity=stm32f7-phase4.6b-official-st-discovery-2026-09-09-retained-20260909T080415Z-776ebeaf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F745I(E-G)Tx.xml"
+      "pin_source": "mcu/STM32F745I(E-G)Tx.xml",
+      "observed_swdio": "124",
+      "observed_swclk": "137",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F745IET7",
@@ -1467,7 +3252,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f745ie.pdf#identity=stm32f7-phase4.6b-official-st-discovery-2026-09-09-retained-20260909T080415Z-776ebeaf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F745I(E-G)Tx.xml"
+      "pin_source": "mcu/STM32F745I(E-G)Tx.xml",
+      "observed_swdio": "124",
+      "observed_swclk": "137",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F745IGK6",
@@ -1481,7 +3276,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f746vg.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F745I(E-G)Kx.xml"
+      "pin_source": "mcu/STM32F745I(E-G)Kx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F745IGK6TR",
@@ -1495,7 +3300,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f746vg.pdf",
       "option_suffix": "TR",
-      "pin_source": "mcu/STM32F745I(E-G)Kx.xml"
+      "pin_source": "mcu/STM32F745I(E-G)Kx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F745IGK7",
@@ -1509,7 +3324,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f746vg.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F745I(E-G)Kx.xml"
+      "pin_source": "mcu/STM32F745I(E-G)Kx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F745IGT6",
@@ -1523,7 +3348,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f746vg.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F745I(E-G)Tx.xml"
+      "pin_source": "mcu/STM32F745I(E-G)Tx.xml",
+      "observed_swdio": "124",
+      "observed_swclk": "137",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F745VEH6",
@@ -1537,7 +3372,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f746vg.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F745V(E-G)Hx.xml"
+      "pin_source": "mcu/STM32F745V(E-G)Hx.xml",
+      "observed_swdio": "A10",
+      "observed_swclk": "A9",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F745VEH6TR",
@@ -1551,7 +3396,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f746vg.pdf",
       "option_suffix": "TR",
-      "pin_source": "mcu/STM32F745V(E-G)Hx.xml"
+      "pin_source": "mcu/STM32F745V(E-G)Hx.xml",
+      "observed_swdio": "A10",
+      "observed_swclk": "A9",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F745VET6",
@@ -1565,7 +3420,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f746vg.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F745V(E-G)Tx.xml"
+      "pin_source": "mcu/STM32F745V(E-G)Tx.xml",
+      "observed_swdio": "72",
+      "observed_swclk": "76",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F745VET7",
@@ -1579,7 +3444,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f746vg.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F745V(E-G)Tx.xml"
+      "pin_source": "mcu/STM32F745V(E-G)Tx.xml",
+      "observed_swdio": "72",
+      "observed_swclk": "76",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F745VGH6",
@@ -1593,7 +3468,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f746vg.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F745V(E-G)Hx.xml"
+      "pin_source": "mcu/STM32F745V(E-G)Hx.xml",
+      "observed_swdio": "A10",
+      "observed_swclk": "A9",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F745VGT6",
@@ -1607,7 +3492,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f746vg.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F745V(E-G)Tx.xml"
+      "pin_source": "mcu/STM32F745V(E-G)Tx.xml",
+      "observed_swdio": "72",
+      "observed_swclk": "76",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F745VGT6TR",
@@ -1621,7 +3516,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f746vg.pdf",
       "option_suffix": "TR",
-      "pin_source": "mcu/STM32F745V(E-G)Tx.xml"
+      "pin_source": "mcu/STM32F745V(E-G)Tx.xml",
+      "observed_swdio": "72",
+      "observed_swclk": "76",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F745ZET6",
@@ -1635,7 +3540,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f746vg.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F745Z(E-G)Tx.xml"
+      "pin_source": "mcu/STM32F745Z(E-G)Tx.xml",
+      "observed_swdio": "105",
+      "observed_swclk": "109",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F745ZGT6",
@@ -1649,7 +3564,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f746vg.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F745Z(E-G)Tx.xml"
+      "pin_source": "mcu/STM32F745Z(E-G)Tx.xml",
+      "observed_swdio": "105",
+      "observed_swclk": "109",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F745ZGT7",
@@ -1663,7 +3588,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f746vg.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F745Z(E-G)Tx.xml"
+      "pin_source": "mcu/STM32F745Z(E-G)Tx.xml",
+      "observed_swdio": "105",
+      "observed_swclk": "109",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F746IEK6",
@@ -1677,7 +3612,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f746vg.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F746I(E-G)Kx.xml"
+      "pin_source": "mcu/STM32F746I(E-G)Kx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F746IET6",
@@ -1691,7 +3636,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f746vg.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F746IETx.xml"
+      "pin_source": "mcu/STM32F746IETx.xml",
+      "observed_swdio": "124",
+      "observed_swclk": "137",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F746IGK6",
@@ -1705,7 +3660,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f746vg.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F746I(E-G)Kx.xml"
+      "pin_source": "mcu/STM32F746I(E-G)Kx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F746IGK7",
@@ -1719,7 +3684,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f746vg.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F746I(E-G)Kx.xml"
+      "pin_source": "mcu/STM32F746I(E-G)Kx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F746IGT6",
@@ -1733,7 +3708,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f746vg.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F746IGTx.xml"
+      "pin_source": "mcu/STM32F746IGTx.xml",
+      "observed_swdio": "124",
+      "observed_swclk": "137",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F746IGT7",
@@ -1747,7 +3732,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f746vg.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F746IGTx.xml"
+      "pin_source": "mcu/STM32F746IGTx.xml",
+      "observed_swdio": "124",
+      "observed_swclk": "137",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F746NEH6",
@@ -1761,7 +3756,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f746vg.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F746NEHx.xml"
+      "pin_source": "mcu/STM32F746NEHx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F746NGH6",
@@ -1775,7 +3780,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f746vg.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F746NGHx.xml"
+      "pin_source": "mcu/STM32F746NGHx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F746NGH6TR",
@@ -1789,7 +3804,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f746vg.pdf",
       "option_suffix": "TR",
-      "pin_source": "mcu/STM32F746NGHx.xml"
+      "pin_source": "mcu/STM32F746NGHx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F746NGH7",
@@ -1803,7 +3828,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f746vg.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F746NGHx.xml"
+      "pin_source": "mcu/STM32F746NGHx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F746VEH6",
@@ -1817,7 +3852,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f746vg.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F746V(E-G)Hx.xml"
+      "pin_source": "mcu/STM32F746V(E-G)Hx.xml",
+      "observed_swdio": "A10",
+      "observed_swclk": "A9",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F746VET6",
@@ -1831,7 +3876,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f746vg.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F746VETx.xml"
+      "pin_source": "mcu/STM32F746VETx.xml",
+      "observed_swdio": "72",
+      "observed_swclk": "76",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F746VET6TR",
@@ -1845,7 +3900,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f746vg.pdf",
       "option_suffix": "TR",
-      "pin_source": "mcu/STM32F746VETx.xml"
+      "pin_source": "mcu/STM32F746VETx.xml",
+      "observed_swdio": "72",
+      "observed_swclk": "76",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F746VGH6",
@@ -1859,7 +3924,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f746vg.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F746V(E-G)Hx.xml"
+      "pin_source": "mcu/STM32F746V(E-G)Hx.xml",
+      "observed_swdio": "A10",
+      "observed_swclk": "A9",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F746VGT6",
@@ -1873,7 +3948,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f746vg.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F746VGTx.xml"
+      "pin_source": "mcu/STM32F746VGTx.xml",
+      "observed_swdio": "72",
+      "observed_swclk": "76",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F746VGT7",
@@ -1887,7 +3972,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f746vg.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F746VGTx.xml"
+      "pin_source": "mcu/STM32F746VGTx.xml",
+      "observed_swdio": "72",
+      "observed_swclk": "76",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F746ZET6",
@@ -1901,7 +3996,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f746vg.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F746ZETx.xml"
+      "pin_source": "mcu/STM32F746ZETx.xml",
+      "observed_swdio": "105",
+      "observed_swclk": "109",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F746ZET6TR",
@@ -1915,7 +4020,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f746vg.pdf",
       "option_suffix": "TR",
-      "pin_source": "mcu/STM32F746ZETx.xml"
+      "pin_source": "mcu/STM32F746ZETx.xml",
+      "observed_swdio": "105",
+      "observed_swclk": "109",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F746ZEY6TR",
@@ -1929,7 +4044,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f746vg.pdf",
       "option_suffix": "TR",
-      "pin_source": "mcu/STM32F746Z(E-G)Yx.xml"
+      "pin_source": "mcu/STM32F746Z(E-G)Yx.xml",
+      "observed_swdio": "D3",
+      "observed_swclk": "B1",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-512k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-512k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F746ZGT6",
@@ -1943,7 +4068,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f746vg.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F746ZGTx.xml"
+      "pin_source": "mcu/STM32F746ZGTx.xml",
+      "observed_swdio": "105",
+      "observed_swclk": "109",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F746ZGT7",
@@ -1957,7 +4092,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f746vg.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F746ZGTx.xml"
+      "pin_source": "mcu/STM32F746ZGTx.xml",
+      "observed_swdio": "105",
+      "observed_swclk": "109",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F746ZGY6TR",
@@ -1971,7 +4116,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f746vg.pdf",
       "option_suffix": "TR",
-      "pin_source": "mcu/STM32F746Z(E-G)Yx.xml"
+      "pin_source": "mcu/STM32F746Z(E-G)Yx.xml",
+      "observed_swdio": "D3",
+      "observed_swclk": "B1",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F750N8H6",
@@ -1985,7 +4140,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/en/microcontrollers-microprocessors/stm32f750n8.html#identity=stm32f7-phase4.6b-official-st-discovery-2026-09-09-retained-20260909T080415Z-776ebeaf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F750N8Hx.xml"
+      "pin_source": "mcu/STM32F750N8Hx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-64k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-64k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F750V8T6",
@@ -1999,7 +4164,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/en/microcontrollers-microprocessors/stm32f750v8.html",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F750V8Tx.xml"
+      "pin_source": "mcu/STM32F750V8Tx.xml",
+      "observed_swdio": "72",
+      "observed_swclk": "76",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-64k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-64k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F750V8T7",
@@ -2013,7 +4188,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/en/microcontrollers-microprocessors/stm32f750v8.html",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F750V8Tx.xml"
+      "pin_source": "mcu/STM32F750V8Tx.xml",
+      "observed_swdio": "72",
+      "observed_swclk": "76",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-64k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-64k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F750Z8T6",
@@ -2027,7 +4212,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/en/microcontrollers-microprocessors/stm32f750z8.html",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F750Z8Tx.xml"
+      "pin_source": "mcu/STM32F750Z8Tx.xml",
+      "observed_swdio": "105",
+      "observed_swclk": "109",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-64k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-64k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F756IGK6",
@@ -2041,7 +4236,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f756zg.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F756IGKx.xml"
+      "pin_source": "mcu/STM32F756IGKx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F756IGT6",
@@ -2055,7 +4260,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f756zg.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F756IGTx.xml"
+      "pin_source": "mcu/STM32F756IGTx.xml",
+      "observed_swdio": "124",
+      "observed_swclk": "137",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F756NGH6",
@@ -2069,7 +4284,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f756zg.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F756NGHx.xml"
+      "pin_source": "mcu/STM32F756NGHx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F756VGH6",
@@ -2083,7 +4308,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f756zg.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F756VGHx.xml"
+      "pin_source": "mcu/STM32F756VGHx.xml",
+      "observed_swdio": "A10",
+      "observed_swclk": "A9",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F756VGT6",
@@ -2097,7 +4332,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f756zg.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F756VGTx.xml"
+      "pin_source": "mcu/STM32F756VGTx.xml",
+      "observed_swdio": "72",
+      "observed_swclk": "76",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F756VGT7",
@@ -2111,7 +4356,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f756zg.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F756VGTx.xml"
+      "pin_source": "mcu/STM32F756VGTx.xml",
+      "observed_swdio": "72",
+      "observed_swclk": "76",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F756ZGT6",
@@ -2125,7 +4380,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f756zg.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F756ZGTx.xml"
+      "pin_source": "mcu/STM32F756ZGTx.xml",
+      "observed_swdio": "105",
+      "observed_swclk": "109",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F756ZGY6TR",
@@ -2139,7 +4404,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f756zg.pdf",
       "option_suffix": "TR",
-      "pin_source": "mcu/STM32F756ZGYx.xml"
+      "pin_source": "mcu/STM32F756ZGYx.xml",
+      "observed_swdio": "D3",
+      "observed_swclk": "B1",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "geometry_id": "stm32f7-f74x75x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ]
     },
     {
       "icpn": "STM32F765IGK6",
@@ -2153,7 +4428,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F765I(G-I)Kx.xml"
+      "pin_source": "mcu/STM32F765I(G-I)Kx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F765IGK6TR",
@@ -2167,7 +4452,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "TR",
-      "pin_source": "mcu/STM32F765I(G-I)Kx.xml"
+      "pin_source": "mcu/STM32F765I(G-I)Kx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F765IGT6",
@@ -2181,7 +4476,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F765I(G-I)Tx.xml"
+      "pin_source": "mcu/STM32F765I(G-I)Tx.xml",
+      "observed_swdio": "124",
+      "observed_swclk": "137",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F765IIK6",
@@ -2195,7 +4500,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F765I(G-I)Kx.xml"
+      "pin_source": "mcu/STM32F765I(G-I)Kx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F765IIK7",
@@ -2209,7 +4524,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F765I(G-I)Kx.xml"
+      "pin_source": "mcu/STM32F765I(G-I)Kx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F765IIT6",
@@ -2223,7 +4548,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F765I(G-I)Tx.xml"
+      "pin_source": "mcu/STM32F765I(G-I)Tx.xml",
+      "observed_swdio": "124",
+      "observed_swclk": "137",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F765IIT7",
@@ -2237,7 +4572,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F765I(G-I)Tx.xml"
+      "pin_source": "mcu/STM32F765I(G-I)Tx.xml",
+      "observed_swdio": "124",
+      "observed_swclk": "137",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F765NGH6",
@@ -2251,7 +4596,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F765N(G-I)Hx.xml"
+      "pin_source": "mcu/STM32F765N(G-I)Hx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F765NGH7",
@@ -2265,7 +4620,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F765N(G-I)Hx.xml"
+      "pin_source": "mcu/STM32F765N(G-I)Hx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F765NGH7TR",
@@ -2279,7 +4644,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "TR",
-      "pin_source": "mcu/STM32F765N(G-I)Hx.xml"
+      "pin_source": "mcu/STM32F765N(G-I)Hx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F765NIH6",
@@ -2293,7 +4668,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F765N(G-I)Hx.xml"
+      "pin_source": "mcu/STM32F765N(G-I)Hx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F765NIH6TR",
@@ -2307,7 +4692,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "TR",
-      "pin_source": "mcu/STM32F765N(G-I)Hx.xml"
+      "pin_source": "mcu/STM32F765N(G-I)Hx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F765NIH7",
@@ -2321,7 +4716,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F765N(G-I)Hx.xml"
+      "pin_source": "mcu/STM32F765N(G-I)Hx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F765VGH6",
@@ -2335,7 +4740,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F765V(G-I)Hx.xml"
+      "pin_source": "mcu/STM32F765V(G-I)Hx.xml",
+      "observed_swdio": "A10",
+      "observed_swclk": "A9",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F765VGH6TR",
@@ -2349,7 +4764,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "TR",
-      "pin_source": "mcu/STM32F765V(G-I)Hx.xml"
+      "pin_source": "mcu/STM32F765V(G-I)Hx.xml",
+      "observed_swdio": "A10",
+      "observed_swclk": "A9",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F765VGT6",
@@ -2363,7 +4788,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F765V(G-I)Tx.xml"
+      "pin_source": "mcu/STM32F765V(G-I)Tx.xml",
+      "observed_swdio": "72",
+      "observed_swclk": "76",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F765VGT6TR",
@@ -2377,7 +4812,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "TR",
-      "pin_source": "mcu/STM32F765V(G-I)Tx.xml"
+      "pin_source": "mcu/STM32F765V(G-I)Tx.xml",
+      "observed_swdio": "72",
+      "observed_swclk": "76",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F765VGT7",
@@ -2391,7 +4836,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F765V(G-I)Tx.xml"
+      "pin_source": "mcu/STM32F765V(G-I)Tx.xml",
+      "observed_swdio": "72",
+      "observed_swclk": "76",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F765VIH6",
@@ -2405,7 +4860,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F765V(G-I)Hx.xml"
+      "pin_source": "mcu/STM32F765V(G-I)Hx.xml",
+      "observed_swdio": "A10",
+      "observed_swclk": "A9",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F765VIT6",
@@ -2419,7 +4884,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F765V(G-I)Tx.xml"
+      "pin_source": "mcu/STM32F765V(G-I)Tx.xml",
+      "observed_swdio": "72",
+      "observed_swclk": "76",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F765VIT7",
@@ -2433,7 +4908,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F765V(G-I)Tx.xml"
+      "pin_source": "mcu/STM32F765V(G-I)Tx.xml",
+      "observed_swdio": "72",
+      "observed_swclk": "76",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F765ZGT6",
@@ -2447,7 +4932,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F765Z(G-I)Tx.xml"
+      "pin_source": "mcu/STM32F765Z(G-I)Tx.xml",
+      "observed_swdio": "105",
+      "observed_swclk": "109",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F765ZGT6TR",
@@ -2461,7 +4956,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "TR",
-      "pin_source": "mcu/STM32F765Z(G-I)Tx.xml"
+      "pin_source": "mcu/STM32F765Z(G-I)Tx.xml",
+      "observed_swdio": "105",
+      "observed_swclk": "109",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F765ZGT7",
@@ -2475,7 +4980,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F765Z(G-I)Tx.xml"
+      "pin_source": "mcu/STM32F765Z(G-I)Tx.xml",
+      "observed_swdio": "105",
+      "observed_swclk": "109",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F765ZIT6",
@@ -2489,7 +5004,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F765Z(G-I)Tx.xml"
+      "pin_source": "mcu/STM32F765Z(G-I)Tx.xml",
+      "observed_swdio": "105",
+      "observed_swclk": "109",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F765ZIT7",
@@ -2503,7 +5028,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F765Z(G-I)Tx.xml"
+      "pin_source": "mcu/STM32F765Z(G-I)Tx.xml",
+      "observed_swdio": "105",
+      "observed_swclk": "109",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F765ZIT7TR",
@@ -2517,7 +5052,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "TR",
-      "pin_source": "mcu/STM32F765Z(G-I)Tx.xml"
+      "pin_source": "mcu/STM32F765Z(G-I)Tx.xml",
+      "observed_swdio": "105",
+      "observed_swclk": "109",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F767IGK6",
@@ -2531,7 +5076,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F767I(G-I)Kx.xml"
+      "pin_source": "mcu/STM32F767I(G-I)Kx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F767IGT6",
@@ -2545,7 +5100,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F767I(G-I)Tx.xml"
+      "pin_source": "mcu/STM32F767I(G-I)Tx.xml",
+      "observed_swdio": "124",
+      "observed_swclk": "137",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F767IIK6",
@@ -2559,7 +5124,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F767I(G-I)Kx.xml"
+      "pin_source": "mcu/STM32F767I(G-I)Kx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F767IIT6",
@@ -2573,7 +5148,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F767I(G-I)Tx.xml"
+      "pin_source": "mcu/STM32F767I(G-I)Tx.xml",
+      "observed_swdio": "124",
+      "observed_swclk": "137",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F767IIT6TR",
@@ -2587,7 +5172,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "TR",
-      "pin_source": "mcu/STM32F767I(G-I)Tx.xml"
+      "pin_source": "mcu/STM32F767I(G-I)Tx.xml",
+      "observed_swdio": "124",
+      "observed_swclk": "137",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F767NGH6",
@@ -2601,7 +5196,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F767N(G-I)Hx.xml"
+      "pin_source": "mcu/STM32F767N(G-I)Hx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F767NIH6",
@@ -2615,7 +5220,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F767N(G-I)Hx.xml"
+      "pin_source": "mcu/STM32F767N(G-I)Hx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F767NIH6TR",
@@ -2629,7 +5244,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "TR",
-      "pin_source": "mcu/STM32F767N(G-I)Hx.xml"
+      "pin_source": "mcu/STM32F767N(G-I)Hx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F767NIH7",
@@ -2643,7 +5268,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F767N(G-I)Hx.xml"
+      "pin_source": "mcu/STM32F767N(G-I)Hx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F767VGH6",
@@ -2657,7 +5292,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F767VGHx.xml"
+      "pin_source": "mcu/STM32F767VGHx.xml",
+      "observed_swdio": "A10",
+      "observed_swclk": "A9",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F767VGT6",
@@ -2671,7 +5316,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F767VGTx.xml"
+      "pin_source": "mcu/STM32F767VGTx.xml",
+      "observed_swdio": "72",
+      "observed_swclk": "76",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F767VGT6TR",
@@ -2685,7 +5340,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "TR",
-      "pin_source": "mcu/STM32F767VGTx.xml"
+      "pin_source": "mcu/STM32F767VGTx.xml",
+      "observed_swdio": "72",
+      "observed_swclk": "76",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F767VGT7",
@@ -2699,7 +5364,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F767VGTx.xml"
+      "pin_source": "mcu/STM32F767VGTx.xml",
+      "observed_swdio": "72",
+      "observed_swclk": "76",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F767VIH6",
@@ -2713,7 +5388,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F767VIHx.xml"
+      "pin_source": "mcu/STM32F767VIHx.xml",
+      "observed_swdio": "A10",
+      "observed_swclk": "A9",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F767VIT6",
@@ -2727,7 +5412,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F767VITx.xml"
+      "pin_source": "mcu/STM32F767VITx.xml",
+      "observed_swdio": "72",
+      "observed_swclk": "76",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F767VIT6TR",
@@ -2741,7 +5436,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "TR",
-      "pin_source": "mcu/STM32F767VITx.xml"
+      "pin_source": "mcu/STM32F767VITx.xml",
+      "observed_swdio": "72",
+      "observed_swclk": "76",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F767VIT7",
@@ -2755,7 +5460,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F767VITx.xml"
+      "pin_source": "mcu/STM32F767VITx.xml",
+      "observed_swdio": "72",
+      "observed_swclk": "76",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F767ZGT6",
@@ -2769,7 +5484,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F767ZGTx.xml"
+      "pin_source": "mcu/STM32F767ZGTx.xml",
+      "observed_swdio": "105",
+      "observed_swclk": "109",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F767ZIT6",
@@ -2783,7 +5508,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F767ZITx.xml"
+      "pin_source": "mcu/STM32F767ZITx.xml",
+      "observed_swdio": "105",
+      "observed_swclk": "109",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F769AIY6TR",
@@ -2797,7 +5532,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "TR",
-      "pin_source": "mcu/STM32F769A(G-I)Yx.xml"
+      "pin_source": "mcu/STM32F769A(G-I)Yx.xml",
+      "observed_swdio": "D2",
+      "observed_swclk": "A3",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F769IGT6",
@@ -2811,7 +5556,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F769IGTx.xml"
+      "pin_source": "mcu/STM32F769IGTx.xml",
+      "observed_swdio": "128",
+      "observed_swclk": "137",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F769IIT6",
@@ -2825,7 +5580,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F769IITx.xml"
+      "pin_source": "mcu/STM32F769IITx.xml",
+      "observed_swdio": "128",
+      "observed_swclk": "137",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F769NGH6",
@@ -2839,7 +5604,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F769NGHx.xml"
+      "pin_source": "mcu/STM32F769NGHx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-1024k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-1024k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F769NIH6",
@@ -2853,7 +5628,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f765ng.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F769NIHx.xml"
+      "pin_source": "mcu/STM32F769NIHx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F777IIK6",
@@ -2867,7 +5652,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f777bi.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F777IIKx.xml"
+      "pin_source": "mcu/STM32F777IIKx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F777IIK7",
@@ -2881,7 +5676,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f777bi.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F777IIKx.xml"
+      "pin_source": "mcu/STM32F777IIKx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F777IIT6",
@@ -2895,7 +5700,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f777bi.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F777IITx.xml"
+      "pin_source": "mcu/STM32F777IITx.xml",
+      "observed_swdio": "124",
+      "observed_swclk": "137",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F777IIT7",
@@ -2909,7 +5724,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f777bi.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F777IITx.xml"
+      "pin_source": "mcu/STM32F777IITx.xml",
+      "observed_swdio": "124",
+      "observed_swclk": "137",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F777NIH6",
@@ -2923,7 +5748,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f777bi.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F777NIHx.xml"
+      "pin_source": "mcu/STM32F777NIHx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F777NIH7",
@@ -2937,7 +5772,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f777bi.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F777NIHx.xml"
+      "pin_source": "mcu/STM32F777NIHx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F777NIH7TR",
@@ -2951,7 +5796,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f777bi.pdf",
       "option_suffix": "TR",
-      "pin_source": "mcu/STM32F777NIHx.xml"
+      "pin_source": "mcu/STM32F777NIHx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F777VIH6",
@@ -2965,7 +5820,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f777bi.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F777VIHx.xml"
+      "pin_source": "mcu/STM32F777VIHx.xml",
+      "observed_swdio": "A10",
+      "observed_swclk": "A9",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F777VIH7",
@@ -2979,7 +5844,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f777bi.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F777VIHx.xml"
+      "pin_source": "mcu/STM32F777VIHx.xml",
+      "observed_swdio": "A10",
+      "observed_swclk": "A9",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F777VIT6",
@@ -2993,7 +5868,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f777bi.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F777VITx.xml"
+      "pin_source": "mcu/STM32F777VITx.xml",
+      "observed_swdio": "72",
+      "observed_swclk": "76",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F777ZIT6",
@@ -3007,7 +5892,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f777bi.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F777ZITx.xml"
+      "pin_source": "mcu/STM32F777ZITx.xml",
+      "observed_swdio": "105",
+      "observed_swclk": "109",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F778AIY6TR",
@@ -3021,7 +5916,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f777bi.pdf#identity=stm32f7-phase4.6b-official-st-discovery-2026-09-09-retained-20260909T080415Z-776ebeaf",
       "option_suffix": "TR",
-      "pin_source": "mcu/STM32F778AIYx.xml"
+      "pin_source": "mcu/STM32F778AIYx.xml",
+      "observed_swdio": "D2",
+      "observed_swclk": "A3",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F779AIY6TR",
@@ -3035,7 +5940,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f777bi.pdf#identity=stm32f7-phase4.6b-official-st-discovery-2026-09-09-retained-20260909T080415Z-776ebeaf",
       "option_suffix": "TR",
-      "pin_source": "mcu/STM32F779AIYx.xml"
+      "pin_source": "mcu/STM32F779AIYx.xml",
+      "observed_swdio": "D2",
+      "observed_swclk": "A3",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F779IIT6",
@@ -3049,7 +5964,17 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f777bi.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F779IITx.xml"
+      "pin_source": "mcu/STM32F779IITx.xml",
+      "observed_swdio": "128",
+      "observed_swclk": "137",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     },
     {
       "icpn": "STM32F779NIH6",
@@ -3063,7 +5988,1086 @@
       "target_config": "tcl/target/stm32f7x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32f777bi.pdf",
       "option_suffix": "",
-      "pin_source": "mcu/STM32F779NIHx.xml"
+      "pin_source": "mcu/STM32F779NIHx.xml",
+      "observed_swdio": "A15",
+      "observed_swclk": "A14",
+      "pin_source_issues": [],
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "geometry_id": "stm32f7-f76x77x-2048k-sector-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json",
+      "official_document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ]
     }
-  ]
+  ],
+  "provider_source_lock_id": "plasma-openocd-stm32f7-5088-v1",
+  "reviewed_operation_scope": [
+    "probe",
+    "erase",
+    "program",
+    "read",
+    "verify"
+  ],
+  "blocked_operations": [
+    "mass_erase",
+    "full_bank_mass_erase",
+    "readout_unlock",
+    "option_erase",
+    "option_write",
+    "security_mutation",
+    "otp_program",
+    "qspi_program",
+    "itcm_alias_program",
+    "bank_mode_change"
+  ],
+  "runtime_limits": [
+    "Source-only: no installed runtime or physical qualification; admission must independently establish the configuration and required operation guards",
+    "Require exact DEV_ID, reviewed REV_ID, and valid FLASH_SIZE register equal to marketed capacity; no default-family-size or user override authority",
+    "Main AXIM Flash 0x08000000 only; exclude ITCM alias, OTP, QSPI, option bytes and mass erase",
+    "SWD only; VDD 2.7–3.6 V, SWD I/O matches actual supply; appropriate reset/power and clock conditions",
+    "Halt/reset user code, exclude concurrent CPU/DMA flash access, caches and ART inactive/invalidated before loader/verify; avoid write-through cache erratum",
+    "Set WORKAREASIZE=0x10000 (64 KiB) at 0x20000000, exclusively owned DTCM, no enlargement; target reset/halt and no application resume during transaction",
+    "RDP0, all twelve nWRP bits unprotected and PCROP disabled when applicable; no security/option mutations",
+    "Sector erase only, x8 erase/x16 halfword write; no flash aliases or external VPP"
+  ],
+  "official_documents": {
+    "st_rm0431_rev4_f7": {
+      "document": "RM0431 Rev 4",
+      "url": "https://www.st.com/resource/en/reference_manual/rm0431-stm32f72xxx-and-stm32f73xxx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf",
+      "sections": [
+        "p.69 flash organization tables including F730 64 KiB",
+        "section 3.3 program/erase and protection",
+        "electronic signature FLASH_SIZE"
+      ],
+      "integrity": "reviewed_facts_only_raw_bytes_not_attested"
+    },
+    "st_es0360_rev5_f7": {
+      "document": "ES0360 Rev 5",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0360-stm32f72xxx-and-stm32f73xxx-device-limitations-stmicroelectronics.pdf",
+      "sections": [
+        "p.1 Tables 1–2 exact base and REV_ID 0x1000",
+        "2.1.1 cache write-through",
+        "2.2.3 SWD, 2.2.4 PCROP"
+      ],
+      "integrity": "reviewed_facts_only_raw_bytes_not_attested"
+    },
+    "st_rm0385_rev9_f7": {
+      "document": "RM0385 Rev 9",
+      "url": "https://www.st.com/resource/en/reference_manual/dm00124865-stm32f7-series-reference-manual-stmicroelectronics.pdf",
+      "sections": [
+        "pp.78–79 F74/75 main Flash including F750 64 KiB",
+        "p.82 Table 6 PSIZE",
+        "section 3.3 erase/program and protection"
+      ],
+      "integrity": "reviewed_facts_only_raw_bytes_not_attested"
+    },
+    "st_es0290_rev7_f7": {
+      "document": "ES0290 Rev 7",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0290-stm32f74xxx-and-stm32f75xxx-device-limitations-stmicroelectronics.pdf",
+      "sections": [
+        "p.1 Tables 1–2 exact base and REV_ID 0x1001",
+        "2.1.1 cache write-through"
+      ],
+      "integrity": "reviewed_facts_only_raw_bytes_not_attested"
+    },
+    "st_rm0410_rev5_f7": {
+      "document": "RM0410 Rev 5",
+      "url": "https://www.st.com/resource/en/reference_manual/rm0410-stm32f76xxx-and-stm32f77xxx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf",
+      "sections": [
+        "pp.88–90 Tables 3–6 capacities/banks",
+        "p.93 Table 8 PSIZE",
+        "p.106 nWRP pairs",
+        "p.112 SNB bit encoding",
+        "p.114 nWRP groups",
+        "p.1925 FLASH_SIZE"
+      ],
+      "integrity": "reviewed_facts_only_raw_bytes_not_attested"
+    },
+    "st_es0334_rev9_f7": {
+      "document": "ES0334 Rev 9",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0334-stm32f76xxx-and-stm32f77xxx-device-errata-stmicroelectronics.pdf",
+      "sections": [
+        "p.1 Tables 1–2 exact base and REV_ID 0x1000/0x1001",
+        "2.1.1 cache write-through"
+      ],
+      "integrity": "reviewed_facts_only_raw_bytes_not_attested"
+    }
+  },
+  "device_classes": {
+    "F7-B1": {
+      "device_id": "0x452",
+      "reviewed_rev_ids": [
+        "0x1000"
+      ],
+      "series": [
+        "STM32F722",
+        "STM32F723",
+        "STM32F730",
+        "STM32F732",
+        "STM32F733"
+      ],
+      "base_devices": [
+        "STM32F722IC",
+        "STM32F722IE",
+        "STM32F722RC",
+        "STM32F722RE",
+        "STM32F722VC",
+        "STM32F722VE",
+        "STM32F722ZC",
+        "STM32F722ZE",
+        "STM32F723IC",
+        "STM32F723IE",
+        "STM32F723VC",
+        "STM32F723VE",
+        "STM32F723ZC",
+        "STM32F723ZE",
+        "STM32F730I8",
+        "STM32F730R8",
+        "STM32F730V8",
+        "STM32F730Z8",
+        "STM32F732IE",
+        "STM32F732RE",
+        "STM32F732VE",
+        "STM32F732ZE",
+        "STM32F733IE",
+        "STM32F733VE",
+        "STM32F733ZE"
+      ],
+      "errata_base_devices": [
+        "STM32F722IC",
+        "STM32F722IE",
+        "STM32F722RC",
+        "STM32F722RE",
+        "STM32F722VC",
+        "STM32F722VE",
+        "STM32F722ZC",
+        "STM32F722ZE",
+        "STM32F723IC",
+        "STM32F723IE",
+        "STM32F723VC",
+        "STM32F723VE",
+        "STM32F723ZC",
+        "STM32F723ZE",
+        "STM32F730I8",
+        "STM32F730R8",
+        "STM32F730V8",
+        "STM32F730Z8",
+        "STM32F732IE",
+        "STM32F732RE",
+        "STM32F732VE",
+        "STM32F732ZE",
+        "STM32F733IE",
+        "STM32F733VE",
+        "STM32F733ZE"
+      ],
+      "supported_flash_sizes_bytes": [
+        65536,
+        262144,
+        524288
+      ],
+      "programming_profile_path": "data/ic-support/profiles/programming/stm32f7-f72x73x-flash-v1.json",
+      "programming_profile_id": "stm32f7-f72x73x-flash-v1",
+      "document_ids": [
+        "st_rm0431_rev4_f7",
+        "st_es0360_rev5_f7"
+      ],
+      "geometry_paths": [
+        "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-64k-sector-v1.json",
+        "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-256k-sector-v1.json",
+        "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-512k-sector-v1.json"
+      ]
+    },
+    "F7-B2": {
+      "device_id": "0x449",
+      "reviewed_rev_ids": [
+        "0x1001"
+      ],
+      "series": [
+        "STM32F745",
+        "STM32F746",
+        "STM32F750",
+        "STM32F756"
+      ],
+      "base_devices": [
+        "STM32F745IE",
+        "STM32F745IG",
+        "STM32F745VE",
+        "STM32F745VG",
+        "STM32F745ZE",
+        "STM32F745ZG",
+        "STM32F746IE",
+        "STM32F746IG",
+        "STM32F746NE",
+        "STM32F746NG",
+        "STM32F746VE",
+        "STM32F746VG",
+        "STM32F746ZE",
+        "STM32F746ZG",
+        "STM32F750N8",
+        "STM32F750V8",
+        "STM32F750Z8",
+        "STM32F756IG",
+        "STM32F756NG",
+        "STM32F756VG",
+        "STM32F756ZG"
+      ],
+      "errata_base_devices": [
+        "STM32F745IE",
+        "STM32F745IG",
+        "STM32F745VE",
+        "STM32F745VG",
+        "STM32F745ZE",
+        "STM32F745ZG",
+        "STM32F746BE",
+        "STM32F746BG",
+        "STM32F746IE",
+        "STM32F746IG",
+        "STM32F746NE",
+        "STM32F746NG",
+        "STM32F746VE",
+        "STM32F746VG",
+        "STM32F746ZE",
+        "STM32F746ZG",
+        "STM32F750N8",
+        "STM32F750V8",
+        "STM32F750Z8",
+        "STM32F756BG",
+        "STM32F756IG",
+        "STM32F756NG",
+        "STM32F756VG",
+        "STM32F756ZG"
+      ],
+      "supported_flash_sizes_bytes": [
+        65536,
+        524288,
+        1048576
+      ],
+      "programming_profile_path": "data/ic-support/profiles/programming/stm32f7-f74x75x-flash-v1.json",
+      "programming_profile_id": "stm32f7-f74x75x-flash-v1",
+      "document_ids": [
+        "st_rm0385_rev9_f7",
+        "st_es0290_rev7_f7"
+      ],
+      "geometry_paths": [
+        "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-64k-sector-v1.json",
+        "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-512k-sector-v1.json",
+        "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-1024k-sector-v1.json"
+      ]
+    },
+    "F7-B3": {
+      "device_id": "0x451",
+      "reviewed_rev_ids": [
+        "0x1000",
+        "0x1001"
+      ],
+      "series": [
+        "STM32F765",
+        "STM32F767",
+        "STM32F769",
+        "STM32F777",
+        "STM32F778",
+        "STM32F779"
+      ],
+      "base_devices": [
+        "STM32F765IG",
+        "STM32F765II",
+        "STM32F765NG",
+        "STM32F765NI",
+        "STM32F765VG",
+        "STM32F765VI",
+        "STM32F765ZG",
+        "STM32F765ZI",
+        "STM32F767IG",
+        "STM32F767II",
+        "STM32F767NG",
+        "STM32F767NI",
+        "STM32F767VG",
+        "STM32F767VI",
+        "STM32F767ZG",
+        "STM32F767ZI",
+        "STM32F769AI",
+        "STM32F769IG",
+        "STM32F769II",
+        "STM32F769NG",
+        "STM32F769NI",
+        "STM32F777II",
+        "STM32F777NI",
+        "STM32F777VI",
+        "STM32F777ZI",
+        "STM32F778AI",
+        "STM32F779AI",
+        "STM32F779II",
+        "STM32F779NI"
+      ],
+      "errata_base_devices": [
+        "STM32F765BG",
+        "STM32F765BI",
+        "STM32F765IG",
+        "STM32F765II",
+        "STM32F765NG",
+        "STM32F765NI",
+        "STM32F765VG",
+        "STM32F765VI",
+        "STM32F765ZG",
+        "STM32F765ZI",
+        "STM32F767BG",
+        "STM32F767BI",
+        "STM32F767IG",
+        "STM32F767II",
+        "STM32F767NG",
+        "STM32F767NI",
+        "STM32F767VG",
+        "STM32F767VI",
+        "STM32F767ZG",
+        "STM32F767ZI",
+        "STM32F768AI",
+        "STM32F769AG",
+        "STM32F769AI",
+        "STM32F769BG",
+        "STM32F769BI",
+        "STM32F769IG",
+        "STM32F769II",
+        "STM32F769NG",
+        "STM32F769NI",
+        "STM32F777BI",
+        "STM32F777II",
+        "STM32F777NI",
+        "STM32F777VI",
+        "STM32F777ZI",
+        "STM32F778AI",
+        "STM32F779AI",
+        "STM32F779BI",
+        "STM32F779II",
+        "STM32F779NI"
+      ],
+      "supported_flash_sizes_bytes": [
+        1048576,
+        2097152
+      ],
+      "programming_profile_path": "data/ic-support/profiles/programming/stm32f7-f76x77x-flash-v1.json",
+      "programming_profile_id": "stm32f7-f76x77x-flash-v1",
+      "document_ids": [
+        "st_rm0410_rev5_f7",
+        "st_es0334_rev9_f7"
+      ],
+      "geometry_paths": [
+        "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-1024k-sector-v1.json",
+        "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json"
+      ]
+    }
+  },
+  "configuration_exclusions": [
+    {
+      "scope": "F7-B3 1 MiB dual bank nDBANK=0 (24 ICPNs)",
+      "reason": "RM0410 nWRP[11:6] fixed Bank 2 grouping; pinned driver derives continuous paired protection indices, so 1 MiB dual is not qualified. Single-bank source-only L2 remains supported; no option mutation to force mode."
+    }
+  ],
+  "reviewed_exact_keys": [
+    [
+      "STMicroelectronics",
+      "STM32F722ICK6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F722ICT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F722IEK6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F722IET6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F722IET7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F722RCT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F722RET6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F722RET6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F722RET7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F722RET7TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F722VCT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F722VCT6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F722VET6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F722VET6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F722VET7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F722VET7TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F722ZCT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F722ZET6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F722ZET6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F722ZET7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F723ICK6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F723ICT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F723IEK6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F723IET6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F723IET7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F723VCT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F723VCY6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F723VET6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F723VEY6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F723ZCI6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F723ZCT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F723ZEI6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F723ZET6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F723ZET7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F730I8K6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F730I8K6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F730R8T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F730V8T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F730V8T6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F730Z8T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F730Z8T6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F732IEK6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F732IET6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F732RET6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F732VET6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F732VET6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F732ZET6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F733IEK6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F733IET6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F733VET6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F733VEY6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F733ZEI6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F733ZET6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F745IEK6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F745IEK6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F745IEK7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F745IEK7TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F745IET6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F745IET7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F745IGK6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F745IGK6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F745IGK7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F745IGT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F745VEH6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F745VEH6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F745VET6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F745VET7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F745VGH6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F745VGT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F745VGT6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F745ZET6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F745ZGT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F745ZGT7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F746IEK6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F746IET6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F746IGK6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F746IGK7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F746IGT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F746IGT7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F746NEH6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F746NGH6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F746NGH6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F746NGH7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F746VEH6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F746VET6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F746VET6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F746VGH6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F746VGT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F746VGT7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F746ZET6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F746ZET6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F746ZEY6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F746ZGT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F746ZGT7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F746ZGY6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F750N8H6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F750V8T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F750V8T7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F750Z8T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F756IGK6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F756IGT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F756NGH6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F756VGH6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F756VGT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F756VGT7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F756ZGT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F756ZGY6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F765IGK6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F765IGK6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F765IGT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F765IIK6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F765IIK7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F765IIT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F765IIT7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F765NGH6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F765NGH7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F765NGH7TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F765NIH6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F765NIH6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F765NIH7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F765VGH6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F765VGH6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F765VGT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F765VGT6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F765VGT7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F765VIH6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F765VIT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F765VIT7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F765ZGT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F765ZGT6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F765ZGT7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F765ZIT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F765ZIT7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F765ZIT7TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F767IGK6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F767IGT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F767IIK6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F767IIT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F767IIT6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F767NGH6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F767NIH6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F767NIH6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F767NIH7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F767VGH6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F767VGT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F767VGT6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F767VGT7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F767VIH6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F767VIT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F767VIT6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F767VIT7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F767ZGT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F767ZIT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F769AIY6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F769IGT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F769IIT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F769NGH6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F769NIH6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F777IIK6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F777IIK7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F777IIT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F777IIT7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F777NIH6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F777NIH7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F777NIH7TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F777VIH6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F777VIH7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F777VIT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F777ZIT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F778AIY6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F779AIY6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F779IIT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F779NIH6"
+    ]
+  ],
+  "reviewed_profiles": {
+    "data/ic-support/profiles/programming/stm32f7-f72x73x-flash-v1.json": "ee633198261b2f4a427a433af37be43231965c79",
+    "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-64k-sector-v1.json": "c9e0cc128700865c86cca4ec5a865f382e5c2093",
+    "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-256k-sector-v1.json": "fa9ed3d813732ca6747b0f07171b9842a9b93998",
+    "data/ic-support/profiles/memory-geometry/stm32f7-f72x73x-512k-sector-v1.json": "f1b8427827d526a5ec8e5bcaed63739730254424",
+    "data/ic-support/profiles/programming/stm32f7-f74x75x-flash-v1.json": "2b91ccf0beba3cdb0e8016ea623ae67183a38050",
+    "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-64k-sector-v1.json": "70f2dad237ff7f20f93e913f1d95e1bda78baae5",
+    "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-512k-sector-v1.json": "8fed32e17f781eebba1a941a12af239b2fb95fcb",
+    "data/ic-support/profiles/memory-geometry/stm32f7-f74x75x-1024k-sector-v1.json": "fc00e3b45be86412b81629180c8230d239a0972b",
+    "data/ic-support/profiles/programming/stm32f7-f76x77x-flash-v1.json": "c503748a2c0c9dc9e8f2ef7f918750e81160c243",
+    "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-1024k-sector-v1.json": "1ddf3da6252bcc9d65f73e475e20bcbc402f24df",
+    "data/ic-support/profiles/memory-geometry/stm32f7-f76x77x-2048k-sector-v1.json": "5e51da23bbc31ffb7d2636626eddc9533cb1965f"
+  }
 }

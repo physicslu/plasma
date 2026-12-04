@@ -24,6 +24,7 @@ from .stm32g0_qualification import get_default_stm32g0_qualification_provider
 from .stm32f4_qualification import get_default_stm32f4_qualification_provider
 from .stm32f2_qualification import get_default_stm32f2_qualification_provider
 from .stm32f3_qualification import get_default_stm32f3_qualification_provider
+from .stm32f7_qualification import get_default_stm32f7_qualification_provider
 from .microchip_saml1x_route_evidence import admitted_saml1x_official_programming_routes
 from .microchip_pic32mx_route_evidence import admitted_pic32mx_openocd_devid_routes
 from .nxp_mcxa_route_evidence import admitted_nxp_mcxa_official_programming_routes
@@ -369,6 +370,9 @@ def get_default_programming_qualification_registry() -> ProgrammingQualification
     stm32f3 = get_default_stm32f3_qualification_provider()
     if stm32f3 is not None:
         providers.append(stm32f3)
+    stm32f7 = get_default_stm32f7_qualification_provider()
+    if stm32f7 is not None:
+        providers.append(stm32f7)
     return ProgrammingQualificationRegistry(
         catalog,
         tuple(providers),
