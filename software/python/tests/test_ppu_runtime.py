@@ -223,6 +223,8 @@ def test_component_cache_cold_warm_cross_commit_and_corruption(tmp_path: Path, m
         shutil.copy2(ROOT / name, path)
     excluded = repo / "software/python/plasma_core/ic_support.py"
     shutil.copy2(ROOT / "software/python/plasma_core/ic_support.py", excluded)
+    family = repo / "software/python/plasma_web/stm32f7_qualification.py"
+    shutil.copy2(ROOT / "software/python/plasma_web/stm32f7_qualification.py", family)
     def git(*args):
         return subprocess.check_output(["git", "-C", str(repo), *args], text=True).strip()
     git("init", "-q")
@@ -234,6 +236,7 @@ def test_component_cache_cold_warm_cross_commit_and_corruption(tmp_path: Path, m
     inputs = cache.ppu_inputs(repo)
     (repo / "unrelated.md").write_text("changed unrelated input")
     excluded.write_text("# changed excluded Catalog module\n")
+    family.write_text("# changed source-only family qualification\n")
     git("add", "-A")
     git("commit", "-qm", "warm")
     consumer = git("rev-parse", "HEAD")

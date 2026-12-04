@@ -453,6 +453,9 @@ def validate_runtime(runtime_dir: Path) -> dict[str, object]:
         "plasma_web/ppu_network_activation.py",
         "yaml/__init__.py",
     }
+    leaked = names & set(CATALOG_ONLY_MODULES)
+    if leaked:
+        raise PPURuntimePackagingError(f"Catalog modules in PPU zipapp: {sorted(leaked)}")
     missing = sorted(required - names)
     if missing:
         raise PPURuntimePackagingError(f"PPU zipapp is incomplete: missing {missing}")

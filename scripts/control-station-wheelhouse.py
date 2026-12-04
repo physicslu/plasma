@@ -408,6 +408,14 @@ def smoke(target: Path, launcher: Path | None = None) -> None:
         }, "ppus": []}), encoding="utf-8")
         env = {key: value for key, value in os.environ.items()
                if not key.upper().startswith("PLASMA_") and key.upper() not in {"PYTHONPATH", "PYTHONHOME"}}
+        # The candidate interpreter must not see source-only modules, even via
+        # an accidental editable installation or external PYTHONPATH.
+        modules = [path[:-3].replace("/", ".") for path in ENGINEERING_ONLY_MODULES]
+        probe = ("import importlib.util, sys; "
+                 "leaks = [m for m in sys.argv[1:] if importlib.util.find_spec(m) is not None]; "
+                 "assert not leaks, leaks")
+        subprocess.run([str(python), "-I", "-B", "-c", probe, *modules],
+                       cwd=root, env=env, check=True, timeout=30)
         command = ["-I", "-B", "-m", "plasma_manager.asgi"]
         if launcher is not None:
             launcher = launcher.resolve()
