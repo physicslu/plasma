@@ -227,6 +227,30 @@ Closure evidence must include a rebuilt/installed macOS package and real browser
 
 ## Deferred architecture evolution
 
+### Manager Plan Lifecycle — Batch-shared preparation, lightweight Site execution
+
+**Status:** TODO / PERFORMANCE OPTIMIZATION — owner recorded 2026-12-04 following PR #1638. This is a deferred design/measurement task, not approval for executable changes. Keep it separate from #1638.
+
+**Observed baseline:** #1638 discovered that a global 16-entry pending Plan cache could evict valid plans during a 64-Site Batch (20 PASS / 44 BLOCKED); the corrected per-PPU bound and no-live-eviction policy achieved 64/64 PASS, 64 attempts and 64 receipts in host-only Mock CI. The optimized Mock process fleet completed this scenario in 19.805 s. These results do not establish that Plan object construction dominates latency or RAM, and are not physical HIL evidence. Source: [PR #1638](https://github.com/physicslu/plasma/pull/1638), [Full Stack Smoke](https://github.com/physicslu/plasma/actions/runs/47247718104/job/144755146364).
+
+**SWPC operator baseline (2026-12-04):** Owner-provided Console log for Batch `3abfd28ade25ddfd9942ecfb2657cbdb`: 8 Mock PPUs x 8 Sites, STM32F103C8T6, 64 KiB, Erase/Program/Verify, one cycle per Site, 64 PASS / 0 FAIL, 64 attempts, 0 retries. Console START 10:38:46; Time Sync observation 10:38:54; earliest/latest Job ID embedded timestamps 10:38:57/10:39:16 (19 s span, second resolution); TERMINAL 10:39:19 (33 s START-to-TERMINAL observation). The 19 s span is not a measured dispatch latency, and the 33 s UI interval is not directly comparable to the 19.805 s CI Batch interval. Exact deployed SHA, server-side stage timings, actual execution overlap, CPU/RSS and physical HIL remain unverified by this log.
+
+**Dispatch timing / concurrency follow-up (TODO):**
+
+- Establish correlated Batch/PPU/Site/Run/Job/Attempt timestamps using monotonic elapsed durations within each process and validated clock alignment for cross-host comparisons; distinguish UI START/acceptance, shared Batch preparation, per-Site Plan/admission, Resource Activation/Reuse and Reservation, Manager dispatch queue/request/acceptance, PPU queue/Worker execution (Erase/Program/Verify), Receipt verification, Batch settlement and UI terminal delivery. Report the critical path and overlap rather than summing concurrent stage durations.
+- Quantify actual queued, submitted/in-flight, admitted and executing Jobs separately (peak and time-weighted concurrency across the fleet and per PPU); measure per-Site dispatch delay, first-to-last Job creation/submission span, time to first execution, execution overlap and tail latency. Use existing telemetry first; Job ID timestamps and 64 PASS alone do not prove simultaneous execution or establish a Manager bottleneck.
+- Repeat matched 1/8/32/64-Site measurements with fixed image/operations, documented host/source/configuration, same timing boundaries, cold/warm resource state and CPU/RSS observations. Establish baseline and identify the measured bottleneck before changing scheduling or Plan lifecycle; compare equivalent receipts, no missing/duplicate Jobs, safe terminal states and preserved admission/recovery semantics. The shared Manager path must benefit Mock and physical PPUs without treating Mock evidence as physical qualification; physical measurement requires separate authorization.
+
+
+**Existing architecture:** `BatchPreparation` already shares immutable request/Image/Route/Resource preparation across Site lanes, with PPU-wide Resource Activation/Reuse and Reservation. A Site attempt still constructs a distinct Plan and Start/Run/Job Binding. Do not reimplement Batch preparation or duplicate firmware content. Review `plasma_manager/programming.py` and `programming_batch.py` against the existing [Unified Scheduler contract](../architecture/unified-8site-scheduler-repeat-work-order-v1.md).
+
+**Future design:** measure Plan construction, repeated metadata serialization, route fingerprints, PPU status/readiness queries, journal writes and cache retention before proposing a minimal lightweight per-attempt Execution Descriptor referencing the immutable Batch preparation and PPU resource/session identity. Consider internal canonical dispatch that avoids redundant intermediate Plan cache entries where justified; retain existing public Plan/Start consumers until a separately approved migration is demonstrated. Do not introduce a second scheduler, relax cache limits, or assume different Sites have identical admission/readiness/safety state.
+
+**Preserve:** exact ICPN/Image/Profile/Resource identity, PPU-wide Active Set and Reservation fencing, Site-specific ownership/admission, unique Job/Cycle/Attempt and binding, one-time Start, TTL/invalidation, Stop/Retry and SAFE_OFF evidence, durable journal/recovery, no blind resend after UNKNOWN, and independently verified Receipts. Same Batch means same programming content, not interchangeable execution authority.
+
+**Acceptance:** compare exact-baseline 1/8/32/64 Sites with repeat and retry; measure CPU, RSS/retention, Plan/Admission latency, PPU request counts and Batch throughput (p50/p95 where sample size supports it). Exercise concurrent disjoint PPUs, stale route/resource/lease, denied Site, failed close, cancellation, restart/UNKNOWN, duplicate Start and capacity limits. Require equivalent outcomes/receipts and measured net benefit before implementation closure. Separate Gate 1 for implementation; Gate 2 for merge. No deployment, physical HIL or WBS count changes authorized by this TODO.
+
+
 ### Path 2 Operation Transport Naming / Receipt Compatibility Cleanup
 
 **Status:** TODO / deferred; no runtime code or receipt schema changes in this documentation PR.
