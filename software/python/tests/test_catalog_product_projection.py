@@ -95,6 +95,29 @@ def test_sector_geometry_projection_preserves_variants_and_strips_nested_evidenc
         validate_product_qualification(record, product)
 
 
+def test_f7_sector_projection_preserves_ndbank_and_rejects_invalid_encoding() -> None:
+    registry = get_default_programming_qualification_registry()
+    for size, expected in ((1024 * 1024, [1]), (2048 * 1024, [1, 0])):
+        record, source = next(
+            (record, source) for record in registry._catalog.records
+            if record.identifier.startswith(("STM32F765", "STM32F767"))
+            and (source := registry.describe(record.vendor, record.identifier)).get("programming")
+            and source["programming"]["flash_geometry"]["main_flash_size_bytes"] == size
+        )
+        product = project_product_qualification(record, source)
+        variants = product["programming"]["flash_geometry"]["variants"]
+        assert [v["ndbank"] for v in variants] == expected
+        assert product["programming"] == source["programming"]
+        validate_product_qualification(record, product)
+        for invalid in (0, 2, True, "1", None):
+            if invalid is None:
+                continue  # None is used for fixed single-bank families.
+            changed = deepcopy(product)
+            changed["programming"]["flash_geometry"]["variants"][0]["ndbank"] = invalid
+            with pytest.raises(DeviceCatalogIntegrityError, match="invalid nDBANK"):
+                validate_product_qualification(record, changed)
+
+
 @pytest.mark.parametrize("changes", [
     {"execution_authorized": True},
     {"hardware_runtime_ready": True},
