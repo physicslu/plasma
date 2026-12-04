@@ -31,7 +31,7 @@ def main():
     p.add_argument("--sites",type=int,choices=[1,2,4],required=True)
     p.add_argument("--mask",type=int,choices=range(1,16),required=True)
     p.add_argument("--preflight-only",action="store_true")
-    p.add_argument("--simulate",choices=["v1","v2","v3","all"],
+    p.add_argument("--simulate",choices=["v1","v2","v3","all","clock"],
                    help="run simulate_native.tcl (xsim, actual AMD IP models) instead of a build")
     a=p.parse_args()
     if os.geteuid()==0:
@@ -72,6 +72,10 @@ def main():
         receipt["board_file_hashes"]={x:v.sha(board/"pynq-z2/A.0"/x) for x in ("board.xml","preset.xml","part0_pins.xml")}
     else:
         receipt["board_preset_limitation"]="Z7-LITE R11 candidate PL mapping; DDR/MIO preset not validated"
+    if a.simulate == "clock":
+        if a.sites != 1 or a.mask != 4:
+            emit(dict(receipt,status="NOT_RUN",error="CLOCK_POC_REQUIRES_ONE_SPI_SITE"));return 69
+        return simulate_clock(out,env,receipt,v)
     if a.simulate:
         env["PLASMA_SIM_SUITE"]=a.simulate
         return simulate(a,out,env,receipt,v,image_id)
@@ -175,6 +179,43 @@ def simulate(a,out,env,receipt,v,image_id):
         receipt.setdefault("error","NATIVE_SIM_FAILED")
     emit(receipt)
     return 0 if ok else 2
+
+def simulate_clock(out,env,receipt,v):
+    """Isolated native AMD clock PoC; no product image or hardware."""
+    log=out/"vivado.log"
+    rc=2
+    try:
+        with log.open("wb") as stream:
+            proc=subprocess.run(["bash","-c",'set -e; source "$1"; exec vivado -mode batch -notrace -nolog -nojournal -source "$2"',
+                "plasma-spi-clock",str(SETTINGS),str(PROJECT/"simulate_spi_clock.tcl")],
+                cwd=out,env=env,stdout=stream,stderr=subprocess.STDOUT,timeout=1650)
+        rc=proc.returncode
+    except (subprocess.TimeoutExpired,OSError) as exc:
+        receipt["error"]=type(exc).__name__
+    reports=out/"reports";reports.mkdir(exist_ok=True)
+    sims=list(out.glob("project/*.sim/sim_1/behav/xsim/simulate.log"))
+    text=sims[0].read_text(errors="replace") if len(sims)==1 else ""
+    lines=text.splitlines()
+    if text:
+        (reports/"spi_clock_native.rpt").write_text(text)
+        receipt["simulate_log_sha256"]=v.sha(sims[0])
+    receipt["vivado_exit_code"]=rc
+    if log.is_file():
+        receipt["log_sha256"]=v.sha(log)
+        receipt["diagnostics"]=[s[:300] for s in log.read_text(errors="replace").splitlines()
+                                if s.startswith(("ERROR:","CRITICAL WARNING:","SPI_CLOCK_"))][-20:]
+    checks=[s for s in lines if s.startswith("SPI_CLOCK_NATIVE_CHECK ")]
+    receipt["checks"]=checks
+    expected={(250,0),(32,0),(32,1),(32,2),(32,3),(25,0),(5,0),(1,0),(2,3)}
+    observed={(int(m[1]),int(m[2])) for s in checks
+              if (m:=re.fullmatch(r"SPI_CLOCK_NATIVE_CHECK div=(\d+) mode=(\d+) jedec=ffef4016 edges=\d+",s))}
+    passed=(rc==0 and lines.count("SPI_CLOCK_NATIVE_RESULT PASS")==1
+            and observed==expected and len(checks)==10
+            and not any(s.startswith(("Fatal:","FATAL","ERROR:")) for s in lines))
+    receipt.update(schema="plasma.fpga.spi_clock.native_poc.v1",suite="clock",
+                   status="SIM_PASS" if passed else "FAIL")
+    emit(receipt)
+    return 0 if passed else 2
 
 if __name__=="__main__":
     sys.exit(main())
