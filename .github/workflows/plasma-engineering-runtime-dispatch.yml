@@ -28,9 +28,7 @@ on:
       - "tools/engineering/access/plasma_codex_native_preflight.py"
       - "scripts/plasma_trusted_z2_ci_artifact.py"
       - "tools/engineering/runtime/plasma_trusted_z2_ci_artifact.py"
-      - "scripts/plasma_dispatch_run_tracking.cjs"
       - "tools/engineering/runtime/plasma_dispatch_run_tracking.cjs"
-      - "scripts/plasma_hosted_workflow_dispatch.cjs"
       - "tools/engineering/runtime/plasma_hosted_workflow_dispatch.cjs"
       - "scripts/plasma_host_observe.py"
       - "scripts/plasma_engineering_monitor.py"
@@ -74,9 +72,7 @@ on:
       - "tools/engineering/access/plasma_codex_native_preflight.py"
       - "scripts/plasma_trusted_z2_ci_artifact.py"
       - "tools/engineering/runtime/plasma_trusted_z2_ci_artifact.py"
-      - "scripts/plasma_dispatch_run_tracking.cjs"
       - "tools/engineering/runtime/plasma_dispatch_run_tracking.cjs"
-      - "scripts/plasma_hosted_workflow_dispatch.cjs"
       - "tools/engineering/runtime/plasma_hosted_workflow_dispatch.cjs"
       - "scripts/plasma_engineering_monitor.py"
       - "tools/engineering/monitoring/plasma_engineering_monitor.py"
@@ -224,7 +220,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
             try {
-              const {track} = require('./scripts/plasma_dispatch_run_tracking.cjs');
+              const {track} = require('./tools/engineering/runtime/plasma_dispatch_run_tracking.cjs');
               await track({github, context, core, env: process.env});
             } catch (_) {
               core.setFailed('PLASMA_RUN_TRACKING_FAILED');
@@ -265,7 +261,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
             try {
-              const {track} = require('./scripts/plasma_dispatch_run_tracking.cjs');
+              const {track} = require('./tools/engineering/runtime/plasma_dispatch_run_tracking.cjs');
               await track({github, context, core, env: process.env});
             } catch (_) {
               core.setFailed('PLASMA_RUN_TRACKING_FAILED');
@@ -525,7 +521,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           retries: 0
           script: |
-            const {dispatch} = require('./scripts/plasma_hosted_workflow_dispatch.cjs');
+            const {dispatch} = require('./tools/engineering/runtime/plasma_hosted_workflow_dispatch.cjs');
             const result = await dispatch({github, context, env: process.env, core});
             core.notice('WORKFLOW_DISPATCH_' + result);
             if (result !== 'ACCEPTED') core.setFailed('WORKFLOW_DISPATCH_' + result);

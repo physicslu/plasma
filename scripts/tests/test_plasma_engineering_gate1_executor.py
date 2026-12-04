@@ -12,6 +12,7 @@ import unittest
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/"scripts"))
 import plasma_engineering_dispatch_v1 as core
+sys.path.insert(0, str(ROOT / "tools/engineering/contracts"))
 import plasma_engineering_gate1_executor as gate
 
 POLICY=ROOT/"specs/engineering-dispatch/capabilities-v1.json"
@@ -168,7 +169,7 @@ class Gate1ExecutorContracts(unittest.TestCase):
             self.assertNotIn(forbidden,src)
 
     def test_offline_cli_never_runs_hardware(self):
-        cli=ROOT/"scripts/plasma_engineering_gate1_executor.py"
+        cli=ROOT/"tools/engineering/contracts/plasma_engineering_gate1_executor.py"
         result=subprocess.run([sys.executable,str(cli),"--work-order",str(EXAMPLE),
                "--policy",str(POLICY),"--executor","chatgpt"],
                capture_output=True,text=True,timeout=8)

@@ -77,7 +77,7 @@ def check() -> None:
         "needs.authorize.outputs.reviewed_sha",
         "runs-on: [self-hosted, linux, x64, plasma-codex]",
         "persist-credentials: false", "contents: read",
-        "bash scripts/plasma-codex-z2-readiness.sh",
+        "bash tools/engineering/diagnostics/plasma-codex-z2-readiness.sh",
     ):
         assert term in wf, term
     for term in ("StrictHostKeyChecking=yes", "UserKnownHostsFile=",
@@ -87,7 +87,7 @@ def check() -> None:
     for term in ("tmux -S", "attach-session -r", "chmod 0660",
                  "plasma-monitor", "PLASMA_Z2_READINESS_OUT"):
         assert term in sh, term
-    assert "python3 scripts/plasma-codex-z2-readiness.py --run" in inner
+    assert "python3 tools/engineering/diagnostics/plasma-codex-z2-readiness.py --run" in inner
     assert "PLASMA_Z2_READINESS_OUT" in inner
     for forbidden in ("pull_request_target:", "permissions: write-all",
                       "sudo ", "uhubctl -a", "docker.sock", "GITHUB_TOKEN:"):

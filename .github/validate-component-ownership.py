@@ -10,6 +10,7 @@ import json
 import re
 import subprocess
 from pathlib import Path
+from fnmatch import fnmatchcase
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / ".github/component-ownership.json"
@@ -149,10 +150,17 @@ def main():
     batches = [data["migration"]["pilot"], data["migration"]["batch2"], data["migration"]["batch3"]]
     mappings = [row for batch in batches for row in batch["mappings"]]
     require(len({row["legacy"] for row in mappings}) == len(mappings), "duplicate migration mapping")
+    active = {row["legacy"] for row in mappings if not row.get("retired", False)}
     require({row["source"] for row in data["inventory"] if row.get("entrypoint_kind") == "compatibility"}
-            == {row["legacy"] for row in mappings}, "unmapped compatibility entry")
+            == active, "unmapped compatibility entry")
     for mapping in mappings:
         old, new = mapping["legacy"], mapping["canonical"]
+        if mapping.get("retired", False):
+            require(mapping.get("retirement_reason") and old not in tracked and not (ROOT / old).exists(),
+                    "retired compatibility entry resurrected: " + old)
+            require(any(row["source"] == new and row.get("entrypoint_kind") == "canonical"
+                        for row in data["inventory"]), "retired entry lost canonical source: " + new)
+            continue
         row = next(x for x in data["inventory"] if x["source"] == old)
         require(row.get("canonical_source") == new, "migration mapping mismatch")
         require(not (ROOT / old).is_symlink() and not (ROOT / new).is_symlink(),
@@ -161,6 +169,7 @@ def main():
     batch2_regression(data["migration"]["batch2"])
     batch2_regression(data["migration"]["batch3"], run_cloud=False)
     batch3_dispositions(data)
+    rao4a_dispositions(data, mappings, tracked)
     unresolved = [row["source"] for row in data["inventory"] if row["component"] == "review"]
     print(f"RAO ownership: PASS ({len(tracked)} tracked source/entrypoint files; {len(closure)} Bootstrap inputs; "
           f"{len(required)} known product-capable scripts; {len(unresolved)} migration holds)")
@@ -173,7 +182,7 @@ def batch2_regression(batch, *, run_cloud=True):
     # for their behavior. The Cloud test below uses only temporary fake tools.
     for mapping in batch["mappings"]:
         old, new = mapping["legacy"], mapping["canonical"]
-        for path in (old, new):
+        for path in ((new,) if mapping.get("retired", False) else (old, new)):
             if path.endswith(".py"):
                 compile(text(path), path, "exec")
             elif path.endswith(".cjs"):
@@ -183,6 +192,8 @@ def batch2_regression(batch, *, run_cloud=True):
                 subprocess.run(["bash", "-n", str(ROOT / path)], check=True, timeout=5)
             require((ROOT / path).stat().st_mode & 0o777 == int(mapping["mode"][-3:], 8),
                     "entrypoint mode mismatch: " + path)
+        if mapping.get("retired", False):
+            continue
         source = text(old)
         if old.endswith(".py"):
             expected = ('#!/usr/bin/env python3\n'
@@ -203,10 +214,16 @@ def batch2_regression(batch, *, run_cloud=True):
                         'repo="$(cd "$(dirname "$script_path")/.." && pwd)"\n'
                         f'exec bash "$repo/{new}" "$@"\n')
         require(source == expected, "compatibility entrypoint changed: " + old)
+    retired = {mapping["legacy"] for mapping in batch["mappings"] if mapping.get("retired", False)}
+    active_count = len(batch["mappings"]) - len(retired)
     for route in batch["routing"]:
         source = text(route["workflow"])
         for old, new in route["pairs"]:
-            require(source.count(f'- "{old}"') == source.count(f'- "{new}"') > 0,
+            old_count, new_count = source.count(f'- "{old}"'), source.count(f'- "{new}"')
+            matching = [mapping["legacy"] for mapping in batch["mappings"]
+                        if fnmatchcase(mapping["legacy"], old)]
+            retired_route = bool(matching) and all(path in retired for path in matching)
+            require(new_count > 0 and (old_count == 0 if retired_route else old_count == new_count),
                     "canonical trigger parity missing: " + new)
     # The legacy Work Order deliberately continues to name the real, unmoved
     # login helper. Do not substitute a wrapper into its source allowance.
@@ -215,10 +232,10 @@ def batch2_regression(batch, *, run_cloud=True):
             "HIL A2 source allowance changed; review migration hold")
     if run_cloud:
         cloud_regression(batch["mappings"])
-        print(f'RAO-3A-2: {len(batch["mappings"])} fixed entrypoints, syntax, modes, routing and Cloud fixture PASS')
+        print(f'RAO-3A-2: {active_count} fixed entrypoints, {len(retired)} retired, syntax, modes, routing and Cloud fixture PASS')
     else:
         for mapping in batch["mappings"]:
-            if mapping.get("acceptance") == "existing offline module tests":
+            if mapping.get("retired", False) or mapping.get("acceptance") == "existing offline module tests":
                 continue  # Never invoke native inspection or resource operations here.
             def help_result(relative):
                 result = subprocess.run([sys.executable, "-B", str(ROOT / relative), "--help"],
@@ -227,7 +244,7 @@ def batch2_regression(batch, *, run_cloud=True):
             legacy, canonical = help_result(mapping["legacy"]), help_result(mapping["canonical"])
             require(legacy == canonical and legacy[0] == 0 and not legacy[2],
                     "offline CLI help parity: " + mapping["legacy"])
-        print(f'{batch["id"]}: {len(batch["mappings"])} fixed entrypoints, syntax, modes, routing and CLI help PASS')
+        print(f'{batch["id"]}: {active_count} fixed entrypoints, {len(retired)} retired, syntax, modes, routing and applicable CLI help PASS')
 
 
 def batch3_dispositions(data):
@@ -249,6 +266,30 @@ def batch3_dispositions(data):
         require((ROOT / source).is_file() and not (ROOT / source).is_symlink(),
                 "retained source missing: " + source)
     print(f"RAO-3A-3 disposition coverage: {len(moved)} moved + {len(retained)} retained = {len(deferred)}")
+
+
+def rao4a_dispositions(data, mappings, tracked):
+    # Historical migration records remain intact; this is descriptive coverage,
+    # not an execution allowlist, a source-version pin or another approval gate.
+    review = data["migration"]["rao4a"]
+    original = {item["source"] for item in data["migration"]["batch3"]["retained"]}
+    all_wrappers = {item["legacy"] for item in mappings}
+    retired = {item["legacy"] for item in mappings if item.get("retired", False)}
+    retained = review["retained"]
+    paths = {item["source"] for item in retained}
+    require(len(all_wrappers) == 36 and len(original) == 15 and not all_wrappers & original,
+            "RAO-4A baseline coverage mismatch")
+    require(len(paths) == len(retained) and paths == (all_wrappers - retired) | original
+            and not paths & retired, "RAO-4A incomplete or duplicate disposition")
+    require(not retired & tracked and paths <= tracked,
+            "RAO-4A retired/retained path drift")
+    for item in retained:
+        require(item["kind"] == ("original" if item["source"] in original else "compatibility")
+                and all(item.get(key) for key in ("constraint", "reason", "removal_boundary")),
+                "RAO-4A missing retention evidence: " + item["source"])
+    print(f"RAO-4A disposition coverage: {len(retired)} retired wrappers + "
+          f"{len(paths - original)} retained entrypoints + {len(original)} original sources = "
+          f"{len(all_wrappers | original)}")
 
 
 def cloud_regression(mappings):

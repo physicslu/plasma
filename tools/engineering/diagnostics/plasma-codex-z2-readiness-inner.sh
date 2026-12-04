@@ -10,7 +10,7 @@ echo "Only sanitized stage status is displayed; no credentials/hosts/serial data
 echo "Starting fixed, limited read-only PS/PL sysfs/state checks."
 set +e
 timeout --signal=TERM --kill-after=5s 125s \
-  python3 scripts/plasma-codex-z2-readiness.py --run
+  python3 tools/engineering/diagnostics/plasma-codex-z2-readiness.py --run
 rc=$?
 set -e
 printf '%s\n' "$rc" > "$out/exit_code"

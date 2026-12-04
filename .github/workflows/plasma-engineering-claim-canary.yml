@@ -7,9 +7,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/plasma-engineering-claim-canary.yml"
-      - "scripts/plasma_engineering_claim_canary.py"
       - "tools/engineering/contracts/plasma_engineering_claim_canary.py"
-      - "scripts/plasma_engineering_dispatch_gate1d.py"
       - "tools/engineering/contracts/plasma_engineering_dispatch_gate1d.py"
       - "scripts/tests/test_plasma_engineering_claim_canary.py"
       - "docs/development/plasma-engineering-claim-canary.md"
@@ -17,9 +15,7 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/plasma-engineering-claim-canary.yml"
-      - "scripts/plasma_engineering_claim_canary.py"
       - "tools/engineering/contracts/plasma_engineering_claim_canary.py"
-      - "scripts/plasma_engineering_dispatch_gate1d.py"
       - "tools/engineering/contracts/plasma_engineering_dispatch_gate1d.py"
       - "scripts/tests/test_plasma_engineering_claim_canary.py"
       - "docs/development/plasma-engineering-claim-canary.md"
@@ -42,7 +38,7 @@ jobs:
           persist-credentials: false
       - name: Offline-only negative canary contract
         run: |
-          python3 -m py_compile scripts/plasma_engineering_claim_canary.py scripts/tests/test_plasma_engineering_claim_canary.py
+          python3 -m py_compile tools/engineering/contracts/plasma_engineering_claim_canary.py scripts/tests/test_plasma_engineering_claim_canary.py
           python3 scripts/tests/test_plasma_engineering_claim_canary.py
 
   authorize:
@@ -66,7 +62,7 @@ jobs:
           persist-credentials: false
       - name: Verify trusted owner, exact issue and immutable source
         run: |
-          python3 scripts/plasma_engineering_claim_canary.py authorize --event "$GITHUB_EVENT_PATH"
+          python3 tools/engineering/contracts/plasma_engineering_claim_canary.py authorize --event "$GITHUB_EVENT_PATH"
 
   canary:
     needs: authorize
@@ -89,7 +85,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -m 0700 -p "$RUNNER_TEMP/plasma-claim-canary-$GITHUB_RUN_ID"
-          python3 scripts/plasma_engineering_claim_canary.py run \
+          python3 tools/engineering/contracts/plasma_engineering_claim_canary.py run \
             --event "$GITHUB_EVENT_PATH" \
             --proposal specs/engineering-dispatch/claim-protection-ruleset-v1.json \
             --report "$RUNNER_TEMP/plasma-claim-canary-$GITHUB_RUN_ID/report.json"

@@ -84,7 +84,7 @@ def check() -> None:
         "test \"$(id -un)\" = plasma-codex",
         "test \"$RUNNER_NAME\" = SWPC-plasma-codex",
         "persist-credentials: false", "contents: read",
-        "python3 scripts/plasma-codex-hil-tool-inventory.py --json",
+        "python3 tools/engineering/diagnostics/plasma-codex-hil-tool-inventory.py --json",
         "sha256sum",
     ):
         assert required in workflow, f"missing workflow invariant: {required}"
