@@ -226,7 +226,19 @@ class CatalogSqliteShadowRepository:
         metadata: dict[str, Any],
         rows: list[tuple[str, str, str, str | None]],
     ) -> str:
-        return _digest({"metadata": metadata, "rows": rows})
+        # Canonical sorted-key JSON is exactly {"metadata":...,"rows":[...]}.
+        # Hash one row at a time to avoid retaining a second full Catalog JSON
+        # string and its UTF-8 copy on the repeated product read path.
+        digest = hashlib.sha256()
+        digest.update(b'{"metadata":')
+        digest.update(_encoded(metadata).encode("utf-8"))
+        digest.update(b',"rows":[')
+        for index, row in enumerate(rows):
+            if index:
+                digest.update(b",")
+            digest.update(_encoded(row).encode("utf-8"))
+        digest.update(b"]}")
+        return digest.hexdigest()
 
     @classmethod
     def _read_revision(

@@ -595,6 +595,9 @@ def remove_release_venv(runtime: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    staging = commands.add_parser("stage-source")
+    staging.add_argument("--project", type=Path, required=True)
+    staging.add_argument("--output", type=Path, required=True)
     builder = commands.add_parser("build")
     builder.add_argument("--project", type=Path, required=True)
     builder.add_argument("--wheelhouse", type=Path, required=True)
@@ -616,7 +619,9 @@ def main() -> None:
     smoke_parser.add_argument("--venv", type=Path, required=True)
     smoke_parser.add_argument("--launcher", type=Path)
     args = parser.parse_args()
-    if args.command == "build":
+    if args.command == "stage-source":
+        stage_product_source(args.project.resolve(), args.output.resolve())
+    elif args.command == "build":
         if args.resolved_inputs is None:
             build(args.project, args.wheelhouse)
         else:

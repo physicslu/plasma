@@ -12,7 +12,7 @@ from unittest.mock import patch
 import pytest
 
 from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository
-from plasma_web import catalog_sqlite_repository as catalog_repository_module
+from plasma_web import catalog_engineering_repository as engineering_repository_module
 from plasma_web.device_catalog import (
     DeviceCatalog,
     DeviceCatalogIntegrityError,
@@ -1428,13 +1428,13 @@ def test_official_exact_source_requires_manufacturer_https_and_bounded_redirect(
         def read(self, limit: int):
             assert limit <= 5_000_001
             return b"<html>STM32F103T8U6</html>"
-    monkeypatch.setattr(catalog_repository_module, "urlopen",
+    monkeypatch.setattr(engineering_repository_module, "urlopen",
                         lambda request, timeout: Response(request.full_url))
     assert CatalogSqliteShadowRepository._fetch_official_exact_source(url) == b"<html>STM32F103T8U6</html>"
     with pytest.raises(DeviceCatalogIntegrityError, match="outside admitted manufacturer scope"):
         CatalogSqliteShadowRepository._fetch_official_exact_source(
             "https://example.test/en/microcontrollers-microprocessors/stm32f103t8.html")
-    monkeypatch.setattr(catalog_repository_module, "urlopen",
+    monkeypatch.setattr(engineering_repository_module, "urlopen",
                         lambda request, timeout: Response("https://example.test/forged.html"))
     with pytest.raises(DeviceCatalogIntegrityError, match="redirected outside manufacturer scope"):
         CatalogSqliteShadowRepository._fetch_official_exact_source(url)
@@ -2188,3 +2188,11 @@ def test_stm32f2_105_isolated_sqlite_import_stage_publish_rollback(tmp_path: Pat
     assert all(after.qualifications[key] == value for key, value in prior.items())
     repo.rollback(initial, actor="f2-test")
     assert repo.read_active().revision_sha256 == initial
+
+
+def test_catalog_fingerprint_streaming_preserves_canonical_digest():
+    from plasma_web.catalog_sqlite_repository import _digest
+    for metadata, rows in [({}, []), ({"vendor": "測試", "count": 2},
+                            [("st", "abc", '{"x":"\\n"}', None),
+                             ("nxp", "xyz", '{"x":"µ"}', "{}")])]:
+        assert CatalogSqliteShadowRepository._fingerprint(metadata, rows) == _digest({"metadata": metadata, "rows": rows})

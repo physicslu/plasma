@@ -142,6 +142,8 @@ class RenderDeploymentContractTests(unittest.TestCase):
         self.assertIn("npm run build:product", script)
         self.assertIn("dist/standalone/server.js", script)
         self.assertIn("publish-catalog", script)
+        self.assertIn("stage-source", script)
+        self.assertIn('"${stage}/source[controller]"', script)
         self.assertIn("product-revision.json", script)
 
     def test_render_uses_built_in_mock_ppu_config(self) -> None:
