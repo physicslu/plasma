@@ -1312,43 +1312,204 @@
       },
       "mcu/STM32G491V(C-E)Tx.xml": {
         "git_blob_sha1": "a04f9a00c77e25860360e857e4470f1ec9209114",
-        "status": "pending_content_review"
+        "status": "observed",
+        "package": "LQFP100",
+        "die": "479",
+        "flash_kib": [
+          256,
+          512
+        ],
+        "ram_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "76",
+            "signal": true
+          },
+          "PA14": {
+            "position": "77",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32G4A1CETx.xml": {
         "git_blob_sha1": "41fb1faa1f238bea5a454be60e4f82fef04c39bd",
-        "status": "pending_content_review"
+        "status": "observed",
+        "package": "LQFP48",
+        "die": "479",
+        "flash_kib": [
+          512
+        ],
+        "ram_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "37",
+            "signal": true
+          },
+          "PA14": {
+            "position": "38",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32G4A1CEUx.xml": {
         "git_blob_sha1": "5d709bc22ec525aef9da90dbf5d969360ef619e2",
-        "status": "pending_content_review"
+        "status": "observed",
+        "package": "UFQFPN48",
+        "die": "479",
+        "flash_kib": [
+          512
+        ],
+        "ram_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "36",
+            "signal": true
+          },
+          "PA14": {
+            "position": "37",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32G4A1KEUx.xml": {
         "git_blob_sha1": "2d2838da5f4196d0192fc3a28073572e80877c24",
-        "status": "pending_content_review"
+        "status": "observed",
+        "package": "UFQFPN32",
+        "die": "479",
+        "flash_kib": [
+          512
+        ],
+        "ram_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "23",
+            "signal": true
+          },
+          "PA14": {
+            "position": "24",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32G4A1MESx.xml": {
         "git_blob_sha1": "dc070a0cd9e9ca748c32d72a1dba4851984eae5b",
-        "status": "pending_content_review"
+        "status": "observed",
+        "package": "LQFP80",
+        "die": "479",
+        "flash_kib": [
+          512
+        ],
+        "ram_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "63",
+            "signal": true
+          },
+          "PA14": {
+            "position": "64",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32G4A1METx.xml": {
         "git_blob_sha1": "35b695642fb91b23141359bd704b329ad2f01e30",
-        "status": "pending_content_review"
+        "status": "observed",
+        "package": "LQFP80",
+        "die": "479",
+        "flash_kib": [
+          512
+        ],
+        "ram_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "63",
+            "signal": true
+          },
+          "PA14": {
+            "position": "64",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32G4A1REIx.xml": {
         "git_blob_sha1": "87c3b9ae204613af890a1e330c299653470b7b81",
-        "status": "pending_content_review"
+        "status": "observed",
+        "package": "UFBGA64",
+        "die": "479",
+        "flash_kib": [
+          512
+        ],
+        "ram_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "C7",
+            "signal": true
+          },
+          "PA14": {
+            "position": "C6",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32G4A1RETx.xml": {
         "git_blob_sha1": "d2d8b9e017ada6739c9b987b6b6d61c03625b2ff",
-        "status": "pending_content_review"
+        "status": "observed",
+        "package": "LQFP64",
+        "die": "479",
+        "flash_kib": [
+          512
+        ],
+        "ram_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "49",
+            "signal": true
+          },
+          "PA14": {
+            "position": "50",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32G4A1REYx.xml": {
         "git_blob_sha1": "33e763e9225c4dad1c346cffa7c9e5e4a468bceb",
-        "status": "pending_content_review"
+        "status": "observed",
+        "package": "WLCSP64",
+        "die": "479",
+        "flash_kib": [
+          512
+        ],
+        "ram_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "C3",
+            "signal": true
+          },
+          "PA14": {
+            "position": "C4",
+            "signal": true
+          }
+        }
       },
       "mcu/STM32G4A1VETx.xml": {
         "git_blob_sha1": "3771a804c543d085b45d788cf1f656b2ec1067e9",
-        "status": "pending_content_review"
+        "status": "observed",
+        "package": "LQFP100",
+        "die": "479",
+        "flash_kib": [
+          512
+        ],
+        "ram_kib": 128,
+        "pins": {
+          "PA13": {
+            "position": "76",
+            "signal": true
+          },
+          "PA14": {
+            "position": "77",
+            "signal": true
+          }
+        }
       }
     }
   },
@@ -1371,7 +1532,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf#document=DS12589;revision=6;table=101;identity=stm32g4-phase4.9b-official-st-discovery-2026-09-10-retained-20260910T003814Z-3c74395a",
       "pin_source": "mcu/STM32G431C(6-8-B)Tx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431C6U6",
@@ -1385,7 +1547,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf#document=DS12589;revision=6;table=101;identity=stm32g4-phase4.9b-official-st-discovery-2026-09-10-retained-20260910T003814Z-3c74395a",
       "pin_source": "mcu/STM32G431C(6-8-B)Ux.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431C8T3",
@@ -1399,7 +1562,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431C(6-8-B)Tx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431C8T3TR",
@@ -1413,7 +1577,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431C(6-8-B)Tx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431C8T6",
@@ -1427,7 +1592,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431C(6-8-B)Tx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431C8T6TR",
@@ -1441,7 +1607,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431C(6-8-B)Tx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431C8U3",
@@ -1455,7 +1622,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431C(6-8-B)Ux.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431C8U6",
@@ -1469,7 +1637,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431C(6-8-B)Ux.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431CBT3",
@@ -1483,7 +1652,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431C(6-8-B)Tx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431CBT3TR",
@@ -1497,7 +1667,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431C(6-8-B)Tx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431CBT6",
@@ -1511,7 +1682,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431C(6-8-B)Tx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431CBT6TR",
@@ -1525,7 +1697,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431C(6-8-B)Tx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431CBU3",
@@ -1539,7 +1712,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431C(6-8-B)Ux.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431CBU3TR",
@@ -1553,7 +1727,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431C(6-8-B)Ux.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431CBU6",
@@ -1567,7 +1742,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431C(6-8-B)Ux.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431CBU6TR",
@@ -1581,7 +1757,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431C(6-8-B)Ux.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431CBY3TR",
@@ -1595,7 +1772,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431CBYx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431CBY6TR",
@@ -1609,7 +1787,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431CBYx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431K6T6",
@@ -1623,7 +1802,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431K(6-8-B)Tx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431K6U3",
@@ -1637,7 +1817,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431K(6-8-B)Ux.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431K6U6",
@@ -1651,7 +1832,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431K(6-8-B)Ux.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431K8T3",
@@ -1665,7 +1847,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431K(6-8-B)Tx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431K8T3TR",
@@ -1679,7 +1862,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431K(6-8-B)Tx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431K8T6",
@@ -1693,7 +1877,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431K(6-8-B)Tx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431K8T6TR",
@@ -1707,7 +1892,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431K(6-8-B)Tx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431K8U6",
@@ -1721,7 +1907,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431K(6-8-B)Ux.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431K8U6TR",
@@ -1735,7 +1922,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431K(6-8-B)Ux.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431KBT3",
@@ -1749,7 +1937,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431K(6-8-B)Tx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431KBT3TR",
@@ -1763,7 +1952,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431K(6-8-B)Tx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431KBT6",
@@ -1777,7 +1967,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431K(6-8-B)Tx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431KBT6TR",
@@ -1791,7 +1982,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431K(6-8-B)Tx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431KBU3",
@@ -1805,7 +1997,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431K(6-8-B)Ux.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431KBU3TR",
@@ -1819,7 +2012,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431K(6-8-B)Ux.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431KBU6",
@@ -1833,7 +2027,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431K(6-8-B)Ux.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431KBU6TR",
@@ -1847,7 +2042,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431K(6-8-B)Ux.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431M6T6",
@@ -1861,7 +2057,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431M(6-8-B)Tx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431M8T6",
@@ -1875,7 +2072,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431M(6-8-B)Tx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431MBT3",
@@ -1889,7 +2087,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431M(6-8-B)Tx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431MBT6",
@@ -1903,7 +2102,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431M(6-8-B)Tx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431R6I6",
@@ -1917,7 +2117,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431R(6-8-B)Ix.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431R6T6",
@@ -1931,7 +2132,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431R(6-8-B)Tx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431R8I6",
@@ -1945,7 +2147,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431R(6-8-B)Ix.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431R8T3",
@@ -1959,7 +2162,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431R(6-8-B)Tx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431R8T6",
@@ -1973,7 +2177,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431R(6-8-B)Tx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431R8T6TR",
@@ -1987,7 +2192,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431R(6-8-B)Tx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431RBI3",
@@ -2001,7 +2207,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431R(6-8-B)Ix.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431RBI3TR",
@@ -2015,7 +2222,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431R(6-8-B)Ix.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431RBI6",
@@ -2029,7 +2237,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431R(6-8-B)Ix.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431RBI6TR",
@@ -2043,7 +2252,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431R(6-8-B)Ix.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431RBT3",
@@ -2057,7 +2267,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431R(6-8-B)Tx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431RBT3TR",
@@ -2071,7 +2282,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431R(6-8-B)Tx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431RBT6",
@@ -2085,7 +2297,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431R(6-8-B)Tx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431RBT6TR",
@@ -2099,7 +2312,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431R(6-8-B)Tx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431V6T6",
@@ -2113,7 +2327,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431V(6-8-B)Tx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431V8T6",
@@ -2127,7 +2342,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431V(6-8-B)Tx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G431VBT6",
@@ -2141,7 +2357,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g431c6.pdf",
       "pin_source": "mcu/STM32G431V(6-8-B)Tx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G441CBT6",
@@ -2155,7 +2372,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g441cb.pdf#document=DS12960;revision=5;table=101;identity=stm32g4-phase4.9b-official-st-discovery-2026-09-10-retained-20260910T003814Z-3c74395a",
       "pin_source": "mcu/STM32G441CBTx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G441CBU6",
@@ -2169,7 +2387,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g441cb.pdf#document=DS12960;revision=5;table=101;identity=stm32g4-phase4.9b-official-st-discovery-2026-09-10-retained-20260910T003814Z-3c74395a",
       "pin_source": "mcu/STM32G441CBUx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G441CBY6TR",
@@ -2183,7 +2402,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g441cb.pdf#document=DS12960;revision=5;table=101;identity=stm32g4-phase4.9b-official-st-discovery-2026-09-10-retained-20260910T003814Z-3c74395a",
       "pin_source": "mcu/STM32G441CBYx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G441KBT6",
@@ -2197,7 +2417,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g441cb.pdf",
       "pin_source": "mcu/STM32G441KBTx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G441KBU6",
@@ -2211,7 +2432,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g441cb.pdf",
       "pin_source": "mcu/STM32G441KBUx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G441MBT6",
@@ -2225,7 +2447,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g441cb.pdf",
       "pin_source": "mcu/STM32G441MBTx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G441RBI6",
@@ -2239,7 +2462,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g441cb.pdf",
       "pin_source": "mcu/STM32G441RBIx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G441RBI6TR",
@@ -2253,7 +2477,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g441cb.pdf",
       "pin_source": "mcu/STM32G441RBIx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G441RBT6",
@@ -2267,7 +2492,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g441cb.pdf",
       "pin_source": "mcu/STM32G441RBTx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G441VBT6",
@@ -2281,7 +2507,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g441cb.pdf",
       "pin_source": "mcu/STM32G441VBTx.xml",
-      "device_id": "0x468"
+      "device_id": "0x468",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473CBT3",
@@ -2295,7 +2522,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf#document=DS12712;revision=5;table=119;identity=stm32g4-phase4.9b-official-st-discovery-2026-09-10-retained-20260910T003814Z-3c74395a",
       "pin_source": "mcu/STM32G473C(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473CBT6",
@@ -2309,7 +2537,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf#document=DS12712;revision=5;table=119;identity=stm32g4-phase4.9b-official-st-discovery-2026-09-10-retained-20260910T003814Z-3c74395a",
       "pin_source": "mcu/STM32G473C(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473CBU6",
@@ -2323,7 +2552,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf#document=DS12712;revision=5;table=119;identity=stm32g4-phase4.9b-official-st-discovery-2026-09-10-retained-20260910T003814Z-3c74395a",
       "pin_source": "mcu/STM32G473C(B-C-E)Ux.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473CCT3",
@@ -2337,7 +2567,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473C(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473CCT3TR",
@@ -2351,7 +2582,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473C(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473CCT6TR",
@@ -2365,7 +2597,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473C(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473CCU3",
@@ -2379,7 +2612,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473C(B-C-E)Ux.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473CCU3TR",
@@ -2393,7 +2627,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473C(B-C-E)Ux.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473CCU6",
@@ -2407,7 +2642,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473C(B-C-E)Ux.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473CCU6TR",
@@ -2421,7 +2657,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473C(B-C-E)Ux.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473CET3",
@@ -2435,7 +2672,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473C(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473CET3TR",
@@ -2449,7 +2687,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473C(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473CET6",
@@ -2463,7 +2702,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473C(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473CEU3",
@@ -2477,7 +2717,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473C(B-C-E)Ux.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473CEU3TR",
@@ -2491,7 +2732,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473C(B-C-E)Ux.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473CEU6",
@@ -2505,7 +2747,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473C(B-C-E)Ux.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473CEU6TR",
@@ -2519,7 +2762,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473C(B-C-E)Ux.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473MBT3",
@@ -2533,7 +2777,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473M(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473MBT3TR",
@@ -2547,7 +2792,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473M(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473MBT6",
@@ -2561,7 +2807,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473M(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473MCT3",
@@ -2575,7 +2822,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473M(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473MCT3TR",
@@ -2589,7 +2837,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473M(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473MCT6",
@@ -2603,7 +2852,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473M(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473MCT6TR",
@@ -2617,7 +2867,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473M(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473MET3",
@@ -2631,7 +2882,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473M(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473MET6",
@@ -2645,7 +2897,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473M(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473MEY3TR",
@@ -2659,7 +2912,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473MEYx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473MEY6TR",
@@ -2673,7 +2927,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473MEYx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473PBI6",
@@ -2687,7 +2942,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473P(B-C-E)Ix.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473PCI6",
@@ -2701,7 +2957,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473P(B-C-E)Ix.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473PEI6",
@@ -2715,7 +2972,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473P(B-C-E)Ix.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473QBT6",
@@ -2729,7 +2987,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473Q(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473QCT3",
@@ -2743,7 +3002,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473Q(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473QCT3TR",
@@ -2757,7 +3017,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473Q(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473QCT6",
@@ -2771,7 +3032,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473Q(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473QET6",
@@ -2785,7 +3047,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473Q(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473QET6TR",
@@ -2799,7 +3062,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473Q(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473RBT6",
@@ -2813,7 +3077,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473R(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473RBT6TR",
@@ -2827,7 +3092,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473R(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473RCT6",
@@ -2841,7 +3107,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473R(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473RCT6TR",
@@ -2855,7 +3122,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473R(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473RET3",
@@ -2869,7 +3137,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473R(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473RET3TR",
@@ -2883,7 +3152,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473R(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473RET6",
@@ -2897,7 +3167,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473R(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473RET6TR",
@@ -2911,7 +3182,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473R(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473VBH3",
@@ -2925,7 +3197,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473V(B-C-E)Hx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473VBH6",
@@ -2939,7 +3212,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473V(B-C-E)Hx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473VBT6",
@@ -2953,7 +3227,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473V(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473VCH3",
@@ -2967,7 +3242,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473V(B-C-E)Hx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473VCH3TR",
@@ -2981,7 +3257,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473V(B-C-E)Hx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473VCH6",
@@ -2995,7 +3272,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473V(B-C-E)Hx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473VCT3",
@@ -3009,7 +3287,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473V(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473VCT3TR",
@@ -3023,7 +3302,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473V(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473VCT6",
@@ -3037,7 +3317,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473V(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473VCT6TR",
@@ -3051,7 +3332,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473V(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473VEH3",
@@ -3065,7 +3347,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473V(B-C-E)Hx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473VEH6",
@@ -3079,7 +3362,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473V(B-C-E)Hx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473VEH6TR",
@@ -3093,7 +3377,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473V(B-C-E)Hx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473VET3",
@@ -3107,7 +3392,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473V(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473VET6",
@@ -3121,7 +3407,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473V(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G473VET6TR",
@@ -3135,7 +3422,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g473cb.pdf",
       "pin_source": "mcu/STM32G473V(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474CBT3",
@@ -3149,7 +3437,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf#document=DS12288;revision=6;table=124;identity=stm32g4-phase4.9b-official-st-discovery-2026-09-10-retained-20260910T003814Z-3c74395a",
       "pin_source": "mcu/STM32G474C(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474CBT3TR",
@@ -3163,7 +3452,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf#document=DS12288;revision=6;table=124;identity=stm32g4-phase4.9b-official-st-discovery-2026-09-10-retained-20260910T003814Z-3c74395a",
       "pin_source": "mcu/STM32G474C(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474CBT6TR",
@@ -3177,7 +3467,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf#document=DS12288;revision=6;table=124;identity=stm32g4-phase4.9b-official-st-discovery-2026-09-10-retained-20260910T003814Z-3c74395a",
       "pin_source": "mcu/STM32G474C(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474CBU6",
@@ -3191,7 +3482,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf#document=DS12288;revision=6;table=124;identity=stm32g4-phase4.9b-official-st-discovery-2026-09-10-retained-20260910T003814Z-3c74395a",
       "pin_source": "mcu/STM32G474C(B-C-E)Ux.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474CCT3",
@@ -3205,7 +3497,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474C(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474CCT3TR",
@@ -3219,7 +3512,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474C(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474CCT6",
@@ -3233,7 +3527,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474C(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474CCT6TR",
@@ -3247,7 +3542,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474C(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474CCU3",
@@ -3261,7 +3557,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474C(B-C-E)Ux.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474CCU6",
@@ -3275,7 +3572,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474C(B-C-E)Ux.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474CET3",
@@ -3289,7 +3587,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474C(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474CET3TR",
@@ -3303,7 +3602,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474C(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474CET6",
@@ -3317,7 +3617,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474C(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474CEU3",
@@ -3331,7 +3632,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474C(B-C-E)Ux.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474CEU3TR",
@@ -3345,7 +3647,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474C(B-C-E)Ux.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474CEU6",
@@ -3359,7 +3662,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474C(B-C-E)Ux.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474CEU6TR",
@@ -3373,7 +3677,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474C(B-C-E)Ux.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474MBT3",
@@ -3387,7 +3692,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474M(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474MBT3TR",
@@ -3401,7 +3707,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474M(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474MBT6",
@@ -3415,7 +3722,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474M(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474MBT6TR",
@@ -3429,7 +3737,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474M(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474MCT3",
@@ -3443,7 +3752,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474M(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474MCT3TR",
@@ -3457,7 +3767,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474M(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474MCT6",
@@ -3471,7 +3782,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474M(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474MCT6TR",
@@ -3485,7 +3797,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474M(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474MET3",
@@ -3499,7 +3812,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474M(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474MET3TR",
@@ -3513,7 +3827,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474M(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474MET6",
@@ -3527,7 +3842,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474M(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474MET6TR",
@@ -3541,7 +3857,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474M(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474MEY3TR",
@@ -3555,7 +3872,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474MEYx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474MEY6TR",
@@ -3569,7 +3887,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474MEYx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474PBI6",
@@ -3583,7 +3902,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474P(B-C-E)Ix.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474PCI6",
@@ -3597,7 +3917,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474P(B-C-E)Ix.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474PEI6",
@@ -3611,7 +3932,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474P(B-C-E)Ix.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474PEI6TR",
@@ -3625,7 +3947,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474P(B-C-E)Ix.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474QBT6",
@@ -3639,7 +3962,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474Q(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474QCT6",
@@ -3653,7 +3977,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474Q(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474QET6",
@@ -3667,7 +3992,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474Q(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474QET6TR",
@@ -3681,7 +4007,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474Q(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474RBT3",
@@ -3695,7 +4022,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474R(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474RBT3TR",
@@ -3709,7 +4037,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474R(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474RBT6",
@@ -3723,7 +4052,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474R(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474RBT6TR",
@@ -3737,7 +4067,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474R(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474RCT3",
@@ -3751,7 +4082,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474R(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474RCT3TR",
@@ -3765,7 +4097,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474R(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474RCT6",
@@ -3779,7 +4112,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474R(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474RCT6TR",
@@ -3793,7 +4127,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474R(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474RET3",
@@ -3807,7 +4142,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474R(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474RET3TR",
@@ -3821,7 +4157,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474R(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474RET6",
@@ -3835,7 +4172,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474R(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474RET6TR",
@@ -3849,7 +4187,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474R(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474VBH6",
@@ -3863,7 +4202,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474V(B-C-E)Hx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474VBT3",
@@ -3877,7 +4217,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474V(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474VBT3TR",
@@ -3891,7 +4232,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474V(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474VBT6",
@@ -3905,7 +4247,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474V(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474VCH3",
@@ -3919,7 +4262,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474V(B-C-E)Hx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474VCH3TR",
@@ -3933,7 +4277,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474V(B-C-E)Hx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474VCH6",
@@ -3947,7 +4292,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474V(B-C-E)Hx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474VCT3TR",
@@ -3961,7 +4307,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474V(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474VCT6",
@@ -3975,7 +4322,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474V(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474VCT6TR",
@@ -3989,7 +4337,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474V(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474VEH3",
@@ -4003,7 +4352,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474V(B-C-E)Hx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474VEH6",
@@ -4017,7 +4367,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474V(B-C-E)Hx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474VET3",
@@ -4031,7 +4382,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474V(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474VET3TR",
@@ -4045,7 +4397,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474V(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474VET6",
@@ -4059,7 +4412,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474V(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G474VET6TR",
@@ -4073,7 +4427,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g474cb.pdf",
       "pin_source": "mcu/STM32G474V(B-C-E)Tx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G483CET3",
@@ -4087,7 +4442,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g483ce.pdf#document=DS12997;revision=4;table=119;identity=stm32g4-phase4.9b-official-st-discovery-2026-09-10-retained-20260910T003814Z-3c74395a",
       "pin_source": "mcu/STM32G483CETx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G483CET6",
@@ -4101,7 +4457,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g483ce.pdf#document=DS12997;revision=4;table=119;identity=stm32g4-phase4.9b-official-st-discovery-2026-09-10-retained-20260910T003814Z-3c74395a",
       "pin_source": "mcu/STM32G483CETx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G483CEU6",
@@ -4115,7 +4472,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g483ce.pdf#document=DS12997;revision=4;table=119;identity=stm32g4-phase4.9b-official-st-discovery-2026-09-10-retained-20260910T003814Z-3c74395a",
       "pin_source": "mcu/STM32G483CEUx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G483MET6",
@@ -4129,7 +4487,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g483ce.pdf",
       "pin_source": "mcu/STM32G483METx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G483MEY6TR",
@@ -4143,7 +4502,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g483ce.pdf",
       "pin_source": "mcu/STM32G483MEYx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G483PEI6",
@@ -4157,7 +4517,10 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g483ce.pdf",
       "pin_source": "mcu/STM32G483PEIx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": [
+        "package_mismatch:UFBGA121"
+      ]
     },
     {
       "icpn": "STM32G483QET6",
@@ -4171,7 +4534,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g483ce.pdf",
       "pin_source": "mcu/STM32G483QETx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G483RET6",
@@ -4185,7 +4549,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g483ce.pdf",
       "pin_source": "mcu/STM32G483RETx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G483VEH6",
@@ -4199,7 +4564,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g483ce.pdf",
       "pin_source": "mcu/STM32G483VEHx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G483VET3",
@@ -4213,7 +4579,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g483ce.pdf",
       "pin_source": "mcu/STM32G483VETx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G483VET3TR",
@@ -4227,7 +4594,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g483ce.pdf",
       "pin_source": "mcu/STM32G483VETx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G483VET6",
@@ -4241,7 +4609,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g483ce.pdf",
       "pin_source": "mcu/STM32G483VETx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G484CET6",
@@ -4255,7 +4624,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g484ce.pdf#document=DS12983;revision=5;table=123;identity=stm32g4-phase4.9b-official-st-discovery-2026-09-10-retained-20260910T003814Z-3c74395a",
       "pin_source": "mcu/STM32G484CETx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G484CEU3",
@@ -4269,7 +4639,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g484ce.pdf#document=DS12983;revision=5;table=123;identity=stm32g4-phase4.9b-official-st-discovery-2026-09-10-retained-20260910T003814Z-3c74395a",
       "pin_source": "mcu/STM32G484CEUx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G484CEU6",
@@ -4283,7 +4654,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g484ce.pdf#document=DS12983;revision=5;table=123;identity=stm32g4-phase4.9b-official-st-discovery-2026-09-10-retained-20260910T003814Z-3c74395a",
       "pin_source": "mcu/STM32G484CEUx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G484MET6",
@@ -4297,7 +4669,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g484ce.pdf",
       "pin_source": "mcu/STM32G484METx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G484MEY3TR",
@@ -4311,7 +4684,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g484ce.pdf",
       "pin_source": "mcu/STM32G484MEYx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G484MEY6TR",
@@ -4325,7 +4699,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g484ce.pdf",
       "pin_source": "mcu/STM32G484MEYx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G484PEI6",
@@ -4339,7 +4714,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g484ce.pdf#exception=DS12983 Rev 5 Section 6.9 UFBGA121 package information",
       "pin_source": "mcu/STM32G484PEIx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G484QET3",
@@ -4353,7 +4729,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g484ce.pdf",
       "pin_source": "mcu/STM32G484QETx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G484QET6",
@@ -4367,7 +4744,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g484ce.pdf",
       "pin_source": "mcu/STM32G484QETx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G484QET6TR",
@@ -4381,7 +4759,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g484ce.pdf",
       "pin_source": "mcu/STM32G484QETx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G484RET3",
@@ -4395,7 +4774,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g484ce.pdf",
       "pin_source": "mcu/STM32G484RETx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G484RET6",
@@ -4409,7 +4789,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g484ce.pdf",
       "pin_source": "mcu/STM32G484RETx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G484VEH6",
@@ -4423,7 +4804,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g484ce.pdf",
       "pin_source": "mcu/STM32G484VEHx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G484VET3",
@@ -4437,7 +4819,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g484ce.pdf",
       "pin_source": "mcu/STM32G484VETx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G484VET3TR",
@@ -4451,7 +4834,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g484ce.pdf",
       "pin_source": "mcu/STM32G484VETx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G484VET6",
@@ -4465,7 +4849,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g484ce.pdf",
       "pin_source": "mcu/STM32G484VETx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G484VET6TR",
@@ -4479,7 +4864,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g484ce.pdf",
       "pin_source": "mcu/STM32G484VETx.xml",
-      "device_id": "0x469"
+      "device_id": "0x469",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G491CCT3",
@@ -4493,7 +4879,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g491cc.pdf#document=DS13122;revision=4;table=101;identity=stm32g4-phase4.9b-official-st-discovery-2026-09-10-retained-20260910T003814Z-3c74395a",
       "pin_source": "mcu/STM32G491C(C-E)Tx.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G491CCT6",
@@ -4507,7 +4894,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g491cc.pdf#document=DS13122;revision=4;table=101;identity=stm32g4-phase4.9b-official-st-discovery-2026-09-10-retained-20260910T003814Z-3c74395a",
       "pin_source": "mcu/STM32G491C(C-E)Tx.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G491CCT6TR",
@@ -4521,7 +4909,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g491cc.pdf#document=DS13122;revision=4;table=101;identity=stm32g4-phase4.9b-official-st-discovery-2026-09-10-retained-20260910T003814Z-3c74395a",
       "pin_source": "mcu/STM32G491C(C-E)Tx.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G491CCU6",
@@ -4535,7 +4924,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g491cc.pdf#document=DS13122;revision=4;table=101;identity=stm32g4-phase4.9b-official-st-discovery-2026-09-10-retained-20260910T003814Z-3c74395a",
       "pin_source": "mcu/STM32G491C(C-E)Ux.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G491CCU6TR",
@@ -4549,7 +4939,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g491cc.pdf#document=DS13122;revision=4;table=101;identity=stm32g4-phase4.9b-official-st-discovery-2026-09-10-retained-20260910T003814Z-3c74395a",
       "pin_source": "mcu/STM32G491C(C-E)Ux.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G491CET3",
@@ -4563,7 +4954,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g491cc.pdf",
       "pin_source": "mcu/STM32G491C(C-E)Tx.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G491CET6",
@@ -4577,7 +4969,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g491cc.pdf",
       "pin_source": "mcu/STM32G491C(C-E)Tx.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G491CEU3",
@@ -4591,7 +4984,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g491cc.pdf",
       "pin_source": "mcu/STM32G491C(C-E)Ux.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G491CEU3TR",
@@ -4605,7 +4999,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g491cc.pdf",
       "pin_source": "mcu/STM32G491C(C-E)Ux.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G491CEU6",
@@ -4619,7 +5014,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g491cc.pdf",
       "pin_source": "mcu/STM32G491C(C-E)Ux.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G491KCU3",
@@ -4633,7 +5029,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g491cc.pdf",
       "pin_source": "mcu/STM32G491K(C-E)Ux.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G491KCU6",
@@ -4647,7 +5044,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g491cc.pdf",
       "pin_source": "mcu/STM32G491K(C-E)Ux.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G491KEU3",
@@ -4661,7 +5059,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g491cc.pdf",
       "pin_source": "mcu/STM32G491K(C-E)Ux.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G491KEU3TR",
@@ -4675,7 +5074,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g491cc.pdf",
       "pin_source": "mcu/STM32G491K(C-E)Ux.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G491KEU6",
@@ -4689,7 +5089,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g491cc.pdf",
       "pin_source": "mcu/STM32G491K(C-E)Ux.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G491MCS6",
@@ -4703,7 +5104,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g491cc.pdf",
       "pin_source": "mcu/STM32G491M(C-E)Sx.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G491MCT6",
@@ -4717,7 +5119,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g491cc.pdf",
       "pin_source": "mcu/STM32G491M(C-E)Tx.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G491MES6",
@@ -4731,7 +5134,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g491cc.pdf",
       "pin_source": "mcu/STM32G491M(C-E)Sx.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G491MET3",
@@ -4745,7 +5149,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g491cc.pdf",
       "pin_source": "mcu/STM32G491M(C-E)Tx.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G491MET6",
@@ -4759,7 +5164,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g491cc.pdf",
       "pin_source": "mcu/STM32G491M(C-E)Tx.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G491MET6TR",
@@ -4773,7 +5179,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g491cc.pdf",
       "pin_source": "mcu/STM32G491M(C-E)Tx.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G491RCI6",
@@ -4787,7 +5194,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g491cc.pdf",
       "pin_source": "mcu/STM32G491R(C-E)Ix.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G491RCT3",
@@ -4801,7 +5209,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g491cc.pdf",
       "pin_source": "mcu/STM32G491R(C-E)Tx.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G491RCT3TR",
@@ -4815,7 +5224,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g491cc.pdf",
       "pin_source": "mcu/STM32G491R(C-E)Tx.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G491RCT6",
@@ -4829,7 +5239,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g491cc.pdf",
       "pin_source": "mcu/STM32G491R(C-E)Tx.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G491RCT6TR",
@@ -4843,7 +5254,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g491cc.pdf",
       "pin_source": "mcu/STM32G491R(C-E)Tx.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G491RCY6TR",
@@ -4857,7 +5269,10 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g491cc.pdf",
       "pin_source": null,
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": [
+        "missing_exact_xml"
+      ]
     },
     {
       "icpn": "STM32G491REI3",
@@ -4871,7 +5286,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g491cc.pdf",
       "pin_source": "mcu/STM32G491R(C-E)Ix.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G491REI6",
@@ -4885,7 +5301,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g491cc.pdf",
       "pin_source": "mcu/STM32G491R(C-E)Ix.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G491RET3",
@@ -4899,7 +5316,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g491cc.pdf",
       "pin_source": "mcu/STM32G491R(C-E)Tx.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G491RET3TR",
@@ -4913,7 +5331,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g491cc.pdf",
       "pin_source": "mcu/STM32G491R(C-E)Tx.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G491RET6",
@@ -4927,7 +5346,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g491cc.pdf",
       "pin_source": "mcu/STM32G491R(C-E)Tx.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G491RET6TR",
@@ -4941,7 +5361,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g491cc.pdf",
       "pin_source": "mcu/STM32G491R(C-E)Tx.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G491REY6TR",
@@ -4955,7 +5376,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g491cc.pdf",
       "pin_source": "mcu/STM32G491REYx.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G491VCT6",
@@ -4969,7 +5391,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g491cc.pdf",
       "pin_source": "mcu/STM32G491V(C-E)Tx.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G491VET6",
@@ -4983,7 +5406,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g491cc.pdf",
       "pin_source": "mcu/STM32G491V(C-E)Tx.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G491VET6TR",
@@ -4997,7 +5421,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g491cc.pdf",
       "pin_source": "mcu/STM32G491V(C-E)Tx.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G4A1CET6",
@@ -5011,7 +5436,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g4a1ce.pdf#document=DS13268;revision=4;table=103;identity=stm32g4-phase4.9b-official-st-discovery-2026-09-10-retained-20260910T003814Z-3c74395a",
       "pin_source": "mcu/STM32G4A1CETx.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G4A1CEU6",
@@ -5025,7 +5451,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g4a1ce.pdf#document=DS13268;revision=4;table=103;identity=stm32g4-phase4.9b-official-st-discovery-2026-09-10-retained-20260910T003814Z-3c74395a",
       "pin_source": "mcu/STM32G4A1CEUx.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G4A1KEU6",
@@ -5039,7 +5466,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g4a1ce.pdf",
       "pin_source": "mcu/STM32G4A1KEUx.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G4A1KEU6TR",
@@ -5053,7 +5481,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g4a1ce.pdf",
       "pin_source": "mcu/STM32G4A1KEUx.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G4A1MES6",
@@ -5067,7 +5496,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g4a1ce.pdf",
       "pin_source": "mcu/STM32G4A1MESx.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G4A1MET3",
@@ -5081,7 +5511,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g4a1ce.pdf",
       "pin_source": "mcu/STM32G4A1METx.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G4A1MET6",
@@ -5095,7 +5526,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g4a1ce.pdf",
       "pin_source": "mcu/STM32G4A1METx.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G4A1MET6TR",
@@ -5109,7 +5541,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g4a1ce.pdf",
       "pin_source": "mcu/STM32G4A1METx.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G4A1REI3",
@@ -5123,7 +5556,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g4a1ce.pdf",
       "pin_source": "mcu/STM32G4A1REIx.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G4A1REI6",
@@ -5137,7 +5571,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g4a1ce.pdf",
       "pin_source": "mcu/STM32G4A1REIx.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G4A1RET6",
@@ -5151,7 +5586,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g4a1ce.pdf",
       "pin_source": "mcu/STM32G4A1RETx.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G4A1REY6TR",
@@ -5165,7 +5601,8 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g4a1ce.pdf",
       "pin_source": "mcu/STM32G4A1REYx.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     },
     {
       "icpn": "STM32G4A1VET6",
@@ -5179,12 +5616,13 @@
       "target_config": "tcl/target/stm32g4x.cfg",
       "source_reference": "https://www.st.com/resource/en/datasheet/stm32g4a1ce.pdf",
       "pin_source": "mcu/STM32G4A1VETx.xml",
-      "device_id": "0x479"
+      "device_id": "0x479",
+      "pin_source_issues": []
     }
   ],
   "reviewed_exact_keys": [],
   "pending_reviews": [
-    "Complete remaining XML content review and package/SWD/Flash reconciliation",
+    "72/72 XML contents observed; reconcile recorded exact exceptions before admission",
     "STM32G483PEI6 catalog 128 -> 121 with manifest and affected current locks",
     "STM32G491RCY6TR exact package pinout missing XML: use authoritative datasheet or retain L1",
     "Verify latest applicable errata, protection, revision and RM0440 geometry",
