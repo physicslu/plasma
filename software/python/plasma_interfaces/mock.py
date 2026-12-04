@@ -501,6 +501,29 @@ class MockInterface(BaseInterface):
             address=address,
         )
 
+    def _close_failed_bound_operation(self, error: PlasmaError, operation: Operation,
+                                      steps: dict[str, Any] | None = None) -> None:
+        """Report a known Mock failure only after the simulated closing step."""
+        context = self._context
+        if context is None or context.admitted_job_binding is None:
+            return
+        if error.context.get("outcome_unknown"):
+            return
+        closed = self._close_site()
+        if not closed:
+            error.recoverable = False
+            error.context["safe_off"] = False
+            return
+        error.context.update({
+            "job_id": context.job_id, "site_id": context.site_id,
+            "operation": operation.value,
+            "site_worker_result": {
+                "site": context.site_id, "operation": operation.value,
+                "result": "FAIL", "safe_off": self.site_safe,
+                "steps": dict(steps or {}), "evidence_kind": "simulated",
+            },
+        })
+
     async def run_operations(
         self,
         operations: tuple[str, ...],
@@ -527,61 +550,65 @@ class MockInterface(BaseInterface):
         offset = self._offset(address, length)
         steps: dict[str, Any] = {}
 
-        if "erase" in bound:
-            # Erase covers the Image's erase window, not the whole device.
-            erase_length = -(-length // self.erase_granularity) * self.erase_granularity
-            self._offset(address, erase_length)
-            await self._before("erase", None, erase_length)
-            self.flash_state.erase(offset, erase_length)
-            steps["erase"] = {"erase_address": address, "erase_length": erase_length}
-            if bound == ("erase",):
-                observed = self.flash_state.read(self.image_store, offset, length)
-                steps["erase"].update(
-                    blank_verified=observed == b"\xff" * length,
-                    bytes_verified=length,
-                    readback_sha256=hashlib.sha256(observed).hexdigest(),
+        try:
+            if "erase" in bound:
+                # Erase covers the Image's erase window, not the whole device.
+                erase_length = -(-length // self.erase_granularity) * self.erase_granularity
+                self._offset(address, erase_length)
+                await self._before("erase", None, erase_length)
+                self.flash_state.erase(offset, erase_length)
+                steps["erase"] = {"erase_address": address, "erase_length": erase_length}
+                if bound == ("erase",):
+                    observed = self.flash_state.read(self.image_store, offset, length)
+                    steps["erase"].update(
+                        blank_verified=observed == b"\xff" * length,
+                        bytes_verified=length,
+                        readback_sha256=hashlib.sha256(observed).hexdigest(),
+                    )
+                    if not steps["erase"]["blank_verified"]:
+                        raise PlasmaError(
+                            ErrorCode.ERASE_FAILED,
+                            "mock erase did not leave the bound range blank",
+                            recoverable=True,
+                            context={"operations": list(bound), "steps": steps,
+                                     "failure_source": "mismatch"},
+                        )
+
+            if "program" in bound:
+                await self._before("program", None, length)
+                assert self.image_store is not None
+                ref = self.image_store.put(image)
+                self.flash_state.program_shared(
+                    image_sha256=ref.sha256,
+                    image_size_bytes=ref.size_bytes,
+                    address=offset,
                 )
-                if not steps["erase"]["blank_verified"]:
+                written = self.flash_state.read(self.image_store, offset, length)
+                steps["program"] = {
+                    "write_address": address,
+                    "bytes_written": len(written),
+                    "image_sha256": hashlib.sha256(written).hexdigest(),
+                }
+
+            if "verify" in bound:
+                await self._before("verify", None, length)
+                observed = self.flash_state.read(self.image_store, offset, length)
+                steps["verify"] = {
+                    "verify_address": address,
+                    "bytes_verified": len(observed),
+                    "readback_sha256": hashlib.sha256(observed).hexdigest(),
+                }
+                if observed != image:
                     raise PlasmaError(
-                        ErrorCode.ERASE_FAILED,
-                        "mock erase did not leave the bound range blank",
+                        ErrorCode.VERIFY_FAILED,
+                        "mock verify read back something other than the Job Image",
                         recoverable=True,
                         context={"operations": list(bound), "steps": steps,
-                                 "failure_source": "mismatch"},
+                                 "address": address, "failure_source": "mismatch"},
                     )
-
-        if "program" in bound:
-            await self._before("program", None, length)
-            assert self.image_store is not None
-            ref = self.image_store.put(image)
-            self.flash_state.program_shared(
-                image_sha256=ref.sha256,
-                image_size_bytes=ref.size_bytes,
-                address=offset,
-            )
-            written = self.flash_state.read(self.image_store, offset, length)
-            steps["program"] = {
-                "write_address": address,
-                "bytes_written": len(written),
-                "image_sha256": hashlib.sha256(written).hexdigest(),
-            }
-
-        if "verify" in bound:
-            await self._before("verify", None, length)
-            observed = self.flash_state.read(self.image_store, offset, length)
-            steps["verify"] = {
-                "verify_address": address,
-                "bytes_verified": len(observed),
-                "readback_sha256": hashlib.sha256(observed).hexdigest(),
-            }
-            if observed != image:
-                raise PlasmaError(
-                    ErrorCode.VERIFY_FAILED,
-                    "mock verify read back something other than the Job Image",
-                    recoverable=True,
-                    context={"operations": list(bound), "steps": steps,
-                             "address": address, "failure_source": "mismatch"},
-                )
+        except PlasmaError as exc:
+            self._close_failed_bound_operation(exc, Operation.PROGRAMMING, steps)
+            raise
 
         if not self._close_site():
             raise PlasmaError(
@@ -673,9 +700,13 @@ class MockInterface(BaseInterface):
             raise PlasmaError(ErrorCode.INVALID_ARGUMENT,
                               "mock read range is not the Job Binding range")
         offset = self._offset(address, length)
-        await self._before("read", progress, length)
-        assert self.image_store is not None
-        data = self.flash_state.read(self.image_store, offset, length)
+        try:
+            await self._before("read", progress, length)
+            assert self.image_store is not None
+            data = self.flash_state.read(self.image_store, offset, length)
+        except PlasmaError as exc:
+            self._close_failed_bound_operation(exc, Operation.READ)
+            raise
         if not self._close_site():
             raise PlasmaError(
                 ErrorCode.INTERFACE_FAILURE,

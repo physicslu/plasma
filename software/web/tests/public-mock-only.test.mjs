@@ -147,6 +147,9 @@ test("idle reset excludes late and in-flight mutations and preserves unknown out
   t.mock.timers.tick(5000);
   assert.equal(fetchMock.mock.callCount(), 1);
   assert.equal(sessions.admitPublicDemoVisitor(first.id).status, 503);
+  assert.equal(sessions.admitPublicDemoVisitor(undefined, true).status, 503);
+  assert.equal(sessions.admitPublicDemoVisitor("forged", true).status, 503);
+  assert.equal(sessions.admitPublicDemoVisitor(first.id, true).allowed, true);
   assert.equal(sessions.beginPublicDemoMutation(request), null);
   resolveLookup(Response.json({ batch: { state: "finished", outcome: "OUTCOME_UNKNOWN" } }));
   await flush();
@@ -161,6 +164,11 @@ test("idle reset excludes late and in-flight mutations and preserves unknown out
   resolveLookup(new Response(null, { status: 503 }));
   await flush();
   assert.equal(exit.mock.callCount(), 0);
+  t.mock.timers.tick(5000);
+  assert.equal(sessions.admitPublicDemoVisitor(first.id, true).allowed, true);
+  resolveLookup(Response.json({ batch: { state: "finished", outcome: "PASS" } }));
+  await flush();
+  assert.equal(exit.mock.callCount(), 0, "owner read cancels idle rotation");
   t.mock.timers.tick(5000);
   resolveLookup(Response.json({ batch: { state: "finished", outcome: "PASS" } }));
   await flush();

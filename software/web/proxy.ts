@@ -6,7 +6,10 @@ export function proxy(request: NextRequest): NextResponse {
   if (request.nextUrl.pathname === "/fleet") {
     return NextResponse.redirect(new URL("/fleet/mock", request.url), 307);
   }
-  const admitted = admitPublicDemoVisitor(request.cookies.get(PUBLIC_DEMO_SESSION_COOKIE)?.value);
+  const admitted = admitPublicDemoVisitor(
+    request.cookies.get(PUBLIC_DEMO_SESSION_COOKIE)?.value,
+    request.method === "GET" || request.method === "HEAD",
+  );
   if (!admitted.allowed) {
     return NextResponse.json({ ok: false, error: {
       code: "public_demo_busy", message: "The Mock Demo is in use or safely resetting. Retry later.",
