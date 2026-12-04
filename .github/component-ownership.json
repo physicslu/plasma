@@ -242,12 +242,6 @@
       "canonical_source": "tools/engineering/provisioning/plasma-codex-hardware-parity.py"
     },
     {
-      "source": "scripts/plasma-codex-hil-tool-inventory-contract.py",
-      "component": "tools.engineering",
-      "entrypoint_kind": "compatibility",
-      "canonical_source": "tools/engineering/diagnostics/plasma-codex-hil-tool-inventory-contract.py"
-    },
-    {
       "source": "scripts/plasma-codex-hil-tool-inventory.py",
       "component": "tools.engineering",
       "entrypoint_kind": "compatibility",
@@ -279,12 +273,6 @@
     {"source": "scripts/plasma-codex-z2-login-inner.sh", "component": "tools.engineering"},
     {"source": "scripts/plasma-codex-z2-login.py", "component": "tools.engineering"},
     {"source": "scripts/plasma-codex-z2-login.sh", "component": "tools.engineering"},
-    {
-      "source": "scripts/plasma-codex-z2-readiness-contract.py",
-      "component": "tools.engineering",
-      "entrypoint_kind": "compatibility",
-      "canonical_source": "tools/engineering/diagnostics/plasma-codex-z2-readiness-contract.py"
-    },
     {
       "source": "scripts/plasma-codex-z2-readiness-inner.sh",
       "component": "tools.engineering",
@@ -347,7 +335,6 @@
       "canonical_source": "tools/engineering/monitoring/plasma_engineering_monitor.py"
     },
     {"source": "scripts/plasma_engineering_runtime_v1.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/dispatch/plasma_engineering_runtime_v1.py"},
-    {"source": "scripts/plasma_engineering_software_pr_pilot.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/contracts/plasma_engineering_software_pr_pilot.py"},
     {"source": "scripts/plasma_hil_a2_cpu_only.py", "component": "tools.diagnostics"},
     {"source": "scripts/plasma_hil_timing.py", "component": "tools.diagnostics"},
     {"source": "scripts/plasma_host_observe.py", "component": "tools.diagnostics"},
@@ -860,7 +847,10 @@
           "callers": [
             ".github/workflows/plasma-codex-hil-tool-inventory.yml"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "Internal workflow contract checker; direct canonical checker retains historical event denial and same-checkout source, without changing live helper paths or workflow authority.",
+          "acceptance": "existing offline module tests"
         },
         {
           "legacy": "scripts/plasma-codex-hil-tool-inventory.py",
@@ -899,7 +889,10 @@
           "callers": [
             ".github/workflows/plasma-codex-z2-readiness.yml"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "Internal workflow contract checker; direct canonical checker retains historical event denial and same-checkout source, without changing live helper paths or workflow authority.",
+          "acceptance": "existing offline module tests"
         },
         {
           "legacy": "scripts/plasma-codex-z2-readiness-inner.sh",
@@ -1232,7 +1225,10 @@
             "docs/development/plasma-engineering-software-pr-pilot.md",
             "scripts/plasma_engineering_software_pr_broker.py"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "Synthetic offline pilot only; example Work Order permits only the fixture documentation path; known tests/workflow/docs now invoke canonical source.",
+          "acceptance": "existing offline module tests"
         },
         {
           "legacy": "scripts/plasma_engineering_software_pr_broker.py",

@@ -18,6 +18,9 @@ _scripts = str(Path(__file__).resolve().parents[3] / "scripts")
 if not sys.path or sys.path[0] != _scripts:
     sys.path.insert(0, _scripts)
 import plasma_engineering_dispatch_v1 as core
+_contracts = str(Path(__file__).resolve().parent)
+if not sys.path or sys.path[0] != _contracts:
+    sys.path.insert(0, _contracts)
 import plasma_engineering_software_pr_pilot as pilot
 
 SCHEMA = "plasma.engineering.software-pr.broker-proposal.v1"

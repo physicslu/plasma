@@ -39,10 +39,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 scripts/plasma-codex-z2-readiness-contract.py check
+          python3 tools/engineering/diagnostics/plasma-codex-z2-readiness-contract.py check
           python3 scripts/plasma-codex-z2-readiness.py --self-test
           python3 scripts/tests/test-plasma-codex-z2-readiness.py
-          python3 -m py_compile scripts/plasma-codex-z2-readiness*.py
+          python3 -m py_compile scripts/plasma-codex-z2-readiness*.py tools/engineering/diagnostics/plasma-codex-z2-readiness-contract.py
           bash -n scripts/plasma-codex-z2-readiness.sh scripts/plasma-codex-z2-readiness-inner.sh
 
   authorize:
@@ -67,7 +67,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 scripts/plasma-codex-z2-readiness-contract.py event "$GITHUB_EVENT_PATH"
+          python3 tools/engineering/diagnostics/plasma-codex-z2-readiness-contract.py event "$GITHUB_EVENT_PATH"
           printf 'reviewed_sha=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   readiness:

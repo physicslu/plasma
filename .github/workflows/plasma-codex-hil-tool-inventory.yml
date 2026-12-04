@@ -36,8 +36,8 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/plasma-codex-hil-tool-inventory.py --self-test
-          python3 scripts/plasma-codex-hil-tool-inventory-contract.py check
-          python3 -m py_compile scripts/plasma-codex-hil-tool-inventory*.py
+          python3 tools/engineering/diagnostics/plasma-codex-hil-tool-inventory-contract.py check
+          python3 -m py_compile scripts/plasma-codex-hil-tool-inventory*.py tools/engineering/diagnostics/plasma-codex-hil-tool-inventory-contract.py
 
   authorize:
     if: >-
@@ -61,7 +61,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 scripts/plasma-codex-hil-tool-inventory-contract.py event "$GITHUB_EVENT_PATH"
+          python3 tools/engineering/diagnostics/plasma-codex-hil-tool-inventory-contract.py event "$GITHUB_EVENT_PATH"
           printf 'reviewed_sha=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   inventory:

@@ -13,8 +13,8 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 import plasma_engineering_dispatch_v1 as core
-import plasma_engineering_software_pr_pilot as pilot
 sys.path.insert(0, str(ROOT / "tools/engineering/contracts"))
+import plasma_engineering_software_pr_pilot as pilot
 import plasma_engineering_software_pr_broker as broker
 
 FIXTURE = ROOT / "specs/engineering-dispatch/examples/software-pr-issue981-offline-pilot.json"

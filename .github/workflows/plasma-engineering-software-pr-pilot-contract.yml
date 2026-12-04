@@ -6,7 +6,6 @@ on:
   pull_request:
     paths:
       - ".github/workflows/plasma-engineering-software-pr-pilot-contract.yml"
-      - "scripts/plasma_engineering_software_pr_pilot.py"
       - "scripts/plasma_engineering_dispatch_v1.py"
       - "tools/engineering/dispatch/plasma_engineering_dispatch_v1.py"
       - "tools/engineering/contracts/plasma_engineering_software_pr_pilot.py"
@@ -19,7 +18,6 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/plasma-engineering-software-pr-pilot-contract.yml"
-      - "scripts/plasma_engineering_software_pr_pilot.py"
       - "scripts/plasma_engineering_dispatch_v1.py"
       - "tools/engineering/dispatch/plasma_engineering_dispatch_v1.py"
       - "tools/engineering/contracts/plasma_engineering_software_pr_broker.py"
@@ -44,7 +42,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 -m py_compile scripts/plasma_engineering_software_pr_pilot.py tools/engineering/contracts/plasma_engineering_software_pr_broker.py scripts/tests/test_plasma_engineering_software_pr_pilot.py scripts/tests/test_plasma_engineering_software_pr_broker.py
+          python3 -m py_compile tools/engineering/contracts/plasma_engineering_software_pr_pilot.py tools/engineering/contracts/plasma_engineering_software_pr_broker.py scripts/tests/test_plasma_engineering_software_pr_pilot.py scripts/tests/test_plasma_engineering_software_pr_broker.py
           python3 scripts/tests/test_plasma_engineering_software_pr_pilot.py
           python3 scripts/tests/test_plasma_engineering_software_pr_broker.py
       - name: Trusted synthetic candidate / SHA256 broker handoff
@@ -52,7 +50,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -m 0700 -p "$RUNNER_TEMP/plasma-software-pr-offline"
-          python3 scripts/plasma_engineering_software_pr_pilot.py \
+          python3 tools/engineering/contracts/plasma_engineering_software_pr_pilot.py \
             --work-order specs/engineering-dispatch/examples/software-pr-issue981-offline-pilot.json \
             --policy specs/engineering-dispatch/capabilities-v1.json \
             --artifacts "$RUNNER_TEMP/plasma-software-pr-offline"
