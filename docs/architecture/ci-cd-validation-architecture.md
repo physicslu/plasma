@@ -450,6 +450,12 @@ the canonical component key verifies actual target, recipe, dependency lock
 and toolchain inputs independently of later test-only package installation.
 Catalog promotion also skips pytest and therefore retains full environment
 equality. Component-only evidence cannot authorize source-test skipping.
+If installed distribution RECORD metadata is missing in a Controller/PPU
+job, emit an explicitly restricted component-only receipt (same hosted
+image, exact successful PR job and original candidate provenance still
+required), not a fabricated full environment fingerprint. On main, source
+tests continue to run without full equality. The Catalog requires complete
+environment evidence and does not use this fallback.
 
 The complete routing inventory is emitted by the existing Repository
 Contracts job using the existing Engineering Safety static trigger parser.

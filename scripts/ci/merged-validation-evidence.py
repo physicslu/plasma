@@ -56,6 +56,16 @@ def workflow_path():
     return path
 
 
+class IncompleteDistributionEvidence(ValueError):
+    """An installed distribution cannot prove its full source-test identity."""
+
+
+COMPONENT_ONLY_WORKFLOWS = {
+    ".github/workflows/python-tests.yml",
+    ".github/workflows/z2-ps-release.yml",
+}
+
+
 def runner_identity(path, *, component_only=False):
     # Hosted image and platform must match. For mixed Python jobs also bind
     # installed package metadata (including wheel RECORD hashes) and the
@@ -72,12 +82,44 @@ def runner_identity(path, *, component_only=False):
             name = dist.metadata.get("Name")
             require(isinstance(name, str) and name, "distribution identity is missing")
             record = dist.read_text("RECORD")
-            require(isinstance(record, str), "distribution RECORD is missing")
+            if not isinstance(record, str):
+                raise IncompleteDistributionEvidence(f"distribution RECORD is missing: {name}")
             rows.append((name.lower(), dist.version, hashlib.sha256(record.encode()).hexdigest()))
         require(rows, "Python dependency inventory missing")
         env["python"] = sys.version
         env["packages"] = hashlib.sha256(json.dumps(sorted(rows)).encode()).hexdigest()
     return env
+
+
+def receipt_runner_identity(path):
+    try:
+        return runner_identity(path)
+    except IncompleteDistributionEvidence as exc:
+        # Controller/PPU candidate promotion verifies the canonical component
+        # input key separately. Keep its job provenance even if full test
+        # environment identity is unavailable. Never authorize test skipping
+        # from this restricted receipt. Catalog skips pytest on promotion,
+        # so its receipt must still prove the complete environment.
+        require(path in COMPONENT_ONLY_WORKFLOWS, str(exc))
+        print(f"Validation evidence restricted to component promotion: {exc}")
+        return {**runner_identity(path, component_only=True), "scope": "component-only"}
+
+
+def verify_runner_identity(path, observed, *, component_only=False):
+    current = runner_identity(path, component_only=component_only)
+    require(isinstance(observed, dict)
+            and all(observed.get(k) == v for k, v in current.items()),
+            "validation runner identity mismatch")
+    if component_only:
+        require(path in COMPONENT_ONLY_WORKFLOWS, "component-only proof is ineligible")
+        restricted = observed == {**current, "scope": "component-only"}
+        full = (set(observed) == set(current) | {"python", "packages"}
+                and isinstance(observed.get("python"), str)
+                and isinstance(observed.get("packages"), str)
+                and re.fullmatch(r"[0-9a-f]{64}", observed["packages"]))
+        require(restricted or full, "component promotion runner evidence is invalid")
+    else:
+        require(observed == current, "validation environment mismatch")
 
 
 def artifact_name(job, attempt):
@@ -99,7 +141,7 @@ def record(output):
                "head": parents[1], "base": parents[0], "checkout": checkout, "tree": tree,
                "workflow": path, "workflow_blob": git("rev-parse", "HEAD:" + path),
                "job": job, "run": int(os.environ["GITHUB_RUN_ID"]),
-               "attempt": int(os.environ["GITHUB_RUN_ATTEMPT"]), "runner": runner_identity(path)}
+               "attempt": int(os.environ["GITHUB_RUN_ATTEMPT"]), "runner": receipt_runner_identity(path)}
     output.write_text(json.dumps(receipt, sort_keys=True) + "\n", encoding="utf-8")
 
 
@@ -163,15 +205,7 @@ def verify_run(api, *, repo, path, jobs, pr, base, head, tree, blob, run, compon
         require(isinstance(receipt, dict) and set(receipt) == set(expected) | {"checkout", "runner"}
                 and all(receipt.get(k) == v for k, v in expected.items()),
                 "receipt identity mismatch")
-        observed = receipt["runner"]
-        current = runner_identity(path, component_only=component_only)
-        require(isinstance(observed, dict)
-                and all(observed.get(k) == v for k, v in current.items())
-                and (not component_only or (isinstance(observed.get("python"), str)
-                     and re.fullmatch(r"[0-9a-f]{64}", observed.get("packages", "")))),
-                "validation runner identity mismatch")
-        if not component_only:
-            require(observed == current, "validation environment mismatch")
+        verify_runner_identity(path, receipt["runner"], component_only=component_only)
         checkout = receipt["checkout"]
         require(isinstance(checkout, str) and SHA.fullmatch(checkout), "invalid checkout identity")
         c = api(f"repos/{repo}/git/commits/{checkout}")
@@ -237,6 +271,40 @@ def self_test():
     from unittest.mock import patch
 
     class Contract(unittest.TestCase):
+        def test_missing_distribution_record_restricts_proof_without_skipping_tests(self):
+            from types import SimpleNamespace
+            base = {"ImageOS": "ubuntu24", "ImageVersion": "fixture",
+                    "RUNNER_OS": "Linux", "RUNNER_ARCH": "X64"}
+            missing = SimpleNamespace(metadata={"Name": "fixture-no-record"},
+                                      version="1", read_text=lambda _: None)
+            complete = SimpleNamespace(metadata={"Name": "fixture-complete"},
+                                       version="1", read_text=lambda _: "wheel-file,sha256=fixture,1")
+            catalog = ".github/workflows/python-icpn-sqlite.yml"
+            with patch.dict(os.environ, base), patch.object(
+                    importlib.metadata, "distributions", return_value=[missing]):
+                for path in COMPONENT_ONLY_WORKFLOWS:
+                    receipt = receipt_runner_identity(path)
+                    self.assertEqual(receipt, {**base, "scope": "component-only"})
+                    verify_runner_identity(path, receipt, component_only=True)
+                    with self.assertRaises(IncompleteDistributionEvidence):
+                        verify_runner_identity(path, receipt)
+                with self.assertRaises(ValueError):
+                    receipt_runner_identity(catalog)
+                with self.assertRaises(ValueError):
+                    verify_runner_identity(catalog, {**base, "scope": "component-only"}, component_only=True)
+            with patch.dict(os.environ, base), patch.object(
+                    importlib.metadata, "distributions", return_value=[complete]):
+                for path in COMPONENT_ONLY_WORKFLOWS:
+                    full = receipt_runner_identity(path)
+                    verify_runner_identity(path, full)
+                    verify_runner_identity(path, full, component_only=True)
+                    with self.assertRaises(ValueError):
+                        verify_runner_identity(path, {**base, "scope": "component-only"})
+                    with self.assertRaises(ValueError):
+                        verify_runner_identity(path, {**base, "scope": "unknown"}, component_only=True)
+                    with self.assertRaises(ValueError):
+                        verify_runner_identity(path, {**full, "ImageVersion": "different"}, component_only=True)
+
         def test_exact_tree_and_failures(self):
             repo, path = "example/plasma", ".github/workflows/mock-cd.yml"
             base, head, tree, merged, tested, blob = (c * 40 for c in "abcdef")
