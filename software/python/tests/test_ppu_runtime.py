@@ -320,3 +320,124 @@ def test_component_cache_rejects_untrusted_producer_runs() -> None:
                    {"head_repository": {"full_name": "other/plasma"}},
                    {"path": ".github/workflows/mock-cd.yml"}):
         assert not cache.trusted_run({**run, **change}, repository, cache.PPU)
+
+
+def test_catalog_promotion_preserves_original_sealed_bytes_and_trusted_publisher(tmp_path: Path, monkeypatch) -> None:
+    import io
+    import types
+    import zipfile
+
+    spec = importlib.util.spec_from_file_location(
+        "catalog_promotion_test", ROOT / "scripts/ci/component-artifact-cache.py")
+    assert spec and spec.loader
+    cache = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cache)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+    subprocess.run(["git", "-C", str(repo), "-c", "user.name=Fixture",
+                    "-c", "user.email=fixture@example.invalid", "commit",
+                    "--allow-empty", "-qm", "main"], check=True)
+    publisher = cache.git(repo, "rev-parse", "HEAD").decode().strip()
+    monkeypatch.setattr(cache, "ROOT", repo)
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
+    monkeypatch.setenv("GITHUB_RUN_ID", "22")
+    repository = "physicslu/plasma"
+    monkeypatch.setenv("GITHUB_REPOSITORY", repository)
+    # Synthetic payload deliberately does not claim actual Catalog qualification.
+    # The real CI candidate/consumer continue using the canonical verifier.
+    cold = tmp_path / "cold"
+    cold.mkdir()
+    (cold / "product.sqlite3").write_bytes(b"fixture snapshot")
+    (cold / "product-revision.json").write_text("{}")
+    checked = []
+    def verify(payload, component, **kwargs):
+        assert component == cache.CATALOG
+        assert cache.tree_records(payload) == cache.tree_records(cold)
+        checked.append(payload)
+    monkeypatch.setattr(cache, "verify_component", verify)
+    inputs = {"component": cache.CATALOG, "target": "sqlite-product-v5", "fixture": "exact"}
+    origin = {"job": "icpn-sqlite", "job_id": 11, "run_id": 10, "artifact_id": 12,
+              "digest": "sha256:" + "1"*64, "checkout": "a"*40,
+              "pr": 9, "head": "b"*40, "base": "c"*40, "tree": "d"*40}
+    monkeypatch.setattr(cache, "load_script", lambda *args: types.SimpleNamespace(
+        check=lambda jobs: [origin] if jobs == ["icpn-sqlite"] else pytest.fail("unexpected jobs")))
+    sealed = tmp_path / "original"
+    receipt = cache.seal(cold, sealed, inputs, source_sha=origin["checkout"],
+                         repository=repository, run_id=10, run_attempt=1)
+    def zip_bytes(folder):
+        bundle = io.BytesIO()
+        with zipfile.ZipFile(bundle, "w") as stream:
+            for file in sorted(folder.iterdir()):
+                stream.write(file, arcname=file.name)
+        return bundle.getvalue()
+    candidate = zip_bytes(sealed)
+    artifact = {"id": 13, "name": "plasma-catalog-pr-candidate-attempt-1", "expired": False,
+                "size_in_bytes": len(candidate), "digest": "sha256:" + cache.digest(candidate)}
+    job = {"id": 11, "steps": [{"name": "Upload sealed PR Catalog candidate", "conclusion": "success"}]}
+    def api(*args):
+        url = args[0]
+        if url.endswith("/attempts/1/jobs?per_page=100"):
+            return cache.encoded({"total_count": 1, "jobs": [job]})
+        if url.endswith("/runs/10/artifacts?per_page=100"):
+            return cache.encoded({"total_count": 1, "artifacts": [artifact]})
+        if url.endswith("/artifacts/13/zip"):
+            return candidate
+        pytest.fail(f"unexpected promotion API {args!r}")
+    monkeypatch.setattr(cache, "gh", api)
+    output, report, envelope = (tmp_path / x for x in ("payload", "report.json", "promoted"))
+    # Negative paths must not expose any partial output or authorize skip.
+    for changed, expected in (({**inputs, "fixture": "different"}, "identity mismatch"),):
+        with pytest.raises(cache.CacheError, match=expected):
+            cache.promote_catalog(repo, changed, output, report, envelope)
+        assert not any(p.exists() for p in (output, report, envelope))
+    old_digest = artifact["digest"]
+    artifact["digest"] = "sha256:" + "0"*64
+    with pytest.raises(cache.CacheError, match="digest mismatch"):
+        cache.promote_catalog(repo, inputs, output, report, envelope)
+    artifact["digest"] = old_digest
+    job["steps"][0]["conclusion"] = "skipped"
+    with pytest.raises(cache.CacheError, match="upload was not successful"):
+        cache.promote_catalog(repo, inputs, output, report, envelope)
+    job["steps"][0]["conclusion"] = "success"
+    assert cache.promote_catalog(repo, inputs, output, report, envelope)
+    assert (envelope / "receipt.json").read_bytes() == (sealed / "receipt.json").read_bytes()
+    assert (envelope / "payload.tar").read_bytes() == (sealed / "payload.tar").read_bytes()
+    assert cache.tree_records(output) == cache.tree_records(cold)
+    promotion = json.loads((envelope / "promotion.json").read_text())
+    assert promotion["origin"] == origin
+    assert promotion["publisher_source_sha"] == publisher
+    assert json.loads(report.read_text()) == {**receipt, "promotion": promotion}
+    # A later cache restore trusts the completed main publisher, not the PR.
+    promoted = zip_bytes(envelope)
+    item = {"id": 23, "name": cache.artifact_name(cache.CATALOG, cache.key_for(inputs)),
+            "expired": False, "size_in_bytes": len(promoted), "digest": "sha256:" + cache.digest(promoted),
+            "workflow_run": {"id": 22, "head_sha": publisher}}
+    run = {"id": 22, "head_sha": publisher, "run_attempt": 1, "status": "completed",
+           "conclusion": "success", "head_branch": "main", "event": "push",
+           "repository": {"full_name": repository}, "head_repository": {"full_name": repository},
+           "path": ".github/workflows/python-icpn-sqlite.yml"}
+    def restore_api(*args):
+        if args[0] == "--method":
+            return cache.encoded({"total_count": 1, "artifacts": [item]})
+        if args[0].endswith("/runs/22"):
+            return cache.encoded(run)
+        if args[0].endswith("/artifacts/23/zip"):
+            return promoted
+        pytest.fail(f"unexpected restore API {args!r}")
+    monkeypatch.setattr(cache, "gh", restore_api)
+    warm = tmp_path / "warm"
+    assert cache.restore(repo, inputs, warm, tmp_path / "warm.json", repository)
+    assert cache.tree_records(warm) == cache.tree_records(cold)
+    assert json.loads((tmp_path / "warm.json").read_text()) == {
+        **receipt, "promotion": promotion, "restored_artifact_id": 23}
+    assert len(checked) >= 3
+    run["event"] = "pull_request"
+    assert not cache.restore(repo, inputs, tmp_path / "untrusted", tmp_path / "no.json", repository)
+    run["event"] = "push"
+    for invalid in ({**promotion, "publisher_run_id": 999},
+                    {**promotion, "origin": {**origin, "checkout": "0"*40}},
+                    {**promotion, "payload_sha256": "0"*64}):
+        with pytest.raises(cache.CacheError, match="promotion .* identity mismatch"):
+            cache.promoted_catalog_origin(invalid, receipt, run, repository)
+

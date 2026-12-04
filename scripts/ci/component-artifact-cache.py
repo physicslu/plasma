@@ -561,9 +561,16 @@ def promote_catalog(repo, inputs, output, receipt_path, destination):
                                 "id": promotion["publisher_run_id"], "run_attempt": 1}, repository)
         (sealed / "promotion.json").write_bytes(encoded(promotion) + b"\n")
         (staging / "receipt.json").write_bytes(encoded({**receipt, "promotion": promotion}) + b"\n")
-        sealed.rename(destination)
-        (staging / "payload").rename(output)
-        (staging / "receipt.json").rename(receipt_path)
+        moved = []
+        try:
+            for source, target in ((sealed, destination), (staging / "payload", output),
+                                   (staging / "receipt.json", receipt_path)):
+                source.rename(target)
+                moved.append((source, target))
+        except OSError:
+            for source, target in reversed(moved):
+                target.rename(source)
+            raise
     return True
 
 
