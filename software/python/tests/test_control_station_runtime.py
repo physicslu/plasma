@@ -380,3 +380,36 @@ def test_wheel_lock_ignores_nested_vendor_metadata_and_rejects_ambiguous_root(tm
         archive.writestr("other-1.0.dist-info/METADATA", "Name: other\nVersion: 1.0\n")
     with pytest.raises(ValueError, match="invalid wheel metadata"):
         tool.lock_bytes(tmp_path, required={"setuptools"})
+
+
+def test_console_component_cache_uses_distinct_isolated_npm_configs(tmp_path: Path, monkeypatch) -> None:
+    import os
+    import shutil
+
+    cache_spec = importlib.util.spec_from_file_location(
+        "console_component_cache", ROOT / "scripts/ci/component-artifact-cache.py")
+    assert cache_spec and cache_spec.loader
+    cache = importlib.util.module_from_spec(cache_spec)
+    cache_spec.loader.exec_module(cache)
+    monkeypatch.setenv("NPM_CONFIG_USERCONFIG", "/untrusted/user")
+    monkeypatch.setenv("NPM_CONFIG_GLOBALCONFIG", "/untrusted/global")
+    monkeypatch.setenv("VITE_UNTRUSTED", "not-an-input")
+    monkeypatch.setenv("PLASMA_UNTRUSTED", "not-an-input")
+    home = tmp_path / "home"
+    home.mkdir()
+    env = cache.console_environment(home)
+    user = Path(env["NPM_CONFIG_USERCONFIG"])
+    global_config = Path(env["NPM_CONFIG_GLOBALCONFIG"])
+    assert user != global_config
+    assert user.parent == global_config.parent == home
+    assert user.read_bytes() == global_config.read_bytes() == b""
+    assert not os.path.samefile(user, global_config)
+    assert env["HOME"] == str(home)
+    assert "VITE_UNTRUSTED" not in env
+    assert "PLASMA_UNTRUSTED" not in env
+    assert env["PLASMA_COMPONENT_CACHE_BUILD"] == "1"
+    # Run the real npm config resolver when the test runner provides Node.
+    # The Linux integrated packaging workflow always executes this probe.
+    if shutil.which("npm"):
+        subprocess.run(["npm", "--version"], cwd=home, env=env,
+                       check=True, capture_output=True, timeout=30)
