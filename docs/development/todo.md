@@ -227,6 +227,21 @@ Closure evidence must include a rebuilt/installed macOS package and real browser
 
 ## Deferred architecture evolution
 
+### Manager Plan Lifecycle — Batch-shared preparation, lightweight Site execution
+
+**Status:** TODO / PERFORMANCE OPTIMIZATION — owner recorded 2026-12-04 following PR #1638. This is a deferred design/measurement task, not approval for executable changes. Keep it separate from #1638.
+
+**Observed baseline:** #1638 discovered that a global 16-entry pending Plan cache could evict valid plans during a 64-Site Batch (20 PASS / 44 BLOCKED); the corrected per-PPU bound and no-live-eviction policy achieved 64/64 PASS, 64 attempts and 64 receipts in host-only Mock CI. The optimized Mock process fleet completed this scenario in 19.805 s. These results do not establish that Plan object construction dominates latency or RAM, and are not physical HIL evidence. Source: [PR #1638](https://github.com/physicslu/plasma/pull/1638), [Full Stack Smoke](https://github.com/physicslu/plasma/actions/runs/47247718104/job/144755146364).
+
+**Existing architecture:** `BatchPreparation` already shares immutable request/Image/Route/Resource preparation across Site lanes, with PPU-wide Resource Activation/Reuse and Reservation. A Site attempt still constructs a distinct Plan and Start/Run/Job Binding. Do not reimplement Batch preparation or duplicate firmware content. Review `plasma_manager/programming.py` and `programming_batch.py` against the existing [Unified Scheduler contract](../architecture/unified-8site-scheduler-repeat-work-order-v1.md).
+
+**Future design:** measure Plan construction, repeated metadata serialization, route fingerprints, PPU status/readiness queries, journal writes and cache retention before proposing a minimal lightweight per-attempt Execution Descriptor referencing the immutable Batch preparation and PPU resource/session identity. Consider internal canonical dispatch that avoids redundant intermediate Plan cache entries where justified; retain existing public Plan/Start consumers until a separately approved migration is demonstrated. Do not introduce a second scheduler, relax cache limits, or assume different Sites have identical admission/readiness/safety state.
+
+**Preserve:** exact ICPN/Image/Profile/Resource identity, PPU-wide Active Set and Reservation fencing, Site-specific ownership/admission, unique Job/Cycle/Attempt and binding, one-time Start, TTL/invalidation, Stop/Retry and SAFE_OFF evidence, durable journal/recovery, no blind resend after UNKNOWN, and independently verified Receipts. Same Batch means same programming content, not interchangeable execution authority.
+
+**Acceptance:** compare exact-baseline 1/8/32/64 Sites with repeat and retry; measure CPU, RSS/retention, Plan/Admission latency, PPU request counts and Batch throughput (p50/p95 where sample size supports it). Exercise concurrent disjoint PPUs, stale route/resource/lease, denied Site, failed close, cancellation, restart/UNKNOWN, duplicate Start and capacity limits. Require equivalent outcomes/receipts and measured net benefit before implementation closure. Separate Gate 1 for implementation; Gate 2 for merge. No deployment, physical HIL or WBS count changes authorized by this TODO.
+
+
 ### Path 2 Operation Transport Naming / Receipt Compatibility Cleanup
 
 **Status:** TODO / deferred; no runtime code or receipt schema changes in this documentation PR.
