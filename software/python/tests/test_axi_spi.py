@@ -137,3 +137,32 @@ def test_session_reuses_router_lease_and_releases_after_controller(monkeypatch):
         assert session.transfer(b"\x9f\x00") == b"\x60\xff"
     assert router.calls == ["admit", "stage", "commit", "lease", "cleanup"]
     assert not fake.cr & EN
+
+
+def test_spi_session_denies_unowned_callbacks_before_writes():
+    from plasma_interfaces import axi_spi
+    from test_axi_iic import FakeRouter
+    fake, router = FakeSpi(), FakeRouter()
+    router.capability = 4
+    with pytest.raises(SpiTransportError, match="SPI_SITE_LEASE_INVALID"):
+        with axi_spi.SpiProgrammingSession(
+                driver(fake), router, site=1, resource=(BASE, 0x43400000, 0xBA98)):
+            pytest.fail("unowned session admitted")
+    assert fake.writes == [] and router.calls == []
+
+
+def test_route_generation_loss_seals_session(monkeypatch):
+    from plasma_interfaces import axi_spi
+    from test_axi_iic import FakeRouter
+    monkeypatch.setattr(axi_spi, "_verify_owned_leases", lambda *args: None)
+    monkeypatch.setattr(axi_spi, "_verify_admission", lambda *args: None)
+    fake, router = FakeSpi(), FakeRouter()
+    router.capability = 4
+    spi = driver(fake)
+    with pytest.raises(SpiTransportError, match="SPI_RELEASE_UNPROVEN"):
+        with axi_spi.SpiProgrammingSession(
+                spi, router, site=1, resource=(BASE, 0x43400000, 0xBA98)) as session:
+            router.status = lambda: 0x10008
+            session.transfer(b"x")
+    assert spi.uncertain and "cleanup" not in router.calls
+    assert all(offset != TX for offset, _ in fake.writes)

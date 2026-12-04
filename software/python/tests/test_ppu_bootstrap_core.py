@@ -212,6 +212,7 @@ def test_factory_installs_exact_opf_runtime_sources(tmp_path: Path):
 def test_factory_installs_iic_native_sources_without_activation(tmp_path: Path):
     _service, _state, install_root = _installed_factory_service(tmp_path)
     for relative in ("z2/plasma_iic_site_admission.py", "z2/plasma_swd_site_admission.py",
+                     "z2/plasma_spi_site_admission.py",
                      "software/native/pin_router/plasma_pin_router.c",
                      "software/native/pin_router/plasma_pin_router.h"):
         source = ROOT / relative if relative.startswith("software/") else ROOT / "scripts" / relative
