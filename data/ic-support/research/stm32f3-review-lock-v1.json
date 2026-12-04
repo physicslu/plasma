@@ -1,0 +1,2126 @@
+{
+  "schema_version": 1,
+  "status": "reviewed_source_only",
+  "source_lock_id": "plasma-openocd-stm32f3-5088-draft-v1",
+  "candidate_packet": {
+    "path": "data/ic-support/research/stm32f3-qualification-candidates-v1.json",
+    "git_blob_sha1": "7ca3e28e1966a906b50a1533118e6770bf689452"
+  },
+  "provider": {
+    "provider_id": "plasma-openocd",
+    "version": "0.12.0+dev",
+    "source_commit": "5088db4c9154ca833c6d558381074b33672e127a",
+    "engine_id_x86_64": "0.12.0+dev-5088db4c9154-10104501d1712952",
+    "artifact_sha256_x86_64": "ab10b1306fab516a5c227fb0e48682778e4370909078823c7bb69a66947e95de",
+    "target_config": "tcl/target/stm32f3x.cfg",
+    "flash_driver": "stm32f1x"
+  },
+  "provider_files": {
+    "target_config": {
+      "git_blob_sha1": "e616c20f89655a654d1ed44905c3f3a492d74c8d",
+      "sha256": "55ea3f22a6b3d61f6dc2d773637972542e415751a5f6a9e0928d85d186708aef"
+    },
+    "flash_driver": {
+      "git_blob_sha1": "f512a26e9c6607ec1e1485908723d6dfd570dedc",
+      "sha256": "358ace3e33f3859c89e89192be56af7f89c7bba01f34d0944eb5af6b016b6626"
+    }
+  },
+  "official_document_sha256": {
+    "rm0366": "5ee49c8c5a61b1e993d840f886026ed5378993b5aee48dd3b935ece73d8d9d99",
+    "rm0365": "0304bf90c9dd9efc89e0072b0c41b5c408e5b09bf00c9901dbacc4887d2bda3b",
+    "rm0316": "0d4efd7c5fc50c56635a45e6bb20c7ad1709aac7d5adbb7a5c691f58bd93f124",
+    "rm0364": "c4b6095b6dd3979837a2eccce322e9c4b070241b946584e1b0e0a64008a4985f",
+    "rm0313": "ac19ca36a6d134701ba7ee587df82cea19d9aca38d9e4f4ce671c93915a67387",
+    "pm0214": "fb54012a46c674a26dee56bc8cdfa281315f78634f18998001144980b08d1b03",
+    "ds_f301": "9ae9edf84cf1c039e26a373c9211f84081a3a587e4006f457aed1c822e16f769",
+    "ds_f302_low": "4a5d8aab2b0eafd345193dee19b630b19c3f3897642b211f4e8220b60d8ce240",
+    "ds_f302_mid": "10a072d58aca58c4a34a9013d9c3a32b333dfeaa677222e4784cfd22275483af",
+    "ds_f302_high": "9adaf87c56f80b2f997aec465b921ab798d9b878752a5b190b32b6032f770f22",
+    "ds_f303_low": "a2ef8412ae529745ef0a2ef0b77484e9b0156724e7cf10fc3f357101d0767f11",
+    "ds_f303_mid": "46c415ce4e7e8ebdf8b2e7aff3e5c8735ee8f565064ab45d13604b94f5074528",
+    "ds_f303_high": "5009ea08fac5eb658a49a2a777342f76ddcb94a3277eef398f944872f647062c",
+    "ds_f334": "4727fd8b6c87c9e0780998ac347f98900e6f1573e534780b405584b38acafbf9",
+    "ds_f373": "fd00ebf096b21764702ea8171724732890f01b884834bfa6f42ed2853a305866",
+    "ds_f318": "a196eb7f78058d3fc7217d80b8969ca399ab0bfc5837df466a6f456bb6aa5c6b",
+    "ds_f328": "4cc67cea34d0e0855bc426938aca2d3dc1010effbf8aa998a47682bf8da89a3b",
+    "ds_f358": "a43070cb13b2b19539d869ed225457e72a4218714cb484ea80d13e84e11e630e",
+    "ds_f378": "ef866d6cd48344342840d8d703b77091d4895eefd257379dd9ff8cccb31dbdbb",
+    "ds_f398": "c4b4910e869f8a359db2c40fd6f9efb13162ed0d54768e58accf5d6dcf05b66d",
+    "errata_00": "188a891b7d121e1996ab509444759faf730f5be8548c3ebea91acfbd504f9c0d",
+    "errata_01": "4d118005fdf1d2d847cc82033463cfca80b2eae2bc42e352aea4cd00eb1492cf",
+    "errata_02": "9d5afff8af0af1b463b7eb53ee0c9aca7047e4e53b41868e833b3c9efdee1f9c",
+    "errata_03": "7bd37aeee47a5c78db5b7bc8f473dea12842c5244081002ac4b662cbc1be0512",
+    "errata_04": "0df0d2ffa697a6dd15aa8a0d03ace8f72a046ad291cbcb06d1078f690f98f012",
+    "errata_05": "d7b35d1bdbc28f2607ff640ebfaa4f4189bd459b80c0188cfc003b8de4120f31",
+    "errata_06": "45f4c65267856101c30b8e7db8d6cc242bb511cc8ec76d9d18668487b52474f5",
+    "errata_07": "b4f76595c1d76626e8898a4096d94fd2d4ade87c98720dd8489c58574be32a59",
+    "errata_08": "0d363d086d6bab6d639ed2121965af8f1a85179d7cbe69658ea578045436129a",
+    "errata_09": "d67b5cc928e38c283cad8620bf48682d4218320a06da9173dd58efdde35f5d7e",
+    "errata_10": "f8b8f59141b471c6436945b51be1e3d2c13487d0aeb802afab93d55565a29d21",
+    "errata_11": "cdee5ab39c850ad8f5758c8ea0d753cf6e9ccf337c65118adea0f0991a93ccad",
+    "errata_12": "7968ea3e9fcc7a96b06962bd9c81af752873aa2d533eaf65f207bb11548b2417",
+    "errata_13": "155e459a99dba0822f52ed550588288fbd7f52d152e71f4c723fe05e6251d414"
+  },
+  "programming_candidates": {
+    "STM32F301": {
+      "reference_manual": "rm0366",
+      "datasheet": "ds_f301",
+      "errata": "errata_05",
+      "device_id": "0x439",
+      "flash_size_register_candidate": "0x1FFFF7CC",
+      "device_id_register_candidate": "0xE0042000",
+      "program_unit_bytes_candidate": 2,
+      "page_size_bytes_candidate": 2048,
+      "low_voltage": false,
+      "supported_flash_sizes_bytes_candidate": [
+        32768,
+        65536
+      ],
+      "pin_table_pages_candidate": [
+        41
+      ],
+      "pin_routes_candidate": {
+        "LQFP/32": [
+          "23",
+          "24"
+        ],
+        "UFQFPN/32": [
+          "23",
+          "24"
+        ],
+        "LQFP/48": [
+          "34",
+          "37"
+        ],
+        "LQFP/64": [
+          "46",
+          "49"
+        ],
+        "WLCSP/49": [
+          "B3",
+          "A1"
+        ]
+      },
+      "revision_ids_observed": [
+        "0x1001"
+      ],
+      "status": "review_pending"
+    },
+    "STM32F302_low": {
+      "reference_manual": "rm0365",
+      "datasheet": "ds_f302_low",
+      "errata": "errata_07",
+      "device_id": "0x439",
+      "flash_size_register_candidate": "0x1FFFF7CC",
+      "device_id_register_candidate": "0xE0042000",
+      "program_unit_bytes_candidate": 2,
+      "page_size_bytes_candidate": 2048,
+      "low_voltage": false,
+      "supported_flash_sizes_bytes_candidate": [
+        32768,
+        65536
+      ],
+      "pin_table_pages_candidate": [
+        39
+      ],
+      "pin_routes_candidate": {
+        "UFQFPN/32": [
+          "23",
+          "24"
+        ],
+        "LQFP/48": [
+          "34",
+          "37"
+        ],
+        "LQFP/64": [
+          "46",
+          "49"
+        ],
+        "WLCSP/49": [
+          "B3",
+          "A1"
+        ]
+      },
+      "revision_ids_observed": [
+        "0x1001"
+      ],
+      "status": "review_pending"
+    },
+    "STM32F302_mid": {
+      "reference_manual": "rm0365",
+      "datasheet": "ds_f302_mid",
+      "errata": "errata_03",
+      "device_id": "0x422",
+      "flash_size_register_candidate": "0x1FFFF7CC",
+      "device_id_register_candidate": "0xE0042000",
+      "program_unit_bytes_candidate": 2,
+      "page_size_bytes_candidate": 2048,
+      "low_voltage": false,
+      "supported_flash_sizes_bytes_candidate": [
+        131072,
+        262144
+      ],
+      "pin_table_pages_candidate": [
+        41
+      ],
+      "pin_routes_candidate": {
+        "LQFP/48": [
+          "34",
+          "37"
+        ],
+        "LQFP/64": [
+          "46",
+          "49"
+        ],
+        "LQFP/100": [
+          "72",
+          "76"
+        ],
+        "WLCSP/100": [
+          "E3",
+          "C2"
+        ]
+      },
+      "revision_ids_observed": [
+        "0x1001",
+        "0x1003"
+      ],
+      "status": "review_pending"
+    },
+    "STM32F302_high": {
+      "reference_manual": "rm0365",
+      "datasheet": "ds_f302_high",
+      "errata": "errata_12",
+      "device_id": "0x446",
+      "flash_size_register_candidate": "0x1FFFF7CC",
+      "device_id_register_candidate": "0xE0042000",
+      "program_unit_bytes_candidate": 2,
+      "page_size_bytes_candidate": 2048,
+      "low_voltage": false,
+      "supported_flash_sizes_bytes_candidate": [
+        393216,
+        524288
+      ],
+      "pin_table_pages_candidate": [
+        38,
+        46
+      ],
+      "pin_routes_candidate": {
+        "LQFP/64": [
+          "46",
+          "49"
+        ],
+        "LQFP/100": [
+          "72",
+          "76"
+        ],
+        "LQFP/144": [
+          "105",
+          "109"
+        ],
+        "UFBGA/100": [
+          "A11",
+          "A10"
+        ]
+      },
+      "revision_ids_observed": [
+        "0x1003"
+      ],
+      "status": "review_pending"
+    },
+    "STM32F303_low": {
+      "reference_manual": "rm0316",
+      "datasheet": "ds_f303_low",
+      "errata": "errata_06",
+      "device_id": "0x438",
+      "flash_size_register_candidate": "0x1FFFF7CC",
+      "device_id_register_candidate": "0xE0042000",
+      "program_unit_bytes_candidate": 2,
+      "page_size_bytes_candidate": 2048,
+      "low_voltage": false,
+      "supported_flash_sizes_bytes_candidate": [
+        32768,
+        65536
+      ],
+      "pin_table_pages_candidate": [
+        38,
+        39
+      ],
+      "pin_routes_candidate": {
+        "LQFP/32": [
+          "23",
+          "24"
+        ],
+        "LQFP/48": [
+          "34",
+          "37"
+        ],
+        "LQFP/64": [
+          "46",
+          "49"
+        ],
+        "WLCSP/49": [
+          "C2",
+          "A1"
+        ]
+      },
+      "revision_ids_observed": [
+        "0x1001"
+      ],
+      "status": "review_pending"
+    },
+    "STM32F303_mid": {
+      "reference_manual": "rm0316",
+      "datasheet": "ds_f303_mid",
+      "errata": "errata_01",
+      "device_id": "0x422",
+      "flash_size_register_candidate": "0x1FFFF7CC",
+      "device_id_register_candidate": "0xE0042000",
+      "program_unit_bytes_candidate": 2,
+      "page_size_bytes_candidate": 2048,
+      "low_voltage": false,
+      "supported_flash_sizes_bytes_candidate": [
+        131072,
+        262144
+      ],
+      "pin_table_pages_candidate": [
+        41
+      ],
+      "pin_routes_candidate": {
+        "LQFP/48": [
+          "34",
+          "37"
+        ],
+        "LQFP/64": [
+          "46",
+          "49"
+        ],
+        "LQFP/100": [
+          "72",
+          "76"
+        ],
+        "WLCSP/100": [
+          "E3",
+          "C2"
+        ]
+      },
+      "revision_ids_observed": [
+        "0x1001",
+        "0x1003"
+      ],
+      "status": "review_pending"
+    },
+    "STM32F303_high": {
+      "reference_manual": "rm0316",
+      "datasheet": "ds_f303_high",
+      "errata": "errata_11",
+      "device_id": "0x446",
+      "flash_size_register_candidate": "0x1FFFF7CC",
+      "device_id_register_candidate": "0xE0042000",
+      "program_unit_bytes_candidate": 2,
+      "page_size_bytes_candidate": 2048,
+      "low_voltage": false,
+      "supported_flash_sizes_bytes_candidate": [
+        393216,
+        524288
+      ],
+      "pin_table_pages_candidate": [
+        49
+      ],
+      "pin_routes_candidate": {
+        "LQFP/64": [
+          "46",
+          "49"
+        ],
+        "LQFP/100": [
+          "72",
+          "76"
+        ],
+        "LQFP/144": [
+          "105",
+          "109"
+        ],
+        "UFBGA/100": [
+          "A11",
+          "A10"
+        ],
+        "WLCSP/100": [
+          "E3",
+          "C2"
+        ]
+      },
+      "revision_ids_observed": [
+        "0x1003"
+      ],
+      "status": "review_pending"
+    },
+    "STM32F334": {
+      "reference_manual": "rm0364",
+      "datasheet": "ds_f334",
+      "errata": "errata_09",
+      "device_id": "0x438",
+      "flash_size_register_candidate": "0x1FFFF7CC",
+      "device_id_register_candidate": "0xE0042000",
+      "program_unit_bytes_candidate": 2,
+      "page_size_bytes_candidate": 2048,
+      "low_voltage": false,
+      "supported_flash_sizes_bytes_candidate": [
+        16384,
+        32768,
+        65536
+      ],
+      "pin_table_pages_candidate": [
+        40
+      ],
+      "pin_routes_candidate": {
+        "LQFP/32": [
+          "23",
+          "24"
+        ],
+        "UFQFPN/32": [
+          "23",
+          "24"
+        ],
+        "LQFP/48": [
+          "34",
+          "37"
+        ],
+        "LQFP/64": [
+          "46",
+          "49"
+        ],
+        "WLCSP/49": [
+          "C2",
+          "A1"
+        ]
+      },
+      "revision_ids_observed": [
+        "0x1001"
+      ],
+      "status": "review_pending"
+    },
+    "STM32F373": {
+      "reference_manual": "rm0313",
+      "datasheet": "ds_f373",
+      "errata": "errata_00",
+      "device_id": "0x432",
+      "flash_size_register_candidate": "0x1FFFF7CC",
+      "device_id_register_candidate": "0xE0042000",
+      "program_unit_bytes_candidate": 2,
+      "page_size_bytes_candidate": 2048,
+      "low_voltage": false,
+      "supported_flash_sizes_bytes_candidate": [
+        65536,
+        131072,
+        262144
+      ],
+      "pin_table_pages_candidate": [
+        38
+      ],
+      "pin_routes_candidate": {
+        "LQFP/48": [
+          "34",
+          "37"
+        ],
+        "LQFP/64": [
+          "46",
+          "49"
+        ],
+        "LQFP/100": [
+          "72",
+          "76"
+        ],
+        "UFBGA/100": [
+          "A11",
+          "A10"
+        ]
+      },
+      "revision_ids_observed": [
+        "0x2000"
+      ],
+      "status": "review_pending"
+    },
+    "STM32F318": {
+      "reference_manual": "rm0366",
+      "datasheet": "ds_f318",
+      "errata": "errata_08",
+      "device_id": "0x439",
+      "flash_size_register_candidate": "0x1FFFF7CC",
+      "device_id_register_candidate": "0xE0042000",
+      "program_unit_bytes_candidate": 2,
+      "page_size_bytes_candidate": 2048,
+      "low_voltage": true,
+      "supported_flash_sizes_bytes_candidate": [
+        65536
+      ],
+      "pin_table_pages_candidate": [
+        35
+      ],
+      "pin_routes_candidate": {
+        "UFQFPN/32": [
+          "23",
+          "24"
+        ],
+        "LQFP/48": [
+          "34",
+          "37"
+        ],
+        "WLCSP/49": [
+          "B3",
+          "A1"
+        ]
+      },
+      "revision_ids_observed": [
+        "0x1001"
+      ],
+      "status": "review_pending"
+    },
+    "STM32F328": {
+      "reference_manual": "rm0316",
+      "datasheet": "ds_f328",
+      "errata": "errata_10",
+      "device_id": "0x438",
+      "flash_size_register_candidate": "0x1FFFF7CC",
+      "device_id_register_candidate": "0xE0042000",
+      "program_unit_bytes_candidate": 2,
+      "page_size_bytes_candidate": 2048,
+      "low_voltage": true,
+      "supported_flash_sizes_bytes_candidate": [
+        65536
+      ],
+      "pin_table_pages_candidate": [
+        33
+      ],
+      "pin_routes_candidate": {
+        "LQFP/48": [
+          "34",
+          "37"
+        ]
+      },
+      "revision_ids_observed": [
+        "0x1001"
+      ],
+      "status": "review_pending"
+    },
+    "STM32F358": {
+      "reference_manual": "rm0316",
+      "datasheet": "ds_f358",
+      "errata": "errata_04",
+      "device_id": "0x422",
+      "flash_size_register_candidate": "0x1FFFF7CC",
+      "device_id_register_candidate": "0xE0042000",
+      "program_unit_bytes_candidate": 2,
+      "page_size_bytes_candidate": 2048,
+      "low_voltage": true,
+      "supported_flash_sizes_bytes_candidate": [
+        262144
+      ],
+      "pin_table_pages_candidate": [
+        38
+      ],
+      "pin_routes_candidate": {
+        "LQFP/48": [
+          "34",
+          "37"
+        ],
+        "LQFP/64": [
+          "46",
+          "49"
+        ],
+        "LQFP/100": [
+          "72",
+          "76"
+        ]
+      },
+      "revision_ids_observed": [
+        "0x1001",
+        "0x1003"
+      ],
+      "status": "review_pending"
+    },
+    "STM32F378": {
+      "reference_manual": "rm0313",
+      "datasheet": "ds_f378",
+      "errata": "errata_02",
+      "device_id": "0x432",
+      "flash_size_register_candidate": "0x1FFFF7CC",
+      "device_id_register_candidate": "0xE0042000",
+      "program_unit_bytes_candidate": 2,
+      "page_size_bytes_candidate": 2048,
+      "low_voltage": true,
+      "supported_flash_sizes_bytes_candidate": [
+        262144
+      ],
+      "pin_table_pages_candidate": [
+        38
+      ],
+      "pin_routes_candidate": {
+        "LQFP/48": [
+          "34",
+          "37"
+        ],
+        "LQFP/64": [
+          "46",
+          "49"
+        ],
+        "LQFP/100": [
+          "72",
+          "76"
+        ],
+        "UFBGA/100": [
+          "A11",
+          "A10"
+        ],
+        "WLCSP/66": [
+          "C4",
+          "A1"
+        ]
+      },
+      "revision_ids_observed": [
+        "0x2000"
+      ],
+      "status": "review_pending"
+    },
+    "STM32F398": {
+      "reference_manual": "rm0316",
+      "datasheet": "ds_f398",
+      "errata": "errata_13",
+      "device_id": "0x446",
+      "flash_size_register_candidate": "0x1FFFF7CC",
+      "device_id_register_candidate": "0xE0042000",
+      "program_unit_bytes_candidate": 2,
+      "page_size_bytes_candidate": 2048,
+      "low_voltage": true,
+      "supported_flash_sizes_bytes_candidate": [
+        524288
+      ],
+      "pin_table_pages_candidate": [
+        38
+      ],
+      "pin_routes_candidate": {
+        "LQFP/100": [
+          "72",
+          "76"
+        ]
+      },
+      "revision_ids_observed": [
+        "0x1003"
+      ],
+      "status": "review_pending"
+    }
+  },
+  "geometry_candidates": [
+    {
+      "flash_size_bytes": 16384,
+      "page_size_bytes": 2048,
+      "page_count": 8
+    },
+    {
+      "flash_size_bytes": 32768,
+      "page_size_bytes": 2048,
+      "page_count": 16
+    },
+    {
+      "flash_size_bytes": 65536,
+      "page_size_bytes": 2048,
+      "page_count": 32
+    },
+    {
+      "flash_size_bytes": 131072,
+      "page_size_bytes": 2048,
+      "page_count": 64
+    },
+    {
+      "flash_size_bytes": 262144,
+      "page_size_bytes": 2048,
+      "page_count": 128
+    },
+    {
+      "flash_size_bytes": 393216,
+      "page_size_bytes": 2048,
+      "page_count": 192
+    },
+    {
+      "flash_size_bytes": 524288,
+      "page_size_bytes": 2048,
+      "page_count": 256
+    }
+  ],
+  "reviewed_exact_keys": [
+    [
+      "STMicroelectronics",
+      "STM32F301C6T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F301C6T6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F301C6T7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F301C8T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F301C8T6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F301C8T7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F301C8T7TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F301C8Y6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F301K6T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F301K6T6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F301K6T7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F301K6U6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F301K6U6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F301K6U7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F301K6U7TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F301K8T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F301K8T6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F301K8T7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F301K8U6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F301K8U6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F301K8U7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F301K8U7TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F301R6T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F301R8T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302C6T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302C8T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302C8T7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302C8T7TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302C8Y6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302CBT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302CBT6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302CBT7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302CCT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302CCT6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302CCT7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302K6U6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302K8U6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302K8U6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302K8U7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302R6T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302R6T6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302R8T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302R8T6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302R8T7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302RBT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302RBT6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302RBT7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302RBT7TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302RCT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302RCT6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302RCT7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302RCT7TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302RDT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302RDT6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302RDT7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302RDT7TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302RET6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302RET6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302RET7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302RET7TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302VBT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302VBT6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302VCT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302VCT6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302VCT7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302VCT7TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302VCY6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302VDH6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302VDT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302VDT6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302VEH6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302VET6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302VET6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302ZDT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F302ZET6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303C6T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303C8T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303C8T7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303C8Y6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303CBT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303CBT6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303CBT7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303CBT7TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303CCT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303CCT6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303CCT7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303K6T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303K8T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303R6T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303R8T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303R8T6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303R8T7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303R8T7TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303RBT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303RBT6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303RBT7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303RBT7TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303RCT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303RCT6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303RCT7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303RCT7TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303RDT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303RDT6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303RDT7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303RET6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303RET6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303RET7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303RET7TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303VBT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303VBT6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303VBT7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303VCT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303VCT6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303VCT7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303VCT7TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303VCY6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303VDH6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303VDT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303VDT6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303VEH6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303VEH6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303VEH7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303VEH7TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303VET6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303VET6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303VET7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303VEY6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303ZDT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303ZDT7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303ZET6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F303ZET7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F318C8T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F318C8Y6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F318K8U6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F318K8U7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F328C8T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334C4T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334C6T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334C6T6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334C6T7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334C6T7TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334C8T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334C8T6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334C8T7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334C8T7TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334C8Y6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334C8Y7TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334K4T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334K6T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334K6T7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334K8T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334K8T6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334K8T7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334K8U6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334K8U6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334R6T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334R8T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334R8T6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334R8T7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F334R8T7TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F358CCT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F358RCT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F358VCT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373C8T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373C8T6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373CBT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373CBT7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373CCT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373CCT6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373CCT7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373R8T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373R8T6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373RBT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373RBT7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373RCT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373RCT6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373V8H6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373V8T6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373VBH6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373VBT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373VBT7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373VCH6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373VCH7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373VCT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373VCT6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F373VCT7"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F378CCT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F378RCT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F378RCY6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F378VCH6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F378VCT6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32F398VET6"
+    ]
+  ],
+  "non_claims": {
+    "physical_programming_qualified": false,
+    "runtime_execution_authorized": false,
+    "live_catalog_published": false
+  },
+  "reviewed_profiles": {
+    "data/ic-support/profiles/programming/stm32f3-f302x6x8-flash-v1.json": "222ec6a190945c0546cd33e3a08cf3343dd8ab46",
+    "data/ic-support/profiles/memory-geometry/stm32f3-32k-2kpage-v1.json": "f087619baeb7061dd6ac1ac1b42c9c93271649d9",
+    "data/ic-support/profiles/memory-geometry/stm32f3-64k-2kpage-v1.json": "059dacf20e8b36880119d8b1daa41c4467e61032",
+    "data/ic-support/profiles/programming/stm32f3-f301x6x8-flash-v1.json": "0a16f5ac875edea90547ac04701294f7d079896f",
+    "data/ic-support/profiles/programming/stm32f3-f302xbc-flash-v1.json": "31f55535a10f86ef7fa44ae0ac3287de237649a9",
+    "data/ic-support/profiles/programming/stm32f3-f303xbc-flash-v1.json": "53866a3061d37eb043ad18815fa05ee45f4ced4c",
+    "data/ic-support/profiles/memory-geometry/stm32f3-128k-2kpage-v1.json": "654ac8cfafc89c9e06bdcd0dcb51f45e6f5a373b",
+    "data/ic-support/profiles/memory-geometry/stm32f3-256k-2kpage-v1.json": "85b860677f64bee795176ee782f52e4af6f588e0",
+    "data/ic-support/profiles/programming/stm32f3-f373xx-flash-v1.json": "e6bc5b6e8d16360c43ad7a8e358958006a28415e",
+    "data/ic-support/profiles/programming/stm32f3-f303x6x8-flash-v1.json": "e97afe9e02a67449192c5df2e675ec47ce9bdfc4",
+    "data/ic-support/profiles/programming/stm32f3-f303xde-flash-v1.json": "df16019a4c327d69314523fce3a6515026b584a8",
+    "data/ic-support/profiles/memory-geometry/stm32f3-384k-2kpage-v1.json": "573ffdda36fc488639cd35d16a2e26f9b95107db",
+    "data/ic-support/profiles/memory-geometry/stm32f3-512k-2kpage-v1.json": "61fd37d02e53ba5e9fc8ef2d365415276207de6b",
+    "data/ic-support/profiles/programming/stm32f3-f302xde-flash-v1.json": "5d31e6eadf7283298af9aad608d71673e34cb195",
+    "data/ic-support/profiles/programming/stm32f3-f328c8-flash-v1.json": "5d0819bbea4a83a003f04eda34f1d46afd5b24fc",
+    "data/ic-support/profiles/programming/stm32f3-f358xc-flash-v1.json": "7bca39191715be4d6c044ee35f0a06a33010955f",
+    "data/ic-support/profiles/programming/stm32f3-f398ve-flash-v1.json": "e722144f95ba22feda22103356086b15cf5468e7",
+    "data/ic-support/profiles/programming/stm32f3-f318x8-flash-v1.json": "b736da286f0d6af103b3346f0c4e183d17d4a931",
+    "data/ic-support/profiles/programming/stm32f3-f378xx-flash-v1.json": "353eb7cc6f5832bf6b846079d24b65d8b44a848a",
+    "data/ic-support/profiles/programming/stm32f3-f334x4x6x8-flash-v1.json": "196a9b5f24020d74d5f44f4642790e939a90ef25",
+    "data/ic-support/profiles/memory-geometry/stm32f3-16k-2kpage-v1.json": "ea0dcf721447190671971e757756109ac85913bc"
+  },
+  "reviewed_cohorts": {
+    "STM32F302_low": {
+      "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f302x6x8-flash-v1.json",
+      "geometry_paths": [
+        "data/ic-support/profiles/memory-geometry/stm32f3-32k-2kpage-v1.json",
+        "data/ic-support/profiles/memory-geometry/stm32f3-64k-2kpage-v1.json"
+      ],
+      "reviewed_rev_ids": [
+        "0x1001"
+      ],
+      "pin_routes": {
+        "UFQFPN/32": [
+          "23",
+          "24"
+        ],
+        "LQFP/48": [
+          "34",
+          "37"
+        ],
+        "LQFP/64": [
+          "46",
+          "49"
+        ],
+        "WLCSP/49": [
+          "B3",
+          "A1"
+        ]
+      },
+      "source_ids": [
+        "rm0365",
+        "ds_f302_low",
+        "errata_07"
+      ],
+      "runtime_limits": [
+        "Exact capacity and DEV_ID/REV_ID required; no driver fallback or override authority",
+        "Halted main-Flash operations only; no whole-bank erase because pinned driver selects mass erase",
+        "RDP0 and WRP unprotected required; no option mutation or unlock",
+        "SWD only; VDD 2.4–3.6 V is a conservative qualification subset of the datasheet range, VDDA >= VDD; target clock and flash wait states valid",
+        "12 KiB work area within 16 KiB SRAM; no claim of installed runtime enforcement"
+      ],
+      "review_notes": "RM0365 Rev 8 page excerpts from official acquisition and ST rendering; DS9896 Rev 8 table images reviewed; ES0247 Rev 8 revision Z and SWD workaround. Pinned OpenOCD CFG and stm32f1x blob fetched at exact commit; driver full-bank erase invokes mass erase and invalid capacity falls back to max, excluded by qualification scope."
+    },
+    "STM32F301": {
+      "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f301x6x8-flash-v1.json",
+      "geometry_paths": [
+        "data/ic-support/profiles/memory-geometry/stm32f3-32k-2kpage-v1.json",
+        "data/ic-support/profiles/memory-geometry/stm32f3-64k-2kpage-v1.json"
+      ],
+      "reviewed_rev_ids": [
+        "0x1001"
+      ],
+      "pin_routes": {
+        "LQFP/32": [
+          "23",
+          "24"
+        ],
+        "UFQFPN/32": [
+          "23",
+          "24"
+        ],
+        "LQFP/48": [
+          "34",
+          "37"
+        ],
+        "LQFP/64": [
+          "46",
+          "49"
+        ],
+        "WLCSP/49": [
+          "B3",
+          "A1"
+        ]
+      },
+      "source_ids": [
+        "rm0366",
+        "ds_f301",
+        "errata_05"
+      ],
+      "runtime_limits": [
+        "Exact capacity and DEV_ID/REV_ID required; no driver fallback or override authority",
+        "Halted main-Flash operations only; no whole-bank erase because pinned driver selects mass erase",
+        "RDP0 and WRP unprotected required; no option mutation or unlock",
+        "SWD only; VDD 2.4–3.6 V is a conservative qualification subset of the datasheet range, VDDA >= VDD; target clock and flash wait states valid",
+        "12 KiB work area within 16 KiB SRAM; no claim of installed runtime enforcement"
+      ],
+      "review_notes": "Pinned official PDFs; pp.1,10-13 capacity and SRAM; Table 13 p.41 package-specific SWD pins; Table 46 p.82 Flash programming and erase; Table 81 p.137 ordering. Tables 1-2 p.1 revision Z; Table 3 p.2 core/system limitations; 2.2.2 pp.6-7 SWD workaround. ST CMSIS device header stm32f301x8.h at 402c039a0a6d73c31303a05e6a1d6b8b59474fa1 blob 2ebdea9510e99a6ce088d2bb1441c146276ea86b independently corroborates 0x1FFFF7CC and 0xE0042000. Existing pinned stm32f1x/CFG review reused. Host-only; physical or runtime enforcement not asserted."
+    },
+    "STM32F302_mid": {
+      "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f302xbc-flash-v1.json",
+      "geometry_paths": [
+        "data/ic-support/profiles/memory-geometry/stm32f3-128k-2kpage-v1.json",
+        "data/ic-support/profiles/memory-geometry/stm32f3-256k-2kpage-v1.json"
+      ],
+      "reviewed_rev_ids": [
+        "0x1001",
+        "0x1003"
+      ],
+      "pin_routes": {
+        "LQFP/48": [
+          "34",
+          "37"
+        ],
+        "LQFP/64": [
+          "46",
+          "49"
+        ],
+        "LQFP/100": [
+          "72",
+          "76"
+        ],
+        "WLCSP/100": [
+          "E3",
+          "C2"
+        ]
+      },
+      "source_ids": [
+        "rm0365",
+        "ds_f302_mid",
+        "errata_03"
+      ],
+      "runtime_limits": [
+        "Exact capacity and DEV_ID/REV_ID required; no driver fallback or override authority",
+        "Halted main-Flash operations only; no whole-bank erase because pinned driver selects mass erase",
+        "RDP0 and WRP unprotected required; no option mutation or unlock",
+        "SWD only; VDD 2.4–3.6 V is a conservative qualification subset of the datasheet range, VDDA >= VDD; target clock and flash wait states valid",
+        "OpenOCD loader and data confined to first 12 KiB of main SRAM; no CCM or work-area override (ES0231/ES0204 section 2.2.2; revision Z 16 KiB address-offset hazard; Y fixed); no installed runtime enforcement claim"
+      ],
+      "review_notes": "Pinned official PDFs; pp.1,11-12 capacity and SRAM; Table 13 p.41 package-specific SWD pins; Table 47 p.81 Flash characteristics; Table 87 p.141 ordering. Tables 1-2 p.1 revisions Z and Y/1; 2.2.2 p.9 SRAM access workaround; 2.2.4 p.10 SWD workaround. ST CMSIS device header stm32f302xc.h at 402c039a0a6d73c31303a05e6a1d6b8b59474fa1 blob 6de78ab6da94af31aa3eaedce8f61d10fcce2bf5 independently corroborates 0x1FFFF7CC and 0xE0042000. Existing pinned stm32f1x/CFG review reused. Host-only; physical or runtime enforcement not asserted."
+    },
+    "STM32F303_mid": {
+      "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f303xbc-flash-v1.json",
+      "geometry_paths": [
+        "data/ic-support/profiles/memory-geometry/stm32f3-128k-2kpage-v1.json",
+        "data/ic-support/profiles/memory-geometry/stm32f3-256k-2kpage-v1.json"
+      ],
+      "reviewed_rev_ids": [
+        "0x1001",
+        "0x1003"
+      ],
+      "pin_routes": {
+        "LQFP/48": [
+          "34",
+          "37"
+        ],
+        "LQFP/64": [
+          "46",
+          "49"
+        ],
+        "LQFP/100": [
+          "72",
+          "76"
+        ],
+        "WLCSP/100": [
+          "E3",
+          "C2"
+        ]
+      },
+      "source_ids": [
+        "rm0316",
+        "ds_f303_mid",
+        "errata_01"
+      ],
+      "runtime_limits": [
+        "Exact capacity and DEV_ID/REV_ID required; no driver fallback or override authority",
+        "Halted main-Flash operations only; no whole-bank erase because pinned driver selects mass erase",
+        "RDP0 and WRP unprotected required; no option mutation or unlock",
+        "SWD only; VDD 2.4–3.6 V is a conservative qualification subset of the datasheet range, VDDA >= VDD; target clock and flash wait states valid",
+        "OpenOCD loader and data confined to first 12 KiB of main SRAM; no CCM or work-area override (ES0231/ES0204 section 2.2.2; revision Z 16 KiB address-offset hazard; Y fixed); no installed runtime enforcement claim"
+      ],
+      "review_notes": "Pinned official PDFs; pp.1,11-12,14 capacity and SRAM; Table 13 p.41 package-specific SWD pins; Table 47 p.82 Flash characteristics; p.142 ordering. Tables 1-2 p.1 revisions Z and Y/1; 2.2.2 p.9 SRAM access workaround; 2.2.4-2.2.5 p.10 SWD workaround and CCM protection. ST CMSIS device header stm32f303xc.h at 402c039a0a6d73c31303a05e6a1d6b8b59474fa1 blob 189bc664c8acfa5938c09aa6f7e33b51a19ff9c5 independently corroborates 0x1FFFF7CC and 0xE0042000. Existing pinned stm32f1x/CFG review reused. Host-only; physical or runtime enforcement not asserted."
+    },
+    "STM32F373": {
+      "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f373xx-flash-v1.json",
+      "geometry_paths": [
+        "data/ic-support/profiles/memory-geometry/stm32f3-64k-2kpage-v1.json",
+        "data/ic-support/profiles/memory-geometry/stm32f3-128k-2kpage-v1.json",
+        "data/ic-support/profiles/memory-geometry/stm32f3-256k-2kpage-v1.json"
+      ],
+      "reviewed_rev_ids": [
+        "0x2000"
+      ],
+      "pin_routes": {
+        "LQFP/48": [
+          "34",
+          "37"
+        ],
+        "LQFP/64": [
+          "46",
+          "49"
+        ],
+        "LQFP/100": [
+          "72",
+          "76"
+        ],
+        "UFBGA/100": [
+          "A11",
+          "A10"
+        ]
+      },
+      "source_ids": [
+        "rm0313",
+        "ds_f373",
+        "errata_00"
+      ],
+      "runtime_limits": [
+        "Exact capacity and DEV_ID/REV_ID required; no driver fallback or override authority",
+        "Halted main-Flash operations only; no whole-bank erase because pinned driver selects mass erase",
+        "RDP0 and WRP unprotected required; no option mutation or unlock",
+        "SWD only; VDD 2.4–3.6 V is a conservative qualification subset of the datasheet range, VDDA >= VDD; target clock and flash wait states valid",
+        "12 KiB work area fits minimum 16 KiB main SRAM; no low-power entry or unrelated peripheral activity; ES0189 RCC peripheral-enable delay applies if peripherals are enabled",
+        "UFBGA100 available for 64/128/256 KiB per ST September 2026 Table 2 correction; no installed runtime enforcement claim"
+      ],
+      "review_notes": "DS9129 DocID022691 Rev7 pp.11,38,79,130 visually checked; ES0189 DocID022714 Rev6 pp.1,9-10 checked; RM0313 Rev7 pinned extraction p.868 maps B to 0x2000. Pinned OpenOCD stm32f1x case 0x432 independently confirms 2 KiB page geometry. ST CMSIS stm32f373xc.h at 402c039a0a6d73c31303a05e6a1d6b8b59474fa1 blob 72675ad525c937c21ce28485b2b79602e79e0052 corroborates register addresses. Source only. ST technical moderator, STM32 MCU datasheets: Expected preliminary updates, September 2026 entry for DocID022691 Rev 7 Table 2: UFBGA100 is available for 64, 128 and 256 KiB. The obsolete 256-KiB-only footnote is to be removed. Reviewed 2026-12-03; mutable HTML supplemental source, not byte-pinned.",
+      "supplemental_source": {
+        "source_id": "st_f373_docid022691_table2_correction_202609",
+        "url": "https://community.st.com/stm32-mcus-60/stm32-mcu-datasheets-expected-preliminary-updates-127810",
+        "reviewed_on": "2026-12-03",
+        "update_date": "2026-09",
+        "scope": "DocID022691 Rev 7 Table 2; UFBGA100 64/128/256 KiB",
+        "integrity": "not_content_pinned"
+      }
+    },
+    "STM32F303_low": {
+      "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f303x6x8-flash-v1.json",
+      "geometry_paths": [
+        "data/ic-support/profiles/memory-geometry/stm32f3-32k-2kpage-v1.json",
+        "data/ic-support/profiles/memory-geometry/stm32f3-64k-2kpage-v1.json"
+      ],
+      "reviewed_rev_ids": [
+        "0x1001"
+      ],
+      "pin_routes": {
+        "LQFP/32": [
+          "23",
+          "24"
+        ],
+        "LQFP/48": [
+          "34",
+          "37"
+        ],
+        "LQFP/64": [
+          "46",
+          "49"
+        ],
+        "WLCSP/49": [
+          "C2",
+          "A1"
+        ]
+      },
+      "source_ids": [
+        "rm0316",
+        "ds_f303_low",
+        "errata_06"
+      ],
+      "runtime_limits": [
+        "Exact capacity and DEV_ID/REV_ID required; no driver fallback or override authority",
+        "Halted main-Flash operations only; no whole-bank erase because pinned driver selects mass erase",
+        "RDP0 and WRP unprotected required; no option mutation or unlock",
+        "SWD only; VDD 2.4–3.6 V is a conservative qualification subset of the datasheet range, VDDA >= VDD; target clock and flash wait states valid",
+        "12 KiB work area within 12 KiB main SRAM; no CCM or work-area enlargement; halted exclusive loader scope",
+        "No installed runtime enforcement claim"
+      ],
+      "review_notes": "Official pinned RM0316 Rev10 p.1102 confirms 0x1001 and 0x438; Table 2 p.12 exact density and 12 KiB main SRAM (4 KiB CCM excluded); Table 13 pp.38-39 package PA13/PA14; Table 44 p.73 Flash programming and erase; Tables 1-2 p.1 revision Z; 2.1.2-2.1.3 p.8 SWD and persistent CCM protection. Existing SHA-pinned OpenOCD CFG and stm32f1x source reviewed; source-only scope."
+    },
+    "STM32F303_high": {
+      "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f303xde-flash-v1.json",
+      "geometry_paths": [
+        "data/ic-support/profiles/memory-geometry/stm32f3-384k-2kpage-v1.json",
+        "data/ic-support/profiles/memory-geometry/stm32f3-512k-2kpage-v1.json"
+      ],
+      "reviewed_rev_ids": [
+        "0x1003"
+      ],
+      "pin_routes": {
+        "LQFP/64": [
+          "46",
+          "49"
+        ],
+        "LQFP/100": [
+          "72",
+          "76"
+        ],
+        "LQFP/144": [
+          "105",
+          "109"
+        ],
+        "UFBGA/100": [
+          "A11",
+          "A10"
+        ],
+        "WLCSP/100": [
+          "E3",
+          "C2"
+        ]
+      },
+      "source_ids": [
+        "rm0316",
+        "ds_f303_high",
+        "errata_11"
+      ],
+      "runtime_limits": [
+        "Exact capacity and DEV_ID/REV_ID required; no driver fallback or override authority",
+        "Halted main-Flash operations only; no whole-bank erase because pinned driver selects mass erase",
+        "RDP0 and WRP unprotected required; no option mutation or unlock",
+        "SWD only; VDD 2.4–3.6 V is a conservative qualification subset of the datasheet range, VDDA >= VDD; target clock and flash wait states valid",
+        "12 KiB work area within 64 KiB main SRAM; no CCM or work-area enlargement; halted exclusive loader scope",
+        "ES0261: CPU clock >= 100 kHz and prefetch buffer always enabled during qualified operations; pinned CFG reset-init enables PRFTBE and 64 MHz clock; reject incompatible reset/clock paths",
+        "No installed runtime enforcement claim"
+      ],
+      "review_notes": "Official pinned RM0316 Rev10 p.1102 confirms 0x1003 and 0x446; Table 2 pp.13-14 exact capacity, package and 64 KiB main SRAM; Table 13 p.49 package PA13/PA14; Table 43 p.94 Flash programming and erase; Tables 1-2 p.1 revision Y; 2.1.2-2.1.4 p.9 minimum CPU clock 100 kHz, prefetch on, SWD and CCM restrictions. Existing SHA-pinned OpenOCD CFG and stm32f1x source reviewed; source-only scope."
+    },
+    "STM32F302_high": {
+      "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f302xde-flash-v1.json",
+      "geometry_paths": [
+        "data/ic-support/profiles/memory-geometry/stm32f3-384k-2kpage-v1.json",
+        "data/ic-support/profiles/memory-geometry/stm32f3-512k-2kpage-v1.json"
+      ],
+      "reviewed_rev_ids": [
+        "0x1003"
+      ],
+      "pin_routes": {
+        "LQFP/64": [
+          "46",
+          "49"
+        ],
+        "LQFP/100": [
+          "72",
+          "76"
+        ],
+        "LQFP/144": [
+          "105",
+          "109"
+        ],
+        "UFBGA/100": [
+          "A11",
+          "A10"
+        ]
+      },
+      "source_ids": [
+        "rm0365",
+        "ds_f302_high",
+        "errata_12"
+      ],
+      "runtime_limits": [
+        "Exact capacity and DEV_ID/REV_ID required; no driver fallback or override authority",
+        "Halted main-Flash operations only; no whole-bank erase because pinned driver selects mass erase",
+        "RDP0 and WRP unprotected required; no option mutation or unlock",
+        "SWD only; VDD 2.4–3.6 V is a conservative qualification subset of the datasheet range, VDDA >= VDD; target clock and flash wait states valid",
+        "12 KiB work area within 64 KiB main SRAM; no work-area enlargement; halted exclusive loader scope",
+        "ES0284: CPU clock >= 100 kHz and prefetch buffer always enabled during qualified operations; pinned CFG reset-init enables PRFTBE and 64 MHz clock; reject incompatible reset/clock paths",
+        "UFBGA100 A11/A10 is not the WLCSP100 E3/C2 route; no installed runtime enforcement claim"
+      ],
+      "review_notes": "DocID026900 Rev4 Table 2 p.13, Figure 8 p.38, Table 13 p.46 and Table 43 p.89 visually reviewed. ES0284 Rev5 Table 1 p.1 explicitly refers to RM0316 for REV_ID; RM0316 Rev10 p.1102 maps Y to 0x1003; RM0365 Rev8 p.1050 gives DEV_ID 0x446. ES0284 p.9 sets minimum CPU frequency and prefetch conditions and SWD workaround. CMSIS stm32f302xe.h at 402c039a0a6d73c31303a05e6a1d6b8b59474fa1 blob ad9175ff8bf5abd735e6ccb5bb68045ca6031c7c corroborates register addresses. Source-only."
+    },
+    "STM32F328": {
+      "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f328c8-flash-v1.json",
+      "geometry_paths": [
+        "data/ic-support/profiles/memory-geometry/stm32f3-64k-2kpage-v1.json"
+      ],
+      "reviewed_rev_ids": [
+        "0x1001"
+      ],
+      "pin_routes": {
+        "LQFP/48": [
+          "34",
+          "37"
+        ]
+      },
+      "source_ids": [
+        "rm0316",
+        "ds_f328",
+        "errata_10"
+      ],
+      "runtime_limits": [
+        "Exact capacity and DEV_ID/REV_ID required; no driver fallback or override authority",
+        "Halted main-Flash operations only; no whole-bank erase because pinned driver selects mass erase",
+        "RDP0 and WRP unprotected required; no option mutation or unlock",
+        "SWD only; VDD 1.656-1.944 V, VDDA 1.65-3.6 V and >= VDD, apply VDDA first; NPOR held low before VDDA until VDD stable, then release to high impedance; SWD I/O matches VDD; no external VPP",
+        "12 KiB work area within 12 KiB main SRAM; no CCM or enlargement; exclusive halted loader",
+        "ES0260 section 2.1.4: no DMA access to Flash; halt/reset user code, no concurrent CPU/DMA Flash access",
+        "NPOR pin 20 for LQFP48; no CCM access",
+        "No installed runtime enforcement or physical programming claim"
+      ],
+      "review_notes": "Pinned official PDF sources, RM0316 Rev10 p.1102 numeric DEV_ID/REV_ID. p.1 and p.10 64 KiB flash, 12 KiB main SRAM and 4 KiB CCM; pp.13-14 power supply and external NPOR; Table 12 p.31 NPOR pin 20; p.33 SWDIO/SWCLK pins 34/37; Table 39 p.70 halfword program and 2 KiB erase. Table 1 p.1 revision Z; RM0316 p.1102 numeric REV_ID; 2.1.2-2.1.4 p.8 SWD, CCM protection and concurrent CPU/DMA flash read restriction. Existing pinned CFG/driver and memory geometry reused. Electrical requirements apply to future physical admission, not runtime execution authorization."
+    },
+    "STM32F358": {
+      "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f358xc-flash-v1.json",
+      "geometry_paths": [
+        "data/ic-support/profiles/memory-geometry/stm32f3-256k-2kpage-v1.json"
+      ],
+      "reviewed_rev_ids": [
+        "0x1001",
+        "0x1003"
+      ],
+      "pin_routes": {
+        "LQFP/48": [
+          "34",
+          "37"
+        ],
+        "LQFP/64": [
+          "46",
+          "49"
+        ],
+        "LQFP/100": [
+          "72",
+          "76"
+        ]
+      },
+      "source_ids": [
+        "rm0316",
+        "ds_f358",
+        "errata_04"
+      ],
+      "runtime_limits": [
+        "Exact capacity and DEV_ID/REV_ID required; no driver fallback or override authority",
+        "Halted main-Flash operations only; no whole-bank erase because pinned driver selects mass erase",
+        "RDP0 and WRP unprotected required; no option mutation or unlock",
+        "SWD only; VDD 1.656-1.944 V, VDDA 1.65-3.6 V and >= VDD, apply VDDA first; NPOR held low before VDDA until VDD stable, then release to high impedance; SWD I/O matches VDD; no external VPP",
+        "12 KiB work area within 40 KiB main SRAM; no CCM or enlargement; exclusive halted loader",
+        "ES0232 section 2.2.2: revision Z loader and buffer stay within first 12 KiB of main SRAM; no CCM or work-area enlargement",
+        "NPOR pins LQFP48=20, LQFP64=28, LQFP100=37",
+        "No installed runtime enforcement or physical programming claim"
+      ],
+      "review_notes": "Pinned official PDF sources, RM0316 Rev10 p.1102 numeric DEV_ID/REV_ID. p.1 256 KiB Flash and 40 KiB main SRAM; 8 KiB CCM excluded; p.14 power supply and NPOR; Table 13 pp.36,38 NPOR and SWD package routes; Table 45 p.78 Flash timing. Tables 1-2 p.1 device scope and REV_ID Z/Y/1; 2.2.2 p.9 revision Z SRAM 16 KiB offset restriction; 2.2.4-2.2.5 p.10 SWD and persistent CCM protection. Existing pinned CFG/driver and memory geometry reused. Electrical requirements apply to future physical admission, not runtime execution authorization."
+    },
+    "STM32F398": {
+      "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f398ve-flash-v1.json",
+      "geometry_paths": [
+        "data/ic-support/profiles/memory-geometry/stm32f3-512k-2kpage-v1.json"
+      ],
+      "reviewed_rev_ids": [
+        "0x1003"
+      ],
+      "pin_routes": {
+        "LQFP/100": [
+          "72",
+          "76"
+        ]
+      },
+      "source_ids": [
+        "rm0316",
+        "ds_f398",
+        "errata_13"
+      ],
+      "runtime_limits": [
+        "Exact capacity and DEV_ID/REV_ID required; no driver fallback or override authority",
+        "Halted main-Flash operations only; no whole-bank erase because pinned driver selects mass erase",
+        "RDP0 and WRP unprotected required; no option mutation or unlock",
+        "SWD only; VDD 1.656-1.944 V, VDDA 1.65-3.6 V and >= VDD, apply VDDA first; NPOR held low before VDDA until VDD stable, then release to high impedance; SWD I/O matches VDD; no external VPP",
+        "12 KiB work area within 64 KiB main SRAM; no CCM or enlargement; exclusive halted loader",
+        "ES0297 section 2.1.2: CPU clock >=100 kHz and prefetch always on during qualified operations; pinned reset-init enables PRFTBE and 64 MHz; reject incompatible reset/clock paths",
+        "NPOR pin 37 for LQFP100; no CCM access",
+        "No installed runtime enforcement or physical programming claim"
+      ],
+      "review_notes": "Pinned official PDF sources, RM0316 Rev10 p.1102 numeric DEV_ID/REV_ID. p.1 512 KiB Flash, 64 KiB main SRAM and 16 KiB CCM; p.15 power supply and NPOR; Table 12 pp.35,38 NPOR 37, PA13 72, PA14 76; Table 39 p.85 Flash timing. Table 1 p.1 revision Y and RM0316 reference; 2.1.2-2.1.4 p.9 minimum CPU clock 100 kHz, prefetch on, SWD and CCM protection. Existing pinned CFG/driver and memory geometry reused. Electrical requirements apply to future physical admission, not runtime execution authorization."
+    },
+    "STM32F318": {
+      "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f318x8-flash-v1.json",
+      "geometry_paths": [
+        "data/ic-support/profiles/memory-geometry/stm32f3-64k-2kpage-v1.json"
+      ],
+      "reviewed_rev_ids": [
+        "0x1001"
+      ],
+      "pin_routes": {
+        "UFQFPN/32": [
+          "23",
+          "24"
+        ],
+        "LQFP/48": [
+          "34",
+          "37"
+        ],
+        "WLCSP/49": [
+          "B3",
+          "A1"
+        ]
+      },
+      "source_ids": [
+        "rm0366",
+        "ds_f318",
+        "errata_08"
+      ],
+      "runtime_limits": [
+        "Exact capacity and DEV_ID/REV_ID required; no driver fallback or override authority",
+        "Halted main-Flash operations only; no whole-bank erase because pinned driver selects mass erase",
+        "RDP0 and WRP unprotected required; no option mutation or unlock",
+        "SWD only; VDD 1.656-1.944 V; SWD I/O matches VDD; no external VPP",
+        "12 KiB work area within 16 KiB main SRAM; exclusive halted loader; no enlargement",
+        "VDDA 1.65-3.6 V, >= VDD, supplied first; NPOR held low when VDDA applied, release high impedance after VDD stable",
+        "NPOR pins UFQFPN32=30, LQFP48=20, WLCSP49=G3",
+        "No low-power transitions or unrelated peripheral activity",
+        "No installed runtime enforcement or physical programming claim"
+      ],
+      "review_notes": "Pinned official RM, DS, errata PDFs and pinned CFG/driver reused. UM1786 Rev8 p.1136 independently identifies STM32F318 DEV_ID=0x439; supplemental manual content reviewed but not byte-pinned. p.1 64 KiB Flash and 16 KiB main SRAM; p.13 power supply, VDDA first, external NPOR; Table 13 p.35 exact SWD and NPOR pin routes; Table 42 p.71 program/erase timing. Table 1 p.1 Z=0x1001; Table 2 p.2 and section 2.2.2 pp.6-7 SWD workaround. Source only."
+    },
+    "STM32F378": {
+      "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f378xx-flash-v1.json",
+      "geometry_paths": [
+        "data/ic-support/profiles/memory-geometry/stm32f3-256k-2kpage-v1.json"
+      ],
+      "reviewed_rev_ids": [
+        "0x2000"
+      ],
+      "pin_routes": {
+        "LQFP/48": [
+          "34",
+          "37"
+        ],
+        "LQFP/64": [
+          "46",
+          "49"
+        ],
+        "LQFP/100": [
+          "72",
+          "76"
+        ],
+        "UFBGA/100": [
+          "A11",
+          "A10"
+        ],
+        "WLCSP/66": [
+          "C4",
+          "A1"
+        ]
+      },
+      "source_ids": [
+        "rm0313",
+        "ds_f378",
+        "errata_02"
+      ],
+      "runtime_limits": [
+        "Exact capacity and DEV_ID/REV_ID required; no driver fallback or override authority",
+        "Halted main-Flash operations only; no whole-bank erase because pinned driver selects mass erase",
+        "RDP0 and WRP unprotected required; no option mutation or unlock",
+        "SWD only; VDD 1.656-1.944 V; SWD I/O matches VDD; no external VPP",
+        "12 KiB work area within 32 KiB main SRAM; exclusive halted loader; no enlargement",
+        "VDDA 1.65-3.6 V, >= VDD and VDDSD rails; power VDDA before VDD and before or with VDDSD12/VDDSD3",
+        "VDDSD12 and VDDSD3 2.2-3.6 V; VDDSD3 before or simultaneous with VDDSD12; VREFSD+ below VDDSD3; all fitted supply and ground pins connected per datasheet; SDADC disabled",
+        "NPOR held low before power and until supplies stable; release high impedance; pins LQFP48=20, LQFP64=28, LQFP100=37, UFBGA100=L6, WLCSP66=G2",
+        "No low-power entry or unrelated peripheral activity; obey RCC peripheral enable delay if enabling peripherals",
+        "No installed runtime enforcement or physical programming claim"
+      ],
+      "review_notes": "Pinned official RM, DS, errata PDFs and pinned CFG/driver reused. UM1786 Rev8 p.1136 independently identifies STM32F378 DEV_ID=0x432; supplemental manual content reviewed but not byte-pinned. p.14 256 KiB Flash and 32 KiB SRAM; independent SDADC rails; pp.14-15 supply and NPOR; Table 11 pp.36,38 exact NPOR and SWD pins; pp.55-56 VDDA, VDDSD12, VDDSD3 and VREFSD+ sequencing; Table 43 p.78 Flash timing. Tables 1-2 p.1 revision B and exact device scope; references RM0313; section 2.1.3 p.10 SWD workaround. Source only."
+    },
+    "STM32F334": {
+      "programming_profile_path": "data/ic-support/profiles/programming/stm32f3-f334x4x6x8-flash-v1.json",
+      "geometry_paths": [
+        "data/ic-support/profiles/memory-geometry/stm32f3-16k-2kpage-v1.json",
+        "data/ic-support/profiles/memory-geometry/stm32f3-32k-2kpage-v1.json",
+        "data/ic-support/profiles/memory-geometry/stm32f3-64k-2kpage-v1.json"
+      ],
+      "reviewed_rev_ids": [
+        "0x1001"
+      ],
+      "pin_routes": {
+        "LQFP/32": [
+          "23",
+          "24"
+        ],
+        "UFQFPN/32": [
+          "23",
+          "24"
+        ],
+        "LQFP/48": [
+          "34",
+          "37"
+        ],
+        "LQFP/64": [
+          "46",
+          "49"
+        ],
+        "WLCSP/49": [
+          "C2",
+          "A1"
+        ]
+      },
+      "source_ids": [
+        "rm0364",
+        "ds_f334",
+        "errata_09"
+      ],
+      "runtime_limits": [
+        "Exact capacity and DEV_ID/REV_ID required; no driver fallback or override authority",
+        "Halted main-Flash operations only; no whole-bank erase because pinned driver selects mass erase",
+        "RDP0 and WRP unprotected required; no option mutation or unlock",
+        "SWD only; VDD 2.4–3.6 V is a conservative qualification subset of the datasheet range, VDDA >= VDD; target clock and flash wait states valid",
+        "12 KiB work area within 12 KiB main SRAM; no CCM or work-area enlargement; halted exclusive loader scope",
+        "ES0258 2.1.2-2.1.4: SWD only, no CCM, halt/reset user code and exclude concurrent CPU/DMA flash access",
+        "REV_ID 0x1001 only: manufacturer die-438 PCN corroboration plus RM0316 Rev Z mapping, not a direct F334 numeric table; reject 0x1000 and all other/unverified revisions",
+        "No installed runtime enforcement claim"
+      ],
+      "review_notes": "ST PCN MDG/21/12405 lists all 24 F334 ICPNs alongside F303x6/8 and F328; RER1802 p.5 identifies common die 438, pp.9-10 F334R8T7/T6 F438CCC1 Cut 1.1. Together with RM0316 Rev10 p.1102 and F334 ES0258 Rev8 Table 1, bounded same-die evidence supports Rev Z 0x1001 only. RM0364 example 0x1000 is not treated as Z; no unrestricted revision admission. DS9994 Rev9 Tables 2,13,43 and RM0364 provide exact geometry, route, electrical and programming evidence. Source-only, not hardware or execution authorization."
+    }
+  },
+  "blocked_cohorts": {},
+  "supplemental_review": {
+    "um1786": {
+      "source_id": "st_um1786_rev8_f3",
+      "url": "https://www.st.com/resource/en/user_manual/um1786-description-of-stm32f3-hal-and-lowlayer-drivers-stmicroelectronics.pdf",
+      "locator": "UM1786 Rev 8, p.1136, LL_DBGMCU_GetDeviceID / LL_DBGMCU_GetRevisionID",
+      "facts": {
+        "STM32F318": "0x439",
+        "STM32F378": "0x432",
+        "STM32F334": "0x438",
+        "numeric_revision_mapping": "not provided"
+      },
+      "reviewed_on": "2026-12-04",
+      "integrity": "reviewed_facts_only_raw_bytes_not_attested"
+    },
+    "f373_correction": {
+      "source_id": "st_f373_docid022691_table2_correction_202609",
+      "url": "https://community.st.com/stm32-mcus-60/stm32-mcu-datasheets-expected-preliminary-updates-127810",
+      "locator": "September 2026, DocID022691 Rev 7, Table 2",
+      "facts": {
+        "package": "UFBGA/100",
+        "supported_flash_kib": [
+          64,
+          128,
+          256
+        ],
+        "supersedes": "256 KiB-only footnote",
+        "affected_exact_icpns": [
+          "STM32F373V8H6",
+          "STM32F373VBH6"
+        ]
+      },
+      "reviewed_on": "2026-12-04",
+      "integrity": "reviewed_facts_only_raw_bytes_not_attested"
+    },
+    "f334_pcn": {
+      "source_id": "st_pcn12405_f3",
+      "url": "https://www.mouser.com/PCN/STMicroelectronics_MDG_21_12405.pdf",
+      "locator": "ST MDG/21/12405 public products list (PDF p.4); MDG-MCD-RER1802 printed pp.5,9-10",
+      "facts": {
+        "die": "438",
+        "product_groups": [
+          "STM32F30x",
+          "STM32F32x",
+          "STM32F33x"
+        ],
+        "test_vehicle_die": "F438CCC1 Cut 1.1",
+        "test_vehicle_products": [
+          "STM32F334R8T7",
+          "STM32F334R8T6"
+        ],
+        "covered_exact_icpns": [
+          "STM32F334C4T6",
+          "STM32F334C6T6",
+          "STM32F334C6T6TR",
+          "STM32F334C6T7",
+          "STM32F334C6T7TR",
+          "STM32F334C8T6",
+          "STM32F334C8T6TR",
+          "STM32F334C8T7",
+          "STM32F334C8T7TR",
+          "STM32F334C8Y6TR",
+          "STM32F334C8Y7TR",
+          "STM32F334K4T6",
+          "STM32F334K6T6",
+          "STM32F334K6T7",
+          "STM32F334K8T6",
+          "STM32F334K8T6TR",
+          "STM32F334K8T7",
+          "STM32F334K8U6",
+          "STM32F334K8U6TR",
+          "STM32F334R6T6",
+          "STM32F334R8T6",
+          "STM32F334R8T6TR",
+          "STM32F334R8T7",
+          "STM32F334R8T7TR"
+        ],
+        "corroborated_numeric_revision": "0x1001",
+        "revision_mapping_basis": "Same-die manufacturer PCN plus RM0316 Rev 10 p.1102 Rev Z and ES0258 Rev 8 Table 1; not direct F334 numeric mapping"
+      },
+      "reviewed_on": "2026-12-04",
+      "integrity": "reviewed_facts_only_raw_bytes_not_attested"
+    }
+  }
+}

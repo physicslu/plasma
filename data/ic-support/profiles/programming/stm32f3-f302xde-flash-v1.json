@@ -1,0 +1,131 @@
+{
+  "schema_version": "0.1.0",
+  "status": "reviewed_source_only",
+  "provider_source_lock_id": "plasma-openocd-stm32f3-5088-draft-v1",
+  "profile_id": "stm32f3-f302xde-flash-v1",
+  "kind": "programming",
+  "scope": {
+    "manufacturer": "STMicroelectronics",
+    "device_class": "STM32F302_high",
+    "exact_device_id": "0x446",
+    "base_devices": [
+      "STM32F302RD",
+      "STM32F302RE",
+      "STM32F302VD",
+      "STM32F302VE",
+      "STM32F302ZD",
+      "STM32F302ZE"
+    ]
+  },
+  "evidence": [
+    {
+      "source_id": "st_rm0365_rev8_f3",
+      "sections": [
+        "pp.62-68 Flash organization, programming and page erase",
+        "pp.72-74,84 RDP and WRP; p.1050 DEV_ID 0x446; p.1072 Flash size register"
+      ]
+    },
+    {
+      "source_id": "st_rm0316_rev10_f3",
+      "sections": [
+        "p.1102 REV_ID 0x1003 for Y, explicitly cross-referenced by ES0284 Table 1 note 1"
+      ]
+    },
+    {
+      "source_id": "st_docid026900_rev4_f3",
+      "sections": [
+        "Table 2 p.13 384/512 KiB, 64 KiB main SRAM, package applicability",
+        "Figure 8 p.38 UFBGA100 PA13=A11 PA14=A10; Table 13 p.46 LQFP pin routes; WLCSP column is not UFBGA",
+        "Table 43 p.89 halfword programming and 2 KiB erase"
+      ]
+    },
+    {
+      "source_id": "st_es0284_rev5_f3",
+      "sections": [
+        "Table 1 p.1 revision Y and RM0316 cross-reference; Table 2 exact base devices",
+        "2.1.2-2.1.3 p.9 CPU clock at least 100 kHz, prefetch always on, SWD workaround"
+      ]
+    }
+  ],
+  "data": {
+    "flash_register_base": "0x40022000",
+    "main_flash_start": "0x08000000",
+    "supported_flash_sizes_bytes": [
+      393216,
+      524288
+    ],
+    "page_size_bytes": 2048,
+    "program_granularity_bytes": 2,
+    "erase_granularity_bytes": 2048,
+    "expected_device_id": "0x446",
+    "device_id_register": "0xE0042000",
+    "flash_size_register": "0x1FFFF7CC",
+    "reviewed_rev_ids": [
+      "0x1003"
+    ],
+    "flash_size_read_fail_closed": true,
+    "user_flash_size_override_as_authority": false,
+    "electrical": {
+      "vdd_programming_v": {
+        "min": 2.4,
+        "max": 3.6
+      },
+      "vdda_must_be_at_least_vdd": true,
+      "swd_io_supply": "VDD",
+      "swd_probe_level_must_match_supply": true,
+      "external_vpp_required": false
+    },
+    "work_area": {
+      "start": "0x20000000",
+      "size_bytes": 12288,
+      "available_sram_bytes": 65536
+    },
+    "required_protection": {
+      "rdp_level": 0,
+      "wrp_unprotected": true
+    },
+    "disallowed_operations": [
+      "mass_erase",
+      "full_bank_erase",
+      "readout_unlock",
+      "option_erase",
+      "option_write",
+      "security_mutation",
+      "otp_program"
+    ],
+    "required_operations": [
+      "probe",
+      "erase",
+      "program",
+      "read",
+      "verify"
+    ],
+    "control_bits": {
+      "PG": "0x00000001",
+      "PER": "0x00000002",
+      "MER": "0x00000004",
+      "OPTPG": "0x00000010",
+      "OPTER": "0x00000020",
+      "STRT": "0x00000040",
+      "LOCK": "0x00000080",
+      "OPTWRE": "0x00000200"
+    },
+    "operation_mode_bits": [
+      "PG",
+      "PER",
+      "MER",
+      "OPTPG",
+      "OPTER"
+    ],
+    "operation_mode_mask": "0x00000037",
+    "flash_timing": {
+      "program_halfword_max_us": 60,
+      "page_erase_max_ms": 40
+    }
+  },
+  "acceptance_boundary": {
+    "software_state": "SUPPORTED",
+    "physical_programming_qualified": false,
+    "runtime_execution_authorized": false
+  }
+}

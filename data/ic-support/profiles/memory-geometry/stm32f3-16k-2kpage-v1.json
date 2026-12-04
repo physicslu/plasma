@@ -1,0 +1,42 @@
+{
+  "schema_version": "0.1.0",
+  "status": "reviewed_source_only",
+  "provider_source_lock_id": "plasma-openocd-stm32f3-5088-draft-v1",
+  "profile_id": "stm32f3-16k-2kpage-v1",
+  "kind": "memory_geometry",
+  "scope": {
+    "manufacturer": "STMicroelectronics",
+    "flash_kib": 16,
+    "page_size_bytes": 2048
+  },
+  "evidence": [
+    {
+      "source_id": "st_rm0364_rev4_f3",
+      "sections": [
+        "Flash organization, halfword programming, page erase, RDP/WRP and Flash size register",
+        "pp.1100-1101 DEV_ID 0x438; example REV_ID 0x1000 is not an explicit Z mapping"
+      ]
+    },
+    {
+      "source_id": "st_ds9994_rev9_f3",
+      "sections": [
+        "Table 2 pp.11-12 16/32/64 KiB Flash; 12 KiB data SRAM and 4 KiB CCM; VDD and packages",
+        "Table 13 p.40 exact PA13/PA14 routes",
+        "Table 43 p.73 16-bit programming and 2 KiB erase timing"
+      ]
+    }
+  ],
+  "data": {
+    "main_flash_start": "0x08000000",
+    "main_flash_size_bytes": 16384,
+    "main_flash_end": "0x8003fff",
+    "page_size_bytes": 2048,
+    "page_count": 8,
+    "erase_granularity_bytes": 2048,
+    "program_granularity_bytes": 2
+  },
+  "acceptance_boundary": {
+    "programming_qualification_state": "SUPPORTED",
+    "runtime_execution_authorized": false
+  }
+}

@@ -56,6 +56,8 @@ jobs:
           python-version: "3.12"
       - name: Check AI IC Support research diff whitespace
         run: git diff --check origin/main...HEAD
+      - name: Validate STM32F3 exact qualification and negative admission
+        run: python data/ic-support/test_stm32f3_qualification_staging.py
       - name: Validate IC Support pilot
         run: python data/ic-support/validate.py
       - name: Validate IC Support semantic invariants
@@ -307,6 +309,8 @@ jobs:
                 --output /evidence/stm32f4-unified-$ARCH.json
               python3 /repo/data/ic-support/validate_stm32f2_openocd_noinit.py --engine-root \$root \
                 --output /evidence/stm32f2-unified-$ARCH.json
+              python3 /repo/data/ic-support/validate_stm32f3_openocd_noinit.py --engine-root \$root \
+                --output /evidence/stm32f3-unified-$ARCH.json
               chown -R $(id -u):$(id -g) /evidence"
           cat "$RUNNER_TEMP"/evidence/*.json
       - uses: actions/upload-artifact@v4
