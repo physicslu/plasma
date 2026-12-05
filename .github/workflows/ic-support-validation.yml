@@ -64,12 +64,8 @@ jobs:
           python data/ic-support/test_stm32g4_qualification_staging.py
       - name: Validate STM32L4 exact inventory
         run: python data/ic-support/test_stm32l4_qualification_staging.py
-      - name: Acquire pinned STM32C0 manufacturer evidence (temporary Gate 1)
-        run: |
-          git init "$RUNNER_TEMP/stm32c0-pin-source"
-          git -C "$RUNNER_TEMP/stm32c0-pin-source" fetch --depth=1 https://github.com/STMicroelectronics/STM32_open_pin_data.git 45c04599e2e0a788c5ed9b6218dc5a28a36041f7
-          git -C "$RUNNER_TEMP/stm32c0-pin-source" checkout --detach FETCH_HEAD
-          python data/ic-support/test_stm32c0_qualification_staging.py --pin-root "$RUNNER_TEMP/stm32c0-pin-source" --pdf-receipts
+      - name: Replay sealed STM32C0 exact inventory and manufacturer evidence
+        run: python data/ic-support/test_stm32c0_qualification_staging.py
       - name: Validate IC Support pilot
         run: python data/ic-support/validate.py
       - name: Validate IC Support semantic invariants
