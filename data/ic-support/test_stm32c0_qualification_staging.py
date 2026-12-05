@@ -308,7 +308,7 @@ def validate_bounded_disposition(q, evidence):
         io2 = any(x["name"] == "VDDIO2" for x in power)
         sram = r["batch"] in ("C0-B1", "C0-B2")
         reasons = ["PINNED_ENGINE_CFGBSY_MISMATCH", "PROGRAMMING_ELECTRICAL_PROFILE_INCOMPLETE",
-                   "DOCUMENT_BYTES_REVISION_NOT_ATTESTED", "ERRATA_OPERATION_REVIEW_INCOMPLETE"]
+                   "DOCUMENT_CONTENT_APPLICABILITY_NOT_FULLY_REVIEWED", "ERRATA_OPERATION_REVIEW_INCOMPLETE"]
         if status == "VISUAL_MAP_CAPACITY_CONFLICT":
             reasons.append("MANUFACTURER_CAPACITY_CONFLICT")
         if ts == "DISCREPANCY":
@@ -506,6 +506,48 @@ def errata_route_negative_checks(q):
         finally:
             obj[key] = old
 
+def validate_pdf_revision_receipts(q, evidence):
+    sealed = q["source_review"]["pdf_revision_receipts"]
+    require(sealed["status"] == "HOSTED_CI_BYTES_AND_COVER_REVISION_MATCH", "PDF receipt authority")
+    require((sealed["source_head"], sealed["source_run_id"], sealed["source_job_id"], sealed["historical_receipt_blob"]) ==
+            ("a1887ea7606676a3b805807342dde9f9b2b9f897", 47505116426, 145627527232, OBSERVATIONS_BLOB), "PDF receipt provenance")
+    expected_ds = [("DS13866", 5), ("DS13867", 4), ("DS14721", 2), ("DS14693", 2), ("DS14720", 3)]
+    expected = [(d["url"], d["document"], d["revision"]) for d in q["official_documents"] if d["document"] != "Datasheet"]
+    expected += [(d["url"], doc, rev) for d, (doc, rev) in zip(
+        [d for d in q["official_documents"] if d["document"] == "Datasheet"], expected_ds)]
+    prior = {r["url"]: r for r in evidence["pdf_receipts"]}
+    rows = sealed["rows"]
+    require(len(rows) == len(expected) == len(prior) == 11, "PDF count")
+    require(len({r["url"] for r in rows}) == 11, "unique PDF URL")
+    for row, (url, doc, rev) in zip(rows, expected):
+        require(row["url"] == row["final_url"] == url and row["expected_document"] == doc
+                and row["expected_revision"] == rev, "PDF document identity")
+        require(row["cover_document_revision_pairs"] == [[doc, rev]] and row["cover_match"] is True, "cover revision")
+        require(row["status"] == "HISTORICAL_BYTES_AND_COVER_REVISION_MATCH"
+                and row["historical_sha256_match"] is True, "byte match status")
+        require(row["sha256"] == prior[url]["sha256"] and row["bytes"] == prior[url]["bytes"]
+                and re.fullmatch(r"[0-9a-f]{64}", row["cover_text_sha256"]), "byte and cover receipt integrity")
+    require(sealed["counts"] == {"documents": 11, "hash_matches": 11, "cover_revision_matches": 11}, "PDF totals")
+
+def pdf_revision_negative_checks(q, evidence):
+    sealed = q["source_review"]["pdf_revision_receipts"]
+    row = sealed["rows"][0]
+    for obj, key, bad in ((row, "cover_document_revision_pairs", [["RM0490", 5]]),
+                         (row, "sha256", "0" * 64),
+                         (row, "bytes", row["bytes"] + 1),
+                         (sealed, "source_job_id", 0)):
+        old = obj[key]
+        obj[key] = bad
+        try:
+            try:
+                validate_pdf_revision_receipts(q, evidence)
+            except AssertionError:
+                pass
+            else:
+                raise AssertionError("negative PDF revision control accepted: " + key)
+        finally:
+            obj[key] = old
+
 if __name__ == "__main__":
     q = json.loads(PACKET.read_text())
     validate(q)
@@ -527,6 +569,9 @@ if __name__ == "__main__":
     raw = OBSERVATIONS.read_bytes()
     require(blob(raw) == OBSERVATIONS_BLOB, "sealed CI observation blob changed")
     evidence = json.loads(raw)
+    validate_pdf_revision_receipts(q, evidence)
+    pdf_revision_negative_checks(q, evidence)
+    print("STM32C0_PDF_REVISION_REPLAY_PASS: 11 byte and cover revision receipts; 4 negative controls")
     print("STM32C0_OFFLINE_REPLAY_PASS: " + json.dumps(replay(q, evidence), sort_keys=True))
     negative_checks(q, evidence)
     print("STM32C0_BOUNDED_DISPOSITION_PASS: " + json.dumps(validate_bounded_disposition(q, evidence), sort_keys=True))
