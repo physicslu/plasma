@@ -166,3 +166,85 @@ def test_route_generation_loss_seals_session(monkeypatch):
             session.transfer(b"x")
     assert spi.uncertain and "cleanup" not in router.calls
     assert all(offset != TX for offset, _ in fake.writes)
+
+
+@pytest.mark.parametrize("requested,divisor,actual", [
+    (100_000, 250, 100_000), (781_250, 32, 781_250),
+    (1_000_000, 25, 1_000_000), (5_000_000, 5, 5_000_000),
+    (10_000_000, 3, 8_333_333), (20_000_000, 2, 12_500_000),
+    (25_000_000, 1, 25_000_000),
+])
+def test_spi_clock_ceiling(requested, divisor, actual):
+    from plasma_interfaces.axi_spi import spi_clock_divisor, MAX_SCK_HZ
+    assert spi_clock_divisor(requested) == divisor
+    assert MAX_SCK_HZ <= requested * divisor
+    assert MAX_SCK_HZ // divisor == actual
+
+
+@pytest.mark.parametrize("invalid", [True, 0, 99999, 25000001, 1.0, None])
+def test_spi_clock_invalid_profile(invalid):
+    from plasma_interfaces.axi_spi import spi_clock_divisor
+    with pytest.raises(ValueError, match="SPI_CLOCK_INVALID"):
+        spi_clock_divisor(invalid)
+
+
+class FakeDivider:
+    def __init__(self, fault=None):
+        self.active, self.pending, self.writes = 32, 0, []
+        self.fault = fault
+
+    def read(self, off):
+        if off == 0:
+            return 0 if self.fault == "abi" else 0x53434431
+        if off == 4:
+            return 0x10000
+        if off == 8:
+            return self.active
+        assert off == 16
+        if self.fault == "not_idle":
+            return 0
+        if self.writes and self.fault == "denied":
+            return 6
+        if self.writes and self.fault == "timeout":
+            return 5
+        if self.pending:
+            self.pending -= 1
+            return 5
+        return 4
+
+    def write(self, off, val):
+        assert off == 12
+        self.writes.append(val)
+        self.pending = 1
+        if self.fault != "readback":
+            self.active = val
+
+
+def test_configure_clock_before_spi_init():
+    fake, div = FakeSpi(), FakeDivider()
+    spi = driver(fake)
+    assert spi.configure_clock(div.read, div.write, requested_hz=10_000_000) == 8_333_333
+    assert div.writes == [3] and spi.clock_divisor == 3 and not fake.writes
+    spi.initialize()
+    with pytest.raises(SpiTransportError, match="SPI_SESSION_INVALID"):
+        spi.configure_clock(div.read, div.write, requested_hz=1_000_000)
+    assert div.writes == [3]
+
+
+@pytest.mark.parametrize("fault,code,writes", [
+    ("abi", "SPI_CLOCK_ABI_MISMATCH", []),
+    ("not_idle", "SPI_CLOCK_NOT_IDLE", []),
+    ("denied", "SPI_CLOCK_DENIED", [5]),
+    ("readback", "SPI_CLOCK_UNPROVEN", [5]),
+    ("timeout", "SPI_TIMEOUT", [5]),
+])
+def test_clock_failure_seals_no_retry(fault, code, writes):
+    fake, div = FakeSpi(), FakeDivider(fault)
+    ticks = iter(i / 10 for i in range(100))
+    spi = driver(fake, clock=lambda: next(ticks, 100.0), timeout_s=1)
+    with pytest.raises(SpiTransportError, match=code):
+        spi.configure_clock(div.read, div.write, requested_hz=5_000_000)
+    assert spi.uncertain and div.writes == writes and fake.writes == []
+    with pytest.raises(SpiTransportError, match="SPI_SESSION_INVALID"):
+        spi.configure_clock(div.read, div.write, requested_hz=5_000_000)
+    assert div.writes == writes
