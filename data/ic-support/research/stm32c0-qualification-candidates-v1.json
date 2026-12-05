@@ -21432,6 +21432,1701 @@
         "Latest HEAD CI and Gate 2 review/ruleset/thread verification"
       ],
       "gate2_claim": "NOT_READY; no merge or deployment authorization"
+    },
+    "electrical_domain_review": {
+      "status": "DOCUMENT_SCOPE_REVIEWED_NOT_EXECUTABLE",
+      "date": "2026-12-05",
+      "sources": [
+        {
+          "document": "DS13866 Rev5",
+          "url": "https://www.st.com/resource/en/datasheet/stm32c011f4.pdf",
+          "visual_pages": [
+            37
+          ],
+          "tables": [
+            23,
+            24,
+            25
+          ],
+          "byte_revision_attested": false
+        },
+        {
+          "document": "DS13867 Rev4",
+          "url": "https://www.st.com/resource/en/datasheet/stm32c031c4.pdf",
+          "visual_pages": [
+            42
+          ],
+          "tables": [
+            24,
+            25,
+            26
+          ],
+          "byte_revision_attested": false
+        },
+        {
+          "document": "DS14693 Rev2",
+          "url": "https://www.st.com/resource/en/datasheet/stm32c071r8.pdf",
+          "visual_pages": [
+            16,
+            38,
+            40,
+            41
+          ],
+          "tables": [
+            11,
+            12
+          ],
+          "byte_revision_attested": false
+        }
+      ],
+      "general_conditions_b1_b2": {
+        "vdd_v": [
+          2,
+          3.6
+        ],
+        "temperature_suffix_ambient_c": {
+          "3": [
+            -40,
+            125
+          ],
+          "6": [
+            -40,
+            85
+          ],
+          "7": [
+            -40,
+            105
+          ]
+        },
+        "vdd_rise_time_us_per_v_min": 0,
+        "vdd_fall_time_us_per_v_min": 10,
+        "por_delay_us_typ": 270,
+        "por_delay_us_max": 500,
+        "vpor_v": [
+          1.9,
+          1.98
+        ],
+        "scope": "General operating conditions, not full programming margins; raw XML temperature observations preserved."
+      },
+      "c071_supply_rule": {
+        "pad_type": "FT_sa",
+        "source": "DS14693 Rev2 Table 11 _s; Table 12 PA13 and PA14; p16 power supply scheme; Table12 note4",
+        "external_vddio2_v": [
+          1.65,
+          3.6
+        ],
+        "main_vdd_v": [
+          2,
+          3.6
+        ],
+        "sequencing": "External VDDIO2 must not be applied without valid VDD. GP versions internally connect VDDIO2 to VDD/VDDA. Do not drive SWD based on main VDD alone for external-rail versions.",
+        "package_pin_matrix": {
+          "WLCSP/19": [
+            "C2",
+            "A2",
+            null
+          ],
+          "TSSOP/20": [
+            "18",
+            "19",
+            "15"
+          ],
+          "UFQFPN/28": [
+            "20",
+            "21",
+            "17"
+          ],
+          "LQFP/32": [
+            "24",
+            "25",
+            "20"
+          ],
+          "UFQFPN/32": [
+            "24",
+            "25",
+            "20"
+          ],
+          "LQFP/48": [
+            "35",
+            "36",
+            "31"
+          ],
+          "UFQFPN/48": [
+            "35",
+            "36",
+            "31"
+          ],
+          "LQFP/64": [
+            "45",
+            "46",
+            "41"
+          ],
+          "UFBGA/64": [
+            "D7",
+            "C7",
+            "D8"
+          ]
+        }
+      },
+      "temperature_rows": [
+        {
+          "icpn": "STM32C011D6Y6TR",
+          "grade_digit": "6",
+          "ambient_c": [
+            -40,
+            85
+          ],
+          "raw_xml_status": "MATCH",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C011F4P6",
+          "grade_digit": "6",
+          "ambient_c": [
+            -40,
+            85
+          ],
+          "raw_xml_status": "MATCH",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C011F4P7",
+          "grade_digit": "7",
+          "ambient_c": [
+            -40,
+            105
+          ],
+          "raw_xml_status": "DISCREPANCY",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C011F4P7TR",
+          "grade_digit": "7",
+          "ambient_c": [
+            -40,
+            105
+          ],
+          "raw_xml_status": "DISCREPANCY",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C011F4U3TR",
+          "grade_digit": "3",
+          "ambient_c": [
+            -40,
+            125
+          ],
+          "raw_xml_status": "DISCREPANCY",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C011F4U6TR",
+          "grade_digit": "6",
+          "ambient_c": [
+            -40,
+            85
+          ],
+          "raw_xml_status": "MATCH",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C011F6P3",
+          "grade_digit": "3",
+          "ambient_c": [
+            -40,
+            125
+          ],
+          "raw_xml_status": "DISCREPANCY",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C011F6P3TR",
+          "grade_digit": "3",
+          "ambient_c": [
+            -40,
+            125
+          ],
+          "raw_xml_status": "DISCREPANCY",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C011F6P6",
+          "grade_digit": "6",
+          "ambient_c": [
+            -40,
+            85
+          ],
+          "raw_xml_status": "MATCH",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C011F6P6TR",
+          "grade_digit": "6",
+          "ambient_c": [
+            -40,
+            85
+          ],
+          "raw_xml_status": "MATCH",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C011F6P7",
+          "grade_digit": "7",
+          "ambient_c": [
+            -40,
+            105
+          ],
+          "raw_xml_status": "DISCREPANCY",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C011F6P7TR",
+          "grade_digit": "7",
+          "ambient_c": [
+            -40,
+            105
+          ],
+          "raw_xml_status": "DISCREPANCY",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C011F6U3TR",
+          "grade_digit": "3",
+          "ambient_c": [
+            -40,
+            125
+          ],
+          "raw_xml_status": "DISCREPANCY",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C011F6U6TR",
+          "grade_digit": "6",
+          "ambient_c": [
+            -40,
+            85
+          ],
+          "raw_xml_status": "MATCH",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C011F6U7TR",
+          "grade_digit": "7",
+          "ambient_c": [
+            -40,
+            105
+          ],
+          "raw_xml_status": "DISCREPANCY",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C011J4M6",
+          "grade_digit": "6",
+          "ambient_c": [
+            -40,
+            85
+          ],
+          "raw_xml_status": "MATCH",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C011J6M3",
+          "grade_digit": "3",
+          "ambient_c": [
+            -40,
+            125
+          ],
+          "raw_xml_status": "DISCREPANCY",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C011J6M3TR",
+          "grade_digit": "3",
+          "ambient_c": [
+            -40,
+            125
+          ],
+          "raw_xml_status": "DISCREPANCY",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C011J6M6",
+          "grade_digit": "6",
+          "ambient_c": [
+            -40,
+            85
+          ],
+          "raw_xml_status": "MATCH",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C011J6M6TR",
+          "grade_digit": "6",
+          "ambient_c": [
+            -40,
+            85
+          ],
+          "raw_xml_status": "MATCH",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C011J6M7",
+          "grade_digit": "7",
+          "ambient_c": [
+            -40,
+            105
+          ],
+          "raw_xml_status": "DISCREPANCY",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C011J6M7TR",
+          "grade_digit": "7",
+          "ambient_c": [
+            -40,
+            105
+          ],
+          "raw_xml_status": "DISCREPANCY",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031C4T6",
+          "grade_digit": "6",
+          "ambient_c": [
+            -40,
+            85
+          ],
+          "raw_xml_status": "ABSENT",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031C4T6TR",
+          "grade_digit": "6",
+          "ambient_c": [
+            -40,
+            85
+          ],
+          "raw_xml_status": "ABSENT",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031C4U6",
+          "grade_digit": "6",
+          "ambient_c": [
+            -40,
+            85
+          ],
+          "raw_xml_status": "MATCH",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031C6T3",
+          "grade_digit": "3",
+          "ambient_c": [
+            -40,
+            125
+          ],
+          "raw_xml_status": "ABSENT",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031C6T3TR",
+          "grade_digit": "3",
+          "ambient_c": [
+            -40,
+            125
+          ],
+          "raw_xml_status": "ABSENT",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031C6T6",
+          "grade_digit": "6",
+          "ambient_c": [
+            -40,
+            85
+          ],
+          "raw_xml_status": "ABSENT",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031C6T6TR",
+          "grade_digit": "6",
+          "ambient_c": [
+            -40,
+            85
+          ],
+          "raw_xml_status": "ABSENT",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031C6T7",
+          "grade_digit": "7",
+          "ambient_c": [
+            -40,
+            105
+          ],
+          "raw_xml_status": "ABSENT",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031C6T7TR",
+          "grade_digit": "7",
+          "ambient_c": [
+            -40,
+            105
+          ],
+          "raw_xml_status": "ABSENT",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031C6U6",
+          "grade_digit": "6",
+          "ambient_c": [
+            -40,
+            85
+          ],
+          "raw_xml_status": "MATCH",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031C6U6TR",
+          "grade_digit": "6",
+          "ambient_c": [
+            -40,
+            85
+          ],
+          "raw_xml_status": "MATCH",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031C6U7",
+          "grade_digit": "7",
+          "ambient_c": [
+            -40,
+            105
+          ],
+          "raw_xml_status": "DISCREPANCY",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031C6U7TR",
+          "grade_digit": "7",
+          "ambient_c": [
+            -40,
+            105
+          ],
+          "raw_xml_status": "DISCREPANCY",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031F4P6",
+          "grade_digit": "6",
+          "ambient_c": [
+            -40,
+            85
+          ],
+          "raw_xml_status": "MATCH",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031F4P6TR",
+          "grade_digit": "6",
+          "ambient_c": [
+            -40,
+            85
+          ],
+          "raw_xml_status": "MATCH",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031F6P6",
+          "grade_digit": "6",
+          "ambient_c": [
+            -40,
+            85
+          ],
+          "raw_xml_status": "MATCH",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031F6P6TR",
+          "grade_digit": "6",
+          "ambient_c": [
+            -40,
+            85
+          ],
+          "raw_xml_status": "MATCH",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031F6P7",
+          "grade_digit": "7",
+          "ambient_c": [
+            -40,
+            105
+          ],
+          "raw_xml_status": "DISCREPANCY",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031F6P7TR",
+          "grade_digit": "7",
+          "ambient_c": [
+            -40,
+            105
+          ],
+          "raw_xml_status": "DISCREPANCY",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031G4U3",
+          "grade_digit": "3",
+          "ambient_c": [
+            -40,
+            125
+          ],
+          "raw_xml_status": "DISCREPANCY",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031G4U6",
+          "grade_digit": "6",
+          "ambient_c": [
+            -40,
+            85
+          ],
+          "raw_xml_status": "MATCH",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031G6U3",
+          "grade_digit": "3",
+          "ambient_c": [
+            -40,
+            125
+          ],
+          "raw_xml_status": "DISCREPANCY",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031G6U3TR",
+          "grade_digit": "3",
+          "ambient_c": [
+            -40,
+            125
+          ],
+          "raw_xml_status": "DISCREPANCY",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031G6U6",
+          "grade_digit": "6",
+          "ambient_c": [
+            -40,
+            85
+          ],
+          "raw_xml_status": "MATCH",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031G6U6TR",
+          "grade_digit": "6",
+          "ambient_c": [
+            -40,
+            85
+          ],
+          "raw_xml_status": "MATCH",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031G6U7",
+          "grade_digit": "7",
+          "ambient_c": [
+            -40,
+            105
+          ],
+          "raw_xml_status": "DISCREPANCY",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031G6U7TR",
+          "grade_digit": "7",
+          "ambient_c": [
+            -40,
+            105
+          ],
+          "raw_xml_status": "DISCREPANCY",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031K4T6",
+          "grade_digit": "6",
+          "ambient_c": [
+            -40,
+            85
+          ],
+          "raw_xml_status": "MATCH",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031K4T7",
+          "grade_digit": "7",
+          "ambient_c": [
+            -40,
+            105
+          ],
+          "raw_xml_status": "DISCREPANCY",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031K4T7TR",
+          "grade_digit": "7",
+          "ambient_c": [
+            -40,
+            105
+          ],
+          "raw_xml_status": "DISCREPANCY",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031K4U6",
+          "grade_digit": "6",
+          "ambient_c": [
+            -40,
+            85
+          ],
+          "raw_xml_status": "ABSENT",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031K4U6TR",
+          "grade_digit": "6",
+          "ambient_c": [
+            -40,
+            85
+          ],
+          "raw_xml_status": "ABSENT",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031K4U7",
+          "grade_digit": "7",
+          "ambient_c": [
+            -40,
+            105
+          ],
+          "raw_xml_status": "ABSENT",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031K4U7TR",
+          "grade_digit": "7",
+          "ambient_c": [
+            -40,
+            105
+          ],
+          "raw_xml_status": "ABSENT",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031K6T3",
+          "grade_digit": "3",
+          "ambient_c": [
+            -40,
+            125
+          ],
+          "raw_xml_status": "DISCREPANCY",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031K6T3TR",
+          "grade_digit": "3",
+          "ambient_c": [
+            -40,
+            125
+          ],
+          "raw_xml_status": "DISCREPANCY",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031K6T6",
+          "grade_digit": "6",
+          "ambient_c": [
+            -40,
+            85
+          ],
+          "raw_xml_status": "MATCH",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031K6T7",
+          "grade_digit": "7",
+          "ambient_c": [
+            -40,
+            105
+          ],
+          "raw_xml_status": "DISCREPANCY",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031K6T7TR",
+          "grade_digit": "7",
+          "ambient_c": [
+            -40,
+            105
+          ],
+          "raw_xml_status": "DISCREPANCY",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031K6U3TR",
+          "grade_digit": "3",
+          "ambient_c": [
+            -40,
+            125
+          ],
+          "raw_xml_status": "ABSENT",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031K6U6",
+          "grade_digit": "6",
+          "ambient_c": [
+            -40,
+            85
+          ],
+          "raw_xml_status": "ABSENT",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031K6U6TR",
+          "grade_digit": "6",
+          "ambient_c": [
+            -40,
+            85
+          ],
+          "raw_xml_status": "ABSENT",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031K6U7",
+          "grade_digit": "7",
+          "ambient_c": [
+            -40,
+            105
+          ],
+          "raw_xml_status": "ABSENT",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        },
+        {
+          "icpn": "STM32C031K6U7TR",
+          "grade_digit": "7",
+          "ambient_c": [
+            -40,
+            105
+          ],
+          "raw_xml_status": "ABSENT",
+          "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"
+        }
+      ],
+      "c071_domain_rows": [
+        {
+          "icpn": "STM32C071C8T3",
+          "swdio": "35",
+          "swclk": "36",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071C8T3TR",
+          "swdio": "35",
+          "swclk": "36",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071C8T6",
+          "swdio": "35",
+          "swclk": "36",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071C8T6N",
+          "swdio": "35",
+          "swclk": "36",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "EXTERNAL_VDDIO2",
+          "external_rail_pin": "31",
+          "voltage_range_v": [
+            1.65,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071C8T6TR",
+          "swdio": "35",
+          "swclk": "36",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071C8U6",
+          "swdio": "35",
+          "swclk": "36",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071C8U6N",
+          "swdio": "35",
+          "swclk": "36",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "EXTERNAL_VDDIO2",
+          "external_rail_pin": "31",
+          "voltage_range_v": [
+            1.65,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071CBT3",
+          "swdio": "35",
+          "swclk": "36",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071CBT3TR",
+          "swdio": "35",
+          "swclk": "36",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071CBT6",
+          "swdio": "35",
+          "swclk": "36",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071CBT6N",
+          "swdio": "35",
+          "swclk": "36",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "EXTERNAL_VDDIO2",
+          "external_rail_pin": "31",
+          "voltage_range_v": [
+            1.65,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071CBT6NTR",
+          "swdio": "35",
+          "swclk": "36",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "EXTERNAL_VDDIO2",
+          "external_rail_pin": "31",
+          "voltage_range_v": [
+            1.65,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071CBT7",
+          "swdio": "35",
+          "swclk": "36",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071CBT7TR",
+          "swdio": "35",
+          "swclk": "36",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071CBU6",
+          "swdio": "35",
+          "swclk": "36",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071CBU6N",
+          "swdio": "35",
+          "swclk": "36",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "EXTERNAL_VDDIO2",
+          "external_rail_pin": "31",
+          "voltage_range_v": [
+            1.65,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071CBU6TR",
+          "swdio": "35",
+          "swclk": "36",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071CBU7",
+          "swdio": "35",
+          "swclk": "36",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071F8P6",
+          "swdio": "18",
+          "swclk": "19",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071F8P6N",
+          "swdio": "18",
+          "swclk": "19",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "EXTERNAL_VDDIO2",
+          "external_rail_pin": "15",
+          "voltage_range_v": [
+            1.65,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071F8P6TR",
+          "swdio": "18",
+          "swclk": "19",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071FBP6",
+          "swdio": "18",
+          "swclk": "19",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071FBP6N",
+          "swdio": "18",
+          "swclk": "19",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "EXTERNAL_VDDIO2",
+          "external_rail_pin": "15",
+          "voltage_range_v": [
+            1.65,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071FBP6NTR",
+          "swdio": "18",
+          "swclk": "19",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "EXTERNAL_VDDIO2",
+          "external_rail_pin": "15",
+          "voltage_range_v": [
+            1.65,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071FBP6TR",
+          "swdio": "18",
+          "swclk": "19",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071FBP7",
+          "swdio": "18",
+          "swclk": "19",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071FBP7TR",
+          "swdio": "18",
+          "swclk": "19",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071FBY6TR",
+          "swdio": "C2",
+          "swclk": "A2",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071G8U6",
+          "swdio": "20",
+          "swclk": "21",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071G8U6N",
+          "swdio": "20",
+          "swclk": "21",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "EXTERNAL_VDDIO2",
+          "external_rail_pin": "17",
+          "voltage_range_v": [
+            1.65,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071G8U6TR",
+          "swdio": "20",
+          "swclk": "21",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071GBU3TR",
+          "swdio": "20",
+          "swclk": "21",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071GBU6",
+          "swdio": "20",
+          "swclk": "21",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071GBU6N",
+          "swdio": "20",
+          "swclk": "21",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "EXTERNAL_VDDIO2",
+          "external_rail_pin": "17",
+          "voltage_range_v": [
+            1.65,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071K8T3",
+          "swdio": "24",
+          "swclk": "25",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071K8T3TR",
+          "swdio": "24",
+          "swclk": "25",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071K8T6",
+          "swdio": "24",
+          "swclk": "25",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071K8T6N",
+          "swdio": "24",
+          "swclk": "25",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "EXTERNAL_VDDIO2",
+          "external_rail_pin": "20",
+          "voltage_range_v": [
+            1.65,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071K8T6TR",
+          "swdio": "24",
+          "swclk": "25",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071K8U3",
+          "swdio": "24",
+          "swclk": "25",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071K8U3TR",
+          "swdio": "24",
+          "swclk": "25",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071K8U6",
+          "swdio": "24",
+          "swclk": "25",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071K8U6N",
+          "swdio": "24",
+          "swclk": "25",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "EXTERNAL_VDDIO2",
+          "external_rail_pin": "20",
+          "voltage_range_v": [
+            1.65,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071K8U7",
+          "swdio": "24",
+          "swclk": "25",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071K8U7TR",
+          "swdio": "24",
+          "swclk": "25",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071KBT3",
+          "swdio": "24",
+          "swclk": "25",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071KBT6",
+          "swdio": "24",
+          "swclk": "25",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071KBT6N",
+          "swdio": "24",
+          "swclk": "25",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "EXTERNAL_VDDIO2",
+          "external_rail_pin": "20",
+          "voltage_range_v": [
+            1.65,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071KBT6NTR",
+          "swdio": "24",
+          "swclk": "25",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "EXTERNAL_VDDIO2",
+          "external_rail_pin": "20",
+          "voltage_range_v": [
+            1.65,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071KBU6",
+          "swdio": "24",
+          "swclk": "25",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071KBU6N",
+          "swdio": "24",
+          "swclk": "25",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "EXTERNAL_VDDIO2",
+          "external_rail_pin": "20",
+          "voltage_range_v": [
+            1.65,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071KBU7",
+          "swdio": "24",
+          "swclk": "25",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071KBU7TR",
+          "swdio": "24",
+          "swclk": "25",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071R8I6N",
+          "swdio": "D7",
+          "swclk": "C7",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "EXTERNAL_VDDIO2",
+          "external_rail_pin": "D8",
+          "voltage_range_v": [
+            1.65,
+            3.6
+          ],
+          "capacity_conflict": true,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071R8T3",
+          "swdio": "45",
+          "swclk": "46",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071R8T6",
+          "swdio": "45",
+          "swclk": "46",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071R8T6N",
+          "swdio": "45",
+          "swclk": "46",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "EXTERNAL_VDDIO2",
+          "external_rail_pin": "41",
+          "voltage_range_v": [
+            1.65,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071R8T6TR",
+          "swdio": "45",
+          "swclk": "46",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071RBI6N",
+          "swdio": "D7",
+          "swclk": "C7",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "EXTERNAL_VDDIO2",
+          "external_rail_pin": "D8",
+          "voltage_range_v": [
+            1.65,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071RBT6",
+          "swdio": "45",
+          "swclk": "46",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071RBT6N",
+          "swdio": "45",
+          "swclk": "46",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "EXTERNAL_VDDIO2",
+          "external_rail_pin": "41",
+          "voltage_range_v": [
+            1.65,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071RBT6TR",
+          "swdio": "45",
+          "swclk": "46",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        },
+        {
+          "icpn": "STM32C071RBT7",
+          "swdio": "45",
+          "swclk": "46",
+          "pad_supply": "VDDIO2",
+          "rail_binding": "INTERNAL_TO_VDD_VDDA",
+          "external_rail_pin": null,
+          "voltage_range_v": [
+            2,
+            3.6
+          ],
+          "capacity_conflict": false,
+          "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"
+        }
+      ],
+      "counts": {
+        "temperature_grade_confirmed": 66,
+        "raw_xml_discrepancy_explained": 28,
+        "c071_domain_reviewed": 63,
+        "c071_external_vddio2": 19,
+        "c071_internal_vddio2": 44,
+        "c071_capacity_conflict_retained": 1
+      },
+      "non_claims": [
+        "No source byte/revision attestation; page views observed.",
+        "General conditions and rail domain are not full electrical programming profiles.",
+        "Capacity conflicts, original XML observations and all 226 L1 retention decisions unchanged."
+      ]
     }
   },
   "non_claims": [
