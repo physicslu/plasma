@@ -20,7 +20,18 @@ RX_EMPTY, RX_FULL, TX_EMPTY, TX_FULL, MODF = 1, 2, 4, 8, 16
 IRQ_ERRORS = 0x23  # MODF, slave MODF, DRR overrun (PG153)
 FIFO_DEPTH = 256
 SCK_HZ = 781250  # 50 MHz / (16 * 4), nominal, not a measured rate
+MAX_SCK_HZ = 25_000_000
+MIN_SCK_HZ = 100_000
+CLOCK_ID, CLOCK_ABI, CLOCK_ACTIVE, CLOCK_REQUEST, CLOCK_STATUS = 0, 4, 8, 12, 16
+CLOCK_PENDING, CLOCK_DENIED, CLOCK_IDLE = 1, 2, 4
 MAX_TRANSFER = 65536
+
+def spi_clock_divisor(requested_hz: int) -> int:
+    """Batch/Profile ceiling: never exceed the requested maximum SCK."""
+    if type(requested_hz) is not int or not MIN_SCK_HZ <= requested_hz <= MAX_SCK_HZ:
+        raise ValueError("SPI_CLOCK_INVALID")
+    return (MAX_SCK_HZ + requested_hz - 1) // requested_hz
+
 ADMISSION_DIR = Path('/run/plasma-z2-swd05')
 SPI_ROUTE = 0xBA98
 
@@ -52,6 +63,8 @@ class AxiSpiTransport:
             CPOL if mode & 2 else 0) | (CPHA if mode & 1 else 0)
         self.started = False
         self.uncertain = False
+        self.clock_divisor = 32
+        self.nominal_sck_hz = SCK_HZ
 
     def _fail(self, code: str) -> None:
         self.uncertain = True
@@ -95,6 +108,47 @@ class AxiSpiTransport:
     def _idle(self) -> bool:
         return (self._status() & (RX_EMPTY | TX_EMPTY | TX_FULL | RX_FULL)
                 == RX_EMPTY | TX_EMPTY and self._read(SS) & 1 == 1)
+
+    def configure_clock(self, read_clock: Callable[[int], int],
+                        write_clock: Callable[[int, int], None], *,
+                        requested_hz: int) -> int:
+        """Configure once before routing; callbacks must be admitted by caller.
+
+        Offsets are relative to the separately owned divider aperture.
+        No automatic mapping, controller reset, retry or physical admission.
+        Failed or ambiguous readback seals this transport.
+        """
+        divisor = spi_clock_divisor(requested_hz)
+        if self.started or self.uncertain:
+            raise SpiTransportError("SPI_SESSION_INVALID", uncertain=self.uncertain)
+        try:
+            if read_clock(CLOCK_ID) != 0x53434431 or read_clock(CLOCK_ABI) != 0x10000:
+                self._fail("SPI_CLOCK_ABI_MISMATCH")
+            # Require disabled controller (not merely inhibited), empty FIFOs,
+            # deselected CS. Actual completed AXI reads establish guard proof.
+            if self._read(CR) & EN or not self._idle():
+                self._fail("SPI_CLOCK_NOT_IDLE")
+            if read_clock(CLOCK_STATUS) & (CLOCK_PENDING | CLOCK_IDLE) != CLOCK_IDLE:
+                self._fail("SPI_CLOCK_NOT_IDLE")
+            write_clock(CLOCK_REQUEST, divisor)
+            deadline = self.clock() + self.timeout_s
+            while True:
+                self._deadline(deadline)
+                status = read_clock(CLOCK_STATUS)
+                if status & CLOCK_DENIED:
+                    self._fail("SPI_CLOCK_DENIED")
+                if not status & CLOCK_PENDING:
+                    break
+            if not status & CLOCK_IDLE or read_clock(CLOCK_ACTIVE) != divisor:
+                self._fail("SPI_CLOCK_UNPROVEN")
+        except SpiTransportError:
+            raise
+        except BaseException as exc:
+            self.uncertain = True
+            raise SpiTransportError("SPI_CLOCK_MMIO_UNCERTAIN", uncertain=True) from exc
+        self.clock_divisor = divisor
+        self.nominal_sck_hz = MAX_SCK_HZ // divisor
+        return self.nominal_sck_hz
 
     def initialize(self) -> None:
         """Configure only an observed idle/inhibited or disabled controller.
