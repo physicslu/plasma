@@ -16,7 +16,9 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import test, { after, before } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import ts from "typescript";
+import { createRequire } from "node:module";
+
+const ts = createRequire(new URL("../../web/package.json", import.meta.url))("typescript");
 
 const bffDir = new URL("../../../controller/bff/src/", import.meta.url);
 const fixture = fileURLToPath(new URL("./fixtures/manager-read-output-server.py", import.meta.url));

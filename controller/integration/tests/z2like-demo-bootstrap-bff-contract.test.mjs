@@ -4,7 +4,7 @@ import test from "node:test";
 
 const bff = new URL("../../../controller/bff/src/bootstrap-bff.ts", import.meta.url);
 const capability = new URL("../../../controller/bff/src/maintenance-capability.mjs", import.meta.url);
-const api = new URL("../app/engineering/ppu-bootstrap-api.ts", import.meta.url);
+const api = new URL("../../web/app/engineering/ppu-bootstrap-api.ts", import.meta.url);
 
 test("z2like Browser Bootstrap surface remains Manager-owned and maintenance-gated", async () => {
   const [bffSource, capabilitySource, apiSource] = await Promise.all([

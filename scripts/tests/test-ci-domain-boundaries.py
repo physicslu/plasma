@@ -374,9 +374,12 @@ def validate_component_build_boundaries() -> None:
         assert routes(paths, "controller/web/app/devices/ic-selector.tsx")
         assert routes(paths, "controller/bff/src/manager-bff.ts")
         assert routes(paths, "controller/bff/tests/managed-bff-behavior.test.mjs")
+        assert routes(paths, "controller/integration/tests/read-binary-bff-manager-http.test.mjs")
+        assert routes(paths, "controller/integration/tests/fixtures/manager-read-output-server.py")
         for mock_workflow in ("mock-cd.yml", "mock-cd-browser.yml"):
             assert routes(paths_for(read(mock_workflow), event), "controller/bff/src/manager-bff.ts")
             assert not routes(paths_for(read(mock_workflow), event), "controller/bff/tests/managed-bff-behavior.test.mjs")
+            assert not routes(paths_for(read(mock_workflow), event), "controller/integration/tests/read-binary-bff-manager-http.test.mjs")
         catalog_paths = paths_for(read("python-icpn-sqlite.yml"), event)
         for path in catalog:
             assert routes(catalog_paths, path), f"{event}: excluded PS module lacks Catalog owner: {path}"
@@ -443,6 +446,7 @@ def validate_component_job_scope() -> None:
             ("software/python/plasma_web/catalog_sqlite_repository.py", True, False),
             ("controller/web/app/devices/ic-selector.tsx", False, True),
             ("controller/bff/tests/managed-bff-behavior.test.mjs", False, True),
+            ("controller/integration/tests/fixtures/manager-read-output-server.py", False, True),
         )
         wheel = shell("python-tests.yml", "Scope Controller wheelhouse acceptance")
         web = shell("web-tests.yml", "Scope Web build versus integration-source contract")
