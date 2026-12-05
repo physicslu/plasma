@@ -152,7 +152,7 @@ for {set s 1} {$s <= $n} {incr s} {
         dict set masters clkdiv [intf $fab/[format M%02d_AXI $m]]
         incr m
     } else {
-        net zero/dout $mux/clock_pending
+        net zero/dout $mux/rate_pending
     }
     if {$m != [dict get $layout site_mi]} {error "SITE_FABRIC_COUNT_MISMATCH"}
     set native [plasma_native::create $cfg $s [pin ps7_0/FCLK_CLK0] [pin reset_100m/peripheral_aresetn] \
@@ -171,8 +171,8 @@ for {set s 1} {$s <= $n} {incr s} {
         set spi [dict get $native spi]
         set div [dict get $native clkdiv]
         set guard [dict get $native spi_bus]
-        net $div/clock_pending $mux/clock_pending
-        net $mux/clock_site_idle $guard/site_idle
+        net $div/rate_pending $mux/rate_pending
+        net $mux/rate_site_idle $guard/site_idle
         foreach {src dst} {sck_o spi_sck_o sck_t spi_sck_t io0_o spi_mosi_o io0_t spi_mosi_t ss_o spi_cs_o ss_t spi_cs_t} {
             net $spi/$src $adapt/$dst
         }
