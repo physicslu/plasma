@@ -1,5 +1,5 @@
-// Isolated IP-4A.1 PoC register interface. Not in any product image.
-// quiescent is a trusted synchronous input in this test harness only.
+// IP-4A.1 Site-local divider register interface.
+// quiescent is supplied by the synchronous bus/ownership guard.
 module spi_clock_divider_axi #(
     parameter logic [31:0] AXI_BASE_ADDRESS = 32'h00000000,
     parameter bit CLOCK_BUFFER = 1'b1
