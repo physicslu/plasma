@@ -27,11 +27,16 @@ def render_record(fields: dict, *, protocol: str = "iic") -> str:
     swd_fields = dict(fields)
     native_base = swd_fields.pop(f"{protocol}_base")
     native_route = swd_fields.pop(f"{protocol}_route")
+    clock_base = swd_fields.pop("spi_clock_base", None) if protocol == "spi" else None
     swd_fields.update(schema=shared.SCHEMA, swd_route="0x000000000000")
     lines = shared.render_record(swd_fields).splitlines()
     lines = [f"schema={schema}" if line.startswith("schema=") else line
              for line in lines if not line.startswith("swd_route=")]
     lines.extend((f"{protocol}_base={native_base}", f"{protocol}_route={native_route}"))
+    if clock_base is not None:
+        shared.need(clock_base == f"0x{0x43600000+(int(fields['site_id'])-1)*0x10000:08X}",
+                    "SPI_CLOCK_POLICY_INVALID")
+        lines.append(f"spi_clock_base={clock_base}")
     shared.need(router.startswith("0x"), "ROUTER_POLICY_INVALID")
     return "\n".join(lines) + "\n"
 
@@ -92,6 +97,10 @@ def admit(site: int, *, protocol: str = "iic") -> dict:
             "pin_router_base": f"0x{router:08X}",
             f"{protocol}_base": f"0x{native:08X}", f"{protocol}_route": f"0x{route:012X}",
         }
+        if protocol == "spi":
+            clock = guard.site_spi_clock(release, site)
+            if clock is not None:
+                fields["spi_clock_base"] = f"0x{clock:08X}"
         record = render_record(fields, protocol=protocol)
         guard.protected(shared.RECORD_DIR, file=False)
         target = shared.RECORD_DIR / f"{protocol}-site{site}-admission"

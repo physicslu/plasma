@@ -80,6 +80,10 @@ MMIO_RESOURCES = {
            ("pin-router", "pin-router", 0x43400000,
             ((0x000, 0x504D5558), (0x004, 0x00020000))))
        for site in (1, 2, 3, 4)},
+    **{f"spi-clock-site{site}": ("spi-clock", site, 0x43600000 + (site - 1) * 0x10000,
+                              0x1000, ((0, 0x53434431), (4, 0x10000)),
+                              "site-owner-spi" if site in (1, 2) else "register-diagnostic")
+       for site in (1, 2, 3, 4)},
 }
 # Sites whose SWD window may be admitted for native programming (ADR-0007).
 PROGRAMMING_SITES = (1, 2)
@@ -508,7 +512,9 @@ def site_windows(release, site: int, *, protocol: str = "swd") -> tuple[tuple[in
         return ((iic, iic + 0x10000), (router, router + 0x10000))
     if protocol == "spi":
         spi, router, _ = site_spi(release, site)
-        return ((spi, spi + 0x10000), (router, router + 0x10000))
+        windows = ((spi, spi + 0x10000), (router, router + 0x10000))
+        clock = site_spi_clock(release, site)
+        return windows if clock is None else windows + ((clock, clock + 0x1000),)
     need(protocol == "swd", "SITE_PROTOCOL_DENIED")
     low, high = site_page(release, site)
     windows = [(low, high)]
@@ -578,6 +584,18 @@ def site_spi(release, site: int) -> tuple[int, int, int]:
          router[3] == 0x10000 and router[5] == "site-owner-route",
          "SITE_SPI_DENIED")
     return spi[2], router[2], SITE_SPI_ROUTES[site]
+
+
+def site_spi_clock(release, site: int) -> int | None:
+    """Return the same-Site divider only for a Root-declared SPI-clock resource."""
+    site_spi(release, site)
+    resources = devmem_resources(release)
+    item = resources.get(f"spi-clock-site{site}")
+    if item is None:
+        return None
+    need(item[:2] == ("spi-clock", site) and item[3] == 0x1000 and
+         item[5] == "site-owner-spi", "SITE_SPI_CLOCK_DENIED")
+    return item[2]
 
 
 def cooperating_site_owners(*, release, admitting_site: int, boot_id: str,

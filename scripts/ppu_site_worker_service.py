@@ -126,8 +126,16 @@ def verified_iic_release(product_root: Path, bootstrap: Path):
             or identity.get("control_plane_manifest_sha256") != hashlib.sha256(manifest_raw).hexdigest()):
         raise ValueError("IIC_CONTROL_PLANE_RELEASE_MISMATCH")
     files = json.loads(manifest_raw)["files"]
-    for name in ("ppu-z2-installer.py", "ppu_site_worker.py",
-                 "ppu_site_worker_service.py", "ppu_site_adapter_iic.py"):
+    # SPI source is part of the same release closure when shipped. Legacy
+    # releases without this candidate remain supported; an unlisted file
+    # must never acquire trusted Provider authority.
+    names = ("ppu-z2-installer.py", "ppu_site_worker.py",
+             "ppu_site_worker_service.py", "ppu_site_adapter_iic.py")
+    if "ppu_site_adapter_spi.py" in files:
+        names += ("ppu_site_adapter_spi.py",)
+    elif os.path.lexists(bootstrap / "ppu_site_adapter_spi.py"):
+        raise ValueError("SPI_CONTROL_PLANE_FILE_UNBOUND")
+    for name in names:
         path = bootstrap / name
         _root_owned(path)
         if hashlib.sha256(path.read_bytes()).hexdigest() != files[name]:
