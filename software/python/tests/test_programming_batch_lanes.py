@@ -860,3 +860,27 @@ def test_job_status_and_b3_deployment_use_one_second_defaults(tmp_path):
     assert defaults["job_poll_interval_s"].default == 1.0
     assert inspect.signature(ProgrammingBatchCoordinator.__init__).parameters[
         "poll_interval_s"].default == 0.1
+
+
+@pytest.mark.parametrize("count", [1, 2, 4, 8])
+def test_unsynchronized_eight_ppu_dispatch_preserves_every_job(tmp_path, count):
+    aliases = tuple(f"ppu{i}" for i in range(8))
+    h = Harness(tmp_path, range(1, count + 1), aliases=aliases)
+    h.start([one(alias, *range(1, count + 1)) for alias in aliases])
+    try:
+        assert all(event.wait(WAIT) for gateway in h.gateways.values()
+                   for event in gateway.submitted.values())
+        trace = {}
+        for alias, gateway in h.gateways.items():
+            jobs = [job for command in gateway.commands for job in command["jobs"]]
+            assert len(jobs) == count
+            assert len({job["job_id"] for job in jobs}) == count
+            assert sorted(job["site_id"] for job in jobs) == list(range(1, count + 1))
+            assert len(gateway.posts) == count
+            trace[alias] = [len(command["jobs"]) for command in gateway.commands]
+    finally:
+        batch = h.finish()
+    assert batch["counts"]["pass"] == 8 * count
+    assert batch["counts"]["attempts"] == 8 * count
+    print(json.dumps({"sites_per_ppu": count, "command_sizes": trace,
+                      "pass": batch["counts"]["pass"]}, sort_keys=True))

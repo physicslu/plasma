@@ -1540,3 +1540,45 @@ def test_running_job_waits_for_shared_post_admission_sample_without_http(tmp_pat
     assert workflow._poll_job(run, client, "accepted-job") == job
     assert reads == [1]
     assert run.job["job_id"] == "accepted-job"
+
+
+def test_eight_job_lanes_consume_one_periodic_ppu_producer(tmp_path):
+    import threading
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    from plasma_manager.config import ManagerConfig
+    from plasma_manager.fleet import FleetAggregator
+    from plasma_manager.poller import FleetPoller
+    _, workflow, _, _ = rig(tmp_path)
+    observer = FleetAggregator(ManagerConfig(poll_interval_s=0.02))
+    endpoint = "http://periodic-ppu"
+    jobs = [{"job_id": f"job-{site}", "state": "success"} for site in range(1, 9)]
+    calls = []
+    def read():
+        calls.append(threading.current_thread().name)
+        return {"terminal_evidence": jobs}
+    source = SimpleNamespace(fleet_snapshot=lambda: {
+        "ppus": [], "status": observer.observe_status(endpoint, read)})
+    poller = FleetPoller(source, 0.02)
+    observer.observe_status(endpoint, lambda: {"terminal_evidence": []})
+    workflow.status_observer = observer
+    workflow.sleep = time.sleep
+    workflow.job_poll_interval_s = 0.005
+    workflow._update = lambda run, **changes: run.__dict__.update(changes)
+    ready = threading.Barrier(9)
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Job lane issued HTTP")
+    client = SimpleNamespace(endpoint=endpoint, relay=forbidden)
+    def consume(site):
+        ready.wait(2)
+        return workflow._poll_job(SimpleNamespace(site=site), client, f"job-{site}")
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        futures = [pool.submit(consume, site) for site in range(1, 9)]
+        ready.wait(2)
+        poller.start(prime_cache=False)
+        try:
+            assert [future.result(timeout=2) for future in futures] == jobs
+        finally:
+            poller.stop(timeout_s=2)
+    assert calls
+    assert set(calls) == {"plasma-manager-fleet-poller"}
