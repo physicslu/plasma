@@ -384,6 +384,18 @@ closure evidence, preserve the installed launcher, and coordinate with the
 PERF-03R changes to SiteManager/Gateway/Server. No shared package or Mock
 runtime relocation is claimed in this increment. No CBO change.
 
+### RAO-5A — Controller LOC measurement across source moves
+
+The existing `scripts/controller-source-loc.py` inventory now reports method
+version 2: classify historical `software/web` and current `controller/web`
+paths equivalently, count relocated BFF, integration and Demo deployment tests,
+and recognize old/new packaging and installer roots. Read each original Git
+blob at its own revision; never substitute current source for historical source.
+A synthetic parity regression verifies an unchanged logical source set has zero
+LOC delta across moves. Real code edits and retained external wrappers still
+count. Previously reported method-v1 measurements are historical evidence and
+are not overwritten; compare only like-for-like method-v2 results.
+
 ### CBO-1B single PPU producer
 
 The existing Z2 PS workflow owns the union of the former automatic PPU and Z2 inputs. Its original Z2 paths retain Kit scope; the marked PPU-only additions select acceptance without unnecessary Python/Engine/Kit jobs. Unknown diff identity and manual Z2 dispatch select the full Kit. The existing PPU release workflow is reusable/manual only; standalone dispatch remains explicit. The PPU producer builds and qualifies once, then publishes immutable same-run bytes. ARMv7, Network Phase 1/2 and the Kit use those bytes (tests may still create isolated packager fixtures). The Kit verifies exact source SHA, producer identity and digest. No deployment, new Root authority, or cross-run cache follows from a CI PASS.
