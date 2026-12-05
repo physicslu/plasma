@@ -130,6 +130,16 @@ def main():
         receipt["sha256sums_sha256"]=v.sha(d/"SHA256SUMS")
         # Trusted Path 2 already uploads *.rpt; exact hash-index bytes, not a signoff claim.
         (out/"reports"/"artifact_sha256.rpt").write_bytes((d/"SHA256SUMS").read_bytes())
+        # Exercise the existing Root/Bundle verifier on actual programmable
+        # PYNQ-Z2 build output. This is offline evidence, not load authority.
+        if programmable_spi and a.target == "pynq-z2":
+            bundle_receipt = v.fpga_bundle(out, a.source_sha, a.sites, a.mask,
+                                           d/"host-verified-fpga.bundle")
+            if bundle_receipt.get("deployment_authorized") is not False:
+                raise ValueError("HOST_BUNDLE_AUTHORITY_INVALID")
+            receipt["root_bundle_verification"] = bundle_receipt
+            (report_dir/"root_bundle_validation.rpt").write_text(
+                json.dumps(bundle_receipt, indent=2, sort_keys=True)+"\n")
     except (OSError,ValueError,IndexError,KeyError) as exc:
         emit(dict(receipt,status="FAIL",error=str(exc)[:500]));return 2
     emit(receipt);return 0

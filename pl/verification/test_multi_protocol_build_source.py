@@ -139,3 +139,13 @@ def test_spi_clock_divider_candidate(tmp_path):
     result = subprocess.run(["vvp", str(output)], text=True, capture_output=True,
                             check=True, timeout=30)
     assert "SPI_CLOCK_DIVIDER_HOST PASS" in result.stdout
+
+
+def test_programmable_pynq_host_build_exercises_root_bundle():
+    # The wrapper must use the existing paired BIT/BIN/HWH/Root verifier
+    # on real output, not merely emit the engineering manifest.
+    wrapper=(PL.parent/"scripts/plasma_multi_protocol_host_build.py").read_text()
+    assert 'if programmable_spi and a.target == "pynq-z2":' in wrapper
+    assert 'v.fpga_bundle(out, a.source_sha, a.sites, a.mask,' in wrapper
+    assert 'root_bundle_validation.rpt' in wrapper
+    assert 'HOST_BUNDLE_AUTHORITY_INVALID' in wrapper

@@ -54,3 +54,32 @@ distinguish the new image identity/capability from the previous fixed image.
 - PS transport/profile and Root admission integration, existing regression,
   exact-HEAD CI and Gate 2 preflight. No replacement SPI master, no Codex,
   no hardware or deployment, no merge without Gate 2.
+
+
+## Integrated implementation evidence (2026-12-05)
+
+Supersedes the initial isolated-candidate status above. At source
+`99adf4c43ad61dc011faad2a813b20fbbbfa3c27`, the four-Site product BD has the Site-local divider at
+0x43600000 + (Site-1)*0x10000, upstream asynchronous AXI converter,
+equal local AXI/SPI reference, and route/lease/AXI idle interlock.
+The original SPI aperture is unchanged. PS MMIO session and Root v4
+resource admission have synthetic host regression coverage. A production
+SPI Provider consuming an admitted Programming Profile has not yet been
+identified in the repository; do not advertise that execution path as ready.
+
+Actual AMD V1-V3 simulation: run 47466235204, 12753 checks, zero errors.
+Routed Vivado: XC7Z020 run 47463996202 WNS +0.034 ns / WHS +0.050 ns,
+XC7Z010 run 47466255941 WNS +0.334 ns / WHS +0.009 ns. LUT use is
+16666/53200 and 16593/17600 respectively. Exact source host CI 19/19.
+All three ZIP digests independently checked against GitHub metadata.
+Both CDC reports classify 54 + 57 endpoints per SPI Site as safely timed,
+with zero reported unsafe/unknown endpoints on those eight rows; dynamic
+rates still rely on the asynchronous converter and explicit interlocks.
+Both report four UART XIN CDC-11 critical endpoints, 48 input and 48 output
+ports without external delay, and no unconstrained internal endpoints.
+Both DRC reports contain 17 warnings (8 PLIO-6, 8 REQP-1617, 1 RTSTAT-10);
+no DRC errors. No waiver or electrical qualification is implied.
+Z7-LITE PS preset remains unverified. XC7Z010 LUT use 94.28%.
+The current host-build delta additionally invokes the existing Root Bundle
+verifier on actual programmable PYNQ-Z2 output; that new execution is
+pending. No hardware access, deployment, or merge.
