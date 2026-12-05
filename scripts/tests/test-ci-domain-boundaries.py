@@ -236,6 +236,7 @@ def validate_p1_path_filter_contracts() -> None:
         ".github/workflows/control-station-runtime.yml",
         "scripts/ci/component-artifact-cache.py",
         "scripts/control-station-runtime-acceptance.py",
+        "scripts/control-station-runtime-smoke.py",
         "controller/utilities/install/control-station-wheelhouse.py",
         "controller/packaging/**",
         "controller/web/scripts/build-product.mjs",
