@@ -357,6 +357,33 @@ Python validation paths. No product behavior, acceptance criterion, workflow
 count or component cache policy changes are implied. Full migration-wide PR
 fanout is not a measurement of steady-state CI savings.
 
+### RAO-5A — Product Mock dependency closure
+
+The installed Product Mock is not the Demo acceptance harness. Current source
+inspection establishes these dependency edges:
+
+- `site_manager.py` imports `plasma_interfaces.mock`, which imports Mock Flash,
+  image store, profile and profile IO from `plasma_core`.
+- `runtime_server.py` imports `mock_resources.install_bootstrap_asset_set` for
+  Mock startup; this preserves Active Set and Job Binding admission.
+- `gateway.py` imports `shared_image_mock_provider` and `mock_runtime_settings`;
+  the provider uses the same runtime settings controller. These are product
+  Gateway dependencies, not only browser Demo helpers.
+- `mock_ppu.py` is the installed launcher and `mock_fleet_role.py` imports its
+  provisioning/command contract; the launcher invokes the shared-role module.
+  The Render and acceptance harnesses consume this product launcher.
+
+The existing PPU zipapp and Controller staging contain the eleven current Mock
+modules, whereas the Demo harness and deployment scripts are not PPU payload
+members. The existing artifact regression now checks these boundaries; CI path
+regression retains coverage for representative shared Mock sources. This is a
+current shipment compatibility assertion, not a permanent requirement to ship
+all eleven modules in every future product. Any future removal or relocation
+must replace the assertion with actual role-specific artifact and import
+closure evidence, preserve the installed launcher, and coordinate with the
+PERF-03R changes to SiteManager/Gateway/Server. No shared package or Mock
+runtime relocation is claimed in this increment. No CBO change.
+
 ### CBO-1B single PPU producer
 
 The existing Z2 PS workflow owns the union of the former automatic PPU and Z2 inputs. Its original Z2 paths retain Kit scope; the marked PPU-only additions select acceptance without unnecessary Python/Engine/Kit jobs. Unknown diff identity and manual Z2 dispatch select the full Kit. The existing PPU release workflow is reusable/manual only; standalone dispatch remains explicit. The PPU producer builds and qualifies once, then publishes immutable same-run bytes. ARMv7, Network Phase 1/2 and the Kit use those bytes (tests may still create isolated packager fixtures). The Kit verifies exact source SHA, producer identity and digest. No deployment, new Root authority, or cross-run cache follows from a CI PASS.

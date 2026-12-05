@@ -429,8 +429,20 @@ def test_controller_product_staging_excludes_source_qualification(tmp_path: Path
                      "plasma_web/device_catalog.py", "plasma_manager/asgi.py",
                      "plasma_manager/persistence.py", "plasma_manager/observation.py",
                      "plasma_manager/programming_profiles.py",
-                     "plasma_manager/programming_batch.py", "plasma_manager/registry.py"):
+                     "plasma_manager/programming_batch.py", "plasma_manager/registry.py",
+                     "plasma_core/mock_flash.py",
+                     "plasma_core/mock_image_store.py",
+                     "plasma_core/mock_profile.py",
+                     "plasma_core/mock_profile_io.py",
+                     "plasma_interfaces/mock.py",
+                     "plasma_server/mock_ppu.py",
+                     "plasma_server/mock_fleet_role.py",
+                     "plasma_server/mock_resources.py",
+                     "plasma_web/configured_mock_provider.py",
+                     "plasma_web/mock_runtime_settings.py",
+                     "plasma_web/shared_image_mock_provider.py"):
         assert (source / relative).read_bytes() == (original / relative).read_bytes()
+    assert not (source / "demo").exists()
 
 
 def test_product_wheel_rejects_engineering_member(tmp_path: Path):

@@ -411,6 +411,14 @@ def validate_component_build_boundaries() -> None:
                      "controller/packaging/tools/control-station-runtime.py",
                      "controller/utilities/install/control-station-wheelhouse.py"):
             assert routes(paths_for(read("repository-contracts.yml"), event), path)
+        for mock_source in ("software/python/plasma_core/mock_image_store.py",
+                            "software/python/plasma_interfaces/mock.py",
+                            "software/python/plasma_server/mock_resources.py",
+                            "software/python/plasma_server/mock_ppu.py",
+                            "software/python/plasma_server/mock_fleet_role.py",
+                            "software/python/plasma_web/mock_runtime_settings.py"):
+            for workflow in ("z2-ps-release.yml", "python-tests.yml", "mock-cd.yml", "mock-cd-browser.yml"):
+                assert routes(paths_for(read(workflow), event), mock_source), (workflow, event, mock_source)
         catalog_paths = paths_for(read("python-icpn-sqlite.yml"), event)
         for path in catalog:
             assert routes(catalog_paths, path), f"{event}: excluded PS module lacks Catalog owner: {path}"
@@ -581,7 +589,7 @@ def main() -> int:
         require(icpn_tests, token, owner="ICPN SQLite path-filtered ownership")
     forbid(icpn_tests, '"software/python/**"', owner="ICPN SQLite no blanket PS trigger")
     require_count(
-        repository_contracts,
+        repository_contracts.split("\nconcurrency:", 1)[0],
         '".github/workflows/python-icpn-sqlite.yml"',
         2,
         owner="ICPN SQLite workflow governance",
