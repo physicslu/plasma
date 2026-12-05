@@ -42,6 +42,26 @@ if {[plasma_native::enabled $cfg spi]} {
     add_files -fileset constrs_1 -norecurse $clk_xdc
     set_property USED_IN_SYNTHESIS false [get_files $clk_xdc]
     set_property PROCESSING_ORDER LATE [get_files $clk_xdc]
+    # Native SPI connects to the programmable Pin Router, not directly to
+    # an IOB. Correct only the two exact IP register placement properties
+    # identified by routed PLIO-6/REQP-1617 reports; no timing or DRC waiver.
+    set iob_xdc [file join $build_dir spi_router_iob.xdc]
+    set f [open $iob_xdc w]
+    for {set s 1} {$s <= [dict get $cfg SITE_COUNT]} {incr s} {
+        foreach suffix {
+            NO_DUAL_QUAD_MODE.QSPI_NORMAL/IO1_I_REG
+            NO_DUAL_QUAD_MODE.QSPI_NORMAL/QSPI_LEGACY_MD_GEN.QSPI_CORE_INTERFACE_I/LOGIC_FOR_MD_0_GEN.SPI_MODULE_I/RATIO_NOT_EQUAL_4_GENERATE.SCK_O_NQ_4_NO_STARTUP_USED.SCK_O_NE_4_FDRE_INST
+        } {
+            set name system_i/spi_site${s}/U0/$suffix
+            puts $f [format {set spi_internal_reg [get_cells -hierarchical -filter {NAME == %s}]} $name]
+            puts $f [format {if {[llength $spi_internal_reg] != 1} {error "MULTI_SPI_ROUTER_IOB_CELL_MISSING:%s"}} $name]
+            puts $f {set_property IOB FALSE $spi_internal_reg}
+        }
+    }
+    close $f
+    add_files -fileset constrs_1 -norecurse $iob_xdc
+    set_property USED_IN_SYNTHESIS false [get_files $iob_xdc]
+    set_property PROCESSING_ORDER LATE [get_files $iob_xdc]
 }
 set_property file_type SystemVerilog [get_files -of_objects [get_filesets sources_1] *.sv]
 set xdc [file join $build_dir board.xdc]

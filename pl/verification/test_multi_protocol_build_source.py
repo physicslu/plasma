@@ -149,3 +149,15 @@ def test_programmable_pynq_host_build_exercises_root_bundle():
     assert 'v.fpga_bundle(out, a.source_sha, a.sites, a.mask,' in wrapper
     assert 'root_bundle_validation.rpt' in wrapper
     assert 'HOST_BUNDLE_AUTHORITY_INVALID' in wrapper
+
+
+def test_spi_router_iob_property_correction_is_exact_and_not_waiver():
+    source = (PROJECT/"create_project.tcl").read_text()
+    assert "spi_router_iob.xdc" in source
+    assert "NO_DUAL_QUAD_MODE.QSPI_NORMAL/IO1_I_REG" in source
+    assert "SCK_O_NE_4_FDRE_INST" in source
+    assert "NAME == %s" in source
+    assert "MULTI_SPI_ROUTER_IOB_CELL_MISSING" in source
+    assert "set_property IOB FALSE $spi_internal_reg" in source
+    assert "set_property PROCESSING_ORDER LATE [get_files $iob_xdc]" in source
+    assert "set_false_path" not in source and "create_waiver" not in source
