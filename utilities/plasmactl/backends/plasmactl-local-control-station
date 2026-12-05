@@ -4,7 +4,7 @@ set -Eeuo pipefail
 script_path="$(readlink -f "${BASH_SOURCE[0]}")"
 repo_root="$(cd "$(dirname "$script_path")/../../.." && pwd)"
 python_project="$repo_root/software/python"
-web_dir="$repo_root/software/web"
+web_dir="$repo_root/controller/web"
 config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
 state_home="${XDG_STATE_HOME:-$HOME/.local/state}"
 data_home="${XDG_DATA_HOME:-$HOME/.local/share}"

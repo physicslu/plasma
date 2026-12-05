@@ -12,8 +12,8 @@ const engineeringCss = await readFile(new URL("../app/engineering/engineering.cs
 const engineeringWorkspace = await readFile(new URL("../app/engineering/managed-programming-workspace.tsx", import.meta.url), "utf8");
 const batchStatistics = await readFile(new URL("../app/programming/batch-statistics.ts", import.meta.url), "utf8");
 const productionWorkspace = await readFile(new URL("../app/fleet/factory-console-v2.tsx", import.meta.url), "utf8");
-const gatewayModule = await readFile(new URL("../../python/plasma_web/gateway.py", import.meta.url), "utf8");
-const retiredBatchRuntime = new URL("../../python/plasma_web/batch_runtime.py", import.meta.url);
+const gatewayModule = await readFile(new URL("../../../software/python/plasma_web/gateway.py", import.meta.url), "utf8");
+const retiredBatchRuntime = new URL("../../../software/python/plasma_web/batch_runtime.py", import.meta.url);
 
 test("EMode Settings owns the server-backed shared Plasma Gateway communication policy", () => {
   assert.match(engineeringPage, /active === "settings"/);

@@ -12,8 +12,8 @@ on:
       - "scripts/control-station-runtime.py"
       - "scripts/control-station-wheelhouse.py"
       - "controller/packaging/**"
-      - "software/web/scripts/build-product.mjs"
-      - "software/web/scripts/validate-product-runtime.mjs"
+      - "controller/web/scripts/build-product.mjs"
+      - "controller/web/scripts/validate-product-runtime.mjs"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -43,16 +43,16 @@ jobs:
         with:
           node-version: "22.23.0"
           cache: npm
-          cache-dependency-path: software/web/package-lock.json
+          cache-dependency-path: controller/web/package-lock.json
       - name: Install build/test dependencies
         run: python -m pip install './software/python[controller]' pytest
       - name: Install Web build dependencies
         if: runner.os != 'Linux'
-        working-directory: software/web
+        working-directory: controller/web
         run: npm ci
       - name: Build standalone Control Station Console
         if: runner.os != 'Linux'
-        working-directory: software/web
+        working-directory: controller/web
         run: npm run build:product
       - name: Resolve verified Linux product Console artifact
         if: runner.os == 'Linux'
@@ -62,7 +62,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          root="$GITHUB_WORKSPACE/software/web/dist/standalone"
+          root="$GITHUB_WORKSPACE/controller/web/dist/standalone"
           receipt="$RUNNER_TEMP/console-component-receipt.json"
           cache=scripts/ci/component-artifact-cache.py
           mode="$(python "$cache" restore --component console-product --payload "$root" --receipt "$receipt")"
@@ -94,7 +94,7 @@ jobs:
                           run_id=int(os.environ["GITHUB_RUN_ID"]), run_attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]))
           cache.unpack(root / "console-component-sealed", warm,
                        cache.component_inputs(cache.ROOT, cache.CONSOLE), **identity)
-          cold = cache.ROOT / "software/web/dist/standalone"
+          cold = cache.ROOT / "controller/web/dist/standalone"
           assert cache.tree_records(warm) == cache.tree_records(cold)
           assert json.loads((warm / "console-build-provenance.json").read_bytes())["gitSha"] == os.environ["GITHUB_SHA"]
           print("Console cold/warm exact bytes and original Build SHA PASS")
@@ -126,7 +126,7 @@ jobs:
           software/python/tests/test_manager_registry_deployment_seeds.py
           software/python/tests/test_legacy_gateway_retirement.py
       - name: Verify Console launcher source contract
-        run: node --test software/web/tests/managed-programming-route-contract.test.mjs
+        run: node --test controller/web/tests/managed-programming-route-contract.test.mjs
       - name: Verify packaged Manager Selector and committed Catalog (Linux)
         if: runner.os == 'Linux'
         run: >-

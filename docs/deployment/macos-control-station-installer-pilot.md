@@ -118,13 +118,13 @@ The service helper remains `/Library/Application Support/Plasma/current/bin/serv
 ## 5. Build
 
 ```bash
-cd software/web
+cd controller/web
 npm ci
 npm run build:product
 cd ../..
 
 python3 scripts/control-station-runtime.py build \
-  --standalone-console software/web/dist/standalone \
+  --standalone-console controller/web/dist/standalone \
   --output-dir /tmp/plasma-control-station-runtime
 
 ARCH="$(uname -m)"

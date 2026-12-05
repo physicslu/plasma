@@ -3,7 +3,7 @@ set -Eeuo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 python_dir="${repo_root}/software/python"
-web_dir="${repo_root}/software/web"
+web_dir="${repo_root}/controller/web"
 
 printf '[render-build] Installing Plasma Python runtime dependencies\n'
 stage="$(mktemp -d)"

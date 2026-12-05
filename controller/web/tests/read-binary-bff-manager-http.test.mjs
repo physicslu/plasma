@@ -206,8 +206,8 @@ test("a binary with an abnormal type or digest header is not passed through", as
 test("the READ binary path adds no retry and no second Content-Length producer", async () => {
   const [bff, handler, server] = await Promise.all([
     readFile(new URL("bootstrap-bff.ts", bffDir), "utf8"),
-    readFile(new URL("../../python/plasma_manager/bootstrap_server.py", import.meta.url), "utf8"),
-    readFile(new URL("../../python/plasma_manager/server.py", import.meta.url), "utf8"),
+    readFile(new URL("../../../software/python/plasma_manager/bootstrap_server.py", import.meta.url), "utf8"),
+    readFile(new URL("../../../software/python/plasma_manager/server.py", import.meta.url), "utf8"),
   ]);
   // Three fetches, each with its own purpose and none of them a retry: the
   // alias-scoped Bootstrap relay, the canonical programming relay, and the

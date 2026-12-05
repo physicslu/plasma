@@ -39,7 +39,7 @@ The current prototype configuration normally enables SITE 1 and SITE 2. Addition
 ## Requirements
 
 - Node.js version satisfying `package.json` (`>=22.13.0` at the current baseline)
-- Plasma Server and Plasma Gateway from `../python`
+- Plasma Server and Plasma Gateway from `../../software/python`
 
 The current Plasma Gateway is implemented with Python standard-library `ThreadingHTTPServer`. It is not FastAPI and does not use WebSocket.
 
@@ -48,7 +48,7 @@ The current Plasma Gateway is implemented with Python standard-library `Threadin
 Start the Python processes first:
 
 ```bash
-cd ../python
+cd ../../software/python
 python -m plasma_server.server --config config/plasma.yaml
 python -m plasma_web.gateway --host 127.0.0.1 --port 8080
 ```

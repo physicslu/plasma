@@ -27,7 +27,7 @@ test("Console Device Selector calls the same-origin Manager BFF, not a PPU Gatew
 });
 
 test("Manager no longer relays Device Selector queries to a PPU", async () => {
-  const manager = await source("../../python/plasma_manager/server.py");
+  const manager = await source("../../../software/python/plasma_manager/server.py");
   const managed = manager.match(/_MANAGED_GET_PATTERNS = tuple\([\s\S]*?\n\)\n/)?.[0] ?? "";
   assert.ok(managed, "managed PPU GET allow-list must exist");
   assert.doesNotMatch(managed, /devices\/search/);

@@ -126,9 +126,9 @@ def await_batch(origin: str, programming: str, batch_id: str,
 
 def main() -> None:
     install_opener(build_opener(HTTPCookieProcessor(CookieJar())))
-    console_root = REPOSITORY_ROOT / "software/web/dist/standalone"
+    console_root = REPOSITORY_ROOT / "controller/web/dist/standalone"
     if not (console_root / "server.js").is_file():
-        raise SystemExit("Control Station runtime is missing; run npm run build:product in software/web")
+        raise SystemExit("Control Station runtime is missing; run npm run build:product in controller/web")
 
     public_port = reserve_port()
     gateway_port = reserve_port()

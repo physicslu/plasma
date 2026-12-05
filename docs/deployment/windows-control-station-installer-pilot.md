@@ -88,7 +88,7 @@ SCM services are installed by Windows Installer; Task Scheduler is not used. Con
 
 Plasma currently pins `vinext` `0.0.50`. Its production `StaticFileCache` can otherwise retain Windows backslash-separated relative asset paths while browser URL paths use forward slashes, producing Windows-only packaged asset 404s.
 
-Until the pinned dependency contains the fix natively, `software/web/scripts/patch-vinext-windows-static-assets.mjs` applies the narrow normalization:
+Until the pinned dependency contains the fix natively, `controller/web/scripts/patch-vinext-windows-static-assets.mjs` applies the narrow normalization:
 
 ```text
 path.relative(base, file)

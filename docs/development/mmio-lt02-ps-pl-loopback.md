@@ -17,7 +17,7 @@ Control Station / existing Engineering Loopback Test UI (PL disabled until prove
 
 The currently merged SWD-03 four-aperture internal DPIDR fixture is unchanged and **does not contain this new block**. A separate five-aperture Z2 source/build candidate now exists at [z2-lt02-axi](../../pl/projects/z2-lt02-axi/README.md); PR #954 已合併，SWPC 回報實際 Vivado Build PASS 並保留產物；本 Repository 的公開 CI 本身未驗證該 SWPC 私有 Build Log，LT02-05 仍需逐項比對 BIT/HWH/Manifest 與取得實機 HIL 證據。 Do not use the old SWD-03 FPGA image receipt or claimed Build ID to authorize a new image. This initial integration includes no Z2 load, service deployment, real MCU, external PL I/O, or IC programming.
 
-The existing `software/web/app/engineering/loopback-test.tsx` already owns the eight deterministic patterns, lengths, repeat/delay and CRC display. Do not create another page or accidentally enable the PL selector. PL becomes enabled only after an actual PPU PL service with hardware-source proof, Manager allowlist, Gateway, Server, and browser response validation exists. PS-only loopback must remain untouched.
+The existing `controller/web/app/engineering/loopback-test.tsx` already owns the eight deterministic patterns, lengths, repeat/delay and CRC display. Do not create another page or accidentally enable the PL selector. PL becomes enabled only after an actual PPU PL service with hardware-source proof, Manager allowlist, Gateway, Server, and browser response validation exists. PS-only loopback must remain untouched.
 
 ## Hardware contract: dedicated 4 KiB aperture
 

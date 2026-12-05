@@ -11,7 +11,7 @@ def _source(path: str) -> str:
 
 
 def test_public_preview_host_is_allowed_without_restoring_direct_gateway_ownership() -> None:
-    vite = _source("software/web/vite.config.ts")
+    vite = _source("controller/web/vite.config.ts")
     assert 'allowedHosts: [' in vite
     assert f'"{PUBLIC_PREVIEW_HOST}",' in vite
     assert f'"{PRIVATE_ENGINEERING_HOST}",' in vite
@@ -22,9 +22,9 @@ def test_public_preview_host_is_allowed_without_restoring_direct_gateway_ownersh
         "controller/packaging/windows/run-console.ps1",
         "scripts/plasmactl",
         "utilities/plasmactl/backends/plasmactl-integration",
-        "software/web/app/layout.tsx",
-        "software/web/app/plasma-api.ts",
-        "software/web/next.config.ts",
+        "controller/web/app/layout.tsx",
+        "controller/web/app/plasma-api.ts",
+        "controller/web/next.config.ts",
     )
     for path in direct_gateway_ownership_paths:
         assert PUBLIC_PREVIEW_HOST not in _source(path), path
@@ -38,9 +38,9 @@ def test_windows_control_station_launcher_is_explicitly_managed() -> None:
 
 
 def test_web_default_and_storage_migration_are_same_origin_owned() -> None:
-    session = _source("software/web/app/workspace-session.tsx")
-    api = _source("software/web/app/plasma-api.ts")
-    layout = _source("software/web/app/layout.tsx")
+    session = _source("controller/web/app/workspace-session.tsx")
+    api = _source("controller/web/app/plasma-api.ts")
+    layout = _source("controller/web/app/layout.tsx")
     # U10: the Console is Manager-managed only; no Browser-owned API base.
     assert "`${window.location.origin}/api/manager/ppu`" in session
     assert "NEXT_PUBLIC_PLASMA_API_URL" not in api + session
@@ -50,7 +50,7 @@ def test_web_default_and_storage_migration_are_same_origin_owned() -> None:
 
 
 def test_integration_host_console_is_manager_managed_without_a_gateway_proxy() -> None:
-    vite = _source("software/web/vite.config.ts")
+    vite = _source("controller/web/vite.config.ts")
     deployment = _source("utilities/plasmactl/backends/plasmactl-integration")
     # U10: no same-origin Vite proxy to a PPU Gateway; the Manager is required.
     assert "PLASMA_GATEWAY_PROXY_URL" not in vite

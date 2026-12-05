@@ -10,21 +10,21 @@
     "**/pl/build/**",
     "**/pl/.venv/**",
     "**/software/python/.venv/**",
-    "**/software/web/node_modules/**",
-    "**/software/web/.next/**"
+    "**/controller/web/node_modules/**",
+    "**/controller/web/.next/**"
   ],
   "files.watcherExclude": {
     "**/pl/build/**": true,
     "**/pl/.venv/**": true,
     "**/software/python/.venv/**": true,
-    "**/software/web/node_modules/**": true,
-    "**/software/web/.next/**": true
+    "**/controller/web/node_modules/**": true,
+    "**/controller/web/.next/**": true
   },
   "search.exclude": {
     "**/pl/build/**": true,
     "**/pl/.venv/**": true,
     "**/software/python/.venv/**": true,
-    "**/software/web/node_modules/**": true,
-    "**/software/web/.next/**": true
+    "**/controller/web/node_modules/**": true,
+    "**/controller/web/.next/**": true
   }
 }

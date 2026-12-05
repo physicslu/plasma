@@ -133,10 +133,10 @@ def _read_json(path: Path) -> dict[str, object]:
 
 
 def _runtime_versions(repo_root: Path) -> tuple[str, str]:
-    package = _read_json(repo_root / "software" / "web" / "package.json")
+    package = _read_json(repo_root / "controller" / "web" / "package.json")
     engines = package.get("engines")
     if not isinstance(engines, dict) or not isinstance(engines.get("node"), str):
-        raise RuntimePackagingError("software/web/package.json must declare engines.node")
+        raise RuntimePackagingError("controller/web/package.json must declare engines.node")
     node_requirement = str(engines["node"])
 
     pyproject_path = repo_root / "software" / "python" / "pyproject.toml"

@@ -12,8 +12,8 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = REPO_ROOT / "scripts" / "windows-control-station-msi.py"
 ACCEPTANCE_SCRIPT = REPO_ROOT / "scripts" / "windows-control-station-installer-acceptance.py"
-PRODUCT_BUILD_SCRIPT = REPO_ROOT / "software" / "web" / "scripts" / "build-product.mjs"
-VINEXT_PATCH_SCRIPT = REPO_ROOT / "software" / "web" / "scripts" / "patch-vinext-windows-static-assets.mjs"
+PRODUCT_BUILD_SCRIPT = REPO_ROOT / "controller" / "web" / "scripts" / "build-product.mjs"
+VINEXT_PATCH_SCRIPT = REPO_ROOT / "controller" / "web" / "scripts" / "patch-vinext-windows-static-assets.mjs"
 
 
 def _load():
@@ -91,7 +91,7 @@ def test_windows_service_launchers_only_use_bundled_runtimes() -> None:
 
 
 def test_product_build_applies_version_pinned_vinext_windows_asset_patch() -> None:
-    package = json.loads((REPO_ROOT / "software" / "web" / "package.json").read_text(encoding="utf-8"))
+    package = json.loads((REPO_ROOT / "controller" / "web" / "package.json").read_text(encoding="utf-8"))
     build_source = PRODUCT_BUILD_SCRIPT.read_text(encoding="utf-8")
     patch_source = VINEXT_PATCH_SCRIPT.read_text(encoding="utf-8")
 

@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-console_root="${repo_root}/software/web/dist/standalone"
+console_root="${repo_root}/controller/web/dist/standalone"
 state_root="${PLASMA_RENDER_STATE_ROOT:-/tmp/plasma-render}"
 run_root=""
 public_port="${PORT:-10000}"
@@ -13,7 +13,7 @@ manager_port="${PLASMA_RENDER_MANAGER_PORT:-18180}"
 ppu_alias="render-demo-ppu"
 flash_bytes="${PLASMA_RENDER_FLASH_BYTES:-1048576}"
 engineering_enabled="${PLASMA_RENDER_ENGINEERING_MOCK:-1}"
-catalog_dir="${PLASMA_RENDER_PRODUCT_CATALOG_DIR:-${repo_root}/software/web/dist/product-catalog}"
+catalog_dir="${PLASMA_RENDER_PRODUCT_CATALOG_DIR:-${repo_root}/controller/web/dist/product-catalog}"
 mock_pid=""
 manager_pid=""
 console_pid=""

@@ -18,7 +18,7 @@ fi
 repo="${PLASMA_REPO:-$default_repo}"
 branch="${PLASMA_BRANCH:-main}"
 python_dir="$repo/software/python"
-web_dir="$repo/software/web"
+web_dir="$repo/controller/web"
 python_bin="${PLASMA_PYTHON:-$python_dir/.venv/bin/python}"
 npm_bin="${PLASMA_NPM:-$(command -v npm 2>/dev/null || true)}"
 uv_bin="${PLASMA_UV:-$(command -v uv 2>/dev/null || true)}"
@@ -543,12 +543,12 @@ install_services() {
 
 web_runtime_changed() {
   local changed="$1"
-  grep -Eq '^software/web/' <<<"$changed"
+  grep -Eq '^controller/(web/|bff/src/)' <<<"$changed"
 }
 
 web_dependencies_changed() {
   local changed="$1"
-  grep -Eq '^software/web/package-lock\.json$' <<<"$changed"
+  grep -Eq '^controller/web/package-lock\.json$' <<<"$changed"
 }
 
 web_manifest_matches_lock() {
@@ -581,9 +581,9 @@ sync_changed_dependencies() {
   if web_dependencies_changed "$changed"; then
     say "Web lockfile 有更新，執行 npm ci"
     (cd "$web_dir" && "$npm_bin" ci)
-  elif grep -Eq '^software/web/package\.json$' <<<"$changed"; then
+  elif grep -Eq '^controller/web/package\.json$' <<<"$changed"; then
     if ! web_manifest_matches_lock; then
-      die "software/web/package.json 的 dependency manifest 與 package-lock.json 不一致"
+      die "controller/web/package.json 的 dependency manifest 與 package-lock.json 不一致"
     fi
     say "Web package metadata 有更新但 lockfile 未變；略過 npm ci，避免擾動執行中的 Vite runtime"
   fi

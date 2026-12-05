@@ -261,11 +261,11 @@ def console_environment(home):
 def console_inputs(repo):
     require(platform.system() == "Linux" and platform.machine() == "x86_64",
             "Console cache initially qualified only on Linux x86_64")
-    web = repo / "software/web"
+    web = repo / "controller/web"
     require(not any(web.glob(".env*")), "local Web environment is not cache eligible")
-    require(not git(repo, "ls-files", "--others", "--exclude-standard", "--", "software/web", "controller/bff/src").strip(),
+    require(not git(repo, "ls-files", "--others", "--exclude-standard", "--", "controller/web", "controller/bff/src").strip(),
             "untracked Web source is not cache eligible")
-    paths = git(repo, "ls-files", "-z", "--", "software/web", "controller/bff/src").decode().strip("\0").split("\0")
+    paths = git(repo, "ls-files", "-z", "--", "controller/web", "controller/bff/src").decode().strip("\0").split("\0")
     paths.extend(["release/product.json", "scripts/ci/component-artifact-cache.py",
                   "scripts/control-station-runtime.py", ".github/workflows/control-station-runtime.yml"])
     with tempfile.TemporaryDirectory(prefix="console-input-env-") as temporary:
@@ -295,7 +295,7 @@ def build_console(repo, output):
                         str(repo), str(checkout)], check=True)
         sha = git(repo, "rev-parse", "HEAD").decode().strip()
         subprocess.run(["git", "-C", str(checkout), "checkout", "--quiet", "--detach", sha], check=True)
-        web = checkout / "software/web"
+        web = checkout / "controller/web"
         env = console_environment(home)
         subprocess.run(["npm", "ci"], cwd=web, env=env, check=True, timeout=900)
         subprocess.run(["npm", "run", "build:product"], cwd=web, env=env, check=True, timeout=900)

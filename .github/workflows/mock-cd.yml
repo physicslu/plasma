@@ -13,10 +13,10 @@ on:
       - "!software/python/plasma_web/nxp_mcxn236_blhost_compat_poc.py"
       - "!software/python/tests/**"
       - "!software/python/docs/**"
-      - "software/web/**"
+      - "controller/web/**"
       - "controller/bff/src/**"
-      - "!software/web/e2e/**"
-      - "!software/web/tests/**"
+      - "!controller/web/e2e/**"
+      - "!controller/web/tests/**"
   push:
     branches: [main]
     paths:
@@ -30,10 +30,10 @@ on:
       - "!software/python/plasma_web/nxp_mcxn236_blhost_compat_poc.py"
       - "!software/python/tests/**"
       - "!software/python/docs/**"
-      - "software/web/**"
+      - "controller/web/**"
       - "controller/bff/src/**"
-      - "!software/web/e2e/**"
-      - "!software/web/tests/**"
+      - "!controller/web/e2e/**"
+      - "!controller/web/tests/**"
   workflow_dispatch:
 
 concurrency:
@@ -86,13 +86,13 @@ jobs:
         with:
           node-version: "22.13.0"
           cache: npm
-          cache-dependency-path: software/web/package-lock.json
+          cache-dependency-path: controller/web/package-lock.json
 
       - name: Install Python runtime
         run: python -m pip install -e 'software/python[dev]'
 
       - name: Install Web runtime
-        working-directory: software/web
+        working-directory: controller/web
         run: npm ci
 
       - name: Run ephemeral Plasma full-stack acceptance
@@ -106,8 +106,8 @@ jobs:
         shell: bash
         run: |
           changed="$(git diff --name-only HEAD^1 HEAD)"
-          if grep -Eq '^(controller/bff/src/|software/web/(app/public-demo-session\.ts|proxy\.ts|app/api/manager/)|scripts/(render-start\.sh|tests/test-render-runtime\.py)|render\.yaml|\.github/workflows/mock-cd\.yml)' <<< "$changed"; then
-            (cd software/web && npm run build:product)
+          if grep -Eq '^(controller/bff/src/|controller/web/(proxy\.ts|app/api/manager/)|scripts/(render-start\.sh|tests/test-render-runtime\.py)|render\.yaml|\.github/workflows/mock-cd\.yml)' <<< "$changed"; then
+            (cd controller/web && npm run build:product)
             python scripts/tests/test-render-runtime.py
           else
             echo "Public Mock runtime delta not present"

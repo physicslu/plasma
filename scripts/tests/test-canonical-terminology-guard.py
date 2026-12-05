@@ -25,7 +25,7 @@ FORBIDDEN = re.compile(
 
 EXCLUDED_PREFIXES = (
     "software/python/tests/",
-    "software/web/e2e/",
+    "controller/web/e2e/",
 )
 
 GENERATED_SEGMENTS = {
@@ -38,7 +38,7 @@ GENERATED_SEGMENTS = {
 
 PRODUCTION_PREFIXES = (
     "software/python/",
-    "software/web/",
+    "controller/web/",
     "controller/bff/src/",
 )
 
@@ -89,15 +89,15 @@ def current_tree_findings() -> list[tuple[str, int, str]]:
 
 
 def self_test() -> None:
-    assert checked_path("software/web/app/engineering/new-feature.ts")
+    assert checked_path("controller/web/app/engineering/new-feature.ts")
     assert checked_path("controller/bff/src/manager-bff.ts")
     assert checked_path("software/python/plasma_server/site_worker.py")
-    assert not checked_path("software/web/package-lock.json")
+    assert not checked_path("controller/web/package-lock.json")
     assert not checked_path("software/python/tests/test_protocol.py")
-    assert not checked_path("software/web/e2e/tests/engineering-programming.spec.ts")
+    assert not checked_path("controller/web/e2e/tests/engineering-programming.spec.ts")
     assert not checked_path("software/python/.venv/lib/example.py")
-    assert not checked_path("software/web/node_modules/example/index.js")
-    assert not checked_path("software/web/dist/server/index.js")
+    assert not checked_path("controller/web/node_modules/example/index.js")
+    assert not checked_path("controller/web/dist/server/index.js")
     assert FORBIDDEN.search("programmer")
     assert FORBIDDEN.search("channel_id")
     assert FORBIDDEN.search("ChannelManager")

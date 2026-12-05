@@ -39,7 +39,7 @@ def test_repository_contracts_preserve_distinct_jobs_and_routing() -> None:
     assert "software/python/plasma_web/gateway_settings.py" in entrypoint
     assert "software/python/plasma_core/errors.py" in entrypoint
     assert 'path.startswith("software/python/")' in entrypoint
-    assert 'path.startswith("software/web/")' in entrypoint
+    assert 'path.startswith("controller/web/")' in entrypoint
 
 
 def test_web_validation_preserves_fast_and_e2e_event_boundaries() -> None:
@@ -64,7 +64,7 @@ def test_web_validation_preserves_fast_and_e2e_event_boundaries() -> None:
     assert "github.event_name == 'push' && github.ref == 'refs/heads/main'" in e2e
     assert "needs: scope" in integration
     assert "if: needs.scope.outputs.web == 'false'" in integration
-    assert "node --test software/web/tests/source-integration.test.mjs" in integration
+    assert "node --test controller/web/tests/source-integration.test.mjs" in integration
     assert "npm " not in integration
     assert "Install visual regression CJK font" in entrypoint
     assert "Playwright E2E" in entrypoint

@@ -368,7 +368,7 @@ def cloud_regression(mappings):
         python.parent.mkdir(parents=True)
         python.write_text(fixture, encoding="utf-8")
         python.chmod(0o755)
-        vinext = root / "software/web/node_modules/.bin/vinext"
+        vinext = root / "controller/web/node_modules/.bin/vinext"
         vinext.parent.mkdir(parents=True)
         vinext.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
         vinext.chmod(0o755)
@@ -393,7 +393,7 @@ def cloud_regression(mappings):
             legacy, canonical = run(row["legacy"]), run(row["canonical"])
             require(legacy == canonical and legacy[0] == 0 and not legacy[2],
                     "Cloud compatibility regression: " + row["legacy"])
-            require(str(root / "software/web") + "|" in legacy[3],
+            require(str(root / "controller/web") + "|" in legacy[3],
                     "Cloud Web cwd drift")
             if row["legacy"].endswith("test.sh"):
                 require(str(root) + "|-m pytest -q software/python/tests pl/tests" in legacy[3],

@@ -29,7 +29,7 @@ on:
       - "scripts/ppu_runtime_local_readiness.py"
       - "scripts/bluepill-wordport-session.py"
       - "software/python/**"
-      - "software/web/**"
+      - "controller/web/**"
       - "controller/bff/src/**"
       - ".github/workflows/python-tests.yml"
       - ".github/workflows/web-tests.yml"
@@ -82,7 +82,7 @@ on:
       - "scripts/ppu_runtime_local_readiness.py"
       - "scripts/bluepill-wordport-session.py"
       - "software/python/**"
-      - "software/web/**"
+      - "controller/web/**"
       - "controller/bff/src/**"
       - ".github/workflows/python-tests.yml"
       - ".github/workflows/web-tests.yml"
@@ -214,7 +214,7 @@ jobs:
           )
           terminology = any(
               path.startswith("software/python/")
-              or path.startswith("software/web/")
+              or path.startswith("controller/web/")
               or path.startswith("controller/bff/src/")
               or path in terminology_exact
               for path in changed

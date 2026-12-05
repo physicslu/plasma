@@ -22,7 +22,7 @@ import sys
 import tokenize
 
 PY = "software/python/"
-WEB = "software/web/"
+WEB = "controller/web/"
 EXTS = {".py", ".ts", ".tsx", ".js", ".mjs", ".css", ".sh", ".ps1"}
 # Preserve quoted strings while recognizing ordinary JS/CSS comment markers.
 # This intentionally counts ambiguous regex/JSX/template syntax conservatively.
@@ -162,7 +162,7 @@ def inventory(ref):
             layer = "Tests"
             sources[path] = source
         elif (path.startswith((WEB + "build/", WEB + "scripts/"))
-              or re.fullmatch(r"software/web/(?:vite|next|drizzle|postcss|eslint)\.config\..+", path)
+              or re.fullmatch(r"controller/web/(?:vite|next|drizzle|postcss|eslint)\.config\..+", path)
               or re.fullmatch(r"scripts/(?:control-station[^/]*|(?:macos|windows)-control-station[^/]*|render-(?:build|start)|plasma_cs_deploy_preflight|product-release)\.[^/]+", path)
               or path == "utilities/plasmactl/backends/plasmactl-local-control-station"):
             layer = "Packaging/deployment"

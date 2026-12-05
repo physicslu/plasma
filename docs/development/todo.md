@@ -575,11 +575,11 @@ Therefore the convergence target is complete: Plasma has one shared design syste
 
 Relevant guardrails include:
 
-- `software/web/tests/programming-job-control-design-system-contract.test.mjs`;
-- `software/web/tests/engineering-programming-css-ownership-contract.test.mjs`;
-- `software/web/tests/settings-ui-design-system-contract.test.mjs`;
-- `software/web/e2e/tests/operator-panel-header-parity.spec.ts`;
-- `software/web/e2e/tests/programming-job-real-stack-parity.spec.ts`.
+- `controller/web/tests/programming-job-control-design-system-contract.test.mjs`;
+- `controller/web/tests/engineering-programming-css-ownership-contract.test.mjs`;
+- `controller/web/tests/settings-ui-design-system-contract.test.mjs`;
+- `controller/web/e2e/tests/operator-panel-header-parity.spec.ts`;
+- `controller/web/e2e/tests/programming-job-real-stack-parity.spec.ts`.
 
 ## Resolved architecture debt
 

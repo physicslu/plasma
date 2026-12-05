@@ -12,10 +12,10 @@ pl/.venv/
 .coverage
 
 # Web dependencies and generated output
-software/web/node_modules/
-software/web/.next/
-software/web/.sites-runtime/
-software/web/dist/
+controller/web/node_modules/
+controller/web/.next/
+controller/web/.sites-runtime/
+controller/web/dist/
 
 # Vivado / FPGA generated workspaces and artifacts
 pl/build/

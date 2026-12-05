@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-const gateway = await readFile(new URL("../../python/plasma_web/gateway.py", import.meta.url), "utf8");
-const communication = await readFile(new URL("../../python/plasma_web/gateway_communication.py", import.meta.url), "utf8");
+const gateway = await readFile(new URL("../../../software/python/plasma_web/gateway.py", import.meta.url), "utf8");
+const communication = await readFile(new URL("../../../software/python/plasma_web/gateway_communication.py", import.meta.url), "utf8");
 const settingsApi = await readFile(new URL("../app/gateway-settings-api.ts", import.meta.url), "utf8");
 const plasmaApi = await readFile(new URL("../app/plasma-api.ts", import.meta.url), "utf8");
 const pmodConsole = await readFile(new URL("../app/fleet/factory-console-v2.tsx", import.meta.url), "utf8");

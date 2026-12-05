@@ -4,7 +4,7 @@ set -Eeuo pipefail
 script_path="$(readlink -f "${BASH_SOURCE[0]}")"
 repo="$(cd "$(dirname "$script_path")/../../.." && pwd)"
 python_dir="$repo/software/python"
-web_dir="$repo/software/web"
+web_dir="$repo/controller/web"
 python_cmd="${PLASMA_CLOUD_PYTHON:-python3}"
 venv_python="$python_dir/.venv/bin/python"
 

@@ -22,7 +22,7 @@ Canonical Site ID 從 **1** 開始，不存在 `SITE 0`。目前 prototype 預�
 
 - `pl/`：Zynq Programmable Logic 的 RTL、constraints、模擬、verification 與 Vivado 建置資產。
 - `software/python/`：Plasma PPU control plane、Protocol v3.3 TCP Server、CLI、Plasma Gateway、Plasma Manager 與測試。
-- `software/web/`：React + TypeScript Plasma Control Station Web，包括 PMode 與 EMode。
+- `controller/web/`：React + TypeScript Plasma Control Station Web，包括 PMode 與 EMode。
 - `data/device-catalog/`：ICPN commercial identity、canonical metadata 與 selectable Production catalog。
 - `data/ic-support/`：AI-assisted manufacturer-evidence / programming-method research artifacts；不是 production runtime authority。
 - `scripts/plasmactl`：integration host 的更新、測試、systemd reconciliation、重啟與服務管理入口。
@@ -136,7 +136,7 @@ Programming Asset 可擴充 Image、Key、Option、Serial Number、Calibration�
 - PPU 部署入口（正式部署／工程部署兩條路線）：[`docs/deployment/ppu-deployment-start-here.md`](docs/deployment/ppu-deployment-start-here.md)
 - Protocol v3.3：[`software/python/docs/protocol.md`](software/python/docs/protocol.md)
 - Python software：[`software/python/README.md`](software/python/README.md)
-- Control Station Web：[`software/web/README.md`](software/web/README.md)
+- Control Station Web：[`controller/web/README.md`](controller/web/README.md)
 - FPGA / PL：[`pl/README.md`](pl/README.md)
 - Multi-machine development：[`docs/development/multi-machine-development-guide.md`](docs/development/multi-machine-development-guide.md)
 - Integration-host deployment：[`docs/development/swpc-deployment.md`](docs/development/swpc-deployment.md)

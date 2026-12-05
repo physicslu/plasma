@@ -239,8 +239,8 @@ def validate_p1_path_filter_contracts() -> None:
         "scripts/control-station-runtime.py",
         "scripts/control-station-wheelhouse.py",
         "controller/packaging/**",
-        "software/web/scripts/build-product.mjs",
-        "software/web/scripts/validate-product-runtime.mjs",
+        "controller/web/scripts/build-product.mjs",
+        "controller/web/scripts/validate-product-runtime.mjs",
     }, ("Controller packaging PR recipe scope", pr_paths)
     require(source, "github.event_name == 'pull_request' && '[\"ubuntu-latest\"]'",
             owner="Controller packaging Linux-only PR acceptance")
@@ -371,7 +371,7 @@ def validate_component_build_boundaries() -> None:
         assert "**" not in paths, "branch globs are not path globs"
         assert routes(paths, "utilities/plasmactl/backends/plasmactl-integration")
         assert not routes(paths, "scripts/plasmactl"), (event, paths)
-        assert routes(paths, "software/web/app/devices/ic-selector.tsx")
+        assert routes(paths, "controller/web/app/devices/ic-selector.tsx")
         assert routes(paths, "controller/bff/src/manager-bff.ts")
         for mock_workflow in ("mock-cd.yml", "mock-cd-browser.yml"):
             assert routes(paths_for(read(mock_workflow), event), "controller/bff/src/manager-bff.ts")
@@ -381,7 +381,7 @@ def validate_component_build_boundaries() -> None:
     require_count(read("python-tests.yml"),
                   "if: steps.wheelhouse-scope.outputs.required == 'true'", 6,
                   owner="Controller wheelhouse test scope")
-    require(read("web-tests.yml"), "node --test software/web/tests/source-integration.test.mjs",
+    require(read("web-tests.yml"), "node --test controller/web/tests/source-integration.test.mjs",
             owner="SWPC integration source-only Web contract")
 
     subprocess.run(["python3", str(ROOT / "scripts/ci/merged-validation-evidence.py"), "self-test"], check=True)
@@ -439,7 +439,7 @@ def validate_component_job_scope() -> None:
             ("software/python/plasma_manager/asgi.py", True, False),
             ("software/python/plasma_server/mock_ppu.py", True, False),
             ("software/python/plasma_web/catalog_sqlite_repository.py", True, False),
-            ("software/web/app/devices/ic-selector.tsx", False, True),
+            ("controller/web/app/devices/ic-selector.tsx", False, True),
         )
         wheel = shell("python-tests.yml", "Scope Controller wheelhouse acceptance")
         web = shell("web-tests.yml", "Scope Web build versus integration-source contract")

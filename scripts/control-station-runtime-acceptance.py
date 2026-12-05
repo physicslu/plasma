@@ -74,7 +74,7 @@ def run_acceptance(*, repo_root: Path, work_dir: Path, wheelhouse: Path,
     )
 
     platform_name, architecture = runtime_tool.host_target()
-    standalone = repo_root / "software" / "web" / "dist" / "standalone"
+    standalone = repo_root / "controller" / "web" / "dist" / "standalone"
     runtime_dir = runtime_tool.build_runtime(
         repo_root=repo_root,
         standalone_console=standalone,

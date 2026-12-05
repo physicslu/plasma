@@ -6,8 +6,8 @@ on:
       - 'software/python/plasma_web/nxp_manufacturer_device_evidence.py'
       - 'software/python/plasma_web/gateway.py'
       - 'software/python/tests/test_nxp_manufacturer_device_evidence_v6.py'
-      - 'software/web/app/device-catalog-api.ts'
-      - 'software/web/app/devices/ic-selector.tsx'
+      - 'controller/web/app/device-catalog-api.ts'
+      - 'controller/web/app/devices/ic-selector.tsx'
       - 'data/device-catalog/research/nxp-277-manufacturer-gap-review-v6.csv'
       - 'data/device-catalog/research/nxp-277-gap-summary-v6.json'
       - 'data/device-catalog/research/test_nxp_277_gap_review_v6.py'
@@ -65,8 +65,8 @@ jobs:
         with:
           node-version: '22'
       - name: Install checked-in web dependencies
-        working-directory: software/web
+        working-directory: controller/web
         run: npm ci --no-audit --no-fund
       - name: Verify TypeScript Manufacturer Device API and IC Information UI
-        working-directory: software/web
+        working-directory: controller/web
         run: npx tsc --noEmit --target es2022 --module esnext --moduleResolution bundler --jsx react-jsx --skipLibCheck --esModuleInterop app/device-catalog-api.ts app/devices/ic-selector.tsx

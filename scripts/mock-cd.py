@@ -20,7 +20,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 PYTHON_DIR = ROOT / "software" / "python"
-WEB_DIR = ROOT / "software" / "web"
+WEB_DIR = ROOT / "controller" / "web"
 ARTIFACT_DIR = Path(os.environ.get("MOCK_CD_ARTIFACT_DIR", ROOT / "artifacts" / "mock-cd"))
 LOG_DIR = ARTIFACT_DIR / "logs"
 

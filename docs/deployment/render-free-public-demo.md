@@ -66,10 +66,10 @@ The repository-root `render.yaml` defines the same service and variables for a R
 
 ```text
 npm run build:product
-software/web/dist/standalone/server.js
+controller/web/dist/standalone/server.js
 ```
 
-The legacy `dist-render` static SPA build is no longer part of the deployed public-demo path. The trusted build also publishes the independent Product Catalog seed and revision into `software/web/dist/product-catalog`. Engineering source locks are validated during publication, not at runtime.
+The legacy `dist-render` static SPA build is no longer part of the deployed public-demo path. The trusted build also publishes the independent Product Catalog seed and revision into `controller/web/dist/product-catalog`. Engineering source locks are validated during publication, not at runtime.
 
 `scripts/render-start.sh` performs the following sequence:
 

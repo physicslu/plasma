@@ -25,7 +25,7 @@ jobs:
         with:
           node-version: "22.23.0"
           cache: npm
-          cache-dependency-path: software/web/package-lock.json
+          cache-dependency-path: controller/web/package-lock.json
       - name: Resolve release identity
         id: identity
         shell: bash
@@ -37,10 +37,10 @@ jobs:
       - name: Install build/test dependencies
         run: python -m pip install ./software/python pytest
       - name: Install Web build dependencies
-        working-directory: software/web
+        working-directory: controller/web
         run: npm ci
       - name: Build standalone Control Station Console
-        working-directory: software/web
+        working-directory: controller/web
         run: npm run build:product
       - name: Build platform-specific offline Controller wheels
         run: >-
@@ -49,7 +49,7 @@ jobs:
       - name: Build Control Station runtime
         run: >-
           python scripts/control-station-runtime.py build
-          --standalone-console software/web/dist/standalone
+          --standalone-console controller/web/dist/standalone
           --wheelhouse "${{ runner.temp }}/controller-wheelhouse"
           --output-dir "${{ runner.temp }}/plasma-control-station-runtime"
       - name: Verify packaged runtime with OS-denied Internet and local loopback
@@ -117,9 +117,9 @@ jobs:
           git worktree add --detach "$baseline" d3679f42c0bc4b5e79e5050035691e52e3da3fd5
           cd "$baseline"
           test "$(git rev-parse HEAD)" = d3679f42c0bc4b5e79e5050035691e52e3da3fd5
-          (cd software/web && npm ci && npm run build:product)
+          (cd controller/web && npm ci && npm run build:product)
           python scripts/control-station-runtime.py build \
-            --standalone-console software/web/dist/standalone \
+            --standalone-console controller/web/dist/standalone \
             --output-dir "$RUNNER_TEMP/controller-legacy-runtime"
           python scripts/control-station-release.py \
             --runtime-dir "$RUNNER_TEMP/controller-legacy-runtime" \
