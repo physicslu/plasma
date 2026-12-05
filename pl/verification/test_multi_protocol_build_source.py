@@ -100,7 +100,12 @@ def test_reset_and_native_clock_contract():
     assert "zero/dout reset_100m/aux_reset_in" not in bd
     assert "RESET_POLARITY_UNEXPECTED" in bd and "RESET_TIE_OFF_MISMATCH" in bd
     assert "reset_spi" not in bd and not re.search(r"\bspi_mi\b", bd + site)
-    assert "CONFIG.Async_Clk 1" in site
+    assert "CONFIG.Async_Clk 0" in site and "CONFIG.ACLK_ASYNC 1" in site
+    assert "CONFIG.C_SCK_RATIO 2" in site
+    assert "clock_pending $mux/clock_pending" in bd
+    assert "clock_site_idle $guard/site_idle" in bd
+    assert v.address_map(4,15,programmable=True)["clkdiv_site4"] == (0x43630000,4096)
+    assert v.address_map(4,15,programmable=True)["spi_bus_site4"] == (0x43230000,65536)
     sim=(PROJECT/"simulate_native.tcl").read_text()
     assert "SIM_SOURCE_IN_SYNTHESIS_SET" in sim and "add_files -fileset sim_1" in sim
     build=(PROJECT/"create_project.tcl").read_text()
