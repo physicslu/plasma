@@ -1755,6 +1755,7 @@ def test_poll_job_keeps_nonterminal_progress_volatile(terminal_state):
     from plasma_manager.programming import _Run
 
     workflow = object.__new__(BundleProgrammingWorkflow)
+    workflow.status_observer = None
     workflow._lock = threading.RLock()
     workflow.monotonic = lambda: 0.0
     workflow.job_deadline_s = 10.0
@@ -1811,6 +1812,7 @@ def test_polling_gap_fetches_exact_persisted_terminal_receipt():
     from plasma_manager.programming import _Run
 
     workflow = object.__new__(BundleProgrammingWorkflow)
+    workflow.status_observer = None
     workflow._lock = threading.RLock()
     workflow.monotonic = lambda: 0.0
     workflow.job_deadline_s = 10.0
