@@ -23127,6 +23127,206 @@
         "General conditions and rail domain are not full electrical programming profiles.",
         "Capacity conflicts, original XML observations and all 226 L1 retention decisions unchanged."
       ]
+    },
+    "errata_route_screen": {
+      "status": "TABLE3_VISUAL_SCREEN_COMPLETE_OPERATION_NOT_QUALIFIED",
+      "date": "2026-12-05",
+      "cohorts": [
+        {
+          "batch": "C0-B1",
+          "document": "ES0569",
+          "revision": 4,
+          "visual_pages": [
+            2,
+            3
+          ],
+          "rev_ids": [
+            "0x1000",
+            "0x1001"
+          ],
+          "system_sections": [
+            "2.2.1",
+            "2.2.2",
+            "2.2.3",
+            "2.2.4",
+            "2.2.5"
+          ],
+          "exact_count": 22,
+          "url": "https://www.st.com/resource/en/errata_sheet/es0569-stm32c011xx-device-errata-stmicroelectronics.pdf",
+          "table": 3,
+          "flash_specific_entry_listed": false,
+          "sram_first_access_erratum_listed": true,
+          "peripheral_sections": [
+            "DMA",
+            "DMAMUX",
+            "ADC",
+            "TIM",
+            "RTC",
+            "I2C",
+            "USART",
+            "SPI"
+          ],
+          "byte_revision_attested": false,
+          "operation_qualification": "NOT_RUN"
+        },
+        {
+          "batch": "C0-B2",
+          "document": "ES0568",
+          "revision": 4,
+          "visual_pages": [
+            2,
+            3
+          ],
+          "rev_ids": [
+            "0x1000",
+            "0x1001"
+          ],
+          "system_sections": [
+            "2.2.1",
+            "2.2.2",
+            "2.2.3",
+            "2.2.4",
+            "2.2.5",
+            "2.2.6",
+            "2.2.7",
+            "2.2.8"
+          ],
+          "exact_count": 44,
+          "url": "https://www.st.com/resource/en/errata_sheet/es0568-stm32c031x4x6-device-errata-stmicroelectronics.pdf",
+          "table": 3,
+          "flash_specific_entry_listed": false,
+          "sram_first_access_erratum_listed": true,
+          "peripheral_sections": [
+            "DMA",
+            "DMAMUX",
+            "ADC",
+            "TIM",
+            "RTC",
+            "I2C",
+            "USART",
+            "SPI"
+          ],
+          "byte_revision_attested": false,
+          "operation_qualification": "NOT_RUN"
+        },
+        {
+          "batch": "C0-B3",
+          "document": "ES0624",
+          "revision": 1,
+          "visual_pages": [
+            2
+          ],
+          "rev_ids": [
+            "0x1000"
+          ],
+          "system_sections": [
+            "2.2.1"
+          ],
+          "exact_count": 27,
+          "url": "https://www.st.com/resource/en/errata_sheet/es0624-stm32c051x6x8-device-errata-stmicroelectronics.pdf",
+          "table": 3,
+          "flash_specific_entry_listed": false,
+          "sram_first_access_erratum_listed": false,
+          "peripheral_sections": [
+            "DMA",
+            "DMAMUX",
+            "ADC",
+            "TIM",
+            "RTC",
+            "I2C",
+            "USART",
+            "SPI"
+          ],
+          "byte_revision_attested": false,
+          "operation_qualification": "NOT_RUN"
+        },
+        {
+          "batch": "C0-B4",
+          "document": "ES0618",
+          "revision": 1,
+          "visual_pages": [
+            2
+          ],
+          "rev_ids": [
+            "0x1001"
+          ],
+          "system_sections": [
+            "2.2.1"
+          ],
+          "exact_count": 63,
+          "url": "https://www.st.com/resource/en/errata_sheet/es0618-stm32c071x8xb-device-errata-stmicroelectronics.pdf",
+          "table": 3,
+          "flash_specific_entry_listed": false,
+          "sram_first_access_erratum_listed": false,
+          "peripheral_sections": [
+            "DMA",
+            "DMAMUX",
+            "ADC",
+            "TIM",
+            "RTC",
+            "I2C",
+            "USART",
+            "SPI",
+            "USB"
+          ],
+          "byte_revision_attested": false,
+          "operation_qualification": "NOT_RUN"
+        },
+        {
+          "batch": "C0-B5",
+          "document": "ES0625",
+          "revision": 1,
+          "visual_pages": [
+            2
+          ],
+          "rev_ids": [
+            "0x1000"
+          ],
+          "system_sections": [
+            "2.2.1"
+          ],
+          "exact_count": 70,
+          "url": "https://www.st.com/resource/en/errata_sheet/es0625-stm32c091xx-and-stm32c092xx-device-errata-stmicroelectronics.pdf",
+          "table": 3,
+          "flash_specific_entry_listed": false,
+          "sram_first_access_erratum_listed": false,
+          "peripheral_sections": [
+            "DMA",
+            "DMAMUX",
+            "ADC",
+            "TIM",
+            "RTC",
+            "I2C",
+            "USART",
+            "SPI",
+            "FDCAN"
+          ],
+          "byte_revision_attested": false,
+          "operation_qualification": "NOT_RUN"
+        }
+      ],
+      "system_disposition": {
+        "rev_a_sram": "B1/B2 §2.2.5: explicit workaround required before first relied-upon SRAM access after applicable reset; current path not qualified.",
+        "stop_mode": "B1/B2 §2.2.1, §2.2.3, §2.2.4: maintain isolated awake programming state; verify clock/reset behavior; not an unconditional exclusion.",
+        "analog": "B1/B2 §2.2.2: keep unused PA11 in a safe electrical state; not an independent flash algorithm fix.",
+        "hse": "B2 §2.2.6: do not rely on affected PC14 external clock on Rev A 48-pin packages.",
+        "injection": "B2 §2.2.7: prevent negative injection on named pins; electrical constraint, not a Flash software fix.",
+        "lse": "B2 §2.2.8 and B3–B5 §2.2.1: do not assume LSE remains valid under PC13 activity; do not require LSE for bounded SWD programming.",
+        "peripherals": "Peripheral errata are conditional on use and prior application state. No blanket claim of non-applicability: prove isolated programming context, relevant DMA/interrupt/clock/reset state and preserve scoped data before selecting a route.",
+        "rtc": "RTC debug/reset limitations matter only if relevant application state preservation is part of the contract; do not promise RTC retention or application resume."
+      },
+      "counts": {
+        "reviewed_exact_icpns": 226,
+        "summary_tables": 5,
+        "rev_a_sram_potential": 66,
+        "other_cohorts_without_listed_first_sram_erratum": 160
+      },
+      "non_claims": [
+        "No listed flash-specific erratum is not evidence of safe Flash implementation.",
+        "Core errata are separate references; not fully reviewed here.",
+        "Raw PDF hashes are historical receipts; page views do not attest exact bytes.",
+        "Existing all-226 CFGBSY blocker and retention disposition unchanged."
+      ]
     }
   },
   "non_claims": [
