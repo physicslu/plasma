@@ -846,8 +846,19 @@ module multi_protocol_native_tb;
         logic [31:0] addrs[$], d;
         time t0;
         addrs = '{32'h43C0_0000, 32'h43C0_6000, 32'h43C0_E000, 32'h43C1_0000, 32'h4314_0000,
-                  32'h4324_0000, 32'h4334_0000, 32'h4344_0000, 32'h4351_0000, 32'h4360_0000, 32'h4300_0000};
+                  32'h4324_0000, 32'h4334_0000, 32'h4344_0000, 32'h4351_0000, 32'h4364_0000, 32'h4300_0000};
         for (int s = 1; s <= 4; s++) begin
+            if (s > SITES || !HAS_SPI) begin
+                addrs.push_back(clkdiv_base(s));
+                addrs.push_back(clkdiv_base(s) + 'h0c);
+            end else begin
+                logic [31:0] div_before;
+                rd(clkdiv_base(s)+'h08, div_before);
+                rd(clkdiv_base(s)+'h0c, d, 2'b10);
+                wr(clkdiv_base(s), 32'hDEAD_BEEF, 2'b10);
+                expect_rd(clkdiv_base(s)+'h08, div_before, "invalid divider access preserves rate");
+                addrs.push_back(clkdiv_base(s) + 'h1000);
+            end
             if (s > SITES) begin
                 addrs.push_back(gpio_base(s)); addrs.push_back(gpio_base(s) + 'h50);
                 addrs.push_back(uart_base(s) + 'h1000); addrs.push_back(spi_base(s) + 'h60);
