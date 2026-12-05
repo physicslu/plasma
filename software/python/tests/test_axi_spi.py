@@ -371,3 +371,74 @@ def test_c3_spi_profile_clock_policy(monkeypatch, fault):
     with pytest.raises(TransportDenied, match="SPI_ROUTE_UNSUPPORTED"):
         adapter.run(1, "programming", **dict(kwargs, operations=("program",)))
     assert len(calls) == 2
+
+
+def test_spi_root_factory_preserves_admission_on_uncertainty(monkeypatch, tmp_path):
+    """Host-only Root factory orchestration; no real MMIO or privilege use."""
+    from contextlib import contextmanager
+    import ppu_site_adapter_spi as adapter
+    record = tmp_path / "spi-site1-admission"
+    calls = []
+    monkeypatch.setattr(adapter, "ADMISSION_DIR", tmp_path)
+    monkeypatch.setattr(adapter.os, "geteuid", lambda: 0)
+    def admit(site):
+        calls.append("admit")
+        record.write_text("synthetic")
+        return {"result": "SITE_ADMISSION_RECORD_ISSUED", "site_id": site,
+                "record": str(record), "spi_base": "0x43200000",
+                "pin_router_base": "0x43400000", "spi_route": "0x00000000BA98"}
+    def revoke(site):
+        calls.append("revoke")
+        record.unlink()
+        return {"result": "SITE_ADMISSION_RECORD_REVOKED", "site_id": site,
+                "existed": True}
+    def verify(site, resource, clock_base):
+        assert (site, resource, clock_base) == (1, (0x43200000, 0x43400000, 0xBA98), 0x43600000)
+        calls.append("verify")
+    monkeypatch.setattr(adapter, "_verify_admission", verify)
+    class Port:
+        def read32(self, address):
+            raise AssertionError("unexpected MMIO")
+        def write32(self, address, value):
+            raise AssertionError("unexpected MMIO")
+    class Backend:
+        def __init__(self, apertures, **kw):
+            assert tuple(a.base for a in apertures) == (0x43200000, 0x43400000, 0x43600000)
+            assert kw == {"site_owner": 1, "site_owner_protocol": "spi"}
+        def __enter__(self):
+            calls.append("lock")
+            return self
+        def __exit__(self, *args):
+            calls.append("unlock")
+        @contextmanager
+        def claim_site(self, site, base):
+            assert site == 1
+            yield Port()
+    class Native:
+        def __init__(self, driver, router, **kw):
+            assert kw["requested_hz"] == 10_000_000
+            driver.nominal_sck_hz = 8_333_333
+        def __enter__(self):
+            calls.append("native-enter")
+            return self
+        def __exit__(self, *args):
+            calls.append("native-exit")
+        def transfer(self, tx):
+            return tx
+    monkeypatch.setattr(adapter, "LinuxMMIO", Backend)
+    monkeypatch.setattr(adapter, "PinRouter", lambda *a, **kw: object())
+    monkeypatch.setattr(adapter, "SpiProgrammingSession", Native)
+    kw = dict(requested_hz=10_000_000, admit=admit, revoke=revoke, router_library=None)
+    with adapter.root_spi_job_session(1, **kw) as session:
+        assert session.transfer(b"x") == b"x"
+        assert session.release_verified is False
+    assert session.release_verified and not record.exists()
+    assert calls == ["admit", "verify", "lock", "native-enter", "native-exit", "revoke", "unlock"]
+    calls.clear()
+    with pytest.raises(RuntimeError, match="uncertain"):
+        with adapter.root_spi_job_session(1, **kw) as session:
+            raise RuntimeError("uncertain")
+    assert record.exists() and not session.release_verified and "revoke" not in calls
+    with pytest.raises(adapter.TransportDenied, match="SITE_ADMISSION_RECORD_PRESENT"):
+        with adapter.root_spi_job_session(1, **kw):
+            pytest.fail("stale admission reused")
