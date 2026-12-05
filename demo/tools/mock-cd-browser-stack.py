@@ -15,8 +15,8 @@ from types import ModuleType
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-ROOT = Path(__file__).resolve().parents[1]
-BASELINE_HARNESS = ROOT / "scripts" / "mock-cd.py"
+ROOT = Path(__file__).resolve().parents[2]
+BASELINE_HARNESS = ROOT / "demo" / "tools" / "mock-cd.py"
 
 
 def load_baseline_harness() -> ModuleType:

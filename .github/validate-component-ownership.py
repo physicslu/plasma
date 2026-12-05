@@ -126,9 +126,9 @@ def check(data, tracked, required):
 def main():
     data = json.loads(MANIFEST.read_text(encoding="utf-8"))
     tracked = {p for p in subprocess.check_output(
-        ["git", "ls-files", "-z", "--", "scripts", "tools/engineering", "controller/packaging/tools", "controller/utilities/install"], cwd=ROOT
+        ["git", "ls-files", "-z", "--", "scripts", "tools/engineering", "controller/packaging/tools", "controller/utilities/install", "demo/tools"], cwd=ROOT
     ).decode().split("\0") if p}
-    require(data["inventory_roots"] == ["scripts", "tools/engineering", "controller/packaging/tools", "controller/utilities/install"], "inventory roots changed")
+    require(data["inventory_roots"] == ["scripts", "tools/engineering", "controller/packaging/tools", "controller/utilities/install", "demo/tools"], "inventory roots changed")
     closure = bootstrap_sources()
     for p in closure:
         require((ROOT / p).is_file(), "missing canonical Bootstrap source: " + p)
@@ -176,6 +176,7 @@ def main():
         (data, tracked | {"scripts/unclassified-probe.py"}, "unclassified source"),
         (data, tracked | {"controller/packaging/tools/unclassified-probe.py"}, "unclassified Controller packaging tool"),
         (data, tracked | {"controller/utilities/install/unclassified-probe.py"}, "unclassified Controller installer"),
+        (data, tracked | {"demo/tools/unclassified-probe.py"}, "unclassified demo tool"),
     ):
         try:
             check(candidate, files, required)

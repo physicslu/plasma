@@ -493,7 +493,7 @@ Required work:
 
 **Implemented (Linux, M1–M3):**
 
-- M1 — product launcher `python -m plasma_server.mock_ppu serve` (Runtime + real PPU Bootstrap + real Gateway, stable device root, Manager registry/commission/ticket enrollment); `ppu-bootstrap-service.py` CLI takes the device paths/sockets, and `--mock-enrollment-ticket-file` arms one Engineering ticket only while UNENROLLED and only when the 0600 package target is `platform: mock`. `scripts/mock-cd.py` and `mock-cd-browser-stack.py` run the product launcher; the fixture-only Bootstrap/provisioning code is deleted.
+- M1 — product launcher `python -m plasma_server.mock_ppu serve` (Runtime + real PPU Bootstrap + real Gateway, stable device root, Manager registry/commission/ticket enrollment); `ppu-bootstrap-service.py` CLI takes the device paths/sockets, and `--mock-enrollment-ticket-file` arms one Engineering ticket only while UNENROLLED and only when the 0600 package target is `platform: mock`. `demo/tools/mock-cd.py` and `mock-cd-browser-stack.py` run the product launcher; the fixture-only Bootstrap/provisioning code is deleted.
 - M2 — the Manager binds each enrolled PPU's class (`mock` / `physical` / `unknown`) from its MACed Bootstrap status (`target`), refuses Mock/non-Mock mixed Batches (`409 mixed_mock_physical_batch`) before the start is consumed, resolves Mock Routes only for Mock Batches (`data/opf/programming-routes/mock-site-simulated.json`), records `ppu_class` on Batches and Cycle History, and labels Fleet and Console statistics `MOCK`. Historical/unproven records read `unknown` (never Mock).
 - M3 — `plasmactl install|deploy local-control-station` ships the PPU control plane in the release and manages `plasma-mock-ppu.service` (default on; `--no-mock-ppu` / `--mock-ppu`).
 

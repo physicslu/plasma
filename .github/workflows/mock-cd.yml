@@ -5,7 +5,7 @@ on:
     paths:
       - ".github/workflows/mock-cd.yml"
       - "scripts/ci/merged-validation-evidence.py"
-      - "scripts/mock-cd.py"
+      - "demo/tools/mock-cd.py"
       # Built-in Mock PPU: its PPU control plane and the committed Mock Route.
       - "scripts/ppu*.py"
       - "data/opf/programming-routes/**"
@@ -22,7 +22,7 @@ on:
     paths:
       - ".github/workflows/mock-cd.yml"
       - "scripts/ci/merged-validation-evidence.py"
-      - "scripts/mock-cd.py"
+      - "demo/tools/mock-cd.py"
       # Built-in Mock PPU: its PPU control plane and the committed Mock Route.
       - "scripts/ppu*.py"
       - "data/opf/programming-routes/**"
@@ -99,7 +99,7 @@ jobs:
         env:
           MOCK_CD_ARTIFACT_DIR: ${{ github.workspace }}/artifacts/mock-cd
           MOCK_CD_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: python scripts/mock-cd.py
+        run: python demo/tools/mock-cd.py
 
       - name: Run focused public Mock runtime acceptance when affected
         if: github.event_name == 'pull_request'

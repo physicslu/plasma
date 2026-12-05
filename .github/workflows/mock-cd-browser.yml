@@ -5,8 +5,8 @@ on:
     paths:
       - ".github/workflows/mock-cd-browser.yml"
       - "scripts/ci/merged-validation-evidence.py"
-      - "scripts/mock-cd.py"
-      - "scripts/mock-cd-browser-stack.py"
+      - "demo/tools/mock-cd.py"
+      - "demo/tools/mock-cd-browser-stack.py"
       # Built-in Mock PPU: its PPU control plane and the committed Mock Route.
       - "scripts/ppu*.py"
       - "data/opf/programming-routes/**"
@@ -33,8 +33,8 @@ on:
     paths:
       - ".github/workflows/mock-cd-browser.yml"
       - "scripts/ci/merged-validation-evidence.py"
-      - "scripts/mock-cd.py"
-      - "scripts/mock-cd-browser-stack.py"
+      - "demo/tools/mock-cd.py"
+      - "demo/tools/mock-cd-browser-stack.py"
       # Built-in Mock PPU: its PPU control plane and the committed Mock Route.
       - "scripts/ppu*.py"
       - "data/opf/programming-routes/**"
@@ -129,7 +129,7 @@ jobs:
           MOCK_CD_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           mkdir -p artifacts/mock-cd-browser/stack
-          python scripts/mock-cd-browser-stack.py > artifacts/mock-cd-browser/stack-driver.log 2>&1 &
+          python demo/tools/mock-cd-browser-stack.py > artifacts/mock-cd-browser/stack-driver.log 2>&1 &
           echo $! > artifacts/mock-cd-browser/stack-driver.pid
           python - <<'PY'
           import json

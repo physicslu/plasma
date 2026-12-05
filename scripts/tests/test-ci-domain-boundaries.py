@@ -344,8 +344,8 @@ def validate_component_build_boundaries() -> None:
         "utilities/plasmactl/backends/plasmactl-swpc-z2like-orchestrator",
         "utilities/plasmactl/backends/plasmactl-local-control-station",
         "scripts/codex-cloud-worker.sh",
-        "scripts/mock-cd.py",
-        "scripts/mock-cd-browser-stack.py",
+        "demo/tools/mock-cd.py",
+        "demo/tools/mock-cd-browser-stack.py",
         "scripts/render-build.sh",
         "render.yaml",
         "release/openocd-qualification/new-family-source-lock.json",
@@ -382,8 +382,16 @@ def validate_component_build_boundaries() -> None:
         assert routes(paths, "controller/integration/tests/fixtures/manager-read-output-server.py")
         for mock_workflow in ("mock-cd.yml", "mock-cd-browser.yml"):
             assert routes(paths_for(read(mock_workflow), event), "controller/bff/src/manager-bff.ts")
+            assert routes(paths_for(read(mock_workflow), event), "demo/tools/mock-cd.py")
+            assert not routes(paths, "demo/tools/mock-cd.py")
             assert not routes(paths_for(read(mock_workflow), event), "controller/bff/tests/managed-bff-behavior.test.mjs")
             assert not routes(paths_for(read(mock_workflow), event), "controller/integration/tests/read-binary-bff-manager-http.test.mjs")
+        assert routes(paths_for(read("mock-cd-browser.yml"), event), "demo/tools/mock-cd-browser-stack.py")
+        assert not routes(paths_for(read("mock-cd.yml"), event), "demo/tools/mock-cd-browser-stack.py")
+        for path in ("demo/tools/mock-cd.py", "demo/tools/mock-cd-browser-stack.py",
+                     "controller/packaging/tools/control-station-runtime.py",
+                     "controller/utilities/install/control-station-wheelhouse.py"):
+            assert routes(paths_for(read("repository-contracts.yml"), event), path)
         catalog_paths = paths_for(read("python-icpn-sqlite.yml"), event)
         for path in catalog:
             assert routes(catalog_paths, path), f"{event}: excluded PS module lacks Catalog owner: {path}"
@@ -441,7 +449,7 @@ def validate_component_job_scope() -> None:
         output = root / "scope-output"
         cases = (
             ("scripts/codex-cloud-worker.sh", False, False),
-            ("scripts/mock-cd.py", False, False),
+            ("demo/tools/mock-cd.py", False, False),
             ("scripts/ci/component-artifact-cache.py", True, False),
             ("controller/utilities/install/control-station-wheelhouse.py", True, False),
             ("controller/packaging/tools/control-station-runtime.py", True, False),

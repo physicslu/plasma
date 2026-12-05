@@ -9,6 +9,9 @@ on:
       - ".github/validate-component-ownership.py"
       - "scripts/**"
       - "tools/engineering/**"
+      - "controller/packaging/tools/**"
+      - "controller/utilities/install/**"
+      - "demo/tools/**"
       - "release/plasma-openocd-engine.json"
       - ".github/ci-workstreams.json"
       - ".github/device-catalog-ci-trigger-debt.json"
@@ -62,6 +65,9 @@ on:
       - ".github/validate-component-ownership.py"
       - "scripts/**"
       - "tools/engineering/**"
+      - "controller/packaging/tools/**"
+      - "controller/utilities/install/**"
+      - "demo/tools/**"
       - "release/plasma-openocd-engine.json"
       - ".github/ci-workstreams.json"
       - ".github/device-catalog-ci-trigger-debt.json"
@@ -195,6 +201,8 @@ jobs:
               "scripts/ci/component-artifact-cache.py",
               "scripts/ci/merged-validation-evidence.py",
               ".github/workflows/control-station-runtime.yml",
+              ".github/workflows/mock-cd.yml",
+              ".github/workflows/mock-cd-browser.yml",
               ".github/workflows/python-tests.yml",
               ".github/workflows/web-tests.yml",
               ".github/workflows/ppu-bootstrap.yml",
@@ -227,7 +235,8 @@ jobs:
           )
 
           component_ownership = any(
-              path.startswith(("scripts/", "tools/engineering/")) or path in {
+              path.startswith(("scripts/", "tools/engineering/", "controller/packaging/tools/",
+                               "controller/utilities/install/", "demo/tools/")) or path in {
                   ".github/component-ownership.json",
                   ".github/validate-component-ownership.py",
                   ".github/workflows/repository-contracts.yml",

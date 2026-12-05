@@ -234,8 +234,8 @@
     {"source": "controller/packaging/tools/macos-control-station-pkg.py", "component": "tools.packaging"},
     {"source": "scripts/manager-network-commissioning-crash-injector.py", "component": "tools.qualification"},
     {"source": "scripts/microchip-phase1-swpc-vault-handoff-v1.py", "component": "catalog.tools"},
-    {"source": "scripts/mock-cd-browser-stack.py", "component": "demo.tools"},
-    {"source": "scripts/mock-cd.py", "component": "demo.tools"},
+    {"source": "demo/tools/mock-cd-browser-stack.py", "component": "demo.tools"},
+    {"source": "demo/tools/mock-cd.py", "component": "demo.tools"},
     {"source": "scripts/openocd-runtime.py", "component": "ppu.ps.install"},
     {"source": "scripts/opf_path2_contract_check.py", "component": "tools.qualification"},
     {"source": "scripts/opf_platform_bundle_v3_build.py", "component": "tools.packaging"},
@@ -1888,6 +1888,7 @@
     "scripts",
     "tools/engineering",
     "controller/packaging/tools",
-    "controller/utilities/install"
+    "controller/utilities/install",
+    "demo/tools"
   ]
 }

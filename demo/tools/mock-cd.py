@@ -18,7 +18,7 @@ from urllib.request import Request, urlopen
 
 import yaml
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 PYTHON_DIR = ROOT / "software" / "python"
 WEB_DIR = ROOT / "controller" / "web"
 ARTIFACT_DIR = Path(os.environ.get("MOCK_CD_ARTIFACT_DIR", ROOT / "artifacts" / "mock-cd"))
