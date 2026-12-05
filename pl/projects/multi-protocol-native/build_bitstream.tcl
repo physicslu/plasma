@@ -22,6 +22,16 @@ if {$pre < 0} {
     phys_opt_design -directive AggressiveExplore
     puts "MULTI_POST_ROUTE_PHYS_OPT WNS=[get_property SLACK [get_timing_paths -setup -max_paths 1]]"
 }
+if {[plasma_native::enabled $cfg spi]} {
+    for {set s 1} {$s <= [dict get $cfg SITE_COUNT]} {incr s} {
+        set clk [get_clocks -quiet spi_site${s}_fastest]
+        if {[llength $clk] != 1 || abs([get_property PERIOD $clk]-20.0)>0.001} {
+            error "MULTI_SPI_FASTEST_CLOCK_MISSING:$s"
+        }
+    }
+    report_clocks -file [file join $reports clocks.rpt]
+    report_clock_utilization -file [file join $reports clock_utilization.rpt]
+}
 report_utilization -file [file join $reports utilization.rpt]
 report_timing_summary -file [file join $reports timing_summary.rpt]
 report_drc -file [file join $reports drc.rpt]
