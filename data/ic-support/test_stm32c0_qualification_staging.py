@@ -38,14 +38,14 @@ def validate(q):
     records = q["records"]
     require(len(rows) == len(records) == 226 and len({r["icpn"] for r in records}) == 226, "exact count")
     require(tuple(sum(r["batch"] == f"C0-B{i}" for r in records) for i in range(1, 6)) == COUNTS, "batch count")
-    require(q["status"] == "inventory_only_not_qualification" and not q["reviewed_exact_keys"], "no inventory-only promotions")
+    require(q["status"] == "bounded_review_complete_all_retained_l1" and q["reviewed_exact_keys"] == [r["icpn"] for r in records], "no inventory-only promotions")
     pin = q["manufacturer_pin_source"]
     require(pin["commit"] == PIN_COMMIT and len(pin["candidates"]) == 84, "pin source lock")
     for r, row in zip(records, rows):
         for field in ("icpn", "series", "base_device", "package", "flash_size", "temperature_grade", "option_suffix", "source_reference", "source_authority"):
             require(r[field] == row[field], f"{r['icpn']}: identity drift")
         require(r["pin_count"] == int(row["pin_count"]) and r["target_config"] == row["openocd_target_config"] == "tcl/target/stm32c0x.cfg", "route")
-        require(r["qualification_state"] == "PENDING_REVIEW" and not r["catalog_promotion_authorized"] and not r["physical_programming_qualified"] and not r["runtime_execution_authorized"], "non-authority")
+        require(r["qualification_state"] == "REVIEWED_RETAIN_L1_BLOCKED" and not r["catalog_promotion_authorized"] and not r["physical_programming_qualified"] and not r["runtime_execution_authorized"], "non-authority")
         require(r["pin_xml_candidates"] == [p for p in pin["candidates"] if pattern(p["path"]).fullmatch(r["icpn"])], "exact filename binding")
         cls = q["classes"][r["batch"]]
         require(r["series"] in cls["series"] and int(r["flash_size"].split()[0]) in cls["sizes"], "capacity class")
@@ -271,6 +271,85 @@ def supplemental_negative_checks(q):
         finally:
             obj[key] = old
 
+def validate_bounded_disposition(q, evidence):
+    by_path = {p["path"]: p for p in evidence["pin_observations"]}
+    maps = {k: m for m in q["source_review"]["supplemental_manufacturer_review"]["pin_gap_review"] for k in m["exact_icpns"]}
+    counts = dict.fromkeys(("retained_l1", "promoted_l2", "promoted_l3", "xml_matched",
+        "visual_map_no_known_capacity_conflict", "visual_map_capacity_conflict", "xml_temperature_matches",
+        "xml_temperature_discrepancy", "xml_temperature_absent", "xml_voltage_present", "xml_voltage_absent",
+        "vddio2_observed", "sram_rev_a_potential"), 0)
+    require(q["source_review"]["status"] == "REVIEWED_BLOCKED_NOT_L2", "bounded review authority")
+    def positions(rows):
+        return sorted({r["position"] for r in rows})
+    for r in q["records"]:
+        b = r["bounded_review"]
+        key = r["icpn"]
+        pin = by_path[r["pin_xml_candidates"][0]["path"]] if r["pin_xml_candidates"] else None
+        m = maps.get(key)
+        require((pin is None) != (m is None), "exact mapping source")
+        grade = [int(v) for v in re.fullmatch(r"(-?\d+) to (-?\d+) C", r["temperature_grade"]).groups()]
+        temps = pin["temperature_xml"] if pin else []
+        volts = pin["voltage_xml"] if pin else []
+        ts = "ABSENT" if not temps else "MATCH" if any([float(t["Min"]), float(t["Max"])] == grade for t in temps) else "DISCREPANCY"
+        if pin:
+            status = "XML_OBSERVED"
+            ref = pin["path"]
+            pp = {"SWDIO": positions(x for x in pin["pin_records"] if "DEBUG_SWDIO" in x["signals"]),
+                  "SWCLK": positions(x for x in pin["pin_records"] if "DEBUG_SWCLK" in x["signals"]),
+                  "NRST": positions(pin["roles"]["reset"]), "BOOT": positions(pin["roles"]["boot"])}
+            power = [{"name": x["name"], "position": x["position"]} for x in pin["roles"]["power"]]
+        else:
+            status = "VISUAL_MAP_NO_KNOWN_CAPACITY_CONFLICT" if m["status"] == "VISUAL_PACKAGE_MAP_REVIEWED_EXACT_CODES_LISTED" else "VISUAL_MAP_CAPACITY_CONFLICT"
+            ref = m["id"]
+            mp = m["programming_pin_positions"]
+            pp = {"SWDIO": [mp["SWDIO"]], "SWCLK": [mp["SWCLK_BOOT0"]],
+                  "NRST": [mp["NRST"]], "BOOT": [mp["SWCLK_BOOT0"]]}
+            power = [{"name": k, "position": v} for k, v in mp.items() if k in ("VDD_VDDA", "VSS_VSSA", "VDDIO2", "VSS", "VREF_PLUS")]
+        io2 = any(x["name"] == "VDDIO2" for x in power)
+        sram = r["batch"] in ("C0-B1", "C0-B2")
+        reasons = ["PINNED_ENGINE_CFGBSY_MISMATCH", "PROGRAMMING_ELECTRICAL_PROFILE_INCOMPLETE",
+                   "DOCUMENT_BYTES_REVISION_NOT_ATTESTED", "ERRATA_OPERATION_REVIEW_INCOMPLETE"]
+        if status == "VISUAL_MAP_CAPACITY_CONFLICT":
+            reasons.append("MANUFACTURER_CAPACITY_CONFLICT")
+        if ts == "DISCREPANCY":
+            reasons.append("XML_TEMPERATURE_GRADE_DISCREPANCY")
+        if sram:
+            reasons.append("REV_A_SRAM_WORKAROUND_NOT_QUALIFIED")
+        if io2:
+            reasons.append("VDDIO2_DOMAIN_REQUIRES_EXACT_PACKAGE_REVIEW")
+        require(b == {"pin_evidence": status, "pin_evidence_ref": ref, "programming_positions": pp,
+                      "observed_supply_positions": power, "temperature_grade_c": grade,
+                      "xml_temperature_status": ts, "xml_voltage_present": bool(volts),
+                      "vddio2_observed": io2, "swd_supply_domain": (m or {}).get("swd_supply_domain", "NOT_ATTESTED_PER_EXACT_PACKAGE"),
+                      "electrical_profile_status": "INCOMPLETE_NOT_EXECUTABLE", "blockers": reasons,
+                      "disposition": "RETAIN_L1"}, "bounded disposition drift: " + key)
+        counts["retained_l1"] += 1
+        counts[{"XML_OBSERVED": "xml_matched", "VISUAL_MAP_NO_KNOWN_CAPACITY_CONFLICT": "visual_map_no_known_capacity_conflict", "VISUAL_MAP_CAPACITY_CONFLICT": "visual_map_capacity_conflict"}[status]] += 1
+        counts["xml_temperature_" + {"MATCH": "matches", "DISCREPANCY": "discrepancy", "ABSENT": "absent"}[ts]] += 1
+        counts["xml_voltage_present" if volts else "xml_voltage_absent"] += 1
+        counts["vddio2_observed"] += io2
+        counts["sram_rev_a_potential"] += sram
+    d = q["source_review"]["bounded_disposition"]
+    require(d["source_evidence_blob"] == OBSERVATIONS_BLOB and d["counts"] == counts, "bounded disposition totals")
+    require(counts["retained_l1"] == 226 and counts["promoted_l2"] == counts["promoted_l3"] == 0, "no promotion")
+    return counts
+
+def bounded_negative_checks(q, evidence):
+    b = q["records"][0]["bounded_review"]
+    for key, bad in (("disposition", "PROMOTE_L2"), ("xml_temperature_status", "DISCREPANCY"),
+                     ("electrical_profile_status", "QUALIFIED"), ("blockers", [])):
+        old = b[key]
+        b[key] = bad
+        try:
+            try:
+                validate_bounded_disposition(q, evidence)
+            except AssertionError:
+                pass
+            else:
+                raise AssertionError("negative bounded control accepted: " + key)
+        finally:
+            b[key] = old
+
 if __name__ == "__main__":
     q = json.loads(PACKET.read_text())
     validate(q)
@@ -285,4 +364,7 @@ if __name__ == "__main__":
     evidence = json.loads(raw)
     print("STM32C0_OFFLINE_REPLAY_PASS: " + json.dumps(replay(q, evidence), sort_keys=True))
     negative_checks(q, evidence)
+    print("STM32C0_BOUNDED_DISPOSITION_PASS: " + json.dumps(validate_bounded_disposition(q, evidence), sort_keys=True))
+    bounded_negative_checks(q, evidence)
+    print("STM32C0_BOUNDED_NEGATIVE_PASS: 4 cases")
     print("STM32C0_NEGATIVE_CONTROLS_PASS: 5 cases")
