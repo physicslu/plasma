@@ -61,7 +61,7 @@ NETWORK_EXACT = frozenset(
 )
 
 NETWORK_PREFIXES = (
-    "software/python/plasma_manager/network_",
+    "controller/manager/src/plasma_manager/network_",
     "software/python/plasma_server/network_",
 )
 
@@ -111,7 +111,7 @@ def requires_ps_kit(paths: Iterable[str], event: str) -> bool:
 
 def self_test() -> None:
     positives = (
-        "software/python/plasma_manager/network_commissioning.py",
+        "controller/manager/src/plasma_manager/network_commissioning.py",
         "software/python/plasma_web/ppu_network_settings.py",
         "scripts/static-ipv4-fault-injection-repeatability.py",
         "software/python/plasma_web/gateway.py",
@@ -150,7 +150,7 @@ def self_test() -> None:
     assert not requires_network_qualification(["", "  "])
     for event in ("push", "pull_request"):
         assert not requires_ps_kit(["scripts/ppu-network-phase1-acceptance.py"], event)
-        assert not requires_ps_kit(["software/python/plasma_manager/network_commissioning.py"], event)
+        assert not requires_ps_kit(["controller/manager/src/plasma_manager/network_commissioning.py"], event)
         assert requires_ps_kit(["scripts/ppu-network-phase1-acceptance.py", "software/native/swd/new.c"], event)
         assert requires_ps_kit(["scripts/ppu-runtime.py"], event)
         assert requires_ps_kit([".github/workflows/z2-ps-release.yml"], event)

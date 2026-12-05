@@ -21,7 +21,8 @@ Canonical Site ID 從 **1** 開始，不存在 `SITE 0`。目前 prototype 預�
 ## 目前目錄
 
 - `pl/`：Zynq Programmable Logic 的 RTL、constraints、模擬、verification 與 Vivado 建置資產。
-- `software/python/`：Plasma PPU control plane、Protocol v3.3 TCP Server、CLI、Plasma Gateway、Plasma Manager 與測試。
+- `software/python/`：Plasma PPU control plane、Protocol v3.3 TCP Server、CLI、Plasma Gateway、共用 Python distribution manifest 與測試。
+- `controller/manager/`：Plasma Manager 原始碼與設定範例；安裝 namespace 仍為 `plasma_manager`。
 - `controller/web/`：React + TypeScript Plasma Control Station Web，包括 PMode 與 EMode。
 - `data/device-catalog/`：ICPN commercial identity、canonical metadata 與 selectable Production catalog。
 - `data/ic-support/`：AI-assisted manufacturer-evidence / programming-method research artifacts；不是 production runtime authority。

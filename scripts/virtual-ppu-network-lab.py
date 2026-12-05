@@ -265,7 +265,7 @@ def _has_cap(value: int, cap: int) -> bool:
 
 def _start_manager(repo: Path, python: Path, config: Path, log_path: Path) -> tuple[subprocess.Popen[str], Any]:
     env = dict(os.environ)
-    pythonpath = str(repo / "software/python")
+    pythonpath = os.pathsep.join((str(repo / "software/python"), str(repo / "controller/manager/src")))
     env["PYTHONPATH"] = pythonpath + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
     env["PYTHONUNBUFFERED"] = "1"
     handle = log_path.open("w", encoding="utf-8")

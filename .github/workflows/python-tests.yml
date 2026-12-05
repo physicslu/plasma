@@ -8,6 +8,8 @@ on:
       - ".gitignore"
       - ".clineignore"
       - "software/python/**"
+      - "controller/manager/src/**"
+      - "controller/manager/config/manager.example.yaml"
       - "utilities/plasmactl/**"
       - "software/native/swd/**"
       - "software/native/pin_router/**"
@@ -63,6 +65,8 @@ on:
       - ".gitignore"
       - ".clineignore"
       - "software/python/**"
+      - "controller/manager/src/**"
+      - "controller/manager/config/manager.example.yaml"
       - "utilities/plasmactl/**"
       - "software/native/swd/**"
       - "software/native/pin_router/**"
@@ -170,7 +174,7 @@ jobs:
           required=true
           if [ -n "$comparison" ] && changes="$(git diff --no-renames --name-only "$comparison" HEAD)"; then
             required=false
-            if printf '%s\n' "$changes" | grep -Eq '^(software/python/(plasma_(core|interfaces|handlers|opf|server|client|web|manager)/|pyproject\.toml$|README\.md$|tests/test_control_station_.*\.py$|tests/test_manager_asgi.*\.py$)|(controller/packaging/tools/control-station-runtime|controller/utilities/install/control-station-wheelhouse)\.py$|scripts/ci/(component-artifact-cache|merged-validation-evidence)\.py$|\.github/workflows/python-tests\.yml$)'; then
+            if printf '%s\n' "$changes" | grep -Eq '^(software/python/(plasma_(core|interfaces|handlers|opf|server|client|web|manager)/|pyproject\.toml$|README\.md$|tests/test_control_station_.*\.py$|tests/test_manager_asgi.*\.py$)|controller/manager/src/|(controller/packaging/tools/control-station-runtime|controller/utilities/install/control-station-wheelhouse)\.py$|scripts/ci/(component-artifact-cache|merged-validation-evidence)\.py$|\.github/workflows/python-tests\.yml$)'; then
               required=true
             fi
           fi
@@ -265,7 +269,7 @@ jobs:
           software/python/tests/test_manager_invalidation_broker.py
           software/python/tests/test_programming_batch_repeat.py::test_sse_reconnect_resumes_durable_cycle_cursor_without_resend
       - name: Controller source LOC baseline and candidate inventory
-        if: github.event_name == 'pull_request' && (github.event.pull_request.number == 1599 || github.event.pull_request.number == 1656)
+        if: github.event_name == 'pull_request' && (github.event.pull_request.number == 1599 || github.event.pull_request.number == 1656 || github.head_ref == 'agent/rao-5a2-controller-runtime-isolation')
         env:
           LOC_BASELINE: ${{ github.event.pull_request.number == 1599 && '0c24012aebf49198f73b4873f129ef942546789c' || github.event.pull_request.base.sha }}
           LOC_CANDIDATE: ${{ github.event.pull_request.head.sha }}

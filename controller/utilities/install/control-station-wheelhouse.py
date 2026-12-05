@@ -238,16 +238,61 @@ ENGINEERING_ONLY_MODULES = (
 )
 
 
-def stage_product_source(project: Path, source: Path) -> None:
+def package_sources(project: Path) -> dict[str, Path]:
+    """Resolve the existing setuptools package identities to checkout sources."""
     import tomllib
+    project = project.resolve()
     config = tomllib.loads((project / "pyproject.toml").read_text(encoding="utf-8"))
-    source.mkdir()
-    for name in ("pyproject.toml", config["project"]["readme"]):
-        shutil.copyfile(project / name, source / name)
-    for package in config["tool"]["setuptools"]["packages"]:
+    settings = config["tool"]["setuptools"]
+    packages = settings["packages"]
+    mapping = settings.get("package-dir", {})
+    if (not isinstance(packages, list) or not all(isinstance(p, str) for p in packages)
+            or len(packages) != len(set(packages))
+            or not isinstance(mapping, dict) or not set(mapping) <= set(packages)):
+        raise ValueError("unsupported setuptools package mapping")
+    if mapping and (project.name != "python" or project.parent.name != "software"):
+        raise ValueError("explicit package mapping requires repository software/python project")
+    repo = project.parent.parent if mapping else project
+    result = {}
+    for package in packages:
         if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", package):
             raise ValueError("unsupported package layout for product build")
-        shutil.copytree(project / package, source / package,
+        relative = mapping.get(package, package)
+        if not isinstance(relative, str) or Path(relative).is_absolute():
+            raise ValueError(f"invalid relative package source: {package}")
+        candidate = project / relative
+        resolved = candidate.resolve()
+        if (not resolved.is_relative_to(repo) or resolved.name != package
+                or candidate.is_symlink() or not (resolved / "__init__.py").is_file()):
+            raise ValueError(f"invalid package source: {package}")
+        if resolved != project / package and (project / package).exists():
+            raise ValueError(f"duplicate package source: {package}")
+        result[package] = resolved
+    return result
+
+
+def stage_product_source(project: Path, source: Path) -> None:
+    import tomllib
+    manifest = project / "pyproject.toml"
+    text = manifest.read_text(encoding="utf-8")
+    config = tomllib.loads(text)
+    sources = package_sources(project)
+    source.mkdir()
+    shutil.copyfile(project / config["project"]["readme"], source / config["project"]["readme"])
+    # The existing staged wheel is flat and self-contained. Remove only the
+    # explicit checkout layout table, then prove all other metadata is unchanged.
+    if "package-dir" in config["tool"]["setuptools"]:
+        del config["tool"]["setuptools"]["package-dir"]
+        text, count = re.subn(
+            r"(?ms)^\[tool\.setuptools\.package-dir\][ \t]*\n.*?(?=^\[|\Z)",
+            "", text)
+        if count != 1 or tomllib.loads(text) != config:
+            raise ValueError("unsupported package-dir table in staged pyproject")
+        (source / "pyproject.toml").write_text(text, encoding="utf-8")
+    else:
+        shutil.copyfile(manifest, source / "pyproject.toml")
+    for package, directory in sources.items():
+        shutil.copytree(directory, source / package,
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"))
     for relative in ENGINEERING_ONLY_MODULES:
         (source / relative).unlink()
