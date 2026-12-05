@@ -371,17 +371,18 @@ full candidate acceptance is still required. Manager observation and registry
 persistence move with the package, not with PPU Gateway durability. No CBO policy, cache
 algorithm, trust rule or PPU source inventory change is authorized.
 
-PERF-03R snapshot `e9874718ebd1b08a9044c8b593801950570dcc60` (#1658) remains
-independently owned. Its two Manager production edits map as follows:
+PERF-03R snapshot `924f1e1947a38b6f161d32fd8ac2e20cb62de1f2` (#1658) remains
+independently owned. Its three Manager production edits map as follows:
 
 | Previous repository path | Canonical repository path |
 | --- | --- |
+| `software/python/plasma_manager/fleet.py` | `controller/manager/src/plasma_manager/fleet.py` |
 | `software/python/plasma_manager/programming.py` | `controller/manager/src/plasma_manager/programming.py` |
 | `software/python/plasma_manager/programming_batch.py` | `controller/manager/src/plasma_manager/programming_batch.py` |
 
 Its other five production files (`plasma_core/job_logging.py`,
 `plasma_server/server.py`, `plasma_server/site_manager.py`,
-`plasma_web/gateway.py`, `plasma_web/gateway_base.py`) and eight test files
+`plasma_web/gateway.py`, `plasma_web/gateway_base.py`) and nine test files
 remain at their current paths in this increment. Refine their mappings when
 actual role-specific moves occur; do not infer ownership from file names.
 Validate the committed PERF-03R patch against the relocated tree in an isolated

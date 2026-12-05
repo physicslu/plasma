@@ -38,7 +38,11 @@ def test_repository_contracts_preserve_distinct_jobs_and_routing() -> None:
     assert "Reject new retired domain vocabulary" in entrypoint
     assert "software/python/plasma_web/gateway_settings.py" in entrypoint
     assert "software/python/plasma_core/errors.py" in entrypoint
-    assert 'path.startswith("software/python/")' in entrypoint
+    assert 'path.startswith(("software/python/", "controller/manager/src/"))' in entrypoint
+    for event in ("push", "pull_request"):
+        event_paths = entrypoint.split(f"  {event}:\n", 1)[1].split("\n  ", 1)[0]
+        assert '"software/python/**"' in event_paths
+        assert '"controller/manager/src/**"' in event_paths
     assert 'path.startswith("controller/web/")' in entrypoint
 
 
