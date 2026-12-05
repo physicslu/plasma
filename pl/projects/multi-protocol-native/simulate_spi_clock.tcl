@@ -45,6 +45,7 @@ wire_poc clkdiv/ref_clk crossing/m_axi_aclk spi/s_axi_aclk spi/ext_spi_clk
 wire_poc clkdiv/local_resetn crossing/m_axi_aresetn spi/s_axi_aresetn
 wire_poc quiescent guard/site_idle
 wire_poc guard/quiescent clkdiv/quiescent
+wire_poc spi/ip2intc_irpt guard/spi_irq_async
 create_bd_cell -type ip -vlnv xilinx.com:ip:xlconstant:1.1 one
 set_property CONFIG.CONST_VAL 1 [get_bd_cells one]
 foreach name {ss_i spisel sck_i io0_i io2_i io3_i} {
