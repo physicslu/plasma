@@ -157,9 +157,59 @@ def negative_checks(q, evidence):
         finally:
             obj[key] = old
 
+def validate_source_review(q):
+    review = q["source_review"]
+    blocker = review["cfbgsy"]
+    require(blocker["status"] == "BLOCKED_ALL_226_PINNED_ENGINE_SOURCE_MISMATCH", "source review disposition")
+    require(blocker["affected_exact_icpns"] == len(q["records"]) == 226, "affected exact count")
+    require(blocker["affected_batches"] == [
+        {"batch": r["batch"], "exact_icpns": r["total"]} for r in q["batch_counts"]
+    ], "affected batch coverage")
+    require(tuple(r["exact_icpns"] for r in blocker["affected_batches"]) == COUNTS, "affected batch count")
+    require(q["pinned_engine"]["source_commit"] == "5088db4c9154ca833c6d558381074b33672e127a", "review engine source")
+    source_paths = {
+        "src/flash/nor/stm32l4x.h",
+        "src/flash/nor/stm32l4x.c",
+        "contrib/loaders/flash/stm32/stm32l4x.c",
+    }
+    witnesses = blocker["pinned_code_review"]
+    require(len(witnesses) == 3 and {w["path"] for w in witnesses} == source_paths, "host and loader review scope")
+    require(all(w["git_blob_sha1"] == q["pinned_engine"]["source_files"][w["path"]] for w in witnesses), "review source locks")
+    required_mask = int(blocker["required_mask"], 16)
+    actual_mask = int(blocker["pinned_driver_mask"], 16)
+    require((required_mask, actual_mask) == (0x50000, 0x10000), "busy mask review")
+    witness = blocker["counterexample"]
+    sr = int(witness["status_register"], 16)
+    require(sr == 0x40000 and bool(sr & actual_mask) is witness["pinned_poll_busy"] is False and
+            bool(sr & required_mask) is witness["required_poll_busy"] is True, "busy predicate counterexample")
+    require(blocker["manufacturer_evidence"]["revision"] == 6 and
+            blocker["manufacturer_evidence"]["byte_revision_attested"] is False, "manufacturer attestation boundary")
+    require("RM0490 Rev6" in q["classes"]["C0-B5"]["rm"], "C09 scope")
+    require(review["algorithm_candidate"]["status"] == "SPECIFICATION_DRAFT_NOT_EXECUTABLE", "algorithm authority")
+    require(all(r["catalog_promotion_authorized"] is False for r in q["records"]), "source mismatch blocks promotion")
+
+def source_review_negative_checks(q):
+    review = q["source_review"]["cfbgsy"]
+    for key, bad in (("affected_exact_icpns", 156), ("pinned_driver_mask", "0x00050000"),
+                     ("status", "QUALIFIED")):
+        old = review[key]
+        review[key] = bad
+        try:
+            try:
+                validate_source_review(q)
+            except AssertionError:
+                pass
+            else:
+                raise AssertionError("negative source control accepted: " + key)
+        finally:
+            review[key] = old
+
 if __name__ == "__main__":
     q = json.loads(PACKET.read_text())
     validate(q)
+    validate_source_review(q)
+    source_review_negative_checks(q)
+    print("STM32C0_SOURCE_REVIEW_PASS: 226 blocked; static counterexample and 3 negative controls")
     raw = OBSERVATIONS.read_bytes()
     require(blob(raw) == OBSERVATIONS_BLOB, "sealed CI observation blob changed")
     evidence = json.loads(raw)
