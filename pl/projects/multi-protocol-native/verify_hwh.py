@@ -31,7 +31,7 @@ def sha(path):
             "ARTIFACT_MISSING:"+path.name)
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
-def address_map(n, mask):
+def address_map(n, mask, programmable=False):
     require(n in (1,2,4) and 1<=mask<=15,"CONFIG_INVALID")
     result = {"opp_common":(0x43c03000,4096),
               "lt02_diag":(0x43c0f000,4096), "irq_ctrl":(0x43500000,65536)}
@@ -41,20 +41,26 @@ def address_map(n, mask):
         for p,base,bit in (("uart",0x43100000,2),("spi",0x43200000,4),
                            ("iic",0x43300000,8),("gpio",0x43400000,0)):
             if not bit or mask&bit:
-                result[f"{p}_site{s}"]=(base+(s-1)*65536,65536)
+                name = "spi_bus" if p == "spi" and programmable else p
+                result[f"{name}_site{s}"]=(base+(s-1)*65536,65536)
+        if programmable and mask&4:
+            result[f"clkdiv_site{s}"]=(0x43600000+(s-1)*65536,4096)
     return result
 
 def parameters(module):
     return {p.get("NAME"):p.get("VALUE") for p in module.iter("PARAMETER")}
 
-def verify(hwh,n,mask,image_id,source):
+def verify(hwh,n,mask,image_id,source,programmable=False):
     root=ET.parse(hwh).getroot()
     modules={m.get("INSTANCE"):m for m in root.iter("MODULE")}
-    expected=address_map(n,mask)
+    expected=address_map(n,mask,programmable)
     required=set(expected)|{"ps7_0","root_axi","reset_100m"}
     require(required<=set(modules),"HWH_MODULE_MISSING:"+str(sorted(required-set(modules))))
-    protocol_cells={m for m in modules if re.fullmatch(r"(swd|uart|spi|iic|gpio)_site\d+",m or "")}
-    require(protocol_cells==set(expected)-{"opp_common","lt02_diag","irq_ctrl"},
+    protocol_cells={m for m in modules if re.fullmatch(r"(swd|uart|spi|iic|gpio|spi_bus|clkdiv|spi_cross)_site\d+",m or "")}
+    expected_cells=set(expected)-{"opp_common","lt02_diag","irq_ctrl"}
+    if programmable and mask&4:
+        expected_cells |= {f"{kind}_site{s}" for s in range(1,n+1) for kind in ("spi","spi_cross")}
+    require(protocol_cells==expected_cells,
             "HWH_DISABLED_OR_MISSING_IP")
     mapped={}
     for item in root.iter("MEMRANGE"):
@@ -67,13 +73,24 @@ def verify(hwh,n,mask,image_id,source):
     require(mapped==expected,"HWH_REGION_MISMATCH:"+str(mapped))
     p=parameters(modules["opp_common"])
     for key,value in (("IMAGE_ID",int(image_id,16)),("BUILD_ID",int(source[:32],16)),
-                      ("CAPABILITIES",mask),("SITE_PRESENT",(1<<n)-1),("SITE_READY",0)):
+                      ("CAPABILITIES",mask | (16 if programmable and mask&4 else 0)),("SITE_PRESENT",(1<<n)-1),("SITE_READY",0)):
         require(number(p.get(key))==value,"HWH_COMMON_PARAM_MISMATCH:"+key)
     for s in range(1,n+1):
         p=parameters(modules[f"gpio_site{s}"])
         for bit,kind in enumerate(PROTOCOLS):
             require(number(p.get("ENABLE_"+kind.upper()))==(mask>>bit)&1,
                     "HWH_ROUTE_MASK_MISMATCH")
+        if programmable and mask&4:
+            spi=parameters(modules[f"spi_site{s}"])
+            cc=parameters(modules[f"spi_cross_site{s}"])
+            div=parameters(modules[f"clkdiv_site{s}"])
+            for key, value in (("C_SCK_RATIO",2),("Async_Clk",0),("C_FIFO_DEPTH",256)):
+                # Vivado HWH parameter spelling is case insensitive.
+                actual={k.lower():v for k,v in spi.items()}
+                require(number(actual.get(key.lower()))==value,"HWH_SPI_CONFIG_MISMATCH:"+key)
+            require(number(cc.get("ACLK_ASYNC"))==1,"HWH_SPI_CROSSING_MISMATCH")
+            require(number(div.get("AXI_BASE_ADDRESS"))==expected[f"clkdiv_site{s}"][0],
+                    "HWH_SPI_DIVIDER_ADDRESS_MISMATCH")
         if mask&1:
             p=parameters(modules[f"swd_site{s}"])
             require(number(p.get("SITE_ID"))==s and
@@ -181,6 +198,7 @@ def fpga_bundle(build, source, n, mask, out):
             host.get("vivado_exit_code") == 0 and
             host.get("artifact_hashes") == {p.name: sha(p) for p in (hwh, bit, binary)},
             "HOST_BUILD_RECEIPT_MISMATCH")
+    require(not host.get("programmable_spi", False), "PROGRAMMABLE_SPI_ROOT_ADMISSION_NOT_IMPLEMENTED")
     image_id = hashlib.sha256(f"plasma-multi-v3:pynq-z2:{n}:{mask}".encode()).hexdigest()[:32]
     require(host.get("image_id") == image_id, "HOST_BUILD_IMAGE_ID_MISMATCH")
     verify(hwh, n, mask, image_id, source)
