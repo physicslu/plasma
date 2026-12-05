@@ -423,7 +423,7 @@ def _runtime_manifest(
 
 def _wheelhouse_tool():
     spec = importlib.util.spec_from_file_location(
-        "plasma_control_station_wheelhouse", REPO_ROOT / "scripts" / "control-station-wheelhouse.py"
+        "plasma_control_station_wheelhouse", REPO_ROOT / "controller" / "utilities" / "install" / "control-station-wheelhouse.py"
     )
     if spec is None or spec.loader is None:
         raise RuntimePackagingError("Controller wheelhouse tooling is unavailable")
@@ -458,7 +458,7 @@ def _build_wheel_runtime(repo_root: Path, output_dir: Path, wheelhouse: Path,
     manager = output_dir / "manager"
     manager.mkdir()
     shutil.copytree(wheelhouse, manager / "wheelhouse")
-    shutil.copyfile(repo_root / "scripts" / "control-station-wheelhouse.py", manager / "prepare-venv.py")
+    shutil.copyfile(repo_root / "controller" / "utilities" / "install" / "control-station-wheelhouse.py", manager / "prepare-venv.py")
     trace = _trace_device_selector(repo_root, artifact, revision)
     _copy_device_selector_catalog(
         Path(str(trace["canonical_root"])), trace["files"], manager / MANAGER_CATALOG_DIR

@@ -228,7 +228,7 @@ def test_windows_smoke_cleanup_targets_spawned_process_tree(monkeypatch):
     from unittest.mock import Mock
 
     # The native Packaging acceptance exercises the real Windows redirector.
-    source = (ROOT / "scripts" / "control-station-wheelhouse.py").read_text(encoding="utf-8")
+    source = (ROOT / "controller" / "utilities" / "install" / "control-station-wheelhouse.py").read_text(encoding="utf-8")
     assert '["taskkill.exe", "/PID", str(process.pid), "/T", "/F"]' in source
     smoke_path = ROOT / "scripts" / "control-station-runtime-smoke.py"
     spec = importlib.util.spec_from_file_location("control_station_cleanup_test", smoke_path)
@@ -317,7 +317,7 @@ def test_native_rollback_fixture_targets_only_activation_boundary():
 def test_controller_resolved_inputs_bind_dependency_bytes_and_project(tmp_path: Path) -> None:
     import shutil
     tool_spec = importlib.util.spec_from_file_location(
-        "wheelhouse_input_fixture", ROOT / "scripts/control-station-wheelhouse.py")
+        "wheelhouse_input_fixture", ROOT / "controller/utilities/install/control-station-wheelhouse.py")
     assert tool_spec and tool_spec.loader
     tool = importlib.util.module_from_spec(tool_spec)
     tool_spec.loader.exec_module(tool)
@@ -365,7 +365,7 @@ def test_controller_resolved_inputs_bind_dependency_bytes_and_project(tmp_path: 
 
 def test_wheel_lock_ignores_nested_vendor_metadata_and_rejects_ambiguous_root(tmp_path: Path) -> None:
     tool_spec = importlib.util.spec_from_file_location(
-        "wheelhouse_vendor_fixture", ROOT / "scripts/control-station-wheelhouse.py")
+        "wheelhouse_vendor_fixture", ROOT / "controller/utilities/install/control-station-wheelhouse.py")
     assert tool_spec and tool_spec.loader
     tool = importlib.util.module_from_spec(tool_spec)
     tool_spec.loader.exec_module(tool)
@@ -463,7 +463,7 @@ def test_controller_wheel_cache_key_ignores_source_qualification(tmp_path: Path,
     for package in config["tool"]["setuptools"]["packages"]:
         shutil.copytree(original / package, project / package,
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"))
-    for name in ("scripts/control-station-wheelhouse.py", "scripts/ci/component-artifact-cache.py"):
+    for name in ("controller/utilities/install/control-station-wheelhouse.py", "scripts/ci/component-artifact-cache.py"):
         path = repo / name
         path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / name, path)

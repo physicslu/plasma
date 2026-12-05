@@ -79,7 +79,10 @@ def controller_sources():
         match = re.fullmatch(r"repo_root / ['\"]scripts['\"] / ['\"]([^'\"]+)['\"]", expr)
         if match:
             paths.add("scripts/" + match.group(1))
-    require("scripts/control-station-wheelhouse.py" in paths,
+        installed = re.fullmatch(r"repo_root / ['\"]controller['\"] / ['\"]utilities['\"] / ['\"]install['\"] / (['\"])([^'\"]+)\1", expr)
+        if installed:
+            paths.add("controller/utilities/install/" + installed.group(2))
+    require("controller/utilities/install/control-station-wheelhouse.py" in paths,
             "Controller installed wheelhouse helper not found")
     return paths
 
@@ -123,9 +126,9 @@ def check(data, tracked, required):
 def main():
     data = json.loads(MANIFEST.read_text(encoding="utf-8"))
     tracked = {p for p in subprocess.check_output(
-        ["git", "ls-files", "-z", "--", "scripts", "tools/engineering", "controller/packaging/tools"], cwd=ROOT
+        ["git", "ls-files", "-z", "--", "scripts", "tools/engineering", "controller/packaging/tools", "controller/utilities/install"], cwd=ROOT
     ).decode().split("\0") if p}
-    require(data["inventory_roots"] == ["scripts", "tools/engineering", "controller/packaging/tools"], "inventory roots changed")
+    require(data["inventory_roots"] == ["scripts", "tools/engineering", "controller/packaging/tools", "controller/utilities/install"], "inventory roots changed")
     closure = bootstrap_sources()
     for p in closure:
         require((ROOT / p).is_file(), "missing canonical Bootstrap source: " + p)
@@ -158,6 +161,8 @@ def main():
     import copy
     bad = copy.deepcopy(data)
     next(row for row in bad["inventory"] if row["source"] == "scripts/plasmactl")["component"] = "tools.engineering"
+    bad_controller = copy.deepcopy(data)
+    next(row for row in bad_controller["inventory"] if row["source"] == "controller/utilities/install/control-station-wheelhouse.py")["component"] = "tools.packaging"
     duplicate = copy.deepcopy(data)
     pilot = duplicate["migration"]["pilot"]["mappings"]
     pilot[1]["canonical"] = pilot[0]["canonical"]
@@ -165,10 +170,12 @@ def main():
     next(row for row in orphan["inventory"] if row.get("entrypoint_kind") == "canonical").pop("entrypoint_kind")
     for candidate, files, label in (
         (bad, tracked, "engineering shipment"),
+        (bad_controller, tracked, "Controller installer reclassified as non-product"),
         (duplicate, tracked, "duplicate canonical target"),
         (orphan, tracked, "unmapped canonical target"),
         (data, tracked | {"scripts/unclassified-probe.py"}, "unclassified source"),
         (data, tracked | {"controller/packaging/tools/unclassified-probe.py"}, "unclassified Controller packaging tool"),
+        (data, tracked | {"controller/utilities/install/unclassified-probe.py"}, "unclassified Controller installer"),
     ):
         try:
             check(candidate, files, required)

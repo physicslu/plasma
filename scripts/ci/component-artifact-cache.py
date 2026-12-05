@@ -206,8 +206,8 @@ def controller_inputs(repo, component, resolved=None):
     import sysconfig
     import tomllib
     project = repo / "software/python"
-    tool = load_script(repo / "scripts/control-station-wheelhouse.py", "component_wheelhouse_inputs")
-    paths = ["scripts/control-station-wheelhouse.py", "scripts/ci/component-artifact-cache.py",
+    tool = load_script(repo / "controller/utilities/install/control-station-wheelhouse.py", "component_wheelhouse_inputs")
+    paths = ["controller/utilities/install/control-station-wheelhouse.py", "scripts/ci/component-artifact-cache.py",
              "software/python/pyproject.toml"]
     target = tool.release_target()
     require(target["platform"] == "linux" and target["architecture"] == "x86_64",
@@ -355,7 +355,7 @@ def verify_component(payload, component, repo=ROOT, inputs=None, source_sha=None
         if source_sha is not None:
             require(sha == source_sha, "Console build provenance differs from actual producer source")
     elif component in (CONTROLLER_INPUTS, CONTROLLER_WHEELHOUSE):
-        tool = load_script(repo / "scripts/control-station-wheelhouse.py", "component_wheelhouse_verify")
+        tool = load_script(repo / "controller/utilities/install/control-station-wheelhouse.py", "component_wheelhouse_verify")
         if component == CONTROLLER_INPUTS:
             tool.validate_resolved_inputs(repo / "software/python", payload)
         else:

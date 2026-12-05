@@ -14,7 +14,7 @@
   "catalog_python_boundary": {
     "component": "catalog.tools",
     "source_root": "software/python",
-    "authority": "scripts/control-station-wheelhouse.py:ENGINEERING_ONLY_MODULES",
+    "authority": "controller/utilities/install/control-station-wheelhouse.py:ENGINEERING_ONLY_MODULES",
     "ppu_authority": "scripts/ppu-runtime.py:CATALOG_ONLY_MODULES"
   },
   "components": {
@@ -203,7 +203,7 @@
     {"source": "scripts/control-station-runtime-acceptance.py", "component": "tools.qualification"},
     {"source": "scripts/control-station-runtime-smoke.py", "component": "tools.qualification"},
     {"source": "controller/packaging/tools/control-station-runtime.py", "component": "tools.packaging"},
-    {"source": "scripts/control-station-wheelhouse.py", "component": "controller.install"},
+    {"source": "controller/utilities/install/control-station-wheelhouse.py", "component": "controller.install"},
     {"source": "scripts/controller-source-loc.py", "component": "tools.diagnostics"},
     {"source": "scripts/device-catalog-backend-provenance.py", "component": "catalog.tools"},
     {"source": "scripts/device-catalog-family-ci.py", "component": "catalog.tools"},
@@ -613,7 +613,7 @@
     },
     "controller": {
       "derive_from": "controller/packaging/tools/control-station-runtime.py: shutil.copyfile",
-      "source": "scripts/control-station-wheelhouse.py",
+      "source": "controller/utilities/install/control-station-wheelhouse.py",
       "artifact_path": "manager/prepare-venv.py",
       "role": "dual-use build and installed Manager preparation tool; cannot be engineering-only"
     }
@@ -1869,7 +1869,7 @@
   },
   "notes": "# RAO — repository ownership and final architecture contract\nThis manifest describes current source ownership within scripts/ and\ntools/engineering/. The original baseline_source_sha and migration batches\nare historical audit evidence, not a source-version allowlist.\nThe tracked inventory is validated against the checkout by Repository\ncontracts CI. Component destinations are proposals unless an actual canonical\nmapping establishes the move. Caller lists record known repository references,\nnot a complete dynamic or external SWPC caller graph.\n\nRAO-4A disposed all 51 original engineering migration subjects: 17 legacy\nwrappers retired, 19 necessary compatibility entrypoints retained, and 15\noriginal sources retained. There are 36 mapped canonical implementations.\nSee migration.rao4a for retention reasons and removal boundaries. These are\nbounded historical dispositions, not a target file count for future changes.\nRemove a retained entry only when its actual callers and source/authorization\ncontracts permit it; preserve historical evidence without reactivating retired\nbehavior. Keep exactly one mapped canonical implementation per migrated tool.\n\nOwnership is independent of authorization and shipping. Product-capable means\na source may ship, not that every member ships. Existing executable inventories\nown factory Bootstrap, Runtime, PS kit, Controller and Engine admission\ninputs. Controller wheelhouse is a dual-use source shipped as manager/prepare-venv.py.\nThe OPP diagnostic source kit remains separate. Existing CBO routing and\nprovenance contracts remain authoritative; this manifest is not a packager or\nnew CI routing/authorization system. No product install paths, Bundle v3,\nRoot policy, CLI or Path 2/3 authority changes are implied.\n\nPath 2 admits Python under scripts/, pl/, software/ and the scripts/plasmactl\nBash entrypoint; tools/ is not automatically admitted. Path 3 retains its\ntrusted main Dispatcher, exact candidate SHA, Work Order and sandbox/OS\npermissions. Do not widen authority or relocate trusted entrypoints merely for\ndirectory cleanup. External SWPC callers, dynamic dependency closure and\nphysical qualification remain NOT_VERIFIED/NOT_RUN in this source-only review.\nFuture ownership changes update this inventory and existing validation in the\nsame PR. No separate RAO framework, gate or permanent file-count requirement.",
   "classification_evidence": {
-    "scripts/control-station-wheelhouse.py": "Controller runtime packager copies it to manager/prepare-venv.py; build and install dual use.",
+    "controller/utilities/install/control-station-wheelhouse.py": "Controller runtime packager copies it to manager/prepare-venv.py; build and install dual use.",
     "scripts/control-station-installer-rollback-fixture.py": "Module docstring: disposable failure fixture, never product installer.",
     "scripts/control-station-runtime-smoke.py": "Module docstring: extracted-runtime smoke test.",
     "scripts/plasma_ppu.py": "Module docstring: read-only SWPC deployment doctor.",
@@ -1887,6 +1887,7 @@
   "inventory_roots": [
     "scripts",
     "tools/engineering",
-    "controller/packaging/tools"
+    "controller/packaging/tools",
+    "controller/utilities/install"
   ]
 }

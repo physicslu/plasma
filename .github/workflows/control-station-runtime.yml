@@ -9,7 +9,7 @@ on:
       - ".github/workflows/control-station-runtime.yml"
       - "scripts/ci/component-artifact-cache.py"
       - "scripts/control-station-runtime-acceptance.py"
-      - "scripts/control-station-wheelhouse.py"
+      - "controller/utilities/install/control-station-wheelhouse.py"
       - "controller/packaging/**"
       - "controller/web/scripts/build-product.mjs"
       - "controller/web/scripts/validate-product-runtime.mjs"
@@ -107,7 +107,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python scripts/control-station-wheelhouse.py stage-source --project software/python --output "$RUNNER_TEMP/render-product-source"
+          python controller/utilities/install/control-station-wheelhouse.py stage-source --project software/python --output "$RUNNER_TEMP/render-product-source"
           python -m venv "$RUNNER_TEMP/render-product-venv"
           py="$RUNNER_TEMP/render-product-venv/bin/python"
           "$py" -m pip install "$RUNNER_TEMP/render-product-source[controller]"
@@ -135,7 +135,7 @@ jobs:
       - name: Build platform-specific Controller release wheels
         if: runner.os != 'Linux'
         run: >-
-          python scripts/control-station-wheelhouse.py build
+          python controller/utilities/install/control-station-wheelhouse.py build
           --project software/python --wheelhouse "${{ runner.temp }}/controller-wheelhouse"
       - name: Resolve qualified Controller wheel components (Linux)
         if: runner.os == 'Linux'
@@ -149,14 +149,14 @@ jobs:
           wheels="$RUNNER_TEMP/controller-wheelhouse"
           mode="$(python "$cache" restore --component controller-wheel-inputs --payload "$inputs" --receipt "$RUNNER_TEMP/controller-inputs-receipt.json")"
           if [[ "$mode" == MISS ]]; then
-            python scripts/control-station-wheelhouse.py resolve-inputs --project software/python --output "$inputs"
+            python controller/utilities/install/control-station-wheelhouse.py resolve-inputs --project software/python --output "$inputs"
           else
             [[ "$mode" == HIT ]]
           fi
           echo "Controller input cache consumer: $mode" >> "$GITHUB_STEP_SUMMARY"
           mode="$(python "$cache" restore --component controller-wheelhouse --resolved-inputs "$inputs" --payload "$wheels" --receipt "$RUNNER_TEMP/controller-wheelhouse-receipt.json")"
           if [[ "$mode" == MISS ]]; then
-            python scripts/control-station-wheelhouse.py build --project software/python --wheelhouse "$wheels" --resolved-inputs "$inputs"
+            python controller/utilities/install/control-station-wheelhouse.py build --project software/python --wheelhouse "$wheels" --resolved-inputs "$inputs"
           else
             [[ "$mode" == HIT ]]
           fi

@@ -65,7 +65,7 @@ jobs:
         run: npm run build:product
       - name: Build platform-specific offline Controller wheels
         run: >-
-          python scripts/control-station-wheelhouse.py build
+          python controller/utilities/install/control-station-wheelhouse.py build
           --project software/python --wheelhouse "${{ runner.temp }}/controller-wheelhouse"
       - name: Build Control Station runtime
         run: >-
