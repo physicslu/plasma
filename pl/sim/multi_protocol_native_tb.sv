@@ -102,6 +102,7 @@ module multi_protocol_native_tb;
     function automatic logic [31:0] gpio_base(input int s); return 32'h4340_0000 + (s-1)*32'h1_0000; endfunction
     function automatic logic [31:0] uart_base(input int s); return 32'h4310_0000 + (s-1)*32'h1_0000; endfunction
     function automatic logic [31:0] spi_base(input int s);  return 32'h4320_0000 + (s-1)*32'h1_0000; endfunction
+    function automatic logic [31:0] clkdiv_base(input int s); return 32'h4360_0000 + (s-1)*32'h1_0000; endfunction
     function automatic logic [31:0] iic_base(input int s);  return 32'h4330_0000 + (s-1)*32'h1_0000; endfunction
     function automatic logic [31:0] swd_base(input int s);
         case (s) 1: return 32'h43C0_1000; 2: return 32'h43C0_2000; 3: return 32'h43C0_4000; default: return 32'h43C0_5000; endcase
@@ -148,7 +149,14 @@ module multi_protocol_native_tb;
         commit_route(s, identity_route());
         if (HAS_UART || HAS_SPI || HAS_IIC) lease(s, 1'b1);
         if (HAS_UART) uart_init(s, 8'h03);
-        if (HAS_SPI) spi_init(s, 0);
+        if (HAS_SPI) begin
+            logic [31:0] old_div;
+            spi_init(s, 0);
+            rd(clkdiv_base(s)+'h08, old_div);
+            wr(clkdiv_base(s)+'h0c, 1);
+            expect_rd(clkdiv_base(s)+'h10, 2, "clock request rejected under Site lease", 3);
+            expect_rd(clkdiv_base(s)+'h08, old_div, "lease preserves clock divisor");
+        end
         if (HAS_IIC) iic_init(s);
     endtask
 
@@ -215,14 +223,16 @@ module multi_protocol_native_tb;
     endfunction
     task automatic spi_init(input int s, input int mode);
         logic [31:0] b = spi_base(s);
-        // Async_Clk=1: SRR and SPICR FIFO resets cross into ext_spi_clk via
-        // CDC. A DTR write ~200 ns after the FIFO reset was observed to be
-        // dropped silently (TX_EMPTY=1, no SCK), so settle before first use.
+        logic [31:0] div;
+        rd(clkdiv_base(s)+'h08, div);
+        check(div >= 1 && div <= 250, "SPI divisor range");
         wr(b + 'h40, 32'h0000_000A);
-        #(1us);
+        #(1000*div);
         wr(b + 'h70, 32'hFFFF_FFFF);
         wr(b + 'h60, spicr(mode, 1'b1, 1'b1));
-        #(1us);
+        #(1000*div);
+        wr(b + 'h60, spicr(mode, 1'b1, 1'b0));
+        expect_rd(b+'h64, 5, "SPI FIFOs reset empty", 32'h1f);
         spi_mode_q[s] = mode;
     endtask
     task automatic spi_xfer(input int s, input byte unsigned tx[], output byte unsigned rx[$]);
@@ -994,7 +1004,7 @@ module multi_protocol_native_tb;
     task automatic common_checks();
         logic [31:0] d, id[4];
         expect_rd(COMMON + 'h004, 32'h0001_0000, "Common ABI version");
-        expect_rd(COMMON + 'h028, MASK, "Common CAPABILITIES lo");
+        expect_rd(COMMON + 'h028, MASK | (HAS_SPI ? 16 : 0), "Common CAPABILITIES lo");
         expect_rd(COMMON + 'h02C, 0, "Common CAPABILITIES hi");
         expect_rd(COMMON + 'h030, (32'h1 << SITES) - 1, "Common SITE_PRESENT");
         expect_rd(COMMON + 'h034, 0, "Common SITE_READY");
@@ -1017,6 +1027,24 @@ module multi_protocol_native_tb;
             expect_rd(gpio_base(s) + 'h050, 0, $sformatf("site%0d lease reset", s));
             expect_rd(gpio_base(s) + 'h140, 0, $sformatf("site%0d route reset", s));
             if (HAS_SWD) expect_rd(swd_base(s), 32'h0005_0000 | s, $sformatf("site%0d SWD-v5 identity", s));
+            if (HAS_SPI) begin
+                logic [31:0] divisor;
+                divisor = (s==1) ? 32 : (s==2) ? 25 : (s==3) ? 5 : 2;
+                expect_rd(clkdiv_base(s), 32'h53434431, "clock divider ID");
+                expect_rd(clkdiv_base(s)+'h04, 32'h00010000, "clock divider ABI");
+                expect_rd(clkdiv_base(s)+'h08, 32, "clock divider reset");
+                wr(clkdiv_base(s)+'h0c, divisor);
+                expect_rd(clkdiv_base(s)+'h10, 2, "unproven idle denies clock change", 3);
+                expect_rd(spi_base(s)+'h60, 0, "disabled SPI", 2);
+                expect_rd(spi_base(s)+'h70, 1, "deselected SPI", 1);
+                expect_rd(spi_base(s)+'h64, 5, "empty SPI FIFOs", 32'h1f);
+                expect_rd(clkdiv_base(s)+'h10, 4, "native idle proof", 4);
+                wr(clkdiv_base(s)+'h0c, divisor);
+                poll(clkdiv_base(s)+'h10, 1, 0, "clock divider pending", 100, 100);
+                expect_rd(clkdiv_base(s)+'h10, 0, "clock update accepted", 3);
+                expect_rd(clkdiv_base(s)+'h08, divisor, "clock divider active");
+                $display("NATIVE_SIM_CHECK site=%0d programmable SPI divisor=%0d", s, divisor);
+            end
         end
         $display("NATIVE_SIM_CHECK common/lt02/gpio/swd identities");
     endtask
