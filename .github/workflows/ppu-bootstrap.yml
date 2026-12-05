@@ -36,6 +36,7 @@ on:
       - "scripts/ppu_provider_options.py"
       - "scripts/ppu_site_adapter_abi5.py"
       - "scripts/ppu_site_adapter_iic.py"
+      - "scripts/ppu_site_adapter_spi.py"
       - "scripts/z2/plasma_iic_site_admission.py"
       - "scripts/z2/plasma_spi_site_admission.py"
       - "scripts/z2/plasma_swd_site_admission.py"
@@ -141,6 +142,7 @@ on:
       - "scripts/ppu_provider_options.py"
       - "scripts/ppu_site_adapter_abi5.py"
       - "scripts/ppu_site_adapter_iic.py"
+      - "scripts/ppu_site_adapter_spi.py"
       - "scripts/z2/plasma_iic_site_admission.py"
       - "scripts/z2/plasma_spi_site_admission.py"
       - "scripts/z2/plasma_swd_site_admission.py"
@@ -264,6 +266,7 @@ jobs:
           scripts/ppu_provider_options.py
           scripts/ppu_site_adapter_abi5.py
           scripts/ppu_site_adapter_iic.py
+          scripts/ppu_site_adapter_spi.py
           scripts/z2/plasma_iic_site_admission.py
           scripts/z2/plasma_spi_site_admission.py
           scripts/ppu_site_recovery.py
@@ -359,6 +362,7 @@ jobs:
             scripts/ppu_provider_options.py \
             scripts/ppu_site_adapter_abi5.py \
             scripts/ppu_site_adapter_iic.py \
+            scripts/ppu_site_adapter_spi.py \
             scripts/ppu_site_recovery.py \
             scripts/ppu_fpga_qualification.py \
             "$root/scripts/"

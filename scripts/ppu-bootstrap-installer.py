@@ -49,6 +49,7 @@ REQUIRED_SCRIPTS = (
     "ppu_site_engine.py",
     "ppu_site_adapter_abi5.py",
     "ppu_site_adapter_iic.py",
+    "ppu_site_adapter_spi.py",
     "ppu_site_recovery.py",
     "ppu_opf_reference_openocd.py",
     "ppu_opf_site_session.py",
