@@ -31,9 +31,17 @@ if {[plasma_native::enabled $cfg spi]} {
     foreach path {rtl/site/spi_clock_divider.sv rtl/site/spi_clock_divider_axi.sv rtl/site/spi_clock_bus_guard.sv} {
         add_files -norecurse [file join $pl $path]
     }
-    set clk_xdc [file join $here spi_clocks.xdc]
+    # Worst-case N=1, 50 MHz local clocks. Constrain the actual BUFG
+    # output relative to the 100 MHz divider flop clock, not a virtual clock.
+    set clk_xdc [file join $build_dir spi_clocks.xdc]
+    set f [open $clk_xdc w]
+    for {set s 1} {$s <= [dict get $cfg SITE_COUNT]} {incr s} {
+        puts $f [format {create_generated_clock -name spi_site%d_fastest -source [get_pins -hierarchical -filter {NAME =~ *clkdiv_site%d*ref_clk_o_reg/C}] -divide_by 2 [get_pins -hierarchical -filter {NAME =~ *clkdiv_site%d*clk_buffer/O}]} $s $s $s]
+    }
+    close $f
     add_files -fileset constrs_1 -norecurse $clk_xdc
     set_property USED_IN_SYNTHESIS false [get_files $clk_xdc]
+    set_property PROCESSING_ORDER LATE [get_files $clk_xdc]
 }
 set_property file_type SystemVerilog [get_files -of_objects [get_filesets sources_1] *.sv]
 set xdc [file join $build_dir board.xdc]
