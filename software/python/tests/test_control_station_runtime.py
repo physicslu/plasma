@@ -426,7 +426,10 @@ def test_controller_product_staging_excludes_source_qualification(tmp_path: Path
     for relative in ("plasma_web/catalog_product_projection.py",
                      "plasma_web/catalog_sqlite_repository.py",
                      "plasma_web/catalog_sqlite_selector.py",
-                     "plasma_web/device_catalog.py", "plasma_manager/asgi.py"):
+                     "plasma_web/device_catalog.py", "plasma_manager/asgi.py",
+                     "plasma_manager/persistence.py", "plasma_manager/observation.py",
+                     "plasma_manager/programming_profiles.py",
+                     "plasma_manager/programming_batch.py", "plasma_manager/registry.py"):
         assert (source / relative).read_bytes() == (original / relative).read_bytes()
 
 

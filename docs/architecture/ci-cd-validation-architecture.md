@@ -324,6 +324,27 @@ backend source contract can run alone without the Web build. Unknown Git
 diff identity defaults to validation, not skipping. Release-only and
 platform-specific package acceptance remains explicit. CBO-1B unifies the PPU producer and preserves the existing Engine cache contract. Cross-run component artifact caching remains separate CBO work.
 
+### RAO-5A — Controller storage dependency boundary
+
+Physical source isolation must follow persistence authority rather than the file
+extension or the use of SQLite. Current source and artifact boundaries:
+
+| Responsibility | Current source / authority | Isolation treatment |
+| --- | --- | --- |
+| Product Catalog and customer Profile revisions | `plasma_web/catalog_sqlite_repository.py`, `catalog_sqlite_selector.py`, `plasma_manager/programming_profiles.py`; Manager-owned product SQLite | Controller storage; retain independent ICPN publication and exact revision semantics. Move with Manager package/import closure. |
+| Last-known PPU observations | `plasma_manager/persistence.py`, `observation.py`; optional `observation_db_path` | Controller-local observation cache, never physical Job authority; move with Manager wiring. |
+| PPU registry and Manager programming recovery | `plasma_manager/registry.py`, `programming.py`, `programming_batch.py` | Preserve durable admission and receipt identity; coordinate physical relocation after PERF-03R integration. |
+| Gateway Batch durability | `plasma_web/batch_state_store.py` and existing Gateway callers; local durable Batch/Job ledger | Preserve existing execution-role and restart semantics; do not classify as Controller-only solely because SQLite is used. |
+| Console D1 scaffold | `controller/web/db/index.ts`, `schema.ts`; empty default schema | Not the production Catalog or Manager storage; no migration or additional DB infrastructure warranted. |
+| PPU execution | verified Active Bundle, Job binding, local Job state and safety | No Controller Catalog/Manager persistence dependency; retain the existing PPU zipapp exclusions and Catalog-free execution tests. |
+
+RAO-5A extends the existing actual PPU zipapp membership and Controller staging
+regressions to check these ownership boundaries. This is a source/artifact
+contract check, not a database schema change or a physical migration of the
+shared Python packages. The Manager/Storage package relocation and coupled
+cache/CI changes remain deferred until the concurrent PERF-03R PR #1658 is
+integrated. No new database, schema, gate or production data migration.
+
 ### CBO-1B single PPU producer
 
 The existing Z2 PS workflow owns the union of the former automatic PPU and Z2 inputs. Its original Z2 paths retain Kit scope; the marked PPU-only additions select acceptance without unnecessary Python/Engine/Kit jobs. Unknown diff identity and manual Z2 dispatch select the full Kit. The existing PPU release workflow is reusable/manual only; standalone dispatch remains explicit. The PPU producer builds and qualifies once, then publishes immutable same-run bytes. ARMv7, Network Phase 1/2 and the Kit use those bytes (tests may still create isolated packager fixtures). The Kit verifies exact source SHA, producer identity and digest. No deployment, new Root authority, or cross-run cache follows from a CI PASS.

@@ -142,6 +142,11 @@ def test_zipapp_contains_no_catalog_only_module(tmp_path: Path) -> None:
     with zipfile.ZipFile(output / "ppu" / "ppu.pyz") as archive:
         names = set(archive.namelist())
     assert not names & set(runtime.CATALOG_ONLY_MODULES)
+    # Controller observation persistence, Profile editing and Manager recovery
+    # are not PPU product inputs. The PPU still owns its own local Job state.
+    assert not any(name.startswith("plasma_manager/") for name in names)
+    assert "plasma_web/catalog_sqlite_repository.py" not in names
+    assert "plasma_web/catalog_sqlite_selector.py" not in names
     # Independently discover the current source-only STM32 family modules.
     web_source = ROOT / "software/python/plasma_web"
     engineering = {"plasma_web/" + path.name for path in web_source.glob("stm32*_qualification.py")}
