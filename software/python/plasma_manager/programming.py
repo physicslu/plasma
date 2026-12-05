@@ -63,6 +63,8 @@ from plasma_opf.site_safety import (  # noqa: F401 - re-exported for Receipt rea
     FAILED_SAFE_OFF_VERIFIED, PRE_HARDWARE_DENIED, SITE_SAFETY_SCHEMA, site_safety_class,
 )
 from plasma_opf import bundle_v3, profile_v2
+from plasma_core.enums import JobState
+from plasma_core.errors import ErrorCode
 from plasma_core.models import new_job_id
 from .shared_control import SharedControlError, shared_boundary, shared_control_reason
 from .bootstrap import PPU_CLASS_MOCK, PPU_CLASS_UNKNOWN, BootstrapManagerError
@@ -441,7 +443,9 @@ class BundleProgrammingWorkflow:
         # Batch lanes remain independent. This only gathers simultaneously
         # ready submissions for one PPU command; no Site waits indefinitely.
         self._submission_lock = threading.Lock()
-        self._submission_groups: dict[tuple[str, str, str], dict[str, Any]] = {}
+        self._submission_groups: dict[tuple[str, str, str, str, str, str], dict[str, Any]] = {}
+        self.submission_gather_window_s = 0.075
+        self.submission_follower_deadline_s = max(request_timeout_s, 18.0) + 15.0
         self._journal_failure: str | None = None
         self._control_failure: str | None = None
         self.shared_control_gate = None
@@ -1971,6 +1975,8 @@ class BundleProgrammingWorkflow:
         # A Batch reservation supplies the maximum number of initially ready
         # lanes. A short bounded gather window never waits for an unready Site.
         key = (run.alias, payload["execution_owner_id"],
+               payload["resource_reservation_token"],
+               plan.binding["ppu_id"], plan.resource_set_sha256,
                json.dumps(plan.image_asset, sort_keys=True) if plan.image is not None else "")
         with self._submission_lock:
             group = self._submission_groups.get(key)
@@ -1983,19 +1989,28 @@ class BundleProgrammingWorkflow:
             if len(group["entries"]) >= min(32, session.get("dispatch_sites", 1)):
                 group["ready"].set()
         if leader:
-            if session.get("dispatch_sites", 1) > 1:
-                group["ready"].wait(0.075)
-            with self._submission_lock:
-                self._submission_groups.pop(key, None)
-                entries = list(group["entries"])
+            entries = []
             try:
+                if session.get("dispatch_sites", 1) > 1:
+                    group["ready"].wait(self.submission_gather_window_s)
+                with self._submission_lock:
+                    self._submission_groups.pop(key, None)
+                    entries = list(group["entries"])
                 group["results"] = self._dispatch_job_command(entries)
-            except Exception as exc:
-                group["results"] = {entry[0].run_id: exc for entry in entries}
+            except BaseException as exc:
+                # A leader exit cannot leave followers waiting or authorize a
+                # resend after the durable intent/send boundary became unclear.
+                group["results"] = {entry[0].run_id: (
+                    exc if isinstance(exc, Exception) else
+                    _OutcomeUnknown("JOB_COMMAND_LEADER_UNKNOWN_DO_NOT_RESUBMIT"))
+                    for entry in (entries or group["entries"])}
             finally:
+                with self._submission_lock:
+                    self._submission_groups.pop(key, None)
                 group["done"].set()
         else:
-            group["done"].wait()
+            if not group["done"].wait(self.submission_follower_deadline_s):
+                raise _OutcomeUnknown("JOB_COMMAND_FOLLOWER_DEADLINE_DO_NOT_RESUBMIT")
         outcome = group["results"][run.run_id]
         if isinstance(outcome, Exception):
             raise outcome
@@ -2012,15 +2027,38 @@ class BundleProgrammingWorkflow:
                 if self._unknown_latched(alias) is not None:
                     raise _StepFailure("OUTCOME_UNKNOWN_UNRESOLVED", outcome="BLOCKED")
                 sites = [run.site for run, _, _, _ in entries]
-                if len(sites) != len(set(sites)):
-                    raise _StepFailure("DUPLICATE_SITE_SUBMISSION", outcome="BLOCKED")
+                job_ids = [payload.get("job_id") for _, _, payload, _ in entries]
+                owners = {payload.get("execution_owner_id") for _, _, payload, _ in entries}
+                tokens = {payload.get("resource_reservation_token") for _, _, payload, _ in entries}
+                ppu_ids = {plan.binding["ppu_id"] for _, plan, _, _ in entries}
+                resources = {plan.resource_set_sha256 for _, plan, _, _ in entries}
+                image_ids = {json.dumps(plan.image_asset, sort_keys=True)
+                             if plan.image is not None else "" for _, plan, _, _ in entries}
+                if (not 1 <= len(entries) <= 32 or len(sites) != len(set(sites))
+                        or len(job_ids) != len(set(job_ids))
+                        or any(type(job_id) is not str or not job_id for job_id in job_ids)
+                        or any(run.alias != alias or payload.get("site_id") != run.site
+                               for run, _, payload, _ in entries)
+                        or len(owners) != 1 or None in owners
+                        or len(tokens) != 1 or None in tokens
+                        or len(ppu_ids) != 1 or len(resources) != 1
+                        or len(image_ids) != 1):
+                    raise _StepFailure("JOB_COMMAND_IDENTITY_INVALID", outcome="BLOCKED")
+                owner = next(iter(owners))
+                session = self._batch_session(alias, owner)
+                if (session is None or session["reservation"].get("token")
+                        != next(iter(tokens))):
+                    raise _StepFailure("RESOURCE_RESERVATION_CHANGED", outcome="BLOCKED")
                 for run, plan, payload, _ in entries:
-                    self._update(run, job_submission_count=1, job={
+                    run.job_submission_count = 1
+                    run.job = {
                         "job_id": payload["job_id"], "site_id": run.site,
                         "plan_id": plan.plan_id,
                         "job_binding_sha256": plan.binding_sha256,
                         "batch_id": payload["execution_owner_id"],
-                        "state": "submission_intent"})
+                        "state": "submission_intent"}
+                    run.updated_at = _now()
+                self._persist_locked()
             command = {"jobs": [payload for _, _, payload, _ in entries]}
             image = entries[0][1].image
             if image is not None:
@@ -2042,7 +2080,14 @@ class BundleProgrammingWorkflow:
         finally:
             self.gate.end_managed_write(alias)
         if status != 202:
-            if 400 <= status < 500:
+            try:
+                rejection = json.loads(body)
+            except (TypeError, ValueError):
+                rejection = None
+            if (400 <= status < 500 and isinstance(rejection, dict)
+                    and rejection.get("ok") is False
+                    and rejection.get("submission_state") == "not_dispatched"
+                    and isinstance(rejection.get("error"), dict)):
                 raise _StepFailure(f"JOB_SUBMISSION_REJECTED_HTTP_{status}")
             raise _OutcomeUnknown(f"JOB_SUBMISSION_HTTP_{status}_DO_NOT_RESUBMIT")
         try:
@@ -2051,30 +2096,64 @@ class BundleProgrammingWorkflow:
                 raise ValueError("admissions missing")
         except (TypeError, ValueError, AttributeError) as exc:
             raise _OutcomeUnknown("JOB_ADMISSION_MALFORMED_DO_NOT_RESUBMIT") from exc
+        expected_sites = {run.site for run, _, _, _ in entries}
+        expected_jobs = {payload["job_id"] for _, _, payload, _ in entries}
+        if any(not isinstance(row, dict) or type(row.get("site_id")) is not int
+               or row["site_id"] not in expected_sites
+               or type(row.get("job_id")) is not str
+               or row["job_id"] not in expected_jobs for row in admissions):
+            raise _OutcomeUnknown("JOB_ADMISSION_EXTRA_OR_INVALID_DO_NOT_RESUBMIT")
         results: dict[str, Any] = {}
+        acknowledged = []
         for run, plan, payload, _ in entries:
-            matches = [row for row in admissions if isinstance(row, dict)
-                       and row.get("site_id") == run.site]
-            if len(matches) != 1 or matches[0].get("job_id") != payload["job_id"]:
+            matches = [row for row in admissions if row["site_id"] == run.site]
+            if (len(matches) != 1 or matches[0]["job_id"] != payload["job_id"]
+                    or sum(row["job_id"] == payload["job_id"] for row in admissions) != 1):
                 results[run.run_id] = _OutcomeUnknown("JOB_ADMISSION_IDENTITY_UNKNOWN_DO_NOT_RESUBMIT")
                 continue
             row = matches[0]
-            if row.get("accepted") is False:
-                results[run.run_id] = _StepFailure("JOB_SUBMISSION_REJECTED_BY_PPU")
+            if type(row.get("accepted")) is not bool:
+                results[run.run_id] = _OutcomeUnknown("JOB_ADMISSION_VERDICT_UNKNOWN_DO_NOT_RESUBMIT")
+                continue
+            if row["accepted"] is False:
+                error = row.get("error")
+                if (row.get("not_enqueued") is True and row.get("job") is None
+                        and isinstance(error, dict)
+                        and error.get("job_id") == payload["job_id"]
+                        and type(error.get("site_id")) is int
+                        and error["site_id"] == run.site
+                        and error.get("error_code") in {code.value for code in ErrorCode}
+                        and type(error.get("error_type")) is str and error["error_type"]
+                        and type(error.get("message")) is str and error["message"]
+                        and type(error.get("recoverable")) is bool
+                        and error.get("error_code") != ErrorCode.DUPLICATE_JOB.value):
+                    results[run.run_id] = _StepFailure("JOB_SUBMISSION_REJECTED_BY_PPU")
+                else:
+                    results[run.run_id] = _OutcomeUnknown("JOB_REJECTION_UNTRUSTED_DO_NOT_RESUBMIT")
                 continue
             job = row.get("job")
-            if (row.get("accepted") is not True or not isinstance(job, dict)
+            if (row.get("not_enqueued") is not None or row.get("error") is not None
+                    or not isinstance(job, dict)
                     or job.get("job_id") != payload["job_id"]
-                    or job.get("site_id") != run.site):
+                    or type(job.get("site_id")) is not int or job["site_id"] != run.site
+                    or job.get("state") not in {state.value for state in JobState}):
                 results[run.run_id] = _OutcomeUnknown("JOB_ID_UNKNOWN_DO_NOT_RESUBMIT")
                 continue
             job_id = payload["job_id"]
             _m0_timing("manager_submit_ack", run_id=run.run_id,
                        plan_id=plan.plan_id, job_id=job_id,
                        ppu_alias=run.alias, site_id=run.site)
-            self._update(run, job={"job_id": job_id, "state": job.get("state")})
-            self._step(run, f"{plan.operation.upper()}_SUBMIT", "ACCEPTED", job_id=job_id)
+            acknowledged.append((run, plan, job_id, job["state"]))
             results[run.run_id] = job_id
+        if acknowledged:
+            with self._lock:
+                for run, plan, job_id, state in acknowledged:
+                    run.job = {"job_id": job_id, "state": state}
+                    run.steps.append({"step": f"{plan.operation.upper()}_SUBMIT",
+                                      "result": "ACCEPTED", "at": _now(),
+                                      "job_id": job_id})
+                    run.updated_at = _now()
+                self._persist_locked()
         return results
 
     def _poll_job(self, run: _Run, client: Any, job_id: str) -> dict[str, Any]:

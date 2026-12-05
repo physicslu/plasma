@@ -156,7 +156,7 @@ class Harness:
         return self.batches.status_batch(self.started["batch"]["batch_id"])["batch"]
 
 
-@pytest.mark.parametrize("count", [2, 8])
+@pytest.mark.parametrize("count", [1, 2, 4, 8])
 def test_independent_sites_overlap_and_persist_terminal_updates(tmp_path, count):
     h = Harness(tmp_path, range(1, count + 1))
     gateway = h.gateways["z2"]
@@ -194,6 +194,35 @@ def test_independent_sites_overlap_and_persist_terminal_updates(tmp_path, count)
     reloaded = ProgrammingBatchCoordinator(h.workflow, journal_path=tmp_path / "batches.json")
     assert reloaded.status_batch(batch["batch_id"])["batch"]["outcome"] == "PASS"
     assert len(gateway.posts) == count
+
+
+def test_eight_ppus_eight_ready_sites_each_send_one_shared_image(tmp_path):
+    aliases = tuple(f"ppu{i}" for i in range(8))
+    h = Harness(tmp_path, range(1, 9), aliases=aliases)
+    # This fixture proves the conditional all-ready command contract. The
+    # unsynchronised path is measured separately; planning can stagger lanes.
+    barriers = {alias: threading.Barrier(8) for alias in aliases}
+    submit = h.workflow._submit_once
+
+    def all_ready(run, plan, client):
+        barriers[run.alias].wait(WAIT)
+        return submit(run, plan, client)
+
+    h.workflow._submit_once = all_ready
+    targets = [one(alias, *range(1, 9)) for alias in aliases]
+    h.start(targets)
+    try:
+        assert all(event.wait(WAIT) for gateway in h.gateways.values()
+                   for event in gateway.submitted.values())
+        command_sizes = {alias: [len(command["jobs"]) for command in gateway.commands]
+                         for alias, gateway in h.gateways.items()}
+        assert all(sizes == [8] for sizes in command_sizes.values()), command_sizes
+    finally:
+        batch = h.finish()
+    assert batch["counts"]["pass"] == 64
+    assert sum(len(gateway.commands) for gateway in h.gateways.values()) == 8
+    assert sum("asset_base64" in command for gateway in h.gateways.values()
+               for command in gateway.commands) == 8
 
 
 @pytest.mark.parametrize("count", [2, 8])
@@ -409,6 +438,113 @@ def test_shared_failure_stops_global_admission_and_observes_accepted_job(tmp_pat
     assert batch["failure_domain"] == "SHARED_CONTROL_FAILURE"
     assert [u["outcome"] for u in batch["units"]] == ["PASS", None, None]
     assert "AUTHORITY_UNAVAILABLE" in batch["reason"]
+
+
+def test_follower_deadline_is_unknown_and_cannot_trigger_late_send(tmp_path):
+    h = Harness(tmp_path, (1, 2))
+    entered, release = threading.Event(), threading.Event()
+    dispatch = h.workflow._dispatch_job_command
+    h.workflow.submission_follower_deadline_s = 0.02
+
+    def hold_leader(entries):
+        entered.set()
+        assert release.wait(WAIT)
+        return dispatch(entries)
+
+    h.workflow._dispatch_job_command = hold_leader
+    h.start()
+    assert entered.wait(WAIT)
+    try:
+        deadline = time.monotonic() + WAIT
+        while time.monotonic() < deadline:
+            runs = json.loads((tmp_path / "runs.json").read_text())["runs"]
+            if any(run["outcome"] == "OUTCOME_UNKNOWN" for run in runs):
+                break
+            time.sleep(0.005)
+        else:
+            raise AssertionError("follower deadline did not latch UNKNOWN")
+    finally:
+        release.set()
+    batch = h.finish()
+    assert batch["outcome"] == "OUTCOME_UNKNOWN"
+    assert not h.gateways["z2"].posts
+
+
+def test_leader_exception_wakes_followers_without_sending(tmp_path):
+    h = Harness(tmp_path, (1, 2))
+
+    def fail_leader(entries):
+        assert len(entries) == 2
+        raise RuntimeError("fault before durable submission")
+
+    h.workflow._dispatch_job_command = fail_leader
+    h.start()
+    batch = h.finish()
+    assert batch["execution_status"] == "COMPLETED"
+    assert not h.gateways["z2"].posts
+    assert not h.workflow._submission_groups
+
+
+def test_slow_ppu_after_send_keeps_timed_out_follower_unknown(tmp_path):
+    h = Harness(tmp_path, (1, 2))
+    gateway = h.gateways["z2"]
+    relay = gateway.relay
+    h.workflow.submission_follower_deadline_s = 0.02
+    entered = threading.Event()
+
+    def slow_post(method, path, **kwargs):
+        if method == "POST" and path == "/api/jobs":
+            entered.set()
+            time.sleep(0.1)
+        return relay(method, path, **kwargs)
+
+    gateway.relay = slow_post
+    client = h.workflow.gateway_client_factory(
+        h.workflow.registry.record_by_alias("z2").endpoint, 5)
+    client.relay = slow_post
+    h.start()
+    assert entered.wait(WAIT)
+    batch = h.finish()
+    assert len(gateway.posts) == 2
+    assert batch["outcome"] == "OUTCOME_UNKNOWN"
+    assert any(unit["outcome"] == "OUTCOME_UNKNOWN" for unit in batch["units"])
+
+
+def test_reservation_invalidation_after_gather_blocks_before_send(tmp_path):
+    h = Harness(tmp_path, (1, 2))
+    dispatch = h.workflow._dispatch_job_command
+
+    def invalidate(entries):
+        owner = entries[0][2]["execution_owner_id"]
+        h.workflow._batch_resources.pop((owner, "z2"))
+        return dispatch(entries)
+
+    h.workflow._dispatch_job_command = invalidate
+    h.start()
+    batch = h.finish()
+    assert not h.gateways["z2"].posts
+    assert batch["outcome"] == "BLOCKED"
+
+
+def test_stop_during_gather_finishes_started_lanes_without_deadlock(tmp_path):
+    h = Harness(tmp_path, (1, 2))
+    entered, release = threading.Event(), threading.Event()
+    dispatch = h.workflow._dispatch_job_command
+
+    def hold(entries):
+        entered.set()
+        assert release.wait(WAIT)
+        return dispatch(entries)
+
+    h.workflow._dispatch_job_command = hold
+    h.start()
+    assert entered.wait(WAIT)
+    h.batches.request_stop_batch(h.started["batch"]["batch_id"])
+    release.set()
+    batch = h.finish()
+    assert batch["stop_requested"] is True
+    assert not h.workflow._submission_groups
+    assert all(unit["outcome"] != "OUTCOME_UNKNOWN" for unit in batch["units"])
 
 
 @pytest.mark.parametrize("journal", ["batch", "run"])

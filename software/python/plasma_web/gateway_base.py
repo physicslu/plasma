@@ -200,7 +200,7 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
             raise ValueError("JSON body must be an object")
         return value
 
-    def _error(self, exc: Exception) -> None:
+    def _error(self, exc: Exception, *, not_dispatched: bool = False) -> None:
         _gateway_diagnostic(
             "request_error",
             method=self.command,
@@ -211,10 +211,13 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
         if isinstance(exc, PlasmaError):
             self._json(
                 HTTPStatus.BAD_REQUEST,
-                {"ok": False, "error": {"error_code": exc.code.value, "message": exc.message}},
+                {"ok": False, "error": {"error_code": exc.code.value, "message": exc.message},
+                 **({"submission_state": "not_dispatched"} if not_dispatched else {})},
             )
         else:
-            self._json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": {"message": str(exc)}})
+            self._json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": {"message": str(exc)},
+                                                **({"submission_state": "not_dispatched"}
+                                                   if not_dispatched else {})})
 
     def _local_snapshot(self) -> dict[str, Any]:
         snapshot = _run(self.client_factory().status())
@@ -717,6 +720,7 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
         )
 
     def do_POST(self) -> None:
+        job_pre_dispatch = False
         try:
             parsed = urlparse(self.path)
             if parsed.path == "/api/engineering/diagnostics/loopback":
@@ -778,6 +782,7 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
                     {"ok": False, "error": {"message": "not found"}},
                 )
                 return
+            job_pre_dispatch = True
             body = self._body()
             _require_declared_keys(body, allowed={"jobs", "image_asset", "asset_base64"},
                                    required={"jobs"}, label="PPU Job command")
@@ -806,10 +811,11 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
                 raise ValueError("duplicate site_id in PPU Job command")
             if len({request.job_id for request in requests}) != len(requests):
                 raise ValueError("duplicate job_id in PPU Job command")
+            job_pre_dispatch = False
             self._json(HTTPStatus.ACCEPTED,
                        _run(self.client_factory().start_many(requests)))
         except Exception as exc:
-            self._error(exc)
+            self._error(exc, not_dispatched=job_pre_dispatch)
 
     @staticmethod
     def _read_map(body: dict[str, Any], map_data: Any) -> dict[str, Any]:

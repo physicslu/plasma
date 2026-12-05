@@ -202,11 +202,14 @@ class WebGatewayTests(unittest.TestCase):
         self.assertEqual(payload["job"]["job_binding"], state["job_binding"])
 
     def test_verify_requires_programming_asset(self):
+        FakeClient.last_requests = None
         status, payload, _ = self.request(
             "POST", "/api/jobs", {"jobs": [{"site_id": 1, "operation": "verify"}]}
         )
         self.assertEqual(status, 400)
         self.assertFalse(payload["ok"])
+        self.assertEqual(payload["submission_state"], "not_dispatched")
+        self.assertIsNone(FakeClient.last_requests)
 
     def test_read_without_asset_uses_logical_range(self):
         status, _, _ = self.request(

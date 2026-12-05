@@ -177,7 +177,7 @@ class PlasmaWebHandler(base.PlasmaWebHandler):
             raise ValueError("target_device is not a PPU Job field; send the exact target claim as target")
         return request
 
-    def _error(self, exc: Exception) -> None:
+    def _error(self, exc: Exception, *, not_dispatched: bool = False) -> None:
         if isinstance(exc, PlasmaError) and exc.code is ErrorCode.PPU_BUSY:
             base._gateway_diagnostic(
                 "request_error",
@@ -197,10 +197,11 @@ class PlasmaWebHandler(base.PlasmaWebHandler):
                         "recoverable": exc.recoverable,
                         "context": dict(exc.context),
                     },
+                    **({"submission_state": "not_dispatched"} if not_dispatched else {}),
                 },
             )
             return
-        super()._error(exc)
+        super()._error(exc, not_dispatched=not_dispatched)
 
     def _mock_unavailable(self) -> None:
         self._json(
