@@ -248,3 +248,47 @@ def test_clock_failure_seals_no_retry(fault, code, writes):
     with pytest.raises(SpiTransportError, match="SPI_SESSION_INVALID"):
         spi.configure_clock(div.read, div.write, requested_hz=5_000_000)
     assert div.writes == writes
+
+
+def test_programmable_spi_session_same_site_clock(monkeypatch, tmp_path):
+    from plasma_interfaces import axi_spi
+    from plasma_interfaces.linux_mmio import LinuxMMIO, MMIOError
+    from test_axi_iic import FakeRouter
+    fake, div, router = FakeSpi(), FakeDivider(), FakeRouter()
+    router.capability = 4
+    apertures = axi_spi.site_apertures(1, programmable=True)
+    assert tuple(a.base for a in apertures) == (BASE, 0x43400000, 0x43600000)
+    device = tmp_path / "fake-axi"
+    device.touch()
+    admissions = []
+    monkeypatch.setattr(axi_spi, "_verify_admission", lambda *args: admissions.append(args))
+    with LinuxMMIO(apertures, device=str(device), owner_lock=str(tmp_path/"fence"),
+                   site_owner=1, site_owner_protocol="spi") as backend:
+        with backend.claim_site(1, BASE) as spi_port, \
+             backend.claim_site(1, 0x43400000) as route_port, \
+             backend.claim_site(1, 0x43600000) as clock_port:
+            def read32(address):
+                return div.read(address-clock_port.base) if address >= clock_port.base else fake.read32(address)
+
+            def write32(address, value):
+                if address >= clock_port.base:
+                    assert router.calls == ["admit"] and not fake.writes
+                    div.write(address-clock_port.base, value)
+                else:
+                    fake.write32(address, value)
+
+            monkeypatch.setattr(backend, "read32", read32)
+            monkeypatch.setattr(backend, "write32", write32)
+            router._read32, router._write32 = route_port.read32, route_port.write32
+            spi = AxiSpiTransport(spi_port.read32, spi_port.write32, base=BASE)
+            with axi_spi.SpiProgrammingSession(spi, router, site=1,
+                    resource=(BASE, 0x43400000, 0xBA98), clock_port=clock_port,
+                    requested_hz=5_000_000) as session:
+                assert session.transfer(b"\x9f\x00") == b"\x60\xff"
+            assert admissions == [(1, (BASE, 0x43400000, 0xBA98), 0x43600000)]
+            assert div.writes == [5] and spi.nominal_sck_hz == 5_000_000
+            assert router.calls == ["admit", "stage", "commit", "lease", "cleanup"]
+    foreign = axi_spi.site_apertures(2, programmable=True)[2]
+    with pytest.raises(MMIOError, match="exact transport"):
+        LinuxMMIO(apertures[:2] + (foreign,), device=str(device),
+                  owner_lock=str(tmp_path/"fence"), site_owner=1, site_owner_protocol="spi")
