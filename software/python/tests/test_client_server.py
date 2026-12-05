@@ -92,7 +92,62 @@ class ClientServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response["admissions"][1]["job_id"], disabled.job_id)
         self.assertEqual(response["admissions"][1]["error"]["error_code"],
                          ErrorCode.SITE_DISABLED.value)
+        self.assertTrue(response["admissions"][1]["not_enqueued"])
+        self.assertNotIn(disabled.job_id, self.server.manager.registry._jobs)
+        self.assertFalse(any(item.parent.name == disabled.job_id for item in
+                             self.server.manager.output.root.rglob("job_state.json")))
         result = await client.wait_for_job(first.job_id, poll_interval_s=0.01, timeout_s=2)
+        self.assertEqual(result["result"]["state"], "success")
+
+    async def test_ppu_command_all_rejected_before_worker_queue(self) -> None:
+        client = await self.start_server(enabled_sites=1)
+        jobs = [JobRequest(site_id=site, operation=Operation.ERASE) for site in (7, 8)]
+        response = await client.start_many(jobs)
+        self.assertEqual([row["accepted"] for row in response["admissions"]], [False, False])
+        self.assertTrue(all(row["not_enqueued"] for row in response["admissions"]))
+        self.assertFalse(any(job.job_id in self.server.manager.registry._jobs for job in jobs))
+
+    async def test_runtime_exception_after_first_admission_keeps_accepted_job(self) -> None:
+        client = await self.start_server(enabled_sites=2, max_concurrent_jobs=2)
+        first, second = [reserved_request(self.server.manager,
+                         JobRequest(site_id=site, operation=Operation.ERASE)) for site in (1, 2)]
+        dispatch = self.server._dispatch
+        calls = 0
+
+        async def fail_after_first(frame, peer):
+            nonlocal calls
+            if frame.metadata.get("operation") == "jobs":
+                return await dispatch(frame, peer)
+            calls += 1
+            if calls == 2:
+                raise RuntimeError("fault after first Runtime admission")
+            return await dispatch(frame, peer)
+
+        self.server._dispatch = fail_after_first
+        with self.assertRaises(PlasmaError):
+            await client.start_many([first, second])
+        self.assertIn(first.job_id, self.server.manager.registry._jobs)
+        self.assertNotIn(second.job_id, self.server.manager.registry._jobs)
+        result = await client.wait_for_job(first.job_id, timeout_s=2)
+        self.assertEqual(result["result"]["state"], "success")
+
+    async def test_post_enqueue_error_is_reported_as_accepted(self) -> None:
+        client = await self.start_server(enabled_sites=1)
+        job = reserved_request(self.server.manager,
+                               JobRequest(site_id=1, operation=Operation.ERASE))
+        dispatch = self.server._dispatch
+
+        async def fail_after_enqueue(frame, peer):
+            result = await dispatch(frame, peer)
+            if frame.metadata.get("operation") == "erase":
+                raise PlasmaError(ErrorCode.INTERNAL_ERROR, "injected after enqueue")
+            return result
+
+        self.server._dispatch = fail_after_enqueue
+        response = await client.start_many([job])
+        self.assertTrue(response["admissions"][0]["accepted"])
+        self.assertIn(job.job_id, self.server.manager.registry._jobs)
+        result = await client.wait_for_job(job.job_id, timeout_s=2)
         self.assertEqual(result["result"]["state"], "success")
 
     async def test_ppu_command_rejects_duplicate_sites_before_enqueue(self) -> None:

@@ -87,6 +87,7 @@ class MultiplexGateway(FakeGateway):
         self.job_lock = threading.RLock()
         self.job_kwargs = kwargs
         self.jobs = {}
+        self.reject_sites = set()
         self.resource_reservation = None
         self.reservation_calls = []
         self.time_sync_calls = []
@@ -137,25 +138,45 @@ class MultiplexGateway(FakeGateway):
                 return self._resp(status, payload)
             if method == 'POST' and path == '/api/jobs':
                 command = json.loads(kwargs['body'])
-                assert len(command['jobs']) == 1
-                options = dict(self.job_kwargs)
-                if isinstance(self.job_final, list):
-                    options['job_final'] = self.job_final[min(len(self.posts), len(self.job_final) - 1)]
-                child = FakeGateway(**options)
-                job_id = command['jobs'][0]['job_id']
-                child._job_id = lambda: job_id
-                # Keep possibly-sent posts even when the answer is lost.
-                self.posts.append({**command['jobs'][0],
-                                   **{key: command[key] for key in ('image_asset', 'asset_base64')
-                                      if key in command}})
-                self.jobs[job_id] = child
-                return child.relay(method, path, **kwargs)
+                admissions = []
+                for job in command['jobs']:
+                    if job['site_id'] in self.reject_sites:
+                        admissions.append({'site_id': job['site_id'], 'job_id': job['job_id'],
+                                           'accepted': False, 'not_enqueued': True,
+                                           'error': {'error_code': 'E4002',
+                                                     'error_type': 'SITE_DISABLED',
+                                                     'message': 'Site is disabled',
+                                                     'recoverable': False,
+                                                     'site_id': job['site_id'],
+                                                     'job_id': job['job_id']}})
+                        continue
+                    options = self._job_options(job)
+                    if isinstance(self.job_final, list):
+                        options['job_final'] = self.job_final[min(len(self.posts), len(self.job_final) - 1)]
+                    child = FakeGateway(**options)
+                    job_id = job['job_id']
+                    child._job_id = lambda job_id=job_id: job_id
+                    # Keep possibly-sent posts even when the answer is lost.
+                    self.posts.append({**job,
+                                       **{key: command[key] for key in ('image_asset', 'asset_base64')
+                                          if key in command}})
+                    self.jobs[job_id] = child
+                    single = {**command, 'jobs': [job]}
+                    status, headers, raw = child.relay(
+                        method, path, **{**kwargs, 'body': json.dumps(single).encode()})
+                    if status != 202:
+                        return status, headers, raw
+                    admissions.extend(json.loads(raw)['admissions'])
+                return self._resp(202, {'ok': True, 'admissions': admissions})
             if method == 'GET' and path.startswith('/api/status?job='):
                 child = self.jobs[path.split('=', 1)[1]]
                 result = child.relay(method, path, **kwargs)
                 self.polls += 1
                 return result
             return super().relay(method, path, **kwargs)
+
+    def _job_options(self, job):
+        return dict(self.job_kwargs)
 
 
 def rig(tmp_path, *, aliases=("z2",), sites=(2, 3), spawn_batch=None, per_alias=None,
@@ -314,6 +335,179 @@ def test_two_ppus_each_run_their_own_sites(tmp_path):
                      "attempt": 1},
                     {"batch_id": batch["batch_id"], "ppu_alias": "z2b", "site_id": 2, "cycle": 1,
                      "attempt": 1}]
+
+
+def test_shared_command_rejects_one_site_before_worker_queue(tmp_path):
+    batches, workflow, gateways, _ = rig(tmp_path)
+    gateway = gateways["z2"]
+    gateway.reject_sites.add(3)
+    started = batches.start_batch(with_start(workflow, [one("z2", 2, 3)]))
+    batch = batches.status_batch(started["batch"]["batch_id"])["batch"]
+    assert units_of(batch) == [("z2", 2, "PASS", "FINISHED"),
+                               ("z2", 3, "FAIL", "FINISHED")]
+    assert len(gateway.jobs) == len(gateway.posts) == 1
+    assert list(gateway.jobs.values())[0].posts[0]["site_id"] == 2
+    assert batch["units"][1]["attempts"][0]["reason"] == "JOB_SUBMISSION_REJECTED_BY_PPU"
+
+
+def test_contradictory_admission_is_unknown_without_harming_peer(tmp_path):
+    batches, workflow, gateways, _ = rig(tmp_path)
+    gateway = gateways["z2"]
+    relay = gateway.relay
+    commands = []
+
+    def reject_one(method, path, **kwargs):
+        status, headers, raw = relay(method, path, **kwargs)
+        if method == "POST" and path == "/api/jobs":
+            command = json.loads(kwargs["body"])
+            commands.append(command)
+            response = json.loads(raw)
+            for admission in response["admissions"]:
+                if admission["site_id"] == 3:
+                    admission.update(accepted=False, job=None)
+            return status, headers, json.dumps(response).encode()
+        return status, headers, raw
+
+    gateway.relay = reject_one
+    started = batches.start_batch(with_start(workflow, [one("z2", 2, 3)]))
+    batch = batches.status_batch(started["batch"]["batch_id"])["batch"]
+    assert len(commands) == 1 and len(commands[0]["jobs"]) == 2
+    assert units_of(batch) == [("z2", 2, "PASS", "FINISHED"),
+                               ("z2", 3, "OUTCOME_UNKNOWN", "FINISHED")]
+    assert len(gateway.jobs) == 2
+
+
+@pytest.mark.parametrize("fault", [
+    "wrong_site", "boolean_site", "wrong_job", "duplicate", "extra",
+    "missing", "invalid_accepted", "invalid_state", "contradictory_rejection",
+    "invalid_schema", "missing_ok", "ok_false", "non_dict_envelope",
+])
+def test_untrusted_admission_keeps_job_unknown_and_never_resubmits(tmp_path, fault):
+    batches, workflow, gateways, _ = rig(tmp_path, sites=(2,))
+    gateway = gateways["z2"]
+    relay = gateway.relay
+
+    def tamper(method, path, **kwargs):
+        status, headers, raw = relay(method, path, **kwargs)
+        if method != "POST" or path != "/api/jobs":
+            return status, headers, raw
+        response = json.loads(raw)
+        rows = response["admissions"]
+        if fault == "wrong_site":
+            rows[0]["site_id"] = 99
+        elif fault == "boolean_site":
+            rows[0]["site_id"] = True
+        elif fault == "wrong_job":
+            rows[0]["job_id"] = "alien-job"
+        elif fault == "duplicate":
+            rows.append(dict(rows[0]))
+        elif fault == "extra":
+            rows.append({"site_id": 99, "job_id": "alien-job", "accepted": False})
+        elif fault == "missing":
+            rows.clear()
+        elif fault == "invalid_accepted":
+            rows[0]["accepted"] = "true"
+        elif fault == "invalid_state":
+            rows[0]["job"]["state"] = "untrusted"
+        elif fault == "contradictory_rejection":
+            rows[0]["accepted"] = False
+        elif fault == "missing_ok":
+            response.pop("ok", None)
+        elif fault == "ok_false":
+            response["ok"] = False
+        elif fault == "non_dict_envelope":
+            return status, headers, json.dumps([response]).encode()
+        else:
+            response["admissions"] = {"site_id": 2}
+        return status, headers, json.dumps(response).encode()
+
+    gateway.relay = tamper
+    started = batches.start_batch(with_start(workflow, [one("z2", 2)]))
+    batch = batches.status_batch(started["batch"]["batch_id"])["batch"]
+    assert batch["outcome"] == "OUTCOME_UNKNOWN"
+    assert len(gateway.jobs) == len(gateway.posts) == 1
+    again = batches.start_batch(with_start(workflow, [one("z2", 2)]))["batch"]
+    assert again["outcome"] == "BLOCKED" and len(gateway.posts) == 1
+
+
+@pytest.mark.parametrize("fault, partial", [
+    ("http_400", True), ("http_500", True), ("response_loss", True),
+    ("response_loss", False), ("timeout", False)])
+def test_post_admission_response_fault_keeps_all_possible_jobs_unknown(tmp_path, fault, partial):
+    batches, workflow, gateways, _ = rig(tmp_path)
+    gateway = gateways["z2"]
+    if partial:
+        gateway.reject_sites.add(3)
+    relay = gateway.relay
+
+    def fail_after_admission(method, path, **kwargs):
+        result = relay(method, path, **kwargs)
+        if method == "POST" and path == "/api/jobs":
+            if fault == "timeout":
+                raise TimeoutError("response timed out after admission")
+            if fault == "response_loss":
+                raise ConnectionError("response lost after admission")
+            return int(fault[-3:]), result[1], json.dumps({"ok": False,
+                "error": {"message": "after partial admission"}}).encode()
+        return result
+
+    gateway.relay = fail_after_admission
+    started = batches.start_batch(with_start(workflow, [one("z2", 2, 3)]))
+    batch = batches.status_batch(started["batch"]["batch_id"])["batch"]
+    assert batch["outcome"] == "OUTCOME_UNKNOWN"
+    assert len(gateway.jobs) == len(gateway.posts) == (1 if partial else 2)
+    again = batches.start_batch(with_start(workflow, [one("z2", 2)]))["batch"]
+    assert again["outcome"] == "BLOCKED" and len(gateway.posts) == (1 if partial else 2)
+
+
+@pytest.mark.parametrize("fail_persist", [False, True])
+def test_grouped_intents_persist_once_before_any_network_send(tmp_path, fail_persist):
+    batches, workflow, gateways, _ = rig(tmp_path)
+    gateway = gateways["z2"]
+    dispatch = workflow._dispatch_job_command
+    persist = workflow._write_journal_locked
+    relay = gateway.relay
+    state = {"inside": False, "writes": 0, "before_send": None, "old_bytes": None}
+
+    def tracked_dispatch(entries):
+        state["inside"] = True
+        try:
+            return dispatch(entries)
+        finally:
+            state["inside"] = False
+
+    def tracked_persist():
+        if state["inside"]:
+            state["writes"] += 1
+            if fail_persist and state["writes"] == 1:
+                state["old_bytes"] = (tmp_path / "runs.json").read_bytes()
+                raise OSError("fault before atomic journal replacement")
+        return persist()
+
+    def tracked_relay(method, path, **kwargs):
+        if method == "POST" and path == "/api/jobs":
+            state["before_send"] = state["writes"]
+            journal = json.loads((tmp_path / "runs.json").read_text())
+            ids = {job["job_id"] for job in json.loads(kwargs["body"])["jobs"]}
+            assert ids <= {run["job"]["job_id"] for run in journal["runs"]
+                           if run["job_submission_count"] == 1}
+        return relay(method, path, **kwargs)
+
+    workflow._dispatch_job_command = tracked_dispatch
+    workflow._write_journal_locked = tracked_persist
+    gateway.relay = tracked_relay
+    started = batches.start_batch(with_start(workflow, [one("z2", 2, 3)]))
+    batch = batches.status_batch(started["batch"]["batch_id"])["batch"]
+    if fail_persist:
+        assert not gateway.posts and state["before_send"] is None
+        assert json.loads(state["old_bytes"])["schema"] == json.loads(
+            (tmp_path / "runs.json").read_bytes())["schema"]
+        assert workflow._journal_failure == "RUN_JOURNAL_OSError"
+        assert batch["outcome"] != "PASS"
+    else:
+        assert state["before_send"] == 1
+        assert state["writes"] == 2  # one intent + one accepted-ACK replacement
+        assert batch["outcome"] == "PASS"
 
 
 def test_repeat_100_keeps_one_pre_start_sync(tmp_path):
@@ -1322,3 +1516,69 @@ def test_a_read_batch_never_activates(tmp_path):
     assert units_of(batch) == [("z2", 2, "BLOCKED", "BLOCKED")]
     assert batch["units"][0]["reason"] == "ADMISSION_RESOURCE_ACTIVATION_REQUIRES_IMAGE"
     assert "B1_create" not in coordinators["z2"].calls and gateways["z2"].posts == []
+
+
+def test_running_job_waits_for_shared_post_admission_sample_without_http(tmp_path):
+    from plasma_manager.fleet import FleetAggregator
+    from plasma_manager.config import ManagerConfig
+    batches, workflow, gateways, _ = rig(tmp_path)
+    observer = FleetAggregator(ManagerConfig())
+    endpoint = "http://shared-ppu"
+    observer.observe_status(endpoint, lambda: {"sites": [], "terminal_evidence": []})
+    workflow.status_observer = observer
+    reads = []
+    job = {"job_id": "accepted-job", "state": "success"}
+    def publish(_delay):
+        reads.append(1)
+        observer.observe_status(endpoint, lambda: {"terminal_evidence": [job]})
+    workflow.sleep = publish
+    workflow._update = lambda run, **changes: run.__dict__.update(changes)
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Job consumer issued HTTP")
+    client = SimpleNamespace(endpoint=endpoint, relay=forbidden)
+    run = SimpleNamespace(site=2)
+    assert workflow._poll_job(run, client, "accepted-job") == job
+    assert reads == [1]
+    assert run.job["job_id"] == "accepted-job"
+
+
+def test_eight_job_lanes_consume_one_periodic_ppu_producer(tmp_path):
+    import threading
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    from plasma_manager.config import ManagerConfig
+    from plasma_manager.fleet import FleetAggregator
+    from plasma_manager.poller import FleetPoller
+    _, workflow, _, _ = rig(tmp_path)
+    observer = FleetAggregator(ManagerConfig(poll_interval_s=0.02))
+    endpoint = "http://periodic-ppu"
+    jobs = [{"job_id": f"job-{site}", "state": "success"} for site in range(1, 9)]
+    calls = []
+    def read():
+        calls.append(threading.current_thread().name)
+        return {"terminal_evidence": jobs}
+    source = SimpleNamespace(fleet_snapshot=lambda: {
+        "ppus": [], "status": observer.observe_status(endpoint, read)})
+    poller = FleetPoller(source, 0.02)
+    observer.observe_status(endpoint, lambda: {"terminal_evidence": []})
+    workflow.status_observer = observer
+    workflow.sleep = time.sleep
+    workflow.job_poll_interval_s = 0.005
+    workflow._update = lambda run, **changes: run.__dict__.update(changes)
+    ready = threading.Barrier(9)
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Job lane issued HTTP")
+    client = SimpleNamespace(endpoint=endpoint, relay=forbidden)
+    def consume(site):
+        ready.wait(2)
+        return workflow._poll_job(SimpleNamespace(site=site), client, f"job-{site}")
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        futures = [pool.submit(consume, site) for site in range(1, 9)]
+        ready.wait(2)
+        poller.start(prime_cache=False)
+        try:
+            assert [future.result(timeout=2) for future in futures] == jobs
+        finally:
+            poller.stop(timeout_s=2)
+    assert calls
+    assert set(calls) == {"plasma-manager-fleet-poller"}

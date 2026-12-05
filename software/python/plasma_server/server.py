@@ -336,8 +336,22 @@ class PlasmaServer:
                                            "job_id": accepted["job_id"],
                                            "state": accepted["state"]}})
                 except PlasmaError as exc:
+                    if exc.code is not ErrorCode.DUPLICATE_JOB:
+                        try:
+                            runtime = self.manager.registry.get(job_id)
+                        except PlasmaError:
+                            runtime = None
+                        if runtime is not None and runtime.request.site_id == site:
+                            accepted = runtime.snapshot(protocol_version)
+                            admissions.append({"site_id": site, "job_id": job_id,
+                                               "accepted": True, "job": {
+                                                   "site_id": accepted["site_id"],
+                                                   "job_id": accepted["job_id"],
+                                                   "state": accepted["state"]}})
+                            continue
                     admissions.append({"site_id": site, "job_id": job_id,
                                        "accepted": False,
+                                       "not_enqueued": exc.code is not ErrorCode.DUPLICATE_JOB,
                                        "error": ErrorDetail.from_exception(exc, site_id=site,
                                                                            job_id=job_id).to_dict()})
             return self._success({"admissions": admissions})

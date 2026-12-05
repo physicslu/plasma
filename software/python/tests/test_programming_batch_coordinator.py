@@ -181,7 +181,8 @@ def test_retry_limit_zero_never_retries_and_keeps_the_run_reason(tmp_path):
     # A FAIL without verified SAFE_OFF is not a retryable FAIL.
     ({"job_final": "failed", "safe_off": False}, "FAIL", "RETRY_NOT_ELIGIBLE_SAFE_OFF_NOT_VERIFIED"),
     # A rejected submission has no terminal Job evidence.
-    ({"post_status": 422}, "FAIL", "RETRY_NOT_ELIGIBLE_NO_TRUSTED_TERMINAL_JOB_STATE"),
+    ({"post_status": 422, "post_rejection_pre_dispatch": True}, "FAIL",
+     "RETRY_NOT_ELIGIBLE_NO_TRUSTED_TERMINAL_JOB_STATE"),
     # The PPU did not echo the Binding it ran.
     ({"job_final": "failed", "echo": False}, "FAIL", "RETRY_NOT_ELIGIBLE_JOB_IDENTITY_NOT_CONFIRMED"),
 ])

@@ -139,7 +139,8 @@ class FakeGateway:
     the Binding it accepted, as the OFE-1B SiteManager does."""
 
     def __init__(self, *, image: bytes, safe_off=True, readback_ok=True,
-                 post_status=202, post_raises=False, busy=False, job_final="success",
+                 post_status=202, post_raises=False, post_rejection_pre_dispatch=False,
+                 busy=False, job_final="success",
                  status_target=ICPN, status_interface="openocd", coordinator=None, resource_for=None,
                  resources_state=None, status_raises=False, echo=True, ppu_id="z2-hil",
                  worker_refusal=None):
@@ -154,6 +155,7 @@ class FakeGateway:
         self.readback_ok = readback_ok
         self.post_status = post_status
         self.post_raises = post_raises
+        self.post_rejection_pre_dispatch = post_rejection_pre_dispatch
         self.busy = busy
         self.job_final = job_final
         self.status_target = status_target
@@ -252,6 +254,10 @@ class FakeGateway:
                 self._job_id = lambda: self.posts[-1]["job_id"]
             if self.post_raises:
                 raise TimeoutError("job POST response lost")
+            if self.post_rejection_pre_dispatch:
+                return self._resp(self.post_status, {"ok": False,
+                    "submission_state": "not_dispatched",
+                    "error": {"message": "validation rejected before Runtime dispatch"}})
             return self._resp(self.post_status, {"ok": True, "admissions": [{
                 "site_id": self.posts[-1]["site_id"], "job_id": self._job_id(),
                 "accepted": True, "job": {"job_id": self._job_id(),
@@ -838,7 +844,7 @@ def test_readback_mismatch_fails(tmp_path):
 
 
 def test_job_rejected_by_ppu_is_definitive_fail(tmp_path):
-    gateway = FakeGateway(image=image(), post_status=409)
+    gateway = FakeGateway(image=image(), post_status=409, post_rejection_pre_dispatch=True)
     workflow, _c, _ = make(tmp_path, gateway=gateway)
     _planned, run = run_once(workflow)
     assert run["outcome"] == "FAIL" and run["reason"] == "JOB_SUBMISSION_REJECTED_HTTP_409"
@@ -881,6 +887,46 @@ def test_manager_restart_mid_run_is_outcome_unknown_and_latched(tmp_path):
     with pytest.raises(ProgrammingError) as caught:
         restarted.start(ALIAS, {"plan_id": planned["plan_id"], "confirm": CONFIRM_TOKEN})
     assert caught.value.code == "programming_outcome_unknown_unresolved"
+
+
+@pytest.mark.parametrize("boundary, expected_posts", [("before_send", 0),
+                                                      ("after_send_before_ack", 1)])
+def test_durable_intent_crash_boundaries_never_resubmit(tmp_path, boundary, expected_posts):
+    workflow, coord, gateway = make(tmp_path)
+    if boundary == "before_send":
+        relay = gateway.relay
+
+        def lost_before_send(method, path, **kwargs):
+            if method == "POST" and path == "/api/jobs":
+                journal = json.loads((tmp_path / "runs.json").read_text())
+                job_id = json.loads(kwargs["body"])["jobs"][0]["job_id"]
+                assert any(run["job"]["job_id"] == job_id for run in journal["runs"])
+                raise TimeoutError("Manager stopped before transport send")
+            return relay(method, path, **kwargs)
+
+        gateway.relay = lost_before_send
+    else:
+        persist = workflow._persist_locked
+        failed = False
+
+        def lost_ack():
+            nonlocal failed
+            if (not failed and any((item.job or {}).get("state") == "queued"
+                                   for item in workflow._runs.values())):
+                failed = True
+                assert len(gateway.posts) == 1
+                raise OSError("Manager stopped before ACK persistence")
+            return persist()
+
+        workflow._persist_locked = lost_ack
+    _planned, run = run_once(workflow)
+    assert run["outcome"] == "OUTCOME_UNKNOWN"
+    assert len(gateway.posts) == expected_posts
+    restarted, _, _ = make(tmp_path, coordinator=coord, gateway=gateway)
+    restored = restarted.run_status(ALIAS, run["run_id"])["run"]
+    assert restored["outcome"] == "OUTCOME_UNKNOWN"
+    assert restored["job"]["job_id"] == run["job"]["job_id"]
+    assert len(gateway.posts) == expected_posts
 
 
 def test_route_root_missing_is_explicit_unavailable(tmp_path):
@@ -1709,6 +1755,7 @@ def test_poll_job_keeps_nonterminal_progress_volatile(terminal_state):
     from plasma_manager.programming import _Run
 
     workflow = object.__new__(BundleProgrammingWorkflow)
+    workflow.status_observer = None
     workflow._lock = threading.RLock()
     workflow.monotonic = lambda: 0.0
     workflow.job_deadline_s = 10.0
@@ -1765,6 +1812,7 @@ def test_polling_gap_fetches_exact_persisted_terminal_receipt():
     from plasma_manager.programming import _Run
 
     workflow = object.__new__(BundleProgrammingWorkflow)
+    workflow.status_observer = None
     workflow._lock = threading.RLock()
     workflow.monotonic = lambda: 0.0
     workflow.job_deadline_s = 10.0

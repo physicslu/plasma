@@ -143,6 +143,7 @@ class PlasmaWebHandler(base.PlasmaWebHandler):
         *,
         client_id: str,
         default_timeout_s: float = 30.0,
+        decoded_image: bytes | None = None,
     ):
         normalized = dict(body)
         raw_target_device = normalized.pop("target_device", None)
@@ -158,6 +159,7 @@ class PlasmaWebHandler(base.PlasmaWebHandler):
             normalized,
             client_id=client_id,
             default_timeout_s=default_timeout_s,
+            decoded_image=decoded_image,
         )
         if execution_owner_id is not None:
             request = replace(
@@ -175,7 +177,7 @@ class PlasmaWebHandler(base.PlasmaWebHandler):
             raise ValueError("target_device is not a PPU Job field; send the exact target claim as target")
         return request
 
-    def _error(self, exc: Exception) -> None:
+    def _error(self, exc: Exception, *, not_dispatched: bool = False) -> None:
         if isinstance(exc, PlasmaError) and exc.code is ErrorCode.PPU_BUSY:
             base._gateway_diagnostic(
                 "request_error",
@@ -195,10 +197,11 @@ class PlasmaWebHandler(base.PlasmaWebHandler):
                         "recoverable": exc.recoverable,
                         "context": dict(exc.context),
                     },
+                    **({"submission_state": "not_dispatched"} if not_dispatched else {}),
                 },
             )
             return
-        super()._error(exc)
+        super()._error(exc, not_dispatched=not_dispatched)
 
     def _mock_unavailable(self) -> None:
         self._json(

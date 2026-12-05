@@ -98,6 +98,15 @@ Each Site entry carries its own `job_id`, operation, target, Profile and Job
 Binding. The Image fields, when needed, are shared at the command level. The
 response contains an `admissions` entry for every Site; HTTP 202 does not mean
 every Site was accepted. A rejected Site is explicit in its own entry.
+An admission with `accepted: false` proves no new Worker enqueue only when it
+also carries `not_enqueued: true`, the exact Site and Job IDs, and a matching
+`error` identity. A duplicate persisted Job ID reports `not_enqueued: false`:
+the previous Job may have executed and requires exact-ID reconciliation.
+Gateway validation errors before Runtime dispatch carry
+`submission_state: "not_dispatched"`. An HTTP error without that explicit
+marker may occur after partial Runtime admission and must be treated as an
+unknown submission outcome. A lost or malformed response is likewise unknown;
+neither condition permits a blind resend.
 
 `GET /api/status` observes all Sites and carries bounded recent terminal Job
 evidence. `GET /api/jobs/{job_id}/receipt` reads an exact persisted terminal

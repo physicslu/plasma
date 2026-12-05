@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from plasma_client.client import PlasmaClient
 from plasma_core.assets import ProgrammingAsset
-from plasma_core.enums import Operation
+from plasma_core.enums import JobState, Operation
 from plasma_core.errors import ErrorCode, PlasmaError
 from plasma_core.models import JobRequest, validate_job_id
 from plasma_opf import bundle_v3
@@ -200,7 +200,7 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
             raise ValueError("JSON body must be an object")
         return value
 
-    def _error(self, exc: Exception) -> None:
+    def _error(self, exc: Exception, *, not_dispatched: bool = False) -> None:
         _gateway_diagnostic(
             "request_error",
             method=self.command,
@@ -211,10 +211,13 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
         if isinstance(exc, PlasmaError):
             self._json(
                 HTTPStatus.BAD_REQUEST,
-                {"ok": False, "error": {"error_code": exc.code.value, "message": exc.message}},
+                {"ok": False, "error": {"error_code": exc.code.value, "message": exc.message},
+                 **({"submission_state": "not_dispatched"} if not_dispatched else {})},
             )
         else:
-            self._json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": {"message": str(exc)}})
+            self._json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": {"message": str(exc)},
+                                                **({"submission_state": "not_dispatched"}
+                                                   if not_dispatched else {})})
 
     def _local_snapshot(self) -> dict[str, Any]:
         snapshot = _run(self.client_factory().status())
@@ -437,7 +440,8 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
                 or state.get("site_id") != result.get("site_id")
                 or state.get("operation") != result.get("operation")
                 or state.get("state") != result.get("state")
-                or state.get("state") not in {"success", "failed", "error", "cancelled"}):
+                or not any(state.get("state") == member.value and member.terminal
+                           for member in JobState)):
             raise ValueError("terminal Job receipt identity is inconsistent")
         self._json(HTTPStatus.OK, {"ok": True, "job": {
             "job_id": job_id, "site_id": state["site_id"],
@@ -474,7 +478,8 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
 
     @staticmethod
     def _job_image_request(body: dict[str, Any], operation: Operation, *,
-                           client_id: str, default_timeout_s: float) -> JobRequest:
+                           client_id: str, default_timeout_s: float,
+                           decoded_image: bytes | None = None) -> JobRequest:
         """OFE-1B Job Image source: independent of the Resource Bundle.
 
         Exclusive with the Bundle reference and the legacy inline Asset. The
@@ -552,10 +557,13 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
             encoded = body["asset_base64"]
             if not isinstance(encoded, str) or not encoded:
                 raise ValueError("asset_base64 is required")
-            try:
-                data = base64.b64decode(encoded, validate=True)
-            except ValueError as exc:
-                raise ValueError("asset_base64 is invalid") from exc
+            if decoded_image is None:
+                try:
+                    data = base64.b64decode(encoded, validate=True)
+                except ValueError as exc:
+                    raise ValueError("asset_base64 is invalid") from exc
+            else:
+                data = decoded_image
             # Reuse the existing Programming Asset -> Normalized Image path.
             asset = ProgrammingAsset.from_upload(
                 name=f"job-image-{declared['sha256'][:16]}.bin", asset_type="image",
@@ -593,6 +601,7 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
         *,
         client_id: str,
         default_timeout_s: float = 30.0,
+        decoded_image: bytes | None = None,
     ) -> JobRequest:
         _require_declared_keys(
             body,
@@ -629,7 +638,8 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
                     "an operations list is one programming Job with a Job Binding and no "
                     "separate operation")
             return self._job_image_request(body, Operation.PROGRAMMING, client_id=client_id,
-                                           default_timeout_s=default_timeout_s)
+                                           default_timeout_s=default_timeout_s,
+                                           decoded_image=decoded_image)
         operation = Operation(str(body["operation"]))
         if operation not in {
             Operation.ERASE, Operation.PROGRAM, Operation.VERIFY, Operation.READ,
@@ -641,7 +651,8 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
 
         if "job_binding" in body or "image_asset" in body:
             return self._job_image_request(body, operation, client_id=client_id,
-                                           default_timeout_s=default_timeout_s)
+                                           default_timeout_s=default_timeout_s,
+                                           decoded_image=decoded_image)
 
         common_fields = {"site_id", "job_id", "operation", "timeout_s", "map_data", "target", "provider", "profile"}
         image_operations = {Operation.PROGRAM, Operation.VERIFY}
@@ -709,6 +720,7 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
         )
 
     def do_POST(self) -> None:
+        job_pre_dispatch = False
         try:
             parsed = urlparse(self.path)
             if parsed.path == "/api/engineering/diagnostics/loopback":
@@ -770,6 +782,7 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
                     {"ok": False, "error": {"message": "not found"}},
                 )
                 return
+            job_pre_dispatch = True
             body = self._body()
             _require_declared_keys(body, allowed={"jobs", "image_asset", "asset_base64"},
                                    required={"jobs"}, label="PPU Job command")
@@ -781,17 +794,28 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
             shared = {key: body[key] for key in ("image_asset", "asset_base64") if key in body}
             if any(set(job) & set(shared) for job in jobs):
                 raise ValueError("Site Job cannot override shared Image")
-            requests = [self._job_request({**job, **shared}, client_id="plasma-web")
+            decoded_image = None
+            if "asset_base64" in shared:
+                encoded = shared["asset_base64"]
+                if not isinstance(encoded, str) or not encoded:
+                    raise ValueError("asset_base64 is required")
+                try:
+                    decoded_image = base64.b64decode(encoded, validate=True)
+                except ValueError as exc:
+                    raise ValueError("asset_base64 is invalid") from exc
+            requests = [self._job_request({**job, **shared}, client_id="plasma-web",
+                                          decoded_image=decoded_image)
                         for job in jobs]
             sites = [request.site_id for request in requests]
             if len(set(sites)) != len(sites):
                 raise ValueError("duplicate site_id in PPU Job command")
             if len({request.job_id for request in requests}) != len(requests):
                 raise ValueError("duplicate job_id in PPU Job command")
+            job_pre_dispatch = False
             self._json(HTTPStatus.ACCEPTED,
                        _run(self.client_factory().start_many(requests)))
         except Exception as exc:
-            self._error(exc)
+            self._error(exc, not_dispatched=job_pre_dispatch)
 
     @staticmethod
     def _read_map(body: dict[str, Any], map_data: Any) -> dict[str, Any]:

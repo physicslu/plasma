@@ -1117,6 +1117,12 @@ class SiteManager:
             self.output.write_state(request.job_id, worker._state_payload(runtime))
             lap("write_state")
             runtime.admission_timing_ms = timing
+            self.server_log.event(
+                "INFO", "job_queued", ppu_id=self.config.ppu.id,
+                facility_id=self.config.ppu.facility_id, job_id=request.job_id,
+                site_id=request.site_id, operation=request.operation.value,
+                execution_owner_kind=owner_kind, execution_owner_id=owner_id,
+                admission_timing_ms=timing)
             worker.enqueue(runtime)
         except Exception:
             self.registry.discard(request.job_id)
@@ -1133,18 +1139,6 @@ class SiteManager:
                        site_id=request.site_id,
                        duration_ms=round((time.monotonic() - enqueue_started) * 1000, 3),
                        admission_timing_ms=timing)
-        self.server_log.event(
-            "INFO",
-            "job_queued",
-            ppu_id=self.config.ppu.id,
-            facility_id=self.config.ppu.facility_id,
-            job_id=request.job_id,
-            site_id=request.site_id,
-            operation=request.operation.value,
-            execution_owner_kind=owner_kind,
-            execution_owner_id=owner_id,
-            admission_timing_ms=timing,
-        )
         return runtime.future
 
     async def submit(self, request: JobRequest) -> JobResult:

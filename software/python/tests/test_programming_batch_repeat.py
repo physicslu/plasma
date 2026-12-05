@@ -44,28 +44,27 @@ class ScriptedGateway(MultiplexGateway):
         with self.job_lock:
             if method == "POST" and path == "/api/jobs":
                 command = json.loads(kwargs["body"])
-                site = command["jobs"][0]["job_binding"]["site_id"]
-                queue = self.script.get(site) or ["success"]
-                final = queue.pop(0) if len(queue) > 1 else queue[0]
-                if final == "lost":
-                    self.posts.append({**command["jobs"][0], **{
-                        key: command[key] for key in ("image_asset", "asset_base64")
-                        if key in command}})
-                    raise TimeoutError("job POST response lost")
-                saved = dict(self.job_kwargs)
-                refusal = {"denied": "denied", "failed_safe": "failed_safe",
-                           "code_only": {"mode": "denied", "safety": None}}.get(final)
-                self.job_kwargs.update(
-                    job_final=("failed" if final == "unsafe" else
-                               "error" if refusal else final),
-                    safe_off=final != "unsafe", worker_refusal=refusal)
-                self.job_final = self.job_kwargs["job_final"]
-                try:
-                    return super().relay(method, path, **kwargs)
-                finally:
-                    self.job_kwargs.clear()
-                    self.job_kwargs.update(saved)
+                self._next_options = {}
+                for job in command["jobs"]:
+                    site = job["job_binding"]["site_id"]
+                    queue = self.script.get(site) or ["success"]
+                    final = queue.pop(0) if len(queue) > 1 else queue[0]
+                    refusal = {"denied": "denied", "failed_safe": "failed_safe",
+                               "code_only": {"mode": "denied", "safety": None}}.get(final)
+                    self._next_options[job["job_id"]] = dict(
+                        job_final=("failed" if final == "unsafe" else
+                                   "error" if refusal else final),
+                        safe_off=final != "unsafe", worker_refusal=refusal)
+                    if final == "lost":
+                        self.posts.extend({**item, **{
+                            key: command[key] for key in ("image_asset", "asset_base64")
+                            if key in command}} for item in command["jobs"])
+                        raise TimeoutError("job POST response lost")
+                return super().relay(method, path, **kwargs)
             return super().relay(method, path, **kwargs)
+
+    def _job_options(self, job):
+        return {**super()._job_options(job), **self._next_options[job["job_id"]]}
 
 
 class Session:
