@@ -572,18 +572,20 @@ class BundleProgrammingWorkflow:
         for run_id in [r for r in self._runs if r not in retained]:
             del self._runs[run_id]
 
-    def _update(self, run: _Run, **changes: Any) -> None:
+    def _update(self, run: _Run, *, persist: bool = True, **changes: Any) -> None:
         with self._lock:
             for key, value in changes.items():
                 setattr(run, key, value)
             run.updated_at = _now()
-            self._persist_locked()
+            if persist:
+                self._persist_locked()
 
-    def _step(self, run: _Run, name: str, result: str, **detail: Any) -> None:
+    def _step(self, run: _Run, name: str, result: str, *, persist: bool = True, **detail: Any) -> None:
         with self._lock:
             run.steps.append({"step": name, "result": result, "at": _now(), **detail})
             run.updated_at = _now()
-            self._persist_locked()
+            if persist:
+                self._persist_locked()
 
     # ------------------------------------------------------------------ helpers
     def _record(self, alias: str):
@@ -1793,7 +1795,7 @@ class BundleProgrammingWorkflow:
             signer = getattr(self.coordinator, "gateway_signer", None)
             if signer is not None and hasattr(client, "write_signer"):
                 client.write_signer = signer(run.alias)
-            self._update(run, state="preflight")
+            self._update(run, state="preflight", persist=False)
             session = self._batch_session(run.alias, plan.payload.get("execution_owner_id"))
             active = (session["assets"] if session is not None else
                       self._timed_bootstrap_read(run.alias, self.coordinator.assets, "assets"))
@@ -1801,7 +1803,7 @@ class BundleProgrammingWorkflow:
             if not (active.get("state") == "ACTIVE"
                     and active.get("asset_set_sha256") == expected_set):
                 raise _StepFailure("ACTIVE_SET_CHANGED_SINCE_PLAN")
-            self._update(run, state="submitting")
+            self._update(run, state="submitting", persist=False)
             started = self.monotonic() if os.environ.get("PLASMA_M0_TIMING") == "1" else None
             try:
                 ready = self._readiness(client, run.site,
@@ -1816,7 +1818,7 @@ class BundleProgrammingWorkflow:
             # submission, is the run's preflight. An earlier identical read
             # (two PPU HTTP calls and one full Active Set verification per
             # attempt) proved nothing this one does not prove later.
-            self._step(run, "PREFLIGHT", "PASS")
+            self._step(run, "PREFLIGHT", "PASS", persist=False)
             # The PPU itself must prove the Resources the Job is bound to.
             report = ready.get("active_resources")
             if not (isinstance(report, dict) and report.get("state") == "VERIFIED"
@@ -1832,12 +1834,11 @@ class BundleProgrammingWorkflow:
                     raise _StepFailure("PROVIDER_CAPABILITIES_NOT_CONFIRMED", outcome="BLOCKED") from exc
                 if plan.capabilities is None or caps.sha256 != plan.capabilities.sha256:
                     raise _StepFailure("PROVIDER_CAPABILITIES_CHANGED", outcome="BLOCKED")
-            self._step(run, "RESOURCE_REUSE", "PPU_VERIFIED",
+            self._step(run, "RESOURCE_REUSE", "PPU_VERIFIED", persist=False,
                        asset_set_sha256=expected_set,
                        resource_set_sha256=plan.resource_set_sha256,
                        generation=report.get("generation"))
             job_id = self._submit_once(run, plan, client)
-            self._update(run, state="running")
             job = self._poll_job(run, client, job_id)
             self._verify(run, plan, job, client)
         except _OutcomeUnknown as exc:
@@ -2151,6 +2152,7 @@ class BundleProgrammingWorkflow:
         if acknowledged:
             with self._lock:
                 for run, plan, job_id, state in acknowledged:
+                    run.state = "running"
                     run.job = {"job_id": job_id, "state": state}
                     run.steps.append({"step": f"{plan.operation.upper()}_SUBMIT",
                                       "result": "ACCEPTED", "at": _now(),
@@ -2536,7 +2538,7 @@ class BundleProgrammingWorkflow:
         if plan.operation == "read":
             self._step(run, "FETCH_READ_OUTPUT",
                        "PASS" if read_output and read_output["available"] else "FAIL",
-                       bytes=length, sha256=evidence.get("sha256"))
-        self._step(run, "VERIFY_RECEIPT", outcome, failed_checks=failed)
+                       persist=False, bytes=length, sha256=evidence.get("sha256"))
+        self._step(run, "VERIFY_RECEIPT", outcome, persist=False, failed_checks=failed)
         self._update(run, state="finished", outcome=outcome,
                      reason=None if not failed else failed[0], receipt=receipt)

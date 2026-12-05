@@ -2056,17 +2056,13 @@ class ProgrammingBatchCoordinator:
                 block = self._dispatch_block(batch, alias)
                 if block is not None:
                     return ("FAIL" if number > 1 else None), block
+                # Once this durable boundary is crossed, a crash must never
+                # treat a missing Run answer as proof that Start was unsent.
+                attempt["state"] = "starting"
                 unit["attempts"].append(attempt)
                 unit["status"] = "RUNNING"
                 batch["updated_at"] = _now()
                 # Journalled BEFORE the single start of this attempt.
-                self._persist_locked()
-                block = self._dispatch_block(batch, alias)
-                if block is not None:
-                    return ("FAIL" if number > 1 else None), block
-                # Once this durable boundary is crossed, a crash must never
-                # treat a missing Run answer as proof that Start was unsent.
-                attempt["state"] = "starting"
                 self._persist_locked()
             try:
                 with self._lock:
