@@ -28,8 +28,7 @@ proc fabric {name mi upstream} {
     connect_bd_intf_net [intf $upstream] [intf $name/S00_AXI]
     net ps7_0/FCLK_CLK0 $name/ACLK $name/S00_ACLK
     net reset_100m/peripheral_aresetn $name/ARESETN $name/S00_ARESETN
-    # Single 100 MHz AXI domain: no interconnect clock conversion. Native SPI
-    # crosses to its 50 MHz ext_spi_clk inside the AMD IP (Async_Clk=1 CDC).
+    # Fabric remains 100 MHz; each SPI crosses via its explicit async bridge.
     for {set m 0} {$m < $mi} {incr m} {
         set p [format M%02d $m]
         net ps7_0/FCLK_CLK0 $name/${p}_ACLK
@@ -71,26 +70,12 @@ net ps7_0/FCLK_RESET0_N reset_100m/ext_reset_in
 net one/dout reset_100m/aux_reset_in
 net zero/dout reset_100m/mb_debug_sys_rst
 set uart_clk {}
-set spi_clk {}
-if {[plasma_native::enabled $cfg uart] || [plasma_native::enabled $cfg spi]} {
+if {[plasma_native::enabled $cfg uart]} {
     create_bd_cell -type ip -vlnv xilinx.com:ip:clk_wiz:6.0 ref_clocks
-    set props [list CONFIG.PRIM_IN_FREQ 100 CONFIG.PRIM_SOURCE No_buffer CONFIG.USE_RESET false]
-    if {[plasma_native::enabled $cfg uart]} {
-        lappend props CONFIG.CLKOUT1_REQUESTED_OUT_FREQ 48
-        set uart_clk [pin ref_clocks/clk_out1]
-        if {[plasma_native::enabled $cfg spi]} {
-            lappend props CONFIG.CLKOUT2_USED true CONFIG.CLKOUT2_REQUESTED_OUT_FREQ 50
-        }
-    } else {
-        lappend props CONFIG.CLKOUT1_REQUESTED_OUT_FREQ 50
-    }
-    set_property -dict $props [get_bd_cells ref_clocks]
-    if {[plasma_native::enabled $cfg spi]} {
-        set spi_clk [pin ref_clocks/[expr {[plasma_native::enabled $cfg uart] ? "clk_out2" : "clk_out1"}]]
-    }
+    set_property -dict [list CONFIG.PRIM_IN_FREQ 100 CONFIG.PRIM_SOURCE No_buffer CONFIG.USE_RESET false CONFIG.CLKOUT1_REQUESTED_OUT_FREQ 48] [get_bd_cells ref_clocks]
+    set uart_clk [pin ref_clocks/clk_out1]
     net ps7_0/FCLK_CLK0 ref_clocks/clk_in1
     net ref_clocks/locked reset_100m/dcm_locked
-    # SPI ext_spi_clk: phase-related 50 MHz (100/2) from the same clocking wizard.
 } else {
     net one/dout reset_100m/dcm_locked
 }
@@ -121,6 +106,7 @@ for {set s 1} {$s <= $n} {incr s} {
     foreach protocol {SWD UART SPI IIC} {
         lappend params CONFIG.ENABLE_$protocol [dict get $cfg ENABLE_$protocol]
     }
+    lappend params CONFIG.ENABLE_SPI_CLOCK_GUARD [dict get $cfg ENABLE_SPI]
     set_property -dict $params [get_bd_cells $mux]
     bind_slave $mux $fab/M00_AXI [dict get $a gpio] 64K
     create_bd_cell -type module -reference site_native_signals $adapt
@@ -162,9 +148,15 @@ for {set s 1} {$s <= $n} {incr s} {
             incr m
         }
     }
+    if {[plasma_native::enabled $cfg spi]} {
+        dict set masters clkdiv [intf $fab/[format M%02d_AXI $m]]
+        incr m
+    } else {
+        net zero/dout $mux/clock_pending
+    }
     if {$m != [dict get $layout site_mi]} {error "SITE_FABRIC_COUNT_MISMATCH"}
     set native [plasma_native::create $cfg $s [pin ps7_0/FCLK_CLK0] [pin reset_100m/peripheral_aresetn] \
-        $uart_clk $spi_clk $masters [get_bd_addr_spaces ps7_0/Data]]
+        $uart_clk $masters [get_bd_addr_spaces ps7_0/Data]]
     if {[dict exists $native uart]} {
         set uart [dict get $native uart]
         net $uart/sout $adapt/uart_tx
@@ -177,6 +169,10 @@ for {set s 1} {$s <= $n} {incr s} {
     }
     if {[dict exists $native spi]} {
         set spi [dict get $native spi]
+        set div [dict get $native clkdiv]
+        set guard [dict get $native spi_bus]
+        net $div/clock_pending $mux/clock_pending
+        net $mux/clock_site_idle $guard/site_idle
         foreach {src dst} {sck_o spi_sck_o sck_t spi_sck_t io0_o spi_mosi_o io0_t spi_mosi_t ss_o spi_cs_o ss_t spi_cs_t} {
             net $spi/$src $adapt/$dst
         }
