@@ -350,13 +350,14 @@ No new database, schema, gate or production data migration.
 Baseline: RAO-5A.1 merge `c2091502e5b76845855b237c697b23d10298e2a3`.
 The Manager example configuration is Controller-owned at
 `controller/manager/config/manager.example.yaml`; operational configuration
-and persisted databases remain operator-local. The proposed canonical source
+and persisted databases remain operator-local. The canonical checkout source
 root for the existing `plasma_manager` package is `controller/manager/src/`.
 Keep the installed namespace, entry point, wheel/zipapp contracts and the
 existing PPU-side protocol mirrors. Do not use symlinks or duplicate modules
-as permanent import compatibility. The current source package is still in
-`software/python/plasma_manager` until its callers and artifact inputs move
-together. The existing wheelhouse stages packages by their logical namespace.
+as permanent import compatibility. All 21 Manager Python modules have been
+relocated from `software/python/plasma_manager` to
+`controller/manager/src/plasma_manager` with identical Git blob bytes and
+file modes. The existing wheelhouse stages packages by their logical namespace.
 The approved source mapping uses setuptools' explicit
 `[tool.setuptools.package-dir]` table in the existing distribution manifest.
 The wheelhouse, legacy Manager zipapp and Catalog/Controller exact-input
@@ -364,15 +365,16 @@ inventory consume this mapping; staging removes only this checkout-layout
 table and verifies all other manifest metadata is unchanged. Installed
 namespace and artifact membership remain flat. The mapping regression moves a
 Manager fixture, compares staged bytes and checks that mapped-source changes
-invalidate its exact-input key. Direct source consumers, source-only tests and
-CI routing must still migrate with the actual package. No CBO policy, cache
+invalidate its exact-input key. The known direct source consumers, source-only
+tests and equivalent CI trigger paths have been updated with the move;
+full candidate acceptance is still required. Manager observation and registry
+persistence move with the package, not with PPU Gateway durability. No CBO policy, cache
 algorithm, trust rule or PPU source inventory change is authorized.
 
 PERF-03R snapshot `e9874718ebd1b08a9044c8b593801950570dcc60` (#1658) remains
-independently owned. Its two Manager production edits map as follows (planned,
-not yet moved):
+independently owned. Its two Manager production edits map as follows:
 
-| Current repository path | Planned repository path |
+| Previous repository path | Canonical repository path |
 | --- | --- |
 | `software/python/plasma_manager/programming.py` | `controller/manager/src/plasma_manager/programming.py` |
 | `software/python/plasma_manager/programming_batch.py` | `controller/manager/src/plasma_manager/programming_batch.py` |
@@ -437,7 +439,7 @@ A synthetic parity regression verifies an unchanged logical source set has zero
 LOC delta across moves. Real code edits and retained external wrappers still
 count. Previously reported method-v1 measurements are historical evidence and
 are not overwritten; compare only like-for-like method-v2 results. RAO-5A.2 introduces method v3
-with the planned Manager source root and duplicate module detection. It reads
+with the Manager source root and duplicate module detection. It reads
 old and new paths from their original immutable revisions and compares them
 under the same method; historical method-v2 results remain unchanged.
 

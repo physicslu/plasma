@@ -399,6 +399,11 @@ def validate_component_build_boundaries() -> None:
     for event in ("pull_request", "push"):
         manager_example = "controller/manager/config/manager.example.yaml"
         assert routes(paths_for(read("python-tests.yml"), event), manager_example)
+        manager_source = "controller/manager/src/plasma_manager/asgi.py"
+        for workflow in ("python-tests.yml", "mock-cd.yml", "mock-cd-browser.yml", "repository-contracts.yml", "z2-ps-release.yml"):
+            assert routes(paths_for(read(workflow), event), manager_source), (workflow, event)
+        assert routes(paths_for(read("python-batch-stress.yml"), event),
+                      "controller/manager/src/plasma_manager/programming_batch.py")
         paths = paths_for(read("web-tests.yml"), event)
         assert not routes(paths, manager_example)
         assert "**" not in paths, "branch globs are not path globs"
@@ -507,7 +512,7 @@ def validate_component_job_scope() -> None:
             ("controller/packaging/tools/control-station-release.py", False, False),
             ("software/python/tests/test_unrelated.py", False, False),
             ("utilities/plasmactl/backends/plasmactl-integration", False, False),
-            ("software/python/plasma_manager/asgi.py", True, False),
+            ("controller/manager/src/plasma_manager/asgi.py", True, False),
             ("software/python/plasma_server/mock_ppu.py", True, False),
             ("software/python/plasma_web/catalog_sqlite_repository.py", True, False),
             ("controller/web/app/devices/ic-selector.tsx", False, True),
@@ -620,8 +625,8 @@ def main() -> int:
     require(batch_stress, "--plasma-ci-suite=batch-stress", owner="Batch Stress suite")
     require(batch_stress, "  workflow_dispatch:", owner="Batch Stress manual entry")
     for source_path in (
-        "software/python/plasma_manager/programming_batch.py",
-        "software/python/plasma_manager/programming.py",
+        "controller/manager/src/plasma_manager/programming_batch.py",
+        "controller/manager/src/plasma_manager/programming.py",
         "software/python/tests/test_programming_batch_repeat.py",
         "software/python/tests/test_programming_batch_coordinator.py",
     ):

@@ -7,8 +7,8 @@ const files = {
   ui: "../app/engineering/ppu-runtime-deployment.tsx",
   bff: "../../../controller/bff/src/bootstrap-bff.ts",
   route: "../app/api/manager/registry/[...path]/route.ts",
-  manager: "../../../software/python/plasma_manager/bootstrap.py",
-  server: "../../../software/python/plasma_manager/bootstrap_server.py",
+  manager: "../../../controller/manager/src/plasma_manager/bootstrap.py",
+  server: "../../../controller/manager/src/plasma_manager/bootstrap_server.py",
 };
 const read = async name => readFile(new URL(files[name], import.meta.url), "utf8");
 

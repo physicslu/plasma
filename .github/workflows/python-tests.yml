@@ -8,6 +8,7 @@ on:
       - ".gitignore"
       - ".clineignore"
       - "software/python/**"
+      - "controller/manager/src/**"
       - "controller/manager/config/manager.example.yaml"
       - "utilities/plasmactl/**"
       - "software/native/swd/**"
@@ -64,6 +65,7 @@ on:
       - ".gitignore"
       - ".clineignore"
       - "software/python/**"
+      - "controller/manager/src/**"
       - "controller/manager/config/manager.example.yaml"
       - "utilities/plasmactl/**"
       - "software/native/swd/**"
@@ -172,7 +174,7 @@ jobs:
           required=true
           if [ -n "$comparison" ] && changes="$(git diff --no-renames --name-only "$comparison" HEAD)"; then
             required=false
-            if printf '%s\n' "$changes" | grep -Eq '^(software/python/(plasma_(core|interfaces|handlers|opf|server|client|web|manager)/|pyproject\.toml$|README\.md$|tests/test_control_station_.*\.py$|tests/test_manager_asgi.*\.py$)|(controller/packaging/tools/control-station-runtime|controller/utilities/install/control-station-wheelhouse)\.py$|scripts/ci/(component-artifact-cache|merged-validation-evidence)\.py$|\.github/workflows/python-tests\.yml$)'; then
+            if printf '%s\n' "$changes" | grep -Eq '^(software/python/(plasma_(core|interfaces|handlers|opf|server|client|web|manager)/|pyproject\.toml$|README\.md$|tests/test_control_station_.*\.py$|tests/test_manager_asgi.*\.py$)|controller/manager/src/|(controller/packaging/tools/control-station-runtime|controller/utilities/install/control-station-wheelhouse)\.py$|scripts/ci/(component-artifact-cache|merged-validation-evidence)\.py$|\.github/workflows/python-tests\.yml$)'; then
               required=true
             fi
           fi

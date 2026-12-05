@@ -420,6 +420,7 @@ def test_controller_product_staging_excludes_source_qualification(tmp_path: Path
     source = tmp_path / "source"
     tool.stage_product_source(ROOT / "software/python", source)
     original = ROOT / "software/python"
+    sources = tool.package_sources(original)
     for relative in tool.ENGINEERING_ONLY_MODULES:
         assert (original / relative).is_file(), relative
         assert not (source / relative).exists(), relative
@@ -441,7 +442,8 @@ def test_controller_product_staging_excludes_source_qualification(tmp_path: Path
                      "plasma_web/configured_mock_provider.py",
                      "plasma_web/mock_runtime_settings.py",
                      "plasma_web/shared_image_mock_provider.py"):
-        assert (source / relative).read_bytes() == (original / relative).read_bytes()
+        package, filename = relative.split("/", 1)
+        assert (source / relative).read_bytes() == (sources[package] / filename).read_bytes()
     assert not (source / "demo").exists()
 
 
@@ -475,8 +477,17 @@ def test_controller_wheel_cache_key_ignores_source_qualification(tmp_path: Path,
     config = tomllib.loads((original / "pyproject.toml").read_text())
     for name in ("pyproject.toml", config["project"]["readme"]):
         shutil.copy2(original / name, project / name)
+    # Construct the old flat layout explicitly, even when the checkout is split.
+    # The production staging test above separately exercises the real checkout.
+    manifest = project / "pyproject.toml"
+    if config["tool"]["setuptools"].pop("package-dir", None) is not None:
+        import re
+        text, count = re.subn(r"(?ms)^\[tool\.setuptools\.package-dir\][ \t]*\n.*?(?=^\[|\Z)",
+                              "", manifest.read_text(encoding="utf-8"))
+        assert count == 1 and tomllib.loads(text) == config
+        manifest.write_text(text, encoding="utf-8")
     for package, directory in tool.package_sources(original).items():
-        shutil.copytree(directory, project / directory.relative_to(original),
+        shutil.copytree(directory, project / package,
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"))
     for name in ("controller/utilities/install/control-station-wheelhouse.py", "scripts/ci/component-artifact-cache.py"):
         path = repo / name
