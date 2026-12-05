@@ -9,7 +9,8 @@ from pathlib import Path
 from typing import Any
 
 from .errors import ErrorCode, PlasmaError
-from .models import JobResult, iso_now, validate_job_id, validate_site_id
+from .models import ErrorDetail, JobResult, iso_now, validate_job_id, validate_site_id
+from .enums import JobState, Operation
 
 
 def atomic_write_bytes(path: Path, data: bytes) -> None:
@@ -170,9 +171,13 @@ class OutputManager:
                 state = json.loads(state_path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
                 continue
-            if state.get("state") not in {"queued", "running"}:
+            if not isinstance(state, dict):
                 continue
-            state["state"] = "aborted"
+            if state.get("state") not in {JobState.QUEUED.value, JobState.RUNNING.value}:
+                continue
+            # A previous result may have been written before the last state
+            # update. An interrupted Job has no provable successful result.
+            state["state"] = JobState.ABORTED.value
             state["finished_at"] = iso_now()
             state["error"] = {
                 "error_code": ErrorCode.JOB_ABORTED.value,
@@ -180,6 +185,28 @@ class OutputManager:
                 "message": "job was incomplete when the server restarted",
                 "recoverable": False,
             }
+            try:
+                job_id = state["job_id"]
+                validate_job_id(job_id)
+                site_id = validate_site_id(state["site_id"])
+                operation = Operation(state["operation"])
+            except (KeyError, TypeError, ValueError, PlasmaError):
+                # Corrupt state stays unavailable to exact-ID recovery.
+                continue
+            if state_path.parent.name != job_id:
+                continue
+            result = JobResult(
+                job_id=job_id, site_id=site_id, operation=operation,
+                state=JobState.ABORTED, created_at=state.get("created_at") or "",
+                started_at=state.get("started_at"), finished_at=state["finished_at"],
+                error=ErrorDetail.from_exception(
+                    PlasmaError(ErrorCode.JOB_ABORTED,
+                                "job was incomplete when the server restarted"),
+                    site_id=site_id, job_id=job_id, operation=operation),
+            )
+            # Persist the terminal result first. A crash between writes leaves
+            # mismatched state/result, which the receipt route rejects.
+            self.write_result(result)
             atomic_write_json(state_path, state)
             recovered.append(str(state.get("job_id", state_path.parent.name)))
         return recovered

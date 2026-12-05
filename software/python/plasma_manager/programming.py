@@ -438,6 +438,10 @@ class BundleProgrammingWorkflow:
         # Volatile by design: a restarted Manager ends the Batch from its
         # journal; it never trusts or resumes an old Runtime reservation.
         self._batch_resources: dict[tuple[str, str], dict[str, Any]] = {}
+        # Batch lanes remain independent. This only gathers simultaneously
+        # ready submissions for one PPU command; no Site waits indefinitely.
+        self._submission_lock = threading.Lock()
+        self._submission_groups: dict[tuple[str, str, str], dict[str, Any]] = {}
         self._journal_failure: str | None = None
         self._control_failure: str | None = None
         self.shared_control_gate = None
@@ -845,7 +849,8 @@ class BundleProgrammingWorkflow:
 
     def begin_batch_resource(self, alias: str, owner_id: str,
                              resource_sha: str, site: int, *,
-                             observed: tuple | None = None) -> None:
+                             observed: tuple | None = None,
+                             dispatch_sites: int = 1) -> None:
         """One identity read (or the one ``activate_batch_resource`` just made),
         then atomic PPU reservation on that identity."""
         active, ppu_id, report = observed or self._batch_resource_identity(alias, site)
@@ -865,7 +870,9 @@ class BundleProgrammingWorkflow:
                 type(reservation.get("token")) is not str or
                 type(reservation.get("epoch")) is not str):
             raise ProgrammingError(503, "resource_reservation_untrusted", "PPU reservation identity invalid")
-        self._batch_resources[(owner_id, alias)] = {"assets": active, "reservation": reservation}
+        self._batch_resources[(owner_id, alias)] = {
+            "assets": active, "reservation": reservation,
+            "dispatch_sites": dispatch_sites}
 
     def renew_batch_resource(self, alias: str, owner_id: str) -> None:
         session = self._batch_session(alias, owner_id)
@@ -1961,29 +1968,67 @@ class BundleProgrammingWorkflow:
         payload["resource_reservation_token"] = session["reservation"]["token"]
         if plan.payload.get("mock_runtime") is not None:
             payload["mock_runtime"] = plan.payload["mock_runtime"]
-        if plan.image is not None:
-            payload["image_asset"] = plan.image_asset
-            payload["asset_base64"] = base64.b64encode(plan.image).decode("ascii")
-        command = {"jobs": [{key: value for key, value in payload.items()
-                             if key not in {"image_asset", "asset_base64"}}]}
-        for key in ("image_asset", "asset_base64"):
-            if key in payload:
-                command[key] = payload[key]
-        if not self.gate.try_begin_managed_write(run.alias):
+        # A Batch reservation supplies the maximum number of initially ready
+        # lanes. A short bounded gather window never waits for an unready Site.
+        key = (run.alias, payload["execution_owner_id"],
+               json.dumps(plan.image_asset, sort_keys=True) if plan.image is not None else "")
+        with self._submission_lock:
+            group = self._submission_groups.get(key)
+            leader = group is None
+            if leader:
+                group = {"entries": [], "ready": threading.Event(),
+                         "done": threading.Event(), "results": {}}
+                self._submission_groups[key] = group
+            group["entries"].append((run, plan, payload, client))
+            if len(group["entries"]) >= min(32, session.get("dispatch_sites", 1)):
+                group["ready"].set()
+        if leader:
+            if session.get("dispatch_sites", 1) > 1:
+                group["ready"].wait(0.075)
+            with self._submission_lock:
+                self._submission_groups.pop(key, None)
+                entries = list(group["entries"])
+            try:
+                group["results"] = self._dispatch_job_command(entries)
+            except Exception as exc:
+                group["results"] = {entry[0].run_id: exc for entry in entries}
+            finally:
+                group["done"].set()
+        else:
+            group["done"].wait()
+        outcome = group["results"][run.run_id]
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    def _dispatch_job_command(self, entries: list[tuple[Any, Any, dict[str, Any], Any]]) -> dict[str, Any]:
+        """Persist every intent, send one shared Image, judge each Site's ACK."""
+        alias = entries[0][0].alias
+        if not self.gate.try_begin_managed_write(alias):
             raise _StepFailure("PPU_PLATFORM_MAINTENANCE_STARTING", outcome="BLOCKED")
         try:
             with self._lock:
                 self._check_shared_control()
-                if self._unknown_latched(run.alias) is not None:
+                if self._unknown_latched(alias) is not None:
                     raise _StepFailure("OUTCOME_UNKNOWN_UNRESOLVED", outcome="BLOCKED")
-                # Submission commits under the same lock as the global latch.
-                # After this durable point it is possibly sent, never resent.
-                self._update(run, job_submission_count=1,
-                             job={"job_id": payload["job_id"], "state": "submission_intent"})
-            submit_started = (self.monotonic()
-                              if os.environ.get("PLASMA_M0_TIMING") == "1" else None)
+                sites = [run.site for run, _, _, _ in entries]
+                if len(sites) != len(set(sites)):
+                    raise _StepFailure("DUPLICATE_SITE_SUBMISSION", outcome="BLOCKED")
+                for run, plan, payload, _ in entries:
+                    self._update(run, job_submission_count=1, job={
+                        "job_id": payload["job_id"], "site_id": run.site,
+                        "plan_id": plan.plan_id,
+                        "job_binding_sha256": plan.binding_sha256,
+                        "batch_id": payload["execution_owner_id"],
+                        "state": "submission_intent"})
+            command = {"jobs": [payload for _, _, payload, _ in entries]}
+            image = entries[0][1].image
+            if image is not None:
+                command["image_asset"] = entries[0][1].image_asset
+                command["asset_base64"] = base64.b64encode(image).decode("ascii")
+            started = self.monotonic()
             try:
-                status, _headers, body = client.relay(
+                status, _headers, body = entries[0][3].relay(
                     "POST", "/api/jobs",
                     headers={"Accept": "application/json", "Content-Type": "application/json"},
                     body=json.dumps(command, sort_keys=True).encode("utf-8"),
@@ -1991,41 +2036,46 @@ class BundleProgrammingWorkflow:
             except Exception as exc:
                 raise _OutcomeUnknown("JOB_SUBMISSION_OUTCOME_UNKNOWN_DO_NOT_RESUBMIT") from exc
             finally:
-                if submit_started is not None:
-                    _m0_timing("manager_submit_http", run_id=run.run_id,
-                               plan_id=plan.plan_id, ppu_alias=run.alias, site_id=run.site,
-                               duration_ms=round((self.monotonic() - submit_started) * 1000, 3))
+                _m0_timing("manager_submit_http", ppu_alias=alias,
+                           site_ids=sites, jobs_per_command=len(entries),
+                           duration_ms=round((self.monotonic() - started) * 1000, 3))
         finally:
-            self.gate.end_managed_write(run.alias)
+            self.gate.end_managed_write(alias)
         if status != 202:
             if 400 <= status < 500:
                 raise _StepFailure(f"JOB_SUBMISSION_REJECTED_HTTP_{status}")
             raise _OutcomeUnknown(f"JOB_SUBMISSION_HTTP_{status}_DO_NOT_RESUBMIT")
         try:
             admissions = json.loads(body).get("admissions")
-            if (not isinstance(admissions, list) or len(admissions) != 1
-                    or admissions[0].get("site_id") != run.site):
-                raise ValueError("PPU admission identity is untrusted")
-            if admissions[0].get("accepted") is False:
-                raise _StepFailure("JOB_SUBMISSION_REJECTED_BY_PPU")
-            if admissions[0].get("accepted") is not True:
-                raise ValueError("PPU admission verdict is missing")
-            job = admissions[0].get("job")
-            job_id = job["job_id"]
-            if (type(job_id) is not str or job_id != payload["job_id"]
-                    or admissions[0].get("job_id") != job_id
+            if not isinstance(admissions, list):
+                raise ValueError("admissions missing")
+        except (TypeError, ValueError, AttributeError) as exc:
+            raise _OutcomeUnknown("JOB_ADMISSION_MALFORMED_DO_NOT_RESUBMIT") from exc
+        results: dict[str, Any] = {}
+        for run, plan, payload, _ in entries:
+            matches = [row for row in admissions if isinstance(row, dict)
+                       and row.get("site_id") == run.site]
+            if len(matches) != 1 or matches[0].get("job_id") != payload["job_id"]:
+                results[run.run_id] = _OutcomeUnknown("JOB_ADMISSION_IDENTITY_UNKNOWN_DO_NOT_RESUBMIT")
+                continue
+            row = matches[0]
+            if row.get("accepted") is False:
+                results[run.run_id] = _StepFailure("JOB_SUBMISSION_REJECTED_BY_PPU")
+                continue
+            job = row.get("job")
+            if (row.get("accepted") is not True or not isinstance(job, dict)
+                    or job.get("job_id") != payload["job_id"]
                     or job.get("site_id") != run.site):
-                raise ValueError
-        except _StepFailure:
-            raise
-        except Exception as exc:
-            raise _OutcomeUnknown("JOB_ID_UNKNOWN_DO_NOT_RESUBMIT") from exc
-        _m0_timing("manager_submit_ack", run_id=run.run_id,
-                   plan_id=plan.plan_id, job_id=job_id,
-                   ppu_alias=run.alias, site_id=run.site)
-        self._update(run, job={"job_id": job_id, "state": job.get("state")})
-        self._step(run, f"{plan.operation.upper()}_SUBMIT", "ACCEPTED", job_id=job_id)
-        return job_id
+                results[run.run_id] = _OutcomeUnknown("JOB_ID_UNKNOWN_DO_NOT_RESUBMIT")
+                continue
+            job_id = payload["job_id"]
+            _m0_timing("manager_submit_ack", run_id=run.run_id,
+                       plan_id=plan.plan_id, job_id=job_id,
+                       ppu_alias=run.alias, site_id=run.site)
+            self._update(run, job={"job_id": job_id, "state": job.get("state")})
+            self._step(run, f"{plan.operation.upper()}_SUBMIT", "ACCEPTED", job_id=job_id)
+            results[run.run_id] = job_id
+        return results
 
     def _poll_job(self, run: _Run, client: Any, job_id: str) -> dict[str, Any]:
         deadline = self.monotonic() + self.job_deadline_s

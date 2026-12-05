@@ -1730,7 +1730,8 @@ class ProgrammingBatchCoordinator:
             try:
                 self.workflow.begin_batch_resource(alias, owner_id, resource_sha,
                                                    target["site_ids"][0],
-                                                   observed=observed.get(alias))
+                                                   observed=observed.get(alias),
+                                                   dispatch_sites=len(target["site_ids"]))
                 reserved.append(alias)
             except Exception as exc:
                 refuse(alias, exc)

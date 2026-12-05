@@ -137,25 +137,35 @@ class MultiplexGateway(FakeGateway):
                 return self._resp(status, payload)
             if method == 'POST' and path == '/api/jobs':
                 command = json.loads(kwargs['body'])
-                assert len(command['jobs']) == 1
-                options = dict(self.job_kwargs)
-                if isinstance(self.job_final, list):
-                    options['job_final'] = self.job_final[min(len(self.posts), len(self.job_final) - 1)]
-                child = FakeGateway(**options)
-                job_id = command['jobs'][0]['job_id']
-                child._job_id = lambda: job_id
-                # Keep possibly-sent posts even when the answer is lost.
-                self.posts.append({**command['jobs'][0],
-                                   **{key: command[key] for key in ('image_asset', 'asset_base64')
-                                      if key in command}})
-                self.jobs[job_id] = child
-                return child.relay(method, path, **kwargs)
+                admissions = []
+                for job in command['jobs']:
+                    options = self._job_options(job)
+                    if isinstance(self.job_final, list):
+                        options['job_final'] = self.job_final[min(len(self.posts), len(self.job_final) - 1)]
+                    child = FakeGateway(**options)
+                    job_id = job['job_id']
+                    child._job_id = lambda job_id=job_id: job_id
+                    # Keep possibly-sent posts even when the answer is lost.
+                    self.posts.append({**job,
+                                       **{key: command[key] for key in ('image_asset', 'asset_base64')
+                                          if key in command}})
+                    self.jobs[job_id] = child
+                    single = {**command, 'jobs': [job]}
+                    status, headers, raw = child.relay(
+                        method, path, **{**kwargs, 'body': json.dumps(single).encode()})
+                    if status != 202:
+                        return status, headers, raw
+                    admissions.extend(json.loads(raw)['admissions'])
+                return self._resp(202, {'admissions': admissions})
             if method == 'GET' and path.startswith('/api/status?job='):
                 child = self.jobs[path.split('=', 1)[1]]
                 result = child.relay(method, path, **kwargs)
                 self.polls += 1
                 return result
             return super().relay(method, path, **kwargs)
+
+    def _job_options(self, job):
+        return dict(self.job_kwargs)
 
 
 def rig(tmp_path, *, aliases=("z2",), sites=(2, 3), spawn_batch=None, per_alias=None,
@@ -314,6 +324,33 @@ def test_two_ppus_each_run_their_own_sites(tmp_path):
                      "attempt": 1},
                     {"batch_id": batch["batch_id"], "ppu_alias": "z2b", "site_id": 2, "cycle": 1,
                      "attempt": 1}]
+
+
+def test_shared_command_keeps_each_site_admission_independent(tmp_path):
+    batches, workflow, gateways, _ = rig(tmp_path)
+    gateway = gateways["z2"]
+    relay = gateway.relay
+    commands = []
+
+    def reject_one(method, path, **kwargs):
+        status, headers, raw = relay(method, path, **kwargs)
+        if method == "POST" and path == "/api/jobs":
+            command = json.loads(kwargs["body"])
+            commands.append(command)
+            response = json.loads(raw)
+            for admission in response["admissions"]:
+                if admission["site_id"] == 3:
+                    admission.update(accepted=False, job=None)
+            return status, headers, json.dumps(response).encode()
+        return status, headers, raw
+
+    gateway.relay = reject_one
+    started = batches.start_batch(with_start(workflow, [one("z2", 2, 3)]))
+    batch = batches.status_batch(started["batch"]["batch_id"])["batch"]
+    assert len(commands) == 1 and len(commands[0]["jobs"]) == 2
+    assert units_of(batch) == [("z2", 2, "PASS", "FINISHED"),
+                               ("z2", 3, "FAIL", "FINISHED")]
+    assert batch["units"][1]["attempts"][0]["reason"] == "JOB_SUBMISSION_REJECTED_BY_PPU"
 
 
 def test_repeat_100_keeps_one_pre_start_sync(tmp_path):

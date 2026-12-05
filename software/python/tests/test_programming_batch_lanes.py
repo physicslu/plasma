@@ -25,6 +25,7 @@ class EventGateway(MultiplexGateway):
         self.release = {s: threading.Event() for s in sites}
         self.observed = {s: threading.Event() for s in sites}
         self.jobs, self.active, self.finals = {}, {}, {}
+        self.commands = []
         self.unknown = set()
         self.max_active = 0
         self.before_post = None
@@ -38,34 +39,38 @@ class EventGateway(MultiplexGateway):
     def relay(self, method, path, **kw):
         if method == "POST" and path == "/api/jobs":
             command = json.loads(kw["body"])
-            assert len(command["jobs"]) == 1
-            post = {**command["jobs"][0],
-                    **{key: command[key] for key in ("image_asset", "asset_base64")
-                       if key in command}}
-            site = post["site_id"]
-            if self.before_post:
-                self.before_post(post)
-            with self.lock:
-                assert site not in self.active, "same Site overlapped"
-                owner = post["execution_owner_id"]
-                assert all(o == owner for o in self.active.values()), "foreign lease owner"
-                child = FakeGateway(image=image(), coordinator=self.coordinator,
-                                    resource_for=self.resource_for,
-                                    job_final=self.finals.get(site, "success"),
-                                    safe_off=self.safe_off_by_site.get(site, True))
-                child.worker_failure = self.worker_failure_by_site.get(site, False)
-                job_id = post["job_id"]
-                child._job_id = lambda: job_id
-                child.relay(method, path, **kw)
-                self.jobs[job_id] = child
-                self.posts.append(post)
-                self.active[site] = owner
-                self.max_active = max(self.max_active, len(self.active))
-                self.submitted[site].set()
-            if site in self.unknown:
+            self.commands.append(command)
+            admissions = []
+            for job in command["jobs"]:
+                post = {**job,
+                        **{key: command[key] for key in ("image_asset", "asset_base64")
+                           if key in command}}
+                site = post["site_id"]
+                if self.before_post:
+                    self.before_post(post)
+                with self.lock:
+                    assert site not in self.active, "same Site overlapped"
+                    owner = post["execution_owner_id"]
+                    assert all(o == owner for o in self.active.values()), "foreign lease owner"
+                    child = FakeGateway(image=image(), coordinator=self.coordinator,
+                                        resource_for=self.resource_for,
+                                        job_final=self.finals.get(site, "success"),
+                                        safe_off=self.safe_off_by_site.get(site, True))
+                    child.worker_failure = self.worker_failure_by_site.get(site, False)
+                    job_id = post["job_id"]
+                    child._job_id = lambda job_id=job_id: job_id
+                    single = {**command, "jobs": [job]}
+                    child.relay(method, path, **{**kw, "body": json.dumps(single).encode()})
+                    self.jobs[job_id] = child
+                    self.posts.append(post)
+                    self.active[site] = owner
+                    self.max_active = max(self.max_active, len(self.active))
+                    self.submitted[site].set()
+                admissions.append({"site_id": site, "job_id": job_id,
+                    "accepted": True, "job": {"job_id": job_id, "site_id": site, "state": "queued"}})
+            if any(job["site_id"] in self.unknown for job in command["jobs"]):
                 raise TimeoutError("lost POST answer; never resend")
-            return self._resp(202, {"admissions": [{"site_id": site, "job_id": job_id,
-                "accepted": True, "job": {"job_id": job_id, "site_id": site, "state": "queued"}}]})
+            return self._resp(202, {"admissions": admissions})
         if method == "GET" and path.startswith("/api/status?job="):
             child = self.jobs[path.split("=", 1)[1]]
             site = child.posts[0]["site_id"]
@@ -178,6 +183,11 @@ def test_independent_sites_overlap_and_persist_terminal_updates(tmp_path, count)
     finally:
         batch = h.finish()
     assert batch["counts"]["pass"] == count
+    assert len(gateway.commands) == 1
+    assert len(gateway.commands[0]["jobs"]) == count
+    assert "image_asset" in gateway.commands[0]
+    assert "asset_base64" in gateway.commands[0]
+    assert all("asset_base64" not in job for job in gateway.commands[0]["jobs"])
     assert batch["counts"]["attempts"] == count
     stored = json.loads((tmp_path / "batches.json").read_text())["batches"][0]
     assert [u["outcome"] for u in stored["units"]] == ["PASS"] * count

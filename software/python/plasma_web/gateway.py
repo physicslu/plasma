@@ -143,6 +143,7 @@ class PlasmaWebHandler(base.PlasmaWebHandler):
         *,
         client_id: str,
         default_timeout_s: float = 30.0,
+        decoded_image: bytes | None = None,
     ):
         normalized = dict(body)
         raw_target_device = normalized.pop("target_device", None)
@@ -158,6 +159,7 @@ class PlasmaWebHandler(base.PlasmaWebHandler):
             normalized,
             client_id=client_id,
             default_timeout_s=default_timeout_s,
+            decoded_image=decoded_image,
         )
         if execution_owner_id is not None:
             request = replace(

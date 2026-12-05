@@ -10,6 +10,7 @@ from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
+from plasma_core.job_logging import OutputManager
 from plasma_web.gateway import PlasmaWebHandler
 
 
@@ -167,6 +168,38 @@ class WebGatewayTests(unittest.TestCase):
         status, payload, _ = self.request("GET", f"/api/jobs/{job_id}/receipt")
         self.assertEqual(status, 400)
         self.assertFalse(payload["ok"])
+
+    def test_terminal_receipt_accepts_timeout_and_restart_aborted(self):
+        for state_name in ("timeout", "aborted"):
+            with self.subTest(state=state_name):
+                job_id = f"receipt-{state_name}-1"
+                directory = self.output_root / job_id
+                directory.mkdir(exist_ok=True)
+                state = {"job_id": job_id, "site_id": 1, "operation": "programming",
+                         "state": state_name, "job_binding": {"job_binding_sha256": "b" * 64}}
+                result = {"job_id": job_id, "site_id": 1, "operation": "programming",
+                          "state": state_name, "error": {"error_code": "E9002"}}
+                (directory / "job_state.json").write_text(json.dumps(state))
+                (directory / "result.json").write_text(json.dumps(result))
+                status, payload, _ = self.request("GET", f"/api/jobs/{job_id}/receipt")
+                self.assertEqual(status, 200)
+                self.assertEqual(payload["job"]["state"], state_name)
+
+        job_id = "receipt-restart-aborted-1"
+        directory = self.output_root / job_id
+        directory.mkdir(exist_ok=True)
+        state = {"job_id": job_id, "site_id": 1, "operation": "programming",
+                 "state": "running", "job_binding": {"job_binding_sha256": "c" * 64}}
+        (directory / "job_state.json").write_text(json.dumps(state))
+        # Simulate a crash between result and terminal state writes.
+        (directory / "result.json").write_text(json.dumps({
+            "job_id": job_id, "site_id": 1, "operation": "programming", "state": "success"}))
+        self.assertEqual(OutputManager(self.output_root).recover_incomplete(), [job_id])
+        status, payload, _ = self.request("GET", f"/api/jobs/{job_id}/receipt")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["job"]["state"], "aborted")
+        self.assertEqual(payload["job"]["result"]["state"], "aborted")
+        self.assertEqual(payload["job"]["job_binding"], state["job_binding"])
 
     def test_verify_requires_programming_asset(self):
         status, payload, _ = self.request(
