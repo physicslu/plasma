@@ -5,7 +5,7 @@ import test from "node:test";
 const files = {
   api: "../app/engineering/ppu-bootstrap-api.ts",
   ui: "../app/engineering/ppu-runtime-deployment.tsx",
-  bff: "../app/api/manager/bootstrap-bff.ts",
+  bff: "../../../controller/bff/src/bootstrap-bff.ts",
   route: "../app/api/manager/registry/[...path]/route.ts",
   manager: "../../python/plasma_manager/bootstrap.py",
   server: "../../python/plasma_manager/bootstrap_server.py",

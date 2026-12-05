@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import ts from "typescript";
 
-const source = await readFile(new URL("../app/api/manager/manager-bff.ts", import.meta.url), "utf8");
+const source = await readFile(new URL("../../../controller/bff/src/manager-bff.ts", import.meta.url), "utf8");
 const compiled = ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
 }).outputText;
@@ -85,7 +85,7 @@ test("public visitor session is exclusive and its cookie is server-issued", asyn
     clearTimeout(globalThis.__plasmaPublicDemoSession?.timer);
     delete globalThis.__plasmaPublicDemoSession;
   });
-  const sessionSource = await readFile(new URL("../app/public-demo-session.ts", import.meta.url), "utf8");
+  const sessionSource = await readFile(new URL("../../../controller/bff/src/public-demo-session.ts", import.meta.url), "utf8");
   const sessionCode = ts.transpileModule(sessionSource, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
   }).outputText;
@@ -113,7 +113,7 @@ test("idle reset excludes late and in-flight mutations and preserves unknown out
     if (savedManager === undefined) delete process.env.PLASMA_MANAGER_API_URL;
     else process.env.PLASMA_MANAGER_API_URL = savedManager;
   });
-  const sessionSource = await readFile(new URL("../app/public-demo-session.ts", import.meta.url), "utf8");
+  const sessionSource = await readFile(new URL("../../../controller/bff/src/public-demo-session.ts", import.meta.url), "utf8");
   const sessionCode = ts.transpileModule(sessionSource, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
   }).outputText;

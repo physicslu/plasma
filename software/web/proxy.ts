@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { admitPublicDemoVisitor, PUBLIC_DEMO_SESSION_COOKIE, publicDemoSessionCookie } from "./app/public-demo-session";
+import { admitPublicDemoVisitor, PUBLIC_DEMO_SESSION_COOKIE, publicDemoSessionCookie } from "../../controller/bff/src/public-demo-session";
 
 export function proxy(request: NextRequest): NextResponse {
   if (process.env.PLASMA_PUBLIC_MOCK_DEMO !== "1") return NextResponse.next();

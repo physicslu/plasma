@@ -1,5 +1,5 @@
 import { managerApiBase, managerRoutingRequired, publicMockAliasAllowed, publicMockDemo, publicMockDenied, validPpuAlias } from "./manager-bff";
-import { beginPublicDemoMutation, publicDemoMutationDenied, recordPublicDemoBatch, setPublicDemoSubmissionUncertain } from "../../public-demo-session";
+import { beginPublicDemoMutation, publicDemoMutationDenied, recordPublicDemoBatch, setPublicDemoSubmissionUncertain } from "./public-demo-session";
 import {
   hasMaintenanceCapability,
   issueMaintenanceCapabilityCookie,

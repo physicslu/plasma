@@ -5,11 +5,11 @@ import test from "node:test";
 const workspace = await readFile(new URL("../app/workspace-session.tsx", import.meta.url), "utf8");
 const plasmaApi = await readFile(new URL("../app/plasma-api.ts", import.meta.url), "utf8");
 const gatewayTransport = await readFile(new URL("../app/gateway-transport.ts", import.meta.url), "utf8");
-const managerBff = await readFile(new URL("../app/api/manager/manager-bff.ts", import.meta.url), "utf8");
+const managerBff = await readFile(new URL("../../../controller/bff/src/manager-bff.ts", import.meta.url), "utf8");
 const managedRoute = await readFile(new URL("../app/api/manager/ppu/[...path]/route.ts", import.meta.url), "utf8");
 const managedConfig = await readFile(new URL("../app/api/manager/ppu/route.ts", import.meta.url), "utf8");
 const communicationHealth = await readFile(new URL("../app/fleet/communication-health.ts", import.meta.url), "utf8");
-const bootstrapBff = await readFile(new URL("../app/api/manager/bootstrap-bff.ts", import.meta.url), "utf8");
+const bootstrapBff = await readFile(new URL("../../../controller/bff/src/bootstrap-bff.ts", import.meta.url), "utf8");
 const layout = await readFile(new URL("../app/layout.tsx", import.meta.url), "utf8");
 const macConsoleLauncher = await readFile(new URL("../../../controller/packaging/macos/run-console.sh", import.meta.url), "utf8");
 

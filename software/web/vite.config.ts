@@ -1,5 +1,6 @@
 import vinext from "vinext";
-import { defineConfig } from "vite";
+import { defineConfig, searchForWorkspaceRoot } from "vite";
+import { fileURLToPath } from "node:url";
 import hostingConfig from "./.openai/hosting.json";
 import { sites } from "./build/sites-vite-plugin";
 import { buildIdentityForVite } from "./build/build-identity.mjs";
@@ -76,6 +77,7 @@ export default defineConfig(async ({ command }) => {
 
   return {
     server: {
+      fs: { allow: [searchForWorkspaceRoot(process.cwd()), fileURLToPath(new URL("../../controller/bff/", import.meta.url))] },
       host: "0.0.0.0",
       // Both names terminate at the same SWPC Web runtime. The public name is
       // a Preview/Mock ingress only; it must never become a Browser-owned

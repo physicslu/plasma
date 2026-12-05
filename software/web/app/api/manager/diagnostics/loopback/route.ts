@@ -1,4 +1,4 @@
-import { relayManagerPpuRequest } from "../../manager-bff";
+import { relayManagerPpuRequest } from "../../../../../../../controller/bff/src/manager-bff";
 
 function json(status: number, payload: object): Response {
   return Response.json(payload, {

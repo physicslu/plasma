@@ -8,7 +8,7 @@ const files = {
   deploymentPage: new URL("engineering/ppu-runtime-deployment-page.tsx", root),
   deployment: new URL("engineering/ppu-runtime-deployment.tsx", root),
   api: new URL("engineering/ppu-bootstrap-api.ts", root),
-  bff: new URL("api/manager/bootstrap-bff.ts", root),
+  bff: new URL("../../../controller/bff/src/bootstrap-bff.ts", import.meta.url),
   route: new URL("api/manager/registry/[...path]/route.ts", root),
   managerServer: new URL("../../python/plasma_manager/server.py", import.meta.url),
   bootstrapServer: new URL("../../python/plasma_manager/bootstrap_server.py", import.meta.url),

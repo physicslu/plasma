@@ -263,9 +263,9 @@ def console_inputs(repo):
             "Console cache initially qualified only on Linux x86_64")
     web = repo / "software/web"
     require(not any(web.glob(".env*")), "local Web environment is not cache eligible")
-    require(not git(repo, "ls-files", "--others", "--exclude-standard", "--", "software/web").strip(),
+    require(not git(repo, "ls-files", "--others", "--exclude-standard", "--", "software/web", "controller/bff/src").strip(),
             "untracked Web source is not cache eligible")
-    paths = git(repo, "ls-files", "-z", "--", "software/web").decode().strip("\0").split("\0")
+    paths = git(repo, "ls-files", "-z", "--", "software/web", "controller/bff/src").decode().strip("\0").split("\0")
     paths.extend(["release/product.json", "scripts/ci/component-artifact-cache.py",
                   "scripts/control-station-runtime.py", ".github/workflows/control-station-runtime.yml"])
     with tempfile.TemporaryDirectory(prefix="console-input-env-") as temporary:

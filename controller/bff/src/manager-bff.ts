@@ -252,7 +252,7 @@ async function relayManagerRequest(
     }
     if (publicMockDemo() && bodyAllowed) {
       // Load the demo-only gate only on a public mutation, not on product reads.
-      const { beginPublicDemoMutation, publicDemoMutationDenied } = await import("../../public-demo-session");
+      const { beginPublicDemoMutation, publicDemoMutationDenied } = await import("./public-demo-session");
       const lease = beginPublicDemoMutation(request);
       if (!lease) return publicDemoMutationDenied();
       releaseMutation = lease;

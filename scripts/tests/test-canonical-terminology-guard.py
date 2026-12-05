@@ -39,6 +39,7 @@ GENERATED_SEGMENTS = {
 PRODUCTION_PREFIXES = (
     "software/python/",
     "software/web/",
+    "controller/bff/src/",
 )
 
 CODE_SUFFIXES = {".py", ".js", ".jsx", ".ts", ".tsx"}
@@ -89,6 +90,7 @@ def current_tree_findings() -> list[tuple[str, int, str]]:
 
 def self_test() -> None:
     assert checked_path("software/web/app/engineering/new-feature.ts")
+    assert checked_path("controller/bff/src/manager-bff.ts")
     assert checked_path("software/python/plasma_server/site_worker.py")
     assert not checked_path("software/web/package-lock.json")
     assert not checked_path("software/python/tests/test_protocol.py")

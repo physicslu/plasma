@@ -6,7 +6,7 @@ const root = new URL("../", import.meta.url);
 const read = path => readFile(new URL(path, root), "utf8");
 
 test("BFF allowlists only the PPU-scoped run status / acknowledge routes; no single plan or run", async () => {
-  const bff = await read("app/api/manager/bootstrap-bff.ts");
+  const bff = await read("../../controller/bff/src/bootstrap-bff.ts");
   // U2: the single plan + run retired; every Job is a Manager Batch attempt.
   assert.doesNotMatch(bff, /\/\^programming\\\/plans\$\//);
   assert.doesNotMatch(bff, /\/\^programming\\\/runs\$\//);

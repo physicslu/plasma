@@ -372,6 +372,9 @@ def validate_component_build_boundaries() -> None:
         assert routes(paths, "utilities/plasmactl/backends/plasmactl-integration")
         assert not routes(paths, "scripts/plasmactl"), (event, paths)
         assert routes(paths, "software/web/app/devices/ic-selector.tsx")
+        assert routes(paths, "controller/bff/src/manager-bff.ts")
+        for mock_workflow in ("mock-cd.yml", "mock-cd-browser.yml"):
+            assert routes(paths_for(read(mock_workflow), event), "controller/bff/src/manager-bff.ts")
         catalog_paths = paths_for(read("python-icpn-sqlite.yml"), event)
         for path in catalog:
             assert routes(catalog_paths, path), f"{event}: excluded PS module lacks Catalog owner: {path}"

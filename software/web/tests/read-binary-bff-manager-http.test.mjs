@@ -18,7 +18,7 @@ import test, { after, before } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import ts from "typescript";
 
-const bffDir = new URL("../app/api/manager/", import.meta.url);
+const bffDir = new URL("../../../controller/bff/src/", import.meta.url);
 const fixture = fileURLToPath(new URL("./fixtures/manager-read-output-server.py", import.meta.url));
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 
@@ -39,9 +39,9 @@ async function loadBff() {
     });
     await writeFile(join(workDir, `${name}.mjs`),
       outputText.replace('"./manager-bff"', '"./manager-bff.mjs"')
-        .replace('"../../public-demo-session"', '"./public-demo-session.mjs"'));
+        .replace('"./public-demo-session"', '"./public-demo-session.mjs"'));
   }
-  const sessionSource = await readFile(new URL("../app/public-demo-session.ts", import.meta.url), "utf8");
+  const sessionSource = await readFile(new URL("../../../controller/bff/src/public-demo-session.ts", import.meta.url), "utf8");
   await writeFile(join(workDir, "public-demo-session.mjs"), ts.transpileModule(sessionSource, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   }).outputText);

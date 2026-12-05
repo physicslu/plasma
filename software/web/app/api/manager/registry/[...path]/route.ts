@@ -1,11 +1,11 @@
 import { requireManagerRegistryContractVersion } from "../../../../manager-contract";
-import { relayManagerBootstrapRequest } from "../../bootstrap-bff";
-import { hasMaintenanceCapability, maintenanceCapabilityRequired } from "../../maintenance-capability.mjs";
+import { relayManagerBootstrapRequest } from "../../../../../../../controller/bff/src/bootstrap-bff";
+import { hasMaintenanceCapability, maintenanceCapabilityRequired } from "../../../../../../../controller/bff/src/maintenance-capability.mjs";
 import {
   relayManagerNetworkCommissioningRequest,
   relayManagerPpuAliasRequest,
   relayManagerRegistryRequest,
-} from "../../manager-bff";
+} from "../../../../../../../controller/bff/src/manager-bff";
 
 const REGISTRY_BROWSER_PREFIX = "/api/manager/registry";
 

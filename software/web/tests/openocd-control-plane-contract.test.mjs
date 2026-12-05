@@ -7,7 +7,7 @@ const panel = await readFile(new URL("../app/engineering/openocd-control-plane-t
 const api = await readFile(new URL("../app/engineering/openocd-control-plane-api.ts", import.meta.url), "utf8");
 const css = await readFile(new URL("../app/engineering/openocd-control-plane-test.css", import.meta.url), "utf8");
 const evidenceCss = await readFile(new URL("../app/engineering/diagnostics-evidence.css", import.meta.url), "utf8");
-const managedBff = await readFile(new URL("../app/api/manager/manager-bff.ts", import.meta.url), "utf8");
+const managedBff = await readFile(new URL("../../../controller/bff/src/manager-bff.ts", import.meta.url), "utf8");
 const managedRoute = await readFile(new URL("../app/api/manager/ppu/[...path]/route.ts", import.meta.url), "utf8");
 
 test("Diagnostics exposes a separate OpenOCD Control Plane child", () => {

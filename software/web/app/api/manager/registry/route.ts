@@ -1,5 +1,5 @@
 import { requireManagerRegistryContractVersion } from "../../../manager-contract";
-import { relayManagerRegistryRequest } from "../manager-bff";
+import { relayManagerRegistryRequest } from "../../../../../../controller/bff/src/manager-bff";
 
 function fixedLifecycleRegistry(): boolean {
   const policy = (process.env.PLASMA_MANAGER_REGISTRY_POLICY ?? "mutable").trim();

@@ -4,7 +4,7 @@ import test from "node:test";
 
 const siteUi = await readFile(new URL("../app/engineering/ppu-site-desired-configuration-core.tsx", import.meta.url), "utf8");
 const registryApi = await readFile(new URL("../app/engineering/ppu-registry-api.ts", import.meta.url), "utf8");
-const managerBff = await readFile(new URL("../app/api/manager/manager-bff.ts", import.meta.url), "utf8");
+const managerBff = await readFile(new URL("../../../controller/bff/src/manager-bff.ts", import.meta.url), "utf8");
 
 test("Site desired writes carry an explicit deterministic revision precondition", () => {
   assert.match(registryApi, /desired_revision: string/);

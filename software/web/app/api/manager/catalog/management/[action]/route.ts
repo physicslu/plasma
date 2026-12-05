@@ -1,4 +1,4 @@
-import { relayManagerCatalogManagementRequest } from "../../../manager-bff";
+import { relayManagerCatalogManagementRequest } from "../../../../../../../../controller/bff/src/manager-bff";
 
 type Context = { params: Promise<{ action: string }> };
 

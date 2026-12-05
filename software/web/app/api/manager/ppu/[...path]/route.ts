@@ -1,4 +1,4 @@
-import { relayManagerPpuRequest } from "../../manager-bff";
+import { relayManagerPpuRequest } from "../../../../../../../controller/bff/src/manager-bff";
 
 const MANAGED_BROWSER_PREFIX = "/api/manager/ppu";
 

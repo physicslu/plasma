@@ -1,4 +1,4 @@
-import { relayManagerProgrammingRequest } from "../../bootstrap-bff";
+import { relayManagerProgrammingRequest } from "../../../../../../../controller/bff/src/bootstrap-bff";
 
 const PROGRAMMING_BROWSER_PREFIX = "/api/manager/programming";
 

@@ -8,7 +8,7 @@ import {
   publicMockAliasAllowed,
   publicMockDenied,
   publicMockDemo,
-} from "../manager-bff";
+} from "../../../../../../controller/bff/src/manager-bff";
 
 function responseHeaders(extra?: Record<string, string>): HeadersInit {
   return {

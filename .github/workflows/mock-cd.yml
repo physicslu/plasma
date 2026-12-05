@@ -14,6 +14,7 @@ on:
       - "!software/python/tests/**"
       - "!software/python/docs/**"
       - "software/web/**"
+      - "controller/bff/src/**"
       - "!software/web/e2e/**"
       - "!software/web/tests/**"
   push:
@@ -30,6 +31,7 @@ on:
       - "!software/python/tests/**"
       - "!software/python/docs/**"
       - "software/web/**"
+      - "controller/bff/src/**"
       - "!software/web/e2e/**"
       - "!software/web/tests/**"
   workflow_dispatch:
@@ -104,7 +106,7 @@ jobs:
         shell: bash
         run: |
           changed="$(git diff --name-only HEAD^1 HEAD)"
-          if grep -Eq '^(software/web/(app/public-demo-session\.ts|proxy\.ts|app/api/manager/)|scripts/(render-start\.sh|tests/test-render-runtime\.py)|render\.yaml|\.github/workflows/mock-cd\.yml)' <<< "$changed"; then
+          if grep -Eq '^(controller/bff/src/|software/web/(app/public-demo-session\.ts|proxy\.ts|app/api/manager/)|scripts/(render-start\.sh|tests/test-render-runtime\.py)|render\.yaml|\.github/workflows/mock-cd\.yml)' <<< "$changed"; then
             (cd software/web && npm run build:product)
             python scripts/tests/test-render-runtime.py
           else

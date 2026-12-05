@@ -12,7 +12,7 @@ test("Console Device Selector calls the same-origin Manager BFF, not a PPU Gatew
     source("../app/device-catalog-api.ts"),
     source("../app/gateway-transport.ts"),
     source("../app/api/manager/devices/search/route.ts"),
-    source("../app/api/manager/manager-bff.ts"),
+    source("../../../controller/bff/src/manager-bff.ts"),
   ]);
   assert.match(api, /fetch\(`\$\{DEVICE_SELECTOR_PATH\}\?\$\{params\.toString\(\)\}`/);
   assert.doesNotMatch(api, /\$\{apiBase\}\/api\/devices\/search/);
