@@ -147,7 +147,7 @@ class OpenOCDEvidenceRootTests(unittest.TestCase):
                     ))
 
     def test_render_start_uses_product_projection_and_checks_metadata_before_public_start(self) -> None:
-        script = (REPO / "scripts/render-start.sh").read_text(encoding="utf-8")
+        script = (REPO / "demo/tools/render-start.sh").read_text(encoding="utf-8")
         self.assertIn('unset PLASMA_DEVICE_CATALOG_MANIFEST PLASMA_IC_SUPPORT_ROOT PLASMA_RUNTIME_EVIDENCE_ROOT', script)
         self.assertIn('PLASMA_CATALOG_PRODUCT_ONLY=1', script)
         self.assertNotIn("get_default_backend_candidate_registry()", script)

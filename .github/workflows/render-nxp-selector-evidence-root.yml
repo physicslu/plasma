@@ -5,6 +5,7 @@ on:
       - 'software/python/plasma_web/nxp_manufacturer_device_evidence.py'
       - 'software/python/tests/test_nxp_render_evidence_root_v1.py'
       - 'scripts/render-start.sh'
+      - 'demo/tools/render-start.sh'
       - '.github/workflows/render-nxp-selector-evidence-root.yml'
   workflow_dispatch:
 permissions:
@@ -24,7 +25,7 @@ jobs:
       - name: Install exact web gateway as package (not editable)
         run: python -m pip install software/python
       - name: Check Render startup script syntax
-        run: bash -n scripts/render-start.sh
+        run: bash -n scripts/render-start.sh && bash -n demo/tools/render-start.sh
       - name: Simulate relocated installed Python and assert NXP selector
         run: python -m unittest discover -s software/python/tests -p 'test_nxp_render_evidence_root_v1.py' -v
       - name: Preserve existing NXP source SHA/admission behavior

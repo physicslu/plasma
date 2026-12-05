@@ -170,6 +170,7 @@ def main() -> None:
                            PLASMA_DEVICE_CATALOG_MANIFEST=str(root / "missing-manifest.json"),
                            PLASMA_IC_SUPPORT_ROOT=str(root / "missing-support"),
                            PLASMA_RUNTIME_EVIDENCE_ROOT=str(root / "missing-evidence"))
+        # Exercise the stable external entrypoint, not just the canonical implementation.
         process = subprocess.Popen(
             ["bash", "scripts/render-start.sh"],
             cwd=REPOSITORY_ROOT,

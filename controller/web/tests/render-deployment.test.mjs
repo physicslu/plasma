@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 test("Render build uses the canonical standalone Control Station runtime", async () => {
-  const build = await readFile(new URL("../../../scripts/render-build.sh", import.meta.url), "utf8");
+  const build = await readFile(new URL("../../../demo/tools/render-build.sh", import.meta.url), "utf8");
 
   assert.match(build, /npm run build:product/);
   assert.match(build, /dist\/standalone\/server\.js/);
@@ -12,7 +12,7 @@ test("Render build uses the canonical standalone Control Station runtime", async
 });
 
 test("public Render demo composes Console BFF -> Manager -> loopback Mock PPU Gateway", async () => {
-  const start = await readFile(new URL("../../../scripts/render-start.sh", import.meta.url), "utf8");
+  const start = await readFile(new URL("../../../demo/tools/render-start.sh", import.meta.url), "utf8");
 
   assert.match(start, /python -m plasma_server\.mock_ppu serve/);
   assert.match(start, /PLASMA_RENDER_MOCK_HOST:-127\.0\.80\.1/);

@@ -347,6 +347,9 @@ def validate_component_build_boundaries() -> None:
         "demo/tools/mock-cd.py",
         "demo/tools/mock-cd-browser-stack.py",
         "scripts/render-build.sh",
+        "scripts/render-start.sh",
+        "demo/tools/render-build.sh",
+        "demo/tools/render-start.sh",
         "render.yaml",
         "release/openocd-qualification/new-family-source-lock.json",
         "release/physical-compatibility/catalog-only.json",
@@ -388,6 +391,10 @@ def validate_component_build_boundaries() -> None:
             assert not routes(paths_for(read(mock_workflow), event), "controller/integration/tests/read-binary-bff-manager-http.test.mjs")
         assert routes(paths_for(read("mock-cd-browser.yml"), event), "demo/tools/mock-cd-browser-stack.py")
         assert not routes(paths_for(read("mock-cd.yml"), event), "demo/tools/mock-cd-browser-stack.py")
+        for render_path in ("scripts/render-build.sh", "scripts/render-start.sh",
+                            "demo/tools/render-build.sh", "demo/tools/render-start.sh", "render.yaml"):
+            assert routes(paths_for(read("mock-cd.yml"), event), render_path)
+            assert routes(paths_for(read("python-tests.yml"), event), render_path)
         for path in ("demo/tools/mock-cd.py", "demo/tools/mock-cd-browser-stack.py",
                      "controller/packaging/tools/control-station-runtime.py",
                      "controller/utilities/install/control-station-wheelhouse.py"):

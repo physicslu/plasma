@@ -6,6 +6,12 @@ on:
       - ".github/workflows/mock-cd.yml"
       - "scripts/ci/merged-validation-evidence.py"
       - "demo/tools/mock-cd.py"
+      - "scripts/render-start.sh"
+      - "demo/tools/render-start.sh"
+      - "scripts/render-build.sh"
+      - "demo/tools/render-build.sh"
+      - "render.yaml"
+      - "scripts/tests/test-render-runtime.py"
       # Built-in Mock PPU: its PPU control plane and the committed Mock Route.
       - "scripts/ppu*.py"
       - "data/opf/programming-routes/**"
@@ -23,6 +29,12 @@ on:
       - ".github/workflows/mock-cd.yml"
       - "scripts/ci/merged-validation-evidence.py"
       - "demo/tools/mock-cd.py"
+      - "scripts/render-start.sh"
+      - "demo/tools/render-start.sh"
+      - "scripts/render-build.sh"
+      - "demo/tools/render-build.sh"
+      - "render.yaml"
+      - "scripts/tests/test-render-runtime.py"
       # Built-in Mock PPU: its PPU control plane and the committed Mock Route.
       - "scripts/ppu*.py"
       - "data/opf/programming-routes/**"
@@ -106,7 +118,7 @@ jobs:
         shell: bash
         run: |
           changed="$(git diff --name-only HEAD^1 HEAD)"
-          if grep -Eq '^(controller/bff/src/|controller/web/(proxy\.ts|app/api/manager/)|scripts/(render-start\.sh|tests/test-render-runtime\.py)|render\.yaml|\.github/workflows/mock-cd\.yml)' <<< "$changed"; then
+          if grep -Eq '^(controller/bff/src/|controller/web/(proxy\.ts|app/api/manager/)|(scripts|demo/tools)/render-(start|build)\.sh|scripts/tests/test-render-runtime\.py|render\.yaml|\.github/workflows/mock-cd\.yml)' <<< "$changed"; then
             (cd controller/web && npm run build:product)
             python scripts/tests/test-render-runtime.py
           else
