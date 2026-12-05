@@ -20891,24 +20891,109 @@
     },
     "algorithm_candidate": {
       "status": "SPECIFICATION_DRAFT_NOT_EXECUTABLE",
-      "scope": "RM0490 Rev6 B1–B5; errata-specific applicability remains open; normative draft not a qualified implementation",
+      "scope": "Source-reviewed requirements for standard main Flash E/P/V, B1–B5; not executable or qualified. Errata, electrical timing and implementation closure remain open.",
       "probe": [
-        "Confirm SWD transport, device/revision identity, raw flash size; fail closed on fallback."
+        "Require a qualified exact ICPN electrical profile, SWD supply domain, safe reset and exclusive target ownership before any operation.",
+        "Confirm device ID, REV_ID, exact raw 16-bit flash size in KiB at 0x1FFF75A0 and matching page geometry. Reject invalid/failed reads, family maximum fallback, user bank-size override and unsupported revisions.",
+        "Check effective protection and requested main flash range without changing RDP/WRP/PCROP/option bytes; reject unknown protection. Establish target execution isolation and revision-specific SRAM workaround before relying on any work area."
       ],
       "erase": [
-        "Require unprotected main Flash and exact page range.",
-        "Check BSY1 and CFGBSY idle; clear/check prior error flags per RM; configure page erase, start, wait for CFGBSY clear as required by RM and BSY1 idle before further control operations; confirm status and independent blank check."
+        "Require explicit page range and independent authorization for destructive operation; no implicit mass erase.",
+        "Use RM0490 unlock procedure only after safe idle and confirm lock state; capture and clear applicable prior W1C error flags, confirm idle before control-register writes.",
+        "Select page, start erase, wait for CFGBSY and confirm BSY1 idle before further control access. Check errors and independently blank-check requested page(s)."
       ],
       "program": [
-        "Aligned 8-byte doubleword; two 32-bit writes, no fast row/OTP/option writes.",
-        "Check both busy conditions before FLASH_CR change; wait for both idle after writes; check applicable completion and error flags, clear EOP per RM, confirm CFGBSY clear before clearing PG; independent readback."
+        "Use aligned doublewords and two 32-bit writes to an erased authorized range; reject partial units unless normalized image/padding policy explicitly preserves surrounding data.",
+        "Check both busy bits and prior error status before changing FLASH_CR; wait for both to clear after each doubleword. Confirm appropriate completion indication and clear applicable W1C flags.",
+        "RM0490 §4.6 Table25 conditions EOP on EOPIE and OPERR on ERRIE; do not require EOP blindly when disabled or treat missing OPERR alone as proof of success. Reconcile intended polling/interrupt policy with isolated execution and independent readback before admission.",
+        "Confirm idle before clearing PG and re-locking; no fast programming, OTP, option-byte writes or security changes."
       ],
       "verify": [
-        "Read exact programmed range, compare bytes and check applicable Flash status errors; no ECC assumption for C0 main Flash; no physical execution claimed."
+        "Read authorized exact range and compare expected bytes independently of program status; reject read/protection/transport errors and byte mismatch. No ECC assumption for main Flash.",
+        "No hardware observation or successful programming claim."
       ],
       "recovery": [
-        "No blind retry after incomplete doubleword; fail closed, reconcile state; never clear protection or modify security to recover."
-      ]
+        "On timeout, status fault, incomplete doubleword or unknown transport result: stop and preserve observed status; no blind retry, erase, protection change or speculative FLASH_CR cleanup.",
+        "Never write FLASH_CR including lock/PG cleanup while CFGBSY or BSY1 is unproven idle; recovery requires bounded reconciliation and authorized safe action. No automatic reset or security downgrade."
+      ],
+      "source_references": [
+        {
+          "document": "RM0490 Rev6",
+          "url": "https://www.st.com/resource/en/reference_manual/dm00781702.pdf",
+          "sections": [
+            "4.3.4 pp60–61",
+            "4.3.5 pp61–62",
+            "4.3.6 pp62–63",
+            "4.6 Table25 p76",
+            "4.7.4 p79"
+          ],
+          "access": "indexed official PDF text reviewed; screenshot retrieval failed; original bytes not bound to revision"
+        }
+      ],
+      "geometry": {
+        "start": "0x08000000",
+        "page_bytes": 2048,
+        "program_unit_bytes": 8,
+        "bank_count": 1,
+        "allowed_sizes_kib": [
+          16,
+          32,
+          64,
+          128,
+          256
+        ],
+        "require_exact_size_register": true,
+        "allow_size_fallback": false,
+        "allow_bank_size_override": false
+      },
+      "implementation_gaps": [
+        {
+          "id": "C0-ALG-01",
+          "scope": 226,
+          "severity": "BLOCKING",
+          "source": "stm32l4x.c 2018, 2136–2155; 1039–1075; loader 64–68",
+          "finding": "Shared busy mask excludes CFGBSY; host and loader completion and control-write safety not equivalent."
+        },
+        {
+          "id": "C0-ALG-02",
+          "scope": 226,
+          "severity": "BLOCKING",
+          "source": "stm32l4x.c 2081–2096",
+          "finding": "Driver accepts family maximum fallback on invalid size and user bank-size override; exact preflight must reject these paths."
+        },
+        {
+          "id": "C0-ALG-03",
+          "scope": 226,
+          "severity": "BLOCKING",
+          "source": "RM0490 §4.6 Table25; stm32l4x.c 1753, 1776; loader 39, 88",
+          "finding": "EOP/OPERR conditional generation and completion policy need reconciliation; do not blindly require flags when disabled."
+        },
+        {
+          "id": "C0-ALG-04",
+          "scope": 226,
+          "severity": "BLOCKING",
+          "source": "stm32l4x.c 1473, 1881",
+          "finding": "Error cleanup attempts FLASH_LOCK; busy-clear invariant must also cover timeout/error paths."
+        },
+        {
+          "id": "C0-ALG-05",
+          "scope": 66,
+          "severity": "BLOCKING_REVISION_DEPENDENT",
+          "source": "ES0569/ES0568 Rev4 §2.2.5",
+          "finding": "Rev A SRAM first-access workaround not qualified."
+        }
+      ],
+      "acceptance_cases": [
+        "Reject mismatched/unknown DEV_ID or REV_ID",
+        "Reject failed, zero, 0xffff, mismatched or out-of-family raw size",
+        "Reject fallback and manual bank size override",
+        "Reject unaligned, overflow, out-of-range and protected writes",
+        "CFGBSY-only, BSY1-only and both-busy states prevent control write",
+        "Timeout or ambiguous half-written doubleword does not trigger blind cleanup/retry",
+        "Completion flags evaluated only with attested enable policy and independent readback",
+        "No OTP/options/security side effects; shared non-C0 driver behavior unchanged"
+      ],
+      "acceptance_status": "REQUIREMENTS_ONLY_NOT_RUN"
     },
     "supplemental_manufacturer_review": {
       "date": "2026-12-05",
@@ -21329,6 +21414,24 @@
       },
       "source_evidence_blob": "5233f6396a0ea70888baf845ef01dfdb0e32610a",
       "conclusion": "No L2 promotions under existing Engine. Preserve original Production Catalog and historical CI evidence. Reopen individual qualification only after relevant source and electrical gaps are resolved."
+    },
+    "closeout": {
+      "status": "BOUNDED_REVIEW_COMPLETE_L2_BLOCKED_PREFLIGHT_PENDING",
+      "reviewed_exact_icpns": 226,
+      "retained_l1": 226,
+      "promoted_l2": 0,
+      "promoted_l3": 0,
+      "engine_change_authorized": false,
+      "production_catalog_changed": false,
+      "open_items": [
+        "CFGBSY and error cleanup invariant; exact-size fallback rejection; EOP/OPERR policy",
+        "Rev A SRAM workaround and remaining errata operation applicability",
+        "Per-exact electrical profile and temperature/source discrepancies",
+        "3 manufacturer package/capacity conflicts",
+        "Manufacturer original bytes-to-revision attestation",
+        "Latest HEAD CI and Gate 2 review/ruleset/thread verification"
+      ],
+      "gate2_claim": "NOT_READY; no merge or deployment authorization"
     }
   },
   "non_claims": [
