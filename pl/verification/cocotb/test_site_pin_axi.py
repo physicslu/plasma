@@ -409,3 +409,23 @@ async def spi_clock_route_exclusion(d):
     d.fault.value = 1
     await tick(d)
     assert not int(d.clock_site_idle.value)
+
+
+@cocotb.test()
+async def programmable_spi_oe_status_is_sampled_not_actuated(d):
+    """Physical pad guard must react immediately; status is a sampled level."""
+    await start(d)
+    # Route pad0 to SPI SCK (endpoint6, selector8).
+    await commit_route(d, 8)
+    d.engine_oe.value = 1 << 6
+    await Timer(1, units="ns")
+    assert int(d.pad_oe.value) & 1
+    for _ in range(3):
+        await tick(d)
+    assert await read(d, 0x2c) & 1
+    d.fault.value = 1
+    await Timer(1, units="ns")
+    assert int(d.pad_oe.value) == 0
+    for _ in range(3):
+        await tick(d)
+    assert await read(d, 0x2c) == 0
