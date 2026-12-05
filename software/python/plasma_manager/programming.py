@@ -2163,9 +2163,20 @@ class BundleProgrammingWorkflow:
 
     def _poll_job(self, run: _Run, client: Any, job_id: str) -> dict[str, Any]:
         deadline = self.monotonic() + self.job_deadline_s
+        admitted_at = time.monotonic()
         while True:
             try:
-                status = self._gateway_get(client, "/api/status")
+                # FleetPoller owns periodic HTTP production; Job lanes consume
+                # its shared observation, even when their wakeups are staggered.
+                endpoint = getattr(client, "endpoint", None)
+                status = (self.status_observer.latest_status(endpoint, after=admitted_at)
+                          if self.status_observer is not None and isinstance(endpoint, str)
+                          else self._gateway_get(client, "/api/status"))
+                if status is None:
+                    if self.monotonic() >= deadline:
+                        raise _OutcomeUnknown("JOB_RESULT_UNKNOWN_DO_NOT_RESUBMIT")
+                    self.sleep(self.job_poll_interval_s)
+                    continue
                 terminal = status.get("terminal_evidence")
                 if not isinstance(terminal, list):
                     raise ValueError("terminal evidence is missing")

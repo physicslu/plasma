@@ -1516,3 +1516,27 @@ def test_a_read_batch_never_activates(tmp_path):
     assert units_of(batch) == [("z2", 2, "BLOCKED", "BLOCKED")]
     assert batch["units"][0]["reason"] == "ADMISSION_RESOURCE_ACTIVATION_REQUIRES_IMAGE"
     assert "B1_create" not in coordinators["z2"].calls and gateways["z2"].posts == []
+
+
+def test_running_job_waits_for_shared_post_admission_sample_without_http(tmp_path):
+    from plasma_manager.fleet import FleetAggregator
+    from plasma_manager.config import ManagerConfig
+    batches, workflow, gateways, _ = rig(tmp_path)
+    observer = FleetAggregator(ManagerConfig())
+    endpoint = "http://shared-ppu"
+    observer.observe_status(endpoint, lambda: {"sites": [], "terminal_evidence": []})
+    workflow.status_observer = observer
+    reads = []
+    job = {"job_id": "accepted-job", "state": "success"}
+    def publish(_delay):
+        reads.append(1)
+        observer.observe_status(endpoint, lambda: {"terminal_evidence": [job]})
+    workflow.sleep = publish
+    workflow._update = lambda run, **changes: run.__dict__.update(changes)
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Job consumer issued HTTP")
+    client = SimpleNamespace(endpoint=endpoint, relay=forbidden)
+    run = SimpleNamespace(site=2)
+    assert workflow._poll_job(run, client, "accepted-job") == job
+    assert reads == [1]
+    assert run.job["job_id"] == "accepted-job"
