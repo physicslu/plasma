@@ -129,11 +129,13 @@ for _s in (1, 2, 3, 4):
     POLICY_NAMES.update({f"swd_site{_s}": f"swd-v5-site{_s}",
                          f"uart_site{_s}": f"uart16550-site{_s}",
                          f"spi_site{_s}": f"quad-spi-site{_s}",
+                         f"spi_bus_site{_s}": f"quad-spi-site{_s}",
+                         f"clkdiv_site{_s}": f"spi-clock-site{_s}",
                          f"iic_site{_s}": f"axi-iic-site{_s}",
                          f"gpio_site{_s}": f"pin-router-site{_s}"})
 
 
-def image_manifest(n, mask, source, bin_sha256):
+def image_manifest(n, mask, source, bin_sha256, programmable=False):
     """Deployable plasma.fpga.image.v1 candidate for one PYNQ-Z2 build.
 
     Same schema as the SWD-v5 image (no parallel schema). The Root parser is
@@ -144,20 +146,24 @@ def image_manifest(n, mask, source, bin_sha256):
     from pl.hil import fpga_image_guard as guard
     require(re.fullmatch(r"[0-9a-f]{40}", source or "") is not None, "SOURCE_SHA_INVALID")
     require(re.fullmatch(r"[0-9a-f]{64}", bin_sha256 or "") is not None, "BIN_SHA_INVALID")
-    names = [POLICY_NAMES[k] for k in sorted(address_map(n, mask))]
+    require(not programmable or mask&4, "SPI_CLOCK_WITHOUT_SPI")
+    names = [POLICY_NAMES[k] for k in sorted(address_map(n, mask, programmable))]
     policy = {name: guard.MMIO_RESOURCES[name] for name in names}
     require(all((guard.MMIO_RESOURCES[POLICY_NAMES[k]][2:4]) == v
-                for k, v in address_map(n, mask).items()), "POLICY_ADDRESS_DRIFT")
+                for k, v in address_map(n, mask, programmable).items()), "POLICY_ADDRESS_DRIFT")
     low = min(item[2] for item in policy.values())
     span = max(item[2] + item[3] for item in policy.values()) - low
     common = policy["opp-common-v1"][2] - low
     words = sorted([item[2] - low + off, word, 0xFFFFFFFF]
                    for item in policy.values() for off, word in item[4])
     words.append([common + 0x30, (1 << n) - 1, 0xFFFFFFFF])
+    if programmable:
+        words.append([common + 0x28, 0x10, 0x10])
+    namespace = "plasma-multi-v4" if programmable else "plasma-multi-v3"
     tag = f"{n}s-m{mask}-{source[:12]}"
     return {
         "schema": "plasma.fpga.image.v1",
-        "image_id": f"plasma-multi-v3-pynq-z2-{tag}",
+        "image_id": f"{namespace}-pynq-z2-{tag}",
         "board_id": "pynq-z2", "fpga_part": PARTS["pynq-z2"],
         "soc_compatible": "xlnx,zynq-7000",
         "firmware_name": f"plasma-multi-pynq-z2-{tag}.bin",
@@ -198,12 +204,14 @@ def fpga_bundle(build, source, n, mask, out):
             host.get("vivado_exit_code") == 0 and
             host.get("artifact_hashes") == {p.name: sha(p) for p in (hwh, bit, binary)},
             "HOST_BUILD_RECEIPT_MISMATCH")
-    require(not host.get("programmable_spi", False), "PROGRAMMABLE_SPI_ROOT_ADMISSION_NOT_IMPLEMENTED")
-    image_id = hashlib.sha256(f"plasma-multi-v3:pynq-z2:{n}:{mask}".encode()).hexdigest()[:32]
+    programmable = host.get("programmable_spi", False)
+    require(type(programmable) is bool and (not programmable or mask&4), "HOST_BUILD_SPI_CLOCK_FLAG_INVALID")
+    namespace = "plasma-multi-v4" if programmable else "plasma-multi-v3"
+    image_id = hashlib.sha256(f"{namespace}:pynq-z2:{n}:{mask}".encode()).hexdigest()[:32]
     require(host.get("image_id") == image_id, "HOST_BUILD_IMAGE_ID_MISMATCH")
-    verify(hwh, n, mask, image_id, source)
+    verify(hwh, n, mask, image_id, source, programmable=programmable)
     require(bit_to_bin(bit.read_bytes(), "pynq-z2") == binary.read_bytes(), "BIN_NOT_FROM_BIT")
-    manifest = image_manifest(n, mask, source, sha(binary))
+    manifest = image_manifest(n, mask, source, sha(binary), programmable=programmable)
     raw = (json.dumps(manifest, indent=1) + "\n").encode()
     validate_hwh_bytes(hwh.read_bytes(), parse_image_manifest_bytes(raw))
     pkg = f"multi-pynq-z2-{n}s-m{mask}-{source[:12]}"
