@@ -152,8 +152,18 @@ def validate_shared_canonical_trigger_ownership() -> None:
     publication_workflows = sorted(
         WORKFLOWS.glob("device-catalog-stm32*-layer1-publication-*.yml")
     )
-    if len(publication_workflows) != 12:
-        fail("expected 12 STM32 Layer-1 publication workflows; audit scope drift")
+    # Archived historical publications retain the same source contract, but
+    # are not part of the live trigger fleet or debt ledger.
+    archived_publications = sorted(
+        (ROOT / "docs/archive/ci-workflows/cbo-1e-2026-12-04").glob(
+            "device-catalog-stm32*-layer1-publication-*.yml"
+        )
+    )
+    active_names = {p.name for p in publication_workflows}
+    archived_names = {p.name for p in archived_publications}
+    if active_names & archived_names or len(active_names | archived_names) != 12:
+        fail("expected 12 unique live or archived STM32 Layer-1 publications; audit scope drift")
+    publication_workflows += archived_publications
     for workflow in publication_workflows:
         source = workflow.read_text(encoding="utf-8")
         redundant = shared_canonical_trigger_violations(trigger_paths(source))

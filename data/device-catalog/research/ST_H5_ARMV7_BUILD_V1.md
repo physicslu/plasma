@@ -21,7 +21,7 @@ If the cross-build fails, inspect its exact toolchain/config/target dependency e
 
 The canonical Production source baseline remains **4,629 exact IC identities: 4,164 mapped and 465 no_mapping**, including H5 190 and C5 172, all still route blocked. The PR stays Draft; merger requires separate authorization. Source-locked host and ARMv7 smoke evidence is not a legitimate change of IC backend mapping.
 
-See workflow [device-catalog-st-h5-armv7-build-v1.yml](../../../.github/workflows/device-catalog-st-h5-armv7-build-v1.yml).
+See workflow [device-catalog-st-h5-armv7-build-v1.yml](../../../docs/archive/ci-workflows/cbo-1e-2026-12-04/device-catalog-st-h5-armv7-build-v1.yml).
 
 ## Verified CI evidence — 2026-10-10
 
