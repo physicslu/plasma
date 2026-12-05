@@ -64,6 +64,21 @@ module site_pin_axi #(
  logic [11:0] irq_clear;
  logic safe;
  assign safe = permit && !fault;
+ // PAD_OE is diagnostic state, not an actuator. With a variable native SPI
+ // clock it must not feed the 100 MHz AXI read mux directly. Capture each
+ // bit as a sampled level; route/lease sequencing and the actual pad guard
+ // still govern output enable without a synchronizer delay. No path waiver.
+ logic [11:0] pad_oe_readback;
+ generate if (ENABLE_SPI_CLOCK_GUARD) begin : g_oe_status
+   (* ASYNC_REG = "TRUE" *) logic [11:0] oe_meta, oe_sync;
+   always_ff @(posedge clk) begin
+     if (!rst_n) begin oe_meta <= 0; oe_sync <= 0; end
+     else begin oe_meta <= pad_oe; oe_sync <= oe_meta; end
+   end
+   assign pad_oe_readback = oe_sync;
+ end else begin : g_oe_direct
+   assign pad_oe_readback = pad_oe;
+ end endgenerate
  assign awready = rst_n && !aw_pending && !bvalid;
  assign wready = rst_n && !w_pending && !bvalid;
  assign arready = rst_n && !rvalid;
@@ -118,7 +133,7 @@ module site_pin_axi #(
      16'h0014: read_data={20'h0,gpio_out};
      16'h0018: read_data={20'h0,gpio_in};
      16'h001c: read_data={20'h0,gpio_od};
-     16'h002c: read_data={20'h0,pad_oe};
+     16'h002c: read_data={20'h0,pad_oe_readback};
      16'h0030: read_data={20'h0,irq_mask};
      16'h0034: read_data={20'h0,irq_rise};
      16'h0038: read_data={20'h0,irq_fall};
