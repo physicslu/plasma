@@ -11,6 +11,8 @@ module spi_clock_bus_guard (
     (* X_INTERFACE_PARAMETER = "XIL_INTERFACENAME aresetn, POLARITY ACTIVE_LOW" *)
     input wire aresetn,
     input wire site_idle,
+    input wire spi_irq_async,
+    output wire spi_irq_sync,
     output wire quiescent,
     (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 S_AXI AWADDR" *)
     (* X_INTERFACE_PARAMETER = "XIL_INTERFACENAME S_AXI, PROTOCOL AXI4LITE, DATA_WIDTH 32, ADDR_WIDTH 32, FREQ_HZ 100000000" *)
@@ -91,6 +93,13 @@ module spi_clock_bus_guard (
     (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 M_AXI RREADY" *)
     output wire m_axi_rready
 );
+    // Native IP interrupt is level-sensitive; synchronize into fixed INTC domain.
+    (* ASYNC_REG = "TRUE" *) logic [1:0] irq_sync;
+    always_ff @(posedge aclk) begin
+        if (!aresetn) irq_sync <= 0;
+        else irq_sync <= {irq_sync[0], spi_irq_async};
+    end
+    assign spi_irq_sync = irq_sync[1];
     logic aw_seen, w_seen, rd_pending;
     logic [15:0] read_offset;
     logic cr_disabled, ss_inactive, fifo_empty;
