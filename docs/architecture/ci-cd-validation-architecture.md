@@ -345,6 +345,18 @@ shared Python packages. The Manager/Storage package relocation and coupled
 cache/CI changes remain deferred until the concurrent PERF-03R PR #1658 is
 integrated. No new database, schema, gate or production data migration.
 
+### RAO-5A — Demo deployment test ownership
+
+The existing Mock CD workflow owns the two Render build/start source-contract
+checks in `demo/tests/render-deployment.test.mjs`. These dependency-free Node
+checks execute before the Mock stack setup. The product BFF deployment identity
+check remains in the Web suite. A change to the Demo-only test routes to Mock CD,
+not Web, Mock Browser, Python PS, ICPN SQLite or PPU/Bootstrap release. Changes to
+actual Render build/start sources retain the existing local Mock runtime and
+Python validation paths. No product behavior, acceptance criterion, workflow
+count or component cache policy changes are implied. Full migration-wide PR
+fanout is not a measurement of steady-state CI savings.
+
 ### CBO-1B single PPU producer
 
 The existing Z2 PS workflow owns the union of the former automatic PPU and Z2 inputs. Its original Z2 paths retain Kit scope; the marked PPU-only additions select acceptance without unnecessary Python/Engine/Kit jobs. Unknown diff identity and manual Z2 dispatch select the full Kit. The existing PPU release workflow is reusable/manual only; standalone dispatch remains explicit. The PPU producer builds and qualifies once, then publishes immutable same-run bytes. ARMv7, Network Phase 1/2 and the Kit use those bytes (tests may still create isolated packager fixtures). The Kit verifies exact source SHA, producer identity and digest. No deployment, new Root authority, or cross-run cache follows from a CI PASS.

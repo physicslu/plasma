@@ -42,6 +42,7 @@ def test_mock_cd_workflow_is_isolated_and_publishes_artifact() -> None:
     assert "name: Mock CD" in workflow
     assert "runs-on: ubuntu-latest" in workflow
     assert "python demo/tools/mock-cd.py" in workflow
+    assert "node --test demo/tests/render-deployment.test.mjs" in workflow
     assert "mock-cd-acceptance" in workflow
     assert "actions/upload-artifact@v4" in workflow
     assert "workflow_dispatch:" in workflow

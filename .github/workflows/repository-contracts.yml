@@ -204,6 +204,7 @@ jobs:
               ".github/workflows/mock-cd.yml",
               ".github/workflows/mock-cd-browser.yml",
               ".github/workflows/python-tests.yml",
+              ".github/workflows/python-icpn-sqlite.yml",
               ".github/workflows/web-tests.yml",
               ".github/workflows/ppu-bootstrap.yml",
               ".github/workflows/ic-support-validation.yml",
