@@ -12,8 +12,9 @@ https://plasma-6zz7.onrender.com
 
 The browser workflow requires an exact deployed commit before running UI assertions.
 
-- On a pull request that changes the browser-acceptance infrastructure itself, the expected commit is the PR base SHA. This proves the public Render service is serving the currently accepted `main`, not the PR branch.
-- On `workflow_dispatch`, the expected commit defaults to the selected ref SHA unless an explicit full commit is supplied.
+- Render deployment is initiated manually by the owner; a PR or a push to main is not a deployment. This workflow is manual-only and does not gate PR candidate acceptance.
+- After deployment, optionally run **Render Public Browser Acceptance** from GitHub Actions using `workflow_dispatch` with the deployed full commit SHA. A blank input defaults to the selected ref SHA; use it only when that ref matches the deployed revision.
+- Local Web validation and Mock CD browser runtime acceptance remain the PR candidate checks.
 - The Playwright preflight polls `/deployment.json` for up to 150 seconds and only proceeds when `git_commit` exactly matches the expected SHA.
 
 ## Current browser contracts

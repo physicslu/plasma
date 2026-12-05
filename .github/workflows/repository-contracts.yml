@@ -48,6 +48,7 @@ on:
       - ".github/workflows/mock-cd.yml"
       - ".github/workflows/mock-cd-browser.yml"
       - ".github/workflows/control-station-runtime.yml"
+      - ".github/workflows/render-public-browser.yml"
       - ".github/workflows/product-release.yml"
       - ".github/workflows/kl25-installed-backend-lock-root-v1.yml"
       - ".github/workflows/plasma-armv7-barrier-hil-a-contract.yml"
@@ -104,6 +105,7 @@ on:
       - ".github/workflows/mock-cd.yml"
       - ".github/workflows/mock-cd-browser.yml"
       - ".github/workflows/control-station-runtime.yml"
+      - ".github/workflows/render-public-browser.yml"
       - ".github/workflows/product-release.yml"
       - ".github/workflows/kl25-installed-backend-lock-root-v1.yml"
       - ".github/workflows/plasma-armv7-barrier-hil-a-contract.yml"
@@ -201,6 +203,7 @@ jobs:
               "scripts/ci/component-artifact-cache.py",
               "scripts/ci/merged-validation-evidence.py",
               ".github/workflows/control-station-runtime.yml",
+              ".github/workflows/render-public-browser.yml",
               ".github/workflows/mock-cd.yml",
               ".github/workflows/mock-cd-browser.yml",
               ".github/workflows/python-tests.yml",

@@ -225,6 +225,17 @@ def validate_p1_path_filter_contracts() -> None:
         forbid(source, "  push:", owner=f"Explicit packaging: {name}")
         forbid(source, "  pull_request:", owner=f"Explicit packaging: {name}")
 
+    # Public Render is independently deployed by the owner. Its live browser
+    # check must never be a PR or push acceptance dependency.
+    public_browser = read("render-public-browser.yml")
+    require(public_browser, "  workflow_dispatch:", owner="Render explicit post-deployment browser")
+    forbid(public_browser, "  pull_request:", owner="Render browser is not candidate CI")
+    forbid(public_browser, "  push:", owner="Render browser follows manual deployment")
+    require(public_browser, 'expected="${DISPATCH_EXPECTED_COMMIT:-${GITHUB_SHA}}"',
+            owner="Render deployed commit identity")
+    require(public_browser, "EXPECTED_RENDER_COMMIT: ${{ steps.target.outputs.expected_commit }}",
+            owner="Render exact SHA browser guard")
+
     source = read("control-station-runtime.yml")
     require(source, "  workflow_dispatch:", owner="Controller explicit full platform packaging")
     forbid(source, "  push:", owner="Controller packaging: no post-merge duplication")
@@ -268,6 +279,7 @@ def validate_p1_path_filter_contracts() -> None:
         "mock-cd.yml",
         "mock-cd-browser.yml",
         "control-station-runtime.yml",
+        "render-public-browser.yml",
         "product-release.yml",
         "kl25-installed-backend-lock-root-v1.yml",
         "plasma-armv7-barrier-hil-a-contract.yml",
@@ -287,6 +299,8 @@ def validate_p1_path_filter_contracts() -> None:
     router = repository_contracts.split("ci_boundary_exact = {", 1)[1].split("}", 1)[0]
     require(router, '".github/workflows/control-station-runtime.yml"',
             owner="Controller packaging contract router")
+    require(router, '".github/workflows/render-public-browser.yml"',
+            owner="Render manual browser contract router")
     require(router, '".github/workflows/python-icpn-sqlite.yml"',
             owner="ICPN contract router")
     require(repository_contracts, '"**/*.md"', owner="REPO docs contract")
