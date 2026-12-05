@@ -14,7 +14,7 @@ def test_macos_installer_seeds_operator_local_mutable_registry_state() -> None:
 
 
 def test_windows_installer_seeds_and_upgrades_programdata_mutable_registry_state() -> None:
-    installer = (REPO_ROOT / "scripts" / "windows-control-station-msi.py").read_text(encoding="utf-8")
+    installer = (REPO_ROOT / "controller" / "packaging" / "tools" / "windows-control-station-msi.py").read_text(encoding="utf-8")
     launcher = (REPO_ROOT / "controller" / "packaging" / "windows" / "run-manager.ps1").read_text(encoding="utf-8")
 
     assert r"registry_state_path: C:\\ProgramData\\Plasma\\state\\manager-registry.json" in installer

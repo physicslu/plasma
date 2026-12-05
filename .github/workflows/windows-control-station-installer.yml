@@ -108,7 +108,7 @@ jobs:
         shell: pwsh
         run: |
           $release = Get-ChildItem "${{ runner.temp }}\\plasma-control-station-release" -Filter *.zip | Select-Object -First 1
-          python scripts/windows-control-station-msi.py `
+          python controller/packaging/tools/windows-control-station-msi.py `
             --release-artifact $release.FullName `
             --winsw-exe "${{ runner.temp }}\\WinSW-x64.exe" `
             --python-runtime-dir "$env:PLASMA_BUNDLED_PYTHON_RUNTIME" `
@@ -174,7 +174,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'legacy release build failed' }
             $release = Get-ChildItem "$env:RUNNER_TEMP/controller-legacy-release" -Filter *.zip | Select-Object -First 1
             if (-not $release) { throw 'legacy release missing' }
-            python scripts/windows-control-station-msi.py `
+            python controller/packaging/tools/windows-control-station-msi.py `
               --release-artifact $release.FullName `
               --winsw-exe "$env:RUNNER_TEMP/WinSW-x64.exe" `
               --python-runtime-dir $python `

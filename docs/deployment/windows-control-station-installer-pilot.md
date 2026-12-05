@@ -120,7 +120,7 @@ The service launchers bind only to bundled runtime paths under the immutable rel
 
 ## MSI build
 
-`scripts/windows-control-station-msi.py`:
+`controller/packaging/tools/windows-control-station-msi.py`:
 
 1. verifies the Common Release Format input as `control-station/windows/x86_64`;
 2. validates the packaged common runtime;

@@ -28,7 +28,7 @@ per-user launchd LaunchAgents
 Console/BFF + Manager
 ```
 
-`scripts/macos-control-station-pkg.py` accepts `--release-artifact`; it does not accept a raw `--runtime-dir`. This preserves the Common Release Format as the single integrity and source-identity boundary between build output and installer construction.
+`controller/packaging/tools/macos-control-station-pkg.py` accepts `--release-artifact`; it does not accept a raw `--runtime-dir`. This preserves the Common Release Format as the single integrity and source-identity boundary between build output and installer construction.
 
 Release Identity v2 applies to both the package filename and installed immutable directory:
 
@@ -136,7 +136,7 @@ python3 scripts/control-station-release.py \
   --git-sha "$(git rev-parse HEAD)"
 
 RELEASE="$(find /tmp/plasma-control-station-release -maxdepth 1 -name '*.tar.gz' -print -quit)"
-python3 scripts/macos-control-station-pkg.py \
+python3 controller/packaging/tools/macos-control-station-pkg.py \
   --release-artifact "$RELEASE" \
   --output-dir /tmp/plasma-macos-installer
 ```

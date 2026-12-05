@@ -41,7 +41,7 @@ def inject_msi_failure(text: str) -> str:
 
 
 def _load(name: str):
-    spec = importlib.util.spec_from_file_location("rollback_fixture_builder", ROOT / "scripts" / name)
+    spec = importlib.util.spec_from_file_location("rollback_fixture_builder", ROOT / "controller" / "packaging" / "tools" / name)
     if spec is None or spec.loader is None:
         raise RuntimeError("installer builder unavailable")
     module = importlib.util.module_from_spec(spec)

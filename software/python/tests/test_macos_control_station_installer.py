@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-SCRIPT = REPO_ROOT / "scripts" / "macos-control-station-pkg.py"
+SCRIPT = REPO_ROOT / "controller" / "packaging" / "tools" / "macos-control-station-pkg.py"
 
 
 def _load(path: Path, name: str):

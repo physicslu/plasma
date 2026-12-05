@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Mapping, Sequence
 from xml.sax.saxutils import escape
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[3]
 WINSW_VERSION = "2.12.0"
 WINSW_X64_SHA256 = "05b82d46ad331cc16bdc00de5c6332c1ef818df8ceefcd49c726553209b3a0da"
 WIX_TOOLSET_VERSION = "5.0.2"

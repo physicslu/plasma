@@ -242,6 +242,9 @@ def validate_p1_path_filter_contracts() -> None:
         "controller/web/scripts/build-product.mjs",
         "controller/web/scripts/validate-product-runtime.mjs",
     }, ("Controller packaging PR recipe scope", pr_paths)
+    for path in ("controller/packaging/tools/macos-control-station-pkg.py",
+                 "controller/packaging/tools/windows-control-station-msi.py"):
+        assert routes(pr_paths, path), ("Controller packaging tool", path)
     require(source, "github.event_name == 'pull_request' && '[\"ubuntu-latest\"]'",
             owner="Controller packaging Linux-only PR acceptance")
 

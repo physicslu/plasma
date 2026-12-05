@@ -231,7 +231,7 @@
       "canonical_source": "tools/engineering/local-ai/local-ai-harness"
     },
     {"source": "scripts/macos-control-station-installer-acceptance.py", "component": "tools.qualification"},
-    {"source": "scripts/macos-control-station-pkg.py", "component": "tools.packaging"},
+    {"source": "controller/packaging/tools/macos-control-station-pkg.py", "component": "tools.packaging"},
     {"source": "scripts/manager-network-commissioning-crash-injector.py", "component": "tools.qualification"},
     {"source": "scripts/microchip-phase1-swpc-vault-handoff-v1.py", "component": "catalog.tools"},
     {"source": "scripts/mock-cd-browser-stack.py", "component": "demo.tools"},
@@ -449,7 +449,7 @@
     {"source": "scripts/tests/test_swd_abi5_path2_readonly_preflight.py", "component": "tests"},
     {"source": "scripts/virtual-ppu-network-lab.py", "component": "tools.qualification"},
     {"source": "scripts/windows-control-station-installer-acceptance.py", "component": "tools.qualification"},
-    {"source": "scripts/windows-control-station-msi.py", "component": "tools.packaging"},
+    {"source": "controller/packaging/tools/windows-control-station-msi.py", "component": "tools.packaging"},
     {"source": "scripts/z2-python-runtime.py", "component": "ppu.ps.install"},
     {"source": "scripts/z2/hil/abi5_openocd_dpidr/dpidr_tpl.py", "component": "tests"},
     {"source": "scripts/z2/hil/abi5_openocd_dpidr/upload.py", "component": "tests"},
@@ -1886,6 +1886,7 @@
   },
   "inventory_roots": [
     "scripts",
-    "tools/engineering"
+    "tools/engineering",
+    "controller/packaging/tools"
   ]
 }

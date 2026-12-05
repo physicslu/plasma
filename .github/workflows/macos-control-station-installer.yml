@@ -95,7 +95,7 @@ jobs:
         run: |
           RELEASE="$(find "${{ runner.temp }}/plasma-control-station-release" -maxdepth 1 -name '*.tar.gz' -print -quit)"
           test -n "$RELEASE"
-          python scripts/macos-control-station-pkg.py \
+          python controller/packaging/tools/macos-control-station-pkg.py \
             --release-artifact "$RELEASE" \
             --output-dir "${{ runner.temp }}/plasma-macos-installer"
       - name: Expose stable external runtimes to installer pilot
@@ -127,7 +127,7 @@ jobs:
             --platform macos --architecture "$(uname -m)" --git-sha "$(git rev-parse HEAD)"
           release="$(find "$RUNNER_TEMP/controller-legacy-release" -maxdepth 1 -name '*.tar.gz' -print -quit)"
           test -f "$release"
-          python scripts/macos-control-station-pkg.py --release-artifact "$release" \
+          python controller/packaging/tools/macos-control-station-pkg.py --release-artifact "$release" \
             --output-dir "$RUNNER_TEMP/controller-legacy-installer"
       - name: Build non-publishable rollback failure fixture
         run: |

@@ -15,7 +15,7 @@ import tempfile
 from pathlib import Path
 from typing import Mapping, Sequence
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[3]
 PRODUCT_ROOT_REL = Path("Library") / "Application Support" / "Plasma"
 PACKAGE_ID = "com.plasma.control-station"
 RELEASE_ROOT = "plasma-release"
