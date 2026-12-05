@@ -7,7 +7,7 @@ import {
   maintenanceCapabilityActor,
   maintenanceCapabilityConfigured,
   maintenanceCapabilityContract,
-} from "../../../controller/bff/src/maintenance-capability.mjs";
+} from "../src/maintenance-capability.mjs";
 
 const ORIGIN = "https://control-station.example.example";
 const INTERNAL_ORIGIN = "https://control-station.example.onrender.com";

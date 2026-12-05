@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import test from "node:test";
-import ts from "typescript";
+import { createRequire } from "node:module";
+
+const ts = createRequire(new URL("../../web/package.json", import.meta.url))("typescript");
 
 async function loadBff() {
-  const source = await readFile(new URL("../../../controller/bff/src/manager-bff.ts", import.meta.url), "utf8");
+  const source = await readFile(new URL("../src/manager-bff.ts", import.meta.url), "utf8");
   const compiled = ts.transpileModule(source, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
   }).outputText;

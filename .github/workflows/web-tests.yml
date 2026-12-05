@@ -7,6 +7,7 @@ on:
     paths:
       - "controller/web/**"
       - "controller/bff/src/**"
+      - "controller/bff/tests/**"
       - "utilities/plasmactl/backends/plasmactl-integration"
       - ".github/workflows/web-tests.yml"
       - "scripts/ci/merged-validation-evidence.py"
@@ -14,6 +15,7 @@ on:
     paths:
       - "controller/web/**"
       - "controller/bff/src/**"
+      - "controller/bff/tests/**"
       - "utilities/plasmactl/backends/plasmactl-integration"
       - ".github/workflows/web-tests.yml"
       - "scripts/ci/merged-validation-evidence.py"
@@ -60,7 +62,7 @@ jobs:
           web=true
           if [ -n "$comparison" ] && changes="$(git diff --no-renames --name-only "$comparison" HEAD)"; then
             web=false
-            if printf '%s\n' "$changes" | grep -Eq '^(controller/web/|controller/bff/src/|\.github/workflows/web-tests\.yml$|scripts/ci/merged-validation-evidence\.py$)'; then
+            if printf '%s\n' "$changes" | grep -Eq '^(controller/web/|controller/bff/(src|tests)/|\.github/workflows/web-tests\.yml$|scripts/ci/merged-validation-evidence\.py$)'; then
               web=true
             fi
           fi

@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import ts from "typescript";
+import { createRequire } from "node:module";
+
+const ts = createRequire(new URL("../../web/package.json", import.meta.url))("typescript");
 
 async function loadManagerBff() {
-  const source = await readFile(new URL("../../../controller/bff/src/manager-bff.ts", import.meta.url), "utf8");
+  const source = await readFile(new URL("../src/manager-bff.ts", import.meta.url), "utf8");
   const compiled = ts.transpileModule(source, {
     compilerOptions: {
       target: ts.ScriptTarget.ES2022,
@@ -14,7 +16,7 @@ async function loadManagerBff() {
   return await import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`);
 }
 
-test("Site CAS If-Match crosses the same-origin BFF without forwarding unrelated headers", async () => {
+test("runtime activation uses the exact Manager allowlisted path and forwards only security headers", async () => {
   const { relayManagerPpuAliasRequest } = await loadManagerBff();
   const previousMode = process.env.PLASMA_CONTROL_STATION_MODE;
   const previousManager = process.env.PLASMA_MANAGER_API_URL;
@@ -27,34 +29,44 @@ test("Site CAS If-Match crosses the same-origin BFF without forwarding unrelated
   globalThis.fetch = async (input, init) => {
     observedUrl = String(input);
     observedInit = init;
-    return Response.json({ ok: true });
+    return Response.json({ ok: true, runtime_activation: { state: "in_sync" } });
   };
 
   const revision = `sha256:${"a".repeat(64)}`;
+  const body = JSON.stringify({
+    action: "activate",
+    expected_revision: revision,
+    expected_ppu_id: "ppu-a",
+  });
   try {
-    const request = new Request("https://console.example/api/manager/registry/ppu-a/sites/1", {
+    const request = new Request("https://console.example/api/manager/registry/ppu-a/sites/activation", {
       method: "POST",
       headers: {
         Accept: "application/json",
-        Authorization: "Bearer browser-token",
+        Authorization: "Bearer engineer-token",
         "Content-Type": "application/json",
-        "Idempotency-Key": "site-write-1",
-        "If-Match": `"${revision}"`,
+        "Idempotency-Key": "runtime-activation-1",
         "X-Do-Not-Forward": "private-hop-header",
       },
-      body: JSON.stringify({ enabled: true, interface: "openocd" }),
+      body,
     });
 
-    const response = await relayManagerPpuAliasRequest(request, "ppu-a", "/api/settings/sites/1");
+    const response = await relayManagerPpuAliasRequest(
+      request,
+      "ppu-a",
+      "/api/settings/sites/activation",
+    );
     assert.equal(response.status, 200);
     assert.equal(
       observedUrl,
-      "http://127.0.0.1:18180/api/ppus/ppu-a/gateway/api/settings/sites/1",
+      "http://127.0.0.1:18180/api/ppus/ppu-a/gateway/api/settings/sites/activation",
     );
-    assert.equal(observedInit.headers.get("If-Match"), `"${revision}"`);
-    assert.equal(observedInit.headers.get("Idempotency-Key"), "site-write-1");
-    assert.equal(observedInit.headers.get("Authorization"), "Bearer browser-token");
+    assert.equal(observedInit.method, "POST");
+    assert.equal(observedInit.headers.get("Authorization"), "Bearer engineer-token");
+    assert.equal(observedInit.headers.get("Idempotency-Key"), "runtime-activation-1");
+    assert.equal(observedInit.headers.get("Content-Type"), "application/json");
     assert.equal(observedInit.headers.get("X-Do-Not-Forward"), null);
+    assert.equal(new TextDecoder().decode(observedInit.body), body);
   } finally {
     globalThis.fetch = originalFetch;
     if (previousMode === undefined) delete process.env.PLASMA_CONTROL_STATION_MODE;

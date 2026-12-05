@@ -373,8 +373,10 @@ def validate_component_build_boundaries() -> None:
         assert not routes(paths, "scripts/plasmactl"), (event, paths)
         assert routes(paths, "controller/web/app/devices/ic-selector.tsx")
         assert routes(paths, "controller/bff/src/manager-bff.ts")
+        assert routes(paths, "controller/bff/tests/managed-bff-behavior.test.mjs")
         for mock_workflow in ("mock-cd.yml", "mock-cd-browser.yml"):
             assert routes(paths_for(read(mock_workflow), event), "controller/bff/src/manager-bff.ts")
+            assert not routes(paths_for(read(mock_workflow), event), "controller/bff/tests/managed-bff-behavior.test.mjs")
         catalog_paths = paths_for(read("python-icpn-sqlite.yml"), event)
         for path in catalog:
             assert routes(catalog_paths, path), f"{event}: excluded PS module lacks Catalog owner: {path}"
@@ -440,6 +442,7 @@ def validate_component_job_scope() -> None:
             ("software/python/plasma_server/mock_ppu.py", True, False),
             ("software/python/plasma_web/catalog_sqlite_repository.py", True, False),
             ("controller/web/app/devices/ic-selector.tsx", False, True),
+            ("controller/bff/tests/managed-bff-behavior.test.mjs", False, True),
         )
         wheel = shell("python-tests.yml", "Scope Controller wheelhouse acceptance")
         web = shell("web-tests.yml", "Scope Web build versus integration-source contract")
