@@ -92,6 +92,13 @@ jobs:
           expected = [(d['url'], d['document'], d['revision']) for d in q['official_documents'] if d['document'] != 'Datasheet']
           expected += [(d['url'], doc, rev) for d, (doc, rev) in zip([d for d in q['official_documents'] if d['document'] == 'Datasheet'], expected_ds)]
           assert len(expected) == len(receipts) == 11 and set(r[0] for r in expected) == set(receipts)
+          # ST uses both hyphenated errata and unhyphenated RM/DS footers.
+          pair_re = re.compile(r'\b((?:RM|ES|DS)\d{4,5})(?:\s*-\s*|\s+)Rev\s*(\d+)\b', re.I)
+          assert pair_re.findall('DS13866 Rev 5 1/97') == [('DS13866', '5')]
+          assert pair_re.findall('RM0490 Rev 6') == [('RM0490', '6')]
+          assert pair_re.findall('ES0569 - Rev 4') == [('ES0569', '4')]
+          assert not pair_re.findall('DS13866 Revision history')
+          assert pair_re.findall('DS13866 Rev 4') != [('DS13866', '5')]
           def inspect(item):
               url, doc, rev = item
               row = {'url': url, 'expected_document': doc, 'expected_revision': rev, 'status': 'NOT_VERIFIED'}
@@ -108,7 +115,7 @@ jobs:
                   result = subprocess.run(['pdftotext', '-f', '1', '-l', '1', '-', '-'], input=raw, capture_output=True, timeout=30, check=True)
                   text = result.stdout.decode('utf-8', errors='replace')
                   normalized = re.sub(r'\s+', ' ', text.replace('\u2013', '-').replace('\u2014', '-'))
-                  matches = re.findall(r'\b((?:RM|ES|DS)\d{4,5})\s*-\s*Rev\s*(\d+)\b', normalized, flags=re.I)
+                  matches = pair_re.findall(normalized)
                   row['cover_document_revision_pairs'] = sorted(set((a.upper(), int(b)) for a, b in matches))
                   row['cover_text_sha256'] = hashlib.sha256(result.stdout).hexdigest()
                   row['cover_match'] = [list(x) for x in row['cover_document_revision_pairs']] == [[doc, rev]]
