@@ -1,0 +1,59 @@
+# PERF-03R session checkpoint (2026-12-05)
+
+Temporary handover for [PR #1658](https://github.com/physicslu/plasma/pull/1658); remove from the final production deliverable after the next session incorporates its evidence. Statuses below are evidence based, not Gate 2 approval.
+
+## A. Execution context
+
+- Worktree: `/storage/projects/plasma/worktrees/perf03r-ppu-communication`; branch `agent/perf03r-ppu-communication`.
+- Reviewed parent HEAD: `2ed6fca723e3082040f738bf7c37f6ef65776646`; tested implementation commit: `3806fdb25a7c64704c969ea4e84030d4af903480`; PR base and latest checked `origin/main`: `9abdae07770e22c9bfb0051f2e59aabaad8091af`. Check `git rev-parse HEAD` for this handover commit, then fetch/recheck main and PR HEAD.
+- Gate 1 scope remains CR-01–CR-05, R01–R06, M01–M10, host-only A/B/C B01–B05 qualification and Gate 2 preflight. The owner divided work into three batches; this is an early Batch 1 checkpoint, not a completed batch.
+- Applicable instructions: `AGENTS.md`, `docs/development/plasma-development-common.md`, `plasma-manager.md`, `plasma-embedded.md`, `plasma-web.md` (as applicable), and `docs/architecture/web-rest-api-contract.md`. Existing-first, replace-by-default, anti-resurrection, delta verification; durable-before-send, UNKNOWN/no blind resubmit, two approval gates. Owner forbids merge, deployment, installed Control Station restart, hardware/FPGA/DUT operations, new framework/PR/gate.
+
+## B. Completion matrix
+
+| Item | Status | Evidence / remaining work |
+| --- | --- | --- |
+| CR-01 | IN_PROGRESS | Explicit pre-runtime rejection marker; post-dispatch HTTP 400/500/timeout becomes UNKNOWN. Focused fault tests pass; full matrix/exact-head CI pending. |
+| CR-02 | IN_PROGRESS | Fake runtime rejects before queue; contradictory ACK is separate test. Full execution/worker trace matrix pending. |
+| CR-03 | IN_PROGRESS | Strict site/job/accepted/state/rejection checks and fault matrix; pending unverified `ok:true` envelope check noted below. |
+| CR-04 | IN_PROGRESS | Bounded 75 ms gather, follower deadline/UNKNOWN, leader wakeup, reservation check, concurrent cases. Timing selection and wider concurrency matrix pending. |
+| CR-05 | IN_PROGRESS | One durable grouped intent write before send; grouped ACK write; focused persistence fault tests pass. Full journal failure matrix pending. |
+| R01 | IN_PROGRESS | Simultaneously ready 8×8 barrier test passed; unsynchronized 8×8 fragmented. Full runtime/acceptance and retry/repeat/stop trace pending. |
+| R02 | NOT_STARTED | One periodic status producer per PPU and zero site/job REST polling still required. |
+| R03 | NOT_STARTED | Terminal evidence acknowledgment/retirement and payload bound still required. |
+| R04 | NOT_STARTED | Persistent controller log reconstruction still required. |
+| R05 | NOT_STARTED | Existing timeout/restart-aborted receipt work predates this commit; remaining recovery/retention matrix not checked here. |
+| R06 | NOT_STARTED | No A/B/C B01–B05 qualification yet. |
+| M01 | PASS | Checked worktree, PR/base/main, AGENTS/domain contracts and old-head CI. |
+| M02 | IN_PROGRESS | CR-01–03 code and focused tests; incomplete acceptance. |
+| M03 | IN_PROGRESS | CR-04–05 code and focused tests; incomplete acceptance. |
+| M04 | IN_PROGRESS | R01 conditional 8×8 trace; broader acceptance pending. |
+| M05–M10 | NOT_STARTED | R02–R06, full regression, benchmark, docs/CI and Gate 2 preflight. |
+
+## C. Implementation and known issues
+
+- Implementation commit changes 13 files, +583/−76 LOC, 0 new files. `software/python/plasma_manager/programming.py`: `_dispatch_job_command` at ~2019 handles grouped durable intents, send boundary, per-site admission and UNKNOWN; `_persist_locked` at ~513 is the existing journal mechanism. Group creation/follower wait lives in the same file near `_submission_groups`.
+- `software/python/plasma_web/gateway.py`, `gateway_base.py`: `submission_state: not_dispatched` is emitted only before runtime dispatch; `software/python/plasma_server/server.py` and `site_manager.py` distinguish rejected-before-enqueue from accepted jobs. `docs/architecture/web-rest-api-contract.md` documents markers.
+- Tests modified: `test_bundle_programming_workflow.py`, `test_client_server.py`, `test_programming_batch_coordinator.py`, `test_programming_batch_lanes.py`, `test_programming_batch_targets.py`, `test_programming_site_admission.py`, `test_web_gateway.py`.
+- Corrected false assumptions: HTTP 400 alone does not prove no admission; mutated accepted response is not a real runtime rejection; barrier-synchronized readiness is a condition of the one-command-per-PPU target. An unsynchronized 8×8 trial split commands, e.g. ppu0 `[2,1,1,1,1,1,…]`, ppu3 `[1,3,2,1,1]`; retain this adverse observation for R06 rather than claim B04 passed.
+- **Unverified local change after this handover commit:** `programming.py` near ~2094 should additionally require the HTTP 202 JSON envelope to be a dict with `ok is True` before reading `admissions`. That 3-line change is intentionally left uncommitted in this worktree. Existing fake responses in `test_programming_batch_targets.py`, `test_programming_batch_lanes.py`, `test_programming_site_admission.py` omit `ok:true`; update valid fakes, add invalid-envelope fault case and rerun focused tests before committing. Do not mark it PASS. Preserve the dirty worktree.
+- Still open: untested remaining CR fault cases and R01 acceptance; R02–R06 implementation, benchmark, latest-head CI. The 75 ms gather setting is unqualified.
+
+## D. Verification evidence
+
+- Measured on implementation commit `3806fdb25`: `UV_CACHE_DIR=/tmp/plasma-uv-cache PYTHONPATH=software/python uv run --no-project --with pytest --with pytest-asyncio --with PyYAML python -m pytest -q software/python/tests/test_programming_batch_lanes.py software/python/tests/test_programming_batch_targets.py software/python/tests/test_bundle_programming_workflow.py software/python/tests/test_programming_batch_coordinator.py software/python/tests/test_client_server.py software/python/tests/test_web_gateway.py software/python/tests/test_programming_site_admission.py` → **430 passed, 25 subtests passed, 91.75 s**. `git diff --check` passed. Console result is in this session transcript; no separate raw test log file was persisted. Test source and failure assertions are in the listed files.
+- Earlier focused runs: 421 passed, 1 skipped, 3 deselected for workflow/repeat-related suite; reservation invalidation, stop during gather, slow PPU, grouped persistence and crash boundary focused cases each passed. These predate the exact implementation commit; reuse only where source and test inputs are unchanged.
+- Failed observation: unsynchronized 8 PPU×8 Site one-command expectation failed due to gather fragmentation; replaced by explicit simultaneously-ready barrier test, which passed. This does not qualify real B04 timing. Old PR HEAD Python PS source CI `47458195920` failed (six tests tied to prior fake single-job assumption); old-head batch-stress `47458195984`, route-contracts `47458195944`, Z2 PS release `47458195867` succeeded. None qualifies the new HEAD.
+- Benchmark B01–B05 A/B/C: **NOT_RUN**; raw samples and all mandatory metrics: **NOT_VERIFIED**. Full exact-head CI and Gate 2 preflight: **NOT_RUN**. No physical hardware/deployment evidence.
+
+## E. Resume instructions
+
+1. Start at implementation commit `3806fdb25`; read this document and `git status --short`, preserve the local `programming.py` diff. Verify latest PR/main/CI and applicable contracts before further edits.
+2. At `programming.py::_dispatch_job_command` response parse (~2094), finish the uncommitted `ok:true` envelope check. Update the three fake-response test files named above and add invalid-envelope fault injection. Rerun the seven-file command in section D. If tests fail, retain UNKNOWN/no-resubmit semantics and fix the contract mismatch; commit only passing changes.
+3. Finish Batch 1 CR fault matrix and R01 actual trace. In particular measure unsynchronized readiness, 1/2/4/8 sites, journal failures, repeat/retry/stop, response loss, worker queue/execution counts. Then commit a complete Batch 1 checkpoint and update PR description.
+4. Batch 2: use existing `FleetAggregator`, `FleetPoller`, `FleetObservationStore` for R02; then existing registry/journal/recovery for R03. Batch 3: R04 logs, R05 receipts/retention, R06 isolated host-only A/B/C benchmark; run latest-head regression/CI and Gate 2 preflight. Reuse the 430-pass evidence only for unchanged code paths; rerun impacted checks.
+5. Save raw benchmark traces/results and adverse samples in a concise repository evidence path before any performance claim. Do not use old-head CI as new-head evidence.
+
+## F. Hard boundaries
+
+Same PR #1658 only. No new PR, approval gate, merge, deployment, installed Control Station restart, physical PPU/Z2/FPGA/DUT operation, real erase/program/verify, PPU batch scheduler, new framework, or scope reduction. Gate 2 remains **NOT READY**.
