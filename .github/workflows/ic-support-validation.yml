@@ -69,6 +69,13 @@ jobs:
       - name: Acquire STM32C0 PDF byte and revision receipts (temporary evidence closure)
         timeout-minutes: 6
         run: |
+          set -euo pipefail
+          if ! command -v pdftotext >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends poppler-utils
+          fi
+          command -v pdftotext
+          pdftotext -v
           python - <<'PY'
           import concurrent.futures
           import hashlib
@@ -114,6 +121,8 @@ jobs:
           for row in rows:
               print('C0_PDF_REVISION_OBS ' + json.dumps(row, sort_keys=True))
           print('C0_PDF_REVISION_SUMMARY ' + json.dumps({s: sum(r['status'] == s for r in rows) for s in sorted({r['status'] for r in rows})}))
+          if not all(r['status'] == 'HISTORICAL_BYTES_AND_COVER_REVISION_MATCH' for r in rows):
+              raise SystemExit('STM32C0 PDF revision evidence incomplete: inspect receipts; no false PASS')
           PY
       - name: Validate IC Support pilot
         run: python data/ic-support/validate.py
