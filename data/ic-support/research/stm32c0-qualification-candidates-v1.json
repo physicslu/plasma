@@ -507,7 +507,7 @@
         "CC",
         "RC"
       ],
-      "rm": "RM0516 (cited by ES0625); current consolidated RM applicability pending"
+      "rm": "RM0490 Rev6 §4.2 explicitly includes STM32C091xx and STM32C092xx; ES0625 historical RM0516 citation retained for errata-specific review."
     }
   },
   "batch_counts": [
@@ -557,7 +557,7 @@
       "document": "RM0490",
       "revision": 6,
       "url": "https://www.st.com/resource/en/reference_manual/dm00781702.pdf",
-      "scope": "Indexed Rev6 pp62–63,79–90; full PDF access not attested; C091/C092 applicability to be checked against ES0625 RM0516 reference."
+      "scope": "RM0490 Rev6 indexed text §§4.2, 4.3.5, 4.3.6, 4.7.4 reviewed for B1–B5; PDF screenshot and byte-to-revision attestation unavailable. Historical raw SHA256 receipt unchanged."
     },
     {
       "document": "ES0569",
@@ -10365,11 +10365,70 @@
   "source_review": {
     "status": "OPEN",
     "cfbgsy": {
-      "reference": "RM0490 Rev6 §4.3.6 p63, §4.7.4 p79",
+      "reference": "RM0490 Rev6 §4.2 p47–50 (see section), §4.3.5 pp61–62, §4.3.6 p63, §4.7.4 p79",
       "required_mask": "0x00050000",
       "pinned_driver_mask": "0x00010000",
       "evidence": "stm32l4x.c lines 1039–1070, 1692–1693, 1747–1778, 2018, 2136–2153; loader lines 64–68; both host and loader use sr_bsy_mask. No CFGBSY inclusion for C0. Explicit invariant or compatible implementation needed before E/P qualification; noinit and speed reduction do not close this.",
-      "status": "BLOCKING_UNTIL_RECONCILED"
+      "status": "BLOCKED_ALL_226_PINNED_ENGINE_SOURCE_MISMATCH",
+      "affected_batches": [
+        {
+          "batch": "C0-B1",
+          "exact_icpns": 22
+        },
+        {
+          "batch": "C0-B2",
+          "exact_icpns": 44
+        },
+        {
+          "batch": "C0-B3",
+          "exact_icpns": 27
+        },
+        {
+          "batch": "C0-B4",
+          "exact_icpns": 63
+        },
+        {
+          "batch": "C0-B5",
+          "exact_icpns": 70
+        }
+      ],
+      "affected_exact_icpns": 226,
+      "source_review_date": "2026-12-05",
+      "manufacturer_evidence": {
+        "url": "https://www.st.com/resource/en/reference_manual/dm00781702.pdf",
+        "revision": 6,
+        "scope": "Indexed manufacturer document text independently read; §4.2 lists all six series and describes single-bank 2 KiB pages and no ECC; §4.3.5 requires CFGBSY checks for erase; §4.3.6 requires CFGBSY before PG, both BSY1 and CFGBSY after writes, CFGBSY before clearing PG; §4.7.4 warns FLASH_CR writes while CFGBSY set cause HardFault.",
+        "byte_revision_attested": false,
+        "page_screenshot_available": false,
+        "official_document_listing": "https://www.st.com/en/microcontrollers-microprocessors/stm32c0-series/documentation.html"
+      },
+      "pinned_code_review": [
+        {
+          "path": "src/flash/nor/stm32l4x.h",
+          "git_blob_sha1": "7ee62d6636c9c353b67c50da403f54c96b4d5a5e",
+          "lines": "37–50, 94–97, 119",
+          "finding": "FLASH_BSY bit16, FLASH_BSY2 bit17, C0 device IDs; CFGBSY bit18 absent from busy definitions."
+        },
+        {
+          "path": "src/flash/nor/stm32l4x.c",
+          "git_blob_sha1": "efdbccb3c189acc661633b005e2c11ba02950379",
+          "lines": "1039–1075, 1449–1473, 1692–1693, 1747–1778, 1854–1877, 2015–2018, 2136–2155",
+          "finding": "All five C0 device-ID classes retain default FLASH_BSY mask; erase and direct write poll only that mask; loader inherits same mask; write fallback does not close gap."
+        },
+        {
+          "path": "contrib/loaders/flash/stm32/stm32l4x.c",
+          "git_blob_sha1": "b657ec9aeab31401d94a4074b7b3ed6d982ff3a7",
+          "lines": "38–39, 54–69, 86–88",
+          "finding": "Loader sets PG, polls passed mask after each write and clears PG at end; cannot attest CFGBSY condition."
+        }
+      ],
+      "counterexample": {
+        "status_register": "0x00040000",
+        "pinned_poll_busy": false,
+        "required_poll_busy": true,
+        "scope": "Static predicate counterexample; no claim this state was observed on hardware or that a flash operation physically failed."
+      },
+      "disposition": "Retain L1 for all 226 pending a reviewed invariant or compatible programming implementation. No change to Engine, CBO, Production Catalog or runtime. Neither noinit, WORKAREASIZE=0 nor SWD clock reduction closes the source mismatch. Separate owner decision required for Engine changes outside approved scope."
     },
     "sram": {
       "reference": "ES0569 Rev4 §2.2.5 and ES0568 Rev4 §2.2.5, Rev A",
@@ -10382,24 +10441,25 @@
       "default_work_area_bytes": 6144,
       "driver_bank_mode": "single",
       "driver_program_unit_bytes": 8,
-      "driver_page_size_bytes": 2048
+      "driver_page_size_bytes": 2048,
+      "ecc": "No main Flash ECC per RM0490 Rev6 §4.2"
     },
     "algorithm_candidate": {
       "status": "SPECIFICATION_DRAFT_NOT_EXECUTABLE",
-      "scope": "RM0490 B1–B4 only; B5 separate applicability review",
+      "scope": "RM0490 Rev6 B1–B5; errata-specific applicability remains open; normative draft not a qualified implementation",
       "probe": [
         "Confirm SWD transport, device/revision identity, raw flash size; fail closed on fallback."
       ],
       "erase": [
         "Require unprotected main Flash and exact page range.",
-        "Check BSY1 and CFGBSY idle; clear/check prior error flags per RM; configure page erase, start and wait for both busy conditions to clear; confirm status and independent blank check."
+        "Check BSY1 and CFGBSY idle; clear/check prior error flags per RM; configure page erase, start, wait for CFGBSY clear as required by RM and BSY1 idle before further control operations; confirm status and independent blank check."
       ],
       "program": [
         "Aligned 8-byte doubleword; two 32-bit writes, no fast row/OTP/option writes.",
-        "Check both busy conditions before FLASH_CR change; wait for both idle, evaluate completion/error flags and independent readback."
+        "Check both busy conditions before FLASH_CR change; wait for both idle after writes; check applicable completion and error flags, clear EOP per RM, confirm CFGBSY clear before clearing PG; independent readback."
       ],
       "verify": [
-        "Read exact programmed range, compare bytes, check ECC/error state; no physical execution claimed."
+        "Read exact programmed range, compare bytes and check applicable Flash status errors; no ECC assumption for C0 main Flash; no physical execution claimed."
       ],
       "recovery": [
         "No blind retry after incomplete doubleword; fail closed, reconcile state; never clear protection or modify security to recover."
