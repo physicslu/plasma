@@ -215,8 +215,8 @@ class LinuxMMIO:
                     raise MMIOError("IIC Site requires exact transport and Router apertures")
             elif site_owner_protocol == "spi":
                 from .axi_spi import site_apertures
-                if items != site_apertures(site_owner):
-                    raise MMIOError("SPI Site requires exact transport and Router apertures")
+                if items not in (site_apertures(site_owner), site_apertures(site_owner, programmable=True)):
+                    raise MMIOError("SPI Site requires exact transport and Router apertures (and admitted clock if present)")
             else:
                 raise MMIOError("Site protocol unsupported")
             if device == "/dev/mem" and owner_lock != "/run/lock/plasma-mmio.lock":
