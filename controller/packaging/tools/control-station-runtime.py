@@ -56,8 +56,8 @@ ROUTES_RELATIVE = "data/opf/programming-routes"
 _PUBLISH_CATALOG = r"""
 import json, os, sys, tempfile
 from pathlib import Path
-root, python_root, target = sys.argv[1:]
-sys.path.insert(0, python_root)
+root, python_roots, target = sys.argv[1:]
+sys.path[:0] = json.loads(python_roots)
 os.environ["PLASMA_DEVICE_CATALOG_MANIFEST"] = str(Path(root) / "data/device-catalog/production/icpn-v1-manifest.json")
 os.environ["PLASMA_IC_SUPPORT_ROOT"] = str(Path(root) / "data/ic-support")
 os.environ["PLASMA_RUNTIME_EVIDENCE_ROOT"] = root
@@ -74,8 +74,8 @@ print(json.dumps({"revision_sha256": revision}))
 _SELECTOR_TRACE = r"""
 import importlib, json, os, sys
 from pathlib import Path
-root, python_root, artifact, revision = sys.argv[1:]
-sys.path.insert(0, python_root)
+root, python_roots, artifact, revision = sys.argv[1:]
+sys.path[:0] = json.loads(python_roots)
 for name in ("PLASMA_DEVICE_CATALOG_MANIFEST", "PLASMA_IC_SUPPORT_ROOT", "PLASMA_RUNTIME_EVIDENCE_ROOT"):
     os.environ.pop(name, None)
 os.environ["PLASMA_CATALOG_PRODUCT_ONLY"] = "1"
@@ -248,6 +248,11 @@ def _export_committed_trees(repo_root: Path, destination: Path, trees: Sequence[
             bundle.extractall(destination)
 
 
+def _python_source_roots(repo_root: Path) -> str:
+    sources = _wheelhouse_tool().package_sources(repo_root / "software/python")
+    return json.dumps(list(dict.fromkeys(str(path.parent) for path in sources.values())))
+
+
 def publish_catalog(repo_root: Path, target: Path) -> str:
     """Produce an independent approved Catalog artifact from committed engineering input."""
     repo_root, target = repo_root.resolve(), target.resolve()
@@ -259,7 +264,7 @@ def publish_catalog(repo_root: Path, target: Path) -> str:
         try:
             completed = subprocess.run(
                 [sys.executable, "-I", "-B", "-c", _PUBLISH_CATALOG,
-                 str(canonical), str(repo_root / "software" / "python"), str(target)],
+                 str(canonical), _python_source_roots(repo_root), str(target)],
                 cwd=canonical, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 text=True, timeout=900, check=True,
             )
@@ -285,7 +290,7 @@ def _trace_device_selector(repo_root: Path, artifact: Path, revision: str) -> di
     try:
         completed = subprocess.run(
             [sys.executable, "-I", "-B", "-c", _SELECTOR_TRACE,
-             str(canonical), str(repo_root / "software" / "python"), str(artifact), revision],
+             str(canonical), _python_source_roots(repo_root), str(artifact), revision],
             cwd=canonical, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             text=True, timeout=900, check=True,
         )
@@ -330,9 +335,8 @@ def _copy_device_selector_catalog(repo_root: Path, files: Sequence[str], destina
 
 
 def _build_manager_zipapp(repo_root: Path, destination: Path, artifact: Path, revision: str) -> tuple[str, str]:
-    manager_source = repo_root / "software" / "python" / "plasma_manager"
-    if not manager_source.is_dir():
-        raise RuntimePackagingError(f"Manager source package is missing: {manager_source}")
+    sources = _wheelhouse_tool().package_sources(repo_root / "software/python")
+    manager_source = sources["plasma_manager"]
     yaml_source = _yaml_package_dir()
     pyyaml_version, license_text = _pyyaml_license()
 
@@ -341,12 +345,17 @@ def _build_manager_zipapp(repo_root: Path, destination: Path, artifact: Path, re
         app_root = Path(temporary)
         shutil.copytree(manager_source, app_root / "plasma_manager")
         trace = _trace_device_selector(repo_root, artifact, revision)
-        python_root = repo_root / "software" / "python"
         for module in trace["modules"]:
-            relative = Path(*str(module).split("."))
-            package_init = python_root / relative / "__init__.py"
-            source = package_init if package_init.is_file() else python_root / relative.with_suffix(".py")
-            target = app_root / source.relative_to(python_root)
+            package, *parts = str(module).split(".")
+            relative = Path(package, *parts)
+            candidate = sources[package].joinpath(*parts)
+            package_init = candidate / "__init__.py"
+            if package_init.is_file():
+                source = package_init
+                target = app_root / relative / "__init__.py"
+            else:
+                source = candidate.with_suffix(".py")
+                target = app_root / relative.with_suffix(".py")
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
         _copy_device_selector_catalog(

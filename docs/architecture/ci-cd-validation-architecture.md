@@ -356,10 +356,17 @@ Keep the installed namespace, entry point, wheel/zipapp contracts and the
 existing PPU-side protocol mirrors. Do not use symlinks or duplicate modules
 as permanent import compatibility. The current source package is still in
 `software/python/plasma_manager` until its callers and artifact inputs move
-together. The existing wheelhouse stages packages by their logical namespace;
-setuptools, direct source consumers, legacy Manager zipapp, source-only tests,
-CI routing and exact-input inventory must agree on physical paths before the
-package moves. No CBO policy or cache algorithm change is authorized.
+together. The existing wheelhouse stages packages by their logical namespace.
+The approved source mapping uses setuptools' explicit
+`[tool.setuptools.package-dir]` table in the existing distribution manifest.
+The wheelhouse, legacy Manager zipapp and Catalog/Controller exact-input
+inventory consume this mapping; staging removes only this checkout-layout
+table and verifies all other manifest metadata is unchanged. Installed
+namespace and artifact membership remain flat. The mapping regression moves a
+Manager fixture, compares staged bytes and checks that mapped-source changes
+invalidate its exact-input key. Direct source consumers, source-only tests and
+CI routing must still migrate with the actual package. No CBO policy, cache
+algorithm, trust rule or PPU source inventory change is authorized.
 
 PERF-03R snapshot `e9874718ebd1b08a9044c8b593801950570dcc60` (#1658) remains
 independently owned. Its two Manager production edits map as follows (planned,

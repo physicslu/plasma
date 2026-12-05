@@ -169,16 +169,14 @@ def catalog_inputs(repo):
     # Reuse the actual publisher export closure. Be conservative until the
     # publisher's transitive evidence/import closure has a narrower contract.
     import sqlite3
-    import tomllib
     publisher = load_script(repo / "controller/packaging/tools/control-station-runtime.py", "component_catalog_publisher")
-    package_root = repo / "software/python"
-    project = tomllib.loads((package_root / "pyproject.toml").read_text(encoding="utf-8"))
+    tool = load_script(repo / "controller/utilities/install/control-station-wheelhouse.py", "component_catalog_sources")
     paths = ["controller/packaging/tools/control-station-runtime.py", "scripts/ci/component-artifact-cache.py",
-             "software/python/pyproject.toml"]
-    for package in project["tool"]["setuptools"]["packages"]:
-        prefix = "software/python/" + package
+             "controller/utilities/install/control-station-wheelhouse.py", "software/python/pyproject.toml"]
+    for directory in tool.package_sources(repo / "software/python").values():
+        prefix = directory.relative_to(repo.resolve()).as_posix()
         paths.extend(prefix + "/" + name for name, record in
-                     tree_records(repo / prefix, ignore_python_cache=True).items()
+                     tree_records(directory, ignore_python_cache=True).items()
                      if not record.get("directory"))
     with tempfile.TemporaryDirectory(prefix="component-catalog-inputs-") as temporary:
         exported = Path(temporary)
@@ -227,12 +225,12 @@ def controller_inputs(repo, component, resolved=None):
         manifest = tool.validate_resolved_inputs(project, resolved)
         config = tomllib.loads((project / "pyproject.toml").read_text(encoding="utf-8"))
         paths.append("software/python/" + config["project"]["readme"])
-        for package in config["tool"]["setuptools"]["packages"]:
-            prefix = "software/python/" + package
+        for package, directory in tool.package_sources(project).items():
+            prefix = directory.relative_to(repo.resolve()).as_posix()
             omitted = [name[len(package)+1:] for name in tool.ENGINEERING_ONLY_MODULES
                        if name.startswith(package + "/")]
             paths.extend(prefix + "/" + name for name, record in
-                         tree_records(repo / prefix, excluded=omitted, ignore_python_cache=True).items()
+                         tree_records(directory, excluded=omitted, ignore_python_cache=True).items()
                          if not record.get("directory"))
         identity["resolved_inputs"] = manifest
     else:

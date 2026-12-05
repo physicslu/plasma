@@ -475,8 +475,8 @@ def test_controller_wheel_cache_key_ignores_source_qualification(tmp_path: Path,
     config = tomllib.loads((original / "pyproject.toml").read_text())
     for name in ("pyproject.toml", config["project"]["readme"]):
         shutil.copy2(original / name, project / name)
-    for package in config["tool"]["setuptools"]["packages"]:
-        shutil.copytree(original / package, project / package,
+    for package, directory in tool.package_sources(original).items():
+        shutil.copytree(directory, project / directory.relative_to(original),
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"))
     for name in ("controller/utilities/install/control-station-wheelhouse.py", "scripts/ci/component-artifact-cache.py"):
         path = repo / name
@@ -508,6 +508,40 @@ def test_controller_wheel_cache_key_ignores_source_qualification(tmp_path: Path,
     product.write_bytes(product.read_bytes() + b"\n# product validation change\n")
     commit("product delta")
     assert key() != baseline
+
+    # The same package namespace can move to its Controller-owned source root.
+    # Verify actual staged bytes and cache input identity, not just path strings.
+    flat = tmp_path / "flat"
+    tool.stage_product_source(project, flat)
+    before_move = key()
+    manager = project / "plasma_manager"
+    relocated = repo / "controller/manager/src/plasma_manager"
+    relocated.parent.mkdir(parents=True)
+    manager.rename(relocated)
+    manifest = project / "pyproject.toml"
+    text = manifest.read_text(encoding="utf-8")
+    assert "[tool.setuptools.package-dir]" not in text
+    manifest.write_text(text.replace(
+        "[tool.pytest.ini_options]",
+        '[tool.setuptools.package-dir]\nplasma_manager = "../../controller/manager/src/plasma_manager"\n\n'
+        "[tool.pytest.ini_options]"), encoding="utf-8")
+    commit("isolated Manager source move")
+    assert tool.package_sources(project)["plasma_manager"] == relocated
+    inputs = cache.controller_inputs(repo, cache.CONTROLLER_WHEELHOUSE, tmp_path)
+    assert "controller/manager/src/plasma_manager/asgi.py" in inputs["files"]
+    assert "software/python/plasma_manager/asgi.py" not in inputs["files"]
+    assert key() != before_move
+    staged = tmp_path / "relocated"
+    tool.stage_product_source(project, staged)
+    assert cache.tree_records(flat) == cache.tree_records(staged)
+    assert tomllib.loads((staged / "pyproject.toml").read_text()) == config
+    (relocated / "asgi.py").write_bytes((relocated / "asgi.py").read_bytes() + b"\n# mapped source delta\n")
+    moved_key = cache.key_for(inputs)
+    commit("mapped Manager delta")
+    assert key() != moved_key
+    manager.mkdir()
+    with pytest.raises(ValueError, match="duplicate package source"):
+        tool.package_sources(project)
 
 
 def test_source_only_catalog_repository_is_absent_from_staged_product(tmp_path: Path):
