@@ -397,6 +397,78 @@ def algorithm_negative_checks(q):
         finally:
             obj[key] = old
 
+def validate_electrical_domain_review(q):
+    review = q["source_review"]["electrical_domain_review"]
+    require(review["status"] == "DOCUMENT_SCOPE_REVIEWED_NOT_EXECUTABLE", "electrical review authority")
+    require([(s["document"], s["visual_pages"]) for s in review["sources"]] ==
+            [("DS13866 Rev5", [37]), ("DS13867 Rev4", [42]), ("DS14693 Rev2", [16, 38, 40, 41])], "visual source scope")
+    require(all(s["byte_revision_attested"] is False for s in review["sources"]), "byte custody boundary")
+    grades = {"3": [-40, 125], "6": [-40, 85], "7": [-40, 105]}
+    cond = review["general_conditions_b1_b2"]
+    require(cond["temperature_suffix_ambient_c"] == grades and cond["vdd_v"] == [2, 3.6]
+            and cond["vdd_fall_time_us_per_v_min"] == 10 and cond["por_delay_us_max"] == 500, "general conditions")
+    expected_temp = []
+    expected_rails = []
+    matrix = {"WLCSP/19": ["C2", "A2", None], "TSSOP/20": ["18", "19", "15"],
+              "UFQFPN/28": ["20", "21", "17"], "LQFP/32": ["24", "25", "20"],
+              "UFQFPN/32": ["24", "25", "20"], "LQFP/48": ["35", "36", "31"],
+              "UFQFPN/48": ["35", "36", "31"], "LQFP/64": ["45", "46", "41"],
+              "UFBGA/64": ["D7", "C7", "D8"]}
+    rule = review["c071_supply_rule"]
+    require(rule["package_pin_matrix"] == matrix and rule["pad_type"] == "FT_sa"
+            and rule["external_vddio2_v"] == [1.65, 3.6] and rule["main_vdd_v"] == [2, 3.6], "C071 source rule")
+    require("must not be applied without valid VDD" in rule["sequencing"], "rail sequence invariant")
+    for r in q["records"]:
+        b = r["bounded_review"]
+        if r["batch"] in ("C0-B1", "C0-B2"):
+            code = r["icpn"][:len(r["icpn"]) - len(r["option_suffix"])][-1]
+            require(grades[code] == b["temperature_grade_c"], "exact grade")
+            expected_temp.append({"icpn": r["icpn"], "grade_digit": code, "ambient_c": grades[code],
+                "raw_xml_status": b["xml_temperature_status"],
+                "disposition": "DATASHEET_GRADE_CONFIRMED_NOT_PROGRAMMING_TEMPERATURE_APPROVAL"})
+        if r["batch"] == "C0-B4":
+            dio, clk, io2 = matrix[r["package"] + "/" + str(r["pin_count"])]
+            require(b["programming_positions"]["SWDIO"] == [dio] and b["programming_positions"]["SWCLK"] == [clk], "exact SWD pins")
+            ext = b["vddio2_observed"]
+            require(ext == ("N" in r["option_suffix"]), "exact rail suffix")
+            pins = [p["position"] for p in b["observed_supply_positions"] if p["name"] == "VDDIO2"]
+            require(pins == ([io2] if ext else []), "exact supply pin")
+            expected_rails.append({"icpn": r["icpn"], "swdio": dio, "swclk": clk, "pad_supply": "VDDIO2",
+                "rail_binding": "EXTERNAL_VDDIO2" if ext else "INTERNAL_TO_VDD_VDDA",
+                "external_rail_pin": io2 if ext else None, "voltage_range_v": [1.65, 3.6] if ext else [2, 3.6],
+                "capacity_conflict": b["pin_evidence"] == "VISUAL_MAP_CAPACITY_CONFLICT",
+                "disposition": "DATASHEET_DOMAIN_REVIEWED_NOT_SOCKET_OR_PROGRAMMING_APPROVAL"})
+    require(review["temperature_rows"] == expected_temp and review["c071_domain_rows"] == expected_rails, "electrical exact projection")
+    counts = {"temperature_grade_confirmed": len(expected_temp),
+              "raw_xml_discrepancy_explained": sum(r["raw_xml_status"] == "DISCREPANCY" for r in expected_temp),
+              "c071_domain_reviewed": len(expected_rails),
+              "c071_external_vddio2": sum(r["rail_binding"] == "EXTERNAL_VDDIO2" for r in expected_rails),
+              "c071_internal_vddio2": sum(r["rail_binding"] == "INTERNAL_TO_VDD_VDDA" for r in expected_rails),
+              "c071_capacity_conflict_retained": sum(r["capacity_conflict"] for r in expected_rails)}
+    require(counts == review["counts"] == {"temperature_grade_confirmed": 66, "raw_xml_discrepancy_explained": 28,
+            "c071_domain_reviewed": 63, "c071_external_vddio2": 19, "c071_internal_vddio2": 44,
+            "c071_capacity_conflict_retained": 1}, "electrical review totals")
+    return counts
+
+def electrical_negative_checks(q):
+    e = q["source_review"]["electrical_domain_review"]
+    rail = next(r for r in e["c071_domain_rows"] if r["rail_binding"] == "EXTERNAL_VDDIO2")
+    for obj, key, bad in ((rail, "rail_binding", "INTERNAL_TO_VDD_VDDA"),
+                         (e["temperature_rows"][0], "ambient_c", [0, 100]),
+                         (e["sources"][0], "byte_revision_attested", True),
+                         (e, "status", "QUALIFIED")):
+        old = obj[key]
+        obj[key] = bad
+        try:
+            try:
+                validate_electrical_domain_review(q)
+            except AssertionError:
+                pass
+            else:
+                raise AssertionError("negative electrical control accepted: " + key)
+        finally:
+            obj[key] = old
+
 if __name__ == "__main__":
     q = json.loads(PACKET.read_text())
     validate(q)
@@ -404,6 +476,9 @@ if __name__ == "__main__":
     source_review_negative_checks(q)
     validate_algorithm_requirements(q)
     algorithm_negative_checks(q)
+    print("STM32C0_ELECTRICAL_DOMAIN_REVIEW_PASS: " + json.dumps(validate_electrical_domain_review(q), sort_keys=True))
+    electrical_negative_checks(q)
+    print("STM32C0_ELECTRICAL_NEGATIVE_PASS: 4 cases")
     print("STM32C0_ALGORITHM_REQUIREMENTS_PASS: requirements only; 5 gaps, 4 negative controls; E/P/V NOT_RUN")
     validate_supplemental_review(q)
     supplemental_negative_checks(q)
