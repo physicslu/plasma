@@ -27,6 +27,14 @@ if {[plasma_native::enabled $cfg swd]} {
         add_files -norecurse [file join $pl $path]
     }
 }
+if {[plasma_native::enabled $cfg spi]} {
+    foreach path {rtl/site/spi_clock_divider.sv rtl/site/spi_clock_divider_axi.sv rtl/site/spi_clock_bus_guard.sv} {
+        add_files -norecurse [file join $pl $path]
+    }
+    set clk_xdc [file join $here spi_clocks.xdc]
+    add_files -fileset constrs_1 -norecurse $clk_xdc
+    set_property USED_IN_SYNTHESIS false [get_files $clk_xdc]
+}
 set_property file_type SystemVerilog [get_files -of_objects [get_filesets sources_1] *.sv]
 set xdc [file join $build_dir board.xdc]
 plasma_board::write_xdc $target [dict get $cfg SITE_COUNT] $xdc
