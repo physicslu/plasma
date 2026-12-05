@@ -83,14 +83,14 @@ Web 會提交 one-based `site_id` 工作到 Plasma Gateway API，並輪詢真實
 Production Mode 的 `/fleet` Factory Console 已提供多 PPU operator UI；其 topology/observation 可由 optional Manager 與 Plasma Gateway provider 提供，執行命令由 server-owned Batch Runtime 負責。
 
 ```bash
-cd software/web
+cd controller/web
 npm run install:ci
 npm run lint
 npm test
 npm run validate:artifact
 ```
 
-Browser E2E 與 Visual Regression 位於 `software/web/e2e/`。
+Browser E2E 與 Visual Regression 位於 `controller/web/e2e/`。
 
 ## Terminology boundary
 

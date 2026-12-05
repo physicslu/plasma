@@ -8,16 +8,16 @@
 
 跨 Settings / Diagnostics / PPU-Site 共用的 React component primitives：
 
-- `software/web/app/operator-ui/operator-surface.tsx`
+- `controller/web/app/operator-ui/operator-surface.tsx`
 
 跨 operator surfaces 共用的 card、field、input/select 與 primary/secondary action presentation owner：
 
-- `software/web/app/operator-ui/operator-surface-primitives.css`
+- `controller/web/app/operator-ui/operator-surface-primitives.css`
 
 Settings composition 的 canonical implementation：
 
-- `software/web/app/operator-ui/settings-ui.tsx`
-- `software/web/app/operator-ui/settings-ui.css`
+- `controller/web/app/operator-ui/settings-ui.tsx`
+- `controller/web/app/operator-ui/settings-ui.css`
 
 `settings-ui.tsx` 可以保留 Settings-specific API，例如 `SettingsPage`、`SettingsGrid`、`SettingsGuide` 與 revision presentation，但 common card / field / action / message structure 必須委派給 `operator-surface.tsx`，不能再建立第二套實作。
 
@@ -151,9 +151,9 @@ Source contract 必須驗證：
 
 相關 source regression：
 
-- `software/web/tests/settings-ui-design-system-contract.test.mjs`
-- `software/web/tests/operator-surface-component-contract.test.mjs`
-- `software/web/tests/diagnostics-loopback-contract.test.mjs`
+- `controller/web/tests/settings-ui-design-system-contract.test.mjs`
+- `controller/web/tests/operator-surface-component-contract.test.mjs`
+- `controller/web/tests/diagnostics-loopback-contract.test.mjs`
 - Site Desired CAS / UI contract tests。
 
 Browser regression 應比較 Gateway / Mock / Loopback / PPU-Site 的 shared Card 與 action computed style，避免「source 看似共用、實際 geometry 已漂移」的 regression。

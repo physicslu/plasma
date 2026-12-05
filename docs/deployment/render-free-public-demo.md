@@ -58,20 +58,20 @@ Set the following environment variables:
 
 Do **not** create `PORT`: Render supplies it automatically.
 
-The repository-root `render.yaml` defines the same service and variables for a Render Blueprint.
+The repository-root `render.yaml` defines the same service and variables for a Render Blueprint. The stable external commands under `scripts/` delegate to the single implementation under `demo/tools/`; existing Dashboard and Blueprint command values do not change.
 
 ## Build and startup behavior
 
-`scripts/render-build.sh` installs the existing Python package, installs locked Web dependencies through `npm run install:ci`, and builds only the source-tree-independent product runtime with:
+`demo/tools/render-build.sh` installs the existing Python package, installs locked Web dependencies through `npm run install:ci`, and builds only the source-tree-independent product runtime with:
 
 ```text
 npm run build:product
-software/web/dist/standalone/server.js
+controller/web/dist/standalone/server.js
 ```
 
-The legacy `dist-render` static SPA build is no longer part of the deployed public-demo path. The trusted build also publishes the independent Product Catalog seed and revision into `software/web/dist/product-catalog`. Engineering source locks are validated during publication, not at runtime.
+The legacy `dist-render` static SPA build is no longer part of the deployed public-demo path. The trusted build also publishes the independent Product Catalog seed and revision into `controller/web/dist/product-catalog`. Engineering source locks are validated during publication, not at runtime.
 
-`scripts/render-start.sh` performs the following sequence:
+`demo/tools/render-start.sh` performs the following sequence:
 
 1. creates a fresh private run directory beneath `/tmp`, verifies the approved Product Catalog artifact and seeds an isolated SQLite database; runtime source/evidence roots are unset;
 2. starts the Manager on loopback with an empty, isolated Registry and observation database;

@@ -4,7 +4,7 @@ The Console sends ``mode: "activate"`` for both of its B3 buttons ("Install
 Only" = activate without FPGA load, "Install and Load FPGA" = activate with
 FPGA load), which is the PPU default the Console relied on before ``mode``
 became mandatory. The exact key set is locked against the TypeScript source by
-``software/web/tests/ppu-generic-bundle-pr3-contract.test.mjs``.
+``controller/web/tests/ppu-generic-bundle-pr3-contract.test.mjs``.
 """
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ DEVICE = "ppu-device-" + "0" * 32
 
 
 def console_b3_body(fpga_load: bool) -> dict:
-    # Mirrors software/web/app/engineering/ppu-bootstrap-api.ts installManagerPpuBundle.
+    # Mirrors controller/web/app/engineering/ppu-bootstrap-api.ts installManagerPpuBundle.
     return {"kind": "bundle", "upload_id": UPLOAD, "archive_sha256": DIGEST,
             "admission_transaction_id": ADMISSION, "mode": "activate",
             "fpga_load": fpga_load}

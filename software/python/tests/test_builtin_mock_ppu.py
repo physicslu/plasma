@@ -4,7 +4,7 @@ M1: the product launcher (plasma_server.mock_ppu) and the Bootstrap CLI paths
 it needs. M2: Mock/Physical classification from the enrolled device's MACed
 status, the mixed-Batch refusal, class-scoped Route resolution and the Fleet
 label. M3: the Linux user-systemd unit and the --no-mock-ppu opt-out. The
-live three-process stack is exercised by scripts/mock-cd.py; nothing here is
+live three-process stack is exercised by demo/tools/mock-cd.py; nothing here is
 physical HIL.
 """
 from __future__ import annotations
@@ -88,7 +88,8 @@ def test_launcher_commands_are_the_product_processes(tmp_path: Path) -> None:
     assert gateway[1:3] == ["-m", "plasma_web.gateway_phase3"]
     assert "--controller-admission-socket" in gateway
     # Nothing points back at a repository checkout.
-    assert not any("scripts/mock-cd" in part for part in runtime + boot + gateway)
+    assert not any(prefix in part for part in runtime + boot + gateway
+                   for prefix in ("scripts/mock-cd", "demo/tools/mock-cd"))
 
 
 def test_managed_mock_fleet_preserves_first_device_and_isolates_eight_ppus(tmp_path: Path) -> None:

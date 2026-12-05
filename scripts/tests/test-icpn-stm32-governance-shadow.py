@@ -20,7 +20,7 @@ class ShadowContracts(unittest.TestCase):
     def test_source_ownership(self):
         for key in shadow.TARGETS:
             self.assertEqual(shadow.affected([shadow.SOURCES[key]["file"]]), [key])
-        self.assertEqual(shadow.affected(["software/web/unrelated.ts"]), [])
+        self.assertEqual(shadow.affected(["controller/web/unrelated.ts"]), [])
         self.assertEqual(shadow.affected(["data/device-catalog/production/icpn-v1-manifest.json"]), [])
         for path in shadow.SHARED:
             self.assertEqual(shadow.affected([path]), list(shadow.TARGETS))

@@ -324,6 +324,78 @@ backend source contract can run alone without the Web build. Unknown Git
 diff identity defaults to validation, not skipping. Release-only and
 platform-specific package acceptance remains explicit. CBO-1B unifies the PPU producer and preserves the existing Engine cache contract. Cross-run component artifact caching remains separate CBO work.
 
+### RAO-5A — Controller storage dependency boundary
+
+Physical source isolation must follow persistence authority rather than the file
+extension or the use of SQLite. Current source and artifact boundaries:
+
+| Responsibility | Current source / authority | Isolation treatment |
+| --- | --- | --- |
+| Product Catalog and customer Profile revisions | `plasma_web/catalog_sqlite_repository.py`, `catalog_sqlite_selector.py`, `plasma_manager/programming_profiles.py`; Manager-owned product SQLite | Controller storage; retain independent ICPN publication and exact revision semantics. Move with Manager package/import closure. |
+| Last-known PPU observations | `plasma_manager/persistence.py`, `observation.py`; optional `observation_db_path` | Controller-local observation cache, never physical Job authority; move with Manager wiring. |
+| PPU registry and Manager programming recovery | `plasma_manager/registry.py`, `programming.py`, `programming_batch.py` | Preserve durable admission and receipt identity; coordinate physical relocation after PERF-03R integration. |
+| Gateway Batch durability | `plasma_web/batch_state_store.py` and existing Gateway callers; local durable Batch/Job ledger | Preserve existing execution-role and restart semantics; do not classify as Controller-only solely because SQLite is used. |
+| Console D1 scaffold | `controller/web/db/index.ts`, `schema.ts`; empty default schema | Not the production Catalog or Manager storage; no migration or additional DB infrastructure warranted. |
+| PPU execution | verified Active Bundle, Job binding, local Job state and safety | No Controller Catalog/Manager persistence dependency; retain the existing PPU zipapp exclusions and Catalog-free execution tests. |
+
+RAO-5A extends the existing actual PPU zipapp membership and Controller staging
+regressions to check these ownership boundaries. This is a source/artifact
+contract check, not a database schema change or a physical migration of the
+shared Python packages. The Manager/Storage package relocation and coupled
+cache/CI changes remain deferred until the concurrent PERF-03R PR #1658 is
+integrated. No new database, schema, gate or production data migration.
+
+### RAO-5A — Demo deployment test ownership
+
+The existing Mock CD workflow owns the two Render build/start source-contract
+checks in `demo/tests/render-deployment.test.mjs`. These dependency-free Node
+checks execute before the Mock stack setup. The product BFF deployment identity
+check remains in the Web suite. A change to the Demo-only test routes to Mock CD,
+not Web, Mock Browser, Python PS, ICPN SQLite or PPU/Bootstrap release. Changes to
+actual Render build/start sources retain the existing local Mock runtime and
+Python validation paths. No product behavior, acceptance criterion, workflow
+count or component cache policy changes are implied. Full migration-wide PR
+fanout is not a measurement of steady-state CI savings.
+
+### RAO-5A — Product Mock dependency closure
+
+The installed Product Mock is not the Demo acceptance harness. Current source
+inspection establishes these dependency edges:
+
+- `site_manager.py` imports `plasma_interfaces.mock`, which imports Mock Flash,
+  image store, profile and profile IO from `plasma_core`.
+- `runtime_server.py` imports `mock_resources.install_bootstrap_asset_set` for
+  Mock startup; this preserves Active Set and Job Binding admission.
+- `gateway.py` imports `shared_image_mock_provider` and `mock_runtime_settings`;
+  the provider uses the same runtime settings controller. These are product
+  Gateway dependencies, not only browser Demo helpers.
+- `mock_ppu.py` is the installed launcher and `mock_fleet_role.py` imports its
+  provisioning/command contract; the launcher invokes the shared-role module.
+  The Render and acceptance harnesses consume this product launcher.
+
+The existing PPU zipapp and Controller staging contain the eleven current Mock
+modules, whereas the Demo harness and deployment scripts are not PPU payload
+members. The existing artifact regression now checks these boundaries; CI path
+regression retains coverage for representative shared Mock sources. This is a
+current shipment compatibility assertion, not a permanent requirement to ship
+all eleven modules in every future product. Any future removal or relocation
+must replace the assertion with actual role-specific artifact and import
+closure evidence, preserve the installed launcher, and coordinate with the
+PERF-03R changes to SiteManager/Gateway/Server. No shared package or Mock
+runtime relocation is claimed in this increment. No CBO change.
+
+### RAO-5A — Controller LOC measurement across source moves
+
+The existing `scripts/controller-source-loc.py` inventory now reports method
+version 2: classify historical `software/web` and current `controller/web`
+paths equivalently, count relocated BFF, integration and Demo deployment tests,
+and recognize old/new packaging and installer roots. Read each original Git
+blob at its own revision; never substitute current source for historical source.
+A synthetic parity regression verifies an unchanged logical source set has zero
+LOC delta across moves. Real code edits and retained external wrappers still
+count. Previously reported method-v1 measurements are historical evidence and
+are not overwritten; compare only like-for-like method-v2 results.
+
 ### CBO-1B single PPU producer
 
 The existing Z2 PS workflow owns the union of the former automatic PPU and Z2 inputs. Its original Z2 paths retain Kit scope; the marked PPU-only additions select acceptance without unnecessary Python/Engine/Kit jobs. Unknown diff identity and manual Z2 dispatch select the full Kit. The existing PPU release workflow is reusable/manual only; standalone dispatch remains explicit. The PPU producer builds and qualifies once, then publishes immutable same-run bytes. ARMv7, Network Phase 1/2 and the Kit use those bytes (tests may still create isolated packager fixtures). The Kit verifies exact source SHA, producer identity and digest. No deployment, new Root authority, or cross-run cache follows from a CI PASS.

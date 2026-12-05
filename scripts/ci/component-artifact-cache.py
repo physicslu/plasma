@@ -170,10 +170,10 @@ def catalog_inputs(repo):
     # publisher's transitive evidence/import closure has a narrower contract.
     import sqlite3
     import tomllib
-    publisher = load_script(repo / "scripts/control-station-runtime.py", "component_catalog_publisher")
+    publisher = load_script(repo / "controller/packaging/tools/control-station-runtime.py", "component_catalog_publisher")
     package_root = repo / "software/python"
     project = tomllib.loads((package_root / "pyproject.toml").read_text(encoding="utf-8"))
-    paths = ["scripts/control-station-runtime.py", "scripts/ci/component-artifact-cache.py",
+    paths = ["controller/packaging/tools/control-station-runtime.py", "scripts/ci/component-artifact-cache.py",
              "software/python/pyproject.toml"]
     for package in project["tool"]["setuptools"]["packages"]:
         prefix = "software/python/" + package
@@ -206,8 +206,8 @@ def controller_inputs(repo, component, resolved=None):
     import sysconfig
     import tomllib
     project = repo / "software/python"
-    tool = load_script(repo / "scripts/control-station-wheelhouse.py", "component_wheelhouse_inputs")
-    paths = ["scripts/control-station-wheelhouse.py", "scripts/ci/component-artifact-cache.py",
+    tool = load_script(repo / "controller/utilities/install/control-station-wheelhouse.py", "component_wheelhouse_inputs")
+    paths = ["controller/utilities/install/control-station-wheelhouse.py", "scripts/ci/component-artifact-cache.py",
              "software/python/pyproject.toml"]
     target = tool.release_target()
     require(target["platform"] == "linux" and target["architecture"] == "x86_64",
@@ -261,13 +261,13 @@ def console_environment(home):
 def console_inputs(repo):
     require(platform.system() == "Linux" and platform.machine() == "x86_64",
             "Console cache initially qualified only on Linux x86_64")
-    web = repo / "software/web"
+    web = repo / "controller/web"
     require(not any(web.glob(".env*")), "local Web environment is not cache eligible")
-    require(not git(repo, "ls-files", "--others", "--exclude-standard", "--", "software/web").strip(),
+    require(not git(repo, "ls-files", "--others", "--exclude-standard", "--", "controller/web", "controller/bff/src").strip(),
             "untracked Web source is not cache eligible")
-    paths = git(repo, "ls-files", "-z", "--", "software/web").decode().strip("\0").split("\0")
+    paths = git(repo, "ls-files", "-z", "--", "controller/web", "controller/bff/src").decode().strip("\0").split("\0")
     paths.extend(["release/product.json", "scripts/ci/component-artifact-cache.py",
-                  "scripts/control-station-runtime.py", ".github/workflows/control-station-runtime.yml"])
+                  "controller/packaging/tools/control-station-runtime.py", ".github/workflows/control-station-runtime.yml"])
     with tempfile.TemporaryDirectory(prefix="console-input-env-") as temporary:
         env = console_environment(Path(temporary))
         node = json.loads(subprocess.check_output(
@@ -295,7 +295,7 @@ def build_console(repo, output):
                         str(repo), str(checkout)], check=True)
         sha = git(repo, "rev-parse", "HEAD").decode().strip()
         subprocess.run(["git", "-C", str(checkout), "checkout", "--quiet", "--detach", sha], check=True)
-        web = checkout / "software/web"
+        web = checkout / "controller/web"
         env = console_environment(home)
         subprocess.run(["npm", "ci"], cwd=web, env=env, check=True, timeout=900)
         subprocess.run(["npm", "run", "build:product"], cwd=web, env=env, check=True, timeout=900)
@@ -339,7 +339,7 @@ def verify_component(payload, component, repo=ROOT, inputs=None, source_sha=None
                         str(repo / "software/python"), str(payload / "product.sqlite3"),
                         metadata["revision_sha256"]], check=True)
     elif component == CONSOLE:
-        tool = load_script(repo / "scripts/control-station-runtime.py", "component_console_verify")
+        tool = load_script(repo / "controller/packaging/tools/control-station-runtime.py", "component_console_verify")
         tool._validate_standalone_console(payload)
         provenance = json.loads((payload / "console-build-provenance.json").read_bytes())
         version = json.loads((repo / "release/product.json").read_bytes())["product_version"]
@@ -355,7 +355,7 @@ def verify_component(payload, component, repo=ROOT, inputs=None, source_sha=None
         if source_sha is not None:
             require(sha == source_sha, "Console build provenance differs from actual producer source")
     elif component in (CONTROLLER_INPUTS, CONTROLLER_WHEELHOUSE):
-        tool = load_script(repo / "scripts/control-station-wheelhouse.py", "component_wheelhouse_verify")
+        tool = load_script(repo / "controller/utilities/install/control-station-wheelhouse.py", "component_wheelhouse_verify")
         if component == CONTROLLER_INPUTS:
             tool.validate_resolved_inputs(repo / "software/python", payload)
         else:

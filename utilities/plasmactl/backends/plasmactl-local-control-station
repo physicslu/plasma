@@ -4,7 +4,7 @@ set -Eeuo pipefail
 script_path="$(readlink -f "${BASH_SOURCE[0]}")"
 repo_root="$(cd "$(dirname "$script_path")/../../.." && pwd)"
 python_project="$repo_root/software/python"
-web_dir="$repo_root/software/web"
+web_dir="$repo_root/controller/web"
 config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
 state_home="${XDG_STATE_HOME:-$HOME/.local/state}"
 data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
@@ -246,7 +246,7 @@ export_release_catalog() {
   local destination="$1"
   mkdir -p "$destination"
   # Independent data artifact; no source evidence in the installed release.
-  "$base_python" -I -B "$repo_root/scripts/control-station-runtime.py" publish-catalog \
+  "$base_python" -I -B "$repo_root/controller/packaging/tools/control-station-runtime.py" publish-catalog \
     --repo-root "$repo_root" --output "$destination/product.sqlite3" >"$destination/product-revision.json"
   git -C "$repo_root" -c core.autocrlf=false -c core.eol=lf \
     archive --format=tar HEAD -- data/opf/programming-routes | tar -x -C "$destination"
@@ -351,9 +351,9 @@ prepare_release() {
   say "building immutable local Control Station release ${sha:0:12}"
   # Source-reference deployment builds locally in the connected publisher phase.
   # Installing the resolved runtime itself always uses verified local wheels.
-  "$base_python" -I "$repo_root/scripts/control-station-wheelhouse.py" build \
+  "$base_python" -I "$repo_root/controller/utilities/install/control-station-wheelhouse.py" build \
     --project "$python_project" --wheelhouse "$staging/wheelhouse"
-  "$base_python" -I "$repo_root/scripts/control-station-wheelhouse.py" install \
+  "$base_python" -I "$repo_root/controller/utilities/install/control-station-wheelhouse.py" install \
     --wheelhouse "$staging/wheelhouse" --venv "$staging/venv"
   "$staging/venv/bin/python" -I -c 'from plasma_manager.asgi import create_app; from plasma_manager.bootstrap_server import BootstrapManagerRequest; create_app(BootstrapManagerRequest)' >/dev/null
   (cd "$web_dir" && "$npm_bin" run install:ci && "$npm_bin" run build:product)

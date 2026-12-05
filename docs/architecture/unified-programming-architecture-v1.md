@@ -331,7 +331,7 @@ direct-Gateway batch path (§11), which is a different path.
    `software/python/tests/test_manager_bundle_programming_rest.py`. **No CLI, script or API client
    consumed them** — `scripts/runtime_acceptance/*` addresses the legacy Gateway `/api/batches`,
    which belongs to §11. The deployed SWPC Control Station ships the Manager zipapp and the web
-   app in one release (`scripts/control-station-runtime.py`), so it holds no third version.
+   app in one release (`controller/packaging/tools/control-station-runtime.py`), so it holds no third version.
 2. *Every consumer migrated* for start issuance, Batch start, status and query, stop, reconcile,
    void, and error and outcome handling.
 3. *Host-only regression, an API contract check and Console E2E* run against the canonical

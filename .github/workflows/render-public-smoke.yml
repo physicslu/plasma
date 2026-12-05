@@ -5,6 +5,10 @@ on:
     paths:
       - ".github/workflows/render-public-smoke.yml"
       - "scripts/render-start.sh"
+      - "demo/tools/render-start.sh"
+      - "scripts/render-build.sh"
+      - "demo/tools/render-build.sh"
+      - "render.yaml"
       - "scripts/tests/test-render-public-smoke.py"
   workflow_dispatch:
     inputs:
@@ -31,6 +35,9 @@ jobs:
       - name: Validate smoke sources
         run: |
           bash -n scripts/render-start.sh
+          bash -n demo/tools/render-start.sh
+          bash -n scripts/render-build.sh
+          bash -n demo/tools/render-build.sh
           python -m py_compile scripts/tests/test-render-public-smoke.py
 
       - name: Resolve expected deployed commit

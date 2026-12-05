@@ -392,7 +392,7 @@ STM32F103 OpenOCD qualification: [v7](architecture/openocd-software-qualificatio
 - [Python architecture](../software/python/docs/architecture.md)
 - [Error model](../software/python/docs/errors.md)
 - [Python test guide](../software/python/docs/test-guide.md)
-- [Web Console](../software/web/README.md)
+- [Web Console](../controller/web/README.md)
 - [FPGA / PL](../pl/README.md)
 
 ## Validation

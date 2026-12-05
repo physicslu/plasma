@@ -57,11 +57,11 @@ def run_acceptance(*, repo_root: Path, work_dir: Path, wheelhouse: Path,
     work_dir.mkdir(parents=True)
 
     runtime_tool = _load(
-        repo_root / "scripts" / "control-station-runtime.py",
+        repo_root / "controller" / "packaging" / "tools" / "control-station-runtime.py",
         "plasma_control_station_runtime_acceptance",
     )
     control_release = _load(
-        repo_root / "scripts" / "control-station-release.py",
+        repo_root / "controller" / "packaging" / "tools" / "control-station-release.py",
         "plasma_control_station_release_acceptance",
     )
     product_release = _load(
@@ -74,7 +74,7 @@ def run_acceptance(*, repo_root: Path, work_dir: Path, wheelhouse: Path,
     )
 
     platform_name, architecture = runtime_tool.host_target()
-    standalone = repo_root / "software" / "web" / "dist" / "standalone"
+    standalone = repo_root / "controller" / "web" / "dist" / "standalone"
     runtime_dir = runtime_tool.build_runtime(
         repo_root=repo_root,
         standalone_console=standalone,

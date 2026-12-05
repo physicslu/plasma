@@ -10,10 +10,10 @@ import pytest
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-SCRIPT = REPO_ROOT / "scripts" / "windows-control-station-msi.py"
+SCRIPT = REPO_ROOT / "controller" / "packaging" / "tools" / "windows-control-station-msi.py"
 ACCEPTANCE_SCRIPT = REPO_ROOT / "scripts" / "windows-control-station-installer-acceptance.py"
-PRODUCT_BUILD_SCRIPT = REPO_ROOT / "software" / "web" / "scripts" / "build-product.mjs"
-VINEXT_PATCH_SCRIPT = REPO_ROOT / "software" / "web" / "scripts" / "patch-vinext-windows-static-assets.mjs"
+PRODUCT_BUILD_SCRIPT = REPO_ROOT / "controller" / "web" / "scripts" / "build-product.mjs"
+VINEXT_PATCH_SCRIPT = REPO_ROOT / "controller" / "web" / "scripts" / "patch-vinext-windows-static-assets.mjs"
 
 
 def _load():
@@ -65,8 +65,8 @@ def test_winsw_hash_fails_closed(tmp_path: Path) -> None:
 
 
 def test_windows_service_launchers_only_use_bundled_runtimes() -> None:
-    manager = (REPO_ROOT / "packaging" / "windows" / "run-manager.ps1").read_text(encoding="utf-8")
-    console = (REPO_ROOT / "packaging" / "windows" / "run-console.ps1").read_text(encoding="utf-8")
+    manager = (REPO_ROOT / "controller" / "packaging" / "windows" / "run-manager.ps1").read_text(encoding="utf-8")
+    console = (REPO_ROOT / "controller" / "packaging" / "windows" / "run-console.ps1").read_text(encoding="utf-8")
 
     assert "Resolve-BundledPython" in manager
     assert "..\\host-runtime\\python\\python.exe" in manager
@@ -91,7 +91,7 @@ def test_windows_service_launchers_only_use_bundled_runtimes() -> None:
 
 
 def test_product_build_applies_version_pinned_vinext_windows_asset_patch() -> None:
-    package = json.loads((REPO_ROOT / "software" / "web" / "package.json").read_text(encoding="utf-8"))
+    package = json.loads((REPO_ROOT / "controller" / "web" / "package.json").read_text(encoding="utf-8"))
     build_source = PRODUCT_BUILD_SCRIPT.read_text(encoding="utf-8")
     patch_source = VINEXT_PATCH_SCRIPT.read_text(encoding="utf-8")
 
@@ -145,7 +145,7 @@ def test_stage_and_wix_source_keep_scm_mutable_config_and_bundled_runtime_bounda
 ) -> None:
     module = _load()
     repo = tmp_path / "repo"
-    packaging = repo / "packaging" / "windows"
+    packaging = repo / "controller" / "packaging" / "windows"
     packaging.mkdir(parents=True)
     for name in (
         "run-manager.ps1",

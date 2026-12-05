@@ -261,7 +261,7 @@ def _component_versions(repo_root: Path, role: str) -> dict[str, str]:
     _validate_semver(python_version, field="components.python")
     components = {"python": python_version}
     if role == ROLE_CONTROL_STATION:
-        web_package = repo_root / "software" / "web" / "package.json"
+        web_package = repo_root / "controller" / "web" / "package.json"
         try:
             web_payload = json.loads(web_package.read_text(encoding="utf-8"))
             web_version = str(web_payload["version"])
