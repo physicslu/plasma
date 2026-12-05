@@ -206,7 +206,8 @@ docs/architecture/engineering-programming-workspace.md
 Manager 是 optional fleet control plane。PPU 本身仍可 Standalone 運作；中央 Control Console 在 **Managed Mode** 則由 Manager 擁有 PPU routing ownership：
 
 ```bash
-plasma-manager --config config/manager.example.yaml
+# Run from the repository root.
+plasma-manager --config controller/manager/config/manager.example.yaml
 ```
 
 Manager 自身的 fleet surfaces：

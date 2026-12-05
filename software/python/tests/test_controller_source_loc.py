@@ -13,6 +13,8 @@ SPEC.loader.exec_module(tool)
 
 def test_inventory_counts_original_and_relocated_paths_equivalently(monkeypatch):
     pairs = {
+        "software/python/plasma_manager/programming.py": "controller/manager/src/plasma_manager/programming.py",
+        "software/python/plasma_manager/persistence.py": "controller/manager/src/plasma_manager/persistence.py",
         "software/web/app/page.tsx": "controller/web/app/page.tsx",
         "software/web/app/api/manager/manager-bff.ts": "controller/bff/src/manager-bff.ts",
         "software/web/app/public-demo-session.ts": "controller/bff/src/public-demo-session.ts",
@@ -39,7 +41,7 @@ def test_inventory_counts_original_and_relocated_paths_equivalently(monkeypatch)
     monkeypatch.setattr(tool, "git", git)
     old, new = tool.inventory("old"), tool.inventory("new")
     assert old["totals"] == new["totals"]
-    assert old["source_total"] == new["source_total"] == 3
+    assert old["source_total"] == new["source_total"] == 5
     assert old["totals"]["Tests"] == 2
     assert old["totals"]["Packaging/deployment"] == 4
     assert set(old["files"]) == trees["old"]

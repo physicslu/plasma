@@ -357,6 +357,7 @@ def validate_component_build_boundaries() -> None:
     catalog = ["software/python/" + name for name in
                declared_tuple("scripts/ppu-runtime.py", "CATALOG_ONLY_MODULES")]
     negatives = (
+        "controller/manager/config/manager.example.yaml",
         "utilities/plasmactl/backends/plasmactl-swpc-z2like",
         "utilities/plasmactl/backends/plasmactl-swpc-z2like-orchestrator",
         "utilities/plasmactl/backends/plasmactl-local-control-station",
@@ -396,7 +397,10 @@ def validate_component_build_boundaries() -> None:
                     if not routes(paths, path):
                         raise SystemExit(f"{name}/{event}: actual payload input not routed: {path}")
     for event in ("pull_request", "push"):
+        manager_example = "controller/manager/config/manager.example.yaml"
+        assert routes(paths_for(read("python-tests.yml"), event), manager_example)
         paths = paths_for(read("web-tests.yml"), event)
+        assert not routes(paths, manager_example)
         assert "**" not in paths, "branch globs are not path globs"
         assert routes(paths, "utilities/plasmactl/backends/plasmactl-integration")
         assert not routes(paths, "scripts/plasmactl"), (event, paths)

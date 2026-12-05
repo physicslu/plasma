@@ -333,7 +333,7 @@ extension or the use of SQLite. Current source and artifact boundaries:
 | --- | --- | --- |
 | Product Catalog and customer Profile revisions | `plasma_web/catalog_sqlite_repository.py`, `catalog_sqlite_selector.py`, `plasma_manager/programming_profiles.py`; Manager-owned product SQLite | Controller storage; retain independent ICPN publication and exact revision semantics. Move with Manager package/import closure. |
 | Last-known PPU observations | `plasma_manager/persistence.py`, `observation.py`; optional `observation_db_path` | Controller-local observation cache, never physical Job authority; move with Manager wiring. |
-| PPU registry and Manager programming recovery | `plasma_manager/registry.py`, `programming.py`, `programming_batch.py` | Preserve durable admission and receipt identity; coordinate physical relocation after PERF-03R integration. |
+| PPU registry and Manager programming recovery | `plasma_manager/registry.py`, `programming.py`, `programming_batch.py` | Preserve durable admission and receipt identity; coordinate the source-path migration with PERF-03R. |
 | Gateway Batch durability | `plasma_web/batch_state_store.py` and existing Gateway callers; local durable Batch/Job ledger | Preserve existing execution-role and restart semantics; do not classify as Controller-only solely because SQLite is used. |
 | Console D1 scaffold | `controller/web/db/index.ts`, `schema.ts`; empty default schema | Not the production Catalog or Manager storage; no migration or additional DB infrastructure warranted. |
 | PPU execution | verified Active Bundle, Job binding, local Job state and safety | No Controller Catalog/Manager persistence dependency; retain the existing PPU zipapp exclusions and Catalog-free execution tests. |
@@ -341,9 +341,44 @@ extension or the use of SQLite. Current source and artifact boundaries:
 RAO-5A extends the existing actual PPU zipapp membership and Controller staging
 regressions to check these ownership boundaries. This is a source/artifact
 contract check, not a database schema change or a physical migration of the
-shared Python packages. The Manager/Storage package relocation and coupled
-cache/CI changes remain deferred until the concurrent PERF-03R PR #1658 is
-integrated. No new database, schema, gate or production data migration.
+shared Python packages. RAO-5A.1 initially deferred those moves until PERF-03R
+PR #1658 integrated; the owner subsequently approved RAO-5A.2 to proceed first.
+No new database, schema, gate or production data migration.
+
+### RAO-5A.2 — Manager source ownership and parallel integration
+
+Baseline: RAO-5A.1 merge `c2091502e5b76845855b237c697b23d10298e2a3`.
+The Manager example configuration is Controller-owned at
+`controller/manager/config/manager.example.yaml`; operational configuration
+and persisted databases remain operator-local. The proposed canonical source
+root for the existing `plasma_manager` package is `controller/manager/src/`.
+Keep the installed namespace, entry point, wheel/zipapp contracts and the
+existing PPU-side protocol mirrors. Do not use symlinks or duplicate modules
+as permanent import compatibility. The current source package is still in
+`software/python/plasma_manager` until its callers and artifact inputs move
+together. The existing wheelhouse stages packages by their logical namespace;
+setuptools, direct source consumers, legacy Manager zipapp, source-only tests,
+CI routing and exact-input inventory must agree on physical paths before the
+package moves. No CBO policy or cache algorithm change is authorized.
+
+PERF-03R snapshot `e9874718ebd1b08a9044c8b593801950570dcc60` (#1658) remains
+independently owned. Its two Manager production edits map as follows (planned,
+not yet moved):
+
+| Current repository path | Planned repository path |
+| --- | --- |
+| `software/python/plasma_manager/programming.py` | `controller/manager/src/plasma_manager/programming.py` |
+| `software/python/plasma_manager/programming_batch.py` | `controller/manager/src/plasma_manager/programming_batch.py` |
+
+Its other five production files (`plasma_core/job_logging.py`,
+`plasma_server/server.py`, `plasma_server/site_manager.py`,
+`plasma_web/gateway.py`, `plasma_web/gateway_base.py`) and eight test files
+remain at their current paths in this increment. Refine their mappings when
+actual role-specific moves occur; do not infer ownership from file names.
+Validate the committed PERF-03R patch against the relocated tree in an isolated
+fixture, never rewrite that branch or claim unpushed local changes are tested.
+Preserve its Batch, Receipt, Recovery and no-blind-resend semantics. Actual
+patch replay and artifact validation are still pending.
 
 ### RAO-5A — Demo deployment test ownership
 
@@ -394,7 +429,10 @@ blob at its own revision; never substitute current source for historical source.
 A synthetic parity regression verifies an unchanged logical source set has zero
 LOC delta across moves. Real code edits and retained external wrappers still
 count. Previously reported method-v1 measurements are historical evidence and
-are not overwritten; compare only like-for-like method-v2 results.
+are not overwritten; compare only like-for-like method-v2 results. RAO-5A.2 introduces method v3
+with the planned Manager source root and duplicate module detection. It reads
+old and new paths from their original immutable revisions and compares them
+under the same method; historical method-v2 results remain unchanged.
 
 ### CBO-1B single PPU producer
 
