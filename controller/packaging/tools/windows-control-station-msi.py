@@ -49,7 +49,7 @@ def _release_tool(repo_root: Path):
 
 
 def _runtime_tool(repo_root: Path):
-    return _load(repo_root / "scripts" / "control-station-runtime.py", "plasma_windows_runtime")
+    return _load(repo_root / "controller" / "packaging" / "tools" / "control-station-runtime.py", "plasma_windows_runtime")
 
 
 def normalize_architecture(machine: str) -> str:

@@ -246,7 +246,7 @@ export_release_catalog() {
   local destination="$1"
   mkdir -p "$destination"
   # Independent data artifact; no source evidence in the installed release.
-  "$base_python" -I -B "$repo_root/scripts/control-station-runtime.py" publish-catalog \
+  "$base_python" -I -B "$repo_root/controller/packaging/tools/control-station-runtime.py" publish-catalog \
     --repo-root "$repo_root" --output "$destination/product.sqlite3" >"$destination/product-revision.json"
   git -C "$repo_root" -c core.autocrlf=false -c core.eol=lf \
     archive --format=tar HEAD -- data/opf/programming-routes | tar -x -C "$destination"

@@ -37,7 +37,7 @@ def _load_script(path: Path, module_name: str):
 
 def _runtime_tool(repo_root: Path):
     return _load_script(
-        repo_root / "scripts" / "control-station-runtime.py",
+        repo_root / "controller" / "packaging" / "tools" / "control-station-runtime.py",
         "plasma_macos_control_station_runtime",
     )
 

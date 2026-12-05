@@ -22,11 +22,11 @@ def _load(path: Path, name: str):
 
 pkg = _load(SCRIPT, "macos_control_station_pkg")
 runtime_tool = _load(
-    REPO_ROOT / "scripts" / "control-station-runtime.py",
+    REPO_ROOT / "controller" / "packaging" / "tools" / "control-station-runtime.py",
     "macos_installer_test_runtime",
 )
 release_tool = _load(
-    REPO_ROOT / "scripts" / "control-station-release.py",
+    REPO_ROOT / "controller" / "packaging" / "tools" / "control-station-release.py",
     "macos_installer_test_release",
 )
 

@@ -11,7 +11,7 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[3]
-SCRIPT = ROOT / "scripts" / "control-station-runtime.py"
+SCRIPT = ROOT / "controller" / "packaging" / "tools" / "control-station-runtime.py"
 SPEC = importlib.util.spec_from_file_location("control_station_runtime", SCRIPT)
 assert SPEC and SPEC.loader
 runtime = importlib.util.module_from_spec(SPEC)

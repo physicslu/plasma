@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Sequence
 
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
 class ControlStationReleaseError(ValueError):
@@ -60,7 +60,7 @@ def build_control_station_release(
     repo_root = repo_root.resolve()
     runtime_dir = runtime_dir.resolve()
     runtime_tool = _load_script(
-        repo_root / "scripts" / "control-station-runtime.py",
+        repo_root / "controller" / "packaging" / "tools" / "control-station-runtime.py",
         "plasma_control_station_runtime",
     )
     release_tool = _load_script(
@@ -108,7 +108,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--repo-root", type=Path, default=REPO_ROOT)
     args = parser.parse_args(argv)
     try:
-        runtime_tool = _load_script(args.repo_root / "scripts" / "control-station-runtime.py",
+        runtime_tool = _load_script(args.repo_root / "controller" / "packaging" / "tools" / "control-station-runtime.py",
                                     "plasma_controller_release_cli_validation")
         if runtime_tool.validate_runtime(args.runtime_dir).get("schema_version") != 2:
             raise ControlStationReleaseError("new Controller release CLI requires wheel runtime schema v2")

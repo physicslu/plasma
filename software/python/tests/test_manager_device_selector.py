@@ -113,7 +113,7 @@ def test_manager_no_longer_relays_device_search_to_a_ppu():
 
 def _load_packager():
     spec = importlib.util.spec_from_file_location(
-        "control_station_runtime_pr_c2", ROOT / "scripts" / "control-station-runtime.py")
+        "control_station_runtime_pr_c2", ROOT / "controller" / "packaging" / "tools" / "control-station-runtime.py")
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

@@ -159,7 +159,7 @@ def main() -> None:
         # The acceptance workflow builds the Console but does not run render-build.
         # Exercise the same trusted publisher before starting the runtime.
         published = subprocess.run(
-            [sys.executable, str(REPOSITORY_ROOT / "scripts/control-station-runtime.py"),
+            [sys.executable, str(REPOSITORY_ROOT / "controller/packaging/tools/control-station-runtime.py"),
              "publish-catalog", "--output", str(artifact_root / "product.sqlite3")],
             cwd=REPOSITORY_ROOT, check=True, capture_output=True, text=True, timeout=900,
         )

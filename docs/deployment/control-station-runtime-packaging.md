@@ -142,7 +142,7 @@ runtime/
         └── ... wheel-supplied license texts
 ```
 
-`console/node_modules/**` is the only allowed `node_modules` location in a Control Station runtime release. Generic Common Release Format packaging continues to reject arbitrary `node_modules` payloads; `scripts/control-station-release.py` first validates the Control Station runtime contract and narrows the exception to the Vinext standalone Console tree before delegating archive construction to `scripts/product-release.py`.
+`console/node_modules/**` is the only allowed `node_modules` location in a Control Station runtime release. Generic Common Release Format packaging continues to reject arbitrary `node_modules` payloads; `controller/packaging/tools/control-station-release.py` first validates the Control Station runtime contract and narrows the exception to the Vinext standalone Console tree before delegating archive construction to `scripts/product-release.py`.
 
 ## 7. Configuration boundary
 

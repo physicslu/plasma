@@ -48,7 +48,7 @@ jobs:
           --project software/python --wheelhouse "${{ runner.temp }}/controller-wheelhouse"
       - name: Build Control Station runtime
         run: >-
-          python scripts/control-station-runtime.py build
+          python controller/packaging/tools/control-station-runtime.py build
           --standalone-console controller/web/dist/standalone
           --wheelhouse "${{ runner.temp }}/controller-wheelhouse"
           --output-dir "${{ runner.temp }}/plasma-control-station-runtime"
@@ -82,7 +82,7 @@ jobs:
       - name: Build and verify Common Release Format input
         run: |
           ARCH="$(uname -m)"
-          python scripts/control-station-release.py \
+          python controller/packaging/tools/control-station-release.py \
             --runtime-dir "${{ runner.temp }}/plasma-control-station-runtime" \
             --output-dir "${{ runner.temp }}/plasma-control-station-release" \
             --platform macos \
@@ -118,10 +118,10 @@ jobs:
           cd "$baseline"
           test "$(git rev-parse HEAD)" = d3679f42c0bc4b5e79e5050035691e52e3da3fd5
           (cd controller/web && npm ci && npm run build:product)
-          python scripts/control-station-runtime.py build \
+          python controller/packaging/tools/control-station-runtime.py build \
             --standalone-console controller/web/dist/standalone \
             --output-dir "$RUNNER_TEMP/controller-legacy-runtime"
-          python scripts/control-station-release.py \
+          python controller/packaging/tools/control-station-release.py \
             --runtime-dir "$RUNNER_TEMP/controller-legacy-runtime" \
             --output-dir "$RUNNER_TEMP/controller-legacy-release" \
             --platform macos --architecture "$(uname -m)" --git-sha "$(git rev-parse HEAD)"

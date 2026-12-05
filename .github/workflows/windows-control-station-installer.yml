@@ -69,7 +69,7 @@ jobs:
           --project software/python --wheelhouse "${{ runner.temp }}/controller-wheelhouse"
       - name: Build Control Station runtime
         run: >-
-          python scripts/control-station-runtime.py build
+          python controller/packaging/tools/control-station-runtime.py build
           --standalone-console controller/web/dist/standalone
           --wheelhouse "${{ runner.temp }}/controller-wheelhouse"
           --output-dir "${{ runner.temp }}\\plasma-control-station-runtime"
@@ -81,7 +81,7 @@ jobs:
       - name: Build and verify Windows Common Release Format input
         shell: pwsh
         run: |
-          python scripts/control-station-release.py `
+          python controller/packaging/tools/control-station-release.py `
             --runtime-dir "${{ runner.temp }}\\plasma-control-station-runtime" `
             --output-dir "${{ runner.temp }}\\plasma-control-station-release" `
             --platform windows `
@@ -163,11 +163,11 @@ jobs:
               npm run build:product
               if ($LASTEXITCODE -ne 0) { throw 'legacy Console build failed' }
             } finally { Pop-Location }
-            python scripts/control-station-runtime.py build `
+            python controller/packaging/tools/control-station-runtime.py build `
               --standalone-console controller/web/dist/standalone `
               --output-dir "$env:RUNNER_TEMP/controller-legacy-runtime"
             if ($LASTEXITCODE -ne 0) { throw 'legacy runtime build failed' }
-            python scripts/control-station-release.py `
+            python controller/packaging/tools/control-station-release.py `
               --runtime-dir "$env:RUNNER_TEMP/controller-legacy-runtime" `
               --output-dir "$env:RUNNER_TEMP/controller-legacy-release" `
               --platform windows --architecture x86_64 --git-sha (git rev-parse HEAD)

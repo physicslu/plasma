@@ -26,7 +26,7 @@ catalog_dir="${web_dir}/dist/product-catalog"
 mkdir -p "${catalog_dir}"
 candidate="$(mktemp -d "${catalog_dir}/.publish.XXXXXX")"
 trap 'rm -rf -- "$candidate"' EXIT
-python "${repo_root}/scripts/control-station-runtime.py" publish-catalog \
+python "${repo_root}/controller/packaging/tools/control-station-runtime.py" publish-catalog \
   --output "${candidate}/product.sqlite3" > "${candidate}/product-revision.json"
 mv -f "${candidate}/product.sqlite3" "${catalog_dir}/product.sqlite3"
 mv -f "${candidate}/product-revision.json" "${catalog_dir}/product-revision.json"

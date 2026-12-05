@@ -9,7 +9,7 @@
     "ps_kit": ".github/workflows/z2-ps-release.yml",
     "engine": "release/plasma-openocd-engine.json",
     "cbo": "PR #1629 merged at a4606ace0c104a5e31f493cb68883c41387c324f; reuse executable packager closure; no path filter changes to product workflows",
-    "controller": "scripts/control-station-runtime.py"
+    "controller": "controller/packaging/tools/control-station-runtime.py"
   },
   "catalog_python_boundary": {
     "component": "catalog.tools",
@@ -199,10 +199,10 @@
       "canonical_source": "tools/engineering/cloud/codex-cloud-test.sh"
     },
     {"source": "scripts/control-station-installer-rollback-fixture.py", "component": "tests"},
-    {"source": "scripts/control-station-release.py", "component": "tools.packaging"},
+    {"source": "controller/packaging/tools/control-station-release.py", "component": "tools.packaging"},
     {"source": "scripts/control-station-runtime-acceptance.py", "component": "tools.qualification"},
     {"source": "scripts/control-station-runtime-smoke.py", "component": "tools.qualification"},
-    {"source": "scripts/control-station-runtime.py", "component": "tools.packaging"},
+    {"source": "controller/packaging/tools/control-station-runtime.py", "component": "tools.packaging"},
     {"source": "scripts/control-station-wheelhouse.py", "component": "controller.install"},
     {"source": "scripts/controller-source-loc.py", "component": "tools.diagnostics"},
     {"source": "scripts/device-catalog-backend-provenance.py", "component": "catalog.tools"},
@@ -612,7 +612,7 @@
       "role": "independent diagnostic kit; not product Runtime"
     },
     "controller": {
-      "derive_from": "scripts/control-station-runtime.py: shutil.copyfile",
+      "derive_from": "controller/packaging/tools/control-station-runtime.py: shutil.copyfile",
       "source": "scripts/control-station-wheelhouse.py",
       "artifact_path": "manager/prepare-venv.py",
       "role": "dual-use build and installed Manager preparation tool; cannot be engineering-only"

@@ -170,10 +170,10 @@ def catalog_inputs(repo):
     # publisher's transitive evidence/import closure has a narrower contract.
     import sqlite3
     import tomllib
-    publisher = load_script(repo / "scripts/control-station-runtime.py", "component_catalog_publisher")
+    publisher = load_script(repo / "controller/packaging/tools/control-station-runtime.py", "component_catalog_publisher")
     package_root = repo / "software/python"
     project = tomllib.loads((package_root / "pyproject.toml").read_text(encoding="utf-8"))
-    paths = ["scripts/control-station-runtime.py", "scripts/ci/component-artifact-cache.py",
+    paths = ["controller/packaging/tools/control-station-runtime.py", "scripts/ci/component-artifact-cache.py",
              "software/python/pyproject.toml"]
     for package in project["tool"]["setuptools"]["packages"]:
         prefix = "software/python/" + package
@@ -267,7 +267,7 @@ def console_inputs(repo):
             "untracked Web source is not cache eligible")
     paths = git(repo, "ls-files", "-z", "--", "controller/web", "controller/bff/src").decode().strip("\0").split("\0")
     paths.extend(["release/product.json", "scripts/ci/component-artifact-cache.py",
-                  "scripts/control-station-runtime.py", ".github/workflows/control-station-runtime.yml"])
+                  "controller/packaging/tools/control-station-runtime.py", ".github/workflows/control-station-runtime.yml"])
     with tempfile.TemporaryDirectory(prefix="console-input-env-") as temporary:
         env = console_environment(Path(temporary))
         node = json.loads(subprocess.check_output(
@@ -339,7 +339,7 @@ def verify_component(payload, component, repo=ROOT, inputs=None, source_sha=None
                         str(repo / "software/python"), str(payload / "product.sqlite3"),
                         metadata["revision_sha256"]], check=True)
     elif component == CONSOLE:
-        tool = load_script(repo / "scripts/control-station-runtime.py", "component_console_verify")
+        tool = load_script(repo / "controller/packaging/tools/control-station-runtime.py", "component_console_verify")
         tool._validate_standalone_console(payload)
         provenance = json.loads((payload / "console-build-provenance.json").read_bytes())
         version = json.loads((repo / "release/product.json").read_bytes())["product_version"]

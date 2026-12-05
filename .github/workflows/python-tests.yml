@@ -38,7 +38,7 @@ on:
       - "scripts/plasmactl"
       - "utilities/plasmactl/backends/plasmactl-local-control-station"
       - "scripts/plasma_cs_deploy_preflight.py"
-      - "scripts/control-station-runtime.py"
+      - "controller/packaging/tools/control-station-runtime.py"
       - "scripts/control-station-wheelhouse.py"
       - "scripts/ci/component-artifact-cache.py"
       - "scripts/ci/merged-validation-evidence.py"
@@ -88,7 +88,7 @@ on:
       - "scripts/plasmactl"
       - "utilities/plasmactl/backends/plasmactl-local-control-station"
       - "scripts/plasma_cs_deploy_preflight.py"
-      - "scripts/control-station-runtime.py"
+      - "controller/packaging/tools/control-station-runtime.py"
       - "scripts/control-station-wheelhouse.py"
       - "scripts/ci/component-artifact-cache.py"
       - "scripts/ci/merged-validation-evidence.py"
@@ -160,7 +160,7 @@ jobs:
           required=true
           if [ -n "$comparison" ] && changes="$(git diff --no-renames --name-only "$comparison" HEAD)"; then
             required=false
-            if printf '%s\n' "$changes" | grep -Eq '^(software/python/(plasma_(core|interfaces|handlers|opf|server|client|web|manager)/|pyproject\.toml$|README\.md$|tests/test_control_station_.*\.py$|tests/test_manager_asgi.*\.py$)|scripts/control-station-(runtime|wheelhouse)\.py$|scripts/ci/(component-artifact-cache|merged-validation-evidence)\.py$|\.github/workflows/python-tests\.yml$)'; then
+            if printf '%s\n' "$changes" | grep -Eq '^(software/python/(plasma_(core|interfaces|handlers|opf|server|client|web|manager)/|pyproject\.toml$|README\.md$|tests/test_control_station_.*\.py$|tests/test_manager_asgi.*\.py$)|(controller/packaging/tools/control-station-runtime|scripts/control-station-wheelhouse)\.py$|scripts/ci/(component-artifact-cache|merged-validation-evidence)\.py$|\.github/workflows/python-tests\.yml$)'; then
               required=true
             fi
           fi

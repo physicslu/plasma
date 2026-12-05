@@ -9,7 +9,6 @@ on:
       - ".github/workflows/control-station-runtime.yml"
       - "scripts/ci/component-artifact-cache.py"
       - "scripts/control-station-runtime-acceptance.py"
-      - "scripts/control-station-runtime.py"
       - "scripts/control-station-wheelhouse.py"
       - "controller/packaging/**"
       - "controller/web/scripts/build-product.mjs"
@@ -183,7 +182,7 @@ jobs:
             # from this secondary consumer workflow.
             cold="$RUNNER_TEMP/controller-catalog-cold"
             mkdir "$cold"
-            python scripts/control-station-runtime.py publish-catalog --output "$cold/product.sqlite3" > "$cold/product-revision.json"
+            python controller/packaging/tools/control-station-runtime.py publish-catalog --output "$cold/product.sqlite3" > "$cold/product-revision.json"
             python scripts/ci/component-artifact-cache.py seal --component icpn-catalog \
               --payload "$cold" --receipt "$RUNNER_TEMP/controller-catalog-receipt.json" \
               --sealed "$RUNNER_TEMP/controller-catalog-sealed"

@@ -187,7 +187,7 @@ _XL_DOCUMENTARY_REVIEW = "docs/architecture/stm32f103-high-xl-l2-data-only-gap-a
 class PackagedCatalogExportRootTests(unittest.TestCase):
     """The Control Station Catalog export must hold every file the loaders read.
 
-    scripts/control-station-runtime.py exports only CATALOG_TREES via git
+    controller/packaging/tools/control-station-runtime.py exports only CATALOG_TREES via git
     archive; its full Selector trace runs only in the manual packaging suite.
     #1551 locked a docs/architecture review outside that export and broke every
     runtime build without failing ordinary CI. Build the root-reading registries
@@ -200,7 +200,7 @@ class PackagedCatalogExportRootTests(unittest.TestCase):
         import importlib.util
 
         spec = importlib.util.spec_from_file_location(
-            "control_station_runtime_evidence_root", REPO / "scripts" / "control-station-runtime.py")
+            "control_station_runtime_evidence_root", REPO / "controller" / "packaging" / "tools" / "control-station-runtime.py")
         assert spec and spec.loader
         packager = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(packager)

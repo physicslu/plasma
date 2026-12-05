@@ -68,7 +68,7 @@ def factory_sources():
     )
 
 def controller_sources():
-    source = text("scripts/control-station-runtime.py")
+    source = text("controller/packaging/tools/control-station-runtime.py")
     paths = set()
     for node in ast.walk(ast.parse(source)):
         if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):

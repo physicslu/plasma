@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Mapping, Sequence
 
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[3]
 RUNTIME_SCHEMA_VERSION = 1
 WHEEL_RUNTIME_SCHEMA_VERSION = 2
 ROLE = "control-station"

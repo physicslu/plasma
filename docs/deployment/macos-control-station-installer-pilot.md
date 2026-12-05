@@ -123,12 +123,12 @@ npm ci
 npm run build:product
 cd ../..
 
-python3 scripts/control-station-runtime.py build \
+python3 controller/packaging/tools/control-station-runtime.py build \
   --standalone-console controller/web/dist/standalone \
   --output-dir /tmp/plasma-control-station-runtime
 
 ARCH="$(uname -m)"
-python3 scripts/control-station-release.py \
+python3 controller/packaging/tools/control-station-release.py \
   --runtime-dir /tmp/plasma-control-station-runtime \
   --output-dir /tmp/plasma-control-station-release \
   --platform macos \
