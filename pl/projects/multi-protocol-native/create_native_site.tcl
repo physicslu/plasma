@@ -112,7 +112,7 @@ namespace eval plasma_native {
         set expected_masters $kinds
         if {[enabled $cfg spi]} {lappend expected_masters clkdiv}
         if {[lsort [dict keys $masters]] ne [lsort $expected_masters] ||
-            [llength [lsort -unique [dict values $masters]]] != [llength $kinds]} {
+            [llength [lsort -unique [dict values $masters]]] != [llength $expected_masters]} {
             error "NATIVE_BD_MASTER_MAP_MISMATCH"
         }
         set result [dict create irq {}]
