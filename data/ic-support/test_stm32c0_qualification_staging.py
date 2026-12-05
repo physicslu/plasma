@@ -350,11 +350,61 @@ def bounded_negative_checks(q, evidence):
         finally:
             b[key] = old
 
+def validate_algorithm_requirements(q):
+    a = q["source_review"]["algorithm_candidate"]
+    require(a["status"] == "SPECIFICATION_DRAFT_NOT_EXECUTABLE", "algorithm non-executable")
+    require(a["acceptance_status"] == "REQUIREMENTS_ONLY_NOT_RUN", "no fabricated acceptance")
+    g = a["geometry"]
+    require(g == {"start": "0x08000000", "page_bytes": 2048, "program_unit_bytes": 8,
+                  "bank_count": 1, "allowed_sizes_kib": [16, 32, 64, 128, 256],
+                  "require_exact_size_register": True, "allow_size_fallback": False,
+                  "allow_bank_size_override": False}, "exact geometry policy")
+    for r in q["records"]:
+        rg = r["geometry_candidate"]
+        require(rg["page_size_bytes"] == g["page_bytes"] and rg["program_unit_bytes"] == g["program_unit_bytes"]
+                and int(r["flash_size"].split()[0]) in g["allowed_sizes_kib"], "algorithm geometry compatibility")
+    gaps = a["implementation_gaps"]
+    require([(x["id"], x["scope"], x["severity"]) for x in gaps] ==
+            [("C0-ALG-01", 226, "BLOCKING"), ("C0-ALG-02", 226, "BLOCKING"),
+             ("C0-ALG-03", 226, "BLOCKING"), ("C0-ALG-04", 226, "BLOCKING"),
+             ("C0-ALG-05", 66, "BLOCKING_REVISION_DEPENDENT")], "algorithm blockers")
+    require(len(a["acceptance_cases"]) == 8 and all(a[k] for k in ("probe", "erase", "program", "verify", "recovery")), "requirements scope")
+    require(any("EOPIE" in t and "ERRIE" in t for t in a["program"]), "completion flag policy")
+    require(any("CFGBSY" in t and "BSY1" in t and "cleanup" in t for t in a["recovery"]), "cleanup invariant")
+    c = q["source_review"]["closeout"]
+    require(c["status"] == "BOUNDED_REVIEW_COMPLETE_L2_BLOCKED_PREFLIGHT_PENDING" and
+            c["reviewed_exact_icpns"] == c["retained_l1"] == 226 and c["promoted_l2"] == c["promoted_l3"] == 0
+            and c["engine_change_authorized"] is False and c["production_catalog_changed"] is False
+            and c["gate2_claim"].startswith("NOT_READY"), "bounded closeout")
+
+def algorithm_negative_checks(q):
+    a = q["source_review"]["algorithm_candidate"]
+    for obj, key, bad in (
+        (a["geometry"], "allow_size_fallback", True),
+        (a["geometry"], "allow_bank_size_override", True),
+        (a, "acceptance_status", "PASS"),
+        (q["source_review"]["closeout"], "promoted_l2", 226),
+    ):
+        old = obj[key]
+        obj[key] = bad
+        try:
+            try:
+                validate_algorithm_requirements(q)
+            except AssertionError:
+                pass
+            else:
+                raise AssertionError("negative algorithm control accepted: " + key)
+        finally:
+            obj[key] = old
+
 if __name__ == "__main__":
     q = json.loads(PACKET.read_text())
     validate(q)
     validate_source_review(q)
     source_review_negative_checks(q)
+    validate_algorithm_requirements(q)
+    algorithm_negative_checks(q)
+    print("STM32C0_ALGORITHM_REQUIREMENTS_PASS: requirements only; 5 gaps, 4 negative controls; E/P/V NOT_RUN")
     validate_supplemental_review(q)
     supplemental_negative_checks(q)
     print("STM32C0_SUPPLEMENTAL_REVIEW_PASS: 6 visual mappings, 3 conflicts, 66 revision-sensitive ICPNs; 4 negative controls")
