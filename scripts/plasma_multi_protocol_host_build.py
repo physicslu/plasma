@@ -45,7 +45,9 @@ def main():
               "vivado_settings_available":True,"license_file_available":True});return 0
     spec=importlib.util.spec_from_file_location("multi_verify",PROJECT/"verify_hwh.py")
     v=importlib.util.module_from_spec(spec);spec.loader.exec_module(v)
-    image_id=hashlib.sha256(f"plasma-multi-v3:{a.target}:{a.sites}:{a.mask}".encode()).hexdigest()[:32]
+    programmable_spi = bool(a.mask&4)
+    namespace = "plasma-multi-v4" if programmable_spi else "plasma-multi-v3"
+    image_id=hashlib.sha256(f"{namespace}:{a.target}:{a.sites}:{a.mask}".encode()).hexdigest()[:32]
     base=REPO/"pl/build"
     base.mkdir(parents=True,exist_ok=True)
     if not base.resolve().is_relative_to(REPO.resolve()):
@@ -53,7 +55,7 @@ def main():
     kind=f"sim{a.simulate}-" if a.simulate else ""
     out=Path(tempfile.mkdtemp(prefix=f"multi-{kind}{a.target}-{a.sites}-{a.mask}-{a.source_sha[:12]}-",dir=base))
     receipt={"source_sha":a.source_sha,"target":a.target,"sites":a.sites,"mask":a.mask,
-             "image_id":image_id,"build_dir":str(out.relative_to(REPO)),"hardware_hil":"NOT_RUN",
+             "image_id":image_id,"programmable_spi":programmable_spi,"build_dir":str(out.relative_to(REPO)),"hardware_hil":"NOT_RUN",
              "board_ps_preset_verified":a.target=="pynq-z2","deployment_authorized":False}
     env={"HOME":os.environ.get("HOME","/nonexistent"),"PATH":"/usr/bin:/bin",
          "XILINXD_LICENSE_FILE":str(LICENSE),"PLASMA_TARGET":a.target,
@@ -102,20 +104,20 @@ def main():
         path=report_dir/name
         if path.is_file():
             receipt[name]=[l[:200] for l in path.read_text(errors="replace").splitlines()
-                           if any(s in l for s in ("Slice LUTs","Slice Registers","Block RAM Tile","DSPs","Bonded IOB","WNS(ns)","TNS(ns)","WHS(ns)","THS(ns)"))][:30]
+                           if any(s in l for s in ("Slice LUTs","Slice Registers","Block RAM Tile","DSPs","Bonded IOB","BUFG","WNS(ns)","TNS(ns)","WHS(ns)","THS(ns)"))][:30]
     if rc!=0:
         emit(dict(receipt,status="FAIL",error=receipt.get("error","VIVADO_BUILD_FAILED")));return 2
     try:
         d=out/"artifacts";bit=d/"system_wrapper.bit";hwh=d/"system.hwh"
-        mapped=v.verify(hwh,a.sites,a.mask,image_id,a.source_sha)
+        mapped=v.verify(hwh,a.sites,a.mask,image_id,a.source_sha,programmable=programmable_spi)
         binary=d/"system_wrapper.bin";binary.write_bytes(v.bit_to_bin(bit.read_bytes(),a.target))
         receipt["artifact_hashes"]={f.name:v.sha(f) for f in (bit,hwh,binary)}
         receipt["address_map"]={k:{"base":hex(x[0]),"bytes":x[1]} for k,x in mapped.items()}
         receipt["reserved_address_map"]={k:{"base":hex(x[0]),"bytes":x[1],"present":k in mapped}
-                                         for k,x in v.address_map(4,15).items()}
+                                         for k,x in v.address_map(4,15,programmable=programmable_spi).items()}
         receipt["enabled_protocols"]=[k for i,k in enumerate(v.PROTOCOLS) if a.mask&(1<<i)]
         if a.mask&4:
-            receipt["spi_clock_plan"]={"axi_hz":100000000,"reference_hz":50000000,"async_clk_cdc":True,"ratio":64,"nominal_sck_hz":781250,"measured":False}
+            receipt["spi_clock_plan"]={"fabric_hz":100000000,"local_max_hz":50000000,"upstream_async_converter":True,"spi_async_clk":False,"ratio":2,"divider_range":[1,250],"reset_divider":32,"nominal_sck_hz":781250,"measured":False}
         receipt["fpga_part"]=v.PARTS[a.target];receipt["toolchain_requested"]="Vivado 2026.1"
         receipt["xdc_sha256"]=v.sha(out/"board.xdc")
         # Deliberately non-deployable engineering manifest. Root image schema
