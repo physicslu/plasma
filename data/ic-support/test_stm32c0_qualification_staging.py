@@ -469,6 +469,43 @@ def electrical_negative_checks(q):
         finally:
             obj[key] = old
 
+def validate_errata_route_screen(q):
+    screen = q["source_review"]["errata_route_screen"]
+    require(screen["status"] == "TABLE3_VISUAL_SCREEN_COMPLETE_OPERATION_NOT_QUALIFIED", "errata authority")
+    rows = screen["cohorts"]
+    require([r["batch"] for r in rows] == ["C0-B" + str(i) for i in range(1, 6)], "errata cohorts")
+    require([r["exact_count"] for r in rows] == list(COUNTS), "errata exact counts")
+    require([r["visual_pages"] for r in rows] == [[2, 3], [2, 3], [2], [2], [2]], "errata summary pages")
+    require([r["system_sections"] for r in rows] == [
+        ["2.2." + str(i) for i in range(1, 6)], ["2.2." + str(i) for i in range(1, 9)],
+        ["2.2.1"], ["2.2.1"], ["2.2.1"]], "system limitation coverage")
+    for r in rows:
+        cls = q["classes"][r["batch"]]
+        doc = next(d for d in q["official_documents"] if d["document"] == cls["errata"])
+        require(r["document"] == cls["errata"] and r["revision"] == cls["rev"] and r["rev_ids"] == cls["revs"] and r["url"] == doc["url"], "errata identity")
+        require(r["flash_specific_entry_listed"] is False and r["byte_revision_attested"] is False and r["operation_qualification"] == "NOT_RUN", "errata non-claim")
+        require(r["sram_first_access_erratum_listed"] == (r["batch"] in ("C0-B1", "C0-B2")), "SRAM scope")
+    require(screen["counts"] == {"reviewed_exact_icpns": 226, "summary_tables": 5, "rev_a_sram_potential": 66,
+            "other_cohorts_without_listed_first_sram_erratum": 160}, "errata totals")
+    require(all(r["qualification_state"] == "REVIEWED_RETAIN_L1_BLOCKED" for r in q["records"]), "no false promotion")
+
+def errata_route_negative_checks(q):
+    screen = q["source_review"]["errata_route_screen"]
+    for obj, key, bad in ((screen["cohorts"][2], "sram_first_access_erratum_listed", True),
+                         (screen["cohorts"][0], "operation_qualification", "PASS"),
+                         (screen["cohorts"][4], "byte_revision_attested", True)):
+        old = obj[key]
+        obj[key] = bad
+        try:
+            try:
+                validate_errata_route_screen(q)
+            except AssertionError:
+                pass
+            else:
+                raise AssertionError("negative errata control accepted: " + key)
+        finally:
+            obj[key] = old
+
 if __name__ == "__main__":
     q = json.loads(PACKET.read_text())
     validate(q)
@@ -476,6 +513,9 @@ if __name__ == "__main__":
     source_review_negative_checks(q)
     validate_algorithm_requirements(q)
     algorithm_negative_checks(q)
+    validate_errata_route_screen(q)
+    errata_route_negative_checks(q)
+    print("STM32C0_ERRATA_ROUTE_SCREEN_PASS: 5 tables, 226 identities; operation NOT_RUN; 3 negative controls")
     print("STM32C0_ELECTRICAL_DOMAIN_REVIEW_PASS: " + json.dumps(validate_electrical_domain_review(q), sort_keys=True))
     electrical_negative_checks(q)
     print("STM32C0_ELECTRICAL_NEGATIVE_PASS: 4 cases")
