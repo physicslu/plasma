@@ -204,11 +204,81 @@ def source_review_negative_checks(q):
         finally:
             review[key] = old
 
+def validate_supplemental_review(q):
+    review = q["source_review"]["supplemental_manufacturer_review"]
+    require(review["status"] == "DOCUMENT_REVIEW_NOT_PROGRAMMING_QUALIFICATION", "supplemental authority")
+    docs = review["datasheet_observations"]
+    require(len(docs) == 5 and {d["batch"] for d in docs} == {r["batch"] for r in q["records"]}, "document cohort scope")
+    require(all(d["byte_revision_attested"] is False and d["vdd_operating_range_v"] == [2, 3.6] for d in docs), "document evidence boundary")
+    gaps = {r["icpn"]: r for r in q["records"] if not r["pin_xml_candidates"]}
+    maps = review["pin_gap_review"]
+    keys = [icpn for m in maps for icpn in m["exact_icpns"]]
+    require(len(keys) == len(set(keys)) == 9 and set(keys) == set(gaps), "exact XML gap coverage")
+    require(len(maps) == 3, "package cohort count")
+    resolved = 0
+    conflicts = 0
+    for m in maps:
+        pins = m["pin_map"]
+        require(all(gaps[k]["batch"] == m["batch"] for k in m["exact_icpns"]), "cohort mismatch")
+        positions = set(str(i) for i in range(1, 33)) if m["batch"] == "C0-B3" else {a + str(i) for a in "ABCDEFGH" for i in range(1, 9)}
+        require(set(pins) == positions and all(pins.values()), "complete physical position set")
+        roles = m["programming_pin_positions"]
+        for role, signal in (("SWDIO", "PA13"), ("SWCLK_BOOT0", "PA14-BOOT0"), ("NRST", "PF2-NRST"), ("VDD_VDDA", "VDD/VDDA"), ("VSS_VSSA", "VSS/VSSA")):
+            require(pins[roles[role]] == signal, "programming pin role")
+        if m["batch"] == "C0-B3":
+            require(m["status"] == "VISUAL_PACKAGE_MAP_REVIEWED_EXACT_CODES_LISTED" and m["exposed_pad"] == "VSS", "QFN evidence")
+            require(len(m["exact_icpns"]) == 6, "QFN exact count")
+            resolved += len(m["exact_icpns"])
+        else:
+            require(m["status"] == "PACKAGE_MAP_OBSERVED_EXACT_CAPACITY_CONFLICT", "capacity conflict must remain")
+            c = m["conflict"]
+            expected = (128, 64) if m["batch"] == "C0-B4" else (256, 128)
+            require((c["datasheet_package_flash_kib"], c["catalog_flash_kib"]) == expected, "capacity evidence")
+            require(all(int(gaps[k]["flash_size"].split()[0]) == expected[1] for k in m["exact_icpns"]), "catalog capacity changed")
+            conflicts += len(m["exact_icpns"])
+        if m["batch"] == "C0-B4":
+            require(m["swd_supply_domain"] == "VDDIO2" and pins[roles["VDDIO2"]] == "VDDIO2", "N version rail")
+            require({roles["SWDIO"], roles["SWCLK_BOOT0"]} <= set(m["vddio2_positions"]) <= set(pins), "SWD rail membership")
+    require(review["counts"] == {"missing_xml_historical": 9, "exact_codes_with_visual_pin_map_no_known_capacity_conflict": resolved, "exact_codes_with_document_capacity_conflict": conflicts} and (resolved, conflicts) == (6, 3), "gap disposition totals")
+    electrical = review["electrical_observations"]
+    require(electrical["vddio2_range_v"] == [1.65, 3.6] and electrical["vdd_operating_range_v"] == [2, 3.6], "rail ranges")
+    sram = q["source_review"]["sram"]
+    require(sram["status"] == "REV_A_APPLICABILITY_CONFIRMED_WORKAROUND_NOT_QUALIFIED" and sram["affected_potential_exact_icpns"] == sum(COUNTS[:2]) == 66, "SRAM boundary")
+    require(set(sram["revision_policy"]) == {"0x1000", "0x1001", "unknown"}, "revision policy")
+    require(sram["source_path_review"]["cfg_blob"] == q["pinned_engine"]["source_files"]["tcl/target/stm32c0x.cfg"], "SRAM cfg lock")
+    require(sram["source_path_review"]["driver_blob"] == q["pinned_engine"]["source_files"]["src/flash/nor/stm32l4x.c"], "SRAM driver lock")
+
+def supplemental_negative_checks(q):
+    review = q["source_review"]["supplemental_manufacturer_review"]
+    maps = review["pin_gap_review"]
+    c071 = next(m for m in maps if m["batch"] == "C0-B4")
+    c09 = next(m for m in maps if m["batch"] == "C0-B5")
+    for obj, key, bad in (
+        (c071, "swd_supply_domain", "VDD"),
+        (c09, "status", "QUALIFIED"),
+        (review["datasheet_observations"][0], "byte_revision_attested", True),
+        (q["source_review"]["sram"], "status", "QUALIFIED"),
+    ):
+        old = obj[key]
+        obj[key] = bad
+        try:
+            try:
+                validate_supplemental_review(q)
+            except AssertionError:
+                pass
+            else:
+                raise AssertionError("negative supplemental control accepted: " + key)
+        finally:
+            obj[key] = old
+
 if __name__ == "__main__":
     q = json.loads(PACKET.read_text())
     validate(q)
     validate_source_review(q)
     source_review_negative_checks(q)
+    validate_supplemental_review(q)
+    supplemental_negative_checks(q)
+    print("STM32C0_SUPPLEMENTAL_REVIEW_PASS: 6 visual mappings, 3 conflicts, 66 revision-sensitive ICPNs; 4 negative controls")
     print("STM32C0_SOURCE_REVIEW_PASS: 226 blocked; static counterexample and 3 negative controls")
     raw = OBSERVATIONS.read_bytes()
     require(blob(raw) == OBSERVATIONS_BLOB, "sealed CI observation blob changed")
