@@ -10432,8 +10432,42 @@
     },
     "sram": {
       "reference": "ES0569 Rev4 §2.2.5 and ES0568 Rev4 §2.2.5, Rev A",
-      "status": "CANDIDATE_WORKAROUND_NOT_QUALIFIED",
-      "description": "First SRAM access may fail after asynchronous reset; manufacturer dummy access. Default 6 KiB work area; assess source path and revision exclusions."
+      "status": "REV_A_APPLICABILITY_CONFIRMED_WORKAROUND_NOT_QUALIFIED",
+      "description": "First SRAM access may fail after asynchronous reset; manufacturer dummy access. Default 6 KiB work area; assess source path and revision exclusions.",
+      "affected_potential_exact_icpns": 66,
+      "revision_policy": {
+        "0x1000": "Rev A: affected; dummy SRAM access after reset required",
+        "0x1001": "Rev Z: limitation absent per Table 3",
+        "unknown": "Fail closed for this erratum"
+      },
+      "visual_review": [
+        {
+          "document": "ES0569",
+          "revision": 4,
+          "pages": [
+            2,
+            5
+          ],
+          "section": "2.2.5"
+        },
+        {
+          "document": "ES0568",
+          "revision": 4,
+          "pages": [
+            2,
+            5
+          ],
+          "section": "2.2.5"
+        }
+      ],
+      "source_path_review": {
+        "cfg": "tcl/target/stm32c0x.cfg",
+        "cfg_blob": "b6275aee211d3b89c409490cd6a22f4e6896910f",
+        "driver_blob": "efdbccb3c189acc661633b005e2c11ba02950379",
+        "driver_lines": "1614–1642",
+        "finding": "CFG declares 6 KiB work area at 0x20000000 and peripheral examine-end accesses, no explicit dummy SRAM read. Driver allocates working area and uploads loader; a reset-to-first-SRAM-access proof has not been established. Do not infer absence across unreviewed generic target code."
+      },
+      "workaround": "Manufacturer recommends dummy read at SRAM base after reset, before relying on SRAM. WORKAREASIZE=0 avoids the loader candidate but does not establish full no-SRAM execution route and does not fix CFGBSY."
     },
     "memory": {
       "flash_register_base": "0x40022000",
@@ -10463,6 +10497,406 @@
       ],
       "recovery": [
         "No blind retry after incomplete doubleword; fail closed, reconcile state; never clear protection or modify security to recover."
+      ]
+    },
+    "supplemental_manufacturer_review": {
+      "date": "2026-12-05",
+      "status": "DOCUMENT_REVIEW_NOT_PROGRAMMING_QUALIFICATION",
+      "datasheet_observations": [
+        {
+          "batch": "C0-B1",
+          "document": "DS13866",
+          "revision": 5,
+          "date": "2026-02",
+          "url": "https://www.st.com/resource/en/datasheet/stm32c011f4.pdf",
+          "visual_page_reviewed": 1,
+          "vdd_operating_range_v": [
+            2,
+            3.6
+          ],
+          "scope": "cover feature range only",
+          "byte_revision_attested": false
+        },
+        {
+          "batch": "C0-B2",
+          "document": "DS13867",
+          "revision": 4,
+          "date": "2024-01",
+          "url": "https://www.st.com/resource/en/datasheet/stm32c031c4.pdf",
+          "visual_page_reviewed": 1,
+          "vdd_operating_range_v": [
+            2,
+            3.6
+          ],
+          "scope": "cover feature range only",
+          "byte_revision_attested": false
+        },
+        {
+          "batch": "C0-B3",
+          "document": "DS14721",
+          "revision": 2,
+          "date": "2025-04",
+          "url": "https://www.st.com/resource/en/datasheet/stm32c051k8.pdf",
+          "visual_page_reviewed": 42,
+          "vdd_operating_range_v": [
+            2,
+            3.6
+          ],
+          "scope": "general operating conditions Table 24; not full programming electrical profile",
+          "byte_revision_attested": false
+        },
+        {
+          "batch": "C0-B4",
+          "document": "DS14693",
+          "revision": 2,
+          "date": "2025-04",
+          "url": "https://www.st.com/resource/en/datasheet/stm32c071r8.pdf",
+          "visual_page_reviewed": 53,
+          "vdd_operating_range_v": [
+            2,
+            3.6
+          ],
+          "scope": "general operating conditions Table 24; not full programming electrical profile",
+          "byte_revision_attested": false
+        },
+        {
+          "batch": "C0-B5",
+          "document": "DS14720",
+          "revision": 3,
+          "date": "2026-03",
+          "url": "https://www.st.com/resource/en/datasheet/stm32c091cb.pdf",
+          "visual_page_reviewed": 48,
+          "vdd_operating_range_v": [
+            2,
+            3.6
+          ],
+          "scope": "general operating conditions Table 24; not full programming electrical profile",
+          "byte_revision_attested": false
+        }
+      ],
+      "pin_gap_review": [
+        {
+          "id": "C051K8U",
+          "batch": "C0-B3",
+          "document": "DS14721",
+          "revision": 2,
+          "page": 28,
+          "figure": 7,
+          "view": "top",
+          "package": "UFQFPN32",
+          "pin_map": {
+            "1": "PB9",
+            "2": "PC14-OSCX_IN",
+            "3": "PC15-OSCX_OUT",
+            "4": "VDD/VDDA",
+            "5": "VSS/VSSA",
+            "6": "PF2-NRST",
+            "7": "PA0",
+            "8": "PA1",
+            "9": "PA2",
+            "10": "PA3",
+            "11": "PA4",
+            "12": "PA5",
+            "13": "PA6",
+            "14": "PA7",
+            "15": "PB0",
+            "16": "PB1",
+            "17": "PB2",
+            "18": "PA8",
+            "19": "PA9",
+            "20": "PC6",
+            "21": "PA10",
+            "22": "PA11[PA9]",
+            "23": "PA12[PA10]",
+            "24": "PA13",
+            "25": "PA14-BOOT0",
+            "26": "PA15",
+            "27": "PB3",
+            "28": "PB4",
+            "29": "PB5",
+            "30": "PB6",
+            "31": "PB7",
+            "32": "PB8"
+          },
+          "exposed_pad": "VSS",
+          "programming_pin_positions": {
+            "SWDIO": "24",
+            "SWCLK_BOOT0": "25",
+            "NRST": "6",
+            "VDD_VDDA": "4",
+            "VSS_VSSA": "5"
+          },
+          "official_order_codes_url": "https://www.st.com/en/microcontrollers-microprocessors/stm32c051k8.html",
+          "status": "VISUAL_PACKAGE_MAP_REVIEWED_EXACT_CODES_LISTED",
+          "exact_icpns": [
+            "STM32C051K8U3",
+            "STM32C051K8U3TR",
+            "STM32C051K8U6",
+            "STM32C051K8U6TR",
+            "STM32C051K8U7",
+            "STM32C051K8U7TR"
+          ]
+        },
+        {
+          "id": "C071R8I6N",
+          "batch": "C0-B4",
+          "document": "DS14693",
+          "revision": 2,
+          "page": 37,
+          "figure": 11,
+          "view": "top",
+          "package": "UFBGA64 N version",
+          "pin_map": {
+            "A1": "PC11",
+            "A2": "PC10",
+            "A3": "PB7",
+            "A4": "PB6",
+            "A5": "PD6",
+            "A6": "PD2",
+            "A7": "PD0",
+            "A8": "PC8",
+            "B1": "PC15-OSCX_OUT",
+            "B2": "PC12",
+            "B3": "PB8",
+            "B4": "PB3",
+            "B5": "PD5",
+            "B6": "PD1",
+            "B7": "PC9",
+            "B8": "PA12[PA10]",
+            "C1": "PC14-OSCX_IN",
+            "C2": "PC13",
+            "C3": "PB9",
+            "C4": "PB4",
+            "C5": "PD4",
+            "C6": "PA15",
+            "C7": "PA14-BOOT0",
+            "C8": "PA11[PA9]",
+            "D1": "VDD/VDDA",
+            "D2": "VREF+",
+            "D3": "PF3",
+            "D4": "PB5",
+            "D5": "PD3",
+            "D6": "PA10",
+            "D7": "PA13",
+            "D8": "VDDIO2",
+            "E1": "VSS/VSSA",
+            "E2": "PF2-NRST",
+            "E3": "PC0",
+            "E4": "PA7",
+            "E5": "PC7",
+            "E6": "PA9",
+            "E7": "PC6",
+            "E8": "VSS",
+            "F1": "PF0-OSC_IN",
+            "F2": "PC1",
+            "F3": "PA3",
+            "F4": "PA6",
+            "F5": "PB0",
+            "F6": "PB14",
+            "F7": "PB15",
+            "F8": "PA8",
+            "G1": "PF1-OSC_OUT",
+            "G2": "PC2",
+            "G3": "PA2",
+            "G4": "PA5",
+            "G5": "PB1",
+            "G6": "PB10",
+            "G7": "PB12",
+            "G8": "PB13",
+            "H1": "PC3",
+            "H2": "PA0",
+            "H3": "PA1",
+            "H4": "PA4",
+            "H5": "PC4",
+            "H6": "PC5",
+            "H7": "PB2",
+            "H8": "PB11"
+          },
+          "vddio2_positions": [
+            "A6",
+            "A7",
+            "A8",
+            "B6",
+            "B7",
+            "B8",
+            "C5",
+            "C6",
+            "C7",
+            "C8",
+            "D5",
+            "D6",
+            "D7",
+            "E5",
+            "E6",
+            "E7",
+            "F6",
+            "F7",
+            "F8",
+            "G8"
+          ],
+          "programming_pin_positions": {
+            "SWDIO": "D7",
+            "SWCLK_BOOT0": "C7",
+            "NRST": "E2",
+            "VDD_VDDA": "D1",
+            "VSS_VSSA": "E1",
+            "VREF_PLUS": "D2",
+            "VDDIO2": "D8",
+            "VSS": "E8"
+          },
+          "swd_supply_domain": "VDDIO2",
+          "exact_icpns": [
+            "STM32C071R8I6N"
+          ],
+          "status": "PACKAGE_MAP_OBSERVED_EXACT_CAPACITY_CONFLICT",
+          "conflict": {
+            "reference": "DS14693 Rev2 Table 2 p11 note 2",
+            "datasheet_package_flash_kib": 128,
+            "catalog_flash_kib": 64,
+            "official_exact_listing_urls": [
+              "https://www.st.com/en/microcontrollers-microprocessors/stm32c071r8.html"
+            ],
+            "disposition": "Retain L1; no capacity correction or higher-density substitution."
+          }
+        },
+        {
+          "id": "C09xRBI6",
+          "batch": "C0-B5",
+          "document": "DS14720",
+          "revision": 3,
+          "page": 32,
+          "figure": 11,
+          "view": "top",
+          "package": "UFBGA64",
+          "pin_map": {
+            "A1": "PC11",
+            "A2": "PC10",
+            "A3": "PB7",
+            "A4": "PB6",
+            "A5": "PD6",
+            "A6": "PD2",
+            "A7": "PD0",
+            "A8": "PC8",
+            "B1": "PC15-OSCX_OUT",
+            "B2": "PC12",
+            "B3": "PB8",
+            "B4": "PB3",
+            "B5": "PD5",
+            "B6": "PD1",
+            "B7": "PC9",
+            "B8": "PA12[PA10]",
+            "C1": "PC14-OSCX_IN",
+            "C2": "PC13",
+            "C3": "PB9",
+            "C4": "PB4",
+            "C5": "PD4",
+            "C6": "PA15",
+            "C7": "PA14-BOOT0",
+            "C8": "PA11[PA9]",
+            "D1": "VDD/VDDA",
+            "D2": "VREF+",
+            "D3": "PF3",
+            "D4": "PB5",
+            "D5": "PD3",
+            "D6": "PA10",
+            "D7": "PA13",
+            "D8": "PD9",
+            "E1": "VSS/VSSA",
+            "E2": "PF2-NRST",
+            "E3": "PC0",
+            "E4": "PA7",
+            "E5": "PC7",
+            "E6": "PA9",
+            "E7": "PC6",
+            "E8": "PD8",
+            "F1": "PF0-OSC_IN",
+            "F2": "PC1",
+            "F3": "PA3",
+            "F4": "PA6",
+            "F5": "PB0",
+            "F6": "PB14",
+            "F7": "PB15",
+            "F8": "PA8",
+            "G1": "PF1-OSC_OUT",
+            "G2": "PC2",
+            "G3": "PA2",
+            "G4": "PA5",
+            "G5": "PB1",
+            "G6": "PB10",
+            "G7": "PB12",
+            "G8": "PB13",
+            "H1": "PC3",
+            "H2": "PA0",
+            "H3": "PA1",
+            "H4": "PA4",
+            "H5": "PC4",
+            "H6": "PC5",
+            "H7": "PB2",
+            "H8": "PB11"
+          },
+          "programming_pin_positions": {
+            "SWDIO": "D7",
+            "SWCLK_BOOT0": "C7",
+            "NRST": "E2",
+            "VDD_VDDA": "D1",
+            "VSS_VSSA": "E1",
+            "VREF_PLUS": "D2"
+          },
+          "exact_icpns": [
+            "STM32C091RBI6",
+            "STM32C092RBI6"
+          ],
+          "status": "PACKAGE_MAP_OBSERVED_EXACT_CAPACITY_CONFLICT",
+          "conflict": {
+            "reference": "DS14720 Rev3 Table 2 p11 note 1",
+            "datasheet_package_flash_kib": 256,
+            "catalog_flash_kib": 128,
+            "official_exact_listing_urls": [
+              "https://estore.st.com/en/products/microcontrollers-microprocessors/stm32-32-bit-arm-cortex-mcus/stm32-mainstream-mcus/stm32c0-series-page19.html",
+              "https://estore.st.com/en/stm32c092rbi6-cpn.html"
+            ],
+            "disposition": "Retain L1; do not override commercial identity or infer applicability from higher-density sibling."
+          }
+        }
+      ],
+      "counts": {
+        "missing_xml_historical": 9,
+        "exact_codes_with_visual_pin_map_no_known_capacity_conflict": 6,
+        "exact_codes_with_document_capacity_conflict": 3
+      },
+      "electrical_observations": {
+        "vdd_operating_range_v": [
+          2,
+          3.6
+        ],
+        "vddio2_range_v": [
+          1.65,
+          3.6
+        ],
+        "vddio2_scope": "C071 N packages where present; SWD pins in reviewed UFBGA64 N are on VDDIO2",
+        "temperature_suffix_ambient_c": {
+          "3": [
+            -40,
+            125
+          ],
+          "6": [
+            -40,
+            85
+          ],
+          "7": [
+            -40,
+            105
+          ]
+        },
+        "temperature_scope": "B3–B5 visually reviewed Table 24; B1/B2 cover confirms range only",
+        "power_down_min_us_per_v": 10,
+        "power_down_scope": "B3–B5 Table 25",
+        "not_claimed": "Programming-specific electrical margins, current, SWD timing and complete per-package supply/alias qualification not yet attested."
+      },
+      "non_claims": [
+        "Page views reviewed visually, not raw PDF hash-to-revision attestation.",
+        "Historical CI observation file is unchanged; 9 missing XML remain historical facts.",
+        "No new L2 promotion, physical or runtime claims."
       ]
     }
   },
