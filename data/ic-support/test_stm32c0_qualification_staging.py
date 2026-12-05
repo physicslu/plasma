@@ -1,17 +1,12 @@
 #!/usr/bin/env python3
-"""STM32C0 exact inventory, pin evidence and manufacturer source acquisition.
+"""Offline replay of STM32C0 exact inventory and sealed CI observations.
 No device operation or L2 promotion from filename, pin or document matches.
 """
-import argparse
-import concurrent.futures
 import csv
 import hashlib
 import json
 import re
-import subprocess
-import urllib.request
 from pathlib import Path
-import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKET = ROOT / "data/ic-support/research/stm32c0-qualification-candidates-v1.json"
@@ -59,53 +54,115 @@ def validate(q):
         require(g["flash_size_bytes"] == int(r["flash_size"].split()[0]) * 1024 and g["page_size_bytes"] == 2048 and g["page_count"] * 2048 == g["flash_size_bytes"] and g["program_unit_bytes"] == 8, "candidate geometry")
     print("STM32C0_INVENTORY_PASS: 226 exact identities; 0 L2 promotions")
 
-def observe(root, q):
-    require(subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip() == PIN_COMMIT, "wrong pin checkout")
-    ns = {"m": "http://dummy.com"}
-    used = {p["path"]: p["git_blob_sha1"] for r in q["records"] for p in r["pin_xml_candidates"]}
-    for path, sha in sorted(used.items()):
-        raw = (root / path).read_bytes()
-        require(blob(raw) == sha, "pin blob mismatch: " + path)
-        m = ET.fromstring(raw)
-        pins = []
-        for p in m.findall("m:Pin", ns):
-            pins.append({"name": p.get("Name"), "position": p.get("Position"), "type": p.get("Type"), "variant": p.get("Variant"), "signals": [s.get("Name") for s in p.findall("m:Signal", ns)]})
-        require(all(p["name"] and p["position"] for p in pins), "missing pin identity")
-        roles = {
-            "power": [p for p in pins if p["type"] == "Power"],
-            "reset": [p for p in pins if "NRST" in p["name"] or any("NRST" in s for s in p["signals"])],
-            "boot": [p for p in pins if "BOOT" in p["name"] or any("BOOT" in s for s in p["signals"])],
-            "swd": [p for p in pins if any("SWD" in s or "SWCLK" in s or "JTMS" in s or "JTCK" in s for s in p["signals"]) or re.match(r"PA1[34](?:\b|$)", p["name"])],
-            "reference": [p for p in pins if "VREF" in p["name"]],
-        }
-        out = {"path": path, "git_blob_sha1": sha, "refname": m.get("RefName"), "package": m.get("Package"), "die": m.findtext("m:Die", namespaces=ns), "flash_kib": [int(x.text) for x in m.findall("m:Flash", ns)], "ram_kib": [int(x.text) for x in m.findall("m:Ram", ns)], "voltage_xml": [dict(x.attrib) for x in m.findall("m:Voltage", ns)], "temperature_xml": [dict(x.attrib) for x in m.findall("m:Temperature", ns)], "power_pad": m.get("HasPowerPad"), "physical_positions": sorted({p["position"] for p in pins}), "pin_records": pins, "roles": roles, "scope": "raw XML observations, not socket or electrical approval"}
-        print("C0_PIN_OBS " + json.dumps(out, separators=(",", ":")))
-    print(f"STM32C0_PIN_ACQUISITION_PASS: {len(used)} observed unique XML blobs")
+OBSERVATIONS = ROOT / "data/ic-support/research/stm32c0-qualification-ci-observations-v1.json"
+OBSERVATIONS_BLOB = "5233f6396a0ea70888baf845ef01dfdb0e32610a"
+SOURCE_HEAD = "4c752de34d1128500e25b80c817265da270580d7"
 
-def pdf_receipt(d):
-    result = {"document": d["document"], "url": d["url"], "requested_revision": d["revision"], "status": "NOT_VERIFIED"}
-    try:
-        req = urllib.request.Request(d["url"], headers={"User-Agent": "PLASMA evidence acquisition"})
-        with urllib.request.urlopen(req, timeout=20) as response:
-            raw = response.read(100 * 1024 * 1024 + 1)
-        if raw.startswith(b"%PDF-") and len(raw) <= 100 * 1024 * 1024:
-            result.update(status="RAW_PDF_BYTES_HASHED_REVISION_NOT_ATTESTED", sha256=hashlib.sha256(raw).hexdigest(), bytes=len(raw))
-        else:
-            result["reason"] = "not a bounded PDF"
-    except (OSError, ValueError) as exc:
-        result["reason"] = str(exc)[:200]
-    return result
+def roles_for(pins):
+    return {
+        "power": [p for p in pins if p["type"] == "Power"],
+        "reset": [p for p in pins if "NRST" in p["name"] or any("NRST" in s for s in p["signals"])],
+        "boot": [p for p in pins if "BOOT" in p["name"] or any("BOOT" in s for s in p["signals"])],
+        "swd": [p for p in pins if any("SWD" in s or "SWCLK" in s or "JTMS" in s or "JTCK" in s for s in p["signals"]) or re.match(r"PA1[34](?:\b|$)", p["name"])],
+        "reference": [p for p in pins if "VREF" in p["name"]],
+    }
+
+def replay(q, evidence):
+    require(evidence["status"] == "historical_ci_observations_not_qualification", "evidence authority")
+    require((evidence["source_head"], evidence["source_run_id"], evidence["source_job_id"], evidence["source_pin_commit"]) ==
+            (SOURCE_HEAD, 47457736760, 145475344199, PIN_COMMIT), "source CI identity")
+    pins = evidence["pin_observations"]
+    by_path = {p["path"]: p for p in pins}
+    expected = {p["path"]: p["git_blob_sha1"] for p in q["manufacturer_pin_source"]["candidates"]}
+    require(len(pins) == len(by_path) == len(expected) == 84, "pin observation count")
+    require({k: v["git_blob_sha1"] for k, v in by_path.items()} == expected, "pin source lock")
+    for p in pins:
+        records = p["pin_records"]
+        require(records and all(r["name"] and r["position"] and isinstance(r["signals"], list) for r in records), "pin identity")
+        require(p["physical_positions"] == sorted({r["position"] for r in records}), "physical position set")
+        require(p["roles"] == roles_for(records), "raw role projection")
+    receipts = evidence["pdf_receipts"]
+    require(len(receipts) == len({p["url"] for p in receipts}) == len(q["official_documents"]) == 11, "PDF receipt count")
+    by_url = {p["url"]: p for p in receipts}
+    for d in q["official_documents"]:
+        p = by_url[d["url"]]
+        require((p["document"], p["requested_revision"]) == (d["document"], d["revision"]), "PDF identity")
+        require(p["status"] == "RAW_PDF_BYTES_HASHED_REVISION_NOT_ATTESTED" and
+                re.fullmatch(r"[0-9a-f]{64}", p["sha256"]) and 0 < p["bytes"] <= 100 * 1024 * 1024, "PDF receipt only")
+    observed = evidence["exact_observations"]
+    require(len(observed) == len(q["records"]) == 226, "exact observation count")
+    for r, row in zip(q["records"], observed):
+        require((row["icpn"], row["batch"]) == (r["icpn"], r["batch"]), "exact row identity")
+        paths = [p["path"] for p in r["pin_xml_candidates"]]
+        require(row["xml_paths"] == paths, "exact XML association")
+        checks = None
+        if len(paths) == 1:
+            p = by_path[paths[0]]
+            checks = {
+                "blob_match": p["git_blob_sha1"] == r["pin_xml_candidates"][0]["git_blob_sha1"],
+                "position_count_match": len(p["physical_positions"]) == r["pin_count"],
+                "flash_capacity_list_contains_exact": int(r["flash_size"].split()[0]) in p["flash_kib"],
+                "swdio_present": any("DEBUG_SWDIO" in x["signals"] for x in p["pin_records"]),
+                "swclk_present": any("DEBUG_SWCLK" in x["signals"] for x in p["pin_records"]),
+                "power_present": bool(p["roles"]["power"]),
+                "reset_present": bool(p["roles"]["reset"]),
+                "boot_present": bool(p["roles"]["boot"]),
+                "voltage_xml_present": bool(p["voltage_xml"]),
+                "temperature_xml_present": bool(p["temperature_xml"]),
+            }
+        require(row["xml_checks"] == checks, "exact checks drift: " + r["icpn"])
+        reasons = [] if checks is not None else ["NO_EXACT_XML_MATCH" if not paths else "AMBIGUOUS_XML_MATCH"]
+        if checks is not None:
+            reasons.extend(k.upper() + "_NOT_VERIFIED" for k, v in checks.items() if not v)
+        reasons.append("DATASHEET_REVISION_AND_ELECTRICAL_PROFILE_NOT_ATTESTED")
+        reasons.append("RM_APPLICABILITY_AND_BUSY_MASK_UNRESOLVED" if r["batch"] == "C0-B5" else "CFGBSY_ENGINE_COMPATIBILITY_UNRESOLVED")
+        if r["batch"] in ("C0-B1", "C0-B2"):
+            reasons.append("REV_A_SRAM_ERRATUM_UNRESOLVED")
+        require(row["reasons"] == reasons, "exact retention reason drift")
+        require(row["disposition"] == "L1_RETAIN_PENDING_QUALIFICATION" and
+                all(row[k] is False for k in ("catalog_promotion_authorized", "runtime_execution_authorized", "physical_programming_qualified")), "unexpected admission")
+    counts = {
+        "exact_rows": len(observed),
+        "pin_observations": len(pins),
+        "pin_records": sum(len(p["pin_records"]) for p in pins),
+        "pdf_receipts": len(receipts),
+        "exact_single_xml": sum(r["xml_checks"] is not None for r in observed),
+        "no_exact_xml": sum(not r["xml_paths"] for r in observed),
+        "voltage_xml_missing_among_matched": sum(r["xml_checks"] is not None and not r["xml_checks"]["voltage_xml_present"] for r in observed),
+        "temperature_xml_missing_among_matched": sum(r["xml_checks"] is not None and not r["xml_checks"]["temperature_xml_present"] for r in observed),
+        "l2_promotions": 0,
+    }
+    require(evidence["counts"] == counts, "aggregate counts drift")
+    require(counts["exact_single_xml"] == 217 and counts["no_exact_xml"] == 9, "sealed coverage")
+    return counts
+
+def negative_checks(q, evidence):
+    row = evidence["exact_observations"][0]
+    for obj, key, bad in (
+        (row, "catalog_promotion_authorized", True),
+        (row, "xml_paths", []),
+        (row, "reasons", []),
+        (evidence["pdf_receipts"][0], "status", "VERIFIED"),
+        (evidence["pin_observations"][0], "git_blob_sha1", "0" * 40),
+    ):
+        old = obj[key]
+        obj[key] = bad
+        try:
+            try:
+                replay(q, evidence)
+            except AssertionError:
+                pass
+            else:
+                raise AssertionError("negative control accepted: " + key)
+        finally:
+            obj[key] = old
 
 if __name__ == "__main__":
-    p = argparse.ArgumentParser()
-    p.add_argument("--pin-root", type=Path)
-    p.add_argument("--pdf-receipts", action="store_true")
-    args = p.parse_args()
     q = json.loads(PACKET.read_text())
     validate(q)
-    if args.pin_root:
-        observe(args.pin_root, q)
-    if args.pdf_receipts:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-            for receipt in pool.map(pdf_receipt, q["official_documents"]):
-                print("C0_PDF_RECEIPT " + json.dumps(receipt))
+    raw = OBSERVATIONS.read_bytes()
+    require(blob(raw) == OBSERVATIONS_BLOB, "sealed CI observation blob changed")
+    evidence = json.loads(raw)
+    print("STM32C0_OFFLINE_REPLAY_PASS: " + json.dumps(replay(q, evidence), sort_keys=True))
+    negative_checks(q, evidence)
+    print("STM32C0_NEGATIVE_CONTROLS_PASS: 5 cases")
