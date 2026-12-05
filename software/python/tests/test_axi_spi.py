@@ -292,3 +292,82 @@ def test_programmable_spi_session_same_site_clock(monkeypatch, tmp_path):
     with pytest.raises(MMIOError, match="exact transport"):
         LinuxMMIO(apertures[:2] + (foreign,), device=str(device),
                   owner_lock=str(tmp_path/"fence"), site_owner=1, site_owner_protocol="spi")
+
+
+@pytest.mark.parametrize("fault", [None, "invalid-rate", "unknown-setting", "clock", "release", "verify"])
+def test_c3_spi_profile_clock_policy(monkeypatch, fault):
+    """Existing C-3 profile parser and receipt contract; simulated SPI only."""
+    import base64
+    import hashlib
+    import threading
+    import time
+    from contextlib import contextmanager
+    from pathlib import Path
+    import json
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[3] / "scripts"))
+    from ppu_site_worker import (
+        parse_memory_profile, FlashImage, FlashRange, TransportDenied, TransportUnknown,
+        operation_receipt_error,
+    )
+    from ppu_site_adapter_spi import SpiJobSession, SpiReadVerifyAdapter
+    from plasma_opf.profile_v2 import parse_profile_v2
+    root = Path(__file__).resolve().parents[3]
+    doc = json.loads((root / "examples/opf-at24c02c-host-only-route.json").read_text()
+                     )["profile"]["programming_profile"]
+    doc["identity"] = {"profile_id": "spi-proof", "part_number": "SPI-PROOF",
+                       "manufacturer_icpn": "SPI-PROOF"}
+    doc["provider"] = {"id": "spi-read-verify",
+                       "settings": {"spi_clock_hz": 10_000_000, "capacity_bytes": 256}}
+    doc["memory"]["regions"][0]["operations"] = ["verify", "read"]
+    if fault == "invalid-rate":
+        doc["provider"]["settings"]["spi_clock_hz"] = 99_999
+    if fault == "unknown-setting":
+        doc["provider"]["settings"]["divider_mmio"] = 0x43600000
+    calls = []
+    payload = b"abcd"
+
+    @contextmanager
+    def factory(site, *, requested_hz):
+        calls.append((site, requested_hz))
+        def transfer(tx):
+            assert tx == b"\x03\x00\x00\x02" + bytes(4)
+            return bytes(4) + (b"xxxx" if fault == "verify" else payload)
+        session = SpiJobSession(transfer, 25_000_000 if fault == "clock" else 8_333_333)
+        yield session
+        session.release_verified = fault != "release"
+
+    adapter = SpiReadVerifyAdapter(driver_abi="host-only-spi:1",
+                                   session_factory=factory, identity=lambda: {},
+                                   startup_sealed_sites=lambda: set())
+    route = {"provider_package": "spi-read-verify", "profile_package": "spi-proof",
+             "transport": "fpga", "driver_abi": "host-only-spi:1",
+             "operation": "programming", "operations": ["verify"], "max_image_bytes": 256}
+    profile = parse_memory_profile(parse_profile_v2(doc).data, route, adapter)
+    image = FlashImage(profile, payload, hashlib.sha256(payload).hexdigest(), 2)
+    kwargs = dict(deadline=time.monotonic()+5, cancel=threading.Event(), image=image,
+                  operations=("verify",))
+    if fault in ("invalid-rate", "unknown-setting"):
+        with pytest.raises(TransportDenied, match="SPI_PROFILE_INVALID"):
+            adapter.run(1, "programming", **kwargs)
+        assert not calls
+        return
+    if fault:
+        with pytest.raises(TransportUnknown):
+            adapter.run(1, "programming", **kwargs)
+        assert calls == [(1, 10_000_000)]
+        return
+    result = adapter.run(1, "programming", **kwargs)
+    assert result["safe_off"] is True
+    assert result["spi_clock"] == {"requested_hz": 10_000_000, "divisor": 3,
+                                   "nominal_sck_hz": 8_333_333, "measured": False}
+    assert operation_receipt_error("verify", result["steps"]["verify"],
+                                   image=image, flash_range=None) is None
+    read = FlashRange(profile, "read", 2, 4)
+    result = adapter.run(1, "read", deadline=time.monotonic()+5,
+                         cancel=threading.Event(), flash_range=read)
+    assert base64.b64decode(result["data_base64"]) == payload
+    assert operation_receipt_error("read", result, image=None, flash_range=read) is None
+    assert calls == [(1, 10_000_000), (1, 10_000_000)]
+    with pytest.raises(TransportDenied, match="SPI_ROUTE_UNSUPPORTED"):
+        adapter.run(1, "programming", **dict(kwargs, operations=("program",)))
+    assert len(calls) == 2
