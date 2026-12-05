@@ -70,7 +70,7 @@ class EventGateway(MultiplexGateway):
                     "accepted": True, "job": {"job_id": job_id, "site_id": site, "state": "queued"}})
             if any(job["site_id"] in self.unknown for job in command["jobs"]):
                 raise TimeoutError("lost POST answer; never resend")
-            return self._resp(202, {"admissions": admissions})
+            return self._resp(202, {"ok": True, "admissions": admissions})
         if method == "GET" and path.startswith("/api/status?job="):
             child = self.jobs[path.split("=", 1)[1]]
             site = child.posts[0]["site_id"]

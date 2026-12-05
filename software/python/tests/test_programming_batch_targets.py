@@ -167,7 +167,7 @@ class MultiplexGateway(FakeGateway):
                     if status != 202:
                         return status, headers, raw
                     admissions.extend(json.loads(raw)['admissions'])
-                return self._resp(202, {'admissions': admissions})
+                return self._resp(202, {'ok': True, 'admissions': admissions})
             if method == 'GET' and path.startswith('/api/status?job='):
                 child = self.jobs[path.split('=', 1)[1]]
                 result = child.relay(method, path, **kwargs)
@@ -380,7 +380,7 @@ def test_contradictory_admission_is_unknown_without_harming_peer(tmp_path):
 @pytest.mark.parametrize("fault", [
     "wrong_site", "boolean_site", "wrong_job", "duplicate", "extra",
     "missing", "invalid_accepted", "invalid_state", "contradictory_rejection",
-    "invalid_schema",
+    "invalid_schema", "missing_ok", "ok_false", "non_dict_envelope",
 ])
 def test_untrusted_admission_keeps_job_unknown_and_never_resubmits(tmp_path, fault):
     batches, workflow, gateways, _ = rig(tmp_path, sites=(2,))
@@ -411,6 +411,12 @@ def test_untrusted_admission_keeps_job_unknown_and_never_resubmits(tmp_path, fau
             rows[0]["job"]["state"] = "untrusted"
         elif fault == "contradictory_rejection":
             rows[0]["accepted"] = False
+        elif fault == "missing_ok":
+            response.pop("ok", None)
+        elif fault == "ok_false":
+            response["ok"] = False
+        elif fault == "non_dict_envelope":
+            return status, headers, json.dumps([response]).encode()
         else:
             response["admissions"] = {"site_id": 2}
         return status, headers, json.dumps(response).encode()

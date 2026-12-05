@@ -2091,7 +2091,10 @@ class BundleProgrammingWorkflow:
                 raise _StepFailure(f"JOB_SUBMISSION_REJECTED_HTTP_{status}")
             raise _OutcomeUnknown(f"JOB_SUBMISSION_HTTP_{status}_DO_NOT_RESUBMIT")
         try:
-            admissions = json.loads(body).get("admissions")
+            response = json.loads(body)
+            if not isinstance(response, dict) or response.get("ok") is not True:
+                raise ValueError("PPU Job response is not successful")
+            admissions = response.get("admissions")
             if not isinstance(admissions, list):
                 raise ValueError("admissions missing")
         except (TypeError, ValueError, AttributeError) as exc:

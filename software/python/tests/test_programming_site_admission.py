@@ -125,7 +125,7 @@ class AuthoritativePPU(MultiplexGateway):
                     admissions.append({"site_id": site, "job_id": job_id,
                                        "accepted": True, "job": {"job_id": job_id,
                                                                    "site_id": site, "state": "queued"}})
-            return self._resp(202, {"admissions": admissions})
+            return self._resp(202, {"ok": True, "admissions": admissions})
         if method == "GET" and path.startswith("/api/status?job="):
             with self.lock:
                 self._settle(now)
