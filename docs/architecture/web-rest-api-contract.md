@@ -316,3 +316,15 @@ PPU including after restart. Pending ACK runs are protected from pruning;
 admission bounds their backlog using the existing run retention limit until
 reconciliation. Status selects bounded pending evidence from RAM and disk,
 including evicted/restarted Jobs. Overflow is explicit and stays pending.
+
+### Controller production history storage boundary
+
+Controller Batch Cycle History events also persist to daily Controller-local
+`programming-history/records/YYYY-MM-DD.jsonl` structured records and
+`programming-history/logs/YYYY-MM-DD.log` text logs (UTC day). These files are
+independent of Batch working-set pruning and PPU Receipt retention. The Log
+Window can load historical dates from `GET /api/programming/history?date=YYYY-MM-DD&offset=0&limit=200`;
+existing per-Batch `/cycles` queries fall back to this archive after segment
+pruning. Restart, PPU replacement and PPU receipt cleanup never remove archived
+production records. Page limits bound responses; daily files legitimately
+accumulate production history and are not a PPU storage leak.

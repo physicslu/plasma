@@ -778,3 +778,23 @@ export async function saveProgrammingProfile(
 export async function deleteProgrammingProfile(alias: string, id: string, revision: number): Promise<void> {
   await request<{ ok: true }>(profileUrl(alias, id, { revision: String(revision) }), { method: "DELETE" });
 }
+
+
+export async function getControllerProgrammingHistory(date: string, offset = 0, limit = 200): Promise<{
+  records: CycleHistoryPage["records"]; next_offset: number; total: number;
+}> {
+  return request(`${PROGRAMMING}/history?date=${encodeURIComponent(date)}&offset=${offset}&limit=${limit}`);
+}
+
+
+export async function getControllerProgrammingHistoryWindow(date: string, maximum = 1000) {
+  const records: CycleHistoryPage["records"] = [];
+  let offset = 0;
+  for (let pageNumber = 0; pageNumber < Math.ceil(maximum / 200); pageNumber++) {
+    const page = await getControllerProgrammingHistory(date, offset);
+    records.push(...page.records);
+    if (page.next_offset <= offset || page.next_offset >= page.total) break;
+    offset = page.next_offset;
+  }
+  return records.slice(0, maximum);
+}

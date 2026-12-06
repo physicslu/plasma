@@ -969,3 +969,51 @@ def test_sse_reconnect_resumes_durable_cycle_cursor_without_resend(tmp_path):
     assert len(s.gateway.posts) == 2
     assert restarted.cycle_records(s.batch_id, resumed["next_offset"], 10)["records"] == []
     broker.unsubscribe(reconnect)
+
+
+def test_daily_controller_archive_survives_batch_and_ppu_history_loss(tmp_path, monkeypatch):
+    import plasma_manager.programming_batch as module
+    monkeypatch.setattr(module, "_now", lambda: "2026-12-06T08:00:00+00:00")
+    s = Session(tmp_path, repeat=1)
+    assert s.done()["outcome"] == "PASS"
+    history_before = s.batches.cycle_records(s.batch_id)
+    first = s.batches.controller_history("2026-12-06")
+    assert first["total"] == 1
+    assert first["records"][0]["outcome"] == "PASS"
+    assert first["records"][0]["transaction_receipts"][0]["ppu_id"]
+    root = s.batches._v2_path.parent / "programming-history"
+    assert (root / "records" / "2026-12-06.jsonl").is_file()
+    assert (root / "logs" / "2026-12-06.log").is_file()
+    # Model independent short-term Batch retention and replacement of the PPU.
+    s.batches._ledger_path(s.batch_id).unlink()
+    s.batches._batches.pop(s.batch_id)
+    s.gateway.jobs.clear()
+    archived = s.batches.cycle_records(s.batch_id)
+    assert archived["records"][0]["receipt"] == history_before["records"][0]["receipt"]
+    restarted = reload(s)
+    assert restarted.controller_history("2026-12-06") == first
+    monkeypatch.setattr(module, "_now", lambda: "2026-12-07T08:00:00+00:00")
+    with restarted._lock:
+        restarted._ledger_append_locked(s.batch_id, {"type": "probe", "batch_id": s.batch_id})
+    assert restarted.controller_history("2026-12-06") == first
+    assert restarted.controller_history("2026-12-07")["total"] == 1
+    assert (root / "logs" / "2026-12-07.log").is_file()
+    with pytest.raises(ProgrammingError):
+        restarted.controller_history("../../private")
+
+
+def test_daily_archive_repairs_torn_append_without_duplicate_record(tmp_path):
+    s = Session(tmp_path, repeat=1)
+    s.done()
+    record = {"type": "probe", "batch_id": s.batch_id, "marker": "torn-repair"}
+    root = s.batches._v2_path.parent / "programming-history"
+    from plasma_manager.programming_batch import _now
+    day = _now()[:10]
+    records = root / "records" / f"{day}.jsonl"
+    with records.open("ab") as stream:
+        stream.write(b'{"broken":')
+    for _ in range(2):
+        s.batches._archive_controller_record(record)
+    page = reload(s).controller_history(day)
+    assert sum(r.get("marker") == "torn-repair" for r in page["records"]) == 1
+    assert page["total"] == 2

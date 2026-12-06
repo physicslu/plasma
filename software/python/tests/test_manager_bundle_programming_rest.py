@@ -94,6 +94,10 @@ class StubBatches:
         self.calls.append(("continue_site", batch_id, dict(body)))
         return {"ok": True, "duplicate": False, "batch": {"batch_id": batch_id}}
 
+    def controller_history(self, day, offset, limit):
+        self.calls.append(("controller_history", day, offset, limit))
+        return {"ok": True, "date": day, "total": 0, "next_offset": offset, "records": []}
+
     def cycle_records(self, batch_id, offset, limit):
         self.calls.append(("cycle_records", batch_id, offset, limit))
         return {"ok": True, "batch_id": batch_id, "total": 0, "offset": offset, "records": []}
@@ -287,3 +291,10 @@ def test_manual_repeat_continue_and_cycle_page_are_canonical_batch_routes(manage
     assert status == 200 and payload["records"] == []
     assert batches.calls == [("continue_site", RUN_ID, body), ("cycle_records", RUN_ID, 5, 7)]
     assert workflow.calls == []
+
+
+def test_controller_daily_history_http_route(manager):
+    call, _, _, batches = manager
+    status, result = call("GET", "/api/programming/history?date=2026-12-06&offset=2&limit=5")
+    assert status == 200 and result["date"] == "2026-12-06"
+    assert batches.calls[-1] == ("controller_history", "2026-12-06", 2, 5)

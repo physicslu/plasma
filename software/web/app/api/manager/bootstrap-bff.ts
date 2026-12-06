@@ -57,6 +57,7 @@ const PROGRAMMING_POST_RESOURCES = [
 // Profile, each naming the revision it was shown.
 const PROFILE_RESOURCE = new RegExp(`^profiles/${RUN_ID}$`);
 const PROGRAMMING_GET_RESOURCES = [
+  /^history$/,
   /^profiles$/,
   PROFILE_RESOURCE,
   new RegExp(`^batches/${RUN_ID}$`),
@@ -89,7 +90,11 @@ function programmingReadQuery(request: Request, resource: string): string {
     const query = kept.toString();
     return query ? `?${query}` : "";
   }
-  if (request.method !== "GET" || !CYCLE_HISTORY_RESOURCE.test(resource)) return "";
+  if (request.method !== "GET" || (!CYCLE_HISTORY_RESOURCE.test(resource) && resource !== "history")) return "";
+  if (resource === "history") {
+    const date = params.get("date");
+    if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) kept.set("date", date);
+  }
   for (const name of ["offset", "limit"]) {
     const value = params.get(name);
     if (value != null && /^\d{1,9}$/.test(value)) kept.set(name, value);
@@ -359,6 +364,7 @@ export async function relayManagerProgrammingRequest(
   resource: string,
 ): Promise<Response> {
   const normalizedResource = resource.replace(/^\/+|\/+$/g, "");
+  if (publicMockDemo() && normalizedResource === "history") return publicMockDenied();
   if (publicMockDemo() && request.method !== "GET" &&
       !(/^(batches|batches\/[0-9a-f]{32}\/(stop|continue)|starts|starts\/[0-9a-f]{32}\/void)$/.test(normalizedResource))) {
     return publicMockDenied();

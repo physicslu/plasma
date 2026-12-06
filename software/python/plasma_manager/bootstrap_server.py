@@ -821,6 +821,17 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
             self._programming_call(
                 lambda: (HTTPStatus.OK, self._batches().status_batch(batch_id)))
             return
+        if parsed.path == "/api/programming/history":
+            query = parse_qs(parsed.query)
+            try:
+                day = (query.get("date") or [""])[0]
+                offset = int((query.get("offset") or ["0"])[0])
+                limit = int((query.get("limit") or ["100"])[0])
+            except ValueError:
+                day, offset, limit = "", -1, 0
+            self._programming_call(lambda: (HTTPStatus.OK,
+                self._batches().controller_history(day, offset, limit)))
+            return
         cycles_match = CANONICAL_BATCH_CYCLES_RE.fullmatch(parsed.path)
         if cycles_match is not None:
             batch_id = cycles_match.group(1)

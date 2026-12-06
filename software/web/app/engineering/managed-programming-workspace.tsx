@@ -62,6 +62,7 @@ import {
 } from "../programming/managed-programming";
 import {
   acknowledgeProgrammingRun,
+  getControllerProgrammingHistoryWindow,
   getStartReconciliation,
   voidStart,
   MAX_REPEAT,
@@ -269,6 +270,7 @@ export default function ManagedProgrammingWorkspace() {
   const [siteReads, setSiteReads] = useState<Record<number, SiteRead>>({});
 
   const [logs, setLogs] = useState<EngineeringLogEntry[]>([]);
+  const [historyDate, setHistoryDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [clock, setClock] = useState(() => Date.now());
   const [setupCollapsed, setSetupCollapsed] = useState(false);
   const [jobCollapsed, setJobCollapsed] = useState(false);
@@ -292,6 +294,26 @@ export default function ManagedProgrammingWorkspace() {
       ...current,
     ].slice(0, MAX_LOG_ENTRIES));
   }, []);
+
+  const historyLoadVersion = useRef(0);
+  const loadControllerHistory = useCallback(async () => {
+    const version = ++historyLoadVersion.current;
+    if (!historyDate) return;
+    try {
+      const restored: EngineeringLogEntry[] = [];
+      for (const record of await getControllerProgrammingHistoryWindow(historyDate)) {
+        for (const line of cycleHistoryLogLines(record, record.planned_cycles ?? record.cycle_index ?? 1, siteLabel(record.site_id))) {
+          restored.unshift({ id: ++logSequence.current, text: `[${historyDate}] ${line.text}`,
+            error: line.failed, category: "SYS" });
+        }
+      }
+      if (version === historyLoadVersion.current) setLogs(restored.slice(0, MAX_LOG_ENTRIES));
+    } catch {
+      appendLog("Controller production history is unavailable", true, "SYS");
+    }
+  }, [historyDate, appendLog]);
+
+  useEffect(() => { void loadControllerHistory(); }, [loadControllerHistory]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setClock(Date.now()), 500);
@@ -1413,6 +1435,11 @@ export default function ManagedProgrammingWorkspace() {
           </div>
         </section>
 
+        <div className="flex items-center gap-2">
+          <label>Controller history (UTC) <input type="date" value={historyDate}
+            onChange={event => setHistoryDate(event.target.value)} /></label>
+          <button type="button" onClick={() => void loadControllerHistory()}>Load history</button>
+        </div>
         <EngineeringLogPanel logs={logs} onClear={() => setLogs([])} />
       </main>
     </section>
