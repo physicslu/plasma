@@ -51,12 +51,12 @@ NETWORK_EXACT = frozenset(
         "software/python/tests/test_ppu_network_activation_rest.py",
         "software/python/tests/test_ppu_network_settings.py",
         "software/python/tests/test_ppu_network_settings_rest.py",
-        "software/python/tests/test_manager_network_commissioning.py",
-        "software/python/tests/test_manager_network_commissioning_rest.py",
+        "controller/manager/tests/test_manager_network_commissioning.py",
+        "controller/manager/tests/test_manager_network_commissioning_rest.py",
         "software/python/tests/test_virtual_ppu_network_lab.py",
         "software/python/tests/test_static_ipv4_fault_injection_lab.py",
         "software/python/tests/test_persistent_integration_host_security.py",
-        "software/python/tests/test_manager_ps_only_topology.py",
+        "controller/manager/tests/test_manager_ps_only_topology.py",
     }
 )
 
@@ -111,6 +111,9 @@ def requires_ps_kit(paths: Iterable[str], event: str) -> bool:
 
 def self_test() -> None:
     positives = (
+        "controller/manager/tests/test_manager_network_commissioning.py",
+        "controller/manager/tests/test_manager_network_commissioning_rest.py",
+        "controller/manager/tests/test_manager_ps_only_topology.py",
         "controller/manager/src/plasma_manager/network_commissioning.py",
         "software/python/plasma_web/ppu_network_settings.py",
         "scripts/static-ipv4-fault-injection-repeatability.py",

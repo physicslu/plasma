@@ -188,7 +188,7 @@ on:
       - "software/python/tests/test_virtual_ppu_network_lab.py"
       - "software/python/tests/test_static_ipv4_fault_injection_lab.py"
       - "software/python/tests/test_persistent_integration_host_security.py"
-      - "software/python/tests/test_manager_ps_only_topology.py"
+      - "controller/manager/tests/test_manager_ps_only_topology.py"
       - "software/python/tests/test_product_release.py"
       - "software/python/plasma_web/gateway.py"
       - "software/python/plasma_web/gateway_base.py"
@@ -200,8 +200,8 @@ on:
       - "software/python/plasma_web/ppu_network_activation.py"
       - "software/python/tests/test_ppu_network_settings.py"
       - "software/python/tests/test_ppu_network_settings_rest.py"
-      - "software/python/tests/test_manager_network_commissioning.py"
-      - "software/python/tests/test_manager_network_commissioning_rest.py"
+      - "controller/manager/tests/test_manager_network_commissioning.py"
+      - "controller/manager/tests/test_manager_network_commissioning_rest.py"
 
   pull_request:
     paths:
@@ -387,7 +387,7 @@ on:
       - "software/python/tests/test_virtual_ppu_network_lab.py"
       - "software/python/tests/test_static_ipv4_fault_injection_lab.py"
       - "software/python/tests/test_persistent_integration_host_security.py"
-      - "software/python/tests/test_manager_ps_only_topology.py"
+      - "controller/manager/tests/test_manager_ps_only_topology.py"
       - "software/python/tests/test_product_release.py"
       - "software/python/plasma_web/gateway.py"
       - "software/python/plasma_web/gateway_base.py"
@@ -399,8 +399,8 @@ on:
       - "software/python/plasma_web/ppu_network_activation.py"
       - "software/python/tests/test_ppu_network_settings.py"
       - "software/python/tests/test_ppu_network_settings_rest.py"
-      - "software/python/tests/test_manager_network_commissioning.py"
-      - "software/python/tests/test_manager_network_commissioning_rest.py"
+      - "controller/manager/tests/test_manager_network_commissioning.py"
+      - "controller/manager/tests/test_manager_network_commissioning_rest.py"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}

@@ -410,6 +410,15 @@ Python/Mock/Repository owners. LOC method v4 adds the Controller-owned test
 root with equivalent historical classification; compare both revisions under
 v4, not against historical reports with different method versions.
 
+Fourteen further Manager-owned tests (ASGI, Bootstrap, managed transport,
+Console B3, managed relay, network commissioning and REST, PS loopback and
+PS-only topology, registry seeds, runtime activation and registry, Site CAS,
+SSE) move with identical blob bytes and modes. The existing targeted Bootstrap,
+PPU network, Controller packaging and SSE commands/trigger predicates follow
+the new test paths; their owners and assertions remain unchanged. Catalog
+selector tests retain their existing ICPN/packaging split; the Batch and
+shared REST fixture cohort stays together pending dependency and #1658 replay.
+
 The Manager observation SQLite persistence and programming journal code are
 already physically Controller-owned through the moved Manager package.
 The Product Projection implementation is physically Controller-owned at

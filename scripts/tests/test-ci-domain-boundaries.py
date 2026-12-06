@@ -414,6 +414,11 @@ def validate_component_build_boundaries() -> None:
                          "controller/storage/src/plasma_web/catalog_sqlite_repository/__init__.py",
                          "controller/storage/src/plasma_web/catalog_sqlite_repository/__main__.py"):
                 assert routes(paths_for(read(workflow), event), path), (workflow, event)
+        assert routes(paths_for(read("ppu-bootstrap.yml"), event),
+                      "controller/manager/tests/test_manager_bootstrap.py")
+        for name in ("test_manager_network_commissioning.py", "test_manager_network_commissioning_rest.py",
+                     "test_manager_ps_only_topology.py"):
+            assert routes(paths_for(read("z2-ps-release.yml"), event), "controller/manager/tests/" + name)
         manager_source = "controller/manager/src/plasma_manager/asgi.py"
         for workflow in ("python-tests.yml", "mock-cd.yml", "mock-cd-browser.yml", "repository-contracts.yml", "z2-ps-release.yml"):
             assert routes(paths_for(read(workflow), event), manager_source), (workflow, event)
@@ -537,6 +542,8 @@ def validate_component_job_scope() -> None:
             ("software/python/tests/test_unrelated.py", False, False),
             ("utilities/plasmactl/backends/plasmactl-integration", False, False),
             ("controller/manager/src/plasma_manager/asgi.py", True, False),
+            ("controller/manager/tests/test_manager_asgi.py", True, False),
+            ("controller/manager/tests/test_manager_sse.py", False, False),
             ("software/mock/src/plasma_server/mock_ppu/__init__.py", True, False),
             ("software/mock/src/plasma_server/mock_ppu/__main__.py", True, False),
             ("software/mock/src/plasma_server/mock_fleet_role/__main__.py", True, False),
