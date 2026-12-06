@@ -8,6 +8,16 @@ if {![string match "*Complete!*" [get_property STATUS [get_runs synth_1]]]} {err
 open_run synth_1
 report_utilization -file [file join $reports synth_utilization.rpt]
 close_design
+# The congested 7z010 four-Site candidate missed setup at the
+# SPI tristate -> router diagnostic sampler after routing. Try timing-driven
+# pre-route physical optimization and route exploration, without changing
+# any clock period, path exception, pin safety logic or signoff threshold.
+if {$target eq "z7-lite" && [dict get $cfg SITE_COUNT] == 4 && [plasma_native::enabled $cfg spi]} {
+    set_property STEPS.PHYS_OPT_DESIGN.IS_ENABLED true [get_runs impl_1]
+    set_property STEPS.PHYS_OPT_DESIGN.ARGS.DIRECTIVE AggressiveExplore [get_runs impl_1]
+    set_property STEPS.ROUTE_DESIGN.ARGS.DIRECTIVE Explore [get_runs impl_1]
+    puts "MULTI_Z7010_TIMING_RECOVERY_PRE_ROUTE"
+}
 launch_runs impl_1 -to_step route_design -jobs 4
 wait_on_run impl_1
 if {![string match "*Complete!*" [get_property STATUS [get_runs impl_1]]] &&
