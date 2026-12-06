@@ -24,7 +24,42 @@ import time
 from http.server import ThreadingHTTPServer
 
 
+def summarize(directory, output):
+    """min/median/max of every numeric metric per version x workload.
+
+    Every raw sample is listed with its SHA256 and failure, failures included.
+    """
+    groups = collections.defaultdict(list)
+    files = []
+    for path in sorted(Path(directory).glob('*.json')):
+        raw = path.read_bytes()
+        data = json.loads(raw)
+        files.append({'file': path.name, 'sha256': hashlib.sha256(raw).hexdigest(),
+                      'version': data.get('version'), 'workload': data.get('workload'),
+                      'sample': data.get('sample'), 'source_sha': data.get('source_sha'),
+                      'failure': data.get('failure')})
+        groups[(data.get('version'), data.get('workload'))].append(data)
+    summary = {}
+    for (version, workload), samples in sorted(groups.items()):
+        passed = [d for d in samples if not d.get('failure')]
+        keys = sorted({k for d in passed for k, v in d.get('metrics', {}).items()
+                       if isinstance(v, (int, float))})
+        stats = {}
+        for key in keys:
+            values = [d['metrics'][key] for d in passed if isinstance(d['metrics'].get(key), (int, float))]
+            stats[key] = {'min': min(values), 'median': statistics.median(values), 'max': max(values)}
+        summary[version + '/' + workload] = {
+            'samples': len(samples), 'passed': len(passed),
+            'failures': [d.get('failure') for d in samples if d.get('failure')],
+            'source_sha': sorted({d.get('source_sha') for d in samples}),
+            'conditions': samples[0].get('conditions'), 'metrics': stats}
+    Path(output).write_text(json.dumps({'files': files, 'summary': summary}, indent=1) + '\n')
+
+
 def main():
+    if len(sys.argv) == 4 and sys.argv[1] == '--summarize':
+        summarize(sys.argv[2], sys.argv[3])
+        return 0
     ap = argparse.ArgumentParser()
     ap.add_argument('--root', required=True)
     ap.add_argument('--version', required=True)

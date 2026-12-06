@@ -314,7 +314,15 @@ durable result storage, for PASS or trusted FAIL; UNKNOWN is never confirmed.
 Lost ACK leaves a durable pending intent, retried on a later observation of that
 PPU including after restart. Pending ACK runs are protected from pruning;
 admission bounds their backlog using the existing run retention limit until
-reconciliation. Status selects bounded pending evidence from RAM and disk,
+reconciliation. Only unresolved intents count as backlog: the first ACK is
+claimed atomically with the durable terminal update, is never sent twice
+concurrently, and is not backlog while in flight. PPU ACK never makes a
+Manager Run prunable by itself: a Batch-owned Run (`execution_owner_id`) stays
+lane-held in the run journal until its Batch has settled the Cycle (ledger and
+Controller archive durable), recorded a blocked dispatch, or finished; a
+Manager restart closes interrupted Batches from held Runs and then releases
+them. ACK-pending and OUTCOME_UNKNOWN Runs stay protected independently.
+Status selects bounded pending evidence from RAM and disk,
 including evicted/restarted Jobs. Overflow is explicit and stays pending.
 
 ### Controller production history storage boundary
