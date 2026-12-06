@@ -4,7 +4,7 @@ import json
 import hashlib
 import os
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -185,9 +185,20 @@ class OutputManager:
     abnormal_ttl_days: float = 30
     max_receipts: int = 10000
     max_storage_bytes: int = 1024 * 1024 * 1024
+    # Receipt index (PERF-03R B05): a full scan happens at startup and at the
+    # periodic maintenance only. Replay tombstones are immutable once their
+    # cleanup completed, so their bytes are read once; admission and Status
+    # then cost O(live receipts), never O(every historical Job).
+    _live: set[str] | None = field(default=None, init=False, repr=False, compare=False)
+    _stated: set[str] = field(default_factory=set, init=False, repr=False, compare=False)
+    _acked: dict[str, tuple] = field(default_factory=dict, init=False, repr=False, compare=False)
+    _retired: dict[str, int] = field(default_factory=dict, init=False, repr=False, compare=False)
+    _loose_bytes: int = field(default=0, init=False, repr=False, compare=False)
 
     def job_directory(self, job_id: str) -> Path:
         validate_job_id(job_id)
+        if self._live is not None and job_id not in self._retired:
+            self._live.add(job_id)  # a lookup of an absent ID is dropped at maintenance
         return self.root / job_id
 
     def write_state(self, job_id: str, data: dict[str, Any]) -> Path:
@@ -268,51 +279,130 @@ class OutputManager:
             return
         atomic_write_json(marker, expected)
 
+    def pending_evidence_ids(self) -> list[str]:
+        """Persisted receipts without a valid Manager ACK (O(live receipts))."""
+        self._ensure_receipt_index()
+        pending = []
+        for job_id in sorted(self._live):
+            if job_id in self._acked or not (self.root / job_id / "job_state.json").is_file():
+                continue
+            try:
+                acknowledged = self.evidence_acknowledged(job_id)
+            except (OSError, ValueError, PlasmaError):
+                continue
+            if acknowledged:
+                self._cache_acked(job_id)
+            else:
+                pending.append(job_id)
+        return pending
+
+    @staticmethod
+    def _tree_bytes(directory: Path) -> int:
+        return directory.lstat().st_size + sum(
+            p.lstat().st_size for p in directory.rglob("*") if not p.is_symlink())
+
+    def _ensure_receipt_index(self) -> None:
+        if self._live is None:
+            self._index_receipts()
+
+    def _cache_acked(self, job_id: str) -> None:
+        """Remember an ACKed terminal receipt's (immutable) cleanup facts."""
+        directory = self.root / job_id
+        try:
+            if any(child.is_dir() or child.is_symlink() for child in directory.iterdir()):
+                return  # nested/linked content is never a cleanup candidate
+            job = self.terminal_receipt(job_id)
+            ack = json.loads((directory / "manager-evidence-ack.json").read_text())
+            if (ack.get("safe_off_verified") is not True
+                    or ack.get("verified_outcome") not in {"PASS", "FAIL"}
+                    or len(ack.get("debug_evidence_sha256", "")) != 64):
+                return
+            successful = ack["verified_outcome"] == "PASS" and job["state"] == "success"
+            stamp = job.get("result", {}).get("finished_at") or job.get("finished_at")
+            finished = (datetime.fromisoformat(stamp).timestamp() if stamp
+                        else (directory / "manager-evidence-ack.json").stat().st_mtime)
+            self._acked[job_id] = (not successful, finished, ack, self._tree_bytes(directory))
+        except (OSError, ValueError, KeyError, TypeError, PlasmaError):
+            return  # active, unconfirmed, corrupt or recovery-pending stays protected
+
+    def _index_receipts(self) -> None:
+        """Full scan: completes interrupted cleanups, reads new tombstones once."""
+        live: set[str] = set()
+        retired: dict[str, int] = {}
+        loose = 0
+        if self.root.exists():
+            with os.scandir(self.root) as entries:
+                for entry in entries:
+                    if entry.is_symlink():
+                        continue
+                    if not entry.is_dir(follow_symlinks=False):
+                        loose += entry.stat(follow_symlinks=False).st_size
+                        continue
+                    name, directory = entry.name, Path(entry.path)
+                    if name in self._retired:
+                        retired[name] = self._retired[name]
+                        continue
+                    tombstone = directory / "retired-receipt.json"
+                    try:
+                        confirmed = tombstone.is_file() and self.evidence_acknowledged(name)
+                    except (OSError, ValueError, PlasmaError):
+                        confirmed = False
+                    if confirmed:
+                        # Complete a cleanup interrupted after its durable replay marker.
+                        for child in directory.iterdir():
+                            if child.name != tombstone.name and child.is_file() and not child.is_symlink():
+                                child.unlink()
+                        retired[name] = self._tree_bytes(directory)
+                    else:
+                        live.add(name)  # incl. a corrupt tombstone: counted, never cleaned
+        self._live, self._retired, self._loose_bytes = live, retired, loose
+        self._stated &= live
+        self._acked = {k: v for k, v in self._acked.items() if k in live}
+
     def receipt_storage_bytes(self) -> int:
         # Replay tombstones and directory metadata count against the SAME PPU cap.
+        self._ensure_receipt_index()
         if not self.root.exists():
             return 0
-        return self.root.stat().st_size + sum(
-            p.lstat().st_size for p in self.root.rglob("*") if not p.is_symlink())
+        live = sum(self._acked[name][3] if name in self._acked else self._tree_bytes(self.root / name)
+                   for name in self._live if name in self._acked or (self.root / name).is_dir())
+        return self.root.stat().st_size + self._loose_bytes + sum(self._retired.values()) + live
 
     def maintain_receipts(self, *, admission: bool = False, required_bytes: int = 0,
                           now: float | None = None) -> dict[str, int]:
-        """Outcome-aware PPU-only collection; no active/unconfirmed deletion."""
+        """Outcome-aware PPU-only collection; no active/unconfirmed deletion.
+
+        Startup/periodic maintenance (``admission=False``) rescans the store;
+        admission uses the index and costs O(live receipts).
+        """
         now = datetime.now(timezone.utc).timestamp() if now is None else now
+        if not admission or self._live is None:
+            self._index_receipts()
         candidates, count = [], 0
-        for directory in self.root.iterdir() if self.root.exists() else []:
-            if not directory.is_dir() or directory.is_symlink():
-                continue
-            retired = directory / "retired-receipt.json"
-            if retired.is_file():
-                if not self.evidence_acknowledged(directory.name):
+        for name in sorted(self._live):
+            directory = self.root / name
+            if name not in self._stated:
+                if not directory.is_dir() or directory.is_symlink():
+                    self._live.discard(name)  # looked up, never created
+                    continue
+                if (directory / "retired-receipt.json").is_file():
                     continue  # corrupt marker never authorizes destructive cleanup
-                # Complete a cleanup interrupted after its durable replay marker.
-                for child in directory.iterdir():
-                    if child.name != retired.name and child.is_file() and not child.is_symlink():
-                        child.unlink()
-                continue
-            if (directory / "job_state.json").exists():
-                count += 1
-            try:
-                job = self.terminal_receipt(directory.name)
-                marker = directory / "manager-evidence-ack.json"
-                ack = json.loads(marker.read_text())
-                if (not self.evidence_acknowledged(directory.name)
-                        or ack.get("safe_off_verified") is not True
-                        or ack.get("verified_outcome") not in {"PASS", "FAIL"}
-                        or len(ack.get("debug_evidence_sha256", "")) != 64):
+                if not (directory / "job_state.json").exists():
                     continue
-                if any(child.is_dir() or child.is_symlink() for child in directory.iterdir()):
+                self._stated.add(name)
+            count += 1
+            if name not in self._acked:
+                try:
+                    if not self.evidence_acknowledged(name):
+                        continue
+                except (OSError, ValueError, PlasmaError):
                     continue
-                successful = ack["verified_outcome"] == "PASS" and job["state"] == "success"
-                stamp = job.get("result", {}).get("finished_at") or job.get("finished_at")
-                finished = datetime.fromisoformat(stamp).timestamp() if stamp else marker.stat().st_mtime
-                ttl = self.pass_ttl_days if successful else self.abnormal_ttl_days
-                candidates.append((not successful, finished, now - finished >= ttl * 86400,
-                                   directory, ack))
-            except (OSError, ValueError, KeyError, TypeError):
-                continue  # active, unconfirmed, corrupt or recovery-pending stays protected
+                self._cache_acked(name)
+                if name not in self._acked:
+                    continue
+            abnormal, finished, ack, _size = self._acked[name]
+            ttl = self.abnormal_ttl_days if abnormal else self.pass_ttl_days
+            candidates.append((abnormal, finished, now - finished >= ttl * 86400, directory, ack))
         removed = 0
         used = self.receipt_storage_bytes()
         for abnormal, finished, expired, directory, ack in sorted(candidates, key=lambda c: (c[0], c[1])):
@@ -333,6 +423,10 @@ class OutputManager:
             for child in directory.iterdir():
                 if child.name != retired.name:
                     child.unlink()
+            self._live.discard(directory.name)
+            self._stated.discard(directory.name)
+            self._acked.pop(directory.name, None)
+            self._retired[directory.name] = self._tree_bytes(directory)
             used -= before - retired.stat().st_size
             count -= 1
             removed += 1

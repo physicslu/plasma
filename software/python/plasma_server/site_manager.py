@@ -1292,9 +1292,8 @@ class SiteManager:
         # Persisted exact-ID receipts survive eviction/restart and remain pending
         # until the Manager durably verifies them and writes an identity ACK.
         resident = {runtime.request.job_id for runtime in self.registry.all()}
-        for state_path in self.output.root.glob("*/job_state.json"):
-            job_id = state_path.parent.name
-            if job_id in resident or self.output.evidence_acknowledged(job_id):
+        for job_id in self.output.pending_evidence_ids():
+            if job_id in resident:
                 continue
             try:
                 evidence = self.output.terminal_receipt(job_id)

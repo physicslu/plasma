@@ -164,11 +164,11 @@ def main():
                     stamps['first'] = stamps['first'] or clock()
                     if (alias, post['site_id']) in ready:
                         dispatch_delays.append(clock() - ready[(alias, post['site_id'])])
-                if is_candidate:
-                    with store_locks[alias]:
+                with store_locks[alias]:
+                    if is_candidate:
                         store.maintain_receipts(admission=True)
-                store.write_state(job_id, {'job_id': job_id, 'site_id': post['site_id'],
-                    'operation': 'programming', 'state': 'queued', 'job_binding': post['job_binding']})
+                    store.write_state(job_id, {'job_id': job_id, 'site_id': post['site_id'],
+                        'operation': 'programming', 'state': 'queued', 'job_binding': post['job_binding']})
                 gateway.release[post['site_id']].clear()
                 def complete():
                     with guard:
@@ -193,8 +193,9 @@ def main():
                             metrics['image_transfer_bytes'] += len(body['asset_base64'].encode())
                 if method == 'POST' and path.endswith('/evidence-ack') and is_candidate:
                     with store_locks[alias]:
+                        # Runtime ACK only writes the marker; cleanup happens at
+                        # admission and in the periodic maintenance task.
                         store.acknowledge_evidence(**json.loads(kw['body']))
-                        store.maintain_receipts()
                     return 200, {}, b'{"ok":true}'
                 if method == 'GET' and path.startswith('/api/status?job='):
                     # Native lane fixture blocks this read until terminal; the
@@ -364,6 +365,14 @@ def main():
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         poller.start()
+        stop_maintenance = threading.Event()
+        def periodic_maintenance():  # Runtime receipt_maintenance_interval_s = 60
+            while not stop_maintenance.wait(60):
+                for alias, store in stores.items():
+                    if is_candidate:
+                        with store_locks[alias]:
+                            store.maintain_receipts()
+        threading.Thread(target=periodic_maintenance, daemon=True).start()
         h.request = with_start(h.workflow, [one(alias, *range(1, sites + 1)) for alias in aliases],
                                repeat=cycles, replace_ic_before_next_cycle=False, retry_limit=0)
         metrics.clear()
@@ -388,7 +397,7 @@ def main():
                 finally: conn.close()
                 rss_trace.append({'at_s': clock() - began, 'rss_kib': int(Path('/proc/self/statm').read_text().split()[1]) * os.sysconf('SC_PAGE_SIZE') // 1024})
                 if h.done.is_set(): break
-                if clock() - began > 300: raise TimeoutError('benchmark watchdog')
+                if clock() - began > 300 + 20 * cycles: raise TimeoutError('benchmark watchdog')
                 time.sleep(0.02)
             batch = h.finish()
             elapsed = clock() - began
@@ -421,6 +430,7 @@ def main():
             h.done.wait(10)
         finally:
             base64.b64encode = encode
+            stop_maintenance.set()
             poller.stop(timeout_s=10)
             server.shutdown()
             server.server_close()

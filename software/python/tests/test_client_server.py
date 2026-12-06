@@ -546,6 +546,35 @@ class OutcomeRetentionTests(unittest.TestCase):
             self.output.maintain_receipts(admission=True, now=self.now)
         self.assertEqual((path / "result.json").read_bytes(), before)
 
+    def test_admission_cost_is_bounded_by_live_receipts_not_history(self):
+        from unittest.mock import patch
+        from plasma_core.job_logging import OutputManager
+        self.output.max_receipts = 4
+        for index in range(40):
+            self.receipt(f"hist-{index:03d}", age=1)
+            self.output.maintain_receipts(admission=True, now=self.now)
+        retired = {p.parent.name for p in self.output.root.glob("*/retired-receipt.json")}
+        self.assertGreaterEqual(len(retired), 36)
+        self.receipt("pending", state="failed", ack=False)
+        reads = []
+        original = OutputManager.evidence_acknowledged
+        def counted(output, job_id):
+            reads.append(job_id)
+            return original(output, job_id)
+        with patch.object(OutputManager, "evidence_acknowledged", counted):
+            self.output.maintain_receipts(admission=True, now=self.now)
+            self.assertEqual(self.output.pending_evidence_ids(), ["pending"])
+        self.assertFalse(set(reads) & retired)  # tombstones are never re-read
+        # Restart rebuilds the same accounting and keeps every replay guard.
+        restarted = OutputManager(self.output.root, max_receipts=4)
+        self.assertEqual(restarted.receipt_storage_bytes(), self.output.receipt_storage_bytes())
+        self.assertEqual(restarted.pending_evidence_ids(), ["pending"])
+        self.assertTrue(all(restarted.job_directory(job).exists() for job in retired))
+        # A corrupt tombstone is counted but never cleaned.
+        (self.output.job_directory("pending") / "retired-receipt.json").write_text("{")
+        restarted.maintain_receipts(now=self.now)
+        self.assertTrue((restarted.job_directory("pending") / "result.json").exists())
+
     def test_crash_during_cleanup_recovers_from_durable_replay_marker(self):
         from unittest.mock import patch
         self.receipt("crash", age=8)
