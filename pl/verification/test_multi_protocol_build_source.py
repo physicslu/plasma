@@ -157,7 +157,11 @@ def test_spi_router_iob_property_correction_is_exact_and_not_waiver():
     assert "NO_DUAL_QUAD_MODE.QSPI_NORMAL/IO1_I_REG" in source
     assert "SCK_O_NE_4_FDRE_INST" in source
     assert "NAME == %s" in source
-    assert "MULTI_SPI_ROUTER_IOB_CELL_MISSING" in source
+    driver = (PROJECT/"build_bitstream.tcl").read_text()
+    assert "MULTI_SPI_ROUTER_IOB_CELL_MISSING" in driver
+    assert "MULTI_SPI_ROUTER_IOB_PROPERTY_MISMATCH" in driver
+    assert "spi_router_iob.rpt" in driver
+    assert "puts $f [format {if" not in source
     assert "set_property IOB FALSE $spi_internal_reg" in source
     assert "set_property PROCESSING_ORDER LATE [get_files $iob_xdc]" in source
     assert "set_false_path" not in source and "create_waiver" not in source

@@ -23,6 +23,23 @@ if {$pre < 0} {
     puts "MULTI_POST_ROUTE_PHYS_OPT WNS=[get_property SLACK [get_timing_paths -setup -max_paths 1]]"
 }
 if {[plasma_native::enabled $cfg spi]} {
+    set iob_report [open [file join $reports spi_router_iob.rpt] w]
+    for {set site 1} {$site <= [dict get $cfg SITE_COUNT]} {incr site} {
+        foreach suffix {
+            NO_DUAL_QUAD_MODE.QSPI_NORMAL/IO1_I_REG
+            NO_DUAL_QUAD_MODE.QSPI_NORMAL/QSPI_LEGACY_MD_GEN.QSPI_CORE_INTERFACE_I/LOGIC_FOR_MD_0_GEN.SPI_MODULE_I/RATIO_NOT_EQUAL_4_GENERATE.SCK_O_NQ_4_NO_STARTUP_USED.SCK_O_NE_4_FDRE_INST
+        } {
+            set name system_i/spi_site${site}/U0/$suffix
+            set cells [get_cells -hierarchical -filter "NAME == $name"]
+            if {[llength $cells] != 1} {error "MULTI_SPI_ROUTER_IOB_CELL_MISSING:$name"}
+            set property [get_property IOB $cells]
+            if {![string equal -nocase $property false] && $property ne "0"} {
+                error "MULTI_SPI_ROUTER_IOB_PROPERTY_MISMATCH:$name:$property"
+            }
+            puts $iob_report "$name IOB=$property"
+        }
+    }
+    close $iob_report
     for {set s 1} {$s <= [dict get $cfg SITE_COUNT]} {incr s} {
         set clk [get_clocks -quiet spi_site${s}_fastest]
         if {[llength $clk] != 1 || abs([get_property PERIOD $clk]-20.0)>0.001} {

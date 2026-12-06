@@ -54,7 +54,6 @@ if {[plasma_native::enabled $cfg spi]} {
         } {
             set name system_i/spi_site${s}/U0/$suffix
             puts $f [format {set spi_internal_reg [get_cells -hierarchical -filter {NAME == %s}]} $name]
-            puts $f [format {if {[llength $spi_internal_reg] != 1} {error "MULTI_SPI_ROUTER_IOB_CELL_MISSING:%s"}} $name]
             puts $f {set_property IOB FALSE $spi_internal_reg}
         }
     }
@@ -62,6 +61,8 @@ if {[plasma_native::enabled $cfg spi]} {
     add_files -fileset constrs_1 -norecurse $iob_xdc
     set_property USED_IN_SYNTHESIS false [get_files $iob_xdc]
     set_property PROCESSING_ORDER LATE [get_files $iob_xdc]
+    # Cardinality/property validation belongs in ordinary Vivado Tcl, not XDC.
+    # The implementation driver checks each exact named register after routing.
 }
 set_property file_type SystemVerilog [get_files -of_objects [get_filesets sources_1] *.sv]
 set xdc [file join $build_dir board.xdc]
