@@ -40,7 +40,7 @@ def test_repository_contracts_preserve_distinct_jobs_and_routing() -> None:
     assert "Reject new retired domain vocabulary" in entrypoint
     assert "software/python/plasma_web/gateway_settings.py" in entrypoint
     assert "software/python/plasma_core/errors.py" in entrypoint
-    assert 'path.startswith(("software/python/", "controller/manager/src/"))' in entrypoint
+    assert 'path.startswith(("software/python/", "controller/manager/src/", "controller/manager/tests/"))' in entrypoint
     # BaseLoader retains the GitHub Actions "on" key as a string (YAML 1.1
     # SafeLoader would interpret it as a boolean).
     events = yaml.load(entrypoint, Loader=yaml.BaseLoader)["on"]
@@ -48,6 +48,7 @@ def test_repository_contracts_preserve_distinct_jobs_and_routing() -> None:
         event_paths = events[event]["paths"]
         assert "software/python/**" in event_paths
         assert "controller/manager/src/**" in event_paths
+        assert "controller/manager/tests/**" in event_paths
     assert 'path.startswith("controller/web/")' in entrypoint
 
 

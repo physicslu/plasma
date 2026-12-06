@@ -9,6 +9,7 @@ on:
       - ".clineignore"
       - "software/python/**"
       - "controller/manager/src/**"
+      - "controller/manager/tests/**"
       - "controller/manager/config/manager.example.yaml"
       - "utilities/plasmactl/**"
       - "software/native/swd/**"
@@ -66,6 +67,7 @@ on:
       - ".clineignore"
       - "software/python/**"
       - "controller/manager/src/**"
+      - "controller/manager/tests/**"
       - "controller/manager/config/manager.example.yaml"
       - "utilities/plasmactl/**"
       - "software/native/swd/**"
@@ -336,7 +338,7 @@ jobs:
         if: steps.source-evidence.outputs.reuse != 'true'
         # CI suite routing is owned by software/python/tests/conftest.py.
         # Packaging runs explicitly; ICPN/SQLite has a dedicated path-filtered job.
-        run: python -m pytest -q software/python/tests --plasma-ci-suite=general --durations=30
+        run: python -m pytest -c software/python/pyproject.toml -q software/python/tests controller/manager/tests --plasma-ci-suite=general --durations=30
 
       - name: Verify actual Controller cold-to-warm component bytes
         if: steps.wheelhouse-scope.outputs.required == 'true'

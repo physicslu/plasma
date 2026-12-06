@@ -387,8 +387,44 @@ remain at their current paths in this increment. Refine their mappings when
 actual role-specific moves occur; do not infer ownership from file names.
 Validate the committed PERF-03R patch against the relocated tree in an isolated
 fixture, never rewrite that branch or claim unpushed local changes are tested.
-Preserve its Batch, Receipt, Recovery and no-blind-resend semantics. Actual
-patch replay and artifact validation are still pending.
+Preserve its Batch, Receipt, Recovery and no-blind-resend semantics. The
+unreferenced Git tree `884bdb419f56e21c2c3bcd86f2cdc550bc8723f3` demonstrated
+content replay of all 20 paths against RAO-5A.2 checkpoint `f127dec3fd4e`,
+including the independently edited REST document; integrated runtime tests
+and final-head replay remain pending.
+
+### RAO-5A.2 — Controller test ownership and remaining storage boundary
+
+Nine independent Manager regressions (configuration, read-only contract,
+observation persistence, schema safety, server persistence wiring, journal
+serialization, client, transport state and poller startup) are relocated to
+`controller/manager/tests/` without modifying their assertions. The canonical
+local pytest `testpaths` includes both roots; the existing general CI suite
+explicitly collects both, retaining the existing conftest suite classifier.
+The integrated development test command also includes both roots. Targeted
+old-directory commands no longer discover moved tests; use the canonical
+full-suite invocation rather than a stale explicit path. Preserve historical
+immutable evidence references. Test-only path routing follows the original
+Python/Mock/Repository owners. LOC method v4 adds the Controller-owned test
+root with equivalent historical classification; compare both revisions under
+v4, not against historical reports with different method versions.
+
+The Manager observation SQLite persistence and programming journal code are
+already physically Controller-owned through the moved Manager package.
+The Catalog repository (`plasma_web.catalog_sqlite_repository`), selector
+and product projection still use a regular, mixed-role `plasma_web` package.
+The existing PPU zipapp excludes Catalog-only modules but retains the PPU
+Gateway ledger (`batch_state_store.py`). Product Mock is likewise not a
+Demo-only tool: `SiteManager` imports `plasma_interfaces.mock`, Server uses
+`plasma_core.mock_image_store`, and Gateway/Manager import runtime settings.
+The source mapping added in RAO-5A.2 resolves whole packages, not individual
+modules. Moving individual modules across physical roots requires a verified
+source/distribution composition strategy that preserves installed imports,
+editable and source-only callers, engineering Catalog publication, and the
+PPU payload exclusion contract. Do not use duplicate sources, import shims,
+rename the mixed package as if it were Controller-only, or claim these
+remaining boundaries have already been isolated. No schema or execution
+behavior change is authorized.
 
 ### RAO-5A — Demo deployment test ownership
 

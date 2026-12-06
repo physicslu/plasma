@@ -402,6 +402,8 @@ def validate_component_build_boundaries() -> None:
         manager_source = "controller/manager/src/plasma_manager/asgi.py"
         for workflow in ("python-tests.yml", "mock-cd.yml", "mock-cd-browser.yml", "repository-contracts.yml", "z2-ps-release.yml"):
             assert routes(paths_for(read(workflow), event), manager_source), (workflow, event)
+        for workflow in ("python-tests.yml", "mock-cd.yml", "mock-cd-browser.yml", "repository-contracts.yml"):
+            assert routes(paths_for(read(workflow), event), "controller/manager/tests/test_manager_persistence_schema.py"), (workflow, event)
         assert routes(paths_for(read("python-batch-stress.yml"), event),
                       "controller/manager/src/plasma_manager/programming_batch.py")
         paths = paths_for(read("web-tests.yml"), event)

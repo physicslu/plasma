@@ -177,7 +177,7 @@ def inventory(ref):
         if logical.startswith((WEB + "app/", WEB + "db/", WEB + "worker/", BFF)):
             layer = web_layer(logical)
         elif logical.startswith((WEB + "tests/", WEB + "e2e/", "controller/bff/tests/",
-                                 "controller/integration/tests/", "demo/tests/")):
+                                 "controller/integration/tests/", "demo/tests/", "controller/manager/tests/")):
             layer = "Tests"
         elif path.startswith(PY + "tests/"):
             source = git("show", sha + ":" + path)
@@ -214,7 +214,7 @@ def main():
     args = parser.parse_args()
     before, after = inventory(args.baseline), inventory(args.candidate)
     print("CONTROLLER_LOC_METHOD " + json.dumps({
-        "version": 3, "python": sys.version.split()[0],
+        "version": 4, "python": sys.version.split()[0],
         "python_scope": "static first-party import closure of all plasma_manager modules; dual-use intersection with PPU/client roots",
         "web_scope": "historical/current tracked app/db/worker and BFF source; moved tests/build/packaging separately; original paths retained",
         "counting": "physical nonblank noncomment lines; Python tokenize; conservative JS/TS/CSS lexical comment rule; docstrings count",
