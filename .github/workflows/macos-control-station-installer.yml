@@ -25,7 +25,7 @@ jobs:
         with:
           node-version: "22.23.0"
           cache: npm
-          cache-dependency-path: software/web/package-lock.json
+          cache-dependency-path: controller/web/package-lock.json
       - name: Resolve release identity
         id: identity
         shell: bash
@@ -37,19 +37,19 @@ jobs:
       - name: Install build/test dependencies
         run: python -m pip install ./software/python pytest
       - name: Install Web build dependencies
-        working-directory: software/web
+        working-directory: controller/web
         run: npm ci
       - name: Build standalone Control Station Console
-        working-directory: software/web
+        working-directory: controller/web
         run: npm run build:product
       - name: Build platform-specific offline Controller wheels
         run: >-
-          python scripts/control-station-wheelhouse.py build
+          python controller/utilities/install/control-station-wheelhouse.py build
           --project software/python --wheelhouse "${{ runner.temp }}/controller-wheelhouse"
       - name: Build Control Station runtime
         run: >-
-          python scripts/control-station-runtime.py build
-          --standalone-console software/web/dist/standalone
+          python controller/packaging/tools/control-station-runtime.py build
+          --standalone-console controller/web/dist/standalone
           --wheelhouse "${{ runner.temp }}/controller-wheelhouse"
           --output-dir "${{ runner.temp }}/plasma-control-station-runtime"
       - name: Verify packaged runtime with OS-denied Internet and local loopback
@@ -82,7 +82,7 @@ jobs:
       - name: Build and verify Common Release Format input
         run: |
           ARCH="$(uname -m)"
-          python scripts/control-station-release.py \
+          python controller/packaging/tools/control-station-release.py \
             --runtime-dir "${{ runner.temp }}/plasma-control-station-runtime" \
             --output-dir "${{ runner.temp }}/plasma-control-station-release" \
             --platform macos \
@@ -95,7 +95,7 @@ jobs:
         run: |
           RELEASE="$(find "${{ runner.temp }}/plasma-control-station-release" -maxdepth 1 -name '*.tar.gz' -print -quit)"
           test -n "$RELEASE"
-          python scripts/macos-control-station-pkg.py \
+          python controller/packaging/tools/macos-control-station-pkg.py \
             --release-artifact "$RELEASE" \
             --output-dir "${{ runner.temp }}/plasma-macos-installer"
       - name: Expose stable external runtimes to installer pilot
@@ -117,17 +117,17 @@ jobs:
           git worktree add --detach "$baseline" d3679f42c0bc4b5e79e5050035691e52e3da3fd5
           cd "$baseline"
           test "$(git rev-parse HEAD)" = d3679f42c0bc4b5e79e5050035691e52e3da3fd5
-          (cd software/web && npm ci && npm run build:product)
-          python scripts/control-station-runtime.py build \
-            --standalone-console software/web/dist/standalone \
+          (cd controller/web && npm ci && npm run build:product)
+          python controller/packaging/tools/control-station-runtime.py build \
+            --standalone-console controller/web/dist/standalone \
             --output-dir "$RUNNER_TEMP/controller-legacy-runtime"
-          python scripts/control-station-release.py \
+          python controller/packaging/tools/control-station-release.py \
             --runtime-dir "$RUNNER_TEMP/controller-legacy-runtime" \
             --output-dir "$RUNNER_TEMP/controller-legacy-release" \
             --platform macos --architecture "$(uname -m)" --git-sha "$(git rev-parse HEAD)"
           release="$(find "$RUNNER_TEMP/controller-legacy-release" -maxdepth 1 -name '*.tar.gz' -print -quit)"
           test -f "$release"
-          python scripts/macos-control-station-pkg.py --release-artifact "$release" \
+          python controller/packaging/tools/macos-control-station-pkg.py --release-artifact "$release" \
             --output-dir "$RUNNER_TEMP/controller-legacy-installer"
       - name: Build non-publishable rollback failure fixture
         run: |

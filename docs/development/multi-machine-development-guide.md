@@ -68,7 +68,7 @@ $PLASMA_REPO/
 ├── .vscode/
 ├── pl/
 ├── software/python/
-├── software/web/
+├── controller/web/
 ├── scripts/
 └── docs/
 ```
@@ -179,7 +179,7 @@ The Python domain is canonical PPU/Site. New code must not introduce `SITE 0` or
 ## 9. Web development
 
 ```bash
-cd "$PLASMA_REPO/software/web"
+cd "$PLASMA_REPO/controller/web"
 npm run lint
 npm test
 npm run validate:artifact

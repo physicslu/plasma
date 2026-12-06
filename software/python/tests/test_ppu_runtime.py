@@ -142,6 +142,29 @@ def test_zipapp_contains_no_catalog_only_module(tmp_path: Path) -> None:
     with zipfile.ZipFile(output / "ppu" / "ppu.pyz") as archive:
         names = set(archive.namelist())
     assert not names & set(runtime.CATALOG_ONLY_MODULES)
+    # Controller observation persistence, Profile editing and Manager recovery
+    # are not PPU product inputs. The PPU still owns its own local Job state.
+    assert not any(name.startswith("plasma_manager/") for name in names)
+    assert "plasma_web/catalog_sqlite_repository.py" not in names
+    assert "plasma_web/catalog_sqlite_selector.py" not in names
+    # Product Mock is not a Demo harness: preserve the current installed closure.
+    mock_members = {
+        "plasma_core/mock_flash.py",
+        "plasma_core/mock_image_store.py",
+        "plasma_core/mock_profile.py",
+        "plasma_core/mock_profile_io.py",
+        "plasma_interfaces/mock.py",
+        "plasma_server/mock_ppu.py",
+        "plasma_server/mock_fleet_role.py",
+        "plasma_server/mock_resources.py",
+        "plasma_web/configured_mock_provider.py",
+        "plasma_web/mock_runtime_settings.py",
+        "plasma_web/shared_image_mock_provider.py",
+    }
+    assert mock_members <= names, mock_members - names
+    assert not any(name.startswith("demo/") or Path(name).name in
+                   {"mock-cd.py", "mock-cd-browser-stack.py", "render-build.sh", "render-start.sh"}
+                   for name in names)
     # Independently discover the current source-only STM32 family modules.
     web_source = ROOT / "software/python/plasma_web"
     engineering = {"plasma_web/" + path.name for path in web_source.glob("stm32*_qualification.py")}

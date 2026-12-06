@@ -89,9 +89,9 @@ Primary v1.1 implementation files:
 - `software/python/plasma_web/batch_runtime.py`
   - generic server-side Batch orchestration;
   - not Mock-specific.
-- `software/web/app/engineering/mock-runtime-settings.tsx`
+- `controller/web/app/engineering/mock-runtime-settings.tsx`
   - Engineering -> Mock operator settings UI.
-- `software/web/app/mock-runtime-api.ts`
+- `controller/web/app/mock-runtime-api.ts`
   - browser contract for server-owned Mock settings.
 
 Generic Batch Runtime must remain usable by future real PPU/Manager execution adapters without depending on MockProfile.

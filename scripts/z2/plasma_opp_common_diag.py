@@ -130,8 +130,9 @@ def admit(*, protected_root: Path):
 
 def universal_image_id(site_present: int, capabilities: int) -> int:
     count = bin(site_present).count("1")
+    namespace = "plasma-multi-v4" if capabilities & 0x10 else "plasma-multi-v3"
     digest = hashlib.sha256(
-        f"plasma-multi-v3:pynq-z2:{count}:{capabilities}".encode()).hexdigest()
+        f"{namespace}:pynq-z2:{count}:{capabilities & 0xF}".encode()).hexdigest()
     return int(digest[:32], 16)
 
 
@@ -145,6 +146,8 @@ def universal_apertures(resources: dict, MMIOAperture) -> list:
             out.append(MMIOAperture(base, UART_READ, frozenset({UART_SCRATCH}), size=0x2000))
         elif kind == "native-spi":
             out.append(MMIOAperture(base, SPI_READ, frozenset()))
+        elif kind == "spi-clock":
+            out.append(MMIOAperture(base, frozenset({0, 4, 8, 16}), frozenset()))
         elif kind == "native-iic":
             out.append(MMIOAperture(base, IIC_READ, frozenset({IIC_SCRATCH})))
         elif kind == "irq-controller":
@@ -217,9 +220,16 @@ def universal(port, resources: dict, common_info, pin_router_lib: Path) -> dict:
             "spi_cr_reset": masked(rec["spi"], 0x60, 0x3FF, 0x180),
             "iic_cr_zero": masked(rec["iic"], 0x100, 0xFF, 0),
             "pr_version": router.version == 0x00020000,  # Pin Router ABI 2.0
-            "pr_capability": router.capability == common_info.capabilities,
+            "pr_capability": router.capability == (common_info.capabilities & 0xF),
             "pr_safe": p["active"] == p["pad_oe"] == p["native_lock"] == p["shadow"] == 0 and
                        p["gpio_state"] == [0, 0, 0] and not p["status"] & 1}
+        clock = by.get(("spi-clock", site))
+        if clock is not None:
+            rec["spi_clock"] = hexmap(port, clock, {0, 4, 8, 16})
+            rec["checks"]["spi_clock_identity"] = (
+                rec["spi_clock"]["0x0000"] == "0x53434431" and
+                rec["spi_clock"]["0x0004"] == "0x00010000" and
+                1 <= int(rec["spi_clock"]["0x0008"], 16) <= 250)
         out["site"][str(site)] = rec
     intc = by.get(("irq-controller", 0))
     if intc is not None:
@@ -347,7 +357,8 @@ def run(*, build_sha: str, data: bool, protected_root: Path,
                     release.site_bitmap if is_universal else 3),
                 "site_ready": info.site_ready == 0}}
         if is_universal:
-            report["common"]["checks"]["capabilities"] = info.capabilities == 0xF
+            report["common"]["checks"]["capabilities"] = info.capabilities == (
+                0x1F if any(e[0] == "spi-clock" for e in resources.values()) else 0xF)
         log.clear()
         error = None
         try:

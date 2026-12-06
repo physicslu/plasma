@@ -1,0 +1,48 @@
+"""The same logical Controller sources must be counted across a physical move."""
+from __future__ import annotations
+
+import importlib.util
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+SPEC = importlib.util.spec_from_file_location("controller_source_loc", ROOT / "scripts/controller-source-loc.py")
+assert SPEC and SPEC.loader
+tool = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(tool)
+
+
+def test_inventory_counts_original_and_relocated_paths_equivalently(monkeypatch):
+    pairs = {
+        "software/web/app/page.tsx": "controller/web/app/page.tsx",
+        "software/web/app/api/manager/manager-bff.ts": "controller/bff/src/manager-bff.ts",
+        "software/web/app/public-demo-session.ts": "controller/bff/src/public-demo-session.ts",
+        "software/web/tests/example.test.mjs": "controller/integration/tests/example.test.mjs",
+        "software/web/tests/mock.test.mjs": "demo/tests/mock.test.mjs",
+        "scripts/control-station-runtime.py": "controller/packaging/tools/control-station-runtime.py",
+        "scripts/control-station-wheelhouse.py": "controller/utilities/install/control-station-wheelhouse.py",
+        "packaging/macos/run-manager.sh": "controller/packaging/macos/run-manager.sh",
+        "scripts/render-start.sh": "demo/tools/render-start.sh",
+    }
+    trees = {"old": set(pairs), "new": set(pairs.values())}
+
+    def git(*args):
+        if args[0] == "rev-parse":
+            return args[1] + "\n"
+        if args[0] == "ls-tree":
+            return "\n".join(sorted(trees[args[-1]]))
+        if args[0] == "show":
+            revision, path = args[1].split(":", 1)
+            assert path in trees[revision], (revision, path)
+            return "value = 1\n"
+        raise AssertionError(args)
+
+    monkeypatch.setattr(tool, "git", git)
+    old, new = tool.inventory("old"), tool.inventory("new")
+    assert old["totals"] == new["totals"]
+    assert old["source_total"] == new["source_total"] == 3
+    assert old["totals"]["Tests"] == 2
+    assert old["totals"]["Packaging/deployment"] == 4
+    assert set(old["files"]) == trees["old"]
+    assert set(new["files"]) == trees["new"]
+    for before, after in pairs.items():
+        assert old["files"][before] == new["files"][after]

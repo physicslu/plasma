@@ -372,10 +372,11 @@ XDG_STATE_HOME="$temporary/state-hygiene" \
 bash -c '
   set -Eeuo pipefail
   source "$1"
-  web_runtime_changed "software/web/app/page.tsx" || exit 11
+  web_runtime_changed "controller/web/app/page.tsx" || exit 11
+  web_runtime_changed "controller/bff/src/manager-bff.ts" || exit 11
   web_runtime_changed "software/python/plasma_core/config.py" && exit 12
-  web_dependencies_changed "software/web/package.json" && exit 13
-  web_dependencies_changed "software/web/package-lock.json" || exit 14
+  web_dependencies_changed "controller/web/package.json" && exit 13
+  web_dependencies_changed "controller/web/package-lock.json" || exit 14
   web_manifest_matches_lock || exit 15
 ' _ "$plasmactl_path" || fail 'Web runtime/dependency classification contract failed'
 

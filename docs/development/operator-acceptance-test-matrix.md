@@ -137,10 +137,10 @@ Current primary test owners:
 
 | Coverage | Primary file / workflow |
 |---|---|
-| Engineering target selection, E/P/V/R routing, browser behavior | `software/web/e2e/tests/engineering-programming.spec.ts` |
-| Operator Site selection / same-Gateway reconnect / bad-Gateway round trip / explicit zero selection | `software/web/e2e/tests/engineering-site-selection-reconnect.spec.ts` |
-| Programming Image cache behavior through real browser + real Gateway/Provider/Server | `software/web/e2e/tests/engineering-programming-asset-cache-runtime.spec.ts` |
-| Baseline real-stack PPU operator and batch acceptance | `software/web/e2e/tests/mock-cd-runtime.spec.ts` |
+| Engineering target selection, E/P/V/R routing, browser behavior | `controller/web/e2e/tests/engineering-programming.spec.ts` |
+| Operator Site selection / same-Gateway reconnect / bad-Gateway round trip / explicit zero selection | `controller/web/e2e/tests/engineering-site-selection-reconnect.spec.ts` |
+| Programming Image cache behavior through real browser + real Gateway/Provider/Server | `controller/web/e2e/tests/engineering-programming-asset-cache-runtime.spec.ts` |
+| Baseline real-stack PPU operator and batch acceptance | `controller/web/e2e/tests/mock-cd-runtime.spec.ts` |
 | Web fast source gate: lint + build/source tests | `.github/workflows/web-tests.yml` (`test` job) |
 | Browser E2E + visual regression CI | `.github/workflows/web-tests.yml` (`e2e` job) |
 | Full software-stack acceptance | `.github/workflows/mock-cd.yml` |

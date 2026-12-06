@@ -11,7 +11,7 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[3]
-SCRIPT = ROOT / "scripts" / "control-station-runtime.py"
+SCRIPT = ROOT / "controller" / "packaging" / "tools" / "control-station-runtime.py"
 SPEC = importlib.util.spec_from_file_location("control_station_runtime", SCRIPT)
 assert SPEC and SPEC.loader
 runtime = importlib.util.module_from_spec(SPEC)
@@ -160,7 +160,7 @@ def test_wheel_runtime_identity_rejects_modified_lock(tmp_path: Path, monkeypatc
 
 def test_pinned_browser_assets_ship_their_original_notices() -> None:
     import hashlib
-    notices = (ROOT / "packaging/controller" / runtime.ASSET_NOTICES).read_bytes()
+    notices = (ROOT / "controller/packaging/common" / runtime.ASSET_NOTICES).read_bytes()
     assert hashlib.sha256(notices).hexdigest() == runtime.ASSET_NOTICES_SHA256
     for name in (b"swagger-ui-bundle.js", b"swagger-ui.css", b"redoc.standalone.js",
                  b"favicon.png", b"Swagger UI 5.32.6", b"ReDoc 2.5.3",
@@ -228,7 +228,7 @@ def test_windows_smoke_cleanup_targets_spawned_process_tree(monkeypatch):
     from unittest.mock import Mock
 
     # The native Packaging acceptance exercises the real Windows redirector.
-    source = (ROOT / "scripts" / "control-station-wheelhouse.py").read_text(encoding="utf-8")
+    source = (ROOT / "controller" / "utilities" / "install" / "control-station-wheelhouse.py").read_text(encoding="utf-8")
     assert '["taskkill.exe", "/PID", str(process.pid), "/T", "/F"]' in source
     smoke_path = ROOT / "scripts" / "control-station-runtime-smoke.py"
     spec = importlib.util.spec_from_file_location("control_station_cleanup_test", smoke_path)
@@ -284,7 +284,7 @@ def test_native_rollback_fixture_targets_only_activation_boundary():
     assert spec and spec.loader
     fixture = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(fixture)
-    template = (ROOT / "packaging/macos/postinstall.sh").read_text(encoding="utf-8")
+    template = (ROOT / "controller/packaging/macos/postinstall.sh").read_text(encoding="utf-8")
     injected = fixture.inject_pkg_failure(template)
     point = 'set_current "$RELEASE_ROOT"\n'
     assert injected == template.replace(point, point + f'fail "{fixture.FAULT}"\n', 1)
@@ -317,7 +317,7 @@ def test_native_rollback_fixture_targets_only_activation_boundary():
 def test_controller_resolved_inputs_bind_dependency_bytes_and_project(tmp_path: Path) -> None:
     import shutil
     tool_spec = importlib.util.spec_from_file_location(
-        "wheelhouse_input_fixture", ROOT / "scripts/control-station-wheelhouse.py")
+        "wheelhouse_input_fixture", ROOT / "controller/utilities/install/control-station-wheelhouse.py")
     assert tool_spec and tool_spec.loader
     tool = importlib.util.module_from_spec(tool_spec)
     tool_spec.loader.exec_module(tool)
@@ -365,7 +365,7 @@ def test_controller_resolved_inputs_bind_dependency_bytes_and_project(tmp_path: 
 
 def test_wheel_lock_ignores_nested_vendor_metadata_and_rejects_ambiguous_root(tmp_path: Path) -> None:
     tool_spec = importlib.util.spec_from_file_location(
-        "wheelhouse_vendor_fixture", ROOT / "scripts/control-station-wheelhouse.py")
+        "wheelhouse_vendor_fixture", ROOT / "controller/utilities/install/control-station-wheelhouse.py")
     assert tool_spec and tool_spec.loader
     tool = importlib.util.module_from_spec(tool_spec)
     tool_spec.loader.exec_module(tool)
@@ -426,8 +426,23 @@ def test_controller_product_staging_excludes_source_qualification(tmp_path: Path
     for relative in ("plasma_web/catalog_product_projection.py",
                      "plasma_web/catalog_sqlite_repository.py",
                      "plasma_web/catalog_sqlite_selector.py",
-                     "plasma_web/device_catalog.py", "plasma_manager/asgi.py"):
+                     "plasma_web/device_catalog.py", "plasma_manager/asgi.py",
+                     "plasma_manager/persistence.py", "plasma_manager/observation.py",
+                     "plasma_manager/programming_profiles.py",
+                     "plasma_manager/programming_batch.py", "plasma_manager/registry.py",
+                     "plasma_core/mock_flash.py",
+                     "plasma_core/mock_image_store.py",
+                     "plasma_core/mock_profile.py",
+                     "plasma_core/mock_profile_io.py",
+                     "plasma_interfaces/mock.py",
+                     "plasma_server/mock_ppu.py",
+                     "plasma_server/mock_fleet_role.py",
+                     "plasma_server/mock_resources.py",
+                     "plasma_web/configured_mock_provider.py",
+                     "plasma_web/mock_runtime_settings.py",
+                     "plasma_web/shared_image_mock_provider.py"):
         assert (source / relative).read_bytes() == (original / relative).read_bytes()
+    assert not (source / "demo").exists()
 
 
 def test_product_wheel_rejects_engineering_member(tmp_path: Path):
@@ -463,7 +478,7 @@ def test_controller_wheel_cache_key_ignores_source_qualification(tmp_path: Path,
     for package in config["tool"]["setuptools"]["packages"]:
         shutil.copytree(original / package, project / package,
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"))
-    for name in ("scripts/control-station-wheelhouse.py", "scripts/ci/component-artifact-cache.py"):
+    for name in ("controller/utilities/install/control-station-wheelhouse.py", "scripts/ci/component-artifact-cache.py"):
         path = repo / name
         path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / name, path)

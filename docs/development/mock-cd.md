@@ -63,7 +63,7 @@ Each Engineering Mock PPU is a real in-process `PlasmaServer` runtime backed by 
 
 ## Mock CD baseline checks
 
-`scripts/mock-cd.py` validates:
+`demo/tools/mock-cd.py` validates:
 
 - both PPU Plasma Gateways become execution-ready;
 - Manager liveness succeeds;
@@ -93,7 +93,7 @@ The GitHub workflow uploads the whole `artifacts/mock-cd/` directory as `mock-cd
 
 ## Browser Runtime Acceptance
 
-`.github/workflows/mock-cd-browser.yml` drives the actual Control Station through Playwright while the persistent harness `scripts/mock-cd-browser-stack.py` keeps the same Mock CD stack alive.
+`.github/workflows/mock-cd-browser.yml` drives the actual Control Station through Playwright while the persistent harness `demo/tools/mock-cd-browser-stack.py` keeps the same Mock CD stack alive.
 
 The browser test does **not** use `page.route()` to replace Plasma APIs. Since U10 the Console is managed-only and the canonical execution path is the Managed Lifecycle:
 

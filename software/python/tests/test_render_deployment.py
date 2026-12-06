@@ -105,8 +105,15 @@ class RenderDeploymentContractTests(unittest.TestCase):
         self.assertEqual(public_environment["PLASMA_RENDER_ENGINEERING_MOCK"], "1")
         self.assertEqual(public_environment["PLASMA_RENDER_FLASH_BYTES"], str(1024 * 1024))
 
+    def test_render_external_commands_delegate_to_single_demo_implementation(self) -> None:
+        for name in ("render-build.sh", "render-start.sh"):
+            source = (REPOSITORY_ROOT / "scripts" / name).read_text(encoding="utf-8")
+            self.assertIn(f'exec bash "${{repo_root}}/demo/tools/{name}" "$@"', source)
+            self.assertNotIn("python -m", source)
+            self.assertTrue((REPOSITORY_ROOT / "demo/tools" / name).is_file())
+
     def test_public_demo_uses_product_control_station_path(self) -> None:
-        script = (REPOSITORY_ROOT / "scripts/render-start.sh").read_text(encoding="utf-8")
+        script = (REPOSITORY_ROOT / "demo/tools/render-start.sh").read_text(encoding="utf-8")
         self.assertIn("python -m plasma_server.mock_ppu serve", script)
         self.assertIn("--gateway-arg=--engineering-mock-8x8", script)
         self.assertIn('mock_host="${PLASMA_RENDER_MOCK_HOST:-127.0.80.1}"', script)
@@ -136,7 +143,7 @@ class RenderDeploymentContractTests(unittest.TestCase):
         self.assertNotIn("dist-render", script)
 
     def test_render_build_produces_only_product_control_station_payload(self) -> None:
-        script = (REPOSITORY_ROOT / "scripts/render-build.sh").read_text(encoding="utf-8")
+        script = (REPOSITORY_ROOT / "demo/tools/render-build.sh").read_text(encoding="utf-8")
         self.assertNotIn("npm run build:render", script)
         self.assertNotIn("dist-render", script)
         self.assertIn("npm run build:product", script)

@@ -9,7 +9,7 @@ on:
       - "scripts/product-release.py"
       - "software/python/pyproject.toml"
       - "software/python/tests/test_product_release.py"
-      - "software/web/package.json"
+      - "controller/web/package.json"
       - ".github/workflows/product-release.yml"
   pull_request:
     paths:
@@ -17,7 +17,7 @@ on:
       - "scripts/product-release.py"
       - "software/python/pyproject.toml"
       - "software/python/tests/test_product_release.py"
-      - "software/web/package.json"
+      - "controller/web/package.json"
       - ".github/workflows/product-release.yml"
 
 concurrency:

@@ -6,10 +6,10 @@ Plasma's SWPC Web Console is currently served by a long-running Vite/Vinext deve
 
 ## Rules
 
-- `plasmactl update` updates source only. If `software/web/**` changed, restart the Web runtime before browser validation.
+- `plasmactl update` updates source only. If `controller/web/**` changed, restart the Web runtime before browser validation.
 - Use `plasmactl web-restart` for a targeted Vite refresh when Server and REST Gateway do not need to be restarted.
 - `plasmactl deploy` remains the normal validated deployment path: update, re-exec the latest deployment logic, run tests, then restart services and perform health checks.
-- `npm ci` is run during an update only when `software/web/package-lock.json` changes. A metadata-only `package.json` edit must not replace `node_modules` underneath a live Vite process.
+- `npm ci` is run during an update only when `controller/web/package-lock.json` changes. A metadata-only `package.json` edit must not replace `node_modules` underneath a live Vite process.
 - If `package.json` dependency sections disagree with the lockfile while the lockfile is unchanged, deployment stops instead of guessing.
 - Do not routinely delete `node_modules/.vite`. Cache removal is a troubleshooting action, not the normal deployment mechanism.
 

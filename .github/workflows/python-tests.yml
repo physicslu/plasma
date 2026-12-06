@@ -38,12 +38,17 @@ on:
       - "scripts/plasmactl"
       - "utilities/plasmactl/backends/plasmactl-local-control-station"
       - "scripts/plasma_cs_deploy_preflight.py"
-      - "scripts/control-station-runtime.py"
-      - "scripts/control-station-wheelhouse.py"
+      - "controller/packaging/tools/control-station-runtime.py"
+      - "controller/utilities/install/control-station-wheelhouse.py"
       - "scripts/ci/component-artifact-cache.py"
       - "scripts/ci/merged-validation-evidence.py"
       - "scripts/render-start.sh"
+      - "scripts/render-build.sh"
+      - "demo/tools/render-start.sh"
+      - "demo/tools/render-build.sh"
+      - "render.yaml"
       - "scripts/ci/runtime-data-root-contract.py"
+      - "scripts/controller-source-loc.py"
       - "scripts/local-ai-harness"
       - "scripts/tests/**"
       - "!scripts/tests/test-public-doc-sanitization.sh"
@@ -88,12 +93,17 @@ on:
       - "scripts/plasmactl"
       - "utilities/plasmactl/backends/plasmactl-local-control-station"
       - "scripts/plasma_cs_deploy_preflight.py"
-      - "scripts/control-station-runtime.py"
-      - "scripts/control-station-wheelhouse.py"
+      - "controller/packaging/tools/control-station-runtime.py"
+      - "controller/utilities/install/control-station-wheelhouse.py"
       - "scripts/ci/component-artifact-cache.py"
       - "scripts/ci/merged-validation-evidence.py"
       - "scripts/render-start.sh"
+      - "scripts/render-build.sh"
+      - "demo/tools/render-start.sh"
+      - "demo/tools/render-build.sh"
+      - "render.yaml"
       - "scripts/ci/runtime-data-root-contract.py"
+      - "scripts/controller-source-loc.py"
       - "scripts/local-ai-harness"
       - "scripts/tests/**"
       - "!scripts/tests/test-public-doc-sanitization.sh"
@@ -160,7 +170,7 @@ jobs:
           required=true
           if [ -n "$comparison" ] && changes="$(git diff --no-renames --name-only "$comparison" HEAD)"; then
             required=false
-            if printf '%s\n' "$changes" | grep -Eq '^(software/python/(plasma_(core|interfaces|handlers|opf|server|client|web|manager)/|pyproject\.toml$|README\.md$|tests/test_control_station_.*\.py$|tests/test_manager_asgi.*\.py$)|scripts/control-station-(runtime|wheelhouse)\.py$|scripts/ci/(component-artifact-cache|merged-validation-evidence)\.py$|\.github/workflows/python-tests\.yml$)'; then
+            if printf '%s\n' "$changes" | grep -Eq '^(software/python/(plasma_(core|interfaces|handlers|opf|server|client|web|manager)/|pyproject\.toml$|README\.md$|tests/test_control_station_.*\.py$|tests/test_manager_asgi.*\.py$)|(controller/packaging/tools/control-station-runtime|controller/utilities/install/control-station-wheelhouse)\.py$|scripts/ci/(component-artifact-cache|merged-validation-evidence)\.py$|\.github/workflows/python-tests\.yml$)'; then
               required=true
             fi
           fi
@@ -182,7 +192,7 @@ jobs:
             mode="$(python "$cache" promote-component --component controller-wheel-inputs --payload "$root" --receipt "$receipt" --sealed "$RUNNER_TEMP/controller-inputs-sealed")"
           fi
           if [[ "$mode" == MISS ]]; then
-            python scripts/control-station-wheelhouse.py resolve-inputs --project software/python --output "$root"
+            python controller/utilities/install/control-station-wheelhouse.py resolve-inputs --project software/python --output "$root"
             python "$cache" seal --component controller-wheel-inputs --payload "$root" --receipt "$receipt" --sealed "$RUNNER_TEMP/controller-inputs-sealed"
           else
             [[ "$mode" == HIT || "$mode" == PROMOTED ]]
@@ -208,7 +218,7 @@ jobs:
             mode="$(python "$cache" promote-component --component controller-wheelhouse --resolved-inputs "$inputs" --payload "$root" --receipt "$receipt" --sealed "$RUNNER_TEMP/controller-wheelhouse-sealed")"
           fi
           if [[ "$mode" == MISS ]]; then
-            python scripts/control-station-wheelhouse.py build --project software/python --wheelhouse "$root" --resolved-inputs "$inputs"
+            python controller/utilities/install/control-station-wheelhouse.py build --project software/python --wheelhouse "$root" --resolved-inputs "$inputs"
             python "$cache" seal --component controller-wheelhouse --resolved-inputs "$inputs" --payload "$root" --receipt "$receipt" --sealed "$RUNNER_TEMP/controller-wheelhouse-sealed"
           else
             [[ "$mode" == HIT || "$mode" == PROMOTED ]]
@@ -220,13 +230,13 @@ jobs:
       - name: Install Controller wheelhouse with OS network denied (host-only)
         if: steps.wheelhouse-scope.outputs.required == 'true'
         run: |
-          sudo unshare --net -- "$(command -v python)" scripts/control-station-wheelhouse.py install \
+          sudo unshare --net -- "$(command -v python)" controller/utilities/install/control-station-wheelhouse.py install \
             --wheelhouse "$RUNNER_TEMP/controller-wheelhouse" --venv "$RUNNER_TEMP/controller-offline-venv"
       - name: Smoke installed Manager ASGI with loopback only (host-only)
         if: steps.wheelhouse-scope.outputs.required == 'true'
         run: |
           sudo unshare --net -- bash -c 'ip link set lo up; exec "$@"' _ \
-            "$(command -v python)" scripts/control-station-wheelhouse.py smoke \
+            "$(command -v python)" controller/utilities/install/control-station-wheelhouse.py smoke \
             --venv "$RUNNER_TEMP/controller-offline-venv"
       - name: Install portable PLASMA Unified CLI (host only)
         run: python -m pip install -e "./utilities/plasmactl"
@@ -255,8 +265,11 @@ jobs:
           software/python/tests/test_manager_invalidation_broker.py
           software/python/tests/test_programming_batch_repeat.py::test_sse_reconnect_resumes_durable_cycle_cursor_without_resend
       - name: Controller source LOC baseline and candidate inventory
-        if: github.event_name == 'pull_request' && github.event.pull_request.number == 1599
-        run: python scripts/controller-source-loc.py --baseline 0c24012aebf49198f73b4873f129ef942546789c --candidate "${{ github.event.pull_request.head.sha }}"
+        if: github.event_name == 'pull_request' && (github.event.pull_request.number == 1599 || github.event.pull_request.number == 1656)
+        env:
+          LOC_BASELINE: ${{ github.event.pull_request.number == 1599 && '0c24012aebf49198f73b4873f129ef942546789c' || github.event.pull_request.base.sha }}
+          LOC_CANDIDATE: ${{ github.event.pull_request.head.sha }}
+        run: python scripts/controller-source-loc.py --baseline "$LOC_BASELINE" --candidate "$LOC_CANDIDATE"
       - name: Scope fixed x86 RPC test tool
         id: rpc-scope
         env:

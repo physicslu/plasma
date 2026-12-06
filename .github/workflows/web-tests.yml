@@ -5,13 +5,19 @@ on:
     branches:
       - "**"
     paths:
-      - "software/web/**"
+      - "controller/web/**"
+      - "controller/bff/src/**"
+      - "controller/bff/tests/**"
+      - "controller/integration/tests/**"
       - "utilities/plasmactl/backends/plasmactl-integration"
       - ".github/workflows/web-tests.yml"
       - "scripts/ci/merged-validation-evidence.py"
   pull_request:
     paths:
-      - "software/web/**"
+      - "controller/web/**"
+      - "controller/bff/src/**"
+      - "controller/bff/tests/**"
+      - "controller/integration/tests/**"
       - "utilities/plasmactl/backends/plasmactl-integration"
       - ".github/workflows/web-tests.yml"
       - "scripts/ci/merged-validation-evidence.py"
@@ -58,7 +64,7 @@ jobs:
           web=true
           if [ -n "$comparison" ] && changes="$(git diff --no-renames --name-only "$comparison" HEAD)"; then
             web=false
-            if printf '%s\n' "$changes" | grep -Eq '^(software/web/|\.github/workflows/web-tests\.yml$|scripts/ci/merged-validation-evidence\.py$)'; then
+            if printf '%s\n' "$changes" | grep -Eq '^(controller/web/|controller/bff/(src|tests)/|controller/integration/tests/|\.github/workflows/web-tests\.yml$|scripts/ci/merged-validation-evidence\.py$)'; then
               web=true
             fi
           fi
@@ -89,7 +95,7 @@ jobs:
         with:
           node-version: "22.13.0"
       - name: Test integration backend Web source contract without building
-        run: node --test software/web/tests/source-integration.test.mjs
+        run: node --test controller/web/tests/source-integration.test.mjs
       - name: Record exact validation evidence
         if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
         working-directory: .
@@ -109,7 +115,7 @@ jobs:
     timeout-minutes: 30
     defaults:
       run:
-        working-directory: software/web
+        working-directory: controller/web
 
     steps:
       - uses: actions/checkout@v4
@@ -119,7 +125,7 @@ jobs:
         with:
           node-version: "22.13.0"
           cache: npm
-          cache-dependency-path: software/web/package-lock.json
+          cache-dependency-path: controller/web/package-lock.json
       - name: Install dependencies
         run: npm ci
       - name: Lint
@@ -160,7 +166,7 @@ jobs:
     timeout-minutes: 30
     defaults:
       run:
-        working-directory: software/web
+        working-directory: controller/web
 
     steps:
       - uses: actions/checkout@v4
@@ -171,8 +177,8 @@ jobs:
           node-version: "22.13.0"
           cache: npm
           cache-dependency-path: |
-            software/web/package-lock.json
-            software/web/e2e/package-lock.json
+            controller/web/package-lock.json
+            controller/web/e2e/package-lock.json
       - name: Install Web dependencies
         run: npm ci
       - name: Install E2E dependencies
@@ -194,8 +200,8 @@ jobs:
         with:
           name: visual-regression-diagnostics
           path: |
-            software/web/e2e/test-results/
-            software/web/e2e/tests/__snapshots__/
+            controller/web/e2e/test-results/
+            controller/web/e2e/tests/__snapshots__/
           if-no-files-found: ignore
           retention-days: 14
       - name: Upload Playwright report
@@ -203,7 +209,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report
-          path: software/web/e2e/playwright-report/
+          path: controller/web/e2e/playwright-report/
           retention-days: 14
 
       - name: Record exact validation evidence

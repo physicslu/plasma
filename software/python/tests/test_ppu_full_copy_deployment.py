@@ -131,7 +131,7 @@ def test_real_control_plane_is_the_bootstrap_installer_file_set_and_one_protocol
     plane = verify_real_control_plane()
     assert set(plane.files) == set(_bootstrap_installer().control_plane_files())
     assert "ppu-bootstrap-installer.py" in plane.files
-    assert {"ppu_site_adapter_iic.py", "z2/plasma_iic_site_admission.py",
+    assert {"ppu_site_adapter_iic.py", "ppu_site_adapter_spi.py", "z2/plasma_iic_site_admission.py",
             "z2/plasma_swd_site_admission.py", "z2/plasma_spi_site_admission.py",
             "software/native/pin_router/plasma_pin_router.c",
             "software/native/pin_router/plasma_pin_router.h"} <= set(plane.files)

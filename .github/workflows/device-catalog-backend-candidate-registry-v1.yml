@@ -7,10 +7,10 @@ on:
       - "software/python/plasma_web/backend_candidate_registry.py"
       - "software/python/plasma_web/gateway.py"
       - "software/python/tests/test_icpn_backend_candidate_registry_v1.py"
-      - "software/web/app/devices/ic-selector.tsx"
-      - "software/web/app/devices/devices.css"
-      - "software/web/app/device-catalog-api.ts"
-      - "software/web/tests/icpn-backend-candidate-registry-contract.test.mjs"
+      - "controller/web/app/devices/ic-selector.tsx"
+      - "controller/web/app/devices/devices.css"
+      - "controller/web/app/device-catalog-api.ts"
+      - "controller/web/tests/icpn-backend-candidate-registry-contract.test.mjs"
       - "data/device-catalog/research/st-h5-offline-flash-matrix-v1.json"
       - "data/device-catalog/research/st-c5-dfp-commercial-loader-crosswalk-v0.9.*"
       - "data/device-catalog/research/st-c5-ps-backend-static-gate-v1.1.json"
@@ -21,10 +21,10 @@ on:
       - "software/python/plasma_web/backend_candidate_registry.py"
       - "software/python/plasma_web/gateway.py"
       - "software/python/tests/test_icpn_backend_candidate_registry_v1.py"
-      - "software/web/app/devices/ic-selector.tsx"
-      - "software/web/app/devices/devices.css"
-      - "software/web/app/device-catalog-api.ts"
-      - "software/web/tests/icpn-backend-candidate-registry-contract.test.mjs"
+      - "controller/web/app/devices/ic-selector.tsx"
+      - "controller/web/app/devices/devices.css"
+      - "controller/web/app/device-catalog-api.ts"
+      - "controller/web/tests/icpn-backend-candidate-registry-contract.test.mjs"
       - "data/device-catalog/research/st-h5-offline-flash-matrix-v1.json"
       - "data/device-catalog/research/st-c5-dfp-commercial-loader-crosswalk-v0.9.*"
       - "data/device-catalog/research/st-c5-ps-backend-static-gate-v1.1.json"
@@ -65,6 +65,6 @@ jobs:
         with:
           node-version: "22"
       - name: Run IC Selector research/production boundary contract tests
-        working-directory: software/web
+        working-directory: controller/web
         run: |
           node --test tests/ic-selector-contract.test.mjs tests/icpn-backend-candidate-registry-contract.test.mjs

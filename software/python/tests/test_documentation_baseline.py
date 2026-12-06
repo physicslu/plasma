@@ -16,7 +16,7 @@ CURRENT_GUIDANCE = (
     "software/python/docs/errors.md",
     "software/python/docs/protocol.md",
     "software/python/docs/test-guide.md",
-    "software/web/README.md",
+    "controller/web/README.md",
     "docs/architecture/domain-naming-migration.md",
     "docs/architecture/ppu-facility-sites.md",
     "docs/architecture/configuration-architecture.md",
@@ -62,7 +62,7 @@ CANONICAL_V33_GUIDANCE = (
     "software/python/docs/architecture.md",
     "software/python/docs/protocol.md",
     "software/python/docs/test-guide.md",
-    "software/web/README.md",
+    "controller/web/README.md",
     "docs/architecture/domain-naming-migration.md",
     "docs/architecture/ppu-facility-sites.md",
     "docs/architecture/configuration-architecture.md",
@@ -126,7 +126,7 @@ def test_canonical_guidance_uses_current_protocol(relative_path: str) -> None:
             ("SITE 1", "Protocol v3.3", "PLASMA33", "REST v3"),
         ),
         (
-            "software/web/README.md",
+            "controller/web/README.md",
             ("Plasma PPU Console", "SITE 1", "Protocol v3.3", "Programming Asset", "Plasma Gateway"),
         ),
         (

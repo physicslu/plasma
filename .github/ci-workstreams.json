@@ -7,7 +7,7 @@
       "authority": "Executable Plasma product behavior, PS runtime, PL integration, packaging and release qualification",
       "primary_roots": [
         "software/python/",
-        "software/web/",
+        "controller/web/",
         "pl/",
         "scripts/",
         "release/"

@@ -23,6 +23,7 @@
 - **Plan** · `Gate 1` · `Draft PR #1618` — [STM32F3 L1 → L2 qualification](architecture/stm32f3-l1-l2-qualification-20261203.md)：192 顆 source-only L2 projection 已實作（F334 24 顆採同晶粒原廠證據限定 Rev Z 0x1001）；最終 CI／Gate 2 尚未完成，無實機或 L3 主張。
 - **Plan** · `Gate 1` · `Draft PR #1644` — [STM32F7 L1 → L2 qualification](architecture/stm32f7-l1-l2-qualification-20261204.md)：173 顆 source-only L2 已實作；1 MiB F76/F77 限定 Single Bank，待 exact-HEAD CI，無實機或 L3 主張。
 - **Plan** · `Gate 1` · `Draft PR #1651` — [STM32G4 L1 → L2 qualification](architecture/stm32g4-l1-l2-qualification-20261204.md)：273 顆 source-only L2，DBANK／Flash Gap 驗證，待 CI。
+- **Plan** · `Gate 1` · `Draft PR #1654` — [STM32L4 L1 → L2 qualification](architecture/stm32l4-l1-l2-qualification-20261204.md)：449 筆逐筆審查，187 筆 source-only L2、262 筆保留 L1；無實機或 L3 主張。
 - **Reference** · `Gate 1` · `Draft PR #1470` · `Host-only CI regression` — [Post-#1469 Python/Web CI Regression Repair Work Order](development/post1469-python-web-ci-gate1-20261117.md)：追蹤 #1469 合併後 Python PS 三項 FAIL 與 Web Playwright E2E 阻塞，要求真實回歸證據；不代表 Runtime 或 Z2/DUT HIL PASS。
 - **Plan** · `Gate 1` · `Draft PR #1472` · `Host-only` — [Root Site Admission parallelism and SHA dedup](development/root-site-admission-parallel-gate1-20261117.md)：在既有 PPU Reload Fence SH／EX 與 Site Lock EX 保護下，改為不同 Site 共享 supervisor SH；消除重複 Image SHA 並加入階段耗時計時。根據 2,234 LOC 基準回報淨增 +28 行（測量程式），尚未取得 Z2 HIL 或 Gate 2。
 - **Plan** · `Owner Gate 1 2026-11-15` · `Docs-only` — [Unified 8-Site Scheduler, Manual Repeat and Work Order Quantity v1](architecture/unified-8site-scheduler-repeat-work-order-v1.md)：EMode/PMode 共用 Scheduler／Site Lane；Manual 1～10000 Cycle 與換料確認；Automation 全域 PASS 工單配額、有限補量、每 Site 並行、UNKNOWN／SAFE_OFF 安全及 MES/PLC 交握。尚未實作或完成多 Site HIL。
@@ -391,7 +392,7 @@ STM32F103 OpenOCD qualification: [v7](architecture/openocd-software-qualificatio
 - [Python architecture](../software/python/docs/architecture.md)
 - [Error model](../software/python/docs/errors.md)
 - [Python test guide](../software/python/docs/test-guide.md)
-- [Web Console](../software/web/README.md)
+- [Web Console](../controller/web/README.md)
 - [FPGA / PL](../pl/README.md)
 
 ## Validation

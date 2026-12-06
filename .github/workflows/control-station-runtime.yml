@@ -9,10 +9,11 @@ on:
       - ".github/workflows/control-station-runtime.yml"
       - "scripts/ci/component-artifact-cache.py"
       - "scripts/control-station-runtime-acceptance.py"
-      - "scripts/control-station-runtime.py"
-      - "scripts/control-station-wheelhouse.py"
-      - "software/web/scripts/build-product.mjs"
-      - "software/web/scripts/validate-product-runtime.mjs"
+      - "scripts/control-station-runtime-smoke.py"
+      - "controller/utilities/install/control-station-wheelhouse.py"
+      - "controller/packaging/**"
+      - "controller/web/scripts/build-product.mjs"
+      - "controller/web/scripts/validate-product-runtime.mjs"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -42,16 +43,16 @@ jobs:
         with:
           node-version: "22.23.0"
           cache: npm
-          cache-dependency-path: software/web/package-lock.json
+          cache-dependency-path: controller/web/package-lock.json
       - name: Install build/test dependencies
         run: python -m pip install './software/python[controller]' pytest
       - name: Install Web build dependencies
         if: runner.os != 'Linux'
-        working-directory: software/web
+        working-directory: controller/web
         run: npm ci
       - name: Build standalone Control Station Console
         if: runner.os != 'Linux'
-        working-directory: software/web
+        working-directory: controller/web
         run: npm run build:product
       - name: Resolve verified Linux product Console artifact
         if: runner.os == 'Linux'
@@ -61,7 +62,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          root="$GITHUB_WORKSPACE/software/web/dist/standalone"
+          root="$GITHUB_WORKSPACE/controller/web/dist/standalone"
           receipt="$RUNNER_TEMP/console-component-receipt.json"
           cache=scripts/ci/component-artifact-cache.py
           mode="$(python "$cache" restore --component console-product --payload "$root" --receipt "$receipt")"
@@ -93,7 +94,7 @@ jobs:
                           run_id=int(os.environ["GITHUB_RUN_ID"]), run_attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]))
           cache.unpack(root / "console-component-sealed", warm,
                        cache.component_inputs(cache.ROOT, cache.CONSOLE), **identity)
-          cold = cache.ROOT / "software/web/dist/standalone"
+          cold = cache.ROOT / "controller/web/dist/standalone"
           assert cache.tree_records(warm) == cache.tree_records(cold)
           assert json.loads((warm / "console-build-provenance.json").read_bytes())["gitSha"] == os.environ["GITHUB_SHA"]
           print("Console cold/warm exact bytes and original Build SHA PASS")
@@ -107,7 +108,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python scripts/control-station-wheelhouse.py stage-source --project software/python --output "$RUNNER_TEMP/render-product-source"
+          python controller/utilities/install/control-station-wheelhouse.py stage-source --project software/python --output "$RUNNER_TEMP/render-product-source"
           python -m venv "$RUNNER_TEMP/render-product-venv"
           py="$RUNNER_TEMP/render-product-venv/bin/python"
           "$py" -m pip install "$RUNNER_TEMP/render-product-source[controller]"
@@ -120,6 +121,12 @@ jobs:
           software/python/tests/test_control_station_release.py
           software/python/tests/test_product_release.py
           software/python/tests/test_render_deployment.py
+          software/python/tests/test_macos_control_station_installer.py
+          software/python/tests/test_windows_control_station_installer.py
+          software/python/tests/test_manager_registry_deployment_seeds.py
+          software/python/tests/test_legacy_gateway_retirement.py
+      - name: Verify Console launcher source contract
+        run: node --test controller/web/tests/managed-programming-route-contract.test.mjs
       - name: Verify packaged Manager Selector and committed Catalog (Linux)
         if: runner.os == 'Linux'
         run: >-
@@ -129,7 +136,7 @@ jobs:
       - name: Build platform-specific Controller release wheels
         if: runner.os != 'Linux'
         run: >-
-          python scripts/control-station-wheelhouse.py build
+          python controller/utilities/install/control-station-wheelhouse.py build
           --project software/python --wheelhouse "${{ runner.temp }}/controller-wheelhouse"
       - name: Resolve qualified Controller wheel components (Linux)
         if: runner.os == 'Linux'
@@ -143,14 +150,14 @@ jobs:
           wheels="$RUNNER_TEMP/controller-wheelhouse"
           mode="$(python "$cache" restore --component controller-wheel-inputs --payload "$inputs" --receipt "$RUNNER_TEMP/controller-inputs-receipt.json")"
           if [[ "$mode" == MISS ]]; then
-            python scripts/control-station-wheelhouse.py resolve-inputs --project software/python --output "$inputs"
+            python controller/utilities/install/control-station-wheelhouse.py resolve-inputs --project software/python --output "$inputs"
           else
             [[ "$mode" == HIT ]]
           fi
           echo "Controller input cache consumer: $mode" >> "$GITHUB_STEP_SUMMARY"
           mode="$(python "$cache" restore --component controller-wheelhouse --resolved-inputs "$inputs" --payload "$wheels" --receipt "$RUNNER_TEMP/controller-wheelhouse-receipt.json")"
           if [[ "$mode" == MISS ]]; then
-            python scripts/control-station-wheelhouse.py build --project software/python --wheelhouse "$wheels" --resolved-inputs "$inputs"
+            python controller/utilities/install/control-station-wheelhouse.py build --project software/python --wheelhouse "$wheels" --resolved-inputs "$inputs"
           else
             [[ "$mode" == HIT ]]
           fi
@@ -176,7 +183,7 @@ jobs:
             # from this secondary consumer workflow.
             cold="$RUNNER_TEMP/controller-catalog-cold"
             mkdir "$cold"
-            python scripts/control-station-runtime.py publish-catalog --output "$cold/product.sqlite3" > "$cold/product-revision.json"
+            python controller/packaging/tools/control-station-runtime.py publish-catalog --output "$cold/product.sqlite3" > "$cold/product-revision.json"
             python scripts/ci/component-artifact-cache.py seal --component icpn-catalog \
               --payload "$cold" --receipt "$RUNNER_TEMP/controller-catalog-receipt.json" \
               --sealed "$RUNNER_TEMP/controller-catalog-sealed"
