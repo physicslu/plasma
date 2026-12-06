@@ -452,15 +452,17 @@ def test_controller_product_staging_excludes_source_qualification(tmp_path: Path
                      "plasma_interfaces/mock.py",
                      "plasma_server/mock_ppu.py",
                      "plasma_server/mock_fleet_role.py",
-                     "plasma_server/mock_resources.py",
-                     "plasma_web/configured_mock_provider.py",
-                     "plasma_web/shared_image_mock_provider.py"):
+                     "plasma_server/mock_resources.py"):
         package, filename = relative.split("/", 1)
         assert (source / relative).read_bytes() == (sources[package] / filename).read_bytes()
-    mock_source = sources["plasma_web.mock_runtime_settings"] / "__init__.py"
-    assert mock_source == ROOT / "software/mock/src/plasma_web/mock_runtime_settings/__init__.py"
-    assert (source / "plasma_web/mock_runtime_settings/__init__.py").read_bytes() == mock_source.read_bytes()
-    assert not (source / "plasma_web/mock_runtime_settings.py").exists()
+    for child in ("mock_runtime_settings", "configured_mock_provider", "shared_image_mock_provider"):
+        package = "plasma_web." + child
+        relative = "plasma_web/" + child + "/__init__.py"
+        mock_source = sources[package] / "__init__.py"
+        assert mock_source == ROOT / "software/mock/src" / relative
+        assert (source / relative).read_bytes() == mock_source.read_bytes()
+        assert not (original / "plasma_web" / (child + ".py")).exists()
+        assert not (source / "plasma_web" / (child + ".py")).exists()
     assert not (source / "demo").exists()
 
 
@@ -563,8 +565,9 @@ def test_controller_wheel_cache_key_ignores_source_qualification(tmp_path: Path,
     assert "controller/storage/src/plasma_web/catalog_sqlite_repository/__init__.py" in inputs["files"]
     assert "controller/storage/src/plasma_web/catalog_sqlite_repository/__main__.py" in inputs["files"]
     assert "software/python/plasma_web/catalog_sqlite_repository.py" not in inputs["files"]
-    assert "software/mock/src/plasma_web/mock_runtime_settings/__init__.py" in inputs["files"]
-    assert "software/python/plasma_web/mock_runtime_settings.py" not in inputs["files"]
+    for child in ("mock_runtime_settings", "configured_mock_provider", "shared_image_mock_provider"):
+        assert f"software/mock/src/plasma_web/{child}/__init__.py" in inputs["files"]
+        assert f"software/python/plasma_web/{child}.py" not in inputs["files"]
     assert "software/python/plasma_manager/asgi.py" not in inputs["files"]
     assert key() != before_move
     staged = tmp_path / "relocated"

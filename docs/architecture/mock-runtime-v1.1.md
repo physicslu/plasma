@@ -78,7 +78,7 @@ Primary v1.1 implementation files:
   - revision handling;
   - auto/fixed seed resolution;
   - immutable execution snapshots.
-- `software/python/plasma_web/shared_image_mock_provider.py`
+- `software/mock/src/plasma_web/shared_image_mock_provider/__init__.py`
   - Mock-aware Engineering PPU adapter;
   - shared-image Programming Asset execution;
   - per-Batch Mock execution context.

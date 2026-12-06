@@ -476,7 +476,10 @@ authority; PPU packaging explicitly admits the shared package, not Controller
 Catalog packages. The exact-input inventory uses the PPU packaging resolver,
 so the same committed bytes enter the PPU ZIPAPP and Controller Wheel. No
 duplicate implementation, old-path shim, or CBO policy/algorithm change.
-The other ten Mock modules remain in their existing source roots pending
+The configured and shared-image Mock Providers use the same shared source
+root, retaining their installed import names and product membership. The
+activation utility recognizes both historical and relocated archive layouts.
+The other eight Mock modules remain in their existing source roots pending
 role-specific relocation and acceptance.
 
 ### RAO-5A — Controller LOC measurement across source moves

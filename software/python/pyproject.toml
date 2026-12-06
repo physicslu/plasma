@@ -39,10 +39,14 @@ packages = [
   "plasma_web.catalog_sqlite_selector",
   "plasma_web.catalog_sqlite_repository",
   "plasma_web.mock_runtime_settings",
+  "plasma_web.configured_mock_provider",
+  "plasma_web.shared_image_mock_provider",
   "plasma_manager",
 ]
 
 [tool.setuptools.package-dir]
+"plasma_web.configured_mock_provider" = "../../software/mock/src/plasma_web/configured_mock_provider"
+"plasma_web.shared_image_mock_provider" = "../../software/mock/src/plasma_web/shared_image_mock_provider"
 "plasma_web.mock_runtime_settings" = "../../software/mock/src/plasma_web/mock_runtime_settings"
 "plasma_web.catalog_sqlite_repository" = "../../controller/storage/src/plasma_web/catalog_sqlite_repository"
 "plasma_web.catalog_sqlite_selector" = "../../controller/storage/src/plasma_web/catalog_sqlite_selector"
