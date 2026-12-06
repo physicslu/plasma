@@ -594,6 +594,11 @@ def test_split_namespace_package_source_and_artifacts(tmp_path: Path, monkeypatc
     tool.stage_product_source(project, staged)
     assert (staged / "plasma_web/catalog_probe/__init__.py").read_bytes() == (catalog / "__init__.py").read_bytes()
     assert not (staged / "plasma_web/__init__.py").exists()
+    # A namespace parent has no __file__; verify the imported implementation,
+    # rather than treating the package container as a source artifact.
+    source_probe = "import plasma_web.catalog_probe as catalog; assert catalog.__file__.startswith(sys.path[0])"
+    subprocess.run([sys.executable, "-I", "-S", "-B", "-c",
+                    f"import sys; sys.path.insert(0, {str(staged)!r}); {source_probe}"], cwd=tmp_path, check=True)
     subprocess.run([sys.executable, "-I", "-S", "-B", "-c",
                     f"import sys; sys.path.insert(0, {str(staged)!r}); {probe}"], cwd=tmp_path, check=True)
     app = tmp_path / "app"
@@ -604,6 +609,21 @@ def test_split_namespace_package_source_and_artifacts(tmp_path: Path, monkeypatc
     archive = tmp_path / "probe.pyz"
     zipapp.create_archive(app, archive)
     subprocess.run([sys.executable, "-I", "-S", "-B", str(archive)], cwd=tmp_path, check=True)
+    # A separate PPU artifact has the Gateway namespace portion but no Catalog
+    # child. Test actual archive import origin as well as absence of the child.
+    ppu = tmp_path / "ppu"
+    ppu.mkdir()
+    runtime._copy_traced_module("plasma_web", sources, ppu)
+    runtime._copy_traced_module("plasma_web.gateway", sources, ppu)
+    (ppu / "__main__.py").write_text(
+        "import sys, importlib.util\n"
+        "from plasma_web import gateway\n"
+        "assert gateway.__file__.startswith(sys.path[0])\n"
+        "assert gateway.value == 40\n"
+        "assert importlib.util.find_spec('plasma_web.catalog_probe') is None\n")
+    ppu_archive = tmp_path / "ppu.pyz"
+    zipapp.create_archive(ppu, ppu_archive)
+    subprocess.run([sys.executable, "-I", "-S", "-B", str(ppu_archive)], cwd=tmp_path, check=True)
     # The original root must not retain an importable shadow of the moved child.
     (gateway / "catalog_probe.py").write_text("result = -1\n")
     with pytest.raises(ValueError, match="duplicate package source"):
