@@ -150,47 +150,45 @@ module site_pin_mux #(
         end
     end
 
+    // Share the non-SPI drive decode between physical and diagnostic OE.
+    // The SPI terms use only three exact selectors and never feed the
+    // common decode. Keep physical OE independent of the sampled copy.
+    wire [11:0] common_oe = engine_oe & ENABLED_ENDPOINTS & ~INPUT_ONLY &
+                           12'b110000111111 & ~{engine_out[11:10],10'b0};
+    wire [15:0] common_route_oe = {2'b0,common_oe,2'b0};
+    wire route_safe = rst_n && permit && !fault && configured_q && !route_busy;
     always_comb begin
         pad_out = '0;
-        pad_oe = '0;
-        pad_oe_status = '0;
         engine_in = '1;
         selector = '0;
         endpoint = '0;
         for (int p = 0; p < 12; p++) begin
             selector = route_active[4*p +: 4];
-            if (rst_n && permit && !fault && configured_q && !route_busy) begin
-                if (selector == 4'd1) begin
+            if (route_safe) begin
+                if (selector == 4'd1)
                     pad_out[p] = gpio_od[p] ? 1'b0 : gpio_out[p];
-                    pad_oe[p] = gpio_dir[p] && !(gpio_od[p] && gpio_out[p]);
-                    pad_oe_status[p] = gpio_dir[p] && !(gpio_od[p] && gpio_out[p]);
-                end else if (selector >= 4'd2 && selector <= 4'd13) begin
+                else if (selector >= 4'd2 && selector <= 4'd13) begin
                     endpoint = selector - 4'd2;
                     if (ENABLED_ENDPOINTS[endpoint]) engine_in[endpoint] = pad_in[p];
-                    if (ENABLED_ENDPOINTS[endpoint] && endpoint >= 4'd10) begin
-                        // Open-drain: engine requests drive-low or release.
-                        pad_oe[p] = engine_oe[endpoint] && !engine_out[endpoint];
-                        pad_oe_status[p] = endpoint == 4'd10 ?
-                            (engine_oe[10] && !engine_out[10]) :
-                            (engine_oe[11] && !engine_out[11]);
-                    end else if (ENABLED_ENDPOINTS[endpoint] && !INPUT_ONLY[endpoint]) begin
-                        pad_out[p] = engine_out[endpoint];
-                        pad_oe[p] = engine_oe[endpoint];
-                        // Use a static SPI/non-SPI split so the raw SPI
-                        // OE never feeds the status mux, even via a default.
-                        case (endpoint)
-                            4'd6: pad_oe_status[p] = spi_oe_status[0];
-                            4'd7: pad_oe_status[p] = spi_oe_status[1];
-                            4'd9: pad_oe_status[p] = spi_oe_status[2];
-                            4'd0: pad_oe_status[p] = engine_oe[0];
-                            4'd1: pad_oe_status[p] = engine_oe[1];
-                            4'd2: pad_oe_status[p] = engine_oe[2];
-                            4'd4: pad_oe_status[p] = engine_oe[4];
-                            default: pad_oe_status[p] = 1'b0;
-                        endcase
-                    end
+                    if (ENABLED_ENDPOINTS[endpoint] && endpoint < 4'd10 &&
+                        !INPUT_ONLY[endpoint]) pad_out[p] = engine_out[endpoint];
                 end
             end
         end
     end
+    for (genvar p = 0; p < 12; p++) begin : g_pad_oe
+        wire [3:0] sel = route_active[4*p +: 4];
+        wire common_drive = common_route_oe[sel] ||
+                            (sel == 4'd1 && gpio_dir[p] && !(gpio_od[p] && gpio_out[p]));
+        wire sck = ENABLE_SPI && sel == 4'd8;
+        wire mosi = ENABLE_SPI && sel == 4'd9;
+        wire cs = ENABLE_SPI && sel == 4'd11;
+        assign pad_oe[p] = route_safe && (common_drive ||
+                           (sck && engine_oe[6]) || (mosi && engine_oe[7]) ||
+                           (cs && engine_oe[9]));
+        assign pad_oe_status[p] = route_safe && (common_drive ||
+                           (sck && spi_oe_status[0]) || (mosi && spi_oe_status[1]) ||
+                           (cs && spi_oe_status[2]));
+    end
+
 endmodule
