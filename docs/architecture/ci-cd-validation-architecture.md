@@ -419,8 +419,10 @@ under the native `plasma_web` namespace (no parent initializer or duplicate
 module). Source-only callers include both checkout roots; staged Wheel and
 Manager ZIPAPP compose the logical package paths. The PPU ZIPAPP denies both
 the retired flat Projection module and the relocated package. LOC v4 resolves
-the same logical Python module across the move. The Catalog repository and
-selector still reside in the original mixed-role source root. The PPU Gateway
+the same logical Python module across the move. The SQLite Selector is also
+physically Controller-owned at `controller/storage/src/plasma_web/catalog_sqlite_selector/__init__.py`, retaining
+its original import identity and read-only revision/qualification semantics.
+The Catalog repository remains in the original mixed-role source root. The PPU Gateway
 ledger (`batch_state_store.py`) remains independent. Product Mock remains a
 shared product capability, not a Demo-only tool: `SiteManager` imports
 `plasma_interfaces.mock`, Server uses `plasma_core.mock_image_store`, and

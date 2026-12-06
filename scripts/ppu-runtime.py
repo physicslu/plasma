@@ -52,7 +52,7 @@ CATALOG_ONLY_MODULES = (
     "plasma_core/manufacturer_device_basic.py",
     "plasma_web/legacy_device_selector.py",
     "plasma_web/catalog_sqlite_repository.py",
-    "plasma_web/catalog_sqlite_selector.py",
+    "plasma_web/catalog_sqlite_selector/__init__.py",
     "plasma_web/device_catalog.py",
     "plasma_web/programming_qualification.py",
     "plasma_web/openocd_software_qualification.py",
@@ -472,9 +472,12 @@ def validate_runtime(runtime_dir: Path) -> dict[str, object]:
         "yaml/__init__.py",
     }
     leaked = names & set(CATALOG_ONLY_MODULES)
-    # Reject both the relocated package and the retired flat module in an archive.
-    leaked.update(name for name in names if name == "plasma_web/catalog_product_projection.py"
-                  or name.startswith("plasma_web/catalog_product_projection/"))
+    # Reject retired flat modules and any members of relocated Catalog packages.
+    for module in CATALOG_ONLY_MODULES:
+        if module.endswith("/__init__.py"):
+            prefix = module.removesuffix("/__init__.py")
+            leaked.update(name for name in names if name == prefix + ".py"
+                          or name.startswith(prefix + "/"))
     if leaked:
         raise PPURuntimePackagingError(f"Catalog modules in PPU zipapp: {sorted(leaked)}")
     missing = sorted(required - names)

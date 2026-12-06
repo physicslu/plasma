@@ -424,16 +424,18 @@ def test_controller_product_staging_excludes_source_qualification(tmp_path: Path
     for relative in tool.ENGINEERING_ONLY_MODULES:
         assert (original / relative).is_file(), relative
         assert not (source / relative).exists(), relative
-    projection = "plasma_web/catalog_product_projection/__init__.py"
-    assert (source / projection).read_bytes() == (sources["plasma_web.catalog_product_projection"] / "__init__.py").read_bytes()
-    assert not (original / "plasma_web/catalog_product_projection.py").exists()
-    assert not (source / "plasma_web/catalog_product_projection.py").exists()
-    roots = tool.package_source_roots(sources)
-    probe = "import plasma_web.catalog_product_projection as p; assert p.__file__ == " + repr(str(sources["plasma_web.catalog_product_projection"] / "__init__.py"))
-    subprocess.run([sys.executable, "-I", "-S", "-B", "-c",
-                    f"import sys; sys.path[:0] = {roots!r}; {probe}"], cwd=tmp_path, check=True)
+    for child in ("catalog_product_projection", "catalog_sqlite_selector"):
+        package = "plasma_web." + child
+        relative = "plasma_web/" + child + "/__init__.py"
+        implementation = sources[package] / "__init__.py"
+        assert (source / relative).read_bytes() == implementation.read_bytes()
+        assert not (original / "plasma_web" / (child + ".py")).exists()
+        assert not (source / "plasma_web" / (child + ".py")).exists()
+        roots = tool.package_source_roots(sources)
+        probe = f"import {package} as p; assert p.__file__ == {str(implementation)!r}"
+        subprocess.run([sys.executable, "-I", "-S", "-B", "-c",
+                        f"import sys; sys.path[:0] = {roots!r}; {probe}"], cwd=tmp_path, check=True)
     for relative in ("plasma_web/catalog_sqlite_repository.py",
-                     "plasma_web/catalog_sqlite_selector.py",
                      "plasma_web/device_catalog.py", "plasma_manager/asgi.py",
                      "plasma_manager/persistence.py", "plasma_manager/observation.py",
                      "plasma_manager/programming_profiles.py",
@@ -548,6 +550,8 @@ def test_controller_wheel_cache_key_ignores_source_qualification(tmp_path: Path,
     assert "controller/manager/src/plasma_manager/asgi.py" in inputs["files"]
     assert "controller/storage/src/plasma_web/catalog_product_projection/__init__.py" in inputs["files"]
     assert "software/python/plasma_web/catalog_product_projection.py" not in inputs["files"]
+    assert "controller/storage/src/plasma_web/catalog_sqlite_selector/__init__.py" in inputs["files"]
+    assert "software/python/plasma_web/catalog_sqlite_selector.py" not in inputs["files"]
     assert "software/python/plasma_manager/asgi.py" not in inputs["files"]
     assert key() != before_move
     staged = tmp_path / "relocated"

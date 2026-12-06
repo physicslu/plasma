@@ -174,12 +174,14 @@ def test_zipapp_contains_no_catalog_only_module(tmp_path: Path) -> None:
     assert not [n for n in names if n.startswith("data/")]
     # Every excluded module really exists in source (the list cannot rot silently).
     for relative in runtime.CATALOG_ONLY_MODULES:
-        source_root = ROOT / ("controller/storage/src" if relative == "plasma_web/catalog_product_projection/__init__.py"
-                              else "software/python")
+        if relative.endswith("/__init__.py"):
+            source_root = ROOT / "controller/storage/src"
+            prefix = relative.removesuffix("/__init__.py")
+            assert not (ROOT / "software/python" / (prefix + ".py")).exists()
+            assert not any(name == prefix + ".py" or name.startswith(prefix + "/") for name in names)
+        else:
+            source_root = ROOT / "software/python"
         assert (source_root / relative).is_file(), relative
-    assert not (ROOT / "software/python/plasma_web/catalog_product_projection.py").exists()
-    assert not any(name == "plasma_web/catalog_product_projection.py" or
-                   name.startswith("plasma_web/catalog_product_projection/") for name in names)
 
 
 _CATALOG_ENV = ("PLASMA_IC_SUPPORT_ROOT", "PLASMA_DEVICE_CATALOG_MANIFEST")

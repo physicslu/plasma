@@ -355,12 +355,14 @@ def validate_component_build_boundaries() -> None:
            for name in declared_tuple(installer, "PRIVILEGED_SOURCE_INPUTS")]
     )
     # The archive exclusion inventory is logical; CI routes physical source paths.
-    catalog = [("controller/storage/src/" if name == "plasma_web/catalog_product_projection/__init__.py"
+    catalog = [("controller/storage/src/" if name.endswith("/__init__.py")
                 else "software/python/") + name
                for name in declared_tuple("scripts/ppu-runtime.py", "CATALOG_ONLY_MODULES")]
     negatives = (
         "controller/storage/src/plasma_web/catalog_product_projection/__init__.py",
         "software/python/plasma_web/catalog_product_projection.py",
+        "controller/storage/src/plasma_web/catalog_sqlite_selector/__init__.py",
+        "software/python/plasma_web/catalog_sqlite_selector.py",
         "controller/manager/config/manager.example.yaml",
         "utilities/plasmactl/backends/plasmactl-swpc-z2like",
         "utilities/plasmactl/backends/plasmactl-swpc-z2like-orchestrator",
@@ -404,7 +406,9 @@ def validate_component_build_boundaries() -> None:
         manager_example = "controller/manager/config/manager.example.yaml"
         assert routes(paths_for(read("python-tests.yml"), event), manager_example)
         for workflow in ("python-tests.yml", "mock-cd.yml", "mock-cd-browser.yml", "repository-contracts.yml", "python-icpn-sqlite.yml"):
-            assert routes(paths_for(read(workflow), event), "controller/storage/src/plasma_web/catalog_product_projection/__init__.py"), (workflow, event)
+            for path in ("controller/storage/src/plasma_web/catalog_product_projection/__init__.py",
+                         "controller/storage/src/plasma_web/catalog_sqlite_selector/__init__.py"):
+                assert routes(paths_for(read(workflow), event), path), (workflow, event)
         manager_source = "controller/manager/src/plasma_manager/asgi.py"
         for workflow in ("python-tests.yml", "mock-cd.yml", "mock-cd-browser.yml", "repository-contracts.yml", "z2-ps-release.yml"):
             assert routes(paths_for(read(workflow), event), manager_source), (workflow, event)
@@ -524,6 +528,7 @@ def validate_component_job_scope() -> None:
             ("software/python/plasma_server/mock_ppu.py", True, False),
             ("software/python/plasma_web/catalog_sqlite_repository.py", True, False),
             ("controller/storage/src/plasma_web/catalog_product_projection/__init__.py", True, False),
+            ("controller/storage/src/plasma_web/catalog_sqlite_selector/__init__.py", True, False),
             ("controller/web/app/devices/ic-selector.tsx", False, True),
             ("controller/bff/tests/managed-bff-behavior.test.mjs", False, True),
             ("controller/integration/tests/fixtures/manager-read-output-server.py", False, True),
