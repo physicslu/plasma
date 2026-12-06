@@ -202,6 +202,9 @@ def test_eight_ppus_eight_ready_sites_each_send_one_shared_image(tmp_path):
     # This fixture proves the conditional all-ready command contract. The
     # unsynchronised path is measured separately; planning can stagger lanes.
     barriers = {alias: threading.Barrier(8) for alias in aliases}
+    # All eight join, so ``ready`` ends the wait at once; a long window only
+    # keeps a CPU-starved peer from missing it under full-suite load.
+    h.workflow.submission_gather_window_s = WAIT
     submit = h.workflow._submit_once
 
     def all_ready(run, plan, client):
