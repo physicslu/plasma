@@ -57,6 +57,36 @@ def validate(q):
     assert counts == q["driver_classes"]
     assert q["summary"] == {"dual_bank_candidates": dual_count, "noncontiguous_1m_candidates": gap_count, "dual_core_candidates": core_count}
 
+    pin = q["pin_source_review"]
+    assert pin["commit"] == "45c04599e2e0a788c5ed9b6218dc5a28a36041f7" and pin["tree_complete"] is True
+    assert [x["icpn"] for x in pin["exact_rows"]] == [x["icpn"] for x in entries]
+    receipts = pin["receipts"]
+    sm = pin["summary"]
+    screened = [x for x in pin["exact_rows"] if x["screen"] is not None]
+    assert sm["single_bank_exact_count"] == sum(len(e["bank_bases"]) == 1 for e in entries) == 78
+    assert sm["filename_matched_exact"] == sum(len(x["paths"]) == 1 for x in pin["exact_rows"]) == 204
+    assert sm["unique_matched_files"] == len({p["path"] for x in pin["exact_rows"] for p in x["paths"]}) == 131
+    assert sm["source_files_read"] == len(receipts)
+    assert sm["source_files_failed"] == len(pin["fetch_errors"])
+    assert sm["single_bank_unique_requested"] == len(receipts) + len(pin["fetch_errors"]) == 53
+    assert sm["content_screened_exact"] == len(screened)
+    assert sm["raw_pin_records"] == sum(x["raw_pin_records"] for x in receipts.values())
+    for row, entry in zip(pin["exact_rows"], entries):
+        if row["screen"] is None:
+            assert row["review_status"] != "CONTENT_SCREENED_NOT_ELECTRICAL_QUALIFIED"
+            continue
+        assert len(entry["bank_bases"]) == 1 and len(row["paths"]) == 1
+        link = row["paths"][0]
+        receipt = receipts[link["path"]]
+        assert link["git_blob_sha1"] == receipt["git_blob_sha1"]
+        assert row["screen"]["die_matches"] == ("DIE" + entry["driver_class_candidate"][2:] in receipt["die"])
+        assert row["screen"]["commercial_flash_matches"] == (entry["flash_kib"] in receipt["flash_kib"])
+        assert row["review_status"] == "CONTENT_SCREENED_NOT_ELECTRICAL_QUALIFIED"
+        expected_pin_count = int(entry["pin_count"]) == receipt["distinct_positions"] if entry["pin_count"].isdigit() else None
+        assert row["screen"]["package_pin_count_matches"] == expected_pin_count
+    assert q["errata_source_review"]["status"] == "official_rendered_content_review_not_byte_lock"
+    assert q["errata_source_review"]["driver_revision_table"]["0x480"] == ["0x1000"]
+
 
 def negative_controls(q):
     for change in (
