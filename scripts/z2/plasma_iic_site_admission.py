@@ -27,17 +27,23 @@ def render_record(fields: dict, *, protocol: str = "iic") -> str:
     swd_fields = dict(fields)
     native_base = swd_fields.pop(f"{protocol}_base")
     native_route = swd_fields.pop(f"{protocol}_route")
+    clock_base = swd_fields.pop("spi_clock_base", None) if protocol == "spi" else None
     swd_fields.update(schema=shared.SCHEMA, swd_route="0x000000000000")
     lines = shared.render_record(swd_fields).splitlines()
     lines = [f"schema={schema}" if line.startswith("schema=") else line
              for line in lines if not line.startswith("swd_route=")]
     lines.extend((f"{protocol}_base={native_base}", f"{protocol}_route={native_route}"))
+    if clock_base is not None:
+        shared.need(clock_base == f"0x{0x43600000+(int(fields['site_id'])-1)*0x10000:08X}",
+                    "SPI_CLOCK_POLICY_INVALID")
+        lines.append(f"spi_clock_base={clock_base}")
     shared.need(router.startswith("0x"), "ROUTER_POLICY_INVALID")
     return "\n".join(lines) + "\n"
 
 
-def admit(site: int, *, protocol: str = "iic") -> dict:
-    shared.need(protocol in ("iic", "spi"), "SITE_PROTOCOL_DENIED")
+def admit(site: int, *, protocol: str = "iic", require_programmable: bool = False) -> dict:
+    shared.need(protocol in ("iic", "spi") and
+                (not require_programmable or protocol == "spi"), "SITE_PROTOCOL_DENIED")
     shared.need(site in (1, 2) and os.geteuid() == 0, f"{protocol.upper()}_ROOT_SITE_REQUIRED")
     code_sha = shared.verify_protected_tree()
     source_info = shared._private_root_file(
@@ -51,6 +57,11 @@ def admit(site: int, *, protocol: str = "iic") -> dict:
     root.trusted_local()
     release = root.read_image_manifest()
     native, router, route = (guard.site_iic if protocol == "iic" else guard.site_spi)(release, site)
+    clock = guard.site_spi_clock(release, site) if protocol == "spi" else None
+    # The programmable Provider must not issue a legacy admission record.
+    # Check the protected image resource before any owner record or MMIO access.
+    if require_programmable:
+        shared.need(clock is not None, "SPI_PROGRAMMABLE_IMAGE_REQUIRED")
     port = guard.RootZ2TargetPort(release=release)
     with port.exclusive(site=site):
         shared.need(site not in guard.site_admission_records(),
@@ -92,6 +103,8 @@ def admit(site: int, *, protocol: str = "iic") -> dict:
             "pin_router_base": f"0x{router:08X}",
             f"{protocol}_base": f"0x{native:08X}", f"{protocol}_route": f"0x{route:012X}",
         }
+        if clock is not None:
+            fields["spi_clock_base"] = f"0x{clock:08X}"
         record = render_record(fields, protocol=protocol)
         guard.protected(shared.RECORD_DIR, file=False)
         target = shared.RECORD_DIR / f"{protocol}-site{site}-admission"
@@ -117,11 +130,15 @@ def revoke(site: int, *, protocol: str = "iic") -> dict:
 
 
 def main(argv: list[str], *, protocol: str = "iic") -> int:
-    if len(argv) != 2 or argv[0] not in ("admit", "revoke") or argv[1] not in ("1", "2"):
-        print(f"usage: plasma_{protocol}_site_admission.py admit|revoke 1|2", file=sys.stderr)
+    actions = ("admit", "revoke", "admit-programmable") if protocol == "spi" else ("admit", "revoke")
+    if len(argv) != 2 or argv[0] not in actions or argv[1] not in ("1", "2"):
+        print(f"usage: plasma_{protocol}_site_admission.py {'|'.join(actions)} 1|2", file=sys.stderr)
         return 2
     try:
-        result = (admit if argv[0] == "admit" else revoke)(int(argv[1]), protocol=protocol)
+        if argv[0] == "admit-programmable":
+            result = admit(int(argv[1]), protocol=protocol, require_programmable=True)
+        else:
+            result = (admit if argv[0] == "admit" else revoke)(int(argv[1]), protocol=protocol)
     except Exception as exc:
         print(f"PLASMA_{protocol.upper()}_SITE_ADMISSION=" + json.dumps(
             {"result": "DENIED", "error": type(exc).__name__,
