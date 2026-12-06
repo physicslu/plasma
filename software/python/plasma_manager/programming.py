@@ -56,7 +56,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Collection, Mapping
 from urllib.parse import quote
 
 from plasma_opf.site_safety import (  # noqa: F401 - re-exported for Receipt readers
@@ -281,6 +281,13 @@ class _Run:
     receipt: dict[str, Any] | None = None
     job_submission_count: int = 0
     acknowledged: bool = False
+    #: A Batch-owned Run stays retained until its lane consumed it (PERF-03R
+    #: B05). PPU evidence ACK only retires PPU Status evidence, never this.
+    lane_released: bool = False
+
+    @property
+    def lane_held(self) -> bool:
+        return bool(self.plan.get("execution_owner_id")) and not self.lane_released
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -301,6 +308,7 @@ class _Run:
         job = data["job"]
         if isinstance(job, dict) and job.get("state") not in JOB_TERMINAL:
             data["job"] = {key: job[key] for key in ("job_id", "state") if key in job}
+        data["lane_released"] = self.lane_released
         return data
 
     @classmethod
@@ -314,6 +322,7 @@ class _Run:
         run.activation = dict(data.get("activation") or {})
         run.job_submission_count = int(data.get("job_submission_count") or 0)
         run.acknowledged = bool(data.get("acknowledged"))
+        run.lane_released = bool(data.get("lane_released"))
         return run
 
 
@@ -463,6 +472,9 @@ class BundleProgrammingWorkflow:
         #: Batches the Batch coordinator no longer journals. A CONSUMED Batch
         #: start is pruned together with its Batch, never kept without it.
         self.pruned_batch_ids: set[str] = set()
+        #: Runs whose evidence ACK is being sent now. Such an ACK is not yet a
+        #: backlog, and is never sent twice concurrently.
+        self._ack_inflight: set[str] = set()
         #: Batch start IDs that may still be admitted, by issue time. A Batch
         #: start is Manager-owned and carries no PPU (PR-C, ADR 5.8): the
         #: token is an idempotency guard, never an authority.
@@ -519,7 +531,7 @@ class BundleProgrammingWorkflow:
 
     def _write_journal_locked(self) -> None:
         protected = [r for r in self._runs.values() if r.outcome is None
-                     or r.outcome == "OUTCOME_UNKNOWN"
+                     or r.outcome == "OUTCOME_UNKNOWN" or r.lane_held
                      or (isinstance(r.receipt, dict)
                          and r.receipt.get("evidence_ack_pending") is True)]
         terminal = sorted((r for r in self._runs.values() if r not in protected),
@@ -573,6 +585,27 @@ class BundleProgrammingWorkflow:
         """
         for run_id in [r for r in self._runs if r not in retained]:
             del self._runs[run_id]
+
+    def release_lane_runs(self, owner_id: str | None = None, *,
+                          run_ids: Collection[str] | None = None,
+                          active_owners: Collection[str] = ()) -> None:
+        """The owning Batch consumed and archived these terminal Runs.
+
+        Only then may ordinary retention prune them. Active Runs are never
+        released; ACK-pending and OUTCOME_UNKNOWN Runs stay protected on their
+        own. ``active_owners`` keeps every Run of a still-running Batch.
+        """
+        with self._lock:
+            released = False
+            for run in self._runs.values():
+                owner = run.plan.get("execution_owner_id")
+                if (not run.lane_held or run.outcome is None or owner in active_owners
+                        or (owner_id is not None and owner != owner_id)
+                        or (run_ids is not None and run.run_id not in run_ids)):
+                    continue
+                run.lane_released = released = True
+            if released:
+                self._persist_locked()
 
     def _update(self, run: _Run, *, persist: bool = True, **changes: Any) -> None:
         with self._lock:
@@ -1497,9 +1530,11 @@ class BundleProgrammingWorkflow:
             if latched is not None:
                 raise ProgrammingError(409, "programming_outcome_unknown_unresolved",
                                        f"run {latched.run_id} ended OUTCOME_UNKNOWN; reconcile and acknowledge first")
+            # Backlog = durable ACK intents not being sent right now (lost or
+            # failed). A first in-flight ACK per finished Site is not backlog.
             pending_ack = sum(
                 isinstance(r.receipt, dict) and r.receipt.get("evidence_ack_pending") is True
-                for r in self._runs.values())
+                and r.run_id not in self._ack_inflight for r in self._runs.values())
             if pending_ack >= MAX_RUNS_RETAINED:
                 raise ProgrammingError(503, "terminal_evidence_ack_backlog",
                                        "durable terminal evidence ACK backlog requires reconciliation")
@@ -2580,9 +2615,20 @@ class BundleProgrammingWorkflow:
             and job.get("operation") == plan.operation
             and job.get("state") in JOB_TERMINAL
             and result.get("state") == job.get("state"))
-        self._update(run, state="finished", outcome=outcome,
-                     reason=None if not failed else failed[0], receipt=receipt)
-        self._ack_terminal_evidence(run, client)
+        with self._lock:
+            # Claimed in the same step that makes the intent durable, so a
+            # concurrent admission never counts this first ACK as backlog.
+            claimed = run.run_id not in self._ack_inflight
+            self._ack_inflight.add(run.run_id)
+            try:
+                self._update(run, state="finished", outcome=outcome,
+                             reason=None if not failed else failed[0], receipt=receipt)
+            except BaseException:
+                if claimed:
+                    self._ack_inflight.discard(run.run_id)
+                raise
+        if claimed:
+            self._ack_terminal_evidence(run, client, claimed=True)
 
     def retry_terminal_evidence_acks(self, endpoint: str) -> None:
         """Replay durable confirmation intents from the periodic observer."""
@@ -2598,7 +2644,19 @@ class BundleProgrammingWorkflow:
                 client.write_signer = signer(run.alias)
             self._ack_terminal_evidence(run, client)
 
-    def _ack_terminal_evidence(self, run: _Run, client: Any) -> None:
+    def _ack_terminal_evidence(self, run: _Run, client: Any, *, claimed: bool = False) -> None:
+        if not claimed:
+            with self._lock:
+                if run.run_id in self._ack_inflight:
+                    return  # the concurrent sender owns this attempt
+                self._ack_inflight.add(run.run_id)
+        try:
+            self._ack_terminal_evidence_once(run, client)
+        finally:
+            with self._lock:
+                self._ack_inflight.discard(run.run_id)
+
+    def _ack_terminal_evidence_once(self, run: _Run, client: Any) -> None:
         receipt = run.receipt
         if self._journal_failure is not None:
             return

@@ -615,6 +615,10 @@ class ProgrammingBatchCoordinator:
             self._admit_loaded(record)
         with self._lock:
             self._persist_locked()
+            # Interrupted Batches were just closed from their held Runs and
+            # journalled; a Run whose Batch is no longer active is consumed.
+            self.workflow.release_lane_runs(active_owners={
+                b["batch_id"] for b in self._batches.values() if b.get("state") != "finished"})
 
     @staticmethod
     def _transaction_identity(batch: Mapping[str, Any]) -> dict[str, Any]:
@@ -1642,9 +1646,28 @@ class ProgrammingBatchCoordinator:
             self._control_failure = "BATCH_FINAL_JOURNAL_UNAVAILABLE"
             # The end of this Batch could not be recorded. Nothing further is
             # submitted either way, and the Batch says plainly that its final
-            # state is not durable rather than implying it was stored.
+            # state is not durable rather than implying it was stored. Its
+            # Runs stay held: a restart closes the Batch from them.
             with self._lock:
                 batch.update(changes, journal_persisted=False, updated_at=_now())
+        else:
+            self._release_attempt_runs(batch, None)
+
+    def _release_attempt_runs(self, batch: Mapping[str, Any],
+                              attempts: list[Mapping[str, Any]] | None) -> None:
+        """Release lane-held Runs (all of this Batch when attempts is None).
+
+        A failed run journal write is latched by the workflow itself and
+        stops further dispatch; the Runs simply stay held.
+        """
+        run_ids = None if attempts is None else {
+            a["run_id"] for a in attempts if a.get("run_id")}
+        if run_ids is not None and not run_ids:
+            return
+        try:
+            self.workflow.release_lane_runs(batch["batch_id"], run_ids=run_ids)
+        except Exception:  # noqa: BLE001 - latched as RUN_JOURNAL_* by the workflow
+            pass
 
     def _skip(self, batch: dict[str, Any], unit: dict[str, Any], status: str,
               reason: str, outcome: str | None = None, domain: str | None = None) -> None:
@@ -1913,6 +1936,9 @@ class ProgrammingBatchCoordinator:
                 attempts = unit.get("attempts") or []
                 run = self._run_of(alias, attempts[-1]) if attempts else None
                 self._settle_cycle(batch, unit, outcome, reason, run)
+                # Cycle ledger + Controller archive are durable: the lane has
+                # consumed these Runs, so ordinary retention may prune them.
+                self._release_attempt_runs(batch, unit.get("attempts") or [])
                 if cycle["settled"] >= cycle["planned"]:
                     return self._conclude(unit, None, reason)
                 released, why = terminal_evidence(run)
@@ -1986,6 +2012,7 @@ class ProgrammingBatchCoordinator:
                                  run: Mapping[str, Any] | None = None) -> None:
         with self._lock:
             attempts = unit.get("attempts") or []
+            consumed = list(attempts)
             if attempts:
                 self._ledger_append_locked(batch["batch_id"], {
                     "type": "blocked_dispatch", "batch_id": batch["batch_id"],
@@ -2000,6 +2027,7 @@ class ProgrammingBatchCoordinator:
             unit["attempts"] = []
             batch["updated_at"] = _now()
             self._persist_locked()
+        self._release_attempt_runs(batch, consumed)
 
     def _run_cycle(self, batch: dict[str, Any], unit: dict[str, Any],
                    plan_body: Mapping[str, Any], platform: Future,
