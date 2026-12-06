@@ -26,9 +26,12 @@ module site_pin_axi #(
     parameter bit ENABLE_SWD = 1'b1,
     parameter bit ENABLE_UART = 1'b1,
     parameter bit ENABLE_SPI = 1'b1,
-    parameter bit ENABLE_IIC = 1'b1
+    parameter bit ENABLE_IIC = 1'b1,
+    parameter bit ENABLE_SPI_CLOCK_GUARD = 1'b0
 ) (
  input logic clk, rst_n, permit, fault, site_busy,
+ input logic clock_pending,
+ output logic clock_site_idle,
  input logic [15:0] awaddr, input logic awvalid, output logic awready,
  input logic [31:0] wdata, input logic [3:0] wstrb, input logic wvalid, output logic wready,
  output logic [1:0] bresp, output logic bvalid, input logic bready,
@@ -61,6 +64,10 @@ module site_pin_axi #(
  logic [11:0] irq_clear;
  logic safe;
  assign safe = permit && !fault;
+ // PAD_OE is diagnostic state, not an actuator. Sample native SPI OE
+ // before the dynamic pad selector; the diagnostic mux runs in the AXI
+ // domain. Physical output enable remains on the original direct path.
+ logic [11:0] pad_oe_readback;
  assign awready = rst_n && !aw_pending && !bvalid;
  assign wready = rst_n && !w_pending && !bvalid;
  assign arready = rst_n && !rvalid;
@@ -68,7 +75,14 @@ module site_pin_axi #(
  logic write_fire;
  assign write_fire = aw_pending && w_pending && !bvalid;
  // Present dynamic refusal conditions; each offset selects the ones it obeys.
- assign conditions = {!(done_q && !error_q), inflight_q || route_busy, native_lock,
+ // Clock changes and route/lease acquisition are mutually exclusive.
+ // Preserve the existing RESULT reason encoding (R_INFLIGHT).
+ wire clock_change = ENABLE_SPI_CLOCK_GUARD && clock_pending;
+ assign clock_site_idle = ENABLE_SPI_CLOCK_GUARD && safe && !site_busy &&
+                          !native_lock && !inflight_q && !route_busy &&
+                          active_route == 0 && shadow_q == 0 && gpio_dir == 0 &&
+                          !aw_pending && !w_pending && !bvalid && !awvalid && !wvalid;
+ assign conditions = {!(done_q && !error_q), inflight_q || route_busy || clock_change, native_lock,
                       site_busy, !safe};
  always_comb begin
    access_ok = strb_q == 4'hf;
@@ -108,7 +122,7 @@ module site_pin_axi #(
      16'h0014: read_data={20'h0,gpio_out};
      16'h0018: read_data={20'h0,gpio_in};
      16'h001c: read_data={20'h0,gpio_od};
-     16'h002c: read_data={20'h0,pad_oe};
+     16'h002c: read_data={20'h0,pad_oe_readback};
      16'h0030: read_data={20'h0,irq_mask};
      16'h0034: read_data={20'h0,irq_rise};
      16'h0038: read_data={20'h0,irq_fall};
@@ -180,9 +194,10 @@ module site_pin_axi #(
    end
  end
  site_pin_mux #(.ENABLE_SWD(ENABLE_SWD), .ENABLE_UART(ENABLE_UART),
- .ENABLE_SPI(ENABLE_SPI), .ENABLE_IIC(ENABLE_IIC)) mux (.clk(clk),.rst_n(rst_n),.permit(permit),.fault(fault),.site_busy(site_busy | native_lock),
+ .ENABLE_SPI(ENABLE_SPI), .ENABLE_IIC(ENABLE_IIC),
+ .SAMPLE_SPI_OE(ENABLE_SPI_CLOCK_GUARD)) mux (.clk(clk),.rst_n(rst_n),.permit(permit),.fault(fault),.site_busy(site_busy | native_lock),
  .commit(commit),.route_shadow(shadow_q),.gpio_out(gpio_out),.gpio_dir(gpio_dir),.gpio_od(gpio_od),
  .engine_out(engine_out),.engine_oe(engine_oe),.pad_in(pad_in),.pad_out(pad_out),.pad_oe(pad_oe),
- .engine_in(engine_in),.gpio_in(gpio_in),.route_active(active_route),.commit_ok(commit_ok),
+ .engine_in(engine_in),.gpio_in(gpio_in),.pad_oe_status(pad_oe_readback),.route_active(active_route),.commit_ok(commit_ok),
  .commit_error(commit_error),.route_busy(route_busy),.route_configured(route_configured));
 endmodule

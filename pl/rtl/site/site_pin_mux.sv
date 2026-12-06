@@ -5,7 +5,8 @@ module site_pin_mux #(
     parameter bit ENABLE_SWD = 1'b1,
     parameter bit ENABLE_UART = 1'b1,
     parameter bit ENABLE_SPI = 1'b1,
-    parameter bit ENABLE_IIC = 1'b1
+    parameter bit ENABLE_IIC = 1'b1,
+    parameter bit SAMPLE_SPI_OE = 1'b0
 ) (
     input  logic clk,
     input  logic rst_n,
@@ -22,6 +23,7 @@ module site_pin_mux #(
     input  logic [11:0] pad_in,
     output logic [11:0] pad_out,
     output logic [11:0] pad_oe,
+    output logic [11:0] pad_oe_status,
     output logic [11:0] engine_in,
     output logic [11:0] gpio_in,
     output logic [47:0] route_active,
@@ -45,6 +47,22 @@ module site_pin_mux #(
     logic [3:0] endpoint;
     typedef enum logic [1:0] {IDLE, BREAK, APPLY} state_e;
     state_e state_q;
+
+    // Only the SPI diagnostic copy crosses the variable-clock boundary.
+    // Capture the endpoint levels before the pad-dependent combinational
+    // routing network. No synchronization delay in actual pad actuation.
+    // MISO (endpoint 8) is input-only; sample SCK/MOSI/CS exclusively.
+    logic [2:0] spi_oe_status;
+    generate if (SAMPLE_SPI_OE && ENABLE_SPI) begin : g_spi_oe_status
+        (* ASYNC_REG = "TRUE" *) logic [2:0] oe_meta, oe_sync;
+        always_ff @(posedge clk) begin
+            if (!rst_n) begin oe_meta <= 0; oe_sync <= 0; end
+            else begin oe_meta <= {engine_oe[9], engine_oe[7:6]}; oe_sync <= oe_meta; end
+        end
+        assign spi_oe_status = oe_sync;
+    end else begin : g_spi_oe_direct
+        assign spi_oe_status = {engine_oe[9], engine_oe[7:6]};
+    end endgenerate
 
     assign route_busy = state_q != IDLE;
     assign route_configured = configured_q;
@@ -132,30 +150,45 @@ module site_pin_mux #(
         end
     end
 
+    // Share the non-SPI drive decode between physical and diagnostic OE.
+    // The SPI terms use only three exact selectors and never feed the
+    // common decode. Keep physical OE independent of the sampled copy.
+    wire [11:0] common_oe = engine_oe & ENABLED_ENDPOINTS & ~INPUT_ONLY &
+                           12'b110000111111 & ~{engine_out[11:10],10'b0};
+    wire [15:0] common_route_oe = {2'b0,common_oe,2'b0};
+    wire route_safe = rst_n && permit && !fault && configured_q && !route_busy;
     always_comb begin
         pad_out = '0;
-        pad_oe = '0;
         engine_in = '1;
         selector = '0;
         endpoint = '0;
         for (int p = 0; p < 12; p++) begin
             selector = route_active[4*p +: 4];
-            if (rst_n && permit && !fault && configured_q && !route_busy) begin
-                if (selector == 4'd1) begin
+            if (route_safe) begin
+                if (selector == 4'd1)
                     pad_out[p] = gpio_od[p] ? 1'b0 : gpio_out[p];
-                    pad_oe[p] = gpio_dir[p] && !(gpio_od[p] && gpio_out[p]);
-                end else if (selector >= 4'd2 && selector <= 4'd13) begin
+                else if (selector >= 4'd2 && selector <= 4'd13) begin
                     endpoint = selector - 4'd2;
                     if (ENABLED_ENDPOINTS[endpoint]) engine_in[endpoint] = pad_in[p];
-                    if (ENABLED_ENDPOINTS[endpoint] && endpoint >= 4'd10) begin
-                        // Open-drain: engine requests drive-low or release.
-                        pad_oe[p] = engine_oe[endpoint] && !engine_out[endpoint];
-                    end else if (ENABLED_ENDPOINTS[endpoint] && !INPUT_ONLY[endpoint]) begin
-                        pad_out[p] = engine_out[endpoint];
-                        pad_oe[p] = engine_oe[endpoint];
-                    end
+                    if (ENABLED_ENDPOINTS[endpoint] && endpoint < 4'd10 &&
+                        !INPUT_ONLY[endpoint]) pad_out[p] = engine_out[endpoint];
                 end
             end
         end
     end
+    for (genvar p = 0; p < 12; p++) begin : g_pad_oe
+        wire [3:0] sel = route_active[4*p +: 4];
+        wire common_drive = common_route_oe[sel] ||
+                            (sel == 4'd1 && gpio_dir[p] && !(gpio_od[p] && gpio_out[p]));
+        wire sck = ENABLE_SPI && sel == 4'd8;
+        wire mosi = ENABLE_SPI && sel == 4'd9;
+        wire cs = ENABLE_SPI && sel == 4'd11;
+        assign pad_oe[p] = route_safe && (common_drive ||
+                           (sck && engine_oe[6]) || (mosi && engine_oe[7]) ||
+                           (cs && engine_oe[9]));
+        assign pad_oe_status[p] = route_safe && (common_drive ||
+                           (sck && spi_oe_status[0]) || (mosi && spi_oe_status[1]) ||
+                           (cs && spi_oe_status[2]));
+    end
+
 endmodule

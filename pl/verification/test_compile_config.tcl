@@ -11,6 +11,7 @@ proc get_bd_intf_pins {args} {return [lindex $args end]}
 proc connect_bd_net {args} {lappend ::nets $args}
 proc connect_bd_intf_net {args} {lappend ::links $args}
 proc get_bd_addr_segs {args} {return [lindex $args end]}
+proc get_bd_addr_spaces {args} {return [lindex $args end]}
 proc assign_bd_address {args} {lappend ::mapped [lindex $args 1]}
 foreach n {1 2 4} {
     for {set mask 1} {$mask < 16} {incr mask} {
@@ -18,7 +19,7 @@ foreach n {1 2 4} {
         for {set b 0} {$b < 4} {incr b} {lappend flags [expr {($mask >> $b)&1}]}
         set cfg [plasma_native::config $n {*}$flags]
         set plan [plasma_native::plan $cfg]
-        check {[dict get $plan capabilities] == $mask}
+        check {[dict get $plan capabilities] == ($mask | (($mask&4) ? 16 : 0))}
         check {[dict get $plan site_present] == (1 << $n)-1}
         check {[dict get $plan site_ready] == 0}
         # Independent expected layout and production wiring spy, all 45 configs.
@@ -29,7 +30,7 @@ foreach n {1 2 4} {
             set kind [lindex {gpio swd uart spi iic} $offset]
             set port [lindex {irq site_irq ip2intc_irpt ip2intc_irpt iic2intc_irpt} $offset]
             if {$site <= $n && ($offset == 0 || ($mask & (1 << ($offset-1))))} {
-                lappend expected_irq ${kind}_site$site/$port
+                if {$kind eq "spi"} {lappend expected_irq spi_bus_site$site/spi_irq_sync} else {lappend expected_irq ${kind}_site$site/$port}
             } else {
                 lappend expected_irq zero/dout
             }
@@ -46,10 +47,11 @@ foreach n {1 2 4} {
         set windows [dict get $plan windows]
         set count 0
         foreach flag $flags {incr count $flag}
-        check {[llength $windows] == 3+$n*(1+$count)}
+        set prog [expr {($mask&4)!=0}]
+        check {[llength $windows] == 3+$n*(1+$count+$prog)}
         check {[dict get $plan num_mi] == [llength $windows]}
         check {[dict get $plan root_mi] == $n+3}
-        check {[dict get $plan site_mi] == $count+1}
+        check {[dict get $plan site_mi] == $count+1+$prog}
         check {[dict get $plan root_mi] <= 16 && [dict get $plan site_mi] <= 16}
         # Site SWD master port (M01) register slice only when SWD is compiled.
         for {set site 1} {$site <= 4} {incr site} {
@@ -75,28 +77,34 @@ foreach n {1 2 4} {
             set masters {}
             foreach kind {swd uart spi iic} {
                 set expected [plasma_native::enabled $cfg $kind]
-                set present [expr {"${kind}_site$site" in $names}]
+                set name [expr {$kind eq "spi" ? "spi_bus_site$site" : "${kind}_site$site"}]
+                set present [expr {$name in $names}]
                 check {$expected == $present}
                 if {$expected && $kind ne "swd"} {dict set masters $kind master_${kind}_$site}
             }
-            set native [plasma_native::create $cfg $site clk reset uartclk spiclk $masters ps]
+            if {$prog} {dict set masters clkdiv master_clkdiv_$site}
+            set native [plasma_native::create $cfg $site clk reset uartclk $masters ps]
             if {$mask&4} {
-                check {[list spiclk spi_site$site/ext_spi_clk] in $::nets}
-                check {[list clk spi_site$site/s_axi_aclk] in $::nets}
-                check {[list reset spi_site$site/s_axi_aresetn] in $::nets}
-                check {[list spiclk spi_site$site/s_axi_aclk] ni $::nets}
+                check {[list clkdiv_site$site/ref_clk spi_site$site/ext_spi_clk] in $::nets}
+                check {[list clkdiv_site$site/ref_clk spi_site$site/s_axi_aclk] in $::nets}
+                check {[list clkdiv_site$site/local_resetn spi_site$site/s_axi_aresetn] in $::nets}
+                check {[list clk spi_site$site/s_axi_aclk] ni $::nets}
                 set spi_props [lindex [lsearch -inline -index 2 $::props spi_site$site] 1]
-                check {[dict get $spi_props CONFIG.C_SCK_RATIO] == 16}
-                check {[dict get $spi_props CONFIG.Multiples16] == 4}
-                check {[dict get $spi_props CONFIG.Async_Clk] == 1}
+                check {[dict get $spi_props CONFIG.C_SCK_RATIO] == 2}
+                check {[dict get $spi_props CONFIG.Async_Clk] == 0}
+                check {[list spi_bus_site$site/M_AXI spi_cross_site$site/S_AXI] in $::links}
+                check {[list spi_cross_site$site/M_AXI spi_site$site/AXI_LITE] in $::links}
+                check {[list spi_site$site/ip2intc_irpt spi_bus_site$site/spi_irq_async] in $::nets}
+                check {"clkdiv_site$site" in $names}
             }
-            check {[llength [dict get $native irq]] == [dict size $masters]}
+            check {[llength [dict get $native irq]] == [dict size $masters]-$prog}
         }
         set expected {}
-        foreach name $names {if {[regexp {^(uart|spi|iic)_site} $name]} {lappend expected $name}}
+        foreach name $names {if {[regexp {^(uart|spi_bus|clkdiv|iic)_site} $name]} {lappend expected $name}}
+        if {$prog} {for {set site 1} {$site <= $n} {incr site} {lappend expected spi_site$site spi_cross_site$site}}
         check {[lsort $::cells] eq [lsort $expected]}
         check {[llength $::links] == [llength $expected]}
-        check {[llength [lsort -unique $::mapped]] == [llength $expected]}
+        check {[llength [lsort -unique $::mapped]] == [llength $expected]-2*$prog*$n}
     }
 }
 foreach bad {{8 1 1 1 1} {3 1 0 0 0} {0 1 0 0 0} {4 2 0 0 0} {4 0 0 0 0}} {

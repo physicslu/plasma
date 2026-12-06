@@ -20,7 +20,18 @@ RX_EMPTY, RX_FULL, TX_EMPTY, TX_FULL, MODF = 1, 2, 4, 8, 16
 IRQ_ERRORS = 0x23  # MODF, slave MODF, DRR overrun (PG153)
 FIFO_DEPTH = 256
 SCK_HZ = 781250  # 50 MHz / (16 * 4), nominal, not a measured rate
+MAX_SCK_HZ = 25_000_000
+MIN_SCK_HZ = 100_000
+CLOCK_ID, CLOCK_ABI, CLOCK_ACTIVE, CLOCK_REQUEST, CLOCK_STATUS = 0, 4, 8, 12, 16
+CLOCK_PENDING, CLOCK_DENIED, CLOCK_IDLE = 1, 2, 4
 MAX_TRANSFER = 65536
+
+def spi_clock_divisor(requested_hz: int) -> int:
+    """Batch/Profile ceiling: never exceed the requested maximum SCK."""
+    if type(requested_hz) is not int or not MIN_SCK_HZ <= requested_hz <= MAX_SCK_HZ:
+        raise ValueError("SPI_CLOCK_INVALID")
+    return (MAX_SCK_HZ + requested_hz - 1) // requested_hz
+
 ADMISSION_DIR = Path('/run/plasma-z2-swd05')
 SPI_ROUTE = 0xBA98
 
@@ -52,6 +63,9 @@ class AxiSpiTransport:
             CPOL if mode & 2 else 0) | (CPHA if mode & 1 else 0)
         self.started = False
         self.uncertain = False
+        self.clock_configured = False
+        self.clock_divisor = 32
+        self.nominal_sck_hz = SCK_HZ
 
     def _fail(self, code: str) -> None:
         self.uncertain = True
@@ -95,6 +109,48 @@ class AxiSpiTransport:
     def _idle(self) -> bool:
         return (self._status() & (RX_EMPTY | TX_EMPTY | TX_FULL | RX_FULL)
                 == RX_EMPTY | TX_EMPTY and self._read(SS) & 1 == 1)
+
+    def configure_clock(self, read_clock: Callable[[int], int],
+                        write_clock: Callable[[int, int], None], *,
+                        requested_hz: int) -> int:
+        """Configure once before routing; callbacks must be admitted by caller.
+
+        Offsets are relative to the separately owned divider aperture.
+        No automatic mapping, controller reset, retry or physical admission.
+        Failed or ambiguous readback seals this transport.
+        """
+        divisor = spi_clock_divisor(requested_hz)
+        if self.started or self.uncertain or self.clock_configured:
+            raise SpiTransportError("SPI_SESSION_INVALID", uncertain=self.uncertain)
+        try:
+            if read_clock(CLOCK_ID) != 0x53434431 or read_clock(CLOCK_ABI) != 0x10000:
+                self._fail("SPI_CLOCK_ABI_MISMATCH")
+            # Require disabled controller (not merely inhibited), empty FIFOs,
+            # deselected CS. Actual completed AXI reads establish guard proof.
+            if self._read(CR) & EN or not self._idle():
+                self._fail("SPI_CLOCK_NOT_IDLE")
+            if read_clock(CLOCK_STATUS) & (CLOCK_PENDING | CLOCK_IDLE) != CLOCK_IDLE:
+                self._fail("SPI_CLOCK_NOT_IDLE")
+            write_clock(CLOCK_REQUEST, divisor)
+            deadline = self.clock() + self.timeout_s
+            while True:
+                self._deadline(deadline)
+                status = read_clock(CLOCK_STATUS)
+                if status & CLOCK_DENIED:
+                    self._fail("SPI_CLOCK_DENIED")
+                if not status & CLOCK_PENDING:
+                    break
+            if not status & CLOCK_IDLE or read_clock(CLOCK_ACTIVE) != divisor:
+                self._fail("SPI_CLOCK_UNPROVEN")
+        except SpiTransportError:
+            raise
+        except BaseException as exc:
+            self.uncertain = True
+            raise SpiTransportError("SPI_CLOCK_MMIO_UNCERTAIN", uncertain=True) from exc
+        self.clock_configured = True
+        self.clock_divisor = divisor
+        self.nominal_sck_hz = MAX_SCK_HZ // divisor
+        return self.nominal_sck_hz
 
     def initialize(self) -> None:
         """Configure only an observed idle/inhibited or disabled controller.
@@ -169,7 +225,7 @@ class AxiSpiTransport:
         return True
 
 
-def _verify_admission(site: int, resource: tuple[int, int, int]) -> None:
+def _verify_admission(site: int, resource: tuple[int, int, int], clock_base: int | None = None) -> None:
     """Consume the existing Root-issued, short-lived SPI Site admission."""
     try:
         path = ADMISSION_DIR / f"spi-site{site}-admission"
@@ -185,7 +241,9 @@ def _verify_admission(site: int, resource: tuple[int, int, int]) -> None:
                     "spi_route": f"0x{resource[2]:012X}",
                     "manager_operating": "1", "active_image_attested": "1",
                     "owner_scan_complete": "1"}
-        valid = (all(values.get(key) == value for key, value in expected.items()) and
+        expected_clock = None if clock_base is None else f"0x{clock_base:08X}"
+        valid = (values.get("spi_clock_base") == expected_clock and
+                 all(values.get(key) == value for key, value in expected.items()) and
                  int(values.get("record_expires_epoch", "0")) > time.time())
     except (OSError, ValueError) as exc:
         raise SpiTransportError("SPI_ADMISSION_INVALID") from exc
@@ -210,13 +268,18 @@ def _verify_owned_leases(transport, router, site: int) -> None:
 
 
 
-def site_apertures(site: int) -> tuple[MMIOAperture, MMIOAperture]:
+def site_apertures(site: int, *, programmable: bool = False) -> tuple[MMIOAperture, ...]:
     if type(site) is not int or site not in (1, 2):
         raise ValueError("SPI_SITE_INVALID")
     base = 0x43200000 + (site - 1) * 0x10000
-    return (MMIOAperture(base, frozenset({ISR, CR, SR, RX, SS}),
-                        frozenset({CR, TX, SS}), size=0x10000),
-            iic_apertures(site)[1])
+    apertures = (MMIOAperture(base, frozenset({ISR, CR, SR, RX, SS}),
+                             frozenset({CR, TX, SS}), size=0x10000),
+                 iic_apertures(site)[1])
+    if programmable:
+        apertures += (MMIOAperture(0x43600000 + (site - 1) * 0x10000,
+                                  frozenset({CLOCK_ID, CLOCK_ABI, CLOCK_ACTIVE, CLOCK_STATUS}),
+                                  frozenset({CLOCK_REQUEST})),)
+    return apertures
 
 
 class SpiProgrammingSession:
@@ -225,18 +288,34 @@ class SpiProgrammingSession:
     The trusted caller must retain the admission record on uncertainty.
     """
     def __init__(self, transport: AxiSpiTransport, router, *, site: int,
-                 resource: tuple[int, int, int]):
-        apertures = site_apertures(site)
+                 resource: tuple[int, int, int],
+                 clock_port: SiteMMIO | None = None, requested_hz: int | None = None):
+        if (clock_port is None) != (requested_hz is None):
+            raise ValueError("SPI_CLOCK_CONFIG_REQUIRED")
+        if requested_hz is not None:
+            spi_clock_divisor(requested_hz)
+        apertures = site_apertures(site, programmable=clock_port is not None)
         expected = (apertures[0].base, apertures[1].base, SPI_ROUTE)
         if (resource != expected or transport.base != expected[0] or
                 router.site_id != site or router.base != expected[1]):
             raise ValueError("SPI_SITE_RESOURCE_MISMATCH")
         self.transport, self.router, self.site = transport, router, site
         self.resource, self.active, self.engaged_status = resource, False, 0
+        self.clock_port, self.requested_hz = clock_port, requested_hz
+        self.clock_base = apertures[2].base if clock_port is not None else None
 
     def __enter__(self):
         _verify_owned_leases(self.transport, self.router, self.site)
-        _verify_admission(self.site, self.resource)
+        if self.clock_port is not None:
+            port = self.clock_port
+            spi = getattr(self.transport.read32, "__self__", None)
+            if (not isinstance(port, SiteMMIO) or not isinstance(spi, SiteMMIO) or
+                    port._parent is not spi._parent or port.site_id != self.site or
+                    port.base != self.clock_base or
+                    spi._parent._owners.get(port.base) is not port or
+                    not port._active):
+                raise SpiTransportError("SPI_SITE_LEASE_INVALID")
+        _verify_admission(self.site, self.resource, self.clock_base)
         r = self.router
         r.admit()
         if not r.capability & 4:
@@ -247,6 +326,13 @@ class SpiProgrammingSession:
                 r.active() or r.shadow() or r.pad_oe()):
             raise SpiTransportError("SPI_ROUTER_NOT_IDLE")
         try:
+            # Configure only before route/lease acquisition, after Root admission.
+            if self.clock_port is not None:
+                port = self.clock_port
+                self.transport.configure_clock(
+                    lambda off: port.read32(port.base + off),
+                    lambda off, value: port.write32(port.base + off, value),
+                    requested_hz=self.requested_hz)
             # Prepare inactive CS and idle clock before any route is driven.
             self.transport.initialize()
             r.stage_route(SPI_ROUTE)
