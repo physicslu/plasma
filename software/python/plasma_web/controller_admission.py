@@ -111,6 +111,10 @@ class ControllerWriteAdmissionMixin:
             return "site.job.submit"
         if re.fullmatch(rf"/api/jobs/{_SEGMENT}/cancel", path):
             return "site.job.cancel"
+        if re.fullmatch(rf"/api/jobs/{_SEGMENT}/evidence-ack", path):
+            # Job-lifecycle write that only authorizes receipt cleanup; refused
+            # in RECOVERY_ONLY, which keeps the evidence retained (safe side).
+            return "site.job.submit"
         if normalized in {"/api/engineering/diagnostics/loopback",
                           "/api/engineering/diagnostics/openocd-control-plane"}:
             return "engineering.write"
