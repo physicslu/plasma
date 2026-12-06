@@ -64,7 +64,7 @@ on:
       - "software/python/plasma_web/controller_admission.py"
       - "software/python/plasma_web/gateway_phase3.py"
       - "software/python/plasma_web/gateway_base.py"
-      - "controller/manager/tests/test_manager_bootstrap.py"
+      - "software/python/tests/test_manager_bootstrap.py"
       - "software/python/tests/test_ppu_bootstrap_core.py"
       - "software/python/tests/test_ppu_bootstrap_deployment.py"
       - "software/python/tests/test_ppu_full_copy_deployment.py"
@@ -170,7 +170,7 @@ on:
       - "software/python/plasma_web/controller_admission.py"
       - "software/python/plasma_web/gateway_phase3.py"
       - "software/python/plasma_web/gateway_base.py"
-      - "controller/manager/tests/test_manager_bootstrap.py"
+      - "software/python/tests/test_manager_bootstrap.py"
       - "software/python/tests/test_ppu_bootstrap_core.py"
       - "software/python/tests/test_ppu_bootstrap_deployment.py"
       - "software/python/tests/test_ppu_full_copy_deployment.py"
@@ -541,7 +541,7 @@ jobs:
         run: python -m pip install "./software/python[dev]"
       - name: Run Manager Bootstrap policy regressions
         run: >-
-          python -m pytest -q controller/manager/tests/test_manager_bootstrap.py
+          python -m pytest -q software/python/tests/test_manager_bootstrap.py
           software/python/tests/test_ppu_bootstrap_request_auth.py
           software/python/tests/test_lom_p2a2_gateway_g13.py
           software/python/tests/test_lom_p2a2_p0_runtime_readiness.py

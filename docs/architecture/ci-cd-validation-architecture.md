@@ -410,14 +410,21 @@ Python/Mock/Repository owners. LOC method v4 adds the Controller-owned test
 root with equivalent historical classification; compare both revisions under
 v4, not against historical reports with different method versions.
 
-Fourteen further Manager-owned tests (ASGI, Bootstrap, managed transport,
-Console B3, managed relay, network commissioning and REST, PS loopback and
-PS-only topology, registry seeds, runtime activation and registry, Site CAS,
-SSE) move with identical blob bytes and modes. The existing targeted Bootstrap,
+Fourteen further Manager-owned tests (ASGI, managed transport, Console B3,
+managed relay, network commissioning and REST, PS loopback and PS-only
+topology, registry seeds, runtime activation and registry, Site CAS, SSE,
+and Fleet) move with identical blob bytes and modes. The existing targeted
 PPU network, Controller packaging and SSE commands/trigger predicates follow
-the new test paths; their owners and assertions remain unchanged. Catalog
-selector tests retain their existing ICPN/packaging split; the Batch and
-shared REST fixture cohort stays together pending dependency and #1658 replay.
+the new test paths; their owners and assertions remain unchanged. The
+Manager Bootstrap test stays at its original shared test path because the
+PPU unified-deployment test imports its fixtures via a package-relative
+import. The Bootstrap REST and Batch cohorts similarly supply shared test
+fixtures across Manager, PPU, EEPROM, Mock, Profile and Site safety tests;
+retain that shared test package and its existing CI selection. The two
+Catalog selector tests retain their ICPN/packaging split. No duplicate test
+implementation, fixture forwarding shim, or assertion change is required.
+The Fleet test relocation requires mapping the committed #1658 patch to
+controller/manager/tests/test_manager_fleet.py in the isolated replay.
 
 The Manager observation SQLite persistence and programming journal code are
 already physically Controller-owned through the moved Manager package.

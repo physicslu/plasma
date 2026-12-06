@@ -415,7 +415,7 @@ def validate_component_build_boundaries() -> None:
                          "controller/storage/src/plasma_web/catalog_sqlite_repository/__main__.py"):
                 assert routes(paths_for(read(workflow), event), path), (workflow, event)
         assert routes(paths_for(read("ppu-bootstrap.yml"), event),
-                      "controller/manager/tests/test_manager_bootstrap.py")
+                      "software/python/tests/test_manager_bootstrap.py")
         for name in ("test_manager_network_commissioning.py", "test_manager_network_commissioning_rest.py",
                      "test_manager_ps_only_topology.py"):
             assert routes(paths_for(read("z2-ps-release.yml"), event), "controller/manager/tests/" + name)
