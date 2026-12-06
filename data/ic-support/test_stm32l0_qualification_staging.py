@@ -65,6 +65,7 @@ def validate(q):
     category_review(q, rows)
     pin_inventory(q)
     pin_content_review(q, rows)
+    errata_review(q, rows)
 
 
 def category_review(q, rows):
@@ -236,6 +237,64 @@ def pin_negative(q):
             obj[key] = old
 
 
+def errata_review(q, rows):
+    from collections import Counter
+    screen = q["errata_review"]
+    require(screen["status"] == "VISUAL_TABLE_1_2_AND_SYSTEM_SUMMARY_REVIEWED_BYTES_NOT_ATTESTED", "errata review boundary")
+    docs = screen["documents"]
+    require({k: v["revision"] for k, v in docs.items()} ==
+            {"ES0483": 3, "ES0332": 6, "ES0322": 5, "ES0251": 6, "ES0292": 8},
+            "official errata revisions")
+    for document, d in docs.items():
+        require(d["reviewed_pages"] == [1, 2] and d["url"].startswith("https://www.st.com/resource/en/errata_sheet/" + document.lower()),
+                "official errata source identity")
+    require(len(screen["rows"]) == len(rows) == 360, "errata exact inventory")
+    counts = Counter()
+    for actual, inv, cat in zip(screen["rows"], rows, q["category_screen"]["rows"]):
+        suffix = inv["series"][-3:]
+        doc = ("ES0483" if suffix == "010" else "ES0332" if suffix in ("011", "021") else
+               "ES0322" if suffix in ("031", "041") else "ES0251" if suffix in ("051", "052", "053", "062", "063")
+               else "ES0292")
+        revs = ({"8": ["0x1008"], "16": ["0x1008"], "32": ["0x2018"], "64": ["0x1008"], "128": ["0x2008"]}[str(cat["kib"])]
+                if doc == "ES0483" else ["0x1000"] if suffix == "011" else ["0x1008"] if suffix == "021"
+                else ["0x1000", "0x2000", "0x2008", "0x2018"] if doc == "ES0322"
+                else ["0x1000", "0x1008", "0x1018", "0x1038"] if doc == "ES0251"
+                else ["0x1000", "0x2000", "0x2008"])
+        require(inv["base_device"] in [inv["series"] + s for s in docs[doc]["series"][inv["series"]].split()],
+                "base device not listed")
+        require(actual == {"icpn": inv["icpn"], "base_device": inv["base_device"], "document": doc,
+                           "document_revision": docs[doc]["revision"], "base_listed": True, "document_rev_ids": revs,
+                           "state": "TABLE_1_2_APPLICABILITY_MATCH", "operation_review": "PENDING",
+                           "physical_programming_qualified": False}, "exact errata disposition")
+        counts[doc] += 1
+    require(dict(counts) == screen["counts"] ==
+            {"ES0483": 12, "ES0332": 37, "ES0322": 60, "ES0251": 96, "ES0292": 155} and
+            screen["base_listed_count"] == 360 and screen["base_not_listed_count"] == 0 and not screen["missing"],
+            "errata totals")
+    require(q["publication_boundary_review"]["status"] == "PRODUCT_CODE_UNCHANGED_ENGINEERING_ADMISSION_PENDING",
+            "publication boundary")
+
+
+def errata_negative(q):
+    screen = q["errata_review"]
+    first = screen["rows"][0]
+    for obj, key, bad in ((first, "document_rev_ids", ["0xffff"]),
+                          (first, "base_listed", False),
+                          (screen["documents"]["ES0483"], "revision", 4),
+                          (first, "operation_review", "PASS")):
+        old = obj[key]
+        obj[key] = bad
+        try:
+            try:
+                validate(q)
+            except AssertionError:
+                pass
+            else:
+                raise AssertionError("errata negative control accepted: " + key)
+        finally:
+            obj[key] = old
+
+
 def category_negative(q):
     screen = q["category_screen"]
     split = next(r for r in screen["rows"] if r["bank_review"] == "L010_SINGLE_BANK_DRIVER_FORCES_DUAL")
@@ -324,6 +383,8 @@ if __name__ == "__main__":
         negative(q)
         category_negative(q)
         pin_negative(q)
+        errata_negative(q)
+        print("STM32L0_ERRATA_REPLAY_PASS: 5 official covers and system tables, 360 exact base/revision matches, 4 negative controls; E/P/V NOT_RUN")
         print("STM32L0_PIN_REPLAY_PASS: 105 files, 5139 raw records, 304 ground-pin matches, 32 pad review, 24 no exact XML; 4 negative controls")
         if args.pin_checkout:
             acquire_pins(q, args.pin_checkout)
