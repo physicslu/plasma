@@ -111,7 +111,7 @@ def validate_numeric_masks(profile: dict[str, Any]) -> None:
 
 def _validated_page_banks(data: dict[str, Any], rule: str) -> list[dict[str, Any]]:
     # Engineering validation consumes the existing product-data contract, not vice versa.
-    sys.path[:0] = [str(HERE.parents[1] / path) for path in ("software/python", "controller/storage/src")]
+    sys.path[:0] = [str(HERE.parents[1] / path) for path in ("software/python", "controller/storage/src", "software/mock/src")]
     from plasma_web.catalog_product_projection import project_page_bank_variants
     from plasma_web.device_catalog import DeviceCatalogIntegrityError
     try:

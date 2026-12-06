@@ -91,3 +91,13 @@ def test_mock_providers_keep_module_identity_after_move():
         after = f"software/mock/src/plasma_web/{child}/__init__.py"
         name = "plasma_web." + child
         assert tool.module_name(before) == tool.module_name(after) == name
+
+
+def test_shared_mock_core_keeps_module_identity_after_move():
+    for child in ("mock_flash", "mock_image_store", "mock_profile", "mock_profile_io"):
+        before = f"software/python/plasma_core/{child}.py"
+        after = f"software/mock/src/plasma_core/{child}/__init__.py"
+        name = "plasma_core." + child
+        assert tool.module_name(before) == tool.module_name(after) == name
+        assert tool.imports(name, before, "from .errors import ErrorCode\n") == tool.imports(
+            name, after, "from ..errors import ErrorCode\n")

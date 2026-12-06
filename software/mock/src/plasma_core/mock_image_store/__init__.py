@@ -10,7 +10,7 @@ from pathlib import Path
 from threading import Lock
 from typing import Iterator
 
-from .errors import ErrorCode, PlasmaError
+from ..errors import ErrorCode, PlasmaError
 
 
 @dataclass(frozen=True, slots=True)

@@ -452,7 +452,10 @@ def validate_component_build_boundaries() -> None:
                      "controller/packaging/tools/control-station-runtime.py",
                      "controller/utilities/install/control-station-wheelhouse.py"):
             assert routes(paths_for(read("repository-contracts.yml"), event), path)
-        for mock_source in ("software/python/plasma_core/mock_image_store.py",
+        for mock_source in ("software/mock/src/plasma_core/mock_flash/__init__.py",
+                            "software/mock/src/plasma_core/mock_image_store/__init__.py",
+                            "software/mock/src/plasma_core/mock_profile/__init__.py",
+                            "software/mock/src/plasma_core/mock_profile_io/__init__.py",
                             "software/python/plasma_interfaces/mock.py",
                             "software/python/plasma_server/mock_resources.py",
                             "software/python/plasma_server/mock_ppu.py",

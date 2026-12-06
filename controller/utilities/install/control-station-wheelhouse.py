@@ -266,9 +266,12 @@ def package_sources(project: Path) -> dict[str, Path]:
         candidate = project / relative
         resolved = candidate.resolve()
         namespace = any(name.startswith(package + ".") for name in packages)
+        initializer = resolved / "__init__.py"
+        split_parent = (package == "plasma_core" and initializer.is_file()
+                        and "__path__ = extend_path(__path__, __name__)" in initializer.read_text(encoding="utf-8"))
         if (not resolved.is_relative_to(repo) or resolved.parts[-len(parts):] != tuple(parts)
                 or candidate.is_symlink() or not resolved.is_dir()
-                or (namespace and (resolved / "__init__.py").exists())
+                or (namespace and initializer.exists() and not split_parent)
                 or (not namespace and not (resolved / "__init__.py").is_file())):
             raise ValueError(f"invalid package source: {package}")
         if resolved != project / logical and (project / logical).exists():

@@ -45,6 +45,10 @@ PPU_SHARED_PACKAGES = (
     "plasma_web.mock_runtime_settings",
     "plasma_web.configured_mock_provider",
     "plasma_web.shared_image_mock_provider",
+    "plasma_core.mock_flash",
+    "plasma_core.mock_image_store",
+    "plasma_core.mock_profile",
+    "plasma_core.mock_profile_io",
 )
 # OPF S5 / PR-C1: IC Catalog, IC Support and L0-L2 qualification are offline
 # governance owned outside the PPU (Device Selector belongs to Manager). The PPU
@@ -277,10 +281,13 @@ def ppu_package_sources(repo_root: Path) -> dict[str, Path]:
             raise PPURuntimePackagingError(f"missing shared PPU package mapping: {name}")
         source = project / relative
         expected = repo_root / "software/mock/src" / logical
+        parent_init = project / logical.parent / "__init__.py"
+        split_parent = (logical.parts[0] == "plasma_core" and parent_init.is_file()
+                        and "__path__ = extend_path(__path__, __name__)" in parent_init.read_text(encoding="utf-8"))
         if (Path(relative).is_absolute() or source.resolve() != expected
                 or source.is_symlink() or not (source / "__init__.py").is_file()
                 or (project / logical).exists() or (project / logical.with_suffix(".py")).exists()
-                or (project / logical.parent / "__init__.py").exists()
+                or (parent_init.exists() and not split_parent)
                 or (expected.parent / "__init__.py").exists()):
             raise PPURuntimePackagingError(f"invalid or duplicate shared PPU package: {name}")
         sources[name] = expected

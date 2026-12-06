@@ -149,10 +149,10 @@ def test_zipapp_contains_no_catalog_only_module(tmp_path: Path) -> None:
     assert "plasma_web/catalog_sqlite_selector.py" not in names
     # Product Mock is not a Demo harness: preserve the current installed closure.
     mock_members = {
-        "plasma_core/mock_flash.py",
-        "plasma_core/mock_image_store.py",
-        "plasma_core/mock_profile.py",
-        "plasma_core/mock_profile_io.py",
+        "plasma_core/mock_flash/__init__.py",
+        "plasma_core/mock_image_store/__init__.py",
+        "plasma_core/mock_profile/__init__.py",
+        "plasma_core/mock_profile_io/__init__.py",
         "plasma_interfaces/mock.py",
         "plasma_server/mock_ppu.py",
         "plasma_server/mock_fleet_role.py",
@@ -169,6 +169,10 @@ def test_zipapp_contains_no_catalog_only_module(tmp_path: Path) -> None:
             assert logical + ".py" not in names
             assert not (ROOT / "software/python" / (logical + ".py")).exists()
             assert archive.read(relative) == (ROOT / "software/mock/src" / relative).read_bytes()
+    probe = """import sys\nfrom plasma_core import ErrorCode, PlasmaError, JobRequest\nfrom plasma_core.errors import ErrorCode as ExpectedErrorCode\nfrom plasma_core import mock_flash, mock_image_store, mock_profile, mock_profile_io\nassert ErrorCode is ExpectedErrorCode\nassert all(m.__file__.startswith(sys.path[0]) for m in (mock_flash, mock_image_store, mock_profile, mock_profile_io))\n"""
+    subprocess.run([sys.executable, "-I", "-S", "-B", "-c",
+                    f"import sys; sys.path.insert(0, {str(output / 'ppu/ppu.pyz')!r}); exec({probe!r})"],
+                   cwd=tmp_path, check=True, timeout=30)
     assert not any(name.startswith("demo/") or Path(name).name in
                    {"mock-cd.py", "mock-cd-browser-stack.py", "render-build.sh", "render-start.sh"}
                    for name in names)

@@ -7,8 +7,8 @@ from typing import Any
 
 import yaml
 
-from .errors import ErrorCode, PlasmaError
-from .mock_profile import MockOperationProfile, MockProfile
+from ..errors import ErrorCode, PlasmaError
+from ..mock_profile import MockOperationProfile, MockProfile
 
 
 OPERATION_NAMES = ("erase", "program", "verify", "read")

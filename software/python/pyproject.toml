@@ -29,6 +29,10 @@ plasma-manager = "plasma_manager.asgi:main"
 [tool.setuptools]
 packages = [
   "plasma_core",
+  "plasma_core.mock_flash",
+  "plasma_core.mock_image_store",
+  "plasma_core.mock_profile",
+  "plasma_core.mock_profile_io",
   "plasma_interfaces",
   "plasma_opf",
   "plasma_handlers",
@@ -45,6 +49,10 @@ packages = [
 ]
 
 [tool.setuptools.package-dir]
+"plasma_core.mock_flash" = "../../software/mock/src/plasma_core/mock_flash"
+"plasma_core.mock_image_store" = "../../software/mock/src/plasma_core/mock_image_store"
+"plasma_core.mock_profile" = "../../software/mock/src/plasma_core/mock_profile"
+"plasma_core.mock_profile_io" = "../../software/mock/src/plasma_core/mock_profile_io"
 "plasma_web.configured_mock_provider" = "../../software/mock/src/plasma_web/configured_mock_provider"
 "plasma_web.shared_image_mock_provider" = "../../software/mock/src/plasma_web/shared_image_mock_provider"
 "plasma_web.mock_runtime_settings" = "../../software/mock/src/plasma_web/mock_runtime_settings"

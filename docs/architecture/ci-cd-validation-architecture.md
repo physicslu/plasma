@@ -479,8 +479,12 @@ duplicate implementation, old-path shim, or CBO policy/algorithm change.
 The configured and shared-image Mock Providers use the same shared source
 root, retaining their installed import names and product membership. The
 activation utility recognizes both historical and relocated archive layouts.
-The other eight Mock modules remain in their existing source roots pending
-role-specific relocation and acceptance.
+The four Core Mock implementations use the same shared source root. Unlike
+plasma_web, the regular plasma_core parent retains its public exports and uses
+standard pkgutil.extend_path to compose explicit checkout roots. The product
+Wheel and PPU ZIPAPP flatten the mapped children beneath that same parent.
+No retired source module or import forwarding shim is retained. The other
+four Mock modules remain in existing roots pending relocation and acceptance.
 
 ### RAO-5A — Controller LOC measurement across source moves
 

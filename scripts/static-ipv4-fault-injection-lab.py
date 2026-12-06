@@ -285,7 +285,7 @@ def _start_crash_manager(
     crash_state: str,
 ) -> tuple[subprocess.Popen[str], Any]:
     env = dict(os.environ)
-    python_root = str(repo / "software/python")
+    python_root = os.pathsep.join(str(repo / path) for path in ("software/python", "software/mock/src"))
     env["PYTHONPATH"] = python_root + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
     env["PYTHONUNBUFFERED"] = "1"
     handle = log_path.open("w", encoding="utf-8")

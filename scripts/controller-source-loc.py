@@ -154,7 +154,7 @@ def inventory(ref):
     paths = git("ls-tree", "-r", "--name-only", sha).splitlines()
     modules, sources = {}, {}
     for path in paths:
-        if re.fullmatch(r"(?:software/python/plasma_[^/]+|controller/manager/src/plasma_manager|controller/storage/src/plasma_web|software/mock/src/plasma_web)/(?:[^/]+/)*[^/]+\.py", path):
+        if re.fullmatch(r"(?:software/python/plasma_[^/]+|controller/manager/src/plasma_manager|controller/storage/src/plasma_web|software/mock/src/plasma_[^/]+)/(?:[^/]+/)*[^/]+\.py", path):
             name = module_name(path)
             if name in modules:
                 raise ValueError(f"duplicate Python source for {name}: {modules[name]}, {path}")

@@ -58,16 +58,16 @@ The separate Mock CD baseline also retains its standalone Mock PPU scenarios. A 
 
 Primary v1.1 implementation files:
 
-- `software/python/plasma_core/mock_profile.py`
+- `software/mock/src/plasma_core/mock_profile/__init__.py`
   - immutable Mock profile model;
   - validation;
   - deterministic seed derivation;
   - failure draw;
   - size-aware duration calculation.
-- `software/python/plasma_core/mock_image_store.py`
+- `software/mock/src/plasma_core/mock_image_store/__init__.py`
   - content-addressed immutable shared Blob storage;
   - local read-only mmap access.
-- `software/python/plasma_core/mock_flash.py`
+- `software/mock/src/plasma_core/mock_flash/__init__.py`
   - sparse per-Site logical Flash state;
   - shared backing regions;
   - copy-on-write overlay;
