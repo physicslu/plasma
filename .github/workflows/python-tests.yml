@@ -268,7 +268,7 @@ jobs:
         run: >-
           python -m pytest -q -s
           software/python/tests/test_manager_sse.py
-          software/python/tests/test_manager_invalidation_broker.py
+          controller/manager/tests/test_manager_invalidation_broker.py
           software/python/tests/test_programming_batch_repeat.py::test_sse_reconnect_resumes_durable_cycle_cursor_without_resend
       - name: Controller source LOC baseline and candidate inventory
         if: github.event_name == 'pull_request' && (github.event.pull_request.number == 1599 || github.event.pull_request.number == 1656 || github.head_ref == 'agent/rao-5a2-controller-runtime-isolation')

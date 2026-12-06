@@ -395,9 +395,10 @@ and final-head replay remain pending.
 
 ### RAO-5A.2 — Controller test ownership and remaining storage boundary
 
-Nine independent Manager regressions (configuration, read-only contract,
+Twelve independent Manager regressions (configuration, read-only contract,
 observation persistence, schema safety, server persistence wiring, journal
-serialization, client, transport state and poller startup) are relocated to
+serialization, client, transport state, poller startup, invalidation broker,
+Cloudflare transport and Site configuration allowlist) are relocated to
 `controller/manager/tests/` without modifying their assertions. The canonical
 local pytest `testpaths` includes both roots; the existing general CI suite
 explicitly collects both, retaining the existing conftest suite classifier.
