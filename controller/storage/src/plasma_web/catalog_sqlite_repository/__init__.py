@@ -1225,4 +1225,3 @@ def main() -> int:
         "physical_validation": "NOT_RUN",
     }))
     return 0
-
