@@ -889,10 +889,12 @@ class ProgrammingBatchCoordinator:
         return {"ok": True, "date": day, "offset": offset, "total": total,
                 "next_offset": offset + len(page), "records": page}
 
-    def _ledger_append_locked(self, batch_id: str, record: Mapping[str, Any]) -> None:
+    def _ledger_append_locked(self, batch_id: str, record: Mapping[str, Any], *,
+                              archived: bool = False) -> None:
         """Durably append one record BEFORE the main journal reflects it."""
         try:
-            self._archive_controller_record(record)
+            if not archived:
+                self._archive_controller_record(record)
             path = self._ledger_path(batch_id)
             if path is None:
                 self._memory_ledger.setdefault(batch_id, []).append(dict(record))
@@ -1020,8 +1022,24 @@ class ProgrammingBatchCoordinator:
                 and r.get("site_id") == unit["site_id"]
                 and r.get("ppu_alias") == unit["ppu_alias"]
                 for r in self._ledger_records(batch["batch_id"])))
+        if not already:
+            # Controller archive first, as before, but outside the Batch lock:
+            # its fsync and the workflow/archive locks no longer stall readers.
+            # Only this Site's lane settles its Cycle; a failure latches below.
+            try:
+                self._archive_controller_record(record)
+            except Exception as exc:
+                with self._lock:
+                    self._control_failure = f"BATCH_CYCLE_JOURNAL_{type(exc).__name__}"
+                    with self.workflow._lock:
+                        self.workflow._control_failure = self._control_failure
+                raise
+        with self._lock:
+            if cycle["last"] is not None and cycle["last"].get("cycle_id") == record["cycle_id"] \
+                    and record["cycle_id"] is not None:
+                return  # accounted concurrently; never counted twice
             if not already:
-                self._ledger_append_locked(batch["batch_id"], record)
+                self._ledger_append_locked(batch["batch_id"], record, archived=True)
             cycle["settled"] += 1
             cycle["pass" if outcome == "PASS" else "fail"] += 1
             cycle["retry_attempts"] += max(0, len(attempts) - 1)

@@ -109,7 +109,7 @@ def main():
                   'test_run_retention': 16 if cycles > 1 else None,
                   'test_ppu_receipt_count': 2 * sites if cycles > 1 else None,
                   'ppu_store_serialization': 'per-PPU lock, as the single asyncio Runtime loop'}}
-    with tempfile.TemporaryDirectory(prefix='perf03r-sample-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='perf03r-sample-', ignore_cleanup_errors=True) as tmp:
         folder = Path(tmp)
         aliases = tuple('ppu' + str(i) for i in range(ppus))
         h = Harness(folder, range(1, sites + 1), aliases=aliases)
@@ -384,7 +384,7 @@ def main():
                 except Exception as exc:
                     metrics['manager_get_errors'] += 1
                     if isinstance(exc, TimeoutError): metrics['manager_get_timeouts'] += 1
-                    errors.append(str(exc))
+                    errors.append({'error': str(exc), 'sent_at_s': started - began})
                 finally: conn.close()
                 rss_trace.append({'at_s': clock() - began, 'rss_kib': int(Path('/proc/self/statm').read_text().split()[1]) * os.sysconf('SC_PAGE_SIZE') // 1024})
                 if h.done.is_set(): break

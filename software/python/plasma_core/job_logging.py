@@ -84,6 +84,7 @@ def _append_controller_record_locked(root: Path, record: dict[str, Any], at: str
                         break
                 if suffix == b"duplicate":
                     continue
+        created = not path.exists()
         fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o600)
         end = os.fstat(fd).st_size
         if end and os.pread(fd, 1, end - 1) != b"\n":
@@ -92,11 +93,14 @@ def _append_controller_record_locked(root: Path, record: dict[str, Any], at: str
             stream.write(line)
             stream.flush()
             os.fsync(stream.fileno())
-        directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
+        if created:
+            # Only a new day file adds a directory entry; an append to an
+            # existing file is durable with the file fsync alone.
+            directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
 
     return record_id
 
