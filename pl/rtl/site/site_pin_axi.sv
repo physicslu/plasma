@@ -64,21 +64,10 @@ module site_pin_axi #(
  logic [11:0] irq_clear;
  logic safe;
  assign safe = permit && !fault;
- // PAD_OE is diagnostic state, not an actuator. With a variable native SPI
- // clock it must not feed the 100 MHz AXI read mux directly. Capture each
- // bit as a sampled level; route/lease sequencing and the actual pad guard
- // still govern output enable without a synchronizer delay. No path waiver.
+ // PAD_OE is diagnostic state, not an actuator. Sample native SPI OE
+ // before the dynamic pad selector; the diagnostic mux runs in the AXI
+ // domain. Physical output enable remains on the original direct path.
  logic [11:0] pad_oe_readback;
- generate if (ENABLE_SPI_CLOCK_GUARD) begin : g_oe_status
-   (* ASYNC_REG = "TRUE" *) logic [11:0] oe_meta, oe_sync;
-   always_ff @(posedge clk) begin
-     if (!rst_n) begin oe_meta <= 0; oe_sync <= 0; end
-     else begin oe_meta <= pad_oe; oe_sync <= oe_meta; end
-   end
-   assign pad_oe_readback = oe_sync;
- end else begin : g_oe_direct
-   assign pad_oe_readback = pad_oe;
- end endgenerate
  assign awready = rst_n && !aw_pending && !bvalid;
  assign wready = rst_n && !w_pending && !bvalid;
  assign arready = rst_n && !rvalid;
@@ -205,9 +194,10 @@ module site_pin_axi #(
    end
  end
  site_pin_mux #(.ENABLE_SWD(ENABLE_SWD), .ENABLE_UART(ENABLE_UART),
- .ENABLE_SPI(ENABLE_SPI), .ENABLE_IIC(ENABLE_IIC)) mux (.clk(clk),.rst_n(rst_n),.permit(permit),.fault(fault),.site_busy(site_busy | native_lock),
+ .ENABLE_SPI(ENABLE_SPI), .ENABLE_IIC(ENABLE_IIC),
+ .SAMPLE_SPI_OE(ENABLE_SPI_CLOCK_GUARD)) mux (.clk(clk),.rst_n(rst_n),.permit(permit),.fault(fault),.site_busy(site_busy | native_lock),
  .commit(commit),.route_shadow(shadow_q),.gpio_out(gpio_out),.gpio_dir(gpio_dir),.gpio_od(gpio_od),
  .engine_out(engine_out),.engine_oe(engine_oe),.pad_in(pad_in),.pad_out(pad_out),.pad_oe(pad_oe),
- .engine_in(engine_in),.gpio_in(gpio_in),.route_active(active_route),.commit_ok(commit_ok),
+ .engine_in(engine_in),.gpio_in(gpio_in),.pad_oe_status(pad_oe_readback),.route_active(active_route),.commit_ok(commit_ok),
  .commit_error(commit_error),.route_busy(route_busy),.route_configured(route_configured));
 endmodule

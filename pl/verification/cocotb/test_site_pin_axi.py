@@ -429,3 +429,28 @@ async def programmable_spi_oe_status_is_sampled_not_actuated(d):
     for _ in range(3):
         await tick(d)
     assert await read(d, 0x2c) == 0
+
+
+@cocotb.test()
+async def spi_oe_sample_before_dynamic_route(d):
+    """Arbitrary pad mapping and per-endpoint SPI OE; physical path stays direct."""
+    await start(d)
+    # SCK pad9, MOSI pad3, CS pad7, MISO pad4 (input only).
+    route = (8 << 36) | (9 << 12) | (11 << 28) | (10 << 16)
+    await commit_route(d, route)
+    d.engine_oe.value = (1 << 6) | (1 << 8) | (1 << 9)
+    await Timer(1, units="ns")
+    assert int(d.pad_oe.value) == (1 << 9) | (1 << 7)
+    for _ in range(3):
+        await tick(d)
+    assert await read(d, 0x2c) == (1 << 9) | (1 << 7)
+    d.engine_oe.value = 1 << 7
+    await Timer(1, units="ns")
+    assert int(d.pad_oe.value) == 1 << 3
+    for _ in range(3):
+        await tick(d)
+    assert await read(d, 0x2c) == 1 << 3
+    d.fault.value = 1
+    await Timer(1, units="ns")
+    assert int(d.pad_oe.value) == 0
+    assert await read(d, 0x2c) == 0

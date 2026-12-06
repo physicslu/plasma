@@ -5,7 +5,8 @@ module site_pin_mux #(
     parameter bit ENABLE_SWD = 1'b1,
     parameter bit ENABLE_UART = 1'b1,
     parameter bit ENABLE_SPI = 1'b1,
-    parameter bit ENABLE_IIC = 1'b1
+    parameter bit ENABLE_IIC = 1'b1,
+    parameter bit SAMPLE_SPI_OE = 1'b0
 ) (
     input  logic clk,
     input  logic rst_n,
@@ -22,6 +23,7 @@ module site_pin_mux #(
     input  logic [11:0] pad_in,
     output logic [11:0] pad_out,
     output logic [11:0] pad_oe,
+    output logic [11:0] pad_oe_status,
     output logic [11:0] engine_in,
     output logic [11:0] gpio_in,
     output logic [47:0] route_active,
@@ -45,6 +47,21 @@ module site_pin_mux #(
     logic [3:0] endpoint;
     typedef enum logic [1:0] {IDLE, BREAK, APPLY} state_e;
     state_e state_q;
+
+    // Only the SPI diagnostic copy crosses the variable-clock boundary.
+    // Capture the endpoint levels before the pad-dependent combinational
+    // routing network. No synchronization delay in actual pad actuation.
+    logic [3:0] spi_oe_status;
+    generate if (SAMPLE_SPI_OE && ENABLE_SPI) begin : g_spi_oe_status
+        (* ASYNC_REG = "TRUE" *) logic [3:0] oe_meta, oe_sync;
+        always_ff @(posedge clk) begin
+            if (!rst_n) begin oe_meta <= 0; oe_sync <= 0; end
+            else begin oe_meta <= engine_oe[9:6]; oe_sync <= oe_meta; end
+        end
+        assign spi_oe_status = oe_sync;
+    end else begin : g_spi_oe_direct
+        assign spi_oe_status = engine_oe[9:6];
+    end endgenerate
 
     assign route_busy = state_q != IDLE;
     assign route_configured = configured_q;
@@ -135,6 +152,7 @@ module site_pin_mux #(
     always_comb begin
         pad_out = '0;
         pad_oe = '0;
+        pad_oe_status = '0;
         engine_in = '1;
         selector = '0;
         endpoint = '0;
@@ -144,15 +162,31 @@ module site_pin_mux #(
                 if (selector == 4'd1) begin
                     pad_out[p] = gpio_od[p] ? 1'b0 : gpio_out[p];
                     pad_oe[p] = gpio_dir[p] && !(gpio_od[p] && gpio_out[p]);
+                    pad_oe_status[p] = gpio_dir[p] && !(gpio_od[p] && gpio_out[p]);
                 end else if (selector >= 4'd2 && selector <= 4'd13) begin
                     endpoint = selector - 4'd2;
                     if (ENABLED_ENDPOINTS[endpoint]) engine_in[endpoint] = pad_in[p];
                     if (ENABLED_ENDPOINTS[endpoint] && endpoint >= 4'd10) begin
                         // Open-drain: engine requests drive-low or release.
                         pad_oe[p] = engine_oe[endpoint] && !engine_out[endpoint];
+                        pad_oe_status[p] = endpoint == 4'd10 ?
+                            (engine_oe[10] && !engine_out[10]) :
+                            (engine_oe[11] && !engine_out[11]);
                     end else if (ENABLED_ENDPOINTS[endpoint] && !INPUT_ONLY[endpoint]) begin
                         pad_out[p] = engine_out[endpoint];
                         pad_oe[p] = engine_oe[endpoint];
+                        // Use a static SPI/non-SPI split so the raw SPI
+                        // OE never feeds the status mux, even via a default.
+                        case (endpoint)
+                            4'd6: pad_oe_status[p] = spi_oe_status[0];
+                            4'd7: pad_oe_status[p] = spi_oe_status[1];
+                            4'd9: pad_oe_status[p] = spi_oe_status[3];
+                            4'd0: pad_oe_status[p] = engine_oe[0];
+                            4'd1: pad_oe_status[p] = engine_oe[1];
+                            4'd2: pad_oe_status[p] = engine_oe[2];
+                            4'd4: pad_oe_status[p] = engine_oe[4];
+                            default: pad_oe_status[p] = 1'b0;
+                        endcase
                     end
                 end
             end
