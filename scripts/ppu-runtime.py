@@ -20,7 +20,6 @@ import os
 import shutil
 import sys
 import tempfile
-import tomllib
 import zipapp
 import zipfile
 from pathlib import Path
@@ -262,6 +261,8 @@ main()
 
 def ppu_package_sources(repo_root: Path) -> dict[str, Path]:
     """Resolve shipped namespaces without admitting Controller-only packages."""
+    import tomllib  # build host only; Bootstrap verifier supports Python 3.10
+
     repo_root = repo_root.resolve()
     project = repo_root / "software/python"
     config = tomllib.loads((project / "pyproject.toml").read_text(encoding="utf-8"))
