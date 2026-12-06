@@ -72,7 +72,7 @@ Primary v1.1 implementation files:
   - shared backing regions;
   - copy-on-write overlay;
   - bounded chunked Verify.
-- `software/python/plasma_web/mock_runtime_settings.py`
+- `software/mock/src/plasma_web/mock_runtime_settings/__init__.py`
   - authoritative mutable settings;
   - persistence;
   - revision handling;

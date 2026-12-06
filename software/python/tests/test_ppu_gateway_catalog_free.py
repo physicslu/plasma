@@ -79,7 +79,7 @@ _PROBE = textwrap.dedent("""
 
 
 def _probe(blocked, modules):
-    roots = [str(ROOT / "software/python")]
+    roots = [str(ROOT / path) for path in ("software/python", "software/mock/src")]
     completed = subprocess.run(
         [sys.executable, "-I", "-c", _PROBE, json.dumps([list(blocked), list(modules), roots, False])],
         check=True, capture_output=True, text=True, timeout=120, cwd="/")

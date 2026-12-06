@@ -20,6 +20,7 @@ import os
 import shutil
 import sys
 import tempfile
+import tomllib
 import zipapp
 import zipfile
 from pathlib import Path
@@ -37,6 +38,12 @@ PPU_PACKAGES = (
     "plasma_server",
     "plasma_client",
     "plasma_web",
+)
+# Shared Product Mock is a shipped capability, not a Controller Catalog
+# or a Demo harness. The manifest owns physical source locations; this
+# list specifies the PPU's logical package membership.
+PPU_SHARED_PACKAGES = (
+    "plasma_web.mock_runtime_settings",
 )
 # OPF S5 / PR-C1: IC Catalog, IC Support and L0-L2 qualification are offline
 # governance owned outside the PPU (Device Selector belongs to Manager). The PPU
@@ -253,26 +260,49 @@ main()
 '''
 
 
-def _copy_python_package(source_root: Path, package: str, destination: Path) -> None:
-    source = source_root / package
+def ppu_package_sources(repo_root: Path) -> dict[str, Path]:
+    """Resolve shipped namespaces without admitting Controller-only packages."""
+    repo_root = repo_root.resolve()
+    project = repo_root / "software/python"
+    config = tomllib.loads((project / "pyproject.toml").read_text(encoding="utf-8"))
+    settings = config["tool"]["setuptools"]
+    sources = {name: project / name for name in PPU_PACKAGES}
+    for name in PPU_SHARED_PACKAGES:
+        logical = Path(*name.split("."))
+        relative = settings.get("package-dir", {}).get(name)
+        if name not in settings["packages"] or not isinstance(relative, str):
+            raise PPURuntimePackagingError(f"missing shared PPU package mapping: {name}")
+        source = project / relative
+        expected = repo_root / "software/mock/src" / logical
+        if (Path(relative).is_absolute() or source.resolve() != expected
+                or source.is_symlink() or not (source / "__init__.py").is_file()
+                or (project / logical).exists() or (project / logical.with_suffix(".py")).exists()
+                or (project / logical.parent / "__init__.py").exists()
+                or (expected.parent / "__init__.py").exists()):
+            raise PPURuntimePackagingError(f"invalid or duplicate shared PPU package: {name}")
+        sources[name] = expected
+    return sources
+
+
+def _copy_python_package(source: Path, package: str, destination: Path) -> None:
     if not source.is_dir():
         raise PPURuntimePackagingError(f"PPU Python package is missing: {source}")
     shutil.copytree(
         source,
-        destination / package,
+        destination.joinpath(*package.split(".")),
         ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"),
     )
 
 
 def _build_zipapp(repo_root: Path, destination: Path) -> tuple[str, str]:
-    python_root = repo_root / "software" / "python"
+    sources = ppu_package_sources(repo_root)
     yaml_source = _yaml_package_dir()
     pyyaml_version, license_text = _pyyaml_license()
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="plasma-ppu-zipapp-") as temporary:
         app_root = Path(temporary)
-        for package in PPU_PACKAGES:
-            _copy_python_package(python_root, package, app_root)
+        for package, source in sources.items():
+            _copy_python_package(source, package, app_root)
         for relative in CATALOG_ONLY_MODULES:
             (app_root / relative).unlink(missing_ok=True)
         shutil.copytree(
@@ -480,6 +510,11 @@ def validate_runtime(runtime_dir: Path) -> dict[str, object]:
                           or name.startswith(prefix + "/"))
     if leaked:
         raise PPURuntimePackagingError(f"Catalog modules in PPU zipapp: {sorted(leaked)}")
+    for package in PPU_SHARED_PACKAGES:
+        logical = package.replace(".", "/")
+        required.add(logical + "/__init__.py")
+        if logical + ".py" in names:
+            raise PPURuntimePackagingError(f"retired shared PPU module in payload: {package}")
     missing = sorted(required - names)
     if missing:
         raise PPURuntimePackagingError(f"PPU zipapp is incomplete: missing {missing}")

@@ -457,7 +457,7 @@ def validate_component_build_boundaries() -> None:
                             "software/python/plasma_server/mock_resources.py",
                             "software/python/plasma_server/mock_ppu.py",
                             "software/python/plasma_server/mock_fleet_role.py",
-                            "software/python/plasma_web/mock_runtime_settings.py"):
+                            "software/mock/src/plasma_web/mock_runtime_settings/__init__.py"):
             for workflow in ("z2-ps-release.yml", "python-tests.yml", "mock-cd.yml", "mock-cd-browser.yml"):
                 assert routes(paths_for(read(workflow), event), mock_source), (workflow, event, mock_source)
         catalog_paths = paths_for(read("python-icpn-sqlite.yml"), event)
@@ -531,6 +531,7 @@ def validate_component_job_scope() -> None:
             ("utilities/plasmactl/backends/plasmactl-integration", False, False),
             ("controller/manager/src/plasma_manager/asgi.py", True, False),
             ("software/python/plasma_server/mock_ppu.py", True, False),
+            ("software/mock/src/plasma_web/mock_runtime_settings/__init__.py", True, False),
             ("controller/storage/src/plasma_web/catalog_sqlite_repository/__init__.py", True, False),
             ("controller/storage/src/plasma_web/catalog_sqlite_repository/__main__.py", True, False),
             ("controller/storage/src/plasma_web/catalog_product_projection/__init__.py", True, False),

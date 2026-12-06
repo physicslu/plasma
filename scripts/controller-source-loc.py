@@ -24,6 +24,7 @@ import tokenize
 PY = "software/python/"
 MANAGER_SRC = "controller/manager/src/"
 STORAGE_SRC = "controller/storage/src/"
+MOCK_SRC = "software/mock/src/"
 WEB = "controller/web/"
 LEGACY_WEB = "software/web/"
 BFF = "controller/bff/src/"
@@ -78,7 +79,7 @@ def loc(path, source):
 
 
 def module_name(path):
-    prefix = next(p for p in (MANAGER_SRC, STORAGE_SRC, PY) if path.startswith(p))
+    prefix = next(p for p in (MANAGER_SRC, STORAGE_SRC, MOCK_SRC, PY) if path.startswith(p))
     name = path[len(prefix):-3].replace("/", ".")
     return name.removesuffix(".__init__")
 
@@ -153,7 +154,7 @@ def inventory(ref):
     paths = git("ls-tree", "-r", "--name-only", sha).splitlines()
     modules, sources = {}, {}
     for path in paths:
-        if re.fullmatch(r"(?:software/python/plasma_[^/]+|controller/manager/src/plasma_manager|controller/storage/src/plasma_web)/(?:[^/]+/)*[^/]+\.py", path):
+        if re.fullmatch(r"(?:software/python/plasma_[^/]+|controller/manager/src/plasma_manager|controller/storage/src/plasma_web|software/mock/src/plasma_web)/(?:[^/]+/)*[^/]+\.py", path):
             name = module_name(path)
             if name in modules:
                 raise ValueError(f"duplicate Python source for {name}: {modules[name]}, {path}")

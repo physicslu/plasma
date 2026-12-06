@@ -76,3 +76,10 @@ def test_catalog_repository_keeps_module_identity_after_storage_move():
     assert tool.module_name(before) == tool.module_name(after) == name
     assert tool.imports(name, before, "from .device_catalog import DeviceCatalog\n") == tool.imports(
         name, after, "from ..device_catalog import DeviceCatalog\n")
+
+
+def test_shared_mock_settings_keeps_module_identity_after_move():
+    before = "software/python/plasma_web/mock_runtime_settings.py"
+    after = "software/mock/src/plasma_web/mock_runtime_settings/__init__.py"
+    name = "plasma_web.mock_runtime_settings"
+    assert tool.module_name(before) == tool.module_name(after) == name

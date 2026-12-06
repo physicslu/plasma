@@ -469,8 +469,15 @@ current shipment compatibility assertion, not a permanent requirement to ship
 all eleven modules in every future product. Any future removal or relocation
 must replace the assertion with actual role-specific artifact and import
 closure evidence, preserve the installed launcher, and coordinate with the
-PERF-03R changes to SiteManager/Gateway/Server. No shared package or Mock
-runtime relocation is claimed in this increment. No CBO change.
+PERF-03R changes to SiteManager/Gateway/Server. The first shared Product Mock
+implementation, `plasma_web.mock_runtime_settings`, is physically located at
+`software/mock/src/plasma_web/mock_runtime_settings/__init__.py`. The existing setuptools child mapping is the physical source
+authority; PPU packaging explicitly admits the shared package, not Controller
+Catalog packages. The exact-input inventory uses the PPU packaging resolver,
+so the same committed bytes enter the PPU ZIPAPP and Controller Wheel. No
+duplicate implementation, old-path shim, or CBO policy/algorithm change.
+The other ten Mock modules remain in their existing source roots pending
+role-specific relocation and acceptance.
 
 ### RAO-5A — Controller LOC measurement across source moves
 

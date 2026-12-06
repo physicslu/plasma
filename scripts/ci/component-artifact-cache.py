@@ -131,10 +131,11 @@ def ppu_inputs(repo):
              "scripts/ppu-z2-installer.py", "software/python/pyproject.toml",
              "scripts/ci/component-artifact-cache.py"]
     layout = {}
-    for package in tool.PPU_PACKAGES:
-        prefix = "software/python/" + package
-        omitted = [name[len(package)+1:] for name in tool.CATALOG_ONLY_MODULES if name.startswith(package + "/")]
-        records = tree_records(repo / prefix, excluded=omitted, ignore_python_cache=True)
+    for package, directory in tool.ppu_package_sources(repo).items():
+        prefix = directory.relative_to(repo.resolve()).as_posix()
+        logical = package.replace(".", "/")
+        omitted = [name[len(logical)+1:] for name in tool.CATALOG_ONLY_MODULES if name.startswith(logical + "/")]
+        records = tree_records(directory, excluded=omitted, ignore_python_cache=True)
         for name, record in records.items():
             if record.get("directory"):
                 layout[prefix + "/" + name] = record

@@ -38,10 +38,12 @@ packages = [
   "plasma_web.catalog_product_projection",
   "plasma_web.catalog_sqlite_selector",
   "plasma_web.catalog_sqlite_repository",
+  "plasma_web.mock_runtime_settings",
   "plasma_manager",
 ]
 
 [tool.setuptools.package-dir]
+"plasma_web.mock_runtime_settings" = "../../software/mock/src/plasma_web/mock_runtime_settings"
 "plasma_web.catalog_sqlite_repository" = "../../controller/storage/src/plasma_web/catalog_sqlite_repository"
 "plasma_web.catalog_sqlite_selector" = "../../controller/storage/src/plasma_web/catalog_sqlite_selector"
 "plasma_web.catalog_product_projection" = "../../controller/storage/src/plasma_web/catalog_product_projection"

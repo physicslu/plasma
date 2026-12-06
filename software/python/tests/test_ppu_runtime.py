@@ -158,10 +158,14 @@ def test_zipapp_contains_no_catalog_only_module(tmp_path: Path) -> None:
         "plasma_server/mock_fleet_role.py",
         "plasma_server/mock_resources.py",
         "plasma_web/configured_mock_provider.py",
-        "plasma_web/mock_runtime_settings.py",
+        "plasma_web/mock_runtime_settings/__init__.py",
         "plasma_web/shared_image_mock_provider.py",
     }
     assert mock_members <= names, mock_members - names
+    assert "plasma_web/mock_runtime_settings.py" not in names
+    assert not (ROOT / "software/python/plasma_web/mock_runtime_settings.py").exists()
+    with zipfile.ZipFile(output / "ppu/ppu.pyz") as archive:
+        assert archive.read("plasma_web/mock_runtime_settings/__init__.py") == (ROOT / "software/mock/src/plasma_web/mock_runtime_settings/__init__.py").read_bytes()
     assert not any(name.startswith("demo/") or Path(name).name in
                    {"mock-cd.py", "mock-cd-browser-stack.py", "render-build.sh", "render-start.sh"}
                    for name in names)
@@ -240,6 +244,8 @@ def test_component_cache_cold_warm_cross_commit_and_corruption(tmp_path: Path, m
     # Real producer bytes and canonical validator; test fixture does not
     # publish anything into GitHub Actions or formal product storage.
     inputs = cache.ppu_inputs(ROOT)
+    assert "software/mock/src/plasma_web/mock_runtime_settings/__init__.py" in inputs["files"]
+    assert "software/python/plasma_web/mock_runtime_settings.py" not in inputs["files"]
     cold = tmp_path / "cold"
     runtime.build_runtime(repo_root=ROOT, output_dir=cold)
     # Use real commits in an isolated Git repository populated with exactly
@@ -329,7 +335,13 @@ def test_component_cache_cold_warm_cross_commit_and_corruption(tmp_path: Path, m
     product.write_bytes(product.read_bytes() + b"\n# component input change\n")
     git("add", "-A")
     git("commit", "-qm", "changed runtime")
-    assert cache.key_for(cache.ppu_inputs(repo)) != cache.key_for(inputs)
+    changed_key = cache.key_for(cache.ppu_inputs(repo))
+    assert changed_key != cache.key_for(inputs)
+    shared = repo / "software/mock/src/plasma_web/mock_runtime_settings/__init__.py"
+    shared.write_bytes(shared.read_bytes() + b"\n# mapped shared Mock input change\n")
+    git("add", "-A")
+    git("commit", "-qm", "changed shared Mock runtime")
+    assert cache.key_for(cache.ppu_inputs(repo)) != changed_key
     assert cache.tree_records(warm) == cache.tree_records(cold)
     # A different release commit is not a different component input. The
     # actual full checkout SHA remains a distinct producer receipt field.
