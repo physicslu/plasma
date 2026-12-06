@@ -62,30 +62,47 @@ def validate(q):
     assert [x["icpn"] for x in pin["exact_rows"]] == [x["icpn"] for x in entries]
     receipts = pin["receipts"]
     sm = pin["summary"]
-    screened = [x for x in pin["exact_rows"] if x["screen"] is not None]
     assert sm["single_bank_exact_count"] == sum(len(e["bank_bases"]) == 1 for e in entries) == 78
     assert sm["filename_matched_exact"] == sum(len(x["paths"]) == 1 for x in pin["exact_rows"]) == 204
     assert sm["unique_matched_files"] == len({p["path"] for x in pin["exact_rows"] for p in x["paths"]}) == 131
     assert sm["source_files_read"] == len(receipts)
     assert sm["source_files_failed"] == len(pin["fetch_errors"])
-    assert sm["single_bank_unique_requested"] == len(receipts) + len(pin["fetch_errors"]) == 53
-    assert sm["content_screened_exact"] == len(screened)
+    assert sm["source_files_requested"] == len(receipts) + len(pin["fetch_errors"]) == 131
     assert sm["raw_pin_records"] == sum(x["raw_pin_records"] for x in receipts.values())
     for row, entry in zip(pin["exact_rows"], entries):
         if row["screen"] is None:
             assert row["review_status"] != "CONTENT_SCREENED_NOT_ELECTRICAL_QUALIFIED"
             continue
-        assert len(entry["bank_bases"]) == 1 and len(row["paths"]) == 1
+        assert len(row["paths"]) == 1
         link = row["paths"][0]
         receipt = receipts[link["path"]]
         assert link["git_blob_sha1"] == receipt["git_blob_sha1"]
-        assert row["screen"]["die_matches"] == ("DIE" + entry["driver_class_candidate"][2:] in receipt["die"])
-        assert row["screen"]["commercial_flash_matches"] == (entry["flash_kib"] in receipt["flash_kib"])
+        pins = receipt["critical_pins"]
+        import re
+        def has(pattern):
+            return any(re.search(pattern, p["name"]) for p in pins)
+        assert row["screen"] == {
+            "die_matches": "DIE" + entry["driver_class_candidate"][2:] in receipt["die"],
+            "commercial_flash_matches": entry["flash_kib"] in receipt["flash_kib"],
+            "swdiopin": has(r"^PA13(?:\b|_)"), "swclkpin": has(r"^PA14(?:\b|_)"),
+            "reset": has(r"^NRST"), "boot": has(r"BOOT0"), "vdd": has(r"^VDD$"), "vss": has(r"^VSS$"),
+            "package_pin_count_matches": int(entry["pin_count"]) == receipt["distinct_positions"] if entry["pin_count"].isdigit() else None,
+        }
         assert row["review_status"] == "CONTENT_SCREENED_NOT_ELECTRICAL_QUALIFIED"
-        expected_pin_count = int(entry["pin_count"]) == receipt["distinct_positions"] if entry["pin_count"].isdigit() else None
-        assert row["screen"]["package_pin_count_matches"] == expected_pin_count
+    singles = {e["icpn"] for e in entries if len(e["bank_bases"]) == 1}
+    def screen_summary(rows):
+        xs = [x["screen"] for x in rows if x["screen"] is not None]
+        return {"exact_count": len(rows), "content_screened_exact": len(xs),
+                "die_match": sum(x["die_matches"] for x in xs), "flash_match": sum(x["commercial_flash_matches"] for x in xs),
+                "swd_pair": sum(x["swdiopin"] and x["swclkpin"] for x in xs),
+                "reset_boot_power_ground": sum(x["reset"] and x["boot"] and x["vdd"] and x["vss"] for x in xs),
+                "pin_count_match": sum(x["package_pin_count_matches"] is True for x in xs)}
+    assert sm["all"] == screen_summary(pin["exact_rows"])
+    assert sm["single_bank"] == screen_summary([x for x in pin["exact_rows"] if x["icpn"] in singles])
+    assert sm["dual_bank"] == screen_summary([x for x in pin["exact_rows"] if x["icpn"] not in singles])
     assert q["errata_source_review"]["status"] == "official_rendered_content_review_not_byte_lock"
     assert q["errata_source_review"]["driver_revision_table"]["0x480"] == ["0x1000"]
+    assert q["operation_source_review"]["status"] == "PARTIAL_STATIC_REVIEW_NO_OPERATION_QUALIFICATION"
 
 
 def negative_controls(q):
