@@ -58,7 +58,7 @@ This is the final evidence record for [PR #1658](https://github.com/physicslu/pl
 - **Driver.** [`benchmark.py`](benchmark.py) runs the real Manager engine, journals, Controller archive and loopback HTTP GET (2 s client timeout). The PPU is the native host EventGateway with a 50 ms mock Job. There is no forced synchronization barrier.
 - **Host.** Linux 6.8 x86_64, 12 CPUs, Python 3.12. The campaign ran 2026-12-06 16:43–16:59 UTC on an otherwise idle host, interleaved A/B/C with a fresh process per sample.
 - **Workloads.** B01 = 1×1, B02 = 1×8, B03 = 8×1 and B04 = 8×8 PPU×Site, 5 samples each. B05 = 8×8 × 40 cycles, 3 samples, with test limits `MAX_RUNS_RETAINED=16`, `MAX_BATCHES_RETAINED=2` and a PPU receipt cap of 16. Product defaults are unchanged.
-- **Raw data.** `/storage/projects/plasma/evidence/perf03r-r06-benchmark/raw/` (69 JSON files plus logs). Manifest `MANIFEST.sha256` has SHA256 `9b8eab54…74d5`. The summary is [`r06-summary.json`](r06-summary.json), copied from `summary.json`, SHA256 `d920940a…70be`; it lists every file's SHA256 and failure. Two earlier campaigns ran on older code and are kept as `superseded-run{1,2}-raw`; they are not used here.
+- **Raw data.** `<SWPC project root>/evidence/perf03r-r06-benchmark/raw/` (69 JSON files plus logs). Manifest `MANIFEST.sha256` has SHA256 `9b8eab54…74d5`. The summary is [`r06-summary.json`](r06-summary.json), copied from `summary.json`, SHA256 `d920940a…70be`; it lists every file's SHA256 and failure. Two earlier campaigns ran on older code and are kept as `superseded-run{1,2}-raw`; they are not used here.
 
 ### Pass / fail per sample
 
@@ -282,7 +282,7 @@ The 22 mandated metrics and supporting fields, as recorded by the driver. `journ
 - **Full Python regression** on `c1031ceb6`: 5267 passed, 14 skipped, 4767 subtests (24 m 29 s). There were two failures.
   - `test_control_station_runtime` is a local uv-venv packaging artifact (no pip; isolated imports). It passes in Hosted *Python PS source tests* on the same source.
   - The 8×8 all-ready fixture missed the 75 ms window once under full-suite load. The fixture now uses a long window, which ends as soon as all eight peers join (`192dc8d94`); the lane file reran with 56 passed.
-  - Log: `/storage/projects/plasma/evidence/perf03r-20261206-b05fix/full-regression-c1031ceb6.log`.
-- **Mock CD render runtime** (Python 3.12, local reproduction of CI): FAIL before `c1031ceb6` (`render-runtime-312.log`, diagnosis in `render-runtime-dbg*.log`), PASS after (`render-runtime-fixed.log`). Directory manifest: `/storage/projects/plasma/evidence/perf03r-20261206-b05fix/MANIFEST.sha256` (SHA256 `abca61cd…7774`). It also holds the B05 diagnosis smokes and the Web lint/test/build logs.
-- **Earlier R01–R05 evidence**: 58 files under `/storage/projects/plasma/evidence/perf03r-20261206-handover/`, listed with SHA256 in its `manifest.json`. Reuse it only for its recorded source.
+  - Log: `<SWPC project root>/evidence/perf03r-20261206-b05fix/full-regression-c1031ceb6.log`.
+- **Mock CD render runtime** (Python 3.12, local reproduction of CI): FAIL before `c1031ceb6` (`render-runtime-312.log`, diagnosis in `render-runtime-dbg*.log`), PASS after (`render-runtime-fixed.log`). Directory manifest: `<SWPC project root>/evidence/perf03r-20261206-b05fix/MANIFEST.sha256` (SHA256 `abca61cd…7774`). It also holds the B05 diagnosis smokes and the Web lint/test/build logs.
+- **Earlier R01–R05 evidence**: 58 files under `<SWPC project root>/evidence/perf03r-20261206-handover/`, listed with SHA256 in its `manifest.json`. Reuse it only for its recorded source.
 - **Exact-HEAD Hosted CI** run IDs, rulesets, review threads and mergeability are recorded in the PR description's Gate 2 preflight.
