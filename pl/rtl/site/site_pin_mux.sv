@@ -51,16 +51,17 @@ module site_pin_mux #(
     // Only the SPI diagnostic copy crosses the variable-clock boundary.
     // Capture the endpoint levels before the pad-dependent combinational
     // routing network. No synchronization delay in actual pad actuation.
-    logic [3:0] spi_oe_status;
+    // MISO (endpoint 8) is input-only; sample SCK/MOSI/CS exclusively.
+    logic [2:0] spi_oe_status;
     generate if (SAMPLE_SPI_OE && ENABLE_SPI) begin : g_spi_oe_status
-        (* ASYNC_REG = "TRUE" *) logic [3:0] oe_meta, oe_sync;
+        (* ASYNC_REG = "TRUE" *) logic [2:0] oe_meta, oe_sync;
         always_ff @(posedge clk) begin
             if (!rst_n) begin oe_meta <= 0; oe_sync <= 0; end
-            else begin oe_meta <= engine_oe[9:6]; oe_sync <= oe_meta; end
+            else begin oe_meta <= {engine_oe[9], engine_oe[7:6]}; oe_sync <= oe_meta; end
         end
         assign spi_oe_status = oe_sync;
     end else begin : g_spi_oe_direct
-        assign spi_oe_status = engine_oe[9:6];
+        assign spi_oe_status = {engine_oe[9], engine_oe[7:6]};
     end endgenerate
 
     assign route_busy = state_q != IDLE;
@@ -180,7 +181,7 @@ module site_pin_mux #(
                         case (endpoint)
                             4'd6: pad_oe_status[p] = spi_oe_status[0];
                             4'd7: pad_oe_status[p] = spi_oe_status[1];
-                            4'd9: pad_oe_status[p] = spi_oe_status[3];
+                            4'd9: pad_oe_status[p] = spi_oe_status[2];
                             4'd0: pad_oe_status[p] = engine_oe[0];
                             4'd1: pad_oe_status[p] = engine_oe[1];
                             4'd2: pad_oe_status[p] = engine_oe[2];
