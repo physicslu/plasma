@@ -563,3 +563,51 @@ def test_source_only_catalog_repository_is_absent_from_staged_product(tmp_path: 
     subprocess.run([sys.executable, "-I", "-B", "-c",
                     f"import sys; sys.path.insert(0, {str(source)!r}); exec({probe!r})"],
                    cwd=tmp_path, check=True, timeout=30)
+
+
+def test_split_namespace_package_source_and_artifacts(tmp_path: Path, monkeypatch):
+    import zipapp
+    tool = runtime._wheelhouse_tool()
+    project = tmp_path / "software/python"
+    gateway = project / "plasma_web"
+    catalog = tmp_path / "controller/storage/src/plasma_web/catalog_probe"
+    gateway.mkdir(parents=True)
+    catalog.mkdir(parents=True)
+    (gateway / "gateway.py").write_text("value = 40\n")
+    (catalog / "__init__.py").write_text("from ..gateway import value\nresult = value + 2\n")
+    (project / "README.md").write_text("fixture\n")
+    (project / "pyproject.toml").write_text(
+        '[project]\nname = "probe"\nversion = "1.0"\nreadme = "README.md"\n'
+        '[tool.setuptools]\npackages = ["plasma_web", "plasma_web.catalog_probe"]\n'
+        '[tool.setuptools.package-dir]\n'
+        '"plasma_web.catalog_probe" = "../../controller/storage/src/plasma_web/catalog_probe"\n')
+    monkeypatch.setattr(tool, "ENGINEERING_ONLY_MODULES", ())
+    sources = tool.package_sources(project)
+    roots = tool.package_source_roots(sources)
+    assert set(roots) == {str(project), str(catalog.parents[1])}
+    assert json.loads(runtime._python_source_roots(tmp_path)) == roots
+    probe = "from plasma_web.catalog_probe import result; assert result == 42"
+    subprocess.run([sys.executable, "-I", "-B", "-c",
+                    f"import sys; sys.path[:0] = {roots!r}; {probe}"], cwd=tmp_path, check=True)
+    staged = tmp_path / "staged"
+    tool.stage_product_source(project, staged)
+    assert (staged / "plasma_web/catalog_probe/__init__.py").read_bytes() == (catalog / "__init__.py").read_bytes()
+    assert not (staged / "plasma_web/__init__.py").exists()
+    subprocess.run([sys.executable, "-I", "-B", "-c",
+                    f"import sys; sys.path.insert(0, {str(staged)!r}); {probe}"], cwd=tmp_path, check=True)
+    app = tmp_path / "app"
+    app.mkdir()
+    for name in ("plasma_web", "plasma_web.catalog_probe", "plasma_web.gateway"):
+        runtime._copy_traced_module(name, sources, app)
+    (app / "__main__.py").write_text(probe + "\n")
+    archive = tmp_path / "probe.pyz"
+    zipapp.create_archive(app, archive)
+    subprocess.run([sys.executable, "-I", "-B", str(archive)], cwd=tmp_path, check=True)
+    # The original root must not retain an importable shadow of the moved child.
+    (gateway / "catalog_probe.py").write_text("result = -1\n")
+    with pytest.raises(ValueError, match="duplicate package source"):
+        tool.package_sources(project)
+    (gateway / "catalog_probe.py").unlink()
+    (gateway / "__init__.py").touch()
+    with pytest.raises(ValueError, match="invalid package source"):
+        tool.package_sources(project)

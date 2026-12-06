@@ -255,20 +255,41 @@ def package_sources(project: Path) -> dict[str, Path]:
     repo = project.parent.parent if mapping else project
     result = {}
     for package in packages:
-        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", package):
+        parts = package.split(".")
+        if (len(parts) > 2 or not all(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", part) for part in parts)
+                or (len(parts) == 2 and (parts[0] not in packages or package not in mapping))):
             raise ValueError("unsupported package layout for product build")
-        relative = mapping.get(package, package)
+        logical = Path(*parts)
+        relative = mapping.get(package, logical.as_posix())
         if not isinstance(relative, str) or Path(relative).is_absolute():
             raise ValueError(f"invalid relative package source: {package}")
         candidate = project / relative
         resolved = candidate.resolve()
-        if (not resolved.is_relative_to(repo) or resolved.name != package
-                or candidate.is_symlink() or not (resolved / "__init__.py").is_file()):
+        namespace = any(name.startswith(package + ".") for name in packages)
+        if (not resolved.is_relative_to(repo) or resolved.parts[-len(parts):] != tuple(parts)
+                or candidate.is_symlink() or not resolved.is_dir()
+                or (namespace and (resolved / "__init__.py").exists())
+                or (not namespace and not (resolved / "__init__.py").is_file())):
             raise ValueError(f"invalid package source: {package}")
-        if resolved != project / package and (project / package).exists():
+        if resolved != project / logical and (project / logical).exists():
             raise ValueError(f"duplicate package source: {package}")
         result[package] = resolved
+    for package, directory in result.items():
+        if any(directory.is_relative_to(other) or other.is_relative_to(directory)
+               for name, other in result.items() if name != package):
+            raise ValueError(f"overlapping package source: {package}")
+        if "." in package:
+            parent, child = package.split(".")
+            if (directory.parent / "__init__.py").exists():
+                raise ValueError(f"namespace portion must not contain __init__.py: {package}")
+            if ((result[parent] / child).exists() or (result[parent] / (child + ".py")).exists()
+                    or (directory.parent / (child + ".py")).exists()):
+                raise ValueError(f"duplicate package source: {package}")
     return result
+
+
+def package_source_roots(sources: dict[str, Path]) -> list[str]:
+    return list(dict.fromkeys(str(path.parents[name.count(".")]) for name, path in sources.items()))
 
 
 def stage_product_source(project: Path, source: Path) -> None:
@@ -291,8 +312,10 @@ def stage_product_source(project: Path, source: Path) -> None:
         (source / "pyproject.toml").write_text(text, encoding="utf-8")
     else:
         shutil.copyfile(manifest, source / "pyproject.toml")
-    for package, directory in sources.items():
-        shutil.copytree(directory, source / package,
+    # Copy parent before its separately mapped child. copytree refuses an
+    # existing destination, so no child can silently overwrite another source.
+    for package, directory in sorted(sources.items(), key=lambda item: item[0].count(".")):
+        shutil.copytree(directory, source.joinpath(*package.split(".")),
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"))
     for relative in ENGINEERING_ONLY_MODULES:
         (source / relative).unlink()

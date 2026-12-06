@@ -249,8 +249,8 @@ def _export_committed_trees(repo_root: Path, destination: Path, trees: Sequence[
 
 
 def _python_source_roots(repo_root: Path) -> str:
-    sources = _wheelhouse_tool().package_sources(repo_root / "software/python")
-    return json.dumps(list(dict.fromkeys(str(path.parent) for path in sources.values())))
+    tool = _wheelhouse_tool()
+    return json.dumps(tool.package_source_roots(tool.package_sources(repo_root / "software/python")))
 
 
 def publish_catalog(repo_root: Path, target: Path) -> str:
@@ -334,6 +334,32 @@ def _copy_device_selector_catalog(repo_root: Path, files: Sequence[str], destina
         shutil.copyfile(source, target)
 
 
+def _copy_traced_module(module: str, sources: dict[str, Path], app_root: Path) -> None:
+    parts = module.split(".")
+    relative = Path(*parts)
+    # Resolve the most specific explicitly mapped package, not merely the
+    # first segment. A native namespace parent has no source __init__.py.
+    for length in range(len(parts), 0, -1):
+        package = ".".join(parts[:length])
+        if package in sources:
+            candidate = sources[package].joinpath(*parts[length:])
+            break
+    else:
+        raise RuntimePackagingError(f"unknown traced module: {module}")
+    package_init = candidate / "__init__.py"
+    if package_init.is_file():
+        source = package_init
+        target = app_root / relative / "__init__.py"
+    elif candidate.is_dir() and any(name.startswith(module + ".") for name in sources):
+        (app_root / relative).mkdir(parents=True, exist_ok=True)
+        return
+    else:
+        source = candidate.with_suffix(".py")
+        target = app_root / relative.with_suffix(".py")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, target)
+
+
 def _build_manager_zipapp(repo_root: Path, destination: Path, artifact: Path, revision: str) -> tuple[str, str]:
     sources = _wheelhouse_tool().package_sources(repo_root / "software/python")
     manager_source = sources["plasma_manager"]
@@ -346,18 +372,7 @@ def _build_manager_zipapp(repo_root: Path, destination: Path, artifact: Path, re
         shutil.copytree(manager_source, app_root / "plasma_manager")
         trace = _trace_device_selector(repo_root, artifact, revision)
         for module in trace["modules"]:
-            package, *parts = str(module).split(".")
-            relative = Path(package, *parts)
-            candidate = sources[package].joinpath(*parts)
-            package_init = candidate / "__init__.py"
-            if package_init.is_file():
-                source = package_init
-                target = app_root / relative / "__init__.py"
-            else:
-                source = candidate.with_suffix(".py")
-                target = app_root / relative.with_suffix(".py")
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source, target)
+            _copy_traced_module(str(module), sources, app_root)
         _copy_device_selector_catalog(
             Path(str(trace["canonical_root"])), trace["files"], destination.parent / MANAGER_CATALOG_DIR
         )

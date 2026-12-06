@@ -227,8 +227,9 @@ def controller_inputs(repo, component, resolved=None):
         paths.append("software/python/" + config["project"]["readme"])
         for package, directory in tool.package_sources(project).items():
             prefix = directory.relative_to(repo.resolve()).as_posix()
-            omitted = [name[len(package)+1:] for name in tool.ENGINEERING_ONLY_MODULES
-                       if name.startswith(package + "/")]
+            logical = package.replace(".", "/")
+            omitted = [name[len(logical)+1:] for name in tool.ENGINEERING_ONLY_MODULES
+                       if name.startswith(logical + "/")]
             paths.extend(prefix + "/" + name for name, record in
                          tree_records(directory, excluded=omitted, ignore_python_cache=True).items()
                          if not record.get("directory"))
@@ -330,11 +331,13 @@ def verify_component(payload, component, repo=ROOT, inputs=None, source_sha=None
                 "invalid Catalog revision identity")
         # Invoke the existing read-only product schema, integrity and revision
         # verifier. Never activate or replace an existing Manager database.
+        tool = load_script(repo / "controller/utilities/install/control-station-wheelhouse.py", "component_catalog_verify_sources")
+        roots = tool.package_source_roots(tool.package_sources(repo / "software/python"))
         subprocess.run([sys.executable, "-I", "-B", "-c",
-                        "import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); "
+                        "import json, sys; from pathlib import Path; sys.path[:0] = json.loads(sys.argv[1]); "
                         "from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository; "
                         "CatalogSqliteShadowRepository(Path(sys.argv[2])).read_product_snapshot(expected_revision=sys.argv[3])",
-                        str(repo / "software/python"), str(payload / "product.sqlite3"),
+                        json.dumps(roots), str(payload / "product.sqlite3"),
                         metadata["revision_sha256"]], check=True)
     elif component == CONSOLE:
         tool = load_script(repo / "controller/packaging/tools/control-station-runtime.py", "component_console_verify")
