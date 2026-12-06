@@ -872,7 +872,12 @@ module multi_protocol_native_tb;
         bit native = HAS_UART || HAS_SPI || HAS_IIC;
         int e;
         $display("NATIVE_SIM_SUITE V3 routing, atomic commit, safety, disabled protocol, DECERR, reset");
-        for (int s = 1; s <= SITES; s++) site_up(s);
+        for (int s = 1; s <= SITES; s++) begin
+            site_up(s);
+            // site_up soft-resets AXI IIC to its 100 kHz generated default.
+            // Reapply the selected per-Site profile before V3 traffic.
+            if (HAS_IIC) iic_configure_rate(s,site_iic_rate(s));
+        end
         // (a) Route changes are refused while the native lease or SWD owns the Site.
         if (native) begin
             wr_rejected(g + 'h100, id[31:0], 5'h04, "SHADOW while leased");
