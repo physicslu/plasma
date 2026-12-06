@@ -4740,5 +4740,3499 @@
       "Indexed manual tables are not byte-attested visual evidence.",
       "No promotion from category mapping or noinit."
     ]
+  },
+  "manufacturer_pin_source": {
+    "repository": "STMicroelectronics/STM32_open_pin_data",
+    "commit": "45c04599e2e0a788c5ed9b6218dc5a28a36041f7",
+    "tree_complete": true,
+    "filename_candidate_count": 113,
+    "matched_unique_files": 105,
+    "match_counts": {
+      "0": 24,
+      "1": 336
+    },
+    "rows": [
+      {
+        "icpn": "STM32L010C6T6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L010C6Tx.xml",
+            "git_blob_sha1": "7326b63870e6b2438f3290b6173d396c87f4950c"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L010C6T6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L010C6Tx.xml",
+            "git_blob_sha1": "7326b63870e6b2438f3290b6173d396c87f4950c"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L010F4P6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L010F4Px.xml",
+            "git_blob_sha1": "87932a87d351400363df7d7c2f6a5c6ba5e938da"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L010F4P6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L010F4Px.xml",
+            "git_blob_sha1": "87932a87d351400363df7d7c2f6a5c6ba5e938da"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L010K4T6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L010K4Tx.xml",
+            "git_blob_sha1": "c364d8ccec36d92946536886e98d963cde59202f"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L010K4T6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L010K4Tx.xml",
+            "git_blob_sha1": "c364d8ccec36d92946536886e98d963cde59202f"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L010K8T6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L010K8Tx.xml",
+            "git_blob_sha1": "fc47e1c4f5aeaabe3c09ebaf263ffa9da3da5ab4"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L010K8T6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L010K8Tx.xml",
+            "git_blob_sha1": "fc47e1c4f5aeaabe3c09ebaf263ffa9da3da5ab4"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L010R8T6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L010R8Tx.xml",
+            "git_blob_sha1": "2fde007504780f0603c4c128a601999c1aaa3360"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L010R8T6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L010R8Tx.xml",
+            "git_blob_sha1": "2fde007504780f0603c4c128a601999c1aaa3360"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L010RBT6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L010RBTx.xml",
+            "git_blob_sha1": "72db97e4869440e5027959a593fff01c8d3a10e2"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L010RBT6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L010RBTx.xml",
+            "git_blob_sha1": "72db97e4869440e5027959a593fff01c8d3a10e2"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L011D3P6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L011D(3-4)Px.xml",
+            "git_blob_sha1": "e0d510b427fa1ffdee70517dd83c0f75d136692a"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L011D3P6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L011D(3-4)Px.xml",
+            "git_blob_sha1": "e0d510b427fa1ffdee70517dd83c0f75d136692a"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L011D4P6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L011D(3-4)Px.xml",
+            "git_blob_sha1": "e0d510b427fa1ffdee70517dd83c0f75d136692a"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L011D4P6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L011D(3-4)Px.xml",
+            "git_blob_sha1": "e0d510b427fa1ffdee70517dd83c0f75d136692a"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L011D4P7",
+        "candidates": [
+          {
+            "path": "mcu/STM32L011D(3-4)Px.xml",
+            "git_blob_sha1": "e0d510b427fa1ffdee70517dd83c0f75d136692a"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L011E3Y6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L011E(3-4)Yx.xml",
+            "git_blob_sha1": "30a93613d00c55b9064dccbfef58f97c75d04fe1"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L011E4Y6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L011E(3-4)Yx.xml",
+            "git_blob_sha1": "30a93613d00c55b9064dccbfef58f97c75d04fe1"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L011F3P6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L011F(3-4)Px.xml",
+            "git_blob_sha1": "2e2c588b07e6a0fa880d1e7292f92affb7fd8d60"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L011F3P6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L011F(3-4)Px.xml",
+            "git_blob_sha1": "2e2c588b07e6a0fa880d1e7292f92affb7fd8d60"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L011F3U3TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L011F(3-4)Ux.xml",
+            "git_blob_sha1": "0c0ad844904b3a752af0052a84ed9ee20f702c0b"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L011F3U6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L011F(3-4)Ux.xml",
+            "git_blob_sha1": "0c0ad844904b3a752af0052a84ed9ee20f702c0b"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L011F4P6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L011F(3-4)Px.xml",
+            "git_blob_sha1": "2e2c588b07e6a0fa880d1e7292f92affb7fd8d60"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L011F4P6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L011F(3-4)Px.xml",
+            "git_blob_sha1": "2e2c588b07e6a0fa880d1e7292f92affb7fd8d60"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L011F4U3TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L011F(3-4)Ux.xml",
+            "git_blob_sha1": "0c0ad844904b3a752af0052a84ed9ee20f702c0b"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L011F4U6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L011F(3-4)Ux.xml",
+            "git_blob_sha1": "0c0ad844904b3a752af0052a84ed9ee20f702c0b"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L011G3U6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L011G(3-4)Ux.xml",
+            "git_blob_sha1": "3ddb5eaf2a0c14bbaa0f755445507c03ec1591da"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L011G3U6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L011G(3-4)Ux.xml",
+            "git_blob_sha1": "3ddb5eaf2a0c14bbaa0f755445507c03ec1591da"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L011G3U7",
+        "candidates": [
+          {
+            "path": "mcu/STM32L011G(3-4)Ux.xml",
+            "git_blob_sha1": "3ddb5eaf2a0c14bbaa0f755445507c03ec1591da"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L011G4U6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L011G(3-4)Ux.xml",
+            "git_blob_sha1": "3ddb5eaf2a0c14bbaa0f755445507c03ec1591da"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L011G4U6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L011G(3-4)Ux.xml",
+            "git_blob_sha1": "3ddb5eaf2a0c14bbaa0f755445507c03ec1591da"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L011G4U7",
+        "candidates": [
+          {
+            "path": "mcu/STM32L011G(3-4)Ux.xml",
+            "git_blob_sha1": "3ddb5eaf2a0c14bbaa0f755445507c03ec1591da"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L011K3U6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L011K(3-4)Ux.xml",
+            "git_blob_sha1": "1bea8a05e90bb1312ef553eb3611020f1d9e000a"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L011K4T6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L011K(3-4)Tx.xml",
+            "git_blob_sha1": "c2e4b4c80f433382f0775410bb7fd7cb4de70bdb"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L011K4T6D",
+        "candidates": [],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L011K4T6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L011K(3-4)Tx.xml",
+            "git_blob_sha1": "c2e4b4c80f433382f0775410bb7fd7cb4de70bdb"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L011K4U3",
+        "candidates": [
+          {
+            "path": "mcu/STM32L011K(3-4)Ux.xml",
+            "git_blob_sha1": "1bea8a05e90bb1312ef553eb3611020f1d9e000a"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L011K4U3TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L011K(3-4)Ux.xml",
+            "git_blob_sha1": "1bea8a05e90bb1312ef553eb3611020f1d9e000a"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L011K4U6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L011K(3-4)Ux.xml",
+            "git_blob_sha1": "1bea8a05e90bb1312ef553eb3611020f1d9e000a"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L011K4U6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L011K(3-4)Ux.xml",
+            "git_blob_sha1": "1bea8a05e90bb1312ef553eb3611020f1d9e000a"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L021D4P6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L021D4Px.xml",
+            "git_blob_sha1": "04b8d8225ed6cf1ee9d06933f7563ddeefd776ac"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L021D4P7",
+        "candidates": [
+          {
+            "path": "mcu/STM32L021D4Px.xml",
+            "git_blob_sha1": "04b8d8225ed6cf1ee9d06933f7563ddeefd776ac"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L021D4P7D",
+        "candidates": [],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L021D4P7DTR",
+        "candidates": [],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L021D4P7TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L021D4Px.xml",
+            "git_blob_sha1": "04b8d8225ed6cf1ee9d06933f7563ddeefd776ac"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L021F4U6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L021F4Ux.xml",
+            "git_blob_sha1": "8f787a826c80e87ebe13f31f1d35cbd48582ffc9"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L021G4U6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L021G4Ux.xml",
+            "git_blob_sha1": "781e20b6efd4f18cc56a2a1c2076b1423d8b455f"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L021K4T6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L021K4Tx.xml",
+            "git_blob_sha1": "846ee7d023da7c057433d9f05a52987a50be57f5"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031C4T6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031C(4-6)Tx.xml",
+            "git_blob_sha1": "3a179d72580617cc91a450ee99de2820bbd1ea3b"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031C4T6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031C(4-6)Tx.xml",
+            "git_blob_sha1": "3a179d72580617cc91a450ee99de2820bbd1ea3b"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031C4U6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031C(4-6)Ux.xml",
+            "git_blob_sha1": "e4bb1ff42bf355df306cd371b3993283a87b1075"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031C6T6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031C(4-6)Tx.xml",
+            "git_blob_sha1": "3a179d72580617cc91a450ee99de2820bbd1ea3b"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031C6T6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031C(4-6)Tx.xml",
+            "git_blob_sha1": "3a179d72580617cc91a450ee99de2820bbd1ea3b"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031C6T7",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031C(4-6)Tx.xml",
+            "git_blob_sha1": "3a179d72580617cc91a450ee99de2820bbd1ea3b"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031C6T7D",
+        "candidates": [],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031C6U3",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031C(4-6)Ux.xml",
+            "git_blob_sha1": "e4bb1ff42bf355df306cd371b3993283a87b1075"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031C6U6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031C(4-6)Ux.xml",
+            "git_blob_sha1": "e4bb1ff42bf355df306cd371b3993283a87b1075"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031C6U6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031C(4-6)Ux.xml",
+            "git_blob_sha1": "e4bb1ff42bf355df306cd371b3993283a87b1075"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031E4Y6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031E(4-6)Yx.xml",
+            "git_blob_sha1": "8805f5c4afd1a14b6cee376a6904ff4671ab4580"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031E6Y6DTR",
+        "candidates": [],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031E6Y6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031E(4-6)Yx.xml",
+            "git_blob_sha1": "8805f5c4afd1a14b6cee376a6904ff4671ab4580"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031F4P3",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031F(4-6)Px.xml",
+            "git_blob_sha1": "b82d10c426c053cc7737a094c4b594360f0295dd"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031F4P3TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031F(4-6)Px.xml",
+            "git_blob_sha1": "b82d10c426c053cc7737a094c4b594360f0295dd"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031F4P6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031F(4-6)Px.xml",
+            "git_blob_sha1": "b82d10c426c053cc7737a094c4b594360f0295dd"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031F6P6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031F(4-6)Px.xml",
+            "git_blob_sha1": "b82d10c426c053cc7737a094c4b594360f0295dd"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031F6P6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031F(4-6)Px.xml",
+            "git_blob_sha1": "b82d10c426c053cc7737a094c4b594360f0295dd"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031F6P7",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031F(4-6)Px.xml",
+            "git_blob_sha1": "b82d10c426c053cc7737a094c4b594360f0295dd"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031F6P7TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031F(4-6)Px.xml",
+            "git_blob_sha1": "b82d10c426c053cc7737a094c4b594360f0295dd"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031G4U3",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031G(4-6)Ux.xml",
+            "git_blob_sha1": "de35f0346d441154878856744b183043107766ed"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031G4U3TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031G(4-6)Ux.xml",
+            "git_blob_sha1": "de35f0346d441154878856744b183043107766ed"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031G4U6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031G(4-6)Ux.xml",
+            "git_blob_sha1": "de35f0346d441154878856744b183043107766ed"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031G4U6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031G(4-6)Ux.xml",
+            "git_blob_sha1": "de35f0346d441154878856744b183043107766ed"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031G6U3",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031G(4-6)Ux.xml",
+            "git_blob_sha1": "de35f0346d441154878856744b183043107766ed"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031G6U3TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031G(4-6)Ux.xml",
+            "git_blob_sha1": "de35f0346d441154878856744b183043107766ed"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031G6U6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031G(4-6)Ux.xml",
+            "git_blob_sha1": "de35f0346d441154878856744b183043107766ed"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031G6U6S",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031G6UxS.xml",
+            "git_blob_sha1": "8d0efd5b87721caf11a28fbe7bc39676505357eb"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031G6U6STR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031G6UxS.xml",
+            "git_blob_sha1": "8d0efd5b87721caf11a28fbe7bc39676505357eb"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031G6U6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031G(4-6)Ux.xml",
+            "git_blob_sha1": "de35f0346d441154878856744b183043107766ed"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031G6U7",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031G(4-6)Ux.xml",
+            "git_blob_sha1": "de35f0346d441154878856744b183043107766ed"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031G6U7S",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031G6UxS.xml",
+            "git_blob_sha1": "8d0efd5b87721caf11a28fbe7bc39676505357eb"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031G6U7STR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031G6UxS.xml",
+            "git_blob_sha1": "8d0efd5b87721caf11a28fbe7bc39676505357eb"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031G6U7TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031G(4-6)Ux.xml",
+            "git_blob_sha1": "de35f0346d441154878856744b183043107766ed"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031K4U6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031K(4-6)Ux.xml",
+            "git_blob_sha1": "e45449bbf4c178223fec034a3d2ad21b5a0edb69"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031K4U6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031K(4-6)Ux.xml",
+            "git_blob_sha1": "e45449bbf4c178223fec034a3d2ad21b5a0edb69"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031K4U7",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031K(4-6)Ux.xml",
+            "git_blob_sha1": "e45449bbf4c178223fec034a3d2ad21b5a0edb69"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031K6T3",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031K(4-6)Tx.xml",
+            "git_blob_sha1": "548f37d62996e30a770bddd0510f40fa3e7557e9"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031K6T3TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031K(4-6)Tx.xml",
+            "git_blob_sha1": "548f37d62996e30a770bddd0510f40fa3e7557e9"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031K6T6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031K(4-6)Tx.xml",
+            "git_blob_sha1": "548f37d62996e30a770bddd0510f40fa3e7557e9"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031K6T6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031K(4-6)Tx.xml",
+            "git_blob_sha1": "548f37d62996e30a770bddd0510f40fa3e7557e9"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031K6T7",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031K(4-6)Tx.xml",
+            "git_blob_sha1": "548f37d62996e30a770bddd0510f40fa3e7557e9"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031K6U3",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031K(4-6)Ux.xml",
+            "git_blob_sha1": "e45449bbf4c178223fec034a3d2ad21b5a0edb69"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031K6U3TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031K(4-6)Ux.xml",
+            "git_blob_sha1": "e45449bbf4c178223fec034a3d2ad21b5a0edb69"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031K6U6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031K(4-6)Ux.xml",
+            "git_blob_sha1": "e45449bbf4c178223fec034a3d2ad21b5a0edb69"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031K6U6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031K(4-6)Ux.xml",
+            "git_blob_sha1": "e45449bbf4c178223fec034a3d2ad21b5a0edb69"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L031K6U7",
+        "candidates": [
+          {
+            "path": "mcu/STM32L031K(4-6)Ux.xml",
+            "git_blob_sha1": "e45449bbf4c178223fec034a3d2ad21b5a0edb69"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L041C6T6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L041C(4-6)Tx.xml",
+            "git_blob_sha1": "01f980e4bf3c2cb1a9d166058d7eb942700e9bd6"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L041C6T7",
+        "candidates": [
+          {
+            "path": "mcu/STM32L041C(4-6)Tx.xml",
+            "git_blob_sha1": "01f980e4bf3c2cb1a9d166058d7eb942700e9bd6"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L041C6U6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L041C6Ux.xml",
+            "git_blob_sha1": "8042317cb198c08be928ab0a39e2a79dfb44918e"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L041E6Y6DTR",
+        "candidates": [],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L041E6Y6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L041E6Yx.xml",
+            "git_blob_sha1": "071c29d0f9b8f0177c2cb820a14f138be841b8aa"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L041F6P7",
+        "candidates": [
+          {
+            "path": "mcu/STM32L041F6Px.xml",
+            "git_blob_sha1": "1277ebcf57e4cbb25aeec4a018ce94c05cce7254"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L041G6U6STR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L041G6UxS.xml",
+            "git_blob_sha1": "4ee1ca5d164c9135653d301e9039b674933f2aff"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L041G6U7",
+        "candidates": [
+          {
+            "path": "mcu/STM32L041G6Ux.xml",
+            "git_blob_sha1": "c0df93b7259f5eea63fdc2f874dfb21d424b5451"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L041K6T7",
+        "candidates": [
+          {
+            "path": "mcu/STM32L041K6Tx.xml",
+            "git_blob_sha1": "47c88444fd5ed3842e5a315fe4fb1a9edf52ad60"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L041K6U6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L041K6Ux.xml",
+            "git_blob_sha1": "123f4741a75613fedaf555b735c35d688333803d"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L041K6U6D",
+        "candidates": [],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L041K6U6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L041K6Ux.xml",
+            "git_blob_sha1": "123f4741a75613fedaf555b735c35d688333803d"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L041K6U7",
+        "candidates": [
+          {
+            "path": "mcu/STM32L041K6Ux.xml",
+            "git_blob_sha1": "123f4741a75613fedaf555b735c35d688333803d"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L051C6T6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L051C(6-8)Tx.xml",
+            "git_blob_sha1": "3036e42edbad156f3f8d714940f081a62bf8dacd"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L051C6T6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L051C(6-8)Tx.xml",
+            "git_blob_sha1": "3036e42edbad156f3f8d714940f081a62bf8dacd"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L051C6U6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L051C(6-8)Ux.xml",
+            "git_blob_sha1": "e0b053d244b1e945fa383df42aca805afb730086"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L051C8T3",
+        "candidates": [
+          {
+            "path": "mcu/STM32L051C(6-8)Tx.xml",
+            "git_blob_sha1": "3036e42edbad156f3f8d714940f081a62bf8dacd"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L051C8T6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L051C(6-8)Tx.xml",
+            "git_blob_sha1": "3036e42edbad156f3f8d714940f081a62bf8dacd"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L051C8T6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L051C(6-8)Tx.xml",
+            "git_blob_sha1": "3036e42edbad156f3f8d714940f081a62bf8dacd"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L051C8T7",
+        "candidates": [
+          {
+            "path": "mcu/STM32L051C(6-8)Tx.xml",
+            "git_blob_sha1": "3036e42edbad156f3f8d714940f081a62bf8dacd"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L051C8T7TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L051C(6-8)Tx.xml",
+            "git_blob_sha1": "3036e42edbad156f3f8d714940f081a62bf8dacd"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L051C8U6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L051C(6-8)Ux.xml",
+            "git_blob_sha1": "e0b053d244b1e945fa383df42aca805afb730086"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L051K6T6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L051K(6-8)Tx.xml",
+            "git_blob_sha1": "e88b645da9c2dd7e671058a146cff997cbfb470f"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L051K6T6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L051K(6-8)Tx.xml",
+            "git_blob_sha1": "e88b645da9c2dd7e671058a146cff997cbfb470f"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L051K6U6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L051K(6-8)Ux.xml",
+            "git_blob_sha1": "d631d4f4b23684bf70f343c3fe8699cbdc3a7c73"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L051K6U6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L051K(6-8)Ux.xml",
+            "git_blob_sha1": "d631d4f4b23684bf70f343c3fe8699cbdc3a7c73"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L051K8T6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L051K(6-8)Tx.xml",
+            "git_blob_sha1": "e88b645da9c2dd7e671058a146cff997cbfb470f"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L051K8T6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L051K(6-8)Tx.xml",
+            "git_blob_sha1": "e88b645da9c2dd7e671058a146cff997cbfb470f"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L051K8T7",
+        "candidates": [
+          {
+            "path": "mcu/STM32L051K(6-8)Tx.xml",
+            "git_blob_sha1": "e88b645da9c2dd7e671058a146cff997cbfb470f"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L051K8U3",
+        "candidates": [
+          {
+            "path": "mcu/STM32L051K(6-8)Ux.xml",
+            "git_blob_sha1": "d631d4f4b23684bf70f343c3fe8699cbdc3a7c73"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L051K8U3TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L051K(6-8)Ux.xml",
+            "git_blob_sha1": "d631d4f4b23684bf70f343c3fe8699cbdc3a7c73"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L051K8U6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L051K(6-8)Ux.xml",
+            "git_blob_sha1": "d631d4f4b23684bf70f343c3fe8699cbdc3a7c73"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L051K8U6DTR",
+        "candidates": [],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L051K8U6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L051K(6-8)Ux.xml",
+            "git_blob_sha1": "d631d4f4b23684bf70f343c3fe8699cbdc3a7c73"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L051K8U7",
+        "candidates": [
+          {
+            "path": "mcu/STM32L051K(6-8)Ux.xml",
+            "git_blob_sha1": "d631d4f4b23684bf70f343c3fe8699cbdc3a7c73"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L051K8U7TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L051K(6-8)Ux.xml",
+            "git_blob_sha1": "d631d4f4b23684bf70f343c3fe8699cbdc3a7c73"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L051R6H6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L051R(6-8)Hx.xml",
+            "git_blob_sha1": "d137d5f3db3e28f69df87bcaf5040ce19e9fa05e"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L051R6T6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L051R(6-8)Tx.xml",
+            "git_blob_sha1": "e257839419f4b9c134092a0985e741a7c0402251"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L051R8H6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L051R(6-8)Hx.xml",
+            "git_blob_sha1": "d137d5f3db3e28f69df87bcaf5040ce19e9fa05e"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L051R8H6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L051R(6-8)Hx.xml",
+            "git_blob_sha1": "d137d5f3db3e28f69df87bcaf5040ce19e9fa05e"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L051R8H7",
+        "candidates": [
+          {
+            "path": "mcu/STM32L051R(6-8)Hx.xml",
+            "git_blob_sha1": "d137d5f3db3e28f69df87bcaf5040ce19e9fa05e"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L051R8T6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L051R(6-8)Tx.xml",
+            "git_blob_sha1": "e257839419f4b9c134092a0985e741a7c0402251"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L051R8T6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L051R(6-8)Tx.xml",
+            "git_blob_sha1": "e257839419f4b9c134092a0985e741a7c0402251"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L051R8T7",
+        "candidates": [
+          {
+            "path": "mcu/STM32L051R(6-8)Tx.xml",
+            "git_blob_sha1": "e257839419f4b9c134092a0985e741a7c0402251"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L051T6Y6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L051T(6-8)Yx.xml",
+            "git_blob_sha1": "b12c9f388bab65f954fbb04c9c8fb859e1da0ee8"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L051T8Y6DTR",
+        "candidates": [],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L051T8Y6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L051T(6-8)Yx.xml",
+            "git_blob_sha1": "b12c9f388bab65f954fbb04c9c8fb859e1da0ee8"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L051T8Y7DTR",
+        "candidates": [],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L052C6T6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L052C(6-8)Tx.xml",
+            "git_blob_sha1": "19007bb2379ad614fa2153c86d9c577c24b504b7"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L052C6U6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L052C(6-8)Ux.xml",
+            "git_blob_sha1": "229397a2f5e3d7749705b8e12883b7b8d8bbaadf"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L052C8T6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L052C(6-8)Tx.xml",
+            "git_blob_sha1": "19007bb2379ad614fa2153c86d9c577c24b504b7"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L052C8T6D",
+        "candidates": [],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L052C8T6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L052C(6-8)Tx.xml",
+            "git_blob_sha1": "19007bb2379ad614fa2153c86d9c577c24b504b7"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L052C8T7",
+        "candidates": [
+          {
+            "path": "mcu/STM32L052C(6-8)Tx.xml",
+            "git_blob_sha1": "19007bb2379ad614fa2153c86d9c577c24b504b7"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L052C8U6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L052C(6-8)Ux.xml",
+            "git_blob_sha1": "229397a2f5e3d7749705b8e12883b7b8d8bbaadf"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L052K6T6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L052K(6-8)Tx.xml",
+            "git_blob_sha1": "ebe4c33af01d52a2c2b6445db66f7223ecbe98bb"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L052K6U6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L052K(6-8)Ux.xml",
+            "git_blob_sha1": "e3d8ae499d73d8e5a6a792bf75b5600516e38530"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L052K6U6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L052K(6-8)Ux.xml",
+            "git_blob_sha1": "e3d8ae499d73d8e5a6a792bf75b5600516e38530"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L052K6U7",
+        "candidates": [
+          {
+            "path": "mcu/STM32L052K(6-8)Ux.xml",
+            "git_blob_sha1": "e3d8ae499d73d8e5a6a792bf75b5600516e38530"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L052K8T6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L052K(6-8)Tx.xml",
+            "git_blob_sha1": "ebe4c33af01d52a2c2b6445db66f7223ecbe98bb"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L052K8T6D",
+        "candidates": [],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L052K8T6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L052K(6-8)Tx.xml",
+            "git_blob_sha1": "ebe4c33af01d52a2c2b6445db66f7223ecbe98bb"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L052K8T7",
+        "candidates": [
+          {
+            "path": "mcu/STM32L052K(6-8)Tx.xml",
+            "git_blob_sha1": "ebe4c33af01d52a2c2b6445db66f7223ecbe98bb"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L052K8U3",
+        "candidates": [
+          {
+            "path": "mcu/STM32L052K(6-8)Ux.xml",
+            "git_blob_sha1": "e3d8ae499d73d8e5a6a792bf75b5600516e38530"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L052K8U3TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L052K(6-8)Ux.xml",
+            "git_blob_sha1": "e3d8ae499d73d8e5a6a792bf75b5600516e38530"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L052K8U6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L052K(6-8)Ux.xml",
+            "git_blob_sha1": "e3d8ae499d73d8e5a6a792bf75b5600516e38530"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L052K8U6D",
+        "candidates": [],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L052K8U6DTR",
+        "candidates": [],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L052K8U6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L052K(6-8)Ux.xml",
+            "git_blob_sha1": "e3d8ae499d73d8e5a6a792bf75b5600516e38530"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L052R6H6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L052R(6-8)Hx.xml",
+            "git_blob_sha1": "4311109c7a8dc4b50e6c83c39e31dfab3008e209"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L052R6T6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L052R(6-8)Tx.xml",
+            "git_blob_sha1": "bc27f7d8694a18a4fc1702c08a685d7bc44a90c1"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L052R8H6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L052R(6-8)Hx.xml",
+            "git_blob_sha1": "4311109c7a8dc4b50e6c83c39e31dfab3008e209"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L052R8T6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L052R(6-8)Tx.xml",
+            "git_blob_sha1": "bc27f7d8694a18a4fc1702c08a685d7bc44a90c1"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L052R8T7",
+        "candidates": [
+          {
+            "path": "mcu/STM32L052R(6-8)Tx.xml",
+            "git_blob_sha1": "bc27f7d8694a18a4fc1702c08a685d7bc44a90c1"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L052T6Y6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L052T(6-8)Yx.xml",
+            "git_blob_sha1": "f772f551fa519fb4477940c1b5f04cdda923456e"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L052T6Y7TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L052T(6-8)Yx.xml",
+            "git_blob_sha1": "f772f551fa519fb4477940c1b5f04cdda923456e"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L052T8F6DTR",
+        "candidates": [],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L052T8Y6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L052T(6-8)Yx.xml",
+            "git_blob_sha1": "f772f551fa519fb4477940c1b5f04cdda923456e"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L052T8Y7TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L052T(6-8)Yx.xml",
+            "git_blob_sha1": "f772f551fa519fb4477940c1b5f04cdda923456e"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L053C6T6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L053C(6-8)Tx.xml",
+            "git_blob_sha1": "b2e765f05a25f8db322f772fc6207d75db0811e9"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L053C6T6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L053C(6-8)Tx.xml",
+            "git_blob_sha1": "b2e765f05a25f8db322f772fc6207d75db0811e9"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L053C6T7",
+        "candidates": [
+          {
+            "path": "mcu/STM32L053C(6-8)Tx.xml",
+            "git_blob_sha1": "b2e765f05a25f8db322f772fc6207d75db0811e9"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L053C6U6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L053C(6-8)Ux.xml",
+            "git_blob_sha1": "2ed7825e5f83c61328ada972c68ed08b06568924"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L053C8T3",
+        "candidates": [
+          {
+            "path": "mcu/STM32L053C(6-8)Tx.xml",
+            "git_blob_sha1": "b2e765f05a25f8db322f772fc6207d75db0811e9"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L053C8T6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L053C(6-8)Tx.xml",
+            "git_blob_sha1": "b2e765f05a25f8db322f772fc6207d75db0811e9"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L053C8T6D",
+        "candidates": [],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L053C8T6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L053C(6-8)Tx.xml",
+            "git_blob_sha1": "b2e765f05a25f8db322f772fc6207d75db0811e9"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L053C8T7",
+        "candidates": [
+          {
+            "path": "mcu/STM32L053C(6-8)Tx.xml",
+            "git_blob_sha1": "b2e765f05a25f8db322f772fc6207d75db0811e9"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L053C8U6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L053C(6-8)Ux.xml",
+            "git_blob_sha1": "2ed7825e5f83c61328ada972c68ed08b06568924"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L053C8U6D",
+        "candidates": [],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L053C8U6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L053C(6-8)Ux.xml",
+            "git_blob_sha1": "2ed7825e5f83c61328ada972c68ed08b06568924"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L053R6H6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L053R(6-8)Hx.xml",
+            "git_blob_sha1": "96a52fdac68fa9d710d862ad10fe7b0fd02c484b"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L053R6T6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L053R(6-8)Tx.xml",
+            "git_blob_sha1": "edceada0f361d0dec8579edf892578cfce8b8bbf"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L053R6T6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L053R(6-8)Tx.xml",
+            "git_blob_sha1": "edceada0f361d0dec8579edf892578cfce8b8bbf"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L053R8H6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L053R(6-8)Hx.xml",
+            "git_blob_sha1": "96a52fdac68fa9d710d862ad10fe7b0fd02c484b"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L053R8H6D",
+        "candidates": [],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L053R8T3",
+        "candidates": [
+          {
+            "path": "mcu/STM32L053R(6-8)Tx.xml",
+            "git_blob_sha1": "edceada0f361d0dec8579edf892578cfce8b8bbf"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L053R8T6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L053R(6-8)Tx.xml",
+            "git_blob_sha1": "edceada0f361d0dec8579edf892578cfce8b8bbf"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L053R8T6D",
+        "candidates": [],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L053R8T6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L053R(6-8)Tx.xml",
+            "git_blob_sha1": "edceada0f361d0dec8579edf892578cfce8b8bbf"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L053R8T7",
+        "candidates": [
+          {
+            "path": "mcu/STM32L053R(6-8)Tx.xml",
+            "git_blob_sha1": "edceada0f361d0dec8579edf892578cfce8b8bbf"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L062C8U6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L062C8Ux.xml",
+            "git_blob_sha1": "2534f7dd4393a1b920942d568fef92de176e2775"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L062K8T6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L062K8Tx.xml",
+            "git_blob_sha1": "203f5baee7dca6a363ac268d296f79f9cec4a3dc"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L062K8U6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L062K8Ux.xml",
+            "git_blob_sha1": "9496c2335dfb3b7aefff2f4568ef189e539ddfe4"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L063C8T6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L063C8Tx.xml",
+            "git_blob_sha1": "42b7692e165340c63ba9613fc60e5d04b0ebf012"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L063C8U6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L063C8Ux.xml",
+            "git_blob_sha1": "3ef022d9d404aac20afa5f7de4e31f03adff1ca3"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L063R8T6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L063R8Tx.xml",
+            "git_blob_sha1": "f93799955a8eaa61f69143fdb174cf24344bcbab"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L063R8T6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L063R8Tx.xml",
+            "git_blob_sha1": "f93799955a8eaa61f69143fdb174cf24344bcbab"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L063R8T7",
+        "candidates": [
+          {
+            "path": "mcu/STM32L063R8Tx.xml",
+            "git_blob_sha1": "f93799955a8eaa61f69143fdb174cf24344bcbab"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071C8T6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071C8Tx.xml",
+            "git_blob_sha1": "be7c2b0f8246df3ad243bc3bd515fa3842978ddf"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071C8T6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071C8Tx.xml",
+            "git_blob_sha1": "be7c2b0f8246df3ad243bc3bd515fa3842978ddf"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071C8T7",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071C8Tx.xml",
+            "git_blob_sha1": "be7c2b0f8246df3ad243bc3bd515fa3842978ddf"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071C8U6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071C8Ux.xml",
+            "git_blob_sha1": "e92b76f62c8b434b4c18a66a60f53122d1a246c0"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071CBT3",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071C(B-Z)Tx.xml",
+            "git_blob_sha1": "ae989936aa0934b6f4d1e81a282afde9c3edd353"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071CBT3TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071C(B-Z)Tx.xml",
+            "git_blob_sha1": "ae989936aa0934b6f4d1e81a282afde9c3edd353"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071CBT6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071C(B-Z)Tx.xml",
+            "git_blob_sha1": "ae989936aa0934b6f4d1e81a282afde9c3edd353"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071CBT6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071C(B-Z)Tx.xml",
+            "git_blob_sha1": "ae989936aa0934b6f4d1e81a282afde9c3edd353"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071CBT7",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071C(B-Z)Tx.xml",
+            "git_blob_sha1": "ae989936aa0934b6f4d1e81a282afde9c3edd353"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071CBU6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071C(B-Z)Ux.xml",
+            "git_blob_sha1": "96bd2959588ec8df8312f9f285a40652988c5d90"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071CBU6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071C(B-Z)Ux.xml",
+            "git_blob_sha1": "96bd2959588ec8df8312f9f285a40652988c5d90"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071CBY6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071C(B-Z)Yx.xml",
+            "git_blob_sha1": "32c6e2180775566c49ee5f3b71ae4ee766f3eecb"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071CZT3",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071C(B-Z)Tx.xml",
+            "git_blob_sha1": "ae989936aa0934b6f4d1e81a282afde9c3edd353"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071CZT3TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071C(B-Z)Tx.xml",
+            "git_blob_sha1": "ae989936aa0934b6f4d1e81a282afde9c3edd353"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071CZT6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071C(B-Z)Tx.xml",
+            "git_blob_sha1": "ae989936aa0934b6f4d1e81a282afde9c3edd353"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071CZT6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071C(B-Z)Tx.xml",
+            "git_blob_sha1": "ae989936aa0934b6f4d1e81a282afde9c3edd353"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071CZT7",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071C(B-Z)Tx.xml",
+            "git_blob_sha1": "ae989936aa0934b6f4d1e81a282afde9c3edd353"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071CZT7TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071C(B-Z)Tx.xml",
+            "git_blob_sha1": "ae989936aa0934b6f4d1e81a282afde9c3edd353"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071CZU6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071C(B-Z)Ux.xml",
+            "git_blob_sha1": "96bd2959588ec8df8312f9f285a40652988c5d90"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071CZU6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071C(B-Z)Ux.xml",
+            "git_blob_sha1": "96bd2959588ec8df8312f9f285a40652988c5d90"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071CZY6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071C(B-Z)Yx.xml",
+            "git_blob_sha1": "32c6e2180775566c49ee5f3b71ae4ee766f3eecb"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071K8U3",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071K8Ux.xml",
+            "git_blob_sha1": "fa988b474349fc71c9f1f91f79cd9a1aecc65ad7"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071K8U6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071K8Ux.xml",
+            "git_blob_sha1": "fa988b474349fc71c9f1f91f79cd9a1aecc65ad7"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071K8U6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071K8Ux.xml",
+            "git_blob_sha1": "fa988b474349fc71c9f1f91f79cd9a1aecc65ad7"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071KBT6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071K(B-Z)Tx.xml",
+            "git_blob_sha1": "b30265f9f26afccdea4adadbe03bff5a9bea75ca"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071KBT6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071K(B-Z)Tx.xml",
+            "git_blob_sha1": "b30265f9f26afccdea4adadbe03bff5a9bea75ca"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071KBU3",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071K(B-Z)Ux.xml",
+            "git_blob_sha1": "61bf875eaee6ddb8af6347437221f7da47022426"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071KBU3TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071K(B-Z)Ux.xml",
+            "git_blob_sha1": "61bf875eaee6ddb8af6347437221f7da47022426"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071KBU6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071K(B-Z)Ux.xml",
+            "git_blob_sha1": "61bf875eaee6ddb8af6347437221f7da47022426"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071KBU6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071K(B-Z)Ux.xml",
+            "git_blob_sha1": "61bf875eaee6ddb8af6347437221f7da47022426"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071KZT6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071K(B-Z)Tx.xml",
+            "git_blob_sha1": "b30265f9f26afccdea4adadbe03bff5a9bea75ca"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071KZU3",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071K(B-Z)Ux.xml",
+            "git_blob_sha1": "61bf875eaee6ddb8af6347437221f7da47022426"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071KZU6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071K(B-Z)Ux.xml",
+            "git_blob_sha1": "61bf875eaee6ddb8af6347437221f7da47022426"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071KZU6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071K(B-Z)Ux.xml",
+            "git_blob_sha1": "61bf875eaee6ddb8af6347437221f7da47022426"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071RBH6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071R(B-Z)Hx.xml",
+            "git_blob_sha1": "489c764ce17e53df9f70bac224feb6a4f3c7431b"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071RBH6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071R(B-Z)Hx.xml",
+            "git_blob_sha1": "489c764ce17e53df9f70bac224feb6a4f3c7431b"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071RBH7",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071R(B-Z)Hx.xml",
+            "git_blob_sha1": "489c764ce17e53df9f70bac224feb6a4f3c7431b"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071RBH7TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071R(B-Z)Hx.xml",
+            "git_blob_sha1": "489c764ce17e53df9f70bac224feb6a4f3c7431b"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071RBT6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071R(B-Z)Tx.xml",
+            "git_blob_sha1": "3641a4efed23b659617845ee60cf6ecee3769eb8"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071RBT6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071R(B-Z)Tx.xml",
+            "git_blob_sha1": "3641a4efed23b659617845ee60cf6ecee3769eb8"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071RBT7",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071R(B-Z)Tx.xml",
+            "git_blob_sha1": "3641a4efed23b659617845ee60cf6ecee3769eb8"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071RZH6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071R(B-Z)Hx.xml",
+            "git_blob_sha1": "489c764ce17e53df9f70bac224feb6a4f3c7431b"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071RZH6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071R(B-Z)Hx.xml",
+            "git_blob_sha1": "489c764ce17e53df9f70bac224feb6a4f3c7431b"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071RZT6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071R(B-Z)Tx.xml",
+            "git_blob_sha1": "3641a4efed23b659617845ee60cf6ecee3769eb8"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071RZT6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071R(B-Z)Tx.xml",
+            "git_blob_sha1": "3641a4efed23b659617845ee60cf6ecee3769eb8"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071V8T6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071V8Tx.xml",
+            "git_blob_sha1": "96a2c700b9fbd2b26dc34053521612c6d34a2070"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071V8T6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071V8Tx.xml",
+            "git_blob_sha1": "96a2c700b9fbd2b26dc34053521612c6d34a2070"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071VBT6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071V(B-Z)Tx.xml",
+            "git_blob_sha1": "3a27439b354a66a3b24f2e3ff7bb86a9ebf33966"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071VBT6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071V(B-Z)Tx.xml",
+            "git_blob_sha1": "3a27439b354a66a3b24f2e3ff7bb86a9ebf33966"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L071VZT6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L071V(B-Z)Tx.xml",
+            "git_blob_sha1": "3a27439b354a66a3b24f2e3ff7bb86a9ebf33966"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072CBT6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072C(B-Z)Tx.xml",
+            "git_blob_sha1": "18abdf224732061b8c464c11f48907878d1c9600"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072CBT6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072C(B-Z)Tx.xml",
+            "git_blob_sha1": "18abdf224732061b8c464c11f48907878d1c9600"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072CBU6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072C(B-Z)Ux.xml",
+            "git_blob_sha1": "bddcb47ffefac89c33f7a047d769f23499a08c39"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072CBY6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072C(B-Z)Yx.xml",
+            "git_blob_sha1": "c2f93b78c180a3b6facb818e57223bd1c0e6f253"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072CZT6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072C(B-Z)Tx.xml",
+            "git_blob_sha1": "18abdf224732061b8c464c11f48907878d1c9600"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072CZT6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072C(B-Z)Tx.xml",
+            "git_blob_sha1": "18abdf224732061b8c464c11f48907878d1c9600"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072CZT7",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072C(B-Z)Tx.xml",
+            "git_blob_sha1": "18abdf224732061b8c464c11f48907878d1c9600"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072CZT7TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072C(B-Z)Tx.xml",
+            "git_blob_sha1": "18abdf224732061b8c464c11f48907878d1c9600"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072CZU6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072C(B-Z)Ux.xml",
+            "git_blob_sha1": "bddcb47ffefac89c33f7a047d769f23499a08c39"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072CZU6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072C(B-Z)Ux.xml",
+            "git_blob_sha1": "bddcb47ffefac89c33f7a047d769f23499a08c39"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072CZY3TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072C(B-Z)Yx.xml",
+            "git_blob_sha1": "c2f93b78c180a3b6facb818e57223bd1c0e6f253"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072CZY6DTR",
+        "candidates": [],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072CZY6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072C(B-Z)Yx.xml",
+            "git_blob_sha1": "c2f93b78c180a3b6facb818e57223bd1c0e6f253"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072KBU3",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072K(B-Z)Ux.xml",
+            "git_blob_sha1": "6b48ba457a5403900b9bbd2747470c665a70ad55"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072KBU3TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072K(B-Z)Ux.xml",
+            "git_blob_sha1": "6b48ba457a5403900b9bbd2747470c665a70ad55"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072KBU6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072K(B-Z)Ux.xml",
+            "git_blob_sha1": "6b48ba457a5403900b9bbd2747470c665a70ad55"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072KBU6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072K(B-Z)Ux.xml",
+            "git_blob_sha1": "6b48ba457a5403900b9bbd2747470c665a70ad55"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072KBU7",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072K(B-Z)Ux.xml",
+            "git_blob_sha1": "6b48ba457a5403900b9bbd2747470c665a70ad55"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072KBU7TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072K(B-Z)Ux.xml",
+            "git_blob_sha1": "6b48ba457a5403900b9bbd2747470c665a70ad55"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072KZT6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072K(B-Z)Tx.xml",
+            "git_blob_sha1": "ea74661ed7e942d466c7e65c64f442f9e9ebe530"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072KZU6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072K(B-Z)Ux.xml",
+            "git_blob_sha1": "6b48ba457a5403900b9bbd2747470c665a70ad55"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072KZU6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072K(B-Z)Ux.xml",
+            "git_blob_sha1": "6b48ba457a5403900b9bbd2747470c665a70ad55"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072KZU7",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072K(B-Z)Ux.xml",
+            "git_blob_sha1": "6b48ba457a5403900b9bbd2747470c665a70ad55"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072RBH6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072R(B-Z)Hx.xml",
+            "git_blob_sha1": "ab20d12fa51800b4aa31441b5ecbe783219ef049"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072RBH6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072R(B-Z)Hx.xml",
+            "git_blob_sha1": "ab20d12fa51800b4aa31441b5ecbe783219ef049"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072RBI6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072R(B-Z)Ix.xml",
+            "git_blob_sha1": "764120cc5a190e0fa3aae1ab5ad808043b5c1eb2"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072RBI6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072R(B-Z)Ix.xml",
+            "git_blob_sha1": "764120cc5a190e0fa3aae1ab5ad808043b5c1eb2"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072RBT3",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072R(B-Z)Tx.xml",
+            "git_blob_sha1": "a1a63ebaa858fe14b8e73dd9c2b54e66917ae728"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072RBT6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072R(B-Z)Tx.xml",
+            "git_blob_sha1": "a1a63ebaa858fe14b8e73dd9c2b54e66917ae728"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072RBT6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072R(B-Z)Tx.xml",
+            "git_blob_sha1": "a1a63ebaa858fe14b8e73dd9c2b54e66917ae728"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072RZH6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072R(B-Z)Hx.xml",
+            "git_blob_sha1": "ab20d12fa51800b4aa31441b5ecbe783219ef049"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072RZH6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072R(B-Z)Hx.xml",
+            "git_blob_sha1": "ab20d12fa51800b4aa31441b5ecbe783219ef049"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072RZI6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072R(B-Z)Ix.xml",
+            "git_blob_sha1": "764120cc5a190e0fa3aae1ab5ad808043b5c1eb2"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072RZI6D",
+        "candidates": [],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072RZI6DTR",
+        "candidates": [],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072RZI6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072R(B-Z)Ix.xml",
+            "git_blob_sha1": "764120cc5a190e0fa3aae1ab5ad808043b5c1eb2"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072RZT6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072R(B-Z)Tx.xml",
+            "git_blob_sha1": "a1a63ebaa858fe14b8e73dd9c2b54e66917ae728"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072RZT6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072R(B-Z)Tx.xml",
+            "git_blob_sha1": "a1a63ebaa858fe14b8e73dd9c2b54e66917ae728"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072V8I6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072V8Ix.xml",
+            "git_blob_sha1": "29563f65fc084e02244b4fb845bf3c389aa6f0ff"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072V8T6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072V8Tx.xml",
+            "git_blob_sha1": "6dd36610bd455d241aee4dfe8e5d3cfe3c1bf2a6"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072VBI6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072V(B-Z)Ix.xml",
+            "git_blob_sha1": "99b530f28e8b3e4dfdb5b6e7338e70201debd7f2"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072VBT6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072V(B-Z)Tx.xml",
+            "git_blob_sha1": "1b9b50317a5e6c01ef4e9dfce9bdeaa68143b302"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072VZI6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072V(B-Z)Ix.xml",
+            "git_blob_sha1": "99b530f28e8b3e4dfdb5b6e7338e70201debd7f2"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L072VZT6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L072V(B-Z)Tx.xml",
+            "git_blob_sha1": "1b9b50317a5e6c01ef4e9dfce9bdeaa68143b302"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L073CBT6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L073C(B-Z)Tx.xml",
+            "git_blob_sha1": "ed8be41664beaae1ef5e0d2ef9749bf4ddf4d0e7"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L073CBT6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L073C(B-Z)Tx.xml",
+            "git_blob_sha1": "ed8be41664beaae1ef5e0d2ef9749bf4ddf4d0e7"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L073CBU6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L073C(B-Z)Ux.xml",
+            "git_blob_sha1": "3fb752ff264862e115611c8f83ec16f830c840cc"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L073CZT3",
+        "candidates": [
+          {
+            "path": "mcu/STM32L073C(B-Z)Tx.xml",
+            "git_blob_sha1": "ed8be41664beaae1ef5e0d2ef9749bf4ddf4d0e7"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L073CZT6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L073C(B-Z)Tx.xml",
+            "git_blob_sha1": "ed8be41664beaae1ef5e0d2ef9749bf4ddf4d0e7"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L073CZU6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L073C(B-Z)Ux.xml",
+            "git_blob_sha1": "3fb752ff264862e115611c8f83ec16f830c840cc"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L073CZU6D",
+        "candidates": [],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L073CZY6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L073CZYx.xml",
+            "git_blob_sha1": "ad251174aa7f7fd3a8a52c4a5d50d766013d684d"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L073RBH6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L073R(B-Z)Hx.xml",
+            "git_blob_sha1": "1a6f5867d49227ebad9a323817e5efe829f92a52"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L073RBH6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L073R(B-Z)Hx.xml",
+            "git_blob_sha1": "1a6f5867d49227ebad9a323817e5efe829f92a52"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L073RBT6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L073R(B-Z)Tx.xml",
+            "git_blob_sha1": "5ae1445e728edc10a73bcb5257ace983c467a816"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L073RBT6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L073R(B-Z)Tx.xml",
+            "git_blob_sha1": "5ae1445e728edc10a73bcb5257ace983c467a816"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L073RBT7",
+        "candidates": [
+          {
+            "path": "mcu/STM32L073R(B-Z)Tx.xml",
+            "git_blob_sha1": "5ae1445e728edc10a73bcb5257ace983c467a816"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L073RZH6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L073R(B-Z)Hx.xml",
+            "git_blob_sha1": "1a6f5867d49227ebad9a323817e5efe829f92a52"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L073RZI6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L073RZIx.xml",
+            "git_blob_sha1": "ae55662c1d115be580f78a38adee8da803bc786d"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L073RZI6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L073RZIx.xml",
+            "git_blob_sha1": "ae55662c1d115be580f78a38adee8da803bc786d"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L073RZT3",
+        "candidates": [
+          {
+            "path": "mcu/STM32L073R(B-Z)Tx.xml",
+            "git_blob_sha1": "5ae1445e728edc10a73bcb5257ace983c467a816"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L073RZT6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L073R(B-Z)Tx.xml",
+            "git_blob_sha1": "5ae1445e728edc10a73bcb5257ace983c467a816"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L073RZT6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L073R(B-Z)Tx.xml",
+            "git_blob_sha1": "5ae1445e728edc10a73bcb5257ace983c467a816"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L073V8T6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L073V8Tx.xml",
+            "git_blob_sha1": "82abc0d6c28feacc4822329257f4eb1e0227346d"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L073VBT6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L073V(B-Z)Tx.xml",
+            "git_blob_sha1": "43bcdf0620b6ad13ebc25e5cf46c0ccb7eb40c73"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L073VBT6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L073V(B-Z)Tx.xml",
+            "git_blob_sha1": "43bcdf0620b6ad13ebc25e5cf46c0ccb7eb40c73"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L073VBT7",
+        "candidates": [
+          {
+            "path": "mcu/STM32L073V(B-Z)Tx.xml",
+            "git_blob_sha1": "43bcdf0620b6ad13ebc25e5cf46c0ccb7eb40c73"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L073VBT7TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L073V(B-Z)Tx.xml",
+            "git_blob_sha1": "43bcdf0620b6ad13ebc25e5cf46c0ccb7eb40c73"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L073VZI6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L073V(B-Z)Ix.xml",
+            "git_blob_sha1": "657e4b4e1744e862d61908b1ba45db30f15306c8"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L073VZI6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L073V(B-Z)Ix.xml",
+            "git_blob_sha1": "657e4b4e1744e862d61908b1ba45db30f15306c8"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L073VZT3",
+        "candidates": [
+          {
+            "path": "mcu/STM32L073V(B-Z)Tx.xml",
+            "git_blob_sha1": "43bcdf0620b6ad13ebc25e5cf46c0ccb7eb40c73"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L073VZT6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L073V(B-Z)Tx.xml",
+            "git_blob_sha1": "43bcdf0620b6ad13ebc25e5cf46c0ccb7eb40c73"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L073VZT6D",
+        "candidates": [],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L073VZT6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L073V(B-Z)Tx.xml",
+            "git_blob_sha1": "43bcdf0620b6ad13ebc25e5cf46c0ccb7eb40c73"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L081CBT6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L081C(B-Z)Tx.xml",
+            "git_blob_sha1": "fa88247b4eb26b13ae8c58efb3b8aca04e4095ec"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L081CBT6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L081C(B-Z)Tx.xml",
+            "git_blob_sha1": "fa88247b4eb26b13ae8c58efb3b8aca04e4095ec"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L081CZT6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L081C(B-Z)Tx.xml",
+            "git_blob_sha1": "fa88247b4eb26b13ae8c58efb3b8aca04e4095ec"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L081CZU6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L081CZUx.xml",
+            "git_blob_sha1": "1b8d0922c2a9ea8b7d9d002364056a982f3c0986"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L081KZT6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L081KZTx.xml",
+            "git_blob_sha1": "7fab4d08016e0a18cfb9bd04bfdaaa751c3ea750"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L081KZU6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L081KZUx.xml",
+            "git_blob_sha1": "5fc3642a6932296df0b6beb1f3a9187b7540a6f6"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L081KZU6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L081KZUx.xml",
+            "git_blob_sha1": "5fc3642a6932296df0b6beb1f3a9187b7540a6f6"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L082CZU6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L082CZUx.xml",
+            "git_blob_sha1": "8e54950993e810997fe50951c66fd9ecc9a98c73"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L082CZY3TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L082CZYx.xml",
+            "git_blob_sha1": "1e4a56a50ce1dc4fe77a3ab5975022c8d08a5aef"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L082CZY6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L082CZYx.xml",
+            "git_blob_sha1": "1e4a56a50ce1dc4fe77a3ab5975022c8d08a5aef"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L082KBU6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L082K(B-Z)Ux.xml",
+            "git_blob_sha1": "8630f3c8f8795d7374a37fd6d169107f5aae2401"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L082KZT6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L082K(B-Z)Tx.xml",
+            "git_blob_sha1": "b637ce16288c3f50f06d7ebb1ecd64cf7fec32e9"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L082KZU6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L082K(B-Z)Ux.xml",
+            "git_blob_sha1": "8630f3c8f8795d7374a37fd6d169107f5aae2401"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L082KZU6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L082K(B-Z)Ux.xml",
+            "git_blob_sha1": "8630f3c8f8795d7374a37fd6d169107f5aae2401"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L083CBT6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L083C(B-Z)Tx.xml",
+            "git_blob_sha1": "66e762753e371c55b15884caf0470ff716b86618"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L083CZT6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L083C(B-Z)Tx.xml",
+            "git_blob_sha1": "66e762753e371c55b15884caf0470ff716b86618"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L083CZT6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L083C(B-Z)Tx.xml",
+            "git_blob_sha1": "66e762753e371c55b15884caf0470ff716b86618"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L083CZU6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L083CZUx.xml",
+            "git_blob_sha1": "7aee36fd571001d098eedbbd95000f3067c8dd9f"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L083RBH6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L083R(B-Z)Hx.xml",
+            "git_blob_sha1": "000d717b8066d9ef546574b22d2e1e9c1ef3c004"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L083RBT6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L083R(B-Z)Tx.xml",
+            "git_blob_sha1": "08a6d250d62c0e338d9f6e9d788ba780ad23d7ab"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L083RZH3TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L083R(B-Z)Hx.xml",
+            "git_blob_sha1": "000d717b8066d9ef546574b22d2e1e9c1ef3c004"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L083RZH6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L083R(B-Z)Hx.xml",
+            "git_blob_sha1": "000d717b8066d9ef546574b22d2e1e9c1ef3c004"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L083RZT3TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L083R(B-Z)Tx.xml",
+            "git_blob_sha1": "08a6d250d62c0e338d9f6e9d788ba780ad23d7ab"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L083RZT6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L083R(B-Z)Tx.xml",
+            "git_blob_sha1": "08a6d250d62c0e338d9f6e9d788ba780ad23d7ab"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L083RZT6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L083R(B-Z)Tx.xml",
+            "git_blob_sha1": "08a6d250d62c0e338d9f6e9d788ba780ad23d7ab"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L083V8T6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L083V8Tx.xml",
+            "git_blob_sha1": "f6ebce86b07f7ef8e4bccb8b0c1dcaffa0075444"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L083VBT6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L083V(B-Z)Tx.xml",
+            "git_blob_sha1": "ad2c48a5540c61ae2252c8538d15f1c4c2f0ae06"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L083VBT6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L083V(B-Z)Tx.xml",
+            "git_blob_sha1": "ad2c48a5540c61ae2252c8538d15f1c4c2f0ae06"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L083VZI6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L083V(B-Z)Ix.xml",
+            "git_blob_sha1": "d9d76271212af6ef10f51b6d315fba9fbf6a4461"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L083VZT6",
+        "candidates": [
+          {
+            "path": "mcu/STM32L083V(B-Z)Tx.xml",
+            "git_blob_sha1": "ad2c48a5540c61ae2252c8538d15f1c4c2f0ae06"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      },
+      {
+        "icpn": "STM32L083VZT6TR",
+        "candidates": [
+          {
+            "path": "mcu/STM32L083V(B-Z)Tx.xml",
+            "git_blob_sha1": "ad2c48a5540c61ae2252c8538d15f1c4c2f0ae06"
+          }
+        ],
+        "status": "PIN_CONTENT_NOT_REVIEWED"
+      }
+    ],
+    "scope": "Filename matching only; D suffix excluded unless supported by official applicability; not pin qualification."
   }
 }
