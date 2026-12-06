@@ -87,7 +87,9 @@ jobs:
           python-version: "3.12"
       - name: Select only missing or changed routes
         id: plan
-        run: python scripts/ci/openocd-route-qualification.py --plan | tee -a "$GITHUB_OUTPUT"
+        run: |
+          set -euo pipefail
+          python scripts/ci/openocd-route-qualification.py --plan | tee -a "$GITHUB_OUTPUT"
 
   unified-engine-software-qualification:
     # ADR-0011: Host-only software qualification runs on the formal, pinned

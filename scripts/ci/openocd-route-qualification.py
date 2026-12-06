@@ -71,7 +71,7 @@ def require(ok, reason):
 
 def blob(path):
     raw = (ROOT / path).read_bytes()
-    return hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\\0" + raw).hexdigest()
+    return hashlib.sha1(b"blob " + str(len(raw)).encode() + bytes([0]) + raw).hexdigest()
 
 def inputs(route):
     test, *extra = ROUTES[route]
