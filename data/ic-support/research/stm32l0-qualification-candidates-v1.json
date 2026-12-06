@@ -23751,5 +23751,5625 @@
       ],
       "observation": "D option for documented L021 and L062 means VDD 1.65–3.6 V, BOR disabled; do not automatically transfer across exact variants."
     }
+  },
+  "errata_review": {
+    "status": "VISUAL_TABLE_1_2_AND_SYSTEM_SUMMARY_REVIEWED_BYTES_NOT_ATTESTED",
+    "documents": {
+      "ES0483": {
+        "revision": 3,
+        "url": "https://www.st.com/resource/en/errata_sheet/es0483-stm32l010xx-device-errata-stmicroelectronics.pdf",
+        "series": {
+          "STM32L010": "D3 K4 F4 C6 R8 K8 RB"
+        },
+        "rev_by_capacity": {
+          "8": [
+            "0x1008"
+          ],
+          "16": [
+            "0x1008"
+          ],
+          "32": [
+            "0x2018"
+          ],
+          "64": [
+            "0x1008"
+          ],
+          "128": [
+            "0x2008"
+          ]
+        },
+        "route_notes": [
+          "Section 2.1.3: BOOT_MODE indication limitation for x3/x4; do not infer boot state from this field.",
+          "Section 2.1.7: dual-bank boot interrupt limitation listed for revision Z column of xB; bank behavior remains separately under review."
+        ],
+        "reviewed_pages": [
+          1,
+          2
+        ]
+      },
+      "ES0332": {
+        "revision": 6,
+        "url": "https://www.st.com/resource/en/errata_sheet/es0332-stm32l011xxl021xx-device-errata-stmicroelectronics.pdf",
+        "series": {
+          "STM32L011": "K4 K3 G4 G3 F4 F3 E4 E3 D4 D3",
+          "STM32L021": "K4 G4 F4 D4"
+        },
+        "rev_by_series": {
+          "STM32L011": [
+            "0x1000"
+          ],
+          "STM32L021": [
+            "0x1008"
+          ]
+        },
+        "route_notes": [
+          "Section 2.1.4 BOOT_MODE indication unreliable; 2.1.5 SPI bootloader TSSOP14 NSS synchronization, not ordinary SWD E/P/V.",
+          "Section 2.8.1 IWDG reset issue on A; reset path must not depend on watchdog."
+        ],
+        "reviewed_pages": [
+          1,
+          2
+        ]
+      },
+      "ES0322": {
+        "revision": 5,
+        "url": "https://www.st.com/resource/en/errata_sheet/es0322-stm32l031xxl041xx-device-errata-stmicroelectronics.pdf",
+        "series": {
+          "STM32L031": "G4 K4 C4 E4 F4 G6 K6 C6 E6 F6",
+          "STM32L041": "C6 E6 F6 G6 K6"
+        },
+        "revs": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "route_notes": [
+          "Section 2.1.7 revision A SRAM capacity limited to 4 KiB; default 2 KiB work area is within size but loader path not proved; noinit zero work area proves only config.",
+          "Section 2.1.2 flash power-down wake issue on A; cold-reset halted route and preconditions to be reviewed."
+        ],
+        "reviewed_pages": [
+          1,
+          2
+        ]
+      },
+      "ES0251": {
+        "revision": 6,
+        "url": "https://www.st.com/resource/en/errata_sheet/es0251-stm32l05xxxl06xxx-device-errata-stmicroelectronics.pdf",
+        "series": {
+          "STM32L051": "C6 K6 R6 T6 C8 K8 R8 T8",
+          "STM32L052": "C6 K6 R6 T6 C8 K8 R8 T8",
+          "STM32L053": "C6 R6 C8 R8",
+          "STM32L062": "C8 K8 T8",
+          "STM32L063": "C8 R8"
+        },
+        "revs": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "route_notes": [
+          "Section 2.1.2 revision A RDP1-to-RDP0 mass erase is unreliable; other erase/write operations explicitly not impacted. Limit ordinary E/P/V to already-unprotected devices; do not unlock RDP or touch EEPROM/options.",
+          "Section 2.1.5 flash power-down wake issue on A/Z; review reset and halt preconditions."
+        ],
+        "reviewed_pages": [
+          1,
+          2
+        ]
+      },
+      "ES0292": {
+        "revision": 8,
+        "url": "https://www.st.com/resource/en/errata_sheet/es0292-stm32l07xxxl08xxx-device-errata-stmicroelectronics.pdf",
+        "series": {
+          "STM32L071": "C8 V8 K8 CB VB RB KB CZ VZ RZ KZ",
+          "STM32L072": "V8 VB RB CB KB VZ RZ CZ KZ",
+          "STM32L073": "V8 VB RB CB VZ RZ CZ",
+          "STM32L081": "CB CZ KZ",
+          "STM32L082": "KB KZ CZ",
+          "STM32L083": "V8 VB RB CB CZ VZ RZ"
+        },
+        "revs": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "route_notes": [
+          "Section 2.1.8 BFB2 boot selection issue on A/B and 2.1.9 interrupt masking in dual-bank boot on all listed revisions; no BFB2 option writes or reset-run assumption.",
+          "Section 2.1.2 flash power-down wake issue on A; review halted route."
+        ],
+        "reviewed_pages": [
+          1,
+          2
+        ]
+      }
+    },
+    "rows": [
+      {
+        "icpn": "STM32L010C6T6",
+        "base_device": "STM32L010C6",
+        "document": "ES0483",
+        "document_revision": 3,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L010C6T6TR",
+        "base_device": "STM32L010C6",
+        "document": "ES0483",
+        "document_revision": 3,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L010F4P6",
+        "base_device": "STM32L010F4",
+        "document": "ES0483",
+        "document_revision": 3,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L010F4P6TR",
+        "base_device": "STM32L010F4",
+        "document": "ES0483",
+        "document_revision": 3,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L010K4T6",
+        "base_device": "STM32L010K4",
+        "document": "ES0483",
+        "document_revision": 3,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L010K4T6TR",
+        "base_device": "STM32L010K4",
+        "document": "ES0483",
+        "document_revision": 3,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L010K8T6",
+        "base_device": "STM32L010K8",
+        "document": "ES0483",
+        "document_revision": 3,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L010K8T6TR",
+        "base_device": "STM32L010K8",
+        "document": "ES0483",
+        "document_revision": 3,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L010R8T6",
+        "base_device": "STM32L010R8",
+        "document": "ES0483",
+        "document_revision": 3,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L010R8T6TR",
+        "base_device": "STM32L010R8",
+        "document": "ES0483",
+        "document_revision": 3,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L010RBT6",
+        "base_device": "STM32L010RB",
+        "document": "ES0483",
+        "document_revision": 3,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L010RBT6TR",
+        "base_device": "STM32L010RB",
+        "document": "ES0483",
+        "document_revision": 3,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L011D3P6",
+        "base_device": "STM32L011D3",
+        "document": "ES0332",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L011D3P6TR",
+        "base_device": "STM32L011D3",
+        "document": "ES0332",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L011D4P6",
+        "base_device": "STM32L011D4",
+        "document": "ES0332",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L011D4P6TR",
+        "base_device": "STM32L011D4",
+        "document": "ES0332",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L011D4P7",
+        "base_device": "STM32L011D4",
+        "document": "ES0332",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L011E3Y6TR",
+        "base_device": "STM32L011E3",
+        "document": "ES0332",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L011E4Y6TR",
+        "base_device": "STM32L011E4",
+        "document": "ES0332",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L011F3P6",
+        "base_device": "STM32L011F3",
+        "document": "ES0332",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L011F3P6TR",
+        "base_device": "STM32L011F3",
+        "document": "ES0332",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L011F3U3TR",
+        "base_device": "STM32L011F3",
+        "document": "ES0332",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L011F3U6TR",
+        "base_device": "STM32L011F3",
+        "document": "ES0332",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L011F4P6",
+        "base_device": "STM32L011F4",
+        "document": "ES0332",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L011F4P6TR",
+        "base_device": "STM32L011F4",
+        "document": "ES0332",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L011F4U3TR",
+        "base_device": "STM32L011F4",
+        "document": "ES0332",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L011F4U6TR",
+        "base_device": "STM32L011F4",
+        "document": "ES0332",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L011G3U6",
+        "base_device": "STM32L011G3",
+        "document": "ES0332",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L011G3U6TR",
+        "base_device": "STM32L011G3",
+        "document": "ES0332",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L011G3U7",
+        "base_device": "STM32L011G3",
+        "document": "ES0332",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L011G4U6",
+        "base_device": "STM32L011G4",
+        "document": "ES0332",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L011G4U6TR",
+        "base_device": "STM32L011G4",
+        "document": "ES0332",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L011G4U7",
+        "base_device": "STM32L011G4",
+        "document": "ES0332",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L011K3U6",
+        "base_device": "STM32L011K3",
+        "document": "ES0332",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L011K4T6",
+        "base_device": "STM32L011K4",
+        "document": "ES0332",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L011K4T6D",
+        "base_device": "STM32L011K4",
+        "document": "ES0332",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L011K4T6TR",
+        "base_device": "STM32L011K4",
+        "document": "ES0332",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L011K4U3",
+        "base_device": "STM32L011K4",
+        "document": "ES0332",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L011K4U3TR",
+        "base_device": "STM32L011K4",
+        "document": "ES0332",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L011K4U6",
+        "base_device": "STM32L011K4",
+        "document": "ES0332",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L011K4U6TR",
+        "base_device": "STM32L011K4",
+        "document": "ES0332",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L021D4P6",
+        "base_device": "STM32L021D4",
+        "document": "ES0332",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L021D4P7",
+        "base_device": "STM32L021D4",
+        "document": "ES0332",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L021D4P7D",
+        "base_device": "STM32L021D4",
+        "document": "ES0332",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L021D4P7DTR",
+        "base_device": "STM32L021D4",
+        "document": "ES0332",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L021D4P7TR",
+        "base_device": "STM32L021D4",
+        "document": "ES0332",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L021F4U6TR",
+        "base_device": "STM32L021F4",
+        "document": "ES0332",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L021G4U6",
+        "base_device": "STM32L021G4",
+        "document": "ES0332",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L021K4T6",
+        "base_device": "STM32L021K4",
+        "document": "ES0332",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031C4T6",
+        "base_device": "STM32L031C4",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031C4T6TR",
+        "base_device": "STM32L031C4",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031C4U6",
+        "base_device": "STM32L031C4",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031C6T6",
+        "base_device": "STM32L031C6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031C6T6TR",
+        "base_device": "STM32L031C6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031C6T7",
+        "base_device": "STM32L031C6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031C6T7D",
+        "base_device": "STM32L031C6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031C6U3",
+        "base_device": "STM32L031C6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031C6U6",
+        "base_device": "STM32L031C6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031C6U6TR",
+        "base_device": "STM32L031C6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031E4Y6TR",
+        "base_device": "STM32L031E4",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031E6Y6DTR",
+        "base_device": "STM32L031E6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031E6Y6TR",
+        "base_device": "STM32L031E6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031F4P3",
+        "base_device": "STM32L031F4",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031F4P3TR",
+        "base_device": "STM32L031F4",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031F4P6",
+        "base_device": "STM32L031F4",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031F6P6",
+        "base_device": "STM32L031F6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031F6P6TR",
+        "base_device": "STM32L031F6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031F6P7",
+        "base_device": "STM32L031F6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031F6P7TR",
+        "base_device": "STM32L031F6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031G4U3",
+        "base_device": "STM32L031G4",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031G4U3TR",
+        "base_device": "STM32L031G4",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031G4U6",
+        "base_device": "STM32L031G4",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031G4U6TR",
+        "base_device": "STM32L031G4",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031G6U3",
+        "base_device": "STM32L031G6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031G6U3TR",
+        "base_device": "STM32L031G6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031G6U6",
+        "base_device": "STM32L031G6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031G6U6S",
+        "base_device": "STM32L031G6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031G6U6STR",
+        "base_device": "STM32L031G6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031G6U6TR",
+        "base_device": "STM32L031G6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031G6U7",
+        "base_device": "STM32L031G6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031G6U7S",
+        "base_device": "STM32L031G6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031G6U7STR",
+        "base_device": "STM32L031G6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031G6U7TR",
+        "base_device": "STM32L031G6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031K4U6",
+        "base_device": "STM32L031K4",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031K4U6TR",
+        "base_device": "STM32L031K4",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031K4U7",
+        "base_device": "STM32L031K4",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031K6T3",
+        "base_device": "STM32L031K6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031K6T3TR",
+        "base_device": "STM32L031K6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031K6T6",
+        "base_device": "STM32L031K6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031K6T6TR",
+        "base_device": "STM32L031K6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031K6T7",
+        "base_device": "STM32L031K6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031K6U3",
+        "base_device": "STM32L031K6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031K6U3TR",
+        "base_device": "STM32L031K6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031K6U6",
+        "base_device": "STM32L031K6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031K6U6TR",
+        "base_device": "STM32L031K6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L031K6U7",
+        "base_device": "STM32L031K6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L041C6T6TR",
+        "base_device": "STM32L041C6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L041C6T7",
+        "base_device": "STM32L041C6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L041C6U6",
+        "base_device": "STM32L041C6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L041E6Y6DTR",
+        "base_device": "STM32L041E6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L041E6Y6TR",
+        "base_device": "STM32L041E6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L041F6P7",
+        "base_device": "STM32L041F6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L041G6U6STR",
+        "base_device": "STM32L041G6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L041G6U7",
+        "base_device": "STM32L041G6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L041K6T7",
+        "base_device": "STM32L041K6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L041K6U6",
+        "base_device": "STM32L041K6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L041K6U6D",
+        "base_device": "STM32L041K6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L041K6U6TR",
+        "base_device": "STM32L041K6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L041K6U7",
+        "base_device": "STM32L041K6",
+        "document": "ES0322",
+        "document_revision": 5,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008",
+          "0x2018"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L051C6T6",
+        "base_device": "STM32L051C6",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L051C6T6TR",
+        "base_device": "STM32L051C6",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L051C6U6",
+        "base_device": "STM32L051C6",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L051C8T3",
+        "base_device": "STM32L051C8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L051C8T6",
+        "base_device": "STM32L051C8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L051C8T6TR",
+        "base_device": "STM32L051C8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L051C8T7",
+        "base_device": "STM32L051C8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L051C8T7TR",
+        "base_device": "STM32L051C8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L051C8U6",
+        "base_device": "STM32L051C8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L051K6T6",
+        "base_device": "STM32L051K6",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L051K6T6TR",
+        "base_device": "STM32L051K6",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L051K6U6",
+        "base_device": "STM32L051K6",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L051K6U6TR",
+        "base_device": "STM32L051K6",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L051K8T6",
+        "base_device": "STM32L051K8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L051K8T6TR",
+        "base_device": "STM32L051K8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L051K8T7",
+        "base_device": "STM32L051K8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L051K8U3",
+        "base_device": "STM32L051K8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L051K8U3TR",
+        "base_device": "STM32L051K8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L051K8U6",
+        "base_device": "STM32L051K8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L051K8U6DTR",
+        "base_device": "STM32L051K8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L051K8U6TR",
+        "base_device": "STM32L051K8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L051K8U7",
+        "base_device": "STM32L051K8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L051K8U7TR",
+        "base_device": "STM32L051K8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L051R6H6",
+        "base_device": "STM32L051R6",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L051R6T6",
+        "base_device": "STM32L051R6",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L051R8H6",
+        "base_device": "STM32L051R8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L051R8H6TR",
+        "base_device": "STM32L051R8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L051R8H7",
+        "base_device": "STM32L051R8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L051R8T6",
+        "base_device": "STM32L051R8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L051R8T6TR",
+        "base_device": "STM32L051R8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L051R8T7",
+        "base_device": "STM32L051R8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L051T6Y6TR",
+        "base_device": "STM32L051T6",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L051T8Y6DTR",
+        "base_device": "STM32L051T8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L051T8Y6TR",
+        "base_device": "STM32L051T8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L051T8Y7DTR",
+        "base_device": "STM32L051T8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L052C6T6",
+        "base_device": "STM32L052C6",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L052C6U6",
+        "base_device": "STM32L052C6",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L052C8T6",
+        "base_device": "STM32L052C8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L052C8T6D",
+        "base_device": "STM32L052C8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L052C8T6TR",
+        "base_device": "STM32L052C8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L052C8T7",
+        "base_device": "STM32L052C8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L052C8U6",
+        "base_device": "STM32L052C8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L052K6T6",
+        "base_device": "STM32L052K6",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L052K6U6",
+        "base_device": "STM32L052K6",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L052K6U6TR",
+        "base_device": "STM32L052K6",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L052K6U7",
+        "base_device": "STM32L052K6",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L052K8T6",
+        "base_device": "STM32L052K8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L052K8T6D",
+        "base_device": "STM32L052K8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L052K8T6TR",
+        "base_device": "STM32L052K8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L052K8T7",
+        "base_device": "STM32L052K8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L052K8U3",
+        "base_device": "STM32L052K8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L052K8U3TR",
+        "base_device": "STM32L052K8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L052K8U6",
+        "base_device": "STM32L052K8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L052K8U6D",
+        "base_device": "STM32L052K8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L052K8U6DTR",
+        "base_device": "STM32L052K8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L052K8U6TR",
+        "base_device": "STM32L052K8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L052R6H6",
+        "base_device": "STM32L052R6",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L052R6T6",
+        "base_device": "STM32L052R6",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L052R8H6",
+        "base_device": "STM32L052R8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L052R8T6",
+        "base_device": "STM32L052R8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L052R8T7",
+        "base_device": "STM32L052R8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L052T6Y6TR",
+        "base_device": "STM32L052T6",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L052T6Y7TR",
+        "base_device": "STM32L052T6",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L052T8F6DTR",
+        "base_device": "STM32L052T8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L052T8Y6TR",
+        "base_device": "STM32L052T8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L052T8Y7TR",
+        "base_device": "STM32L052T8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L053C6T6",
+        "base_device": "STM32L053C6",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L053C6T6TR",
+        "base_device": "STM32L053C6",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L053C6T7",
+        "base_device": "STM32L053C6",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L053C6U6",
+        "base_device": "STM32L053C6",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L053C8T3",
+        "base_device": "STM32L053C8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L053C8T6",
+        "base_device": "STM32L053C8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L053C8T6D",
+        "base_device": "STM32L053C8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L053C8T6TR",
+        "base_device": "STM32L053C8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L053C8T7",
+        "base_device": "STM32L053C8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L053C8U6",
+        "base_device": "STM32L053C8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L053C8U6D",
+        "base_device": "STM32L053C8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L053C8U6TR",
+        "base_device": "STM32L053C8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L053R6H6",
+        "base_device": "STM32L053R6",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L053R6T6",
+        "base_device": "STM32L053R6",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L053R6T6TR",
+        "base_device": "STM32L053R6",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L053R8H6",
+        "base_device": "STM32L053R8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L053R8H6D",
+        "base_device": "STM32L053R8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L053R8T3",
+        "base_device": "STM32L053R8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L053R8T6",
+        "base_device": "STM32L053R8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L053R8T6D",
+        "base_device": "STM32L053R8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L053R8T6TR",
+        "base_device": "STM32L053R8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L053R8T7",
+        "base_device": "STM32L053R8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L062C8U6",
+        "base_device": "STM32L062C8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L062K8T6",
+        "base_device": "STM32L062K8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L062K8U6",
+        "base_device": "STM32L062K8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L063C8T6",
+        "base_device": "STM32L063C8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L063C8U6",
+        "base_device": "STM32L063C8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L063R8T6",
+        "base_device": "STM32L063R8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L063R8T6TR",
+        "base_device": "STM32L063R8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L063R8T7",
+        "base_device": "STM32L063R8",
+        "document": "ES0251",
+        "document_revision": 6,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x1008",
+          "0x1018",
+          "0x1038"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071C8T6",
+        "base_device": "STM32L071C8",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071C8T6TR",
+        "base_device": "STM32L071C8",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071C8T7",
+        "base_device": "STM32L071C8",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071C8U6",
+        "base_device": "STM32L071C8",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071CBT3",
+        "base_device": "STM32L071CB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071CBT3TR",
+        "base_device": "STM32L071CB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071CBT6",
+        "base_device": "STM32L071CB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071CBT6TR",
+        "base_device": "STM32L071CB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071CBT7",
+        "base_device": "STM32L071CB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071CBU6",
+        "base_device": "STM32L071CB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071CBU6TR",
+        "base_device": "STM32L071CB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071CBY6TR",
+        "base_device": "STM32L071CB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071CZT3",
+        "base_device": "STM32L071CZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071CZT3TR",
+        "base_device": "STM32L071CZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071CZT6",
+        "base_device": "STM32L071CZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071CZT6TR",
+        "base_device": "STM32L071CZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071CZT7",
+        "base_device": "STM32L071CZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071CZT7TR",
+        "base_device": "STM32L071CZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071CZU6",
+        "base_device": "STM32L071CZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071CZU6TR",
+        "base_device": "STM32L071CZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071CZY6TR",
+        "base_device": "STM32L071CZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071K8U3",
+        "base_device": "STM32L071K8",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071K8U6",
+        "base_device": "STM32L071K8",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071K8U6TR",
+        "base_device": "STM32L071K8",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071KBT6",
+        "base_device": "STM32L071KB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071KBT6TR",
+        "base_device": "STM32L071KB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071KBU3",
+        "base_device": "STM32L071KB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071KBU3TR",
+        "base_device": "STM32L071KB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071KBU6",
+        "base_device": "STM32L071KB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071KBU6TR",
+        "base_device": "STM32L071KB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071KZT6",
+        "base_device": "STM32L071KZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071KZU3",
+        "base_device": "STM32L071KZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071KZU6",
+        "base_device": "STM32L071KZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071KZU6TR",
+        "base_device": "STM32L071KZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071RBH6",
+        "base_device": "STM32L071RB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071RBH6TR",
+        "base_device": "STM32L071RB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071RBH7",
+        "base_device": "STM32L071RB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071RBH7TR",
+        "base_device": "STM32L071RB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071RBT6",
+        "base_device": "STM32L071RB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071RBT6TR",
+        "base_device": "STM32L071RB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071RBT7",
+        "base_device": "STM32L071RB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071RZH6",
+        "base_device": "STM32L071RZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071RZH6TR",
+        "base_device": "STM32L071RZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071RZT6",
+        "base_device": "STM32L071RZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071RZT6TR",
+        "base_device": "STM32L071RZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071V8T6",
+        "base_device": "STM32L071V8",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071V8T6TR",
+        "base_device": "STM32L071V8",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071VBT6",
+        "base_device": "STM32L071VB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071VBT6TR",
+        "base_device": "STM32L071VB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L071VZT6",
+        "base_device": "STM32L071VZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072CBT6",
+        "base_device": "STM32L072CB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072CBT6TR",
+        "base_device": "STM32L072CB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072CBU6",
+        "base_device": "STM32L072CB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072CBY6TR",
+        "base_device": "STM32L072CB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072CZT6",
+        "base_device": "STM32L072CZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072CZT6TR",
+        "base_device": "STM32L072CZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072CZT7",
+        "base_device": "STM32L072CZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072CZT7TR",
+        "base_device": "STM32L072CZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072CZU6",
+        "base_device": "STM32L072CZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072CZU6TR",
+        "base_device": "STM32L072CZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072CZY3TR",
+        "base_device": "STM32L072CZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072CZY6DTR",
+        "base_device": "STM32L072CZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072CZY6TR",
+        "base_device": "STM32L072CZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072KBU3",
+        "base_device": "STM32L072KB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072KBU3TR",
+        "base_device": "STM32L072KB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072KBU6",
+        "base_device": "STM32L072KB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072KBU6TR",
+        "base_device": "STM32L072KB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072KBU7",
+        "base_device": "STM32L072KB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072KBU7TR",
+        "base_device": "STM32L072KB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072KZT6",
+        "base_device": "STM32L072KZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072KZU6",
+        "base_device": "STM32L072KZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072KZU6TR",
+        "base_device": "STM32L072KZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072KZU7",
+        "base_device": "STM32L072KZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072RBH6",
+        "base_device": "STM32L072RB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072RBH6TR",
+        "base_device": "STM32L072RB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072RBI6",
+        "base_device": "STM32L072RB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072RBI6TR",
+        "base_device": "STM32L072RB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072RBT3",
+        "base_device": "STM32L072RB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072RBT6",
+        "base_device": "STM32L072RB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072RBT6TR",
+        "base_device": "STM32L072RB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072RZH6",
+        "base_device": "STM32L072RZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072RZH6TR",
+        "base_device": "STM32L072RZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072RZI6",
+        "base_device": "STM32L072RZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072RZI6D",
+        "base_device": "STM32L072RZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072RZI6DTR",
+        "base_device": "STM32L072RZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072RZI6TR",
+        "base_device": "STM32L072RZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072RZT6",
+        "base_device": "STM32L072RZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072RZT6TR",
+        "base_device": "STM32L072RZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072V8I6",
+        "base_device": "STM32L072V8",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072V8T6",
+        "base_device": "STM32L072V8",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072VBI6",
+        "base_device": "STM32L072VB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072VBT6",
+        "base_device": "STM32L072VB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072VZI6",
+        "base_device": "STM32L072VZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L072VZT6",
+        "base_device": "STM32L072VZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L073CBT6",
+        "base_device": "STM32L073CB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L073CBT6TR",
+        "base_device": "STM32L073CB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L073CBU6",
+        "base_device": "STM32L073CB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L073CZT3",
+        "base_device": "STM32L073CZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L073CZT6",
+        "base_device": "STM32L073CZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L073CZU6",
+        "base_device": "STM32L073CZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L073CZU6D",
+        "base_device": "STM32L073CZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L073CZY6TR",
+        "base_device": "STM32L073CZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L073RBH6",
+        "base_device": "STM32L073RB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L073RBH6TR",
+        "base_device": "STM32L073RB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L073RBT6",
+        "base_device": "STM32L073RB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L073RBT6TR",
+        "base_device": "STM32L073RB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L073RBT7",
+        "base_device": "STM32L073RB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L073RZH6",
+        "base_device": "STM32L073RZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L073RZI6",
+        "base_device": "STM32L073RZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L073RZI6TR",
+        "base_device": "STM32L073RZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L073RZT3",
+        "base_device": "STM32L073RZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L073RZT6",
+        "base_device": "STM32L073RZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L073RZT6TR",
+        "base_device": "STM32L073RZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L073V8T6",
+        "base_device": "STM32L073V8",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L073VBT6",
+        "base_device": "STM32L073VB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L073VBT6TR",
+        "base_device": "STM32L073VB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L073VBT7",
+        "base_device": "STM32L073VB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L073VBT7TR",
+        "base_device": "STM32L073VB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L073VZI6",
+        "base_device": "STM32L073VZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L073VZI6TR",
+        "base_device": "STM32L073VZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L073VZT3",
+        "base_device": "STM32L073VZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L073VZT6",
+        "base_device": "STM32L073VZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L073VZT6D",
+        "base_device": "STM32L073VZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L073VZT6TR",
+        "base_device": "STM32L073VZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L081CBT6",
+        "base_device": "STM32L081CB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L081CBT6TR",
+        "base_device": "STM32L081CB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L081CZT6",
+        "base_device": "STM32L081CZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L081CZU6",
+        "base_device": "STM32L081CZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L081KZT6",
+        "base_device": "STM32L081KZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L081KZU6",
+        "base_device": "STM32L081KZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L081KZU6TR",
+        "base_device": "STM32L081KZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L082CZU6",
+        "base_device": "STM32L082CZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L082CZY3TR",
+        "base_device": "STM32L082CZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L082CZY6TR",
+        "base_device": "STM32L082CZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L082KBU6",
+        "base_device": "STM32L082KB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L082KZT6",
+        "base_device": "STM32L082KZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L082KZU6",
+        "base_device": "STM32L082KZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L082KZU6TR",
+        "base_device": "STM32L082KZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L083CBT6",
+        "base_device": "STM32L083CB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L083CZT6",
+        "base_device": "STM32L083CZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L083CZT6TR",
+        "base_device": "STM32L083CZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L083CZU6",
+        "base_device": "STM32L083CZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L083RBH6",
+        "base_device": "STM32L083RB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L083RBT6",
+        "base_device": "STM32L083RB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L083RZH3TR",
+        "base_device": "STM32L083RZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L083RZH6",
+        "base_device": "STM32L083RZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L083RZT3TR",
+        "base_device": "STM32L083RZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L083RZT6",
+        "base_device": "STM32L083RZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L083RZT6TR",
+        "base_device": "STM32L083RZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L083V8T6",
+        "base_device": "STM32L083V8",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L083VBT6",
+        "base_device": "STM32L083VB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L083VBT6TR",
+        "base_device": "STM32L083VB",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L083VZI6",
+        "base_device": "STM32L083VZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L083VZT6",
+        "base_device": "STM32L083VZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      },
+      {
+        "icpn": "STM32L083VZT6TR",
+        "base_device": "STM32L083VZ",
+        "document": "ES0292",
+        "document_revision": 8,
+        "base_listed": true,
+        "document_rev_ids": [
+          "0x1000",
+          "0x2000",
+          "0x2008"
+        ],
+        "state": "TABLE_1_2_APPLICABILITY_MATCH",
+        "operation_review": "PENDING",
+        "physical_programming_qualified": false
+      }
+    ],
+    "counts": {
+      "ES0483": 12,
+      "ES0332": 37,
+      "ES0322": 60,
+      "ES0251": 96,
+      "ES0292": 155
+    },
+    "base_listed_count": 360,
+    "base_not_listed_count": 0,
+    "missing": [],
+    "scope": "Cover and system summary visual review only, not whole-document applicability or executed operations. No promotion."
+  },
+  "publication_boundary_review": {
+    "baseline": "c2091502e5b76845855b237c697b23d10298e2a3",
+    "icpn_sep_pr": 1649,
+    "status": "PRODUCT_CODE_UNCHANGED_ENGINEERING_ADMISSION_PENDING",
+    "source_paths": [
+      "software/python/plasma_web/catalog_engineering_repository.py",
+      "software/python/plasma_web/openocd_software_qualification.py",
+      "software/python/plasma_web/programming_qualification.py"
+    ],
+    "findings": [
+      "Product wheel excludes engineering qualification modules as implemented by merged #1649.",
+      "Existing _validate_locked_l2 binds to the historical STM32F1 provider; _validate_data_only_l2 uses its programming group and ordering lock. Neither currently admits STM32L0 directly.",
+      "Default qualification registry has no STM32L0 provider; canonical import would retain L1. Do not bypass publisher or directly mutate SQLite.",
+      "Continue evidence only; use qualified engineering-only data admission path if available, no Controller product-code changes, live SQLite publication or product rebuild."
+    ]
   }
 }
