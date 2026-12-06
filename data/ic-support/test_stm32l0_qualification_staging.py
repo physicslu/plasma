@@ -62,6 +62,69 @@ def validate(q):
             not q["operations_executed"] and q["runtime_execution_authorized"] is False and
             q["physical_programming_qualified"] is False, "no false qualification")
 
+    category_review(q, rows)
+
+
+def category_review(q, rows):
+    from collections import Counter
+    screen = q["category_screen"]
+    require(screen["status"] == "BOUNDED_CATEGORY_REVIEW_NOT_QUALIFICATION", "category review authority")
+    observed = screen["rows"]
+    require(len(observed) == len(rows) == 360, "category inventory length")
+    categories = {1: ("0x457", (8, 16), ("011", "021")),
+                  2: ("0x425", (16, 32), ("031", "041")),
+                  3: ("0x417", (32, 64), ("051", "052", "053", "062", "063")),
+                  5: ("0x447", (64, 128, 192), ("071", "072", "073", "081", "082", "083"))}
+    for actual, inv in zip(observed, rows):
+        suffix = inv["series"][-3:]
+        kib = int(inv["flash_size"].split()[0])
+        category = ({8: 1, 16: 1, 32: 2, 64: 3, 128: 5}[kib] if suffix == "010"
+                    else next(k for k, v in categories.items() if suffix in v[2]))
+        devid, sizes, _ = categories[category]
+        manual = "RM0451" if suffix == "010" else {"1": "RM0377", "2": "RM0376", "3": "RM0367"}[suffix[-1]]
+        split = category == 5 and kib >= 128
+        state = ("L010_SINGLE_BANK_DRIVER_FORCES_DUAL" if split and suffix == "010"
+                 else "DUAL_BANK_ROUTE_COVERAGE_PENDING" if split else "SINGLE_BANK_CANDIDATE")
+        require(kib in sizes and actual == {
+            "icpn": inv["icpn"], "series": inv["series"], "kib": kib, "category": category,
+            "device_id": devid, "manual": manual, "bank_review": state,
+            "driver_declared_bank_kib": kib // 2 if split else kib,
+            "disposition": "RETAIN_L1_PENDING_REVIEW"}, "exact category/bank disposition")
+    require(dict(Counter(str(r["category"]) for r in observed)) == screen["counts"] ==
+            {"1": 41, "2": 62, "3": 100, "5": 157}, "category totals")
+    require(dict(Counter(r["bank_review"] for r in observed)) == screen["bank_counts"] ==
+            {"SINGLE_BANK_CANDIDATE": 216, "L010_SINGLE_BANK_DRIVER_FORCES_DUAL": 2,
+             "DUAL_BANK_ROUTE_COVERAGE_PENDING": 142}, "bank totals")
+    require(screen["manuals"]["RM0451"]["pages"] == [34, 89, 717] and
+            screen["manuals"]["RM0451"]["revision"] == 3, "L010 reference evidence")
+    receipt = screen["noinit_receipt"]
+    require((receipt["source_head"], receipt["run_id"], receipt["job_id"], receipt["engine_id"]) ==
+            ("673b5ee190eb1718fe7f6befc2b47424572d4679", 47598632830, 145921458706,
+             "0.12.0+dev-5088db4c9154-a6f5c8d07442abea") and
+            receipt["result"] == "PASS" and receipt["scope"] == "config_only_noinit" and
+            receipt["configured_work_area_bytes"] == 0 and not receipt["operations_executed"] and
+            receipt["physical_programming_qualified"] is False, "noinit receipt boundary")
+
+
+def category_negative(q):
+    screen = q["category_screen"]
+    split = next(r for r in screen["rows"] if r["bank_review"] == "L010_SINGLE_BANK_DRIVER_FORCES_DUAL")
+    for obj, key, bad in ((split, "driver_declared_bank_kib", 128),
+                          (split, "bank_review", "SINGLE_BANK_CANDIDATE"),
+                          (screen["rows"][0], "category", 9),
+                          (screen["noinit_receipt"], "operations_executed", ["erase"])):
+        old = obj[key]
+        obj[key] = bad
+        try:
+            try:
+                validate(q)
+            except AssertionError:
+                pass
+            else:
+                raise AssertionError("negative category control accepted: " + key)
+        finally:
+            obj[key] = old
+
 
 def negative(q):
     for obj, key, bad in ((q, "promoted_l2", 1),
@@ -128,4 +191,6 @@ if __name__ == "__main__":
         q = json.loads(PACKET.read_text())
         validate(q)
         negative(q)
+        category_negative(q)
+        print("STM32L0_CATEGORY_REVIEW_PASS: 360 exact rows; 216 single-bank candidates, 2 L010 bank conflicts, 142 dual-bank route pending; 4 negative controls")
         print("STM32L0_INVENTORY_PASS: 360 exact ICPNs, 16 cohorts, 5 negative controls; zero promotions; E/P/V NOT_RUN")
