@@ -205,4 +205,3 @@ jobs:
           name: unified-openocd-software-qualification-${{ matrix.architecture }}-${{ github.sha }}
           path: ${{ runner.temp }}/evidence/
           if-no-files-found: error
-
