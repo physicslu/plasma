@@ -32,6 +32,15 @@ if {$pre < 0} {
     phys_opt_design -directive AggressiveExplore
     puts "MULTI_POST_ROUTE_PHYS_OPT WNS=[get_property SLACK [get_timing_paths -setup -max_paths 1]]"
 }
+# Hold-only failure is independent of setup. Run a bounded, documented
+# post-route hold correction instead of declaring success on WNS alone.
+# No timing relaxation, false path, clock changes or functional RTL edits.
+set pre_hold [get_property SLACK [get_timing_paths -hold -max_paths 1]]
+puts "MULTI_ROUTED_WHS $pre_hold"
+if {$pre_hold < 0} {
+    phys_opt_design -aggressive_hold_fix
+    puts "MULTI_POST_ROUTE_HOLD_OPT WNS=[get_property SLACK [get_timing_paths -setup -max_paths 1]] WHS=[get_property SLACK [get_timing_paths -hold -max_paths 1]]"
+}
 if {[plasma_native::enabled $cfg spi]} {
     set iob_report [open [file join $reports spi_router_iob.rpt] w]
     for {set site 1} {$site <= [dict get $cfg SITE_COUNT]} {incr site} {

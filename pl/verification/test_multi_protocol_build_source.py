@@ -165,3 +165,12 @@ def test_spi_router_iob_property_correction_is_exact_and_not_waiver():
     assert "set_property IOB FALSE $spi_internal_reg" in source
     assert "set_property PROCESSING_ORDER LATE [get_files $iob_xdc]" in source
     assert "set_false_path" not in source and "create_waiver" not in source
+
+
+def test_routed_hold_only_failure_attempts_physical_repair_before_signoff():
+    build = (PROJECT/"build_bitstream.tcl").read_text()
+    assert 'if {$pre_hold < 0}' in build
+    assert 'phys_opt_design -aggressive_hold_fix' in build
+    assert 'MULTI_POST_ROUTE_HOLD_OPT WNS=' in build
+    assert build.index('phys_opt_design -aggressive_hold_fix') < build.index('report_timing_summary -file')
+    assert 'if {$wns < 0 || $whs < 0} {error "MULTI_TIMING_FAIL"}' in build

@@ -83,3 +83,24 @@ Z7-LITE PS preset remains unverified. XC7Z010 LUT use 94.28%.
 The current host-build delta additionally invokes the existing Root Bundle
 verifier on actual programmable PYNQ-Z2 output; that new execution is
 pending. No hardware access, deployment, or merge.
+
+
+## Owner scope revision and current routed evidence (2026-12-06)
+XC7Z020/PYNQ-Z2 universal four-Site mask 15 remains the IP-4A.1 target.
+XC7Z010 universal acceptance is removed per owner decision; future separate
+protocol-specific images require quiesced SAFE_OFF switching. Historical
+XC7Z010 run 47619897602 passed WNS +0.096 / WHS +0.013 ns but used
+16740/17600 LUT (95.11%); no board deployment or qualification.
+Exact source 47486d0895007c627f3bd22e23f8110612c06668: CI 20/20;
+XC7Z020 run 47620846810 (artifact 15975768592, independently verified ZIP
+SHA256 eb84518f5bee0d5fae7187843dafeedc291fb8d4b6266a23e28c45a462447be3)
+failed solely on hold signoff: WNS +0.354 ns, WHS -0.001 ns, one hold
+endpoint, 16780/53200 LUT. Worst hold path: Site 2 route_active_reg[43]
+to native SPI IO1_I_REG/D; no timing exception added. Implement a bounded
+post-route aggressive hold-fix attempt if WHS is negative, followed by
+unchanged strict setup/hold and DRC checks. Actual retest required.
+Previous Root Bundle run 47472142398 passed with deployment_authorized
+false; subsequent run 47611793892 also passed on its own source. Neither
+proves the new source. Native XSim 47612789533 passed 12753/0 on 737f885c;
+new RTL requires a fresh exact-source native simulation. No hardware,
+Codex, merge or deployment. Gate 2 NOT READY.
