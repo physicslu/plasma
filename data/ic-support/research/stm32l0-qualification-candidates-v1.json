@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "status": "inventory_locked_review_pending",
+  "status": "bounded_review_complete_all_retained_l1",
   "scope": "owner approved STM32L0 360 exact ICPNs host-only L2 source qualification; evidence gaps retain L1",
   "base_main": "c2091502e5b76845855b237c697b23d10298e2a3",
   "catalog": {
@@ -29371,5 +29371,3773 @@
       "Default qualification registry has no STM32L0 provider; canonical import would retain L1. Do not bypass publisher or directly mutate SQLite.",
       "Continue evidence only; use qualified engineering-only data admission path if available, no Controller product-code changes, live SQLite publication or product rebuild."
     ]
+  },
+  "closeout": {
+    "status": "EVIDENCE_ONLY_RETAIN_L1",
+    "scope": "All 360 exact ICPNs screened against locked inventory, pinned driver, available official pin/electrical and errata evidence. Evidence insufficient for L2 admission. This is not a claim of complete manufacturer or functional operation qualification.",
+    "result": {
+      "reviewed_exact_count": 360,
+      "retained_l1": 360,
+      "promoted_l2": 0,
+      "promoted_l3": 0,
+      "physical_programming": "NOT_RUN",
+      "sqlite_publication": "NOT_RUN",
+      "controller_product_code_changed": false,
+      "engine_recompiled": false
+    },
+    "source_baseline": {
+      "main": "c2091502e5b76845855b237c697b23d10298e2a3",
+      "source_head": "12a2f19cf20a72d0c1080f703ade69d334c5e788",
+      "ci_run": 47620640072,
+      "ci_inventory_job": 145990801540,
+      "ci_arm_job": 145990801294,
+      "validation_scope": "historical exact-head inventory/category/pin/errata replay and noinit; closeout requires its own CI"
+    },
+    "algorithm_specification": {
+      "status": "REVIEW_REQUIREMENTS_NOT_EXECUTABLE",
+      "device_id_register": "0x40015800",
+      "flash_size_register": "0x1FF8007C",
+      "flash_register_base": "0x40022000",
+      "flash_sr": "0x40022018",
+      "flash_pecr": "0x40022004",
+      "main_flash_base": "0x08000000",
+      "hardware_page_bytes": 128,
+      "openocd_sector_bytes": 4096,
+      "program_word_bytes": 4,
+      "erased_byte": 0,
+      "allowed_operation_candidate": [
+        "probe",
+        "erase",
+        "program",
+        "read",
+        "verify"
+      ],
+      "required_conditions": [
+        "exact raw device ID, revision and flash-size read must match reviewed identity before mutations; no fallback or user override as authority",
+        "prove all bank declarations and address coverage; single-bank candidates reviewed independently",
+        "already unprotected RDP0 and WRP clear; no option/security, EEPROM or mass-erase recovery changes",
+        "prove erased-value-aware standalone erase and aligned normalized program range with independent byte readback",
+        "review status flags, error propagation and post-operation cleanup; no blind retry",
+        "prove revision-specific RAM loader or direct-word route, electrical and reset/boot applicability"
+      ],
+      "operation_results": {
+        "probe": "NOT_RUN",
+        "erase": "NOT_RUN",
+        "program": "NOT_RUN",
+        "read": "NOT_RUN",
+        "verify": "NOT_RUN"
+      }
+    },
+    "blockers": {
+      "L0-ADMISSION-01": {
+        "source": "main: software/python/plasma_web/programming_qualification.py:get_default_programming_qualification_registry; catalog_engineering_repository.py:_validate_locked_l2/_validate_data_only_l2",
+        "finding": "No L0 provider registered; existing data-only route binds historical F1 authority. Do not bypass publisher; engineering-only admission missing."
+      },
+      "L0-ALG-01": {
+        "source": "pinned stm32lx.c:808–816,854–855; main scripts/ppu_site_adapter_abi5.py:356–381",
+        "finding": "Driver size fallback/override; existing live raw-size guard is specific to XL route in this adapter. No proven L0 exact-size guard."
+      },
+      "L0-ALG-02": {
+        "source": "pinned stm32lx.c:291–294; main scripts/ppu_site_adapter_abi5.py:495,576; docs/architecture/opf-programming-operations-v1.md:54",
+        "finding": "Erased byte 0x00 versus hardcoded 0xff for erase-only verification; exact static counterexample. Not proof of failed combined E/P/V or physical run.",
+        "adapter_blob": "89b0c1226b6fbe6a6dbddfd0c593bb9df60bf683",
+        "driver_blob": "2e949c5dba42933d74b65a815c4289ecec12fc37",
+        "counterexample": {
+          "correctly_erased_byte": 0,
+          "expected_adapter_byte": 255,
+          "adapter_blank_check": false
+        }
+      },
+      "L0-ALG-03": {
+        "source": "pinned stm32lx.c:627–738,1220–1259; RM0451 Rev3 p89",
+        "finding": "4-byte partial word fill 0xff; status flags and error cleanup require bounded operation review, do not claim universal failure."
+      },
+      "L0-ALG-04": {
+        "source": "pinned stm32l0.cfg; stm32lx.c:431–626; hosted noinit receipt",
+        "finding": "Work area zero config parsed; direct write/loader actual behavior not qualified."
+      },
+      "L0-ERRATA-01": {
+        "source": "errata_review",
+        "finding": "Table 1/2 and system summary screened, operation-specific revision applicability not fully qualified."
+      },
+      "L0-ELEC-01": {
+        "source": "pin_content_review and official datasheet references",
+        "finding": "Raw XML electrical observation is not reviewed operating/programming electrical profile."
+      },
+      "L0-BANK-01": {
+        "source": "category_screen L0-BANK-01",
+        "finding": "L010 128 KiB single-bank vs driver dual-bank selection."
+      },
+      "L0-BANK-02": {
+        "source": "category_screen L0-BANK-02",
+        "finding": "Second-bank declaration/coverage unresolved."
+      },
+      "L0-PIN-01": {
+        "source": "pin_content_review",
+        "finding": "No exact XML match; D suffix applicability needs official review."
+      },
+      "L0-PIN-02": {
+        "source": "pin_content_review",
+        "finding": "UFQFPN32 ground exposed pad applicability incomplete."
+      },
+      "L0-TEMP-01": {
+        "source": "pin_content_review",
+        "finding": "Catalog grade differs from generic XML range; exact ordering authority needed."
+      },
+      "L0-OPTION-01": {
+        "source": "pin_content_review",
+        "finding": "Nonstandard suffix applicability pending; no automatic equivalence."
+      }
+    },
+    "exact_disposition": "Every key below RETAIN_L1_PENDING_INVESTIGATION; overlapping reason counts are not additive.",
+    "reason_counts": {
+      "L0-ADMISSION-01": 360,
+      "L0-ALG-01": 360,
+      "L0-ALG-02": 360,
+      "L0-ALG-03": 360,
+      "L0-ALG-04": 360,
+      "L0-ERRATA-01": 360,
+      "L0-ELEC-01": 360,
+      "L0-BANK-01": 2,
+      "L0-TEMP-01": 163,
+      "L0-PIN-02": 32,
+      "L0-PIN-01": 24,
+      "L0-OPTION-01": 29,
+      "L0-BANK-02": 142
+    },
+    "exact_reasons": {
+      "STM32L010C6T6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L010C6T6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L010F4P6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L010F4P6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L010K4T6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L010K4T6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L010K8T6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L010K8T6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L010R8T6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L010R8T6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L010RBT6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-01"
+      ],
+      "STM32L010RBT6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-01"
+      ],
+      "STM32L011D3P6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L011D3P6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L011D4P6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L011D4P6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L011D4P7": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L011E3Y6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L011E4Y6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L011F3P6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L011F3P6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L011F3U3TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L011F3U6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L011F4P6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L011F4P6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L011F4U3TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L011F4U6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L011G3U6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L011G3U6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L011G3U7": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L011G4U6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L011G4U6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L011G4U7": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L011K3U6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-02"
+      ],
+      "STM32L011K4T6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L011K4T6D": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-01",
+        "L0-OPTION-01"
+      ],
+      "STM32L011K4T6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L011K4U3": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L011K4U3TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L011K4U6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-02"
+      ],
+      "STM32L011K4U6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-02"
+      ],
+      "STM32L021D4P6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L021D4P7": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L021D4P7D": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-01",
+        "L0-OPTION-01"
+      ],
+      "STM32L021D4P7DTR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-01",
+        "L0-OPTION-01"
+      ],
+      "STM32L021D4P7TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L021F4U6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L021G4U6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L021K4T6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L031C4T6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L031C4T6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L031C4U6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L031C6T6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L031C6T6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L031C6T7": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L031C6T7D": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-01",
+        "L0-OPTION-01"
+      ],
+      "STM32L031C6U3": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L031C6U6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L031C6U6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L031E4Y6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L031E6Y6DTR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-01",
+        "L0-OPTION-01"
+      ],
+      "STM32L031E6Y6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L031F4P3": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L031F4P3TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L031F4P6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L031F6P6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L031F6P6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L031F6P7": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L031F6P7TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L031G4U3": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L031G4U3TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L031G4U6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L031G4U6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L031G6U3": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L031G6U3TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L031G6U6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L031G6U6S": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01",
+        "L0-OPTION-01"
+      ],
+      "STM32L031G6U6STR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01",
+        "L0-OPTION-01"
+      ],
+      "STM32L031G6U6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L031G6U7": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L031G6U7S": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01",
+        "L0-OPTION-01"
+      ],
+      "STM32L031G6U7STR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01",
+        "L0-OPTION-01"
+      ],
+      "STM32L031G6U7TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L031K4U6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-02"
+      ],
+      "STM32L031K4U6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-02"
+      ],
+      "STM32L031K4U7": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L031K6T3": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L031K6T3TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L031K6T6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L031K6T6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L031K6T7": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L031K6U3": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L031K6U3TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L031K6U6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-02"
+      ],
+      "STM32L031K6U6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-02"
+      ],
+      "STM32L031K6U7": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L041C6T6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L041C6T7": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L041C6U6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L041E6Y6DTR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-01",
+        "L0-OPTION-01"
+      ],
+      "STM32L041E6Y6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L041F6P7": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L041G6U6STR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01",
+        "L0-OPTION-01"
+      ],
+      "STM32L041G6U7": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L041K6T7": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L041K6U6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L041K6U6D": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-01",
+        "L0-OPTION-01"
+      ],
+      "STM32L041K6U6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L041K6U7": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L051C6T6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L051C6T6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L051C6U6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L051C8T3": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L051C8T6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L051C8T6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L051C8T7": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L051C8T7TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L051C8U6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L051K6T6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L051K6T6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L051K6U6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-02"
+      ],
+      "STM32L051K6U6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-02"
+      ],
+      "STM32L051K8T6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L051K8T6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L051K8T7": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L051K8U3": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L051K8U3TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L051K8U6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-02"
+      ],
+      "STM32L051K8U6DTR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-01",
+        "L0-OPTION-01"
+      ],
+      "STM32L051K8U6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-02"
+      ],
+      "STM32L051K8U7": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L051K8U7TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L051R6H6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L051R6T6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L051R8H6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L051R8H6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L051R8H7": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L051R8T6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L051R8T6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L051R8T7": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L051T6Y6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L051T8Y6DTR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-01",
+        "L0-OPTION-01"
+      ],
+      "STM32L051T8Y6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L051T8Y7DTR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-01",
+        "L0-OPTION-01"
+      ],
+      "STM32L052C6T6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L052C6U6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L052C8T6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L052C8T6D": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-01",
+        "L0-OPTION-01"
+      ],
+      "STM32L052C8T6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L052C8T7": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L052C8U6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L052K6T6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L052K6U6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L052K6U6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L052K6U7": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-02"
+      ],
+      "STM32L052K8T6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L052K8T6D": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-01",
+        "L0-OPTION-01"
+      ],
+      "STM32L052K8T6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L052K8T7": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L052K8U3": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L052K8U3TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L052K8U6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L052K8U6D": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-01",
+        "L0-OPTION-01"
+      ],
+      "STM32L052K8U6DTR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-01",
+        "L0-OPTION-01"
+      ],
+      "STM32L052K8U6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L052R6H6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L052R6T6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L052R8H6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L052R8T6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L052R8T7": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L052T6Y6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L052T6Y7TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L052T8F6DTR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-01",
+        "L0-OPTION-01"
+      ],
+      "STM32L052T8Y6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L052T8Y7TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L053C6T6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L053C6T6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L053C6T7": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L053C6U6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L053C8T3": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L053C8T6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L053C8T6D": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-01",
+        "L0-OPTION-01"
+      ],
+      "STM32L053C8T6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L053C8T7": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L053C8U6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L053C8U6D": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-01",
+        "L0-OPTION-01"
+      ],
+      "STM32L053C8U6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L053R6H6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L053R6T6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L053R6T6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L053R8H6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L053R8H6D": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-01",
+        "L0-OPTION-01"
+      ],
+      "STM32L053R8T3": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L053R8T6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L053R8T6D": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-01",
+        "L0-OPTION-01"
+      ],
+      "STM32L053R8T6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L053R8T7": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L062C8U6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L062K8T6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L062K8U6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-PIN-02"
+      ],
+      "STM32L063C8T6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L063C8U6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L063R8T6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L063R8T6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L063R8T7": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L071C8T6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L071C8T6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L071C8T7": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L071C8U6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L071CBT3": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L071CBT3TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L071CBT6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L071CBT6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L071CBT7": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L071CBU6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L071CBU6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L071CBY6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L071CZT3": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L071CZT3TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L071CZT6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L071CZT6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L071CZT7": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L071CZT7TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L071CZU6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L071CZU6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L071CZY6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L071K8U3": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L071K8U6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L071K8U6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L071KBT6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L071KBT6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L071KBU3": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L071KBU3TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L071KBU6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L071KBU6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L071KZT6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L071KZU3": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L071KZU6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L071KZU6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L071RBH6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L071RBH6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L071RBH7": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L071RBH7TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L071RBT6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L071RBT6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L071RBT7": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L071RZH6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L071RZH6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L071RZT6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L071RZT6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L071V8T6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L071V8T6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L071VBT6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L071VBT6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L071VZT6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L072CBT6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L072CBT6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L072CBU6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L072CBY6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L072CZT6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L072CZT6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L072CZT7": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L072CZT7TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L072CZU6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L072CZU6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L072CZY3TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L072CZY6DTR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-PIN-01",
+        "L0-OPTION-01"
+      ],
+      "STM32L072CZY6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L072KBU3": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L072KBU3TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L072KBU6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L072KBU6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L072KBU7": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L072KBU7TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L072KZT6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L072KZU6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L072KZU6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L072KZU7": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L072RBH6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L072RBH6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L072RBI6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L072RBI6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L072RBT3": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L072RBT6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L072RBT6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L072RZH6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L072RZH6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L072RZI6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L072RZI6D": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-PIN-01",
+        "L0-OPTION-01"
+      ],
+      "STM32L072RZI6DTR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-PIN-01",
+        "L0-OPTION-01"
+      ],
+      "STM32L072RZI6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L072RZT6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L072RZT6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L072V8I6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L072V8T6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L072VBI6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L072VBT6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L072VZI6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L072VZT6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L073CBT6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L073CBT6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L073CBU6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L073CZT3": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L073CZT6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L073CZU6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L073CZU6D": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-PIN-01",
+        "L0-OPTION-01"
+      ],
+      "STM32L073CZY6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L073RBH6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L073RBH6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L073RBT6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L073RBT6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L073RBT7": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L073RZH6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L073RZI6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L073RZI6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L073RZT3": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L073RZT6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L073RZT6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L073V8T6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-TEMP-01"
+      ],
+      "STM32L073VBT6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L073VBT6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L073VBT7": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L073VBT7TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L073VZI6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L073VZI6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L073VZT3": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L073VZT6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L073VZT6D": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-PIN-01",
+        "L0-OPTION-01"
+      ],
+      "STM32L073VZT6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L081CBT6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L081CBT6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L081CZT6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L081CZU6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L081KZT6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L081KZU6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L081KZU6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L082CZU6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L082CZY3TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L082CZY6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L082KBU6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L082KZT6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L082KZU6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L082KZU6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L083CBT6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L083CZT6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L083CZT6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L083CZU6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L083RBH6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L083RBT6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L083RZH3TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L083RZH6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L083RZT3TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02",
+        "L0-TEMP-01"
+      ],
+      "STM32L083RZT6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L083RZT6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L083V8T6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01"
+      ],
+      "STM32L083VBT6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L083VBT6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L083VZI6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L083VZT6": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ],
+      "STM32L083VZT6TR": [
+        "L0-ADMISSION-01",
+        "L0-ALG-01",
+        "L0-ALG-02",
+        "L0-ALG-03",
+        "L0-ALG-04",
+        "L0-ERRATA-01",
+        "L0-ELEC-01",
+        "L0-BANK-02"
+      ]
+    }
   }
 }

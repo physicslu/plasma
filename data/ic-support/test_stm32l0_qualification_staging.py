@@ -57,7 +57,7 @@ def validate(q):
     require(d["hardware_page_bytes"] == 128 and d["driver_sector_bytes"] == 4096 and d["word_bytes"] == 4 and
             [(x["id"], x["category"], x["max_kib"]) for x in d["classes"]] ==
             [("0x457", 1, 16), ("0x425", 2, 32), ("0x417", 3, 64), ("0x447", 5, 192)], "driver geometry")
-    require(q["status"] == "inventory_locked_review_pending" and q["reviewed_exact_keys"] == [] and
+    require(q["status"] == "bounded_review_complete_all_retained_l1" and q["reviewed_exact_keys"] == [] and
             q["pending_exact_count"] == 360 and q["promoted_l2"] == q["promoted_l3"] == 0 and
             not q["operations_executed"] and q["runtime_execution_authorized"] is False and
             q["physical_programming_qualified"] is False, "no false qualification")
@@ -66,6 +66,7 @@ def validate(q):
     pin_inventory(q)
     pin_content_review(q, rows)
     errata_review(q, rows)
+    closeout_review(q, rows)
 
 
 def category_review(q, rows):
@@ -295,6 +296,69 @@ def errata_negative(q):
             obj[key] = old
 
 
+def closeout_review(q, rows):
+    from collections import Counter
+    c = q["closeout"]
+    require(c["status"] == "EVIDENCE_ONLY_RETAIN_L1", "closeout authority")
+    require(c["result"] == {"reviewed_exact_count": 360, "retained_l1": 360, "promoted_l2": 0,
+            "promoted_l3": 0, "physical_programming": "NOT_RUN", "sqlite_publication": "NOT_RUN",
+            "controller_product_code_changed": False, "engine_recompiled": False}, "closeout non-claims")
+    a = c["algorithm_specification"]
+    require(a["status"] == "REVIEW_REQUIREMENTS_NOT_EXECUTABLE" and
+            (a["hardware_page_bytes"], a["openocd_sector_bytes"], a["program_word_bytes"], a["erased_byte"]) ==
+            (128, 4096, 4, 0) and
+            a["operation_results"] == {op: "NOT_RUN" for op in ("probe", "erase", "program", "read", "verify")},
+            "algorithm review only")
+    gap = c["blockers"]["L0-ALG-02"]
+    sample = gap["counterexample"]
+    require(gap["adapter_blob"] == "89b0c1226b6fbe6a6dbddfd0c593bb9df60bf683" and
+            gap["driver_blob"] == q["pinned_engine"]["flash_driver_blob"] and
+            sample == {"correctly_erased_byte": 0, "expected_adapter_byte": 255, "adapter_blank_check": False} and
+            bytes([sample["correctly_erased_byte"]]) * 4096 != bytes([sample["expected_adapter_byte"]]) * 4096,
+            "static erased-byte mismatch")
+    exact = c["exact_reasons"]
+    require(set(exact) == {r["icpn"] for r in rows} and len(exact) == 360, "closeout exact keys")
+    counter = Counter()
+    for inv, cat, pin in zip(rows, q["category_screen"]["rows"], q["pin_content_review"]["rows"]):
+        reasons = ["L0-ADMISSION-01", "L0-ALG-01", "L0-ALG-02", "L0-ALG-03", "L0-ALG-04",
+                   "L0-ERRATA-01", "L0-ELEC-01"]
+        if cat["bank_review"] == "L010_SINGLE_BANK_DRIVER_FORCES_DUAL":
+            reasons.append("L0-BANK-01")
+        if cat["bank_review"] == "DUAL_BANK_ROUTE_COVERAGE_PENDING":
+            reasons.append("L0-BANK-02")
+        if pin["state"] == "NO_EXACT_XML":
+            reasons.append("L0-PIN-01")
+        if pin["state"] == "PIN_CORE_MATCH_EXPOSED_PAD_REVIEW":
+            reasons.append("L0-PIN-02")
+        if pin["temperature_observation"] == "XML_RANGE_DIFF":
+            reasons.append("L0-TEMP-01")
+        if pin["option_suffix"] not in ("", "TR"):
+            reasons.append("L0-OPTION-01")
+        require(exact[inv["icpn"]] == reasons, "exact retained L1 reason binding")
+        counter.update(reasons)
+    require(dict(counter) == c["reason_counts"] and set(counter) == set(c["blockers"]), "closeout reason totals")
+
+
+def closeout_negative(q):
+    c = q["closeout"]
+    first = next(iter(c["exact_reasons"]))
+    for obj, key, bad in ((c["result"], "promoted_l2", 1),
+                          (c["algorithm_specification"], "erased_byte", 255),
+                          (c["exact_reasons"], first, []),
+                          (c["result"], "sqlite_publication", "PASS")):
+        old = obj[key]
+        obj[key] = bad
+        try:
+            try:
+                validate(q)
+            except AssertionError:
+                pass
+            else:
+                raise AssertionError("closeout negative control accepted: " + key)
+        finally:
+            obj[key] = old
+
+
 def category_negative(q):
     screen = q["category_screen"]
     split = next(r for r in screen["rows"] if r["bank_review"] == "L010_SINGLE_BANK_DRIVER_FORCES_DUAL")
@@ -384,6 +448,8 @@ if __name__ == "__main__":
         category_negative(q)
         pin_negative(q)
         errata_negative(q)
+        closeout_negative(q)
+        print("STM32L0_CLOSEOUT_PASS: 360 exact dispositions retained L1; erased-byte static mismatch; 4 negative controls; no promotion/publication")
         print("STM32L0_ERRATA_REPLAY_PASS: 5 official covers and system tables, 360 exact base/revision matches, 4 negative controls; E/P/V NOT_RUN")
         print("STM32L0_PIN_REPLAY_PASS: 105 files, 5139 raw records, 304 ground-pin matches, 32 pad review, 24 no exact XML; 4 negative controls")
         if args.pin_checkout:
