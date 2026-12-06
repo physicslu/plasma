@@ -371,27 +371,42 @@ full candidate acceptance is still required. Manager observation and registry
 persistence move with the package, not with PPU Gateway durability. No CBO policy, cache
 algorithm, trust rule or PPU source inventory change is authorized.
 
-PERF-03R snapshot `924f1e1947a38b6f161d32fd8ac2e20cb62de1f2` (#1658) remains
-independently owned. Its three Manager production edits map as follows:
+PERF-03R snapshot `bdaf05bb838fa4fd2a6548f0fc181037c0ff4cef` (#1658) remains
+independently owned. Of its 30 changed paths, the following 12 map to relocated
+canonical paths:
 
 | Previous repository path | Canonical repository path |
 | --- | --- |
+| `software/python/plasma_manager/asgi.py` | `controller/manager/src/plasma_manager/asgi.py` |
+| `software/python/plasma_manager/bootstrap_server.py` | `controller/manager/src/plasma_manager/bootstrap_server.py` |
 | `software/python/plasma_manager/fleet.py` | `controller/manager/src/plasma_manager/fleet.py` |
 | `software/python/plasma_manager/programming.py` | `controller/manager/src/plasma_manager/programming.py` |
 | `software/python/plasma_manager/programming_batch.py` | `controller/manager/src/plasma_manager/programming_batch.py` |
+| `software/python/tests/test_manager_fleet.py` | `controller/manager/tests/test_manager_fleet.py` |
+| `software/web/app/api/manager/bootstrap-bff.ts` | `controller/bff/src/bootstrap-bff.ts` |
+| `software/web/app/engineering/bundle-programming-api.ts` | `controller/web/app/engineering/bundle-programming-api.ts` |
+| `software/web/app/engineering/managed-programming-workspace.tsx` | `controller/web/app/engineering/managed-programming-workspace.tsx` |
+| `software/web/app/fleet/factory-console-v2.tsx` | `controller/web/app/fleet/factory-console-v2.tsx` |
+| `software/web/app/programming/batch-statistics.ts` | `controller/web/app/programming/batch-statistics.ts` |
+| `software/web/tests/read-binary-bff-manager-http.test.mjs` | `controller/integration/tests/read-binary-bff-manager-http.test.mjs` |
 
-Its other five production files (`plasma_core/job_logging.py`,
-`plasma_server/server.py`, `plasma_server/site_manager.py`,
-`plasma_web/gateway.py`, `plasma_web/gateway_base.py`) and nine test files
-remain at their current paths in this increment. Refine their mappings when
-actual role-specific moves occur; do not infer ownership from file names.
-Validate the committed PERF-03R patch against the relocated tree in an isolated
-fixture, never rewrite that branch or claim unpushed local changes are tested.
-Preserve its Batch, Receipt, Recovery and no-blind-resend semantics. The
-unreferenced Git tree `884bdb419f56e21c2c3bcd86f2cdc550bc8723f3` demonstrated
-content replay of all 20 paths against RAO-5A.2 checkpoint `f127dec3fd4e`,
-including the independently edited REST document; integrated runtime tests
-and final-head replay remain pending.
+The remaining 18 paths retain their names: six shared production modules
+(client, Core job logging, Server, SiteManager, Gateway and Gateway base),
+nine shared test files, the REST contract and two PERF-03R evidence/handover
+files. Do not move cross-product fixtures merely because a test exercises
+Manager. Validate the committed patch in an isolated fixture; never rewrite
+the PERF-03R branch or claim unpushed local changes are tested. Preserve Batch,
+Receipt, Recovery and no-blind-resend semantics.
+
+The earlier 20-path replay at checkpoint `f127dec3fd4e` remains historical
+evidence. The 30-path replay at checkpoint `6c3666af63219` independently
+verified three context merges. Against subsequent RAO checkpoint
+`1f7a1ff44aed658746f35390d8cc5781a59e17e4`, all 30 mapped preimages and
+resulting blob identities/modes were verified in isolated Git tree
+`758e4705404f88589ce76b841fc5f143d4981e07`, including the additional Fleet
+test relocation. No unrelated differences or retired Manager paths were
+introduced. This is content replay evidence only, not integrated runtime
+acceptance; recheck if either snapshot changes.
 
 ### RAO-5A.2 — Controller test ownership and remaining storage boundary
 
