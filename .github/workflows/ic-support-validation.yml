@@ -66,12 +66,6 @@ jobs:
         run: python data/ic-support/test_stm32l4_qualification_staging.py
       - name: Validate STM32L0 exact inventory and source review boundary
         run: python data/ic-support/test_stm32l0_qualification_staging.py
-      - name: Acquire pinned STM32L0 manufacturer XML contents (temporary review)
-        run: |
-          git init "$RUNNER_TEMP/stm32l0-pin-data"
-          git -C "$RUNNER_TEMP/stm32l0-pin-data" fetch --depth 1 https://github.com/STMicroelectronics/STM32_open_pin_data.git 45c04599e2e0a788c5ed9b6218dc5a28a36041f7
-          git -C "$RUNNER_TEMP/stm32l0-pin-data" checkout --detach FETCH_HEAD
-          python data/ic-support/test_stm32l0_qualification_staging.py --pin-checkout "$RUNNER_TEMP/stm32l0-pin-data"
       - name: Validate IC Support pilot
         run: python data/ic-support/validate.py
       - name: Validate IC Support semantic invariants
