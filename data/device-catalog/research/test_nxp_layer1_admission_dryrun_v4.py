@@ -79,7 +79,7 @@ class NxpLayer1DryRunTests(unittest.TestCase):
     def test_current_catalog_preserves_historical_kl25_and_has_new_mcx_k32(self):
         import sys
         from collections import Counter
-        sys.path.insert(0, str(m.ROOT / "software/python"))
+        sys.path[:0] = [str(m.ROOT / path) for path in ("software/python", "controller/storage/src")]
         from plasma_web.device_catalog import DeviceCatalog
 
         catalog = DeviceCatalog.from_manifest(m.MANIFEST)
@@ -109,7 +109,7 @@ class NxpLayer1DryRunTests(unittest.TestCase):
 
     def test_control_station_api_is_bounded_to_224_nxp_exact_records(self):
         import sys
-        sys.path.insert(0, str(m.ROOT / "software/python"))
+        sys.path[:0] = [str(m.ROOT / path) for path in ("software/python", "controller/storage/src")]
         from plasma_web.legacy_device_selector import _device_search_payload
         from plasma_web.device_catalog import get_default_device_catalog
 

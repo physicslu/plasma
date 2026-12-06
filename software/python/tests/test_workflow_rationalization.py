@@ -48,6 +48,7 @@ def test_repository_contracts_preserve_distinct_jobs_and_routing() -> None:
         event_paths = events[event]["paths"]
         assert "software/python/**" in event_paths
         assert "controller/manager/src/**" in event_paths
+        assert "controller/storage/src/**" in event_paths
         assert "controller/manager/tests/**" in event_paths
     assert 'path.startswith("controller/web/")' in entrypoint
 

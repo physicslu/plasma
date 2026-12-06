@@ -424,8 +424,15 @@ def test_controller_product_staging_excludes_source_qualification(tmp_path: Path
     for relative in tool.ENGINEERING_ONLY_MODULES:
         assert (original / relative).is_file(), relative
         assert not (source / relative).exists(), relative
-    for relative in ("plasma_web/catalog_product_projection.py",
-                     "plasma_web/catalog_sqlite_repository.py",
+    projection = "plasma_web/catalog_product_projection/__init__.py"
+    assert (source / projection).read_bytes() == (sources["plasma_web.catalog_product_projection"] / "__init__.py").read_bytes()
+    assert not (original / "plasma_web/catalog_product_projection.py").exists()
+    assert not (source / "plasma_web/catalog_product_projection.py").exists()
+    roots = tool.package_source_roots(sources)
+    probe = "import plasma_web.catalog_product_projection as p; assert p.__file__ == " + repr(str(sources["plasma_web.catalog_product_projection"] / "__init__.py"))
+    subprocess.run([sys.executable, "-I", "-S", "-B", "-c",
+                    f"import sys; sys.path[:0] = {roots!r}; {probe}"], cwd=tmp_path, check=True)
+    for relative in ("plasma_web/catalog_sqlite_repository.py",
                      "plasma_web/catalog_sqlite_selector.py",
                      "plasma_web/device_catalog.py", "plasma_manager/asgi.py",
                      "plasma_manager/persistence.py", "plasma_manager/observation.py",
@@ -477,17 +484,18 @@ def test_controller_wheel_cache_key_ignores_source_qualification(tmp_path: Path,
     config = tomllib.loads((original / "pyproject.toml").read_text())
     for name in ("pyproject.toml", config["project"]["readme"]):
         shutil.copy2(original / name, project / name)
-    # Construct the old flat layout explicitly, even when the checkout is split.
-    # The production staging test above separately exercises the real checkout.
+    # Flatten only the Manager in this historical-layout fixture. Preserve
+    # the independently mapped Storage child so it remains a distinct input.
     manifest = project / "pyproject.toml"
-    if config["tool"]["setuptools"].pop("package-dir", None) is not None:
-        import re
-        text, count = re.subn(r"(?ms)^\[tool\.setuptools\.package-dir\][ \t]*\n.*?(?=^\[|\Z)",
-                              "", manifest.read_text(encoding="utf-8"))
-        assert count == 1 and tomllib.loads(text) == config
-        manifest.write_text(text, encoding="utf-8")
+    manager_mapping = config["tool"]["setuptools"]["package-dir"].pop("plasma_manager")
+    manager_line = 'plasma_manager = "' + manager_mapping + '"\n'
+    original_text = manifest.read_text(encoding="utf-8")
+    assert original_text.count(manager_line) == 1
+    manifest.write_text(original_text.replace(manager_line, ""), encoding="utf-8")
+    assert tomllib.loads(manifest.read_text()) == config
     for package, directory in tool.package_sources(original).items():
-        shutil.copytree(directory, project / package,
+        target = project / package if package == "plasma_manager" else repo / directory.relative_to(ROOT)
+        shutil.copytree(directory, target,
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"))
     for name in ("controller/utilities/install/control-station-wheelhouse.py", "scripts/ci/component-artifact-cache.py"):
         path = repo / name
@@ -515,7 +523,7 @@ def test_controller_wheel_cache_key_ignores_source_qualification(tmp_path: Path,
         engineering.write_bytes(engineering.read_bytes() + b"\n# engineering-only change\n")
         commit("engineering delta " + name)
         assert key() == baseline, name
-    product = project / "plasma_web/catalog_product_projection.py"
+    product = tool.package_sources(project)["plasma_web.catalog_product_projection"] / "__init__.py"
     product.write_bytes(product.read_bytes() + b"\n# product validation change\n")
     commit("product delta")
     assert key() != baseline
@@ -531,20 +539,21 @@ def test_controller_wheel_cache_key_ignores_source_qualification(tmp_path: Path,
     manager.rename(relocated)
     manifest = project / "pyproject.toml"
     text = manifest.read_text(encoding="utf-8")
-    assert "[tool.setuptools.package-dir]" not in text
-    manifest.write_text(text.replace(
-        "[tool.pytest.ini_options]",
-        '[tool.setuptools.package-dir]\nplasma_manager = "../../controller/manager/src/plasma_manager"\n\n'
-        "[tool.pytest.ini_options]"), encoding="utf-8")
+    assert "plasma_manager =" not in text
+    manifest.write_text(text.replace("[tool.setuptools.package-dir]\n",
+                                    "[tool.setuptools.package-dir]\n" + manager_line), encoding="utf-8")
     commit("isolated Manager source move")
     assert tool.package_sources(project)["plasma_manager"] == relocated
     inputs = cache.controller_inputs(repo, cache.CONTROLLER_WHEELHOUSE, tmp_path)
     assert "controller/manager/src/plasma_manager/asgi.py" in inputs["files"]
+    assert "controller/storage/src/plasma_web/catalog_product_projection/__init__.py" in inputs["files"]
+    assert "software/python/plasma_web/catalog_product_projection.py" not in inputs["files"]
     assert "software/python/plasma_manager/asgi.py" not in inputs["files"]
     assert key() != before_move
     staged = tmp_path / "relocated"
     tool.stage_product_source(project, staged)
     assert cache.tree_records(flat) == cache.tree_records(staged)
+    del config["tool"]["setuptools"]["package-dir"]
     assert tomllib.loads((staged / "pyproject.toml").read_text()) == config
     (relocated / "asgi.py").write_bytes((relocated / "asgi.py").read_bytes() + b"\n# mapped source delta\n")
     moved_key = cache.key_for(inputs)

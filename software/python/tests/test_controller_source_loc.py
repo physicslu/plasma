@@ -49,3 +49,12 @@ def test_inventory_counts_original_and_relocated_paths_equivalently(monkeypatch)
     assert set(new["files"]) == trees["new"]
     for before, after in pairs.items():
         assert old["files"][before] == new["files"][after]
+
+
+def test_catalog_projection_keeps_module_identity_after_storage_move():
+    before = "software/python/plasma_web/catalog_product_projection.py"
+    after = "controller/storage/src/plasma_web/catalog_product_projection/__init__.py"
+    name = "plasma_web.catalog_product_projection"
+    assert tool.module_name(before) == tool.module_name(after) == name
+    assert tool.imports(name, before, "from .device_catalog import DeviceCatalogRecord\n") == tool.imports(
+        name, after, "from ..device_catalog import DeviceCatalogRecord\n")

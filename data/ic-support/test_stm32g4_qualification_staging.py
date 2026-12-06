@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "software/python"))
+sys.path[:0] = [str(ROOT / path) for path in ("software/python", "controller/storage/src")]
 from plasma_web.device_catalog import DeviceCatalogIntegrityError, get_default_device_catalog
 from plasma_web.stm32g4_qualification import (
     Stm32G4QualificationProvider, PACKET, CATALOG, ENGINE, ARTIFACTS, VENDOR, flash_geometry,

@@ -43,7 +43,8 @@ def _load_script(name: str, filename: str):
 
 
 packaging = _load_script("ppu_runtime_pr_c1", "ppu-runtime.py")
-CATALOG_ONLY = tuple(m[:-3].replace("/", ".") for m in packaging.CATALOG_ONLY_MODULES)
+CATALOG_ONLY = tuple(m.removesuffix("/__init__.py").removesuffix(".py").replace("/", ".")
+                     for m in packaging.CATALOG_ONLY_MODULES)
 GATEWAY_MODULES = (
     "plasma_web.gateway", "plasma_web.gateway_phase2", "plasma_web.gateway_phase3",
     "plasma_web.gateway_runner",

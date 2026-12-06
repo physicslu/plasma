@@ -154,7 +154,10 @@ def main():
              "plasma_web/stm32g4_qualification.py"} <= set(wheel),
             "Catalog engineering implementations lack ownership")
     require("plasma_web/catalog_sqlite_repository.py" not in wheel and
-            "plasma_web/catalog_product_projection.py" not in wheel,
+            "plasma_web/catalog_product_projection/__init__.py" not in wheel and
+            "plasma_web/catalog_product_projection/__init__.py" in ppu and
+            (ROOT / "controller/storage/src/plasma_web/catalog_product_projection/__init__.py").is_file() and
+            not (ROOT / "software/python/plasma_web/catalog_product_projection.py").exists(),
             "product Catalog validation must remain in Controller")
     # Negative regression: a shipped script cannot be reclassified as an
     # Engineering Tool and a newly tracked script cannot silently escape inventory.

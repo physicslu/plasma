@@ -19,6 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "software" / "python"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "controller" / "manager" / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "controller" / "storage" / "src"))
 
 from plasma_manager.bootstrap_server import BootstrapPlasmaManagerHandler  # noqa: E402
 from plasma_manager.config import ManagerConfig  # noqa: E402

@@ -174,7 +174,12 @@ def test_zipapp_contains_no_catalog_only_module(tmp_path: Path) -> None:
     assert not [n for n in names if n.startswith("data/")]
     # Every excluded module really exists in source (the list cannot rot silently).
     for relative in runtime.CATALOG_ONLY_MODULES:
-        assert (ROOT / "software" / "python" / relative).is_file(), relative
+        source_root = ROOT / ("controller/storage/src" if relative == "plasma_web/catalog_product_projection/__init__.py"
+                              else "software/python")
+        assert (source_root / relative).is_file(), relative
+    assert not (ROOT / "software/python/plasma_web/catalog_product_projection.py").exists()
+    assert not any(name == "plasma_web/catalog_product_projection.py" or
+                   name.startswith("plasma_web/catalog_product_projection/") for name in names)
 
 
 _CATALOG_ENV = ("PLASMA_IC_SUPPORT_ROOT", "PLASMA_DEVICE_CATALOG_MANIFEST")
@@ -204,7 +209,8 @@ def test_enabled_openocd_site_starts_from_catalog_free_runtime(tmp_path: Path) -
         "assert plasma_web.gateway_phase3.__file__.startswith(sys.path[0]), plasma_web.gateway_phase3.__file__\n"
         "print(json.dumps({'sites': sorted(manager.interfaces), 'catalog': catalog}))\n"
     )
-    names = ",".join(Path(m).stem for m in runtime.CATALOG_ONLY_MODULES)
+    names = ",".join(Path(m).parent.name if Path(m).name == "__init__.py" else Path(m).stem
+                     for m in runtime.CATALOG_ONLY_MODULES)
     environment = {"PATH": "/usr/bin:/bin"}
     assert not set(_CATALOG_ENV) & set(environment)
     completed = subprocess.run(

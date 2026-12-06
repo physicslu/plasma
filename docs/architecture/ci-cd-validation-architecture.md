@@ -412,20 +412,21 @@ v4, not against historical reports with different method versions.
 
 The Manager observation SQLite persistence and programming journal code are
 already physically Controller-owned through the moved Manager package.
-The Catalog repository (`plasma_web.catalog_sqlite_repository`), selector
-and product projection still use a regular, mixed-role `plasma_web` package.
-The existing PPU zipapp excludes Catalog-only modules but retains the PPU
-Gateway ledger (`batch_state_store.py`). Product Mock is likewise not a
-Demo-only tool: `SiteManager` imports `plasma_interfaces.mock`, Server uses
-`plasma_core.mock_image_store`, and Gateway/Manager import runtime settings.
-The source mapping added in RAO-5A.2 resolves whole packages, not individual
-modules. Moving individual modules across physical roots requires a verified
-source/distribution composition strategy that preserves installed imports,
-editable and source-only callers, engineering Catalog publication, and the
-PPU payload exclusion contract. Do not use duplicate sources, import shims,
-rename the mixed package as if it were Controller-only, or claim these
-remaining boundaries have already been isolated. No schema or execution
-behavior change is authorized.
+The Product Projection implementation is physically Controller-owned at
+`controller/storage/src/plasma_web/catalog_product_projection/__init__.py`.
+The existing import name is retained via an explicit setuptools child mapping
+under the native `plasma_web` namespace (no parent initializer or duplicate
+module). Source-only callers include both checkout roots; staged Wheel and
+Manager ZIPAPP compose the logical package paths. The PPU ZIPAPP denies both
+the retired flat Projection module and the relocated package. LOC v4 resolves
+the same logical Python module across the move. The Catalog repository and
+selector still reside in the original mixed-role source root. The PPU Gateway
+ledger (`batch_state_store.py`) remains independent. Product Mock remains a
+shared product capability, not a Demo-only tool: `SiteManager` imports
+`plasma_interfaces.mock`, Server uses `plasma_core.mock_image_store`, and
+Gateway/Manager import runtime settings. Their physical ownership migration
+is not completed by the Projection move. No schema or execution behavior
+change is authorized; actual candidate CI and artifact evidence are required.
 
 ### RAO-5A — Demo deployment test ownership
 

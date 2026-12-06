@@ -35,7 +35,7 @@ jobs:
         run: python3 scripts/ci/device-catalog-production-invariants.py
       - name: Verify provenance attribution, negative tests and content hashes
         env:
-          PYTHONPATH: software/python
+          PYTHONPATH: software/python:controller/storage/src
         run: |
           set -euo pipefail
           python3 -m unittest discover -s software/python/tests -p 'test_icpn_backend_provenance_v1.py' -v
