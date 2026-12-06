@@ -29,6 +29,7 @@ on:
       - "data/ic-support/validate_stm32l4_openocd_noinit.py"
       - "data/ic-support/test_stm32l0_qualification_staging.py"
       - "data/ic-support/validate_*_openocd_noinit.py"
+      - "data/ic-support/test_*_qualification_staging.py"
       - "data/ic-support/target/**"
       - "release/openocd-qualification/engine-evidence-v1.json"
       - "scripts/ci/openocd-route-qualification.py"
@@ -60,6 +61,7 @@ on:
       - "data/ic-support/validate_stm32l4_openocd_noinit.py"
       - "data/ic-support/test_stm32l0_qualification_staging.py"
       - "data/ic-support/validate_*_openocd_noinit.py"
+      - "data/ic-support/test_*_qualification_staging.py"
       - "data/ic-support/target/**"
       - "release/openocd-qualification/engine-evidence-v1.json"
       - "scripts/ci/openocd-route-qualification.py"
@@ -91,9 +93,10 @@ jobs:
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           set -euo pipefail
+          if [[ -z "$BASE_SHA" ]]; then BASE_SHA="$(git rev-parse origin/main)"; fi
           python scripts/ci/openocd-route-qualification.py --plan --verify-base "$BASE_SHA" | tee -a "$GITHUB_OUTPUT"
 
   unified-engine-software-qualification:

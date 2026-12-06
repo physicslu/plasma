@@ -101,7 +101,12 @@ def plan():
     require(table["schema"] == 1 and table["scope"] == "Host-only NoInit; no L2/L3 or execution authority", "route evidence scope")
     pin = load(ENGINE_PIN)["artifacts"]["armv7l"]["engine_id"]
     require(set(table["routes"]) <= set(ROUTES), "unknown route receipt")
-    discovered = {p.name for p in (ROOT / "data/ic-support").glob("validate_*_openocd_noinit.py")}
+    root = ROOT / "data/ic-support"
+    discovered = {p.name for p in root.glob("validate_*_openocd_noinit.py")}
+    for path in root.glob("test_*_qualification_staging.py"):
+        content = path.read_text()
+        if all(marker in content for marker in ("--engine-root", "--output", "noinit")):
+            discovered.add(path.name)
     require(discovered <= {x[0] for x in ROUTES.values()}, "unregistered NoInit route test")
     pending = []
     for route in ROUTES:
