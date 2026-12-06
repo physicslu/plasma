@@ -1,0 +1,604 @@
+{
+  "schema_version": 1,
+  "status": "inventory_locked_review_pending",
+  "scope": "owner approved STM32L0 360 exact ICPNs host-only L2 source qualification; evidence gaps retain L1",
+  "base_main": "c2091502e5b76845855b237c697b23d10298e2a3",
+  "catalog": {
+    "path": "data/device-catalog/research/stm32l0-commercial-icpn.csv",
+    "manifest_git_blob_sha1": "8484a3ca22ae141621247e1a947b993803710467",
+    "manifest_sha256": "2a40e482b0e9084feb930b94fd2cac7029d8ecbdf4b69743f99d1e5a3c2439b7",
+    "row_count": 360
+  },
+  "pinned_engine": {
+    "source_commit": "5088db4c9154ca833c6d558381074b33672e127a",
+    "target_config": "tcl/target/stm32l0.cfg",
+    "target_config_blob": "249698fb10ac926e4633a45cac322d71d4eea580",
+    "flash_driver": "stm32lx",
+    "flash_driver_path": "src/flash/nor/stm32lx.c",
+    "flash_driver_blob": "2e949c5dba42933d74b65a815c4289ecec12fc37"
+  },
+  "driver_observations": {
+    "main_flash_base": "0x08000000",
+    "flash_register_base": "0x40022000",
+    "flash_size_register": "0x1FF8007C",
+    "device_id_register": "0x40015800",
+    "hardware_page_bytes": 128,
+    "driver_sector_bytes": 4096,
+    "word_bytes": 4,
+    "default_work_area_bytes": 2048,
+    "classes": [
+      {
+        "id": "0x457",
+        "category": 1,
+        "max_kib": 16
+      },
+      {
+        "id": "0x425",
+        "category": 2,
+        "max_kib": 32
+      },
+      {
+        "id": "0x417",
+        "category": 3,
+        "max_kib": 64
+      },
+      {
+        "id": "0x447",
+        "category": 5,
+        "max_kib": 192
+      }
+    ],
+    "source_line_ranges": {
+      "part_table": [
+        170,
+        268
+      ],
+      "probe": [
+        751,
+        880
+      ],
+      "write": [
+        627,
+        738
+      ],
+      "erase_sector": [
+        1117,
+        1162
+      ],
+      "poll": [
+        1220,
+        1259
+      ]
+    },
+    "review_questions": [
+      "Raw flash-size fallback and configured override versus exact-size preflight; reuse existing provider guards where proven",
+      "Category 5 bank layout and declared bank coverage; check per exact size",
+      "Hardware erase page versus driver logical sector, erased value and partial-image padding",
+      "RDP/WRP, error flags and cleanup; do not modify options or data EEPROM",
+      "Revision-specific SRAM loader constraints; compare direct word path"
+    ]
+  },
+  "official_document_index": "https://www.st.com/en/microcontrollers-microprocessors/stm32l0-series/documentation.html",
+  "reference_manuals": [
+    {
+      "document": "RM0451",
+      "status": "DISCOVERED_NOT_REVIEWED"
+    },
+    {
+      "document": "RM0377",
+      "status": "DISCOVERED_NOT_REVIEWED"
+    },
+    {
+      "document": "RM0376",
+      "status": "DISCOVERED_NOT_REVIEWED"
+    },
+    {
+      "document": "RM0367",
+      "status": "DISCOVERED_NOT_REVIEWED"
+    }
+  ],
+  "errata": [
+    {
+      "document": "ES0483",
+      "status": "DISCOVERED_NOT_REVIEWED"
+    },
+    {
+      "document": "ES0332",
+      "status": "DISCOVERED_NOT_REVIEWED"
+    },
+    {
+      "document": "ES0322",
+      "status": "DISCOVERED_NOT_REVIEWED"
+    },
+    {
+      "document": "ES0251",
+      "status": "DISCOVERED_NOT_REVIEWED"
+    },
+    {
+      "document": "ES0292",
+      "status": "DISCOVERED_NOT_REVIEWED"
+    }
+  ],
+  "third_party_leads": [
+    {
+      "url": "https://sourceforge.net/p/openocd/tickets/148/",
+      "scope": "dual bank and programming/verify reports; historical version not pinned",
+      "status": "CORROBORATION_ONLY"
+    },
+    {
+      "url": "https://github.com/platformio/platform-ststm32/issues/175",
+      "scope": "historical failure and successful alternate OpenOCD verify log",
+      "status": "CORROBORATION_ONLY"
+    },
+    {
+      "url": "https://github.com/GrumpyOldPizza/ArduinoCore-stm32l0/issues/116",
+      "scope": "historical program and verify output; exact identity/version applicability pending",
+      "status": "CORROBORATION_ONLY"
+    }
+  ],
+  "cohorts": [
+    {
+      "series": "STM32L010",
+      "exact_count": 12,
+      "exact_icpns": [
+        "STM32L010C6T6",
+        "STM32L010C6T6TR",
+        "STM32L010F4P6",
+        "STM32L010F4P6TR",
+        "STM32L010K4T6",
+        "STM32L010K4T6TR",
+        "STM32L010K8T6",
+        "STM32L010K8T6TR",
+        "STM32L010R8T6",
+        "STM32L010R8T6TR",
+        "STM32L010RBT6",
+        "STM32L010RBT6TR"
+      ]
+    },
+    {
+      "series": "STM32L011",
+      "exact_count": 29,
+      "exact_icpns": [
+        "STM32L011D3P6",
+        "STM32L011D3P6TR",
+        "STM32L011D4P6",
+        "STM32L011D4P6TR",
+        "STM32L011D4P7",
+        "STM32L011E3Y6TR",
+        "STM32L011E4Y6TR",
+        "STM32L011F3P6",
+        "STM32L011F3P6TR",
+        "STM32L011F3U3TR",
+        "STM32L011F3U6TR",
+        "STM32L011F4P6",
+        "STM32L011F4P6TR",
+        "STM32L011F4U3TR",
+        "STM32L011F4U6TR",
+        "STM32L011G3U6",
+        "STM32L011G3U6TR",
+        "STM32L011G3U7",
+        "STM32L011G4U6",
+        "STM32L011G4U6TR",
+        "STM32L011G4U7",
+        "STM32L011K3U6",
+        "STM32L011K4T6",
+        "STM32L011K4T6D",
+        "STM32L011K4T6TR",
+        "STM32L011K4U3",
+        "STM32L011K4U3TR",
+        "STM32L011K4U6",
+        "STM32L011K4U6TR"
+      ]
+    },
+    {
+      "series": "STM32L021",
+      "exact_count": 8,
+      "exact_icpns": [
+        "STM32L021D4P6",
+        "STM32L021D4P7",
+        "STM32L021D4P7D",
+        "STM32L021D4P7DTR",
+        "STM32L021D4P7TR",
+        "STM32L021F4U6TR",
+        "STM32L021G4U6",
+        "STM32L021K4T6"
+      ]
+    },
+    {
+      "series": "STM32L031",
+      "exact_count": 47,
+      "exact_icpns": [
+        "STM32L031C4T6",
+        "STM32L031C4T6TR",
+        "STM32L031C4U6",
+        "STM32L031C6T6",
+        "STM32L031C6T6TR",
+        "STM32L031C6T7",
+        "STM32L031C6T7D",
+        "STM32L031C6U3",
+        "STM32L031C6U6",
+        "STM32L031C6U6TR",
+        "STM32L031E4Y6TR",
+        "STM32L031E6Y6DTR",
+        "STM32L031E6Y6TR",
+        "STM32L031F4P3",
+        "STM32L031F4P3TR",
+        "STM32L031F4P6",
+        "STM32L031F6P6",
+        "STM32L031F6P6TR",
+        "STM32L031F6P7",
+        "STM32L031F6P7TR",
+        "STM32L031G4U3",
+        "STM32L031G4U3TR",
+        "STM32L031G4U6",
+        "STM32L031G4U6TR",
+        "STM32L031G6U3",
+        "STM32L031G6U3TR",
+        "STM32L031G6U6",
+        "STM32L031G6U6S",
+        "STM32L031G6U6STR",
+        "STM32L031G6U6TR",
+        "STM32L031G6U7",
+        "STM32L031G6U7S",
+        "STM32L031G6U7STR",
+        "STM32L031G6U7TR",
+        "STM32L031K4U6",
+        "STM32L031K4U6TR",
+        "STM32L031K4U7",
+        "STM32L031K6T3",
+        "STM32L031K6T3TR",
+        "STM32L031K6T6",
+        "STM32L031K6T6TR",
+        "STM32L031K6T7",
+        "STM32L031K6U3",
+        "STM32L031K6U3TR",
+        "STM32L031K6U6",
+        "STM32L031K6U6TR",
+        "STM32L031K6U7"
+      ]
+    },
+    {
+      "series": "STM32L041",
+      "exact_count": 13,
+      "exact_icpns": [
+        "STM32L041C6T6TR",
+        "STM32L041C6T7",
+        "STM32L041C6U6",
+        "STM32L041E6Y6DTR",
+        "STM32L041E6Y6TR",
+        "STM32L041F6P7",
+        "STM32L041G6U6STR",
+        "STM32L041G6U7",
+        "STM32L041K6T7",
+        "STM32L041K6U6",
+        "STM32L041K6U6D",
+        "STM32L041K6U6TR",
+        "STM32L041K6U7"
+      ]
+    },
+    {
+      "series": "STM32L051",
+      "exact_count": 35,
+      "exact_icpns": [
+        "STM32L051C6T6",
+        "STM32L051C6T6TR",
+        "STM32L051C6U6",
+        "STM32L051C8T3",
+        "STM32L051C8T6",
+        "STM32L051C8T6TR",
+        "STM32L051C8T7",
+        "STM32L051C8T7TR",
+        "STM32L051C8U6",
+        "STM32L051K6T6",
+        "STM32L051K6T6TR",
+        "STM32L051K6U6",
+        "STM32L051K6U6TR",
+        "STM32L051K8T6",
+        "STM32L051K8T6TR",
+        "STM32L051K8T7",
+        "STM32L051K8U3",
+        "STM32L051K8U3TR",
+        "STM32L051K8U6",
+        "STM32L051K8U6DTR",
+        "STM32L051K8U6TR",
+        "STM32L051K8U7",
+        "STM32L051K8U7TR",
+        "STM32L051R6H6",
+        "STM32L051R6T6",
+        "STM32L051R8H6",
+        "STM32L051R8H6TR",
+        "STM32L051R8H7",
+        "STM32L051R8T6",
+        "STM32L051R8T6TR",
+        "STM32L051R8T7",
+        "STM32L051T6Y6TR",
+        "STM32L051T8Y6DTR",
+        "STM32L051T8Y6TR",
+        "STM32L051T8Y7DTR"
+      ]
+    },
+    {
+      "series": "STM32L052",
+      "exact_count": 31,
+      "exact_icpns": [
+        "STM32L052C6T6",
+        "STM32L052C6U6",
+        "STM32L052C8T6",
+        "STM32L052C8T6D",
+        "STM32L052C8T6TR",
+        "STM32L052C8T7",
+        "STM32L052C8U6",
+        "STM32L052K6T6",
+        "STM32L052K6U6",
+        "STM32L052K6U6TR",
+        "STM32L052K6U7",
+        "STM32L052K8T6",
+        "STM32L052K8T6D",
+        "STM32L052K8T6TR",
+        "STM32L052K8T7",
+        "STM32L052K8U3",
+        "STM32L052K8U3TR",
+        "STM32L052K8U6",
+        "STM32L052K8U6D",
+        "STM32L052K8U6DTR",
+        "STM32L052K8U6TR",
+        "STM32L052R6H6",
+        "STM32L052R6T6",
+        "STM32L052R8H6",
+        "STM32L052R8T6",
+        "STM32L052R8T7",
+        "STM32L052T6Y6TR",
+        "STM32L052T6Y7TR",
+        "STM32L052T8F6DTR",
+        "STM32L052T8Y6TR",
+        "STM32L052T8Y7TR"
+      ]
+    },
+    {
+      "series": "STM32L053",
+      "exact_count": 22,
+      "exact_icpns": [
+        "STM32L053C6T6",
+        "STM32L053C6T6TR",
+        "STM32L053C6T7",
+        "STM32L053C6U6",
+        "STM32L053C8T3",
+        "STM32L053C8T6",
+        "STM32L053C8T6D",
+        "STM32L053C8T6TR",
+        "STM32L053C8T7",
+        "STM32L053C8U6",
+        "STM32L053C8U6D",
+        "STM32L053C8U6TR",
+        "STM32L053R6H6",
+        "STM32L053R6T6",
+        "STM32L053R6T6TR",
+        "STM32L053R8H6",
+        "STM32L053R8H6D",
+        "STM32L053R8T3",
+        "STM32L053R8T6",
+        "STM32L053R8T6D",
+        "STM32L053R8T6TR",
+        "STM32L053R8T7"
+      ]
+    },
+    {
+      "series": "STM32L062",
+      "exact_count": 3,
+      "exact_icpns": [
+        "STM32L062C8U6",
+        "STM32L062K8T6",
+        "STM32L062K8U6"
+      ]
+    },
+    {
+      "series": "STM32L063",
+      "exact_count": 5,
+      "exact_icpns": [
+        "STM32L063C8T6",
+        "STM32L063C8U6",
+        "STM32L063R8T6",
+        "STM32L063R8T6TR",
+        "STM32L063R8T7"
+      ]
+    },
+    {
+      "series": "STM32L071",
+      "exact_count": 50,
+      "exact_icpns": [
+        "STM32L071C8T6",
+        "STM32L071C8T6TR",
+        "STM32L071C8T7",
+        "STM32L071C8U6",
+        "STM32L071CBT3",
+        "STM32L071CBT3TR",
+        "STM32L071CBT6",
+        "STM32L071CBT6TR",
+        "STM32L071CBT7",
+        "STM32L071CBU6",
+        "STM32L071CBU6TR",
+        "STM32L071CBY6TR",
+        "STM32L071CZT3",
+        "STM32L071CZT3TR",
+        "STM32L071CZT6",
+        "STM32L071CZT6TR",
+        "STM32L071CZT7",
+        "STM32L071CZT7TR",
+        "STM32L071CZU6",
+        "STM32L071CZU6TR",
+        "STM32L071CZY6TR",
+        "STM32L071K8U3",
+        "STM32L071K8U6",
+        "STM32L071K8U6TR",
+        "STM32L071KBT6",
+        "STM32L071KBT6TR",
+        "STM32L071KBU3",
+        "STM32L071KBU3TR",
+        "STM32L071KBU6",
+        "STM32L071KBU6TR",
+        "STM32L071KZT6",
+        "STM32L071KZU3",
+        "STM32L071KZU6",
+        "STM32L071KZU6TR",
+        "STM32L071RBH6",
+        "STM32L071RBH6TR",
+        "STM32L071RBH7",
+        "STM32L071RBH7TR",
+        "STM32L071RBT6",
+        "STM32L071RBT6TR",
+        "STM32L071RBT7",
+        "STM32L071RZH6",
+        "STM32L071RZH6TR",
+        "STM32L071RZT6",
+        "STM32L071RZT6TR",
+        "STM32L071V8T6",
+        "STM32L071V8T6TR",
+        "STM32L071VBT6",
+        "STM32L071VBT6TR",
+        "STM32L071VZT6"
+      ]
+    },
+    {
+      "series": "STM32L072",
+      "exact_count": 44,
+      "exact_icpns": [
+        "STM32L072CBT6",
+        "STM32L072CBT6TR",
+        "STM32L072CBU6",
+        "STM32L072CBY6TR",
+        "STM32L072CZT6",
+        "STM32L072CZT6TR",
+        "STM32L072CZT7",
+        "STM32L072CZT7TR",
+        "STM32L072CZU6",
+        "STM32L072CZU6TR",
+        "STM32L072CZY3TR",
+        "STM32L072CZY6DTR",
+        "STM32L072CZY6TR",
+        "STM32L072KBU3",
+        "STM32L072KBU3TR",
+        "STM32L072KBU6",
+        "STM32L072KBU6TR",
+        "STM32L072KBU7",
+        "STM32L072KBU7TR",
+        "STM32L072KZT6",
+        "STM32L072KZU6",
+        "STM32L072KZU6TR",
+        "STM32L072KZU7",
+        "STM32L072RBH6",
+        "STM32L072RBH6TR",
+        "STM32L072RBI6",
+        "STM32L072RBI6TR",
+        "STM32L072RBT3",
+        "STM32L072RBT6",
+        "STM32L072RBT6TR",
+        "STM32L072RZH6",
+        "STM32L072RZH6TR",
+        "STM32L072RZI6",
+        "STM32L072RZI6D",
+        "STM32L072RZI6DTR",
+        "STM32L072RZI6TR",
+        "STM32L072RZT6",
+        "STM32L072RZT6TR",
+        "STM32L072V8I6",
+        "STM32L072V8T6",
+        "STM32L072VBI6",
+        "STM32L072VBT6",
+        "STM32L072VZI6",
+        "STM32L072VZT6"
+      ]
+    },
+    {
+      "series": "STM32L073",
+      "exact_count": 30,
+      "exact_icpns": [
+        "STM32L073CBT6",
+        "STM32L073CBT6TR",
+        "STM32L073CBU6",
+        "STM32L073CZT3",
+        "STM32L073CZT6",
+        "STM32L073CZU6",
+        "STM32L073CZU6D",
+        "STM32L073CZY6TR",
+        "STM32L073RBH6",
+        "STM32L073RBH6TR",
+        "STM32L073RBT6",
+        "STM32L073RBT6TR",
+        "STM32L073RBT7",
+        "STM32L073RZH6",
+        "STM32L073RZI6",
+        "STM32L073RZI6TR",
+        "STM32L073RZT3",
+        "STM32L073RZT6",
+        "STM32L073RZT6TR",
+        "STM32L073V8T6",
+        "STM32L073VBT6",
+        "STM32L073VBT6TR",
+        "STM32L073VBT7",
+        "STM32L073VBT7TR",
+        "STM32L073VZI6",
+        "STM32L073VZI6TR",
+        "STM32L073VZT3",
+        "STM32L073VZT6",
+        "STM32L073VZT6D",
+        "STM32L073VZT6TR"
+      ]
+    },
+    {
+      "series": "STM32L081",
+      "exact_count": 7,
+      "exact_icpns": [
+        "STM32L081CBT6",
+        "STM32L081CBT6TR",
+        "STM32L081CZT6",
+        "STM32L081CZU6",
+        "STM32L081KZT6",
+        "STM32L081KZU6",
+        "STM32L081KZU6TR"
+      ]
+    },
+    {
+      "series": "STM32L082",
+      "exact_count": 7,
+      "exact_icpns": [
+        "STM32L082CZU6",
+        "STM32L082CZY3TR",
+        "STM32L082CZY6TR",
+        "STM32L082KBU6",
+        "STM32L082KZT6",
+        "STM32L082KZU6",
+        "STM32L082KZU6TR"
+      ]
+    },
+    {
+      "series": "STM32L083",
+      "exact_count": 17,
+      "exact_icpns": [
+        "STM32L083CBT6",
+        "STM32L083CZT6",
+        "STM32L083CZT6TR",
+        "STM32L083CZU6",
+        "STM32L083RBH6",
+        "STM32L083RBT6",
+        "STM32L083RZH3TR",
+        "STM32L083RZH6",
+        "STM32L083RZT3TR",
+        "STM32L083RZT6",
+        "STM32L083RZT6TR",
+        "STM32L083V8T6",
+        "STM32L083VBT6",
+        "STM32L083VBT6TR",
+        "STM32L083VZI6",
+        "STM32L083VZT6",
+        "STM32L083VZT6TR"
+      ]
+    }
+  ],
+  "reviewed_exact_keys": [],
+  "pending_exact_count": 360,
+  "promoted_l2": 0,
+  "promoted_l3": 0,
+  "operations_executed": [],
+  "runtime_execution_authorized": false,
+  "physical_programming_qualified": false
+}
