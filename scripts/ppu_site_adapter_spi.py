@@ -1,7 +1,8 @@
 """Clock-policy proof adapter for the existing C-3 neutral-memory path.
 
 Only Standard SPI mode 0, 3-byte address READ (03h), read/verify.
-No erase/program capability, device qualification or automatic registration.
+No erase/program capability or device qualification. Registration requires
+verified same-release Root control plane and a programmable image at admission.
 The installed trusted Host supplies the Root session and FPGA identity.
 """
 from __future__ import annotations
@@ -78,7 +79,7 @@ def root_spi_job_session(site, *, requested_hz, admit, revoke, router_library):
 
 
 class SpiReadVerifyAdapter:
-    """Host-injected clock-policy proof; no live Provider registration."""
+    """Read/verify only; trusted Host supplies release-bound Root callbacks."""
 
     name = "spi-read-verify"
     supported_sites = frozenset({1, 2})

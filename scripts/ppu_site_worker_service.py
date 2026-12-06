@@ -155,7 +155,7 @@ def verified_iic_release(product_root: Path, bootstrap: Path):
 
 def installed_iic_adapters(product_root: Path = Path("/opt/plasma"),
                            bootstrap: Path = Path(__file__).resolve().parent):
-    """Register IIC only when the current release proves its native closure."""
+    """Register native memory adapters only from the verified current release."""
     try:
         verified = verified_iic_release(product_root, bootstrap)
         if verified is None:
@@ -169,17 +169,18 @@ def installed_iic_adapters(product_root: Path = Path("/opt/plasma"),
         from ppu_site_adapter_iic import IicEepromAdapter, root_iic_job_session
         validate_armv7_library(library)
         native = load_library(library)  # actual ctypes layout must agree
-        helper = release / "runtime/control-plane/z2/plasma_iic_site_admission.py"
-
-        def admission(action: str, site: int):
+        def admission(protocol: str, action: str, site: int):
+            if protocol not in ("iic", "spi"):
+                raise worker.TransportDenied("NATIVE_ADMISSION_PROTOCOL_INVALID")
+            helper = release / f"runtime/control-plane/z2/plasma_{protocol}_site_admission.py"
             result = subprocess.run(
                 [sys.executable, "-I", "-B", "-S", str(helper), action, str(site)],
                 capture_output=True, text=True, timeout=30,
                 env={"PATH": "/usr/bin:/bin", "LANG": "C"})
             rows = [line.split("=", 1)[1] for line in result.stdout.splitlines()
-                    if line.startswith("PLASMA_IIC_SITE_ADMISSION=")]
+                    if line.startswith(f"PLASMA_{protocol.upper()}_SITE_ADMISSION=")]
             if result.returncode != 0 or len(rows) != 1:
-                raise worker.TransportUnknown("IIC_ROOT_ADMISSION_UNPROVEN")
+                raise worker.TransportUnknown(f"{protocol.upper()}_ROOT_ADMISSION_UNPROVEN")
             return json.loads(rows[0])
 
         def identity():
@@ -196,18 +197,36 @@ def installed_iic_adapters(product_root: Path = Path("/opt/plasma"),
 
         def owner_sites():
             records = Path("/run/plasma-z2-swd05")
-            return {site for site in (1, 2) for protocol in ("swd", "iic")
+            return {site for site in (1, 2) for protocol in ("swd", "iic", "spi")
                     if os.path.lexists(records / f"{protocol}-site{site}-admission")}
 
-        return (IicEepromAdapter(
+        adapters = [IicEepromAdapter(
             driver_abi="plasma_iic:1",
             session_factory=partial(root_iic_job_session,
-                                    admit=partial(admission, "admit"),
-                                    revoke=partial(admission, "revoke"),
+                                    admit=partial(admission, "iic", "admit"),
+                                    revoke=partial(admission, "iic", "revoke"),
                                     router_library=native),
             identity=identity, startup_sealed_sites=owner_sites,
             platform={"platform": "linux-armv7", "board": "pynq-z2",
-                      "fpga_part": "xc7z020clg400-1"}),)
+                      "fpga_part": "xc7z020clg400-1"})]
+        # Legacy releases have no SPI adapter. The verifier above binds the
+        # bootstrap source and helper tree to the same immutable release.
+        if os.path.lexists(bootstrap / "ppu_site_adapter_spi.py"):
+            try:
+                _root_owned(release / "runtime/control-plane/z2/plasma_spi_site_admission.py")
+                from ppu_site_adapter_spi import SpiReadVerifyAdapter, root_spi_job_session
+                adapters.append(SpiReadVerifyAdapter(
+                    driver_abi="plasma_spi:1",
+                    session_factory=partial(root_spi_job_session,
+                                            admit=partial(admission, "spi", "admit-programmable"),
+                                            revoke=partial(admission, "spi", "revoke"),
+                                            router_library=native),
+                    identity=identity, startup_sealed_sites=owner_sites,
+                    platform={"platform": "linux-armv7", "board": "pynq-z2",
+                              "fpga_part": "xc7z020clg400-1"}))
+            except Exception as exc:
+                print(f"SITE_WORKER_SPI_NOT_READY:{type(exc).__name__}", file=sys.stderr)
+        return tuple(adapters)
     except Exception as exc:
         # An unavailable IIC release cannot stop the existing SWD service or
         # silently substitute a different binary.

@@ -559,3 +559,69 @@ def test_spi_active_bundle_to_real_c3_socket():
             assert not list((folder / "images").glob("*.bin"))
         finally:
             server.close()
+
+
+@pytest.mark.parametrize("ship_spi", [False, True])
+def test_installed_spi_provider_registration_same_release(monkeypatch, tmp_path, ship_spi):
+    """Exercise trusted factory wiring, never execute Root helper or MMIO."""
+    import json
+    import sys
+    from types import SimpleNamespace
+    import ppu_site_worker_service as service
+    from plasma_interfaces import pin_router
+
+    release = tmp_path / "release"
+    bootstrap = tmp_path / "bootstrap"
+    bootstrap.mkdir()
+    library = release / "runtime/ppu/native/libplasma_pin_router.so"
+    helper = release / "runtime/control-plane/z2/plasma_spi_site_admission.py"
+    helper.parent.mkdir(parents=True)
+    helper.touch()
+    if ship_spi:
+        (bootstrap / "ppu_site_adapter_spi.py").touch()
+    native = object()
+    monkeypatch.setattr(service, "verified_iic_release", lambda p, b: (release, library))
+    monkeypatch.setattr(service, "_root_owned", lambda path: None)
+    monkeypatch.setattr(pin_router, "validate_armv7_library", lambda path: None)
+    monkeypatch.setattr(pin_router, "load_library", lambda path: native)
+    monkeypatch.setattr(service.sys, "path", list(sys.path))
+    calls = []
+
+    def invoke(argv, **kwargs):
+        calls.append(argv)
+        return SimpleNamespace(returncode=0, stdout="PLASMA_SPI_SITE_ADMISSION=" +
+                               json.dumps({"result": "synthetic"}))
+    monkeypatch.setattr(service.subprocess, "run", invoke)
+    adapters = service.installed_iic_adapters(tmp_path, bootstrap)
+    assert len(adapters) == (2 if ship_spi else 1)
+    if ship_spi:
+        spi = adapters[1]
+        assert spi.provider_bindings == {("spi-read-verify", "fpga", "plasma_spi:1")}
+        assert spi.supported_sites == {1, 2}
+        assert spi.execution_procedures[0]["operations"] == ["verify"]
+        assert spi._session_factory.keywords["router_library"] is native
+        assert spi._session_factory.keywords["admit"](1) == {"result": "synthetic"}
+        assert spi._session_factory.keywords["revoke"](2) == {"result": "synthetic"}
+        assert calls == [[sys.executable, "-I", "-B", "-S", str(helper), "admit-programmable", "1"],
+                         [sys.executable, "-I", "-B", "-S", str(helper), "revoke", "2"]]
+    else:
+        assert not calls
+
+
+def test_spi_programmable_admission_cli_is_explicit(monkeypatch, capsys):
+    """No legacy admit fallback; verify protocol-specific CLI dispatch."""
+    import sys
+    from pathlib import Path
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[3] / "scripts/z2"))
+    import plasma_iic_site_admission as admission
+    calls = []
+
+    def admit(site, **kw):
+        calls.append((site, kw))
+        return {"result": "synthetic"}
+    monkeypatch.setattr(admission, "admit", admit)
+    assert admission.main(["admit-programmable", "1"], protocol="iic") == 2
+    assert not calls
+    assert admission.main(["admit-programmable", "2"], protocol="spi") == 0
+    assert calls == [(2, {"protocol": "spi", "require_programmable": True})]
+    assert "PLASMA_SPI_SITE_ADMISSION=" in capsys.readouterr().out

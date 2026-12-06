@@ -104,3 +104,24 @@ false; subsequent run 47611793892 also passed on its own source. Neither
 proves the new source. Native XSim 47612789533 passed 12753/0 on 737f885c;
 new RTL requires a fresh exact-source native simulation. No hardware,
 Codex, merge or deployment. Gate 2 NOT READY.
+
+## Owner-approved target revision and later evidence (2026-12-06)
+
+XC7Z020/PYNQ-Z2 four-Site universal image is the IP-4A.1 Gate 2 target.
+XC7Z010 universal timing is no longer required; separate protocol-specific
+full images are deferred. No physical device or deployment is authorized.
+Source `9a7f0e9821a7489e8042f0d3854db1cb37df2189`, run 47629103855,
+artifact 15979059266 (ZIP digest b7f20f8e8becde5970cd9e04e46582169adf141bbfc64fed42550189be2cba2d independently verified):
+WNS +0.682 ns, WHS +0.014 ns, LUT 16780/53200, FF 16320/106400,
+BRAM 4, BUFG 7. Eight exact SPI IOB properties FALSE. DRC RTSTAT-10 one
+warning, no error; 408 SPI crossings safely timed, zero unsafe/unknown.
+Four existing UART XIN CDC-11 critical endpoints, 48 input/48 output
+external delays unspecified, zero unconstrained internal endpoints. No
+new waiver or physical electrical qualification. Root Bundle receipt
+SHA256 afd9f5536b851cda238402114c1ec837baf579d426f4d4a4c34b89f1b6a93d23,
+deployment_authorized=false. Exact source CI 20/20; further final source
+retest required. The existing two-Site Root policy is retained even though
+PL implements four Sites. A same-release trusted SPI read/verify-only
+adapter is wired in the Site Worker; Root requires the programmable SPI
+resource before issuing a record. No NOR erase/program or Catalog
+qualification is claimed. Host-only tests and CI must pass on the new HEAD.
