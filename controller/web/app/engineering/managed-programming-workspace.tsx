@@ -313,7 +313,11 @@ export default function ManagedProgrammingWorkspace() {
     }
   }, [historyDate, appendLog]);
 
-  useEffect(() => { void loadControllerHistory(); }, [loadControllerHistory]);
+  useEffect(() => {
+    // Deferred like the other initial loads: no setState inside the effect body.
+    const initial = window.setTimeout(() => { void loadControllerHistory(); }, 0);
+    return () => window.clearTimeout(initial);
+  }, [loadControllerHistory]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setClock(Date.now()), 500);

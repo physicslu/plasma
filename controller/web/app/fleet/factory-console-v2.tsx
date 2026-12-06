@@ -506,7 +506,11 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
       appendLog("Controller production history is unavailable", "WARN");
     }
   }, [historyDate, appendLog]);
-  useEffect(() => { void loadControllerHistory(); }, [loadControllerHistory]);
+  useEffect(() => {
+    // Deferred like the other initial loads: no setState inside the effect body.
+    const initial = window.setTimeout(() => { void loadControllerHistory(); }, 0);
+    return () => window.clearTimeout(initial);
+  }, [loadControllerHistory]);
 
   const recordObservedStart = useCallback((batch: ProgrammingBatch, snapshot: ServerBatchSnapshot, accepted = false) => {
     if (needsStartHold(batch, snapshot)) {
