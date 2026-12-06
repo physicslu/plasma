@@ -358,6 +358,9 @@ def _copy_traced_module(module: str, sources: dict[str, Path], app_root: Path) -
         target = app_root / relative.with_suffix(".py")
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source, target)
+    # Preserve the existing Catalog CLI when the traced module becomes a package.
+    if module == "plasma_web.catalog_sqlite_repository":
+        shutil.copyfile(candidate / "__main__.py", target.parent / "__main__.py")
 
 
 def _build_manager_zipapp(repo_root: Path, destination: Path, artifact: Path, revision: str) -> tuple[str, str]:

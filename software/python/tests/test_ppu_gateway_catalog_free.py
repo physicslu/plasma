@@ -88,7 +88,7 @@ def _probe(blocked, modules):
 
 def test_sqlite_catalog_is_manager_only_and_excluded_from_ppu_zipapp():
     for module in (
-        "plasma_web/catalog_sqlite_repository.py",
+        "plasma_web/catalog_sqlite_repository/__init__.py",
         "plasma_web/catalog_sqlite_selector/__init__.py",
     ):
         assert module in packaging.CATALOG_ONLY_MODULES, module

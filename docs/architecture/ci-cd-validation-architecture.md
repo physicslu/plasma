@@ -422,8 +422,11 @@ the retired flat Projection module and the relocated package. LOC v4 resolves
 the same logical Python module across the move. The SQLite Selector is also
 physically Controller-owned at `controller/storage/src/plasma_web/catalog_sqlite_selector/__init__.py`, retaining
 its original import identity and read-only revision/qualification semantics.
-The Catalog repository remains in the original mixed-role source root. The PPU Gateway
-ledger (`batch_state_store.py`) remains independent. Product Mock remains a
+The Catalog repository implementation is now at
+`controller/storage/src/plasma_web/catalog_sqlite_repository/__init__.py`. The original
+`python -m plasma_web.catalog_sqlite_repository` entrypoint is retained through
+its package-local `__main__.py`; no duplicate implementation or old-path shim.
+The PPU Gateway ledger (`batch_state_store.py`) remains independent. Product Mock remains a
 shared product capability, not a Demo-only tool: `SiteManager` imports
 `plasma_interfaces.mock`, Server uses `plasma_core.mock_image_store`, and
 Gateway/Manager import runtime settings. Their physical ownership migration

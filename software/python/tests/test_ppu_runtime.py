@@ -145,7 +145,7 @@ def test_zipapp_contains_no_catalog_only_module(tmp_path: Path) -> None:
     # Controller observation persistence, Profile editing and Manager recovery
     # are not PPU product inputs. The PPU still owns its own local Job state.
     assert not any(name.startswith("plasma_manager/") for name in names)
-    assert "plasma_web/catalog_sqlite_repository.py" not in names
+    assert "plasma_web/catalog_sqlite_repository/__init__.py" not in names
     assert "plasma_web/catalog_sqlite_selector.py" not in names
     # Product Mock is not a Demo harness: preserve the current installed closure.
     mock_members = {

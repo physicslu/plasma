@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, TYPE_CHECKING
 
-from .device_catalog import (
+from ..device_catalog import (
     DeviceCatalog,
     DeviceCatalogIntegrityError,
     DeviceCatalogRecord,
@@ -24,7 +24,7 @@ from .device_catalog import (
 )
 
 if TYPE_CHECKING:
-    from .programming_qualification import ProgrammingQualificationRegistry
+    from ..programming_qualification import ProgrammingQualificationRegistry
 
 
 SCHEMA_VERSION = 3
@@ -78,7 +78,7 @@ def _engineering_repository():
     if os.environ.get("PLASMA_CATALOG_PRODUCT_ONLY") == "1":
         raise DeviceCatalogIntegrityError("engineering Catalog operation unavailable in product runtime")
     try:
-        from . import catalog_engineering_repository
+        from .. import catalog_engineering_repository
     except ImportError as exc:
         raise DeviceCatalogIntegrityError("engineering Catalog operation unavailable in product runtime") from exc
     return catalog_engineering_repository
@@ -278,7 +278,7 @@ class CatalogSqliteShadowRepository:
                 if value.get("execution_authorized") is not False:
                     raise DeviceCatalogIntegrityError("SQLite Catalog must not authorize execution")
                 if product:
-                    from .catalog_product_projection import project_product_record, validate_product_qualification
+                    from ..catalog_product_projection import project_product_record, validate_product_qualification
                     if project_product_record(record) != record:
                         raise DeviceCatalogIntegrityError("engineering provenance in product record")
                     validate_product_qualification(record, value)
@@ -1212,7 +1212,7 @@ def main() -> int:
         return 0
     qualifications = None
     if args.with_qualification:
-        from .programming_qualification import get_default_programming_qualification_registry
+        from ..programming_qualification import get_default_programming_qualification_registry
         qualifications = get_default_programming_qualification_registry()
     revision = repository.import_verified_manifest(args.manifest, qualification_registry=qualifications)
     snapshot = repository.verify_parity(args.manifest, qualification_registry=qualifications)
@@ -1226,6 +1226,3 @@ def main() -> int:
     }))
     return 0
 
-
-if __name__ == "__main__":
-    raise SystemExit(main())

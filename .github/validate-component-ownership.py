@@ -153,12 +153,15 @@ def main():
     require({"plasma_web/catalog_engineering_repository.py", "plasma_web/catalog_engineering_display.py",
              "plasma_web/stm32g4_qualification.py"} <= set(wheel),
             "Catalog engineering implementations lack ownership")
-    require("plasma_web/catalog_sqlite_repository.py" not in wheel and
-            "plasma_web/catalog_product_projection/__init__.py" not in wheel and
-            "plasma_web/catalog_product_projection/__init__.py" in ppu and
-            (ROOT / "controller/storage/src/plasma_web/catalog_product_projection/__init__.py").is_file() and
-            not (ROOT / "software/python/plasma_web/catalog_product_projection.py").exists(),
-            "product Catalog validation must remain in Controller")
+    for child in ("catalog_product_projection", "catalog_sqlite_selector", "catalog_sqlite_repository"):
+        module = "plasma_web/" + child
+        require(module + "/__init__.py" not in wheel and
+                module + "/__init__.py" in ppu and
+                (ROOT / "controller/storage/src" / module / "__init__.py").is_file() and
+                not (ROOT / "software/python" / (module + ".py")).exists(),
+                "product Catalog validation must remain in Controller: " + module)
+    require((ROOT / "controller/storage/src/plasma_web/catalog_sqlite_repository/__main__.py").is_file(),
+            "Controller Catalog CLI entrypoint must be retained")
     # Negative regression: a shipped script cannot be reclassified as an
     # Engineering Tool and a newly tracked script cannot silently escape inventory.
     import copy

@@ -424,7 +424,7 @@ def test_controller_product_staging_excludes_source_qualification(tmp_path: Path
     for relative in tool.ENGINEERING_ONLY_MODULES:
         assert (original / relative).is_file(), relative
         assert not (source / relative).exists(), relative
-    for child in ("catalog_product_projection", "catalog_sqlite_selector"):
+    for child in ("catalog_product_projection", "catalog_sqlite_selector", "catalog_sqlite_repository"):
         package = "plasma_web." + child
         relative = "plasma_web/" + child + "/__init__.py"
         implementation = sources[package] / "__init__.py"
@@ -435,8 +435,13 @@ def test_controller_product_staging_excludes_source_qualification(tmp_path: Path
         probe = f"import {package} as p; assert p.__file__ == {str(implementation)!r}"
         subprocess.run([sys.executable, "-I", "-S", "-B", "-c",
                         f"import sys; sys.path[:0] = {roots!r}; {probe}"], cwd=tmp_path, check=True)
-    for relative in ("plasma_web/catalog_sqlite_repository.py",
-                     "plasma_web/device_catalog.py", "plasma_manager/asgi.py",
+    assert (source / "plasma_web/catalog_sqlite_repository/__main__.py").read_bytes() == (sources["plasma_web.catalog_sqlite_repository"] / "__main__.py").read_bytes()
+    for roots in (tool.package_source_roots(sources), [str(source.resolve())]):
+        cli = subprocess.run([sys.executable, "-I", "-S", "-B", "-c",
+                              f"import sys, runpy; sys.path[:0] = {roots!r}; sys.argv = ['plasma_web.catalog_sqlite_repository', '--help']; runpy.run_module('plasma_web.catalog_sqlite_repository', run_name='__main__')"],
+                             cwd=tmp_path, check=True, capture_output=True, text=True, timeout=30)
+        assert "--seed-product" in cli.stdout and "--restore" in cli.stdout
+    for relative in ("plasma_web/device_catalog.py", "plasma_manager/asgi.py",
                      "plasma_manager/persistence.py", "plasma_manager/observation.py",
                      "plasma_manager/programming_profiles.py",
                      "plasma_manager/programming_batch.py", "plasma_manager/registry.py",
@@ -552,6 +557,9 @@ def test_controller_wheel_cache_key_ignores_source_qualification(tmp_path: Path,
     assert "software/python/plasma_web/catalog_product_projection.py" not in inputs["files"]
     assert "controller/storage/src/plasma_web/catalog_sqlite_selector/__init__.py" in inputs["files"]
     assert "software/python/plasma_web/catalog_sqlite_selector.py" not in inputs["files"]
+    assert "controller/storage/src/plasma_web/catalog_sqlite_repository/__init__.py" in inputs["files"]
+    assert "controller/storage/src/plasma_web/catalog_sqlite_repository/__main__.py" in inputs["files"]
+    assert "software/python/plasma_web/catalog_sqlite_repository.py" not in inputs["files"]
     assert "software/python/plasma_manager/asgi.py" not in inputs["files"]
     assert key() != before_move
     staged = tmp_path / "relocated"
@@ -573,7 +581,9 @@ def test_source_only_catalog_repository_is_absent_from_staged_product(tmp_path: 
     source = tmp_path / "source"
     tool.stage_product_source(ROOT / "software/python", source)
     probe = """import importlib.util, sys\nfrom plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository\nfrom plasma_web.catalog_product_projection import validate_product_qualification\nimport plasma_web.legacy_device_selector\nassert importlib.util.find_spec("plasma_web.catalog_engineering_repository") is None\nassert importlib.util.find_spec("plasma_web.catalog_engineering_display") is None\nassert not any("catalog_engineering" in name for name in sys.modules)\n"""
-    subprocess.run([sys.executable, "-I", "-B", "-c",
+    # A native namespace can merge installed site-packages into a staged tree.
+    # Disable site discovery so this checks only the staged product and stdlib.
+    subprocess.run([sys.executable, "-I", "-S", "-B", "-c",
                     f"import sys; sys.path.insert(0, {str(source)!r}); exec({probe!r})"],
                    cwd=tmp_path, check=True, timeout=30)
 

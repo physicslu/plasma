@@ -67,3 +67,12 @@ def test_catalog_selector_keeps_module_identity_after_storage_move():
     assert tool.module_name(before) == tool.module_name(after) == name
     assert tool.imports(name, before, "from .catalog_sqlite_repository import CatalogSqliteShadowRepository\n") == tool.imports(
         name, after, "from ..catalog_sqlite_repository import CatalogSqliteShadowRepository\n")
+
+
+def test_catalog_repository_keeps_module_identity_after_storage_move():
+    before = "software/python/plasma_web/catalog_sqlite_repository.py"
+    after = "controller/storage/src/plasma_web/catalog_sqlite_repository/__init__.py"
+    name = "plasma_web.catalog_sqlite_repository"
+    assert tool.module_name(before) == tool.module_name(after) == name
+    assert tool.imports(name, before, "from .device_catalog import DeviceCatalog\n") == tool.imports(
+        name, after, "from ..device_catalog import DeviceCatalog\n")

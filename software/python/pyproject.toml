@@ -37,10 +37,12 @@ packages = [
   "plasma_web",
   "plasma_web.catalog_product_projection",
   "plasma_web.catalog_sqlite_selector",
+  "plasma_web.catalog_sqlite_repository",
   "plasma_manager",
 ]
 
 [tool.setuptools.package-dir]
+"plasma_web.catalog_sqlite_repository" = "../../controller/storage/src/plasma_web/catalog_sqlite_repository"
 "plasma_web.catalog_sqlite_selector" = "../../controller/storage/src/plasma_web/catalog_sqlite_selector"
 "plasma_web.catalog_product_projection" = "../../controller/storage/src/plasma_web/catalog_product_projection"
 plasma_manager = "../../controller/manager/src/plasma_manager"
