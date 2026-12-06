@@ -401,7 +401,7 @@ def validate_component_build_boundaries() -> None:
                 if routes(paths, path):
                     raise SystemExit(f"{name}/{event}: non-payload input triggers release: {path}")
             if name != "ppu-bootstrap.yml":
-                for path in ("release/product.json", "software/python/plasma_server/mock_ppu.py",
+                for path in ("release/product.json", "software/mock/src/plasma_server/mock_ppu/__init__.py",
                              "software/python/plasma_interfaces/linux_mmio.py"):
                     if not routes(paths, path):
                         raise SystemExit(f"{name}/{event}: actual payload input not routed: {path}")
@@ -456,10 +456,12 @@ def validate_component_build_boundaries() -> None:
                             "software/mock/src/plasma_core/mock_image_store/__init__.py",
                             "software/mock/src/plasma_core/mock_profile/__init__.py",
                             "software/mock/src/plasma_core/mock_profile_io/__init__.py",
-                            "software/python/plasma_interfaces/mock.py",
-                            "software/python/plasma_server/mock_resources.py",
-                            "software/python/plasma_server/mock_ppu.py",
-                            "software/python/plasma_server/mock_fleet_role.py",
+                            "software/mock/src/plasma_interfaces/mock/__init__.py",
+                            "software/mock/src/plasma_server/mock_resources/__init__.py",
+                            "software/mock/src/plasma_server/mock_ppu/__init__.py",
+                            "software/mock/src/plasma_server/mock_fleet_role/__init__.py",
+                            "software/mock/src/plasma_server/mock_ppu/__main__.py",
+                            "software/mock/src/plasma_server/mock_fleet_role/__main__.py",
                             "software/mock/src/plasma_web/mock_runtime_settings/__init__.py",
                             "software/mock/src/plasma_web/configured_mock_provider/__init__.py",
                             "software/mock/src/plasma_web/shared_image_mock_provider/__init__.py"):
@@ -535,7 +537,9 @@ def validate_component_job_scope() -> None:
             ("software/python/tests/test_unrelated.py", False, False),
             ("utilities/plasmactl/backends/plasmactl-integration", False, False),
             ("controller/manager/src/plasma_manager/asgi.py", True, False),
-            ("software/python/plasma_server/mock_ppu.py", True, False),
+            ("software/mock/src/plasma_server/mock_ppu/__init__.py", True, False),
+            ("software/mock/src/plasma_server/mock_ppu/__main__.py", True, False),
+            ("software/mock/src/plasma_server/mock_fleet_role/__main__.py", True, False),
             ("software/mock/src/plasma_web/mock_runtime_settings/__init__.py", True, False),
             ("software/mock/src/plasma_web/configured_mock_provider/__init__.py", True, False),
             ("software/mock/src/plasma_web/shared_image_mock_provider/__init__.py", True, False),

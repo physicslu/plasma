@@ -153,10 +153,10 @@ def test_zipapp_contains_no_catalog_only_module(tmp_path: Path) -> None:
         "plasma_core/mock_image_store/__init__.py",
         "plasma_core/mock_profile/__init__.py",
         "plasma_core/mock_profile_io/__init__.py",
-        "plasma_interfaces/mock.py",
-        "plasma_server/mock_ppu.py",
-        "plasma_server/mock_fleet_role.py",
-        "plasma_server/mock_resources.py",
+        "plasma_interfaces/mock/__init__.py",
+        "plasma_server/mock_ppu/__init__.py",
+        "plasma_server/mock_fleet_role/__init__.py",
+        "plasma_server/mock_resources/__init__.py",
         "plasma_web/configured_mock_provider/__init__.py",
         "plasma_web/mock_runtime_settings/__init__.py",
         "plasma_web/shared_image_mock_provider/__init__.py",
@@ -169,10 +169,18 @@ def test_zipapp_contains_no_catalog_only_module(tmp_path: Path) -> None:
             assert logical + ".py" not in names
             assert not (ROOT / "software/python" / (logical + ".py")).exists()
             assert archive.read(relative) == (ROOT / "software/mock/src" / relative).read_bytes()
-    probe = """import sys\nfrom plasma_core import ErrorCode, PlasmaError, JobRequest\nfrom plasma_core.errors import ErrorCode as ExpectedErrorCode\nfrom plasma_core import mock_flash, mock_image_store, mock_profile, mock_profile_io\nassert ErrorCode is ExpectedErrorCode\nassert all(m.__file__.startswith(sys.path[0]) for m in (mock_flash, mock_image_store, mock_profile, mock_profile_io))\n"""
+        for package in ("plasma_server/mock_ppu", "plasma_server/mock_fleet_role"):
+            relative = package + "/__main__.py"
+            assert archive.read(relative) == (ROOT / "software/mock/src" / relative).read_bytes()
+    probe = """import sys\nfrom plasma_core import ErrorCode, PlasmaError, JobRequest\nfrom plasma_core.errors import ErrorCode as ExpectedErrorCode\nfrom plasma_core import mock_flash, mock_image_store, mock_profile, mock_profile_io\nfrom plasma_interfaces import MockInterface\nfrom plasma_interfaces import mock\nfrom plasma_server import mock_ppu, mock_fleet_role, mock_resources\nassert MockInterface is mock.MockInterface\nassert all(m.__file__.startswith(sys.path[0]) for m in (mock, mock_ppu, mock_fleet_role, mock_resources))\nassert ErrorCode is ExpectedErrorCode\nassert all(m.__file__.startswith(sys.path[0]) for m in (mock_flash, mock_image_store, mock_profile, mock_profile_io))\n"""
     subprocess.run([sys.executable, "-I", "-S", "-B", "-c",
                     f"import sys; sys.path.insert(0, {str(output / 'ppu/ppu.pyz')!r}); exec({probe!r})"],
                    cwd=tmp_path, check=True, timeout=30)
+    for module in ("plasma_server.mock_ppu", "plasma_server.mock_fleet_role"):
+        cli = subprocess.run([sys.executable, "-I", "-S", "-B", "-c",
+                              f"import sys, runpy; sys.path.insert(0, {str(output / 'ppu/ppu.pyz')!r}); sys.argv = [{module!r}, '--help']; runpy.run_module({module!r}, run_name='__main__')"],
+                             cwd=tmp_path, check=True, capture_output=True, text=True, timeout=30)
+        assert "usage:" in cli.stdout
     assert not any(name.startswith("demo/") or Path(name).name in
                    {"mock-cd.py", "mock-cd-browser-stack.py", "render-build.sh", "render-start.sh"}
                    for name in names)

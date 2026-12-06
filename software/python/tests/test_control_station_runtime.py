@@ -444,16 +444,14 @@ def test_controller_product_staging_excludes_source_qualification(tmp_path: Path
     for relative in ("plasma_web/device_catalog.py", "plasma_manager/asgi.py",
                      "plasma_manager/persistence.py", "plasma_manager/observation.py",
                      "plasma_manager/programming_profiles.py",
-                     "plasma_manager/programming_batch.py", "plasma_manager/registry.py",
-                     "plasma_interfaces/mock.py",
-                     "plasma_server/mock_ppu.py",
-                     "plasma_server/mock_fleet_role.py",
-                     "plasma_server/mock_resources.py"):
+                     "plasma_manager/programming_batch.py", "plasma_manager/registry.py"):
         package, filename = relative.split("/", 1)
         assert (source / relative).read_bytes() == (sources[package] / filename).read_bytes()
     for package in ("plasma_web.mock_runtime_settings", "plasma_web.configured_mock_provider",
                     "plasma_web.shared_image_mock_provider", "plasma_core.mock_flash",
-                    "plasma_core.mock_image_store", "plasma_core.mock_profile", "plasma_core.mock_profile_io"):
+                    "plasma_core.mock_image_store", "plasma_core.mock_profile", "plasma_core.mock_profile_io",
+                    "plasma_interfaces.mock", "plasma_server.mock_ppu",
+                    "plasma_server.mock_fleet_role", "plasma_server.mock_resources"):
         parent, child = package.split(".")
         relative = parent + "/" + child + "/__init__.py"
         mock_source = sources[package] / "__init__.py"
@@ -461,7 +459,10 @@ def test_controller_product_staging_excludes_source_qualification(tmp_path: Path
         assert (source / relative).read_bytes() == mock_source.read_bytes()
         assert not (original / parent / (child + ".py")).exists()
         assert not (source / parent / (child + ".py")).exists()
-    # The regular Core parent retains its public exports while composing the
+    for module in ("plasma_server.mock_ppu", "plasma_server.mock_fleet_role"):
+        relative = module.replace(".", "/") + "/__main__.py"
+        assert (source / relative).read_bytes() == (sources[module] / "__main__.py").read_bytes()
+    # The regular parents retain their public exports while composing the
     # shared Mock children. Check concrete origins under both source layouts.
     for roots, expected_root in ((tool.package_source_roots(sources), ROOT / "software/mock/src"),
                                  ([str(source.resolve())], source.resolve())):
@@ -469,6 +470,11 @@ def test_controller_product_staging_excludes_source_qualification(tmp_path: Path
 from plasma_core import ErrorCode, PlasmaError, JobRequest
 from plasma_core.errors import ErrorCode as ExpectedErrorCode
 from plasma_core import mock_flash, mock_image_store, mock_profile, mock_profile_io
+from plasma_interfaces import MockInterface, mock
+from plasma_server import mock_ppu, mock_fleet_role, mock_resources
+assert MockInterface is mock.MockInterface
+assert all(Path(m.__file__).resolve().is_relative_to(expected_root)
+           for m in (mock, mock_ppu, mock_fleet_role, mock_resources))
 assert ErrorCode is ExpectedErrorCode
 assert all(Path(m.__file__).resolve().is_relative_to(expected_root)
            for m in (mock_flash, mock_image_store, mock_profile, mock_profile_io))
@@ -476,6 +482,11 @@ assert all(Path(m.__file__).resolve().is_relative_to(expected_root)
         subprocess.run([sys.executable, "-I", "-B", "-c",
                         f"import sys; from pathlib import Path; sys.path[:0] = {roots!r}; expected_root = Path({str(expected_root)!r}); exec({probe!r})"],
                        cwd=tmp_path, check=True, timeout=30)
+        for module in ("plasma_server.mock_ppu", "plasma_server.mock_fleet_role"):
+            cli = subprocess.run([sys.executable, "-I", "-B", "-c",
+                                  f"import sys, runpy; sys.path[:0] = {roots!r}; sys.argv = [{module!r}, '--help']; runpy.run_module({module!r}, run_name='__main__')"],
+                                 cwd=tmp_path, check=True, capture_output=True, text=True, timeout=30)
+            assert "usage:" in cli.stdout
     assert not (source / "demo").exists()
 
 
@@ -584,6 +595,13 @@ def test_controller_wheel_cache_key_ignores_source_qualification(tmp_path: Path,
     for child in ("mock_flash", "mock_image_store", "mock_profile", "mock_profile_io"):
         assert f"software/mock/src/plasma_core/{child}/__init__.py" in inputs["files"]
         assert f"software/python/plasma_core/{child}.py" not in inputs["files"]
+    for package in ("plasma_interfaces.mock", "plasma_server.mock_ppu",
+                    "plasma_server.mock_fleet_role", "plasma_server.mock_resources"):
+        relative = package.replace(".", "/")
+        assert f"software/mock/src/{relative}/__init__.py" in inputs["files"]
+        assert f"software/python/{relative}.py" not in inputs["files"]
+    for relative in ("plasma_server/mock_ppu", "plasma_server/mock_fleet_role"):
+        assert f"software/mock/src/{relative}/__main__.py" in inputs["files"]
     assert "software/python/plasma_manager/asgi.py" not in inputs["files"]
     assert key() != before_move
     staged = tmp_path / "relocated"

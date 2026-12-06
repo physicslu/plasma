@@ -358,8 +358,9 @@ def _copy_traced_module(module: str, sources: dict[str, Path], app_root: Path) -
         target = app_root / relative.with_suffix(".py")
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source, target)
-    # Preserve the existing Catalog CLI when the traced module becomes a package.
-    if module == "plasma_web.catalog_sqlite_repository":
+    # Preserve existing module CLIs when the traced module becomes a package.
+    if module in {"plasma_web.catalog_sqlite_repository", "plasma_server.mock_ppu",
+                  "plasma_server.mock_fleet_role"}:
         shutil.copyfile(candidate / "__main__.py", target.parent / "__main__.py")
 
 

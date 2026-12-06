@@ -49,6 +49,10 @@ PPU_SHARED_PACKAGES = (
     "plasma_core.mock_image_store",
     "plasma_core.mock_profile",
     "plasma_core.mock_profile_io",
+    "plasma_interfaces.mock",
+    "plasma_server.mock_ppu",
+    "plasma_server.mock_fleet_role",
+    "plasma_server.mock_resources",
 )
 # OPF S5 / PR-C1: IC Catalog, IC Support and L0-L2 qualification are offline
 # governance owned outside the PPU (Device Selector belongs to Manager). The PPU
@@ -282,7 +286,7 @@ def ppu_package_sources(repo_root: Path) -> dict[str, Path]:
         source = project / relative
         expected = repo_root / "software/mock/src" / logical
         parent_init = project / logical.parent / "__init__.py"
-        split_parent = (logical.parts[0] == "plasma_core" and parent_init.is_file()
+        split_parent = (logical.parts[0] in {"plasma_core", "plasma_interfaces", "plasma_server"} and parent_init.is_file()
                         and "__path__ = extend_path(__path__, __name__)" in parent_init.read_text(encoding="utf-8"))
         if (Path(relative).is_absolute() or source.resolve() != expected
                 or source.is_symlink() or not (source / "__init__.py").is_file()
@@ -523,6 +527,8 @@ def validate_runtime(runtime_dir: Path) -> dict[str, object]:
     for package in PPU_SHARED_PACKAGES:
         logical = package.replace(".", "/")
         required.add(logical + "/__init__.py")
+        if package in {"plasma_server.mock_ppu", "plasma_server.mock_fleet_role"}:
+            required.add(logical + "/__main__.py")
         if logical + ".py" in names:
             raise PPURuntimePackagingError(f"retired shared PPU module in payload: {package}")
     missing = sorted(required - names)

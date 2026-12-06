@@ -267,7 +267,7 @@ def package_sources(project: Path) -> dict[str, Path]:
         resolved = candidate.resolve()
         namespace = any(name.startswith(package + ".") for name in packages)
         initializer = resolved / "__init__.py"
-        split_parent = (package == "plasma_core" and initializer.is_file()
+        split_parent = (package in {"plasma_core", "plasma_interfaces", "plasma_server"} and initializer.is_file()
                         and "__path__ = extend_path(__path__, __name__)" in initializer.read_text(encoding="utf-8"))
         if (not resolved.is_relative_to(repo) or resolved.parts[-len(parts):] != tuple(parts)
                 or candidate.is_symlink() or not resolved.is_dir()

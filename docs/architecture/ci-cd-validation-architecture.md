@@ -483,8 +483,12 @@ The four Core Mock implementations use the same shared source root. Unlike
 plasma_web, the regular plasma_core parent retains its public exports and uses
 standard pkgutil.extend_path to compose explicit checkout roots. The product
 Wheel and PPU ZIPAPP flatten the mapped children beneath that same parent.
-No retired source module or import forwarding shim is retained. The other
-four Mock modules remain in existing roots pending relocation and acceptance.
+No retired source module or import forwarding shim is retained. The Interface
+and three Server Mock implementations now use the same shared source root;
+the regular Interface and Server parents preserve their public exports.
+The existing Mock PPU and shared fleet role module CLI commands retain their
+entry points through package-local __main__.py files. All eleven inventoried
+implementations are physically relocated; actual acceptance remains required.
 
 ### RAO-5A — Controller LOC measurement across source moves
 

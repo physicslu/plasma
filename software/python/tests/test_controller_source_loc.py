@@ -101,3 +101,14 @@ def test_shared_mock_core_keeps_module_identity_after_move():
         assert tool.module_name(before) == tool.module_name(after) == name
         assert tool.imports(name, before, "from .errors import ErrorCode\n") == tool.imports(
             name, after, "from ..errors import ErrorCode\n")
+
+
+def test_shared_mock_interface_server_keep_module_identity_after_move():
+    for parent, child in (("plasma_interfaces", "mock"), ("plasma_server", "mock_ppu"),
+                          ("plasma_server", "mock_fleet_role"), ("plasma_server", "mock_resources")):
+        before = f"software/python/{parent}/{child}.py"
+        after = f"software/mock/src/{parent}/{child}/__init__.py"
+        name = parent + "." + child
+        assert tool.module_name(before) == tool.module_name(after) == name
+        assert tool.imports(name, before, "from .other import value\n") == tool.imports(
+            name, after, "from ..other import value\n")

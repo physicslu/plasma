@@ -33,6 +33,10 @@ packages = [
   "plasma_core.mock_image_store",
   "plasma_core.mock_profile",
   "plasma_core.mock_profile_io",
+  "plasma_interfaces.mock",
+  "plasma_server.mock_ppu",
+  "plasma_server.mock_fleet_role",
+  "plasma_server.mock_resources",
   "plasma_interfaces",
   "plasma_opf",
   "plasma_handlers",
@@ -49,6 +53,10 @@ packages = [
 ]
 
 [tool.setuptools.package-dir]
+"plasma_interfaces.mock" = "../../software/mock/src/plasma_interfaces/mock"
+"plasma_server.mock_ppu" = "../../software/mock/src/plasma_server/mock_ppu"
+"plasma_server.mock_fleet_role" = "../../software/mock/src/plasma_server/mock_fleet_role"
+"plasma_server.mock_resources" = "../../software/mock/src/plasma_server/mock_resources"
 "plasma_core.mock_flash" = "../../software/mock/src/plasma_core/mock_flash"
 "plasma_core.mock_image_store" = "../../software/mock/src/plasma_core/mock_image_store"
 "plasma_core.mock_profile" = "../../software/mock/src/plasma_core/mock_profile"
