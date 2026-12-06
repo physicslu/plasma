@@ -75,9 +75,12 @@ jobs:
       - name: Validate STM32L0 exact inventory and source review boundary
         run: python data/ic-support/test_stm32l0_qualification_staging.py
       - name: Validate reusable ARMv7 Engine and route evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
         run: |
           python scripts/ci/validate-engine-qualification-evidence.py
-          python scripts/ci/openocd-route-qualification.py
+          python scripts/ci/openocd-route-qualification.py --verify-base "$BASE_SHA"
           python scripts/ci/test-openocd-route-qualification.py
       - name: Validate IC Support pilot
         run: python data/ic-support/validate.py

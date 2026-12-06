@@ -82,14 +82,19 @@ jobs:
       routes: ${{ steps.plan.outputs.routes }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - name: Select only missing or changed routes
         id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
         run: |
           set -euo pipefail
-          python scripts/ci/openocd-route-qualification.py --plan | tee -a "$GITHUB_OUTPUT"
+          python scripts/ci/openocd-route-qualification.py --plan --verify-base "$BASE_SHA" | tee -a "$GITHUB_OUTPUT"
 
   unified-engine-software-qualification:
     # ADR-0011: Host-only software qualification runs on the formal, pinned

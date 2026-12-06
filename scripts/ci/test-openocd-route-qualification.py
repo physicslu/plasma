@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Delta planner regression; no OpenOCD or hardware execution."""
-import copy
 import importlib.util
 import unittest
 from pathlib import Path
@@ -33,6 +32,11 @@ class DeltaTests(unittest.TestCase):
         self.table["route_acceptance"]["routes"]["stm32g4"]["report"]["physical_programming_qualified"] = True
         with self.assertRaises(ValueError):
             self.plan()
+    def test_reuse_accepted_base_without_network(self):
+        with patch.object(m, "accepted_base", return_value=self.table["route_acceptance"]), \
+             patch.object(m, "gh_json") as gh:
+            m.verify_new_receipts("a" * 40)
+            gh.assert_not_called()
     def test_wrong_provenance(self):
         self.table["route_acceptance"]["sources"]["baseline"]["artifact_digest"] = "bogus"
         with self.assertRaises(ValueError):
