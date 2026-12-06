@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 MODULE_PATH = ROOT / "data/ic-support/validate_stm32f103_openocd_real_binary.py"
-WORKFLOW = ROOT / ".github/workflows/ic-support-validation.yml"
+WORKFLOW = ROOT / ".github/workflows/openocd-route-qualification.yml"
 spec = importlib.util.spec_from_file_location("stm32f103_openocd_real_binary", MODULE_PATH)
 assert spec and spec.loader
 acceptance = importlib.util.module_from_spec(spec)
@@ -114,14 +114,14 @@ class STM32F103RealOpenOCDSoftwareAcceptanceTests(unittest.TestCase):
         self.assertIn("architecture: [armv7l]", workflow)
         self.assertNotIn("architecture: [x86_64, armv7l]", workflow)
         self.assertIn("check-pin", workflow)
-        self.assertIn(
-            "python3 /repo/data/ic-support/validate_stm32f103_openocd_real_binary.py --engine-root",
-            workflow,
-        )
-        self.assertIn(
-            "python3 /repo/data/ic-support/validate_nxp_kl25_runtime_readiness.py --engine-root",
-            workflow,
-        )
+        self.assertIn("scripts/ci/openocd-route-qualification.py --engine-root", workflow)
+        self.assertIn("needs.route-plan.outputs.required", workflow)
+        planner = (ROOT / "scripts/ci/openocd-route-qualification.py").read_text(encoding="utf-8")
+        self.assertIn('"validate_stm32f103_openocd_real_binary.py"', planner)
+        self.assertIn('"validate_nxp_kl25_runtime_readiness.py"', planner)
+        self.assertIn('"--engine-root"', planner)
+        consumer = (ROOT / ".github/workflows/ic-support-validation.yml").read_text(encoding="utf-8")
+        self.assertNotIn("  unified-engine-software-qualification:", consumer)
         self.assertIn('"release/plasma-openocd-engine-artifacts.json"', workflow)
 
     def test_acceptance_evidence_keeps_process_and_hardware_boundaries_explicit(self) -> None:
