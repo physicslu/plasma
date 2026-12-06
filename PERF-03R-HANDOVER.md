@@ -142,3 +142,58 @@ Implemented configurable PPU 7-day PASS / 30-day abnormal TTLs, 10000 receipt / 
 Resolved the earlier replay/cleanup blocker with compact durable tombstones in the existing Job directories. Tombstones preserve exact historical ID rejection forever and count against the PPU byte cap; if they exhaust capacity, admission backpressures rather than dropping replay protection. Cleanup persists/fsyncs the tombstone before removing full receipt payload; interrupted cleanup resumes safely. Count cap covers full active/pending/confirmed receipt records; the byte cap additionally includes replay tombstones/directory metadata. Exact-ID recovery remains within retention; expired receipts return 410. Duplicate ACK is accepted against identical tombstone evidence proof.
 
 R05 observed delta evidence: policy boundary tests **5 passed (0.34 s)**; workflow/client/Gateway/config regression **237 passed, 29 subtests passed (5.01 s)**; complete debug-before-ACK + replay-after-cleanup/restart **6 passed (0.66 s)**. Logs `/tmp/perf03r-outcome-policy.log`, `/tmp/perf03r-outcome-regression.log`, `/tmp/perf03r-debug-replay.log`. An earlier combined Repeat run had **274 passed / 2 failed**, solely old daily archive expected counts now missing the new transaction debug record; these two tests were updated to assert the transaction plus Cycle and preserve full proof fields, with the focused set **14 passed (1.53 s)**. Full updated regression/benchmark/CI remains required before Gate 2 READY; prior exact-HEAD evidence predates this implementation.
+
+
+## Token-limit handover — 2026-12-06 02:28 UTC (latest status supersedes earlier checkpoints)
+
+**STOP REASON: Owner explicitly requested wrap-up/handover because token allowance was reached. Gate 2 is NOT READY.** This is an owner-requested session stop, not a newly invented Gate or a conclusion that engineering cannot continue. Resume the existing approved work without requesting Gate 1 again. No merge, deployment or hardware operation was performed.
+
+### Saved implementation and working state
+
+- Worktree: `/storage/projects/plasma/worktrees/perf03r-ppu-communication`; branch `agent/perf03r-ppu-communication`, PR #1658.
+- Latest runtime implementation: `1397389a1256f6153403d69c9644e7183a388c58` — outcome-aware retention, **16 files, +509/-79 (net +430)**. R04 milestone: `bdaf05bb838fa4fd2a6548f0fc181037c0ff4cef`. The original dirty Manager optimizations were preserved, verified and integrated earlier in `c66d6482125585f73e951c77474ba08764d35929`; they were not discarded.
+- At wrap-up start the ONLY untracked file was `docs/evidence/perf03r-dispatch/benchmark.py` (400 lines). It is saved in the handover commit as a **WIP measurement driver**, not qualified benchmark evidence. Runtime changes already have their milestone commit. No further runtime fixes were attempted during wrap-up.
+- R05 defaults: PASS 7 days; confirmed abnormal 30 days; 10000 full receipts / 1 GiB per PPU, configurable. Never clean active/unacknowledged/UNKNOWN/unsafe or abnormal evidence without Controller backup. PASS-first oldest-first pressure cleanup; no safe candidate means backpressure. Compact permanent replay tombstones count against the byte cap. Daily Controller records/logs remain independent and are never deleted by PPU retention.
+- Manager ACK follows trusted terminal verification, durable result journal, and full exact-ID debug backup to the existing Controller daily archive. Backup contains original binding, stage events, attempt history, provider details and error context. ACK proof includes backup SHA256 and safe-off verification. No blind resubmit/recovery contract was intentionally relaxed.
+
+### Evidence preserved outside temporary storage
+
+Directory: `/storage/projects/plasma/evidence/perf03r-20261206-handover/`.
+`manifest.json` records implementation SHA, save time, filenames, byte sizes and SHA256 for **58** original logs/raw samples, including failures/adverse results. Originals in `/tmp` were retained. Prefer these durable copies on resume. Historical logs are evidence for their original source/configuration, not exact-current-HEAD qualification.
+
+Observed R05 results (reuse; do not rerun unchanged acceptance solely to re-prove it):
+
+- `perf03r-outcome-policy.log`: **5 passed**, 0.34 s.
+- `perf03r-outcome-regression.log`: **237 passed, 29 subtests passed**, 5.01 s.
+- `perf03r-debug-replay.log`: **6 passed**, 0.66 s (complete debug-before-ACK and replay rejection after cleanup/restart).
+- Earlier combined run: **274 passed / 2 failed**, outdated archive record-count expectations. Updated expectations reflect both transaction debug and cycle archive entries; focused correction: **14 passed**, 1.53 s (`perf03r-r05-focused.log`). This is NOT a claim that the entire updated combined/full suite passed.
+- R04 full Web build + Node: **326 passed**; repeat/coordinator **101 passed, 1 skipped**; Manager HTTP/ASGI **26 passed**. Details/source qualifications remain in preceding R04 section.
+- Historical full Python **5201 passed / 14 skipped / 4767 subtests** and hosted CI all 11 PASS predate the new R03–R05 code. They are not final candidate full-regression/CI evidence.
+- Wrap-up `git diff --check`: PASS. No tests were rerun during the owner-requested wrap-up.
+
+### R06 WIP and observed failure — diagnose first on resume
+
+The saved driver imports the selected version's native Manager Harness/EventGateway and uses real Manager planning, verification, journals, Controller archive and loopback HTTP GET. PPU execution is a fixed-timing host mock; it does not establish actual hardware concurrency/SAFE_OFF or physical Ethernet performance. Baseline A needed a fixture-only all-Site status bridge because its native fake lacks bare `/api/status`. Preserve this scope/adapter disclosure in benchmark reporting. Raw samples include harness SHA256 and selected source SHA.
+
+Baseline worktrees exist clean at `/storage/projects/plasma/worktrees/perf03r-bench-a` (A `380c5764b77dd7b41a1b7326b22e6a7070c58d53`) and `/storage/projects/plasma/worktrees/perf03r-bench-b` (B `0570c21afaf87387cd5430709493c15f765df41a`). C is the main feature worktree. Official B01–B04 five-samples-per-version qualification and long B05 are **NOT RUN**; all present samples are calibration smokes.
+
+- Latest A/B B02 calibration smokes (`*-A-B02-v3.json`, `*-B-B02-v3.json`) passed after fake receipt file serialization and nonblocking running-status fixes. C B02 smoke passed with 8 mock jobs in one command/image transfer and one observed status producer; these single samples are not acceptance summaries.
+- Latest C B05 **FAIL**, `perf03r-benchmark-smoke-C-B05.json` + `.log`, only 3 cycles for calibration: expected 192 jobs, 55 verified, batch OUTCOME_UNKNOWN, reason `SHARED_CONTROL_FAILURE_BATCH_UNEXPECTED_ProgrammingError`, 27 commands, GET timeout count 0. Save failure unchanged. No successful B05 retention-boundary claim.
+- **Unconfirmed leading hypothesis:** driver sets `programming.MAX_RUNS_RETAINED = 16` for B05 at line 52, but production `programming.py:1503` also uses this constant as the pending terminal-ACK admission bound. With 64 concurrent Sites, the artificial low working-retention limit may trigger `terminal_evidence_ack_backlog`. This has NOT been proven: current batch error projection hides the original ProgrammingError. First capture its actual code/message and pending-ACK count at `workflow.start`; then distinguish benchmark configuration defect from genuine admission/backpressure behavior. Do not blindly change production safety bounds based only on this hypothesis.
+- Other calibration failures were preserved (HTTPConnection read typo, old fake global-status absence, fake concurrent atomic-file/status races); latest driver fixes those identified fixture issues. Never omit failed raw samples from the eventual report.
+- Current B05 test-only limits: full PPU receipt cap 8 / 4 MiB per PPU, Manager working run retention 16 and Batch retention 2. Product defaults are unchanged. Confirm test scaling does not itself invalidate simultaneous 64-Site admission. Permanent replay metadata remains bounded by configured byte cap and may legitimately cause backpressure; Controller legal daily history growth must be analyzed separately, not treated as a leak.
+
+### Ordered continuation
+
+1. Read this latest checkpoint and only changed applicable contracts/code; reuse CR01–05/R01/R02 valid evidence. Diagnose C B05 actual ProgrammingError; fix measured defects, run affected focused checks.
+2. Finish/qualify host benchmark driver and all original 22 metrics with truthful mock/model scope. Run official A/B/C B01–B04 >=5 samples each and sufficiently long B05 with retention boundary. Same host/timing/image/ICPN/op/retry/timeout/history; retain all samples and min/median/max, adverse fragmentation and failure traces. Run samples without concurrent regression load. Add direct-base control only if unrelated main changes affect comparison.
+3. Complete final R03/R04/R05 acceptance gaps exposed by actual B05, final full regression and required latest exact-HEAD hosted CI. Old CI is not sufficient. Preserve Controller/PPU storage separation and all mandatory transaction safety.
+4. Finish Gate 2 preflight (exact SHA, checks/rulesets, reviews/threads, mergeability); update same PR if needed, no new PR/Gate/framework. Candidate must have required exact-final-HEAD evidence. Do not mark Ready based on WIP smokes. Never merge without explicit Gate 2 approval.
+
+Run driver from feature root with selected `--root`:
+`UV_CACHE_DIR=/tmp/plasma-uv-cache uv run --no-project --with pytest --with pytest-asyncio --with PyYAML python docs/evidence/perf03r-dispatch/benchmark.py --root <version-root> --version C --workload B05 --sample 0 --cycles 3 --output <new-raw-file>`.
+Full Python command and dependency list are preserved in earlier verification section; `PYTHONPATH=.:software/python`, optional FastAPI/httpx/uvicorn/fastapi-offline dependencies are required. Do not overwrite earlier failed raw files.
+
+### Session accounting limits
+
+Exact cumulative execution time / tool-call count / token allowance telemetry from the preceding compacted work is not available. Do not invent totals or infer subscription utilization. Individual observed test durations are listed above and raw logs are preserved. This owner-requested wrap-up starts at approximately 02:27 UTC; final response can report its own observed tool-call count and elapsed time separately. Runtime milestone Changed LOC is +509/-79; handover/WIP-driver additions are separate and can be obtained from the handover commit stat. No independent token-efficiency experiment was run.
