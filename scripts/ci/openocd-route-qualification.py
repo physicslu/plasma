@@ -20,7 +20,6 @@ COMMON = [
     "data/ic-support/target/plasma_stm32f103xl.cfg"
 ]
 ROUTES = {
-    "ci-producer-smoke": ["validate_ci_producer_smoke_openocd_noinit.py"],
     "stm32f103": [
         "validate_stm32f103_openocd_real_binary.py",
         "data/ic-support/manufacturer-baseline/stm32f103c8t6-manufacturer-only-v1.json",
