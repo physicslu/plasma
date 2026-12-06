@@ -354,8 +354,10 @@ def validate_component_build_boundaries() -> None:
         + [name if name.startswith("software/") else "scripts/" + name
            for name in declared_tuple(installer, "PRIVILEGED_SOURCE_INPUTS")]
     )
-    catalog = ["software/python/" + name for name in
-               declared_tuple("scripts/ppu-runtime.py", "CATALOG_ONLY_MODULES")]
+    # The archive exclusion inventory is logical; CI routes physical source paths.
+    catalog = [("controller/storage/src/" if name == "plasma_web/catalog_product_projection/__init__.py"
+                else "software/python/") + name
+               for name in declared_tuple("scripts/ppu-runtime.py", "CATALOG_ONLY_MODULES")]
     negatives = (
         "controller/storage/src/plasma_web/catalog_product_projection/__init__.py",
         "software/python/plasma_web/catalog_product_projection.py",
