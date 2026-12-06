@@ -63,6 +63,7 @@ def validate(q):
             q["physical_programming_qualified"] is False, "no false qualification")
 
     category_review(q, rows)
+    pin_inventory(q)
 
 
 def category_review(q, rows):
@@ -104,6 +105,62 @@ def category_review(q, rows):
             receipt["result"] == "PASS" and receipt["scope"] == "config_only_noinit" and
             receipt["configured_work_area_bytes"] == 0 and not receipt["operations_executed"] and
             receipt["physical_programming_qualified"] is False, "noinit receipt boundary")
+
+
+def pin_inventory(q):
+    import re
+    from collections import Counter
+    source = q["manufacturer_pin_source"]
+    require(source["repository"] == "STMicroelectronics/STM32_open_pin_data" and
+            source["commit"] == "45c04599e2e0a788c5ed9b6218dc5a28a36041f7" and source["tree_complete"] is True,
+            "manufacturer pin source identity")
+    rows = source["rows"]
+    require([r["icpn"] for r in rows] == [r["icpn"] for r in q["category_screen"]["rows"]], "pin exact scope")
+    observed = {}
+    for row in rows:
+        require(row["status"] == "PIN_CONTENT_NOT_REVIEWED" and len(row["candidates"]) <= 1, "pin review boundary")
+        for item in row["candidates"]:
+            path = Path(item["path"])
+            require(path.parent == Path("mcu") and re.fullmatch(r"STM32L0[A-Za-z0-9()\-]+\.xml", path.name),
+                    "pin source path")
+            pattern = re.sub(r"\(([A-Z0-9-]+)\)", lambda m: "[" + m[1].replace("-", "") + "]", path.stem)
+            require(re.fullmatch(pattern.replace("x", "[0-9]") + "(?:TR)?", row["icpn"]) is not None and
+                    re.fullmatch(r"[0-9a-f]{40}", item["git_blob_sha1"]) is not None, "exact XML candidate")
+            require(observed.setdefault(item["path"], item["git_blob_sha1"]) == item["git_blob_sha1"], "pin blob consistency")
+    require(dict(Counter(str(len(r["candidates"])) for r in rows)) == source["match_counts"] == {"0": 24, "1": 336} and
+            source["filename_candidate_count"] == 113 and len(observed) == source["matched_unique_files"] == 105,
+            "manufacturer pin counts")
+    return observed
+
+
+def acquire_pins(q, checkout):
+    """Temporary source acquisition; stdout evidence for immutable later replay."""
+    import xml.etree.ElementTree as ET
+    from collections import Counter
+    source = q["manufacturer_pin_source"]
+    require(subprocess.check_output(["git", "-C", str(checkout), "rev-parse", "HEAD"], text=True).strip() ==
+            source["commit"], "manufacturer checkout mismatch")
+    observed = {}
+    for name, digest in pin_inventory(q).items():
+        raw = (checkout / name).read_bytes()
+        require(blob(raw) == digest, "manufacturer XML bytes mismatch")
+        m = ET.fromstring(raw)
+        ns = {"m": m.tag.split("}")[0].lstrip("{")}
+        def values(tag):
+            return [x.text for x in m.findall("m:" + tag, ns)]
+        pins = [{"name": p.get("Name"), "position": p.get("Position"), "type": p.get("Type"),
+                 "signals": [s.get("Name") for s in p.findall("m:Signal", ns)]}
+                for p in m.findall("m:Pin", ns)]
+        observed[name] = {"git_blob_sha1": digest, "refname": m.get("RefName"), "package": m.get("Package"),
+                          "die": values("Die"), "flash_kib": values("Flash"), "ram_kib": values("Ram"),
+                          "voltage": [x.attrib for x in m.findall("m:Voltage", ns)],
+                          "temperature": [x.attrib for x in m.findall("m:Temperature", ns)],
+                          "pin_count": len(pins),
+                          "pins": [p for p in pins if p["name"].startswith(("PA13", "PA14")) or
+                                   "BOOT" in p["name"] or p["type"] in ("Power", "Reset")]}
+        print("STM32L0_PIN_OBSERVATION " + json.dumps({"path": name, **observed[name]}, sort_keys=True))
+    print("STM32L0_PIN_ACQUISITION_PASS: " + json.dumps({"files": len(observed),
+          "raw_pin_records": sum(x["pin_count"] for x in observed.values())}, sort_keys=True))
 
 
 def category_negative(q):
@@ -181,6 +238,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--engine-root", type=Path)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--pin-checkout", type=Path)
     args = parser.parse_args()
     if args.engine_root:
         proof = noinit(args.engine_root)
@@ -192,5 +250,7 @@ if __name__ == "__main__":
         validate(q)
         negative(q)
         category_negative(q)
+        if args.pin_checkout:
+            acquire_pins(q, args.pin_checkout)
         print("STM32L0_CATEGORY_REVIEW_PASS: 360 exact rows; 216 single-bank candidates, 2 L010 bank conflicts, 142 dual-bank route pending; 4 negative controls")
         print("STM32L0_INVENTORY_PASS: 360 exact ICPNs, 16 cohorts, 5 negative controls; zero promotions; E/P/V NOT_RUN")
