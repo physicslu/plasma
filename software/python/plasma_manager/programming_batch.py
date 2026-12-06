@@ -1068,10 +1068,11 @@ class ProgrammingBatchCoordinator:
         if attempt is None:
             return None
         with self.workflow._lock:
+            if attempt.get("run_id") is not None:
+                # Direct lookup: a Batch status read must not copy every Run.
+                run = self.workflow._runs.get(attempt["run_id"])
+                return run.as_dict() if run is not None and run.alias == alias else None
             runs = [run.as_dict() for run in self.workflow._runs.values() if run.alias == alias]
-        for run in runs:
-            if attempt.get("run_id") is not None and run["run_id"] == attempt["run_id"]:
-                return run
         for run in runs:
             if (attempt.get("run_id") is None
                     and (run.get("plan") or {}).get("plan_id") == attempt.get("plan_id")):
@@ -1411,7 +1412,9 @@ class ProgrammingBatchCoordinator:
         return self.workflow.reconcile_start(start_id, find_batch)
 
     def status_batch(self, batch_id: str) -> dict[str, Any]:
-        with self._lock:
+        # One workflow-lock acquisition for every Site's progress, in the
+        # established coordinator -> workflow order (not one wait per Site).
+        with self._lock, self.workflow._lock:
             return {"ok": True, "batch": self._view(self._get(batch_id))}
 
     def request_stop_batch(self, batch_id: str,

@@ -58,6 +58,7 @@ def main():
     running, ready, terminal_at = set(), {}, {}
     stamps = {'first': None, 'peak': 0}
     errors = []
+    transport_errors = []
     clock = time.monotonic
     duration = 0.05
     source_sha = subprocess.check_output(['git', '-C', str(root), 'rev-parse', 'HEAD'], text=True).strip()
@@ -71,7 +72,8 @@ def main():
                   'journal_history': 'one fresh issued Start, no previous Run/Batch; private sample directory',
                   'image_sha256': hashlib.sha256(image()).hexdigest(),
                   'test_run_retention': 16 if cycles > 1 else None,
-                  'test_ppu_receipt_count': 8 if cycles > 1 else None}}
+                  'test_ppu_receipt_count': 2 * sites if cycles > 1 else None,
+                  'ppu_store_serialization': 'per-PPU lock, as the single asyncio Runtime loop'}}
     with tempfile.TemporaryDirectory(prefix='perf03r-sample-') as tmp:
         folder = Path(tmp)
         aliases = tuple('ppu' + str(i) for i in range(ppus))
@@ -81,8 +83,11 @@ def main():
         is_candidate = hasattr(OutputManager, 'maintain_receipts')
         stores = {alias: OutputManager(folder / 'ppu-receipts' / alias) for alias in aliases}
         if is_candidate and cycles > 1:
+            # Reduced test cap = 2 x Sites/PPU: one in-flight Cycle plus one
+            # ACK-pending Cycle fit, so cleanup pressure, not admission
+            # starvation, is exercised. Product default stays 10000.
             for store in stores.values():
-                store.max_receipts = 8
+                store.max_receipts = 2 * sites
                 store.max_storage_bytes = 4 * 1024 * 1024
         def size(path):
             return sum(p.stat().st_size for p in path.rglob('*') if p.is_file()) if path.exists() else 0
@@ -125,7 +130,8 @@ def main():
                     if (alias, post['site_id']) in ready:
                         dispatch_delays.append(clock() - ready[(alias, post['site_id'])])
                 if is_candidate:
-                    store.maintain_receipts(admission=True)
+                    with store_locks[alias]:
+                        store.maintain_receipts(admission=True)
                 store.write_state(job_id, {'job_id': job_id, 'site_id': post['site_id'],
                     'operation': 'programming', 'state': 'queued', 'job_binding': post['job_binding']})
                 gateway.release[post['site_id']].clear()
@@ -151,8 +157,9 @@ def main():
                             metrics['image_transfer_count'] += 1
                             metrics['image_transfer_bytes'] += len(body['asset_base64'].encode())
                 if method == 'POST' and path.endswith('/evidence-ack') and is_candidate:
-                    store.acknowledge_evidence(**json.loads(kw['body']))
-                    store.maintain_receipts()
+                    with store_locks[alias]:
+                        store.acknowledge_evidence(**json.loads(kw['body']))
+                        store.maintain_receipts()
                     return 200, {}, b'{"ok":true}'
                 if method == 'GET' and path.startswith('/api/status?job='):
                     # Native lane fixture blocks this read until terminal; the
@@ -231,10 +238,19 @@ def main():
                         metrics['terminal_evidence_bytes'] += len(json.dumps(terminal).encode())
                     raw = json.dumps(data).encode()
                 return status, headers, raw
-            gateway.relay = transport
+            def recorded(method, path, transport=transport, alias=alias, **kw):
+                try:
+                    return transport(method, path, **kw)
+                except Exception as exc:
+                    # Preserve the cause the Manager judges as UNKNOWN/FAIL.
+                    with guard:
+                        transport_errors.append({'ppu': alias, 'method': method,
+                            'path': path.split('?')[0], 'error': repr(exc), 'at_s': clock()})
+                    raise
+            gateway.relay = recorded
             base = h.workflow.gateway_client_factory(h.workflow.registry.record_by_alias(alias).endpoint, 5)
             base.endpoint = h.workflow.registry.record_by_alias(alias).endpoint
-            base.relay = transport
+            base.relay = recorded
             old_resource = gateway.resource_for
             def resolve(*a, old_resource=old_resource, **kw):
                 metrics['resource_identity_resolution_count'] += 1
@@ -263,11 +279,19 @@ def main():
         h.workflow._submit_once = ready_submit
         verify = h.workflow._verify
         def verify_result(run, *a, **kw):
-            result = verify(run, *a, **kw)
+            # C's terminal evidence ACK runs at the end of verification, after
+            # the Run is terminal: count only verifications that returned.
             with guard:
-                verified[(run.alias, run.receipt['job_id'])] = {
-                    'outcome': run.outcome, 'safe_off': run.receipt['safe_off']}
-            return result
+                stamps['verifying'] = stamps.get('verifying', 0) + 1
+            try:
+                result = verify(run, *a, **kw)
+                with guard:
+                    verified[(run.alias, run.receipt['job_id'])] = {
+                        'outcome': run.outcome, 'safe_off': run.receipt['safe_off']}
+                return result
+            finally:
+                with guard:
+                    stamps['verifying'] -= 1
         h.workflow._verify = verify_result
         class TimedLock:
             def __init__(self, lock): self.lock = lock
@@ -333,6 +357,10 @@ def main():
                 time.sleep(0.02)
             batch = h.finish()
             elapsed = clock() - began
+            settle = clock()
+            while stamps.get('verifying') and clock() - settle < 30:
+                time.sleep(0.01)
+            metrics['post_batch_verification_settle_s'] = clock() - settle
             metrics['batch_e2e_s'] = elapsed
             metrics['cpu_usage_percent'] = 100 * (time.process_time() - cpu) / elapsed
             metrics['first_job_start_s'] = (stamps['first'] or clock()) - began
@@ -343,7 +371,9 @@ def main():
                     or any(v != {'outcome': 'PASS', 'safe_off': True} for v in verified.values())):
                 result['batch_failure'] = {'outcome': batch['outcome'], 'units': [
                     {key: unit.get(key) for key in ('ppu_alias', 'site_id', 'outcome', 'reason')}
-                    for unit in batch['units']], 'errors': [repr(e) for e in h.errors]}
+                    for unit in batch['units']], 'errors': [repr(e) for e in h.errors],
+                    'executions': len(executions), 'verified': len(verified),
+                    'verifying': stamps.get('verifying'), 'expected': expected}
                 raise AssertionError('transaction safety/count/SAFE_OFF failed')
             result['safety'] = {'outcome': batch['outcome'], 'executions': len(executions),
                 'verified_safe_off': len(verified), 'expected': expected, 'duplicate_execution': False,
@@ -376,7 +406,7 @@ def main():
         if errors and 'failure' not in result: result['failure'] = 'Manager GET or worker error'
         result.update(metrics=dict(metrics), commands=posts, jobs_per_command=command_sizes,
             dispatch_delays_s=dispatch_delays, manager_get_latencies_s=get_latencies,
-            rss_trace=rss_trace, errors=errors)
+            rss_trace=rss_trace, errors=errors, transport_errors=transport_errors)
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(result, indent=2) + '\n')
