@@ -426,6 +426,9 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
         root = (self.job_output_root or self.output_root).resolve()
         if directory.parent != root:
             raise ValueError("invalid job output path")
+        if (directory / "retired-receipt.json").is_file():
+            self._json(HTTPStatus.GONE, {"ok": False, "error": {"code": "receipt_expired"}})
+            return
         state_path, result_path = directory / "job_state.json", directory / "result.json"
         if state_path.resolve().parent != directory or result_path.resolve().parent != directory:
             raise ValueError("invalid Job receipt storage path")
@@ -447,6 +450,7 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
             "job_id": job_id, "site_id": state["site_id"],
             "operation": state["operation"], "state": state["state"],
             "attempt": state.get("attempt"), "job_binding": state.get("job_binding"),
+            "original_job_binding": state.get("original_job_binding"),
             "stage": state.get("stage"), "stage_state": state.get("stage_state"),
             "stage_states": state.get("stage_states"),
             "stage_events": state.get("stage_events"),
@@ -775,12 +779,16 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
                 if len(parts) != 5:
                     raise ValueError("invalid terminal evidence ACK path")
                 body = self._body()
-                _require_declared_keys(body, allowed={"ppu_id", "site_id", "job_id"},
-                                       required={"ppu_id", "site_id", "job_id"}, label="evidence ACK")
+                fields = {"ppu_id", "site_id", "job_id", "verified_outcome",
+                          "safe_off_verified", "debug_evidence_sha256"}
+                _require_declared_keys(body, allowed=fields, required=fields, label="evidence ACK")
                 if parts[3] != body["job_id"]:
                     raise ValueError("terminal evidence ACK Job mismatch")
                 result = _run(self.client_factory().acknowledge_terminal_evidence(
-                    body["ppu_id"], body["site_id"], body["job_id"]))
+                    body["ppu_id"], body["site_id"], body["job_id"],
+                    verified_outcome=body["verified_outcome"],
+                    safe_off_verified=body["safe_off_verified"],
+                    debug_evidence_sha256=body["debug_evidence_sha256"]))
                 self._json(HTTPStatus.OK, result)
                 return
             if parsed.path.startswith("/api/jobs/") and parsed.path.endswith("/cancel"):

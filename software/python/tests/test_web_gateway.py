@@ -212,13 +212,15 @@ class WebGatewayTests(unittest.TestCase):
             "job_id": job_id, "site_id": 1, "operation": "programming", "state": "failed"}))
         root = self.output_root
         class AckClient(FakeClient):
-            async def acknowledge_terminal_evidence(self, ppu_id, site_id, job_id):
-                OutputManager(root).acknowledge_evidence(ppu_id, site_id, job_id)
+            async def acknowledge_terminal_evidence(self, ppu_id, site_id, job_id, **proof):
+                OutputManager(root).acknowledge_evidence(ppu_id, site_id, job_id, **proof)
                 return {"ok": True}
         self.addCleanup(setattr, PlasmaWebHandler, "client_factory", PlasmaWebHandler.client_factory)
         PlasmaWebHandler.client_factory = staticmethod(AckClient)
         route = f"/api/jobs/{job_id}/evidence-ack"
-        body = {"ppu_id": "wrong", "site_id": 1, "job_id": job_id}
+        body = {"ppu_id": "wrong", "site_id": 1, "job_id": job_id,
+                "verified_outcome": "FAIL", "safe_off_verified": True,
+                "debug_evidence_sha256": "d" * 64}
         self.assertEqual(self.request("POST", route, body)[0], 400)
         self.assertFalse((directory / "manager-evidence-ack.json").exists())
         body["ppu_id"] = "ppu-test"

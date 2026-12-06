@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 import threading
 from dataclasses import dataclass
@@ -37,6 +38,67 @@ def atomic_write_bytes(path: Path, data: bytes) -> None:
 def atomic_write_json(path: Path, value: dict[str, Any]) -> None:
     data = json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True).encode("utf-8") + b"\n"
     atomic_write_bytes(path, data)
+
+
+_controller_archive_lock = threading.RLock()
+
+
+def append_controller_record(root: Path, record: dict[str, Any], *, at: str | None = None) -> str:
+    """Append one daily production record and text log using the shared durable path."""
+    with _controller_archive_lock:
+        return _append_controller_record_locked(root, record, at)
+
+
+def _append_controller_record_locked(root: Path, record: dict[str, Any], at: str | None) -> str:
+    timestamp = record.get("settled_at") or record.get("finished_at") or record.get("at") or at or iso_now()
+    day = datetime.fromisoformat(str(timestamp)).date().isoformat()
+    raw = json.dumps(record, sort_keys=True)
+    record_id = hashlib.sha256(raw.encode()).hexdigest()
+    entry = {**record, "record_id": record_id}
+    lines = {
+        root / "records" / f"{day}.jsonl": json.dumps(entry, sort_keys=True) + "\n",
+        root / "logs" / f"{day}.log": (
+            f"{iso_now()} {record_id} " + json.dumps({key: record.get(key) for key in (
+                "type", "batch_id", "ppu_alias", "site_id", "outcome", "reason")},
+                sort_keys=True) + "\n"),
+    }
+    for path, line in lines.items():
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        # Repair a crash between the record and log appends idempotently.
+        if path.exists():
+            with path.open("rb") as stream:
+                end = stream.seek(0, os.SEEK_END)
+                suffix = b""
+                position = end
+                while position:
+                    start = max(0, position - 65536)
+                    stream.seek(start)
+                    suffix = stream.read(position - start) + suffix
+                    position = start
+                    if not suffix.endswith(b"\n"):
+                        break  # torn append: write a complete replacement below
+                    boundary = suffix[:-1].rfind(b"\n")
+                    if boundary >= 0 or position == 0:
+                        if record_id.encode() in suffix[boundary + 1:]:
+                            suffix = b"duplicate"
+                        break
+                if suffix == b"duplicate":
+                    continue
+        fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o600)
+        end = os.fstat(fd).st_size
+        if end and os.pread(fd, 1, end - 1) != b"\n":
+            line = "\n" + line
+        with os.fdopen(fd, "w") as stream:
+            stream.write(line)
+            stream.flush()
+            os.fsync(stream.fileno())
+        directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+
+    return record_id
 
 
 class ServerEventLogger:
@@ -115,6 +177,10 @@ class JobEventLogger:
 @dataclass(slots=True)
 class OutputManager:
     root: Path
+    pass_ttl_days: float = 7
+    abnormal_ttl_days: float = 30
+    max_receipts: int = 10000
+    max_storage_bytes: int = 1024 * 1024 * 1024
 
     def job_directory(self, job_id: str) -> Path:
         validate_job_id(job_id)
@@ -132,6 +198,8 @@ class OutputManager:
 
     def terminal_receipt(self, job_id: str) -> dict[str, Any]:
         directory = self.job_directory(job_id)
+        if (directory / "retired-receipt.json").is_file():
+            raise ValueError("receipt expired; replay protection is retained")
         state = json.loads((directory / "job_state.json").read_text())
         result = json.loads((directory / "result.json").read_text())
         if (state.get("job_id") != job_id or result.get("job_id") != job_id
@@ -143,30 +211,133 @@ class OutputManager:
         return {**state, "result": result}
 
     def evidence_acknowledged(self, job_id: str) -> bool:
+        retired = self.job_directory(job_id) / "retired-receipt.json"
+        if retired.is_file():
+            try:
+                record = json.loads(retired.read_text())
+                ack = record["ack"]
+                return (record["job_id"] == job_id and ack["job_id"] == job_id
+                        and ack.get("safe_off_verified") is True
+                        and ack.get("verified_outcome") in {"PASS", "FAIL"}
+                        and len(ack.get("debug_evidence_sha256", "")) == 64)
+            except (OSError, ValueError, KeyError, TypeError):
+                return False
         marker = self.job_directory(job_id) / "manager-evidence-ack.json"
         if not marker.is_file():
             return False
         try:
             ack = json.loads(marker.read_text())
             state = json.loads((marker.parent / "job_state.json").read_text())
-            return ack == {"ppu_id": (state.get("job_binding") or {}).get("ppu_id"),
-                           "site_id": state["site_id"], "job_id": job_id}
+            return all(ack.get(key) == value for key, value in {
+                "ppu_id": (state.get("job_binding") or {}).get("ppu_id"),
+                "site_id": state["site_id"], "job_id": job_id}.items())
         except (OSError, ValueError, KeyError, TypeError):
             return False
 
-    def acknowledge_evidence(self, ppu_id: str, site_id: int, job_id: str) -> None:
+    def acknowledge_evidence(self, ppu_id: str, site_id: int, job_id: str, *,
+                             verified_outcome: str, safe_off_verified: bool,
+                             debug_evidence_sha256: str) -> None:
         validate_site_id(site_id)
+        if (verified_outcome not in {"PASS", "FAIL"} or safe_off_verified is not True
+                or not isinstance(debug_evidence_sha256, str)
+                or len(debug_evidence_sha256) != 64
+                or any(c not in "0123456789abcdef" for c in debug_evidence_sha256)):
+            raise ValueError("verified durable Controller evidence is required")
+        expected = {"ppu_id": ppu_id, "site_id": site_id, "job_id": job_id,
+                    "verified_outcome": verified_outcome, "safe_off_verified": True,
+                    "debug_evidence_sha256": debug_evidence_sha256}
+        directory = self.job_directory(job_id)
+        retired = directory / "retired-receipt.json"
+        if retired.exists():
+            if json.loads(retired.read_text()).get("ack") != expected:
+                raise ValueError("retired receipt ACK conflict")
+            return
         job = self.terminal_receipt(job_id)
-        binding = job.get("job_binding") or {}
-        if job["site_id"] != site_id or binding.get("ppu_id") != ppu_id:
+        if job["site_id"] != site_id or (job.get("job_binding") or {}).get("ppu_id") != ppu_id:
             raise ValueError("terminal evidence ACK identity mismatch")
-        marker = self.job_directory(job_id) / "manager-evidence-ack.json"
-        expected = {"ppu_id": ppu_id, "site_id": site_id, "job_id": job_id}
+        if verified_outcome == "PASS" and job["state"] != "success":
+            raise ValueError("PASS confirmation requires a successful terminal Job")
+        marker = directory / "manager-evidence-ack.json"
         if marker.exists():
             if json.loads(marker.read_text()) != expected:
                 raise ValueError("terminal evidence ACK conflict")
             return
         atomic_write_json(marker, expected)
+
+    def receipt_storage_bytes(self) -> int:
+        # Replay tombstones and directory metadata count against the SAME PPU cap.
+        if not self.root.exists():
+            return 0
+        return self.root.stat().st_size + sum(
+            p.lstat().st_size for p in self.root.rglob("*") if not p.is_symlink())
+
+    def maintain_receipts(self, *, admission: bool = False, required_bytes: int = 0,
+                          now: float | None = None) -> dict[str, int]:
+        """Outcome-aware PPU-only collection; no active/unconfirmed deletion."""
+        now = datetime.now(timezone.utc).timestamp() if now is None else now
+        candidates, count = [], 0
+        for directory in self.root.iterdir() if self.root.exists() else []:
+            if not directory.is_dir() or directory.is_symlink():
+                continue
+            retired = directory / "retired-receipt.json"
+            if retired.is_file():
+                if not self.evidence_acknowledged(directory.name):
+                    continue  # corrupt marker never authorizes destructive cleanup
+                # Complete a cleanup interrupted after its durable replay marker.
+                for child in directory.iterdir():
+                    if child.name != retired.name and child.is_file() and not child.is_symlink():
+                        child.unlink()
+                continue
+            if (directory / "job_state.json").exists():
+                count += 1
+            try:
+                job = self.terminal_receipt(directory.name)
+                marker = directory / "manager-evidence-ack.json"
+                ack = json.loads(marker.read_text())
+                if (not self.evidence_acknowledged(directory.name)
+                        or ack.get("safe_off_verified") is not True
+                        or ack.get("verified_outcome") not in {"PASS", "FAIL"}
+                        or len(ack.get("debug_evidence_sha256", "")) != 64):
+                    continue
+                if any(child.is_dir() or child.is_symlink() for child in directory.iterdir()):
+                    continue
+                successful = ack["verified_outcome"] == "PASS" and job["state"] == "success"
+                stamp = job.get("result", {}).get("finished_at") or job.get("finished_at")
+                finished = datetime.fromisoformat(stamp).timestamp() if stamp else marker.stat().st_mtime
+                ttl = self.pass_ttl_days if successful else self.abnormal_ttl_days
+                candidates.append((not successful, finished, now - finished >= ttl * 86400,
+                                   directory, ack))
+            except (OSError, ValueError, KeyError, TypeError):
+                continue  # active, unconfirmed, corrupt or recovery-pending stays protected
+        removed = 0
+        used = self.receipt_storage_bytes()
+        for abnormal, finished, expired, directory, ack in sorted(candidates, key=lambda c: (c[0], c[1])):
+            pressure = count + int(admission) > self.max_receipts or used + required_bytes > self.max_storage_bytes
+            if not expired and not pressure:
+                continue
+            before = sum(child.stat().st_size for child in directory.iterdir())
+            retired = directory / "retired-receipt.json"
+            # Preserve the existing persisted Job-directory replay guard forever.
+            # The bounded storage budget includes these compact markers; if they
+            # fill it, new admission stops instead of forgetting historical IDs.
+            atomic_write_json(retired, {"job_id": directory.name, "ack": ack})
+            parent = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(parent)
+            finally:
+                os.close(parent)
+            for child in directory.iterdir():
+                if child.name != retired.name:
+                    child.unlink()
+            used -= before - retired.stat().st_size
+            count -= 1
+            removed += 1
+        used = self.receipt_storage_bytes()
+        if admission and (count + 1 > self.max_receipts or used + required_bytes > self.max_storage_bytes):
+            raise PlasmaError(ErrorCode.PPU_BUSY, "PPU receipt capacity has no safe cleanup candidate",
+                              recoverable=True, context={"receipt_backpressure": True,
+                                  "storage_bytes": used, "receipt_count": count})
+        return {"receipt_count": count, "storage_bytes": used, "retired": removed}
 
     def write_read_sections(
         self,

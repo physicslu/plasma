@@ -195,6 +195,13 @@ class FakeGateway:
         return status, {"Content-Type": "application/json"}, json.dumps(payload).encode()
 
     def relay(self, method, path, *, headers, body, timeout_s, max_response_bytes):
+        if method == "GET" and path.endswith("/receipt"):
+            status, response_headers, raw = self.relay("GET", "/api/status?job=" + self._job_id(),
+                headers=headers, body=None, timeout_s=timeout_s, max_response_bytes=max_response_bytes)
+            payload = json.loads(raw)
+            payload["job"].update(stage_events=[], attempt_history=[],
+                                  original_job_binding=self.posts[-1]["job_binding"])
+            return self._resp(status, payload)
         if method == "POST" and path.endswith("/evidence-ack"):
             return self._resp(200, {"ok": True})
         if method == "POST" and path == "/api/resource-reservations":
@@ -1855,6 +1862,14 @@ def test_terminal_evidence_ack_follows_durable_verification(tmp_path, ack_loss, 
             assert body["job_id"] == run["receipt"]["job_id"]
             assert body["site_id"] == run["site_id"]
             assert body["ppu_id"] == run["receipt"]["ppu_id"]
+            archive_root = workflow.journal_path.parent / "programming-history" / "records"
+            backed = [json.loads(line) for file in archive_root.glob("*.jsonl")
+                      for line in file.read_text().splitlines()]
+            proof = next(record for record in backed if record["record_id"] == body["debug_evidence_sha256"])
+            assert proof["original_job_binding"] == gateway.posts[-1]["job_binding"]
+            assert isinstance(proof["job"]["stage_events"], list)
+            assert isinstance(proof["job"]["attempt_history"], list)
+            assert "details" in proof["job"]["result"] and "error" in proof["job"]["result"]
             attempts.append(body)
             if ack_loss and len(attempts) == 1:
                 raise TimeoutError("ACK response lost")

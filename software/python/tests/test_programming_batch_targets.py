@@ -93,6 +93,9 @@ class MultiplexGateway(FakeGateway):
         self.time_sync_calls = []
 
     def relay(self, method, path, **kwargs):
+        if method == "GET" and path.endswith("/receipt"):
+            child = self.jobs[path.split("/")[3]]
+            return child.relay(method, path, **kwargs)
         with self.job_lock:
             if method == 'POST' and path == '/api/pre-start-time-sync':
                 request = json.loads(kwargs['body'])

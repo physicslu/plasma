@@ -328,3 +328,29 @@ existing per-Batch `/cycles` queries fall back to this archive after segment
 pruning. Restart, PPU replacement and PPU receipt cleanup never remove archived
 production records. Page limits bound responses; daily files legitimately
 accumulate production history and are not a PPU storage leak.
+
+### Outcome-aware PPU receipt retention
+
+Server configuration: `receipt_pass_ttl_days=7`, `receipt_abnormal_ttl_days=30`,
+`receipt_max_count=10000`, `receipt_max_storage_bytes=1073741824`,
+`receipt_maintenance_interval_s=60`. All are configurable positive values
+(count/bytes are integers). These apply to PPU output only, never Controller
+production history. Expiry and capacity pressure clean confirmed PASS first,
+then confirmed/backed-up abnormal outcomes, oldest first. Active, unacknowledged,
+UNKNOWN/recovery-pending and unresolved SAFE_OFF evidence remains protected.
+
+Evidence ACK now carries `verified_outcome` (PASS or FAIL),
+`safe_off_verified:true`, and `debug_evidence_sha256` in addition to PPU/Site/Job
+identity. Before ACK the Manager retrieves the complete exact-ID receipt,
+checks Binding identity, and fsyncs the original Binding, Stage Events, Attempt
+History, Provider Result Details and Error Context in its existing daily
+structured archive. The ACK proof identifies that durable Controller record.
+
+Receipt cleanup leaves an atomic compact replay tombstone in the existing Job
+directory before removing payload files; duplicate Job IDs remain rejected,
+including across crashes/restarts. Tombstones count against the same PPU byte
+cap. If protected receipts/replay metadata leave no safe capacity, new Jobs are
+rejected before enqueue with explicit `receipt_backpressure:true`; Manager
+reports BLOCKED. No historical ID is forgotten to admit a new Job. Exact-ID
+receipt requests after expiry return 410; duplicate evidence ACK remains
+idempotent against the tombstone. This does not delete Controller records.

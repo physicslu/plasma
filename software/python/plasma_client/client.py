@@ -259,11 +259,15 @@ class PlasmaClient:
         )
 
     async def acknowledge_terminal_evidence(self, ppu_id: str, site_id: int,
-                                            job_id: str) -> dict[str, Any]:
+                                            job_id: str, *, verified_outcome: str,
+                                            safe_off_verified: bool,
+                                            debug_evidence_sha256: str) -> dict[str, Any]:
         return await self.send(Frame(metadata={
             "protocol_version": self.protocol_version,
             "message_type": "terminal_evidence_ack", "ppu_id": ppu_id,
-            "site_id": site_id, "job_id": job_id}))
+            "site_id": site_id, "job_id": job_id,
+            "verified_outcome": verified_outcome, "safe_off_verified": safe_off_verified,
+            "debug_evidence_sha256": debug_evidence_sha256}))
 
     async def status(
         self,

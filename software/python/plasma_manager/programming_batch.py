@@ -80,7 +80,6 @@ never refused, and never rewritten in place.
 from __future__ import annotations
 
 import json
-import hashlib
 import os
 import secrets
 import tempfile
@@ -846,63 +845,18 @@ class ProgrammingBatchCoordinator:
         return self._v2_path.with_name(self._v2_path.name + ".cycles") / f"{batch_id}.jsonl"
 
     def _archive_controller_record(self, record: Mapping[str, Any]) -> None:
-        """Daily Controller production archive, independent of PPU/Batch retention."""
+        """Controller archive is independent of PPU/Batch working retention."""
         if self._v2_path is None:
             return
-        timestamp = record.get("settled_at") or record.get("finished_at") or record.get("at") or _now()
-        day = datetime.fromisoformat(str(timestamp)).date().isoformat()
-        root = self._v2_path.parent / "programming-history"
-        raw = json.dumps(dict(record), sort_keys=True)
-        record_id = hashlib.sha256(raw.encode()).hexdigest()
+        from plasma_core.job_logging import append_controller_record
         batch = self._batches.get(str(record.get("batch_id")), {})
         with self.workflow._lock:
             receipts = [dict(run.receipt) for attempt in record.get("attempts", [])
                         if (run := self.workflow._runs.get(attempt.get("run_id"))) is not None
                         and isinstance(run.receipt, dict)]
-        entry = {**record, "record_id": record_id, "transaction_receipts": receipts,
-                 "planned_cycles": (batch.get("policy") or {}).get("repeat", 1)}
-        lines = {
-            root / "records" / f"{day}.jsonl": json.dumps(entry, sort_keys=True) + "\n",
-            root / "logs" / f"{day}.log": (
-                f"{_now()} {record_id} " + json.dumps({key: record.get(key) for key in (
-                    "type", "batch_id", "ppu_alias", "site_id", "outcome", "reason")},
-                    sort_keys=True) + "\n"),
-        }
-        for path, line in lines.items():
-            path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            # Repair a crash between the record and log appends idempotently.
-            if path.exists():
-                with path.open("rb") as stream:
-                    end = stream.seek(0, os.SEEK_END)
-                    suffix = b""
-                    position = end
-                    while position:
-                        start = max(0, position - 65536)
-                        stream.seek(start)
-                        suffix = stream.read(position - start) + suffix
-                        position = start
-                        if not suffix.endswith(b"\n"):
-                            break  # torn append: write a complete replacement below
-                        boundary = suffix[:-1].rfind(b"\n")
-                        if boundary >= 0 or position == 0:
-                            if record_id.encode() in suffix[boundary + 1:]:
-                                suffix = b"duplicate"
-                            break
-                    if suffix == b"duplicate":
-                        continue
-            fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o600)
-            end = os.fstat(fd).st_size
-            if end and os.pread(fd, 1, end - 1) != b"\n":
-                line = "\n" + line
-            with os.fdopen(fd, "w") as stream:
-                stream.write(line)
-                stream.flush()
-                os.fsync(stream.fileno())
-            directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
-            try:
-                os.fsync(directory)
-            finally:
-                os.close(directory)
+        append_controller_record(self._v2_path.parent / "programming-history", {
+            **record, "transaction_receipts": receipts,
+            "planned_cycles": (batch.get("policy") or {}).get("repeat", 1)}, at=_now())
 
     def controller_history(self, day: str, offset: int = 0, limit: int = 100) -> dict[str, Any]:
         try:

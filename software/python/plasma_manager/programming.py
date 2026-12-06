@@ -2149,7 +2149,12 @@ class BundleProgrammingWorkflow:
                         and type(error.get("message")) is str and error["message"]
                         and type(error.get("recoverable")) is bool
                         and error.get("error_code") != ErrorCode.DUPLICATE_JOB.value):
-                    results[run.run_id] = _StepFailure("JOB_SUBMISSION_REJECTED_BY_PPU")
+                    if (error.get("error_code") == ErrorCode.PPU_BUSY.value
+                            and isinstance(error.get("context"), dict)
+                            and error["context"].get("receipt_backpressure") is True):
+                        results[run.run_id] = _StepFailure("PPU_RECEIPT_BACKPRESSURE", outcome="BLOCKED")
+                    else:
+                        results[run.run_id] = _StepFailure("JOB_SUBMISSION_REJECTED_BY_PPU")
                 else:
                     results[run.run_id] = _OutcomeUnknown("JOB_REJECTION_UNTRUSTED_DO_NOT_RESUBMIT")
                 continue
@@ -2595,12 +2600,43 @@ class BundleProgrammingWorkflow:
 
     def _ack_terminal_evidence(self, run: _Run, client: Any) -> None:
         receipt = run.receipt
+        if self._journal_failure is not None:
+            return
         if (run.outcome not in {"PASS", "FAIL"} or not isinstance(receipt, dict)
                 or receipt.get("evidence_ack_pending") is not True):
             return
-        body = {"ppu_id": receipt["ppu_id"], "site_id": run.site,
-                "job_id": receipt["job_id"]}
         try:
+            if not receipt.get("controller_debug_sha256"):
+                if self.journal_path is None:
+                    return  # volatile Manager storage cannot authorize PPU cleanup
+                exact = self._gateway_get_direct(client, "/api/jobs/" +
+                    quote(receipt["job_id"], safe="") + "/receipt").get("job")
+                if (not isinstance(exact, dict) or exact.get("job_id") != receipt["job_id"]
+                        or exact.get("site_id") != run.site
+                        or exact.get("state") != receipt["job_state"]
+                        or (exact.get("job_binding") or {}).get("job_binding_sha256")
+                        != receipt["observed_job_binding_sha256"]
+                        or not isinstance(exact.get("original_job_binding"), dict)
+                        or bundle_v3.sha256_hex(bundle_v3.canonical_json(exact["original_job_binding"]))
+                        != receipt["observed_job_binding_sha256"]
+                        or not isinstance(exact.get("stage_events"), list)
+                        or not isinstance(exact.get("attempt_history"), list)
+                        or not isinstance(exact.get("result"), dict)):
+                    return
+                from plasma_core.job_logging import append_controller_record
+                digest = append_controller_record(self.journal_path.parent / "programming-history", {
+                    "type": "transaction", "ppu_alias": run.alias, "ppu_id": receipt["ppu_id"],
+                    "site_id": run.site, "job_id": receipt["job_id"], "run_id": run.run_id,
+                    "outcome": run.outcome, "at": run.updated_at,
+                    "job": exact, "original_job_binding": exact["original_job_binding"],
+                    "receipt": dict(receipt)})
+                with self._lock:
+                    receipt["controller_debug_sha256"] = digest
+                    self._persist_locked()
+            body = {"ppu_id": receipt["ppu_id"], "site_id": run.site,
+                    "job_id": receipt["job_id"], "verified_outcome": run.outcome,
+                    "safe_off_verified": receipt["safe_off"] is True,
+                    "debug_evidence_sha256": receipt["controller_debug_sha256"]}
             status, _, raw = client.relay(
                 "POST", "/api/jobs/" + quote(body["job_id"], safe="") + "/evidence-ack",
                 headers={"Content-Type": "application/json"}, body=json.dumps(body).encode(),

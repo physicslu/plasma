@@ -974,13 +974,16 @@ def test_sse_reconnect_resumes_durable_cycle_cursor_without_resend(tmp_path):
 def test_daily_controller_archive_survives_batch_and_ppu_history_loss(tmp_path, monkeypatch):
     import plasma_manager.programming_batch as module
     monkeypatch.setattr(module, "_now", lambda: "2026-12-06T08:00:00+00:00")
+    import plasma_manager.programming as workflow_module
+    monkeypatch.setattr(workflow_module, "_now", lambda: "2026-12-06T08:00:00+00:00")
     s = Session(tmp_path, repeat=1)
     assert s.done()["outcome"] == "PASS"
     history_before = s.batches.cycle_records(s.batch_id)
     first = s.batches.controller_history("2026-12-06")
-    assert first["total"] == 1
-    assert first["records"][0]["outcome"] == "PASS"
-    assert first["records"][0]["transaction_receipts"][0]["ppu_id"]
+    assert first["total"] == 2  # complete transaction debug backup + settled Cycle
+    cycle_record = next(record for record in first["records"] if record["type"] == "cycle")
+    assert cycle_record["outcome"] == "PASS"
+    assert cycle_record["transaction_receipts"][0]["ppu_id"]
     root = s.batches._v2_path.parent / "programming-history"
     assert (root / "records" / "2026-12-06.jsonl").is_file()
     assert (root / "logs" / "2026-12-06.log").is_file()
@@ -1016,4 +1019,4 @@ def test_daily_archive_repairs_torn_append_without_duplicate_record(tmp_path):
         s.batches._archive_controller_record(record)
     page = reload(s).controller_history(day)
     assert sum(r.get("marker") == "torn-repair" for r in page["records"]) == 1
-    assert page["total"] == 2
+    assert page["total"] == 3  # transaction, Cycle, repaired probe

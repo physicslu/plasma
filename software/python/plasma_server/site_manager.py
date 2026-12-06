@@ -98,7 +98,11 @@ class SiteManager:
     ) -> None:
         config.validate()
         self.config = config
-        self.output = OutputManager(config.server.output_root)
+        self.output = OutputManager(config.server.output_root,
+            pass_ttl_days=config.server.receipt_pass_ttl_days,
+            abnormal_ttl_days=config.server.receipt_abnormal_ttl_days,
+            max_receipts=config.server.receipt_max_count,
+            max_storage_bytes=config.server.receipt_max_storage_bytes)
         self.server_log = ServerEventLogger(config.server.log_root)
         self.registry = JobRegistry()
         self._active_asset_set_reader = active_asset_set_reader
@@ -124,6 +128,7 @@ class SiteManager:
         # Production Stage C wiring supplies the root Site Worker status.
         self._site_worker_status_reader: Callable[[], dict[str, Any]] | None = None
         self._started = False
+        self._retention_task: asyncio.Task | None = None
 
         for site in config.sites:
             if not site.enabled:
@@ -167,9 +172,11 @@ class SiteManager:
         if self._started:
             return []
         recovered = self.output.recover_incomplete()
+        self.output.maintain_receipts()
         for worker in self.workers.values():
             worker.start()
         self._started = True
+        self._retention_task = asyncio.create_task(self._maintain_receipts(), name="ppu-receipt-retention")
         self.server_log.event(
             "INFO",
             "site_manager_started",
@@ -180,9 +187,21 @@ class SiteManager:
         )
         return recovered
 
+    async def _maintain_receipts(self) -> None:
+        while True:
+            await asyncio.sleep(self.config.server.receipt_maintenance_interval_s)
+            try:
+                self.output.maintain_receipts()
+            except (OSError, PlasmaError) as exc:
+                self.server_log.event("ERROR", "receipt_retention_failed", error=str(exc))
+
     async def shutdown(self) -> None:
         if not self._started:
             return
+        if self._retention_task is not None:
+            self._retention_task.cancel()
+            await asyncio.gather(self._retention_task, return_exceptions=True)
+            self._retention_task = None
         for runtime in self.registry.all():
             if not runtime.state.terminal:
                 worker = self.workers.get(runtime.request.site_id)
@@ -1067,6 +1086,13 @@ class SiteManager:
         if self.output.job_directory(request.job_id).exists():
             raise PlasmaError(ErrorCode.DUPLICATE_JOB,
                               f"persisted Job already exists: {request.job_id}")
+        pending = [runtime.request for runtime in self.registry.all() if not runtime.state.terminal]
+        # Reserve bounded state/result frames and read-output headroom for every
+        # already admitted lane before allowing another Job across admission.
+        reserve = sum(self.config.server.max_map_bytes * 2 + (
+            self.config.server.max_binary_bytes if item.operation is Operation.READ else 0)
+            for item in [*pending, request])
+        self.output.maintain_receipts(admission=True, required_bytes=reserve)
         # Reserve before reading Active identity or resolving a hardware route.
         # The same lease excludes activation/FPGA reload through every queued
         # Job, retry and cancellation cleanup, across the whole PPU.
