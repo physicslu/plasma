@@ -519,7 +519,9 @@ class BundleProgrammingWorkflow:
 
     def _write_journal_locked(self) -> None:
         protected = [r for r in self._runs.values() if r.outcome is None
-                     or r.outcome == "OUTCOME_UNKNOWN"]
+                     or r.outcome == "OUTCOME_UNKNOWN"
+                     or (isinstance(r.receipt, dict)
+                         and r.receipt.get("evidence_ack_pending") is True)]
         terminal = sorted((r for r in self._runs.values() if r not in protected),
                           key=lambda r: r.created_at)[-MAX_RUNS_RETAINED:]
         runs = terminal + protected
@@ -642,6 +644,16 @@ class BundleProgrammingWorkflow:
                                    f"Programming Routes are unavailable: {exc}") from exc
 
     def _gateway_get(self, client: Any, path: str) -> dict[str, Any]:
+        if path == "/api/status":
+            endpoint = getattr(client, "endpoint", None)
+            if isinstance(endpoint, str):
+                with self._lock:
+                    pending = [r for r in self._runs.values()
+                               if isinstance(r.receipt, dict)
+                               and r.receipt.get("evidence_ack_pending") is True]
+                for previous in pending:
+                    if self._record(previous.alias).endpoint == endpoint:
+                        self._ack_terminal_evidence(previous, client)
         if (path == "/api/status" and self.status_observer is not None
                 and isinstance(getattr(client, "endpoint", None), str)):
             return self.status_observer.observe_status(
@@ -1485,6 +1497,12 @@ class BundleProgrammingWorkflow:
             if latched is not None:
                 raise ProgrammingError(409, "programming_outcome_unknown_unresolved",
                                        f"run {latched.run_id} ended OUTCOME_UNKNOWN; reconcile and acknowledge first")
+            pending_ack = sum(
+                isinstance(r.receipt, dict) and r.receipt.get("evidence_ack_pending") is True
+                for r in self._runs.values())
+            if pending_ack >= MAX_RUNS_RETAINED:
+                raise ProgrammingError(503, "terminal_evidence_ack_backlog",
+                                       "durable terminal evidence ACK backlog requires reconciliation")
             active = [r for r in self._runs.values() if r.alias == alias and r.outcome is None]
             if active and (execution_owner_id is None or any(
                     r.site == plan.site
@@ -2551,5 +2569,46 @@ class BundleProgrammingWorkflow:
                        "PASS" if read_output and read_output["available"] else "FAIL",
                        persist=False, bytes=length, sha256=evidence.get("sha256"))
         self._step(run, "VERIFY_RECEIPT", outcome, persist=False, failed_checks=failed)
+        receipt["evidence_ack_pending"] = bool(
+            binding_confirmed and plan_confirmed and safe_off is True
+            and job.get("site_id") == run.site
+            and job.get("operation") == plan.operation
+            and job.get("state") in JOB_TERMINAL
+            and result.get("state") == job.get("state"))
         self._update(run, state="finished", outcome=outcome,
                      reason=None if not failed else failed[0], receipt=receipt)
+        self._ack_terminal_evidence(run, client)
+
+    def retry_terminal_evidence_acks(self, endpoint: str) -> None:
+        """Replay durable confirmation intents from the periodic observer."""
+        with self._lock:
+            pending = [r for r in self._runs.values() if isinstance(r.receipt, dict)
+                       and r.receipt.get("evidence_ack_pending") is True]
+        for run in pending:
+            if self._record(run.alias).endpoint != endpoint:
+                continue
+            client = self.gateway_client_factory(endpoint, self.request_timeout_s)
+            signer = getattr(self.coordinator, "gateway_signer", None)
+            if signer is not None and hasattr(client, "write_signer"):
+                client.write_signer = signer(run.alias)
+            self._ack_terminal_evidence(run, client)
+
+    def _ack_terminal_evidence(self, run: _Run, client: Any) -> None:
+        receipt = run.receipt
+        if (run.outcome not in {"PASS", "FAIL"} or not isinstance(receipt, dict)
+                or receipt.get("evidence_ack_pending") is not True):
+            return
+        body = {"ppu_id": receipt["ppu_id"], "site_id": run.site,
+                "job_id": receipt["job_id"]}
+        try:
+            status, _, raw = client.relay(
+                "POST", "/api/jobs/" + quote(body["job_id"], safe="") + "/evidence-ack",
+                headers={"Content-Type": "application/json"}, body=json.dumps(body).encode(),
+                timeout_s=self.request_timeout_s, max_response_bytes=65536)
+            if status != 200 or json.loads(raw).get("ok") is not True:
+                return
+        except Exception:
+            return  # durable result remains; lost ACK is safely repeatable
+        with self._lock:
+            receipt["evidence_ack_pending"] = False
+            self._persist_locked()

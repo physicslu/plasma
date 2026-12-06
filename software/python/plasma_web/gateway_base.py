@@ -770,6 +770,19 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
                 self._json(HTTPStatus.OK, _with_rest_version(payload))
                 return
 
+            if parsed.path.startswith("/api/jobs/") and parsed.path.endswith("/evidence-ack"):
+                parts = parsed.path.split("/")
+                if len(parts) != 5:
+                    raise ValueError("invalid terminal evidence ACK path")
+                body = self._body()
+                _require_declared_keys(body, allowed={"ppu_id", "site_id", "job_id"},
+                                       required={"ppu_id", "site_id", "job_id"}, label="evidence ACK")
+                if parts[3] != body["job_id"]:
+                    raise ValueError("terminal evidence ACK Job mismatch")
+                result = _run(self.client_factory().acknowledge_terminal_evidence(
+                    body["ppu_id"], body["site_id"], body["job_id"]))
+                self._json(HTTPStatus.OK, result)
+                return
             if parsed.path.startswith("/api/jobs/") and parsed.path.endswith("/cancel"):
                 job_id = parsed.path.split("/")[3]
                 body = self._body()

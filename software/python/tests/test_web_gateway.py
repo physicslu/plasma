@@ -201,6 +201,32 @@ class WebGatewayTests(unittest.TestCase):
         self.assertEqual(payload["job"]["result"]["state"], "aborted")
         self.assertEqual(payload["job"]["job_binding"], state["job_binding"])
 
+    def test_terminal_evidence_ack_is_identity_bound_and_preserves_receipt(self):
+        job_id = "receipt-ack-1"
+        directory = self.output_root / job_id
+        directory.mkdir()
+        state = {"job_id": job_id, "site_id": 1, "operation": "programming",
+                 "state": "failed", "job_binding": {"ppu_id": "ppu-test"}}
+        (directory / "job_state.json").write_text(json.dumps(state))
+        (directory / "result.json").write_text(json.dumps({
+            "job_id": job_id, "site_id": 1, "operation": "programming", "state": "failed"}))
+        root = self.output_root
+        class AckClient(FakeClient):
+            async def acknowledge_terminal_evidence(self, ppu_id, site_id, job_id):
+                OutputManager(root).acknowledge_evidence(ppu_id, site_id, job_id)
+                return {"ok": True}
+        self.addCleanup(setattr, PlasmaWebHandler, "client_factory", PlasmaWebHandler.client_factory)
+        PlasmaWebHandler.client_factory = staticmethod(AckClient)
+        route = f"/api/jobs/{job_id}/evidence-ack"
+        body = {"ppu_id": "wrong", "site_id": 1, "job_id": job_id}
+        self.assertEqual(self.request("POST", route, body)[0], 400)
+        self.assertFalse((directory / "manager-evidence-ack.json").exists())
+        body["ppu_id"] = "ppu-test"
+        for _ in range(2):
+            self.assertEqual(self.request("POST", route, body)[0], 200)
+        self.assertTrue((directory / "manager-evidence-ack.json").exists())
+        self.assertEqual(self.request("GET", f"/api/jobs/{job_id}/receipt")[0], 200)
+
     def test_verify_requires_programming_asset(self):
         FakeClient.last_requests = None
         status, payload, _ = self.request(

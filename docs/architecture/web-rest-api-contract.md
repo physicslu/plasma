@@ -301,3 +301,18 @@ REST v3 does not change these domain invariants:
 - Provider selection and hardware validation remain separate concerns.
 
 Plasma Protocol v3.3 carries the **Normalized Image** execution representation using `image_size` and `image_sha256`; REST v3 carries the broader **Programming Asset** source/input representation.
+
+### Terminal evidence confirmation
+
+`POST /api/jobs/{job_id}/evidence-ack` carries exactly `ppu_id`, `site_id`,
+`job_id`. Gateway relays it to Runtime, which validates its own PPU identity and
+persisted terminal receipt Site/Job/Binding before atomically writing an
+idempotent confirmation marker. This stops Status broadcast only; receipt files
+and exact-ID recovery remain. Wrong identity and incomplete/mismatched receipts
+are rejected. Manager sends confirmation only after trusted verification and
+durable result storage, for PASS or trusted FAIL; UNKNOWN is never confirmed.
+Lost ACK leaves a durable pending intent, retried on a later observation of that
+PPU including after restart. Pending ACK runs are protected from pruning;
+admission bounds their backlog using the existing run retention limit until
+reconciliation. Status selects bounded pending evidence from RAM and disk,
+including evicted/restarted Jobs. Overflow is explicit and stays pending.

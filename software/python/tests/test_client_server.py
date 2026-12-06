@@ -196,6 +196,67 @@ class ClientServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("progress_percent", evidence[first.job_id])
         self.assertNotIn("stage_events", evidence[first.job_id])
 
+    async def test_pending_evidence_survives_eviction_restart_and_idempotent_ack(self):
+        import json
+        client = await self.start_server(enabled_sites=1)
+        request = reserved_request(self.server.manager,
+                                   JobRequest(site_id=1, operation=Operation.ERASE))
+        await client.start_many([request])
+        await client.wait_for_job(request.job_id, timeout_s=2)
+        output = self.server.manager.output
+        path = output.job_directory(request.job_id) / "job_state.json"
+        state = json.loads(path.read_text())
+        state["job_binding"] = {"ppu_id": self.server.config.ppu.id}
+        output.write_state(request.job_id, state)
+        self.server.manager.registry.discard(request.job_id)
+        status = await client.status()
+        self.assertIn(request.job_id, [j["job_id"] for j in status["terminal_evidence"]])
+        with self.assertRaises(ValueError):
+            output.acknowledge_evidence("wrong-ppu", 1, request.job_id)
+        self.assertFalse(output.evidence_acknowledged(request.job_id))
+        await self.server.close()
+        self.server = None
+        client = await self.start_server(enabled_sites=1)
+        output = self.server.manager.output
+        self.assertIn(request.job_id, [j["job_id"] for j in
+                                      (await client.status())["terminal_evidence"]])
+        for _ in range(2):
+            await client.acknowledge_terminal_evidence(self.server.config.ppu.id, 1, request.job_id)
+        self.assertNotIn(request.job_id, [j["job_id"] for j in
+                                         (await client.status())["terminal_evidence"]])
+        self.assertEqual(output.terminal_receipt(request.job_id)["state"], "success")
+        await self.server.close()
+        self.server = None
+        client = await self.start_server(enabled_sites=1)
+        self.assertNotIn(request.job_id, [j["job_id"] for j in
+                                         (await client.status())["terminal_evidence"]])
+
+    async def test_pending_disk_evidence_pages_until_ack_without_receipt_deletion(self):
+        import json
+        client = await self.start_server(enabled_sites=1)
+        output = self.server.manager.output
+        ppu_id = self.server.config.ppu.id
+        expected = {f"pending-{number}" for number in range(40)}
+        for job_id in expected:
+            state = {"job_id": job_id, "site_id": 1, "operation": "erase",
+                     "state": "failed", "job_binding": {"ppu_id": ppu_id}}
+            output.write_state(job_id, state)
+            (output.job_directory(job_id) / "result.json").write_text(json.dumps({
+                "job_id": job_id, "site_id": 1, "operation": "erase", "state": "failed"}))
+        seen = set()
+        for _ in range(3):
+            sample = self.server.manager.status()
+            page = sample["terminal_evidence"]
+            self.assertLessEqual(len(page), 16)
+            self.assertEqual(sample["terminal_evidence_overflow"], len(expected - seen) - len(page))
+            self.assertFalse(seen.intersection(j["job_id"] for j in page))
+            for job in page:
+                await client.acknowledge_terminal_evidence(ppu_id, 1, job["job_id"])
+                seen.add(job["job_id"])
+        self.assertEqual(seen, expected)
+        self.assertEqual((await client.status())["terminal_evidence"], [])
+        self.assertEqual(len(list(output.root.glob("*/result.json"))), 40)
+
     async def test_ppu_restart_refuses_persisted_duplicate_job_id(self) -> None:
         client = await self.start_server(enabled_sites=1)
         first = reserved_request(self.server.manager,

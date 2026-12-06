@@ -132,6 +132,8 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
                     journal_path=journal,
                     status_observer=cls.aggregator,
                 )
+                if cls.aggregator is not None:
+                    cls.aggregator.on_status_observed = cls.programming_workflow.retry_terminal_evidence_acks
             return cls.programming_workflow
 
     def _batches(self) -> ProgrammingBatchCoordinator:

@@ -32,6 +32,7 @@ class FleetAggregator:
         self.config = config
         self.client_factory = client_factory
         self.registry_provider = registry_provider
+        self.on_status_observed: Callable[[str], None] | None = None
         self._status_guard = Lock()
         self._status_locks: dict[str, Lock] = {}
         self._status_versions: dict[str, int] = {}
@@ -217,6 +218,8 @@ class FleetAggregator:
 
             status = self.observe_status(entry.endpoint, lambda: client.status()[1])
             self._validate_status(node, status)
+            if self.on_status_observed is not None:
+                self.on_status_observed(entry.endpoint)
             result["ppu"] = dict(node["ppu"])
             result["sites"] = list(status["sites"])
             return result

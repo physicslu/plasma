@@ -195,6 +195,8 @@ class FakeGateway:
         return status, {"Content-Type": "application/json"}, json.dumps(payload).encode()
 
     def relay(self, method, path, *, headers, body, timeout_s, max_response_bytes):
+        if method == "POST" and path.endswith("/evidence-ack"):
+            return self._resp(200, {"ok": True})
         if method == "POST" and path == "/api/resource-reservations":
             request = json.loads(body)
             if request["action"] == "acquire":
@@ -1834,3 +1836,82 @@ def test_polling_gap_fetches_exact_persisted_terminal_receipt():
     workflow._gateway_get = get
     assert workflow._poll_job(run, object(), "expected-job") == terminal
     assert seen == ["/api/status", "/api/jobs/expected-job/receipt"]
+
+
+@pytest.mark.parametrize("job_state", ["success", "failed"])
+@pytest.mark.parametrize("ack_loss", [False, True])
+def test_terminal_evidence_ack_follows_durable_verification(tmp_path, ack_loss, job_state):
+    gateway = FakeGateway(image=image(), job_final=job_state)
+    workflow, _, _ = make(tmp_path, gateway=gateway)
+    relay = gateway.relay
+    attempts = []
+    def transport(method, path, **kwargs):
+        if method == "POST" and path.endswith("/evidence-ack"):
+            stored = json.loads(workflow.journal_path.read_text())
+            run = stored["runs"][0]
+            assert run["outcome"] == ("PASS" if job_state == "success" else "FAIL")
+            assert run["receipt"]["evidence_ack_pending"] is True
+            body = json.loads(kwargs["body"])
+            assert body["job_id"] == run["receipt"]["job_id"]
+            assert body["site_id"] == run["site_id"]
+            assert body["ppu_id"] == run["receipt"]["ppu_id"]
+            attempts.append(body)
+            if ack_loss and len(attempts) == 1:
+                raise TimeoutError("ACK response lost")
+            return 200, {}, b'{"ok": true}'
+        return relay(method, path, **kwargs)
+    gateway.relay = transport
+    _, result = run_once(workflow)
+    assert result["outcome"] == ("PASS" if job_state == "success" else "FAIL")
+    run = workflow._runs[result["run_id"]]
+    assert run.receipt["evidence_ack_pending"] is ack_loss
+    if ack_loss:
+        restarted, _, _ = make(tmp_path, gateway=gateway)
+        restarted.retry_terminal_evidence_acks(restarted._record(ALIAS).endpoint)
+        run = restarted._runs[result["run_id"]]
+        assert attempts[0] == attempts[1]
+    assert run.receipt["evidence_ack_pending"] is False
+
+
+def test_untrusted_terminal_evidence_is_never_acknowledged(tmp_path):
+    gateway = FakeGateway(image=image(), echo=False)
+    workflow, _, _ = make(tmp_path, gateway=gateway)
+    relay = gateway.relay
+    acks = []
+    def transport(method, path, **kwargs):
+        if path.endswith("/evidence-ack"):
+            acks.append(path)
+        return relay(method, path, **kwargs)
+    gateway.relay = transport
+    _, result = run_once(workflow)
+    assert result["outcome"] != "PASS"
+    assert not result["receipt"]["evidence_ack_pending"]
+
+
+    assert acks == []
+
+def test_terminal_persistence_failure_prevents_evidence_ack(tmp_path):
+    gateway = FakeGateway(image=image())
+    workflow, _, _ = make(tmp_path, gateway=gateway)
+    persist = workflow._persist_locked
+    relay = gateway.relay
+    def durable():
+        if any(isinstance(run.receipt, dict) for run in workflow._runs.values()):
+            raise OSError("terminal journal unavailable")
+        return persist()
+    workflow._persist_locked = durable
+    acks = []
+    def transport(method, path, **kwargs):
+        if path.endswith("/evidence-ack"):
+            acks.append(path)
+        return relay(method, path, **kwargs)
+    gateway.relay = transport
+    try:
+        run_once(workflow)
+    except OSError:
+        pass
+    assert all(run.outcome != "OUTCOME_UNKNOWN" or
+               run.receipt.get("evidence_ack_pending") is True
+               for run in workflow._runs.values() if isinstance(run.receipt, dict))
+
+    assert acks == []

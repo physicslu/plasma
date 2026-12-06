@@ -130,6 +130,44 @@ class OutputManager:
         atomic_write_json(path, result.to_dict())
         return path
 
+    def terminal_receipt(self, job_id: str) -> dict[str, Any]:
+        directory = self.job_directory(job_id)
+        state = json.loads((directory / "job_state.json").read_text())
+        result = json.loads((directory / "result.json").read_text())
+        if (state.get("job_id") != job_id or result.get("job_id") != job_id
+                or state.get("site_id") != result.get("site_id")
+                or state.get("operation") != result.get("operation")
+                or state.get("state") != result.get("state")
+                or not JobState(state["state"]).terminal):
+            raise ValueError("inconsistent terminal receipt")
+        return {**state, "result": result}
+
+    def evidence_acknowledged(self, job_id: str) -> bool:
+        marker = self.job_directory(job_id) / "manager-evidence-ack.json"
+        if not marker.is_file():
+            return False
+        try:
+            ack = json.loads(marker.read_text())
+            state = json.loads((marker.parent / "job_state.json").read_text())
+            return ack == {"ppu_id": (state.get("job_binding") or {}).get("ppu_id"),
+                           "site_id": state["site_id"], "job_id": job_id}
+        except (OSError, ValueError, KeyError, TypeError):
+            return False
+
+    def acknowledge_evidence(self, ppu_id: str, site_id: int, job_id: str) -> None:
+        validate_site_id(site_id)
+        job = self.terminal_receipt(job_id)
+        binding = job.get("job_binding") or {}
+        if job["site_id"] != site_id or binding.get("ppu_id") != ppu_id:
+            raise ValueError("terminal evidence ACK identity mismatch")
+        marker = self.job_directory(job_id) / "manager-evidence-ack.json"
+        expected = {"ppu_id": ppu_id, "site_id": site_id, "job_id": job_id}
+        if marker.exists():
+            if json.loads(marker.read_text()) != expected:
+                raise ValueError("terminal evidence ACK conflict")
+            return
+        atomic_write_json(marker, expected)
+
     def write_read_sections(
         self,
         job_id: str,

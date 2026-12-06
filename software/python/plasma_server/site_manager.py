@@ -1249,7 +1249,8 @@ class SiteManager:
         evidence_bytes = 0
         for runtime in reversed(self.registry.all()):
             current_id = runtime.request.site_id
-            if current_id in site_ids and runtime.state.terminal and runtime.result is not None:
+            if (current_id in site_ids and runtime.state.terminal and runtime.result is not None
+                    and not self.output.evidence_acknowledged(runtime.request.job_id)):
                 if terminal_count_by_site.get(current_id, 0) >= 16 or len(terminal_evidence) >= 32:
                     terminal_evidence_overflow += 1
                     continue
@@ -1261,6 +1262,29 @@ class SiteManager:
                     terminal_count_by_site[current_id] = terminal_count_by_site.get(current_id, 0) + 1
                 else:
                     terminal_evidence_overflow += 1
+        # The bounded RAM registry is not the owner of pending evidence.
+        # Persisted exact-ID receipts survive eviction/restart and remain pending
+        # until the Manager durably verifies them and writes an identity ACK.
+        resident = {runtime.request.job_id for runtime in self.registry.all()}
+        for state_path in self.output.root.glob("*/job_state.json"):
+            job_id = state_path.parent.name
+            if job_id in resident or self.output.evidence_acknowledged(job_id):
+                continue
+            try:
+                evidence = self.output.terminal_receipt(job_id)
+            except (OSError, ValueError, KeyError, TypeError):
+                continue  # incomplete/corrupt receipt remains available for recovery
+            current_id = evidence["site_id"]
+            if current_id not in site_ids:
+                continue
+            size = len(json.dumps(evidence, separators=(",", ":")).encode("utf-8"))
+            if (terminal_count_by_site.get(current_id, 0) >= 16
+                    or len(terminal_evidence) >= 32 or evidence_bytes + size > 512 * 1024):
+                terminal_evidence_overflow += 1
+                continue
+            terminal_evidence.append(evidence)
+            evidence_bytes += size
+            terminal_count_by_site[current_id] = terminal_count_by_site.get(current_id, 0) + 1
         sites: list[dict[str, Any]] = []
         for current_id in site_ids:
             config = self._site_configs.get(current_id)
