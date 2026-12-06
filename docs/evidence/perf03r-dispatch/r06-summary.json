@@ -1,0 +1,3001 @@
+{
+ "files": [
+  {
+   "file": "A-B01-s1.json",
+   "sha256": "24ccf7c475b39c4deb8877f766c0f5565509c0ef085fc406dce60ce7e47e2513",
+   "version": "A",
+   "workload": "B01",
+   "sample": 1,
+   "source_sha": "380c5764b77dd7b41a1b7326b22e6a7070c58d53",
+   "failure": null
+  },
+  {
+   "file": "A-B01-s2.json",
+   "sha256": "b0d93428565fcf8ddbf045641aef3f47a860e686ea5f27f3103d3b00a99e55a3",
+   "version": "A",
+   "workload": "B01",
+   "sample": 2,
+   "source_sha": "380c5764b77dd7b41a1b7326b22e6a7070c58d53",
+   "failure": null
+  },
+  {
+   "file": "A-B01-s3.json",
+   "sha256": "160f34690f573311592059d3052d068d305800001cba0c603004450c45a9842f",
+   "version": "A",
+   "workload": "B01",
+   "sample": 3,
+   "source_sha": "380c5764b77dd7b41a1b7326b22e6a7070c58d53",
+   "failure": null
+  },
+  {
+   "file": "A-B01-s4.json",
+   "sha256": "d7b12c14432c81c636de25009e859df23b24c91587ec48e01ab24026b3d780e0",
+   "version": "A",
+   "workload": "B01",
+   "sample": 4,
+   "source_sha": "380c5764b77dd7b41a1b7326b22e6a7070c58d53",
+   "failure": null
+  },
+  {
+   "file": "A-B01-s5.json",
+   "sha256": "f28582d6bd931fd7ae674bf9652a3839ebd6a33024c5f030464b132822c7b642",
+   "version": "A",
+   "workload": "B01",
+   "sample": 5,
+   "source_sha": "380c5764b77dd7b41a1b7326b22e6a7070c58d53",
+   "failure": null
+  },
+  {
+   "file": "A-B02-s1.json",
+   "sha256": "ba62192b946010d7324f74251c6b6e31f5bf85f5c81312aae177c8e92ab8fbab",
+   "version": "A",
+   "workload": "B02",
+   "sample": 1,
+   "source_sha": "380c5764b77dd7b41a1b7326b22e6a7070c58d53",
+   "failure": null
+  },
+  {
+   "file": "A-B02-s2.json",
+   "sha256": "46b3432d9430c9accd1fe2cb26e63c13a1ccbfd7a0c2d88d6f1fc0a682cbad5c",
+   "version": "A",
+   "workload": "B02",
+   "sample": 2,
+   "source_sha": "380c5764b77dd7b41a1b7326b22e6a7070c58d53",
+   "failure": null
+  },
+  {
+   "file": "A-B02-s3.json",
+   "sha256": "fb1affea6fbeeef5ede2e39d63f1a95b32c3e1961cd28ebdd2d6616942be7cf1",
+   "version": "A",
+   "workload": "B02",
+   "sample": 3,
+   "source_sha": "380c5764b77dd7b41a1b7326b22e6a7070c58d53",
+   "failure": null
+  },
+  {
+   "file": "A-B02-s4.json",
+   "sha256": "a099a97c7a6294fba9a4a6b3fbb6d3df15fb90405d7f632fc8f664779062914f",
+   "version": "A",
+   "workload": "B02",
+   "sample": 4,
+   "source_sha": "380c5764b77dd7b41a1b7326b22e6a7070c58d53",
+   "failure": null
+  },
+  {
+   "file": "A-B02-s5.json",
+   "sha256": "33819391c2795a790dfe8972c35f60ced30345886bb68e0c5cd62d5fcc9d7013",
+   "version": "A",
+   "workload": "B02",
+   "sample": 5,
+   "source_sha": "380c5764b77dd7b41a1b7326b22e6a7070c58d53",
+   "failure": null
+  },
+  {
+   "file": "A-B03-s1.json",
+   "sha256": "039f35b9eb7972133c853bac749196a018f52554c64d28878a769d1bbab4a974",
+   "version": "A",
+   "workload": "B03",
+   "sample": 1,
+   "source_sha": "380c5764b77dd7b41a1b7326b22e6a7070c58d53",
+   "failure": null
+  },
+  {
+   "file": "A-B03-s2.json",
+   "sha256": "79b1d84a8ed8bdb6690fcb1866f7519a4d6cc1d84ad077da257871ba68af3f51",
+   "version": "A",
+   "workload": "B03",
+   "sample": 2,
+   "source_sha": "380c5764b77dd7b41a1b7326b22e6a7070c58d53",
+   "failure": null
+  },
+  {
+   "file": "A-B03-s3.json",
+   "sha256": "6f84f9bc7391e35f203054b0f329943071ecc1323534e4084d05653a226b3813",
+   "version": "A",
+   "workload": "B03",
+   "sample": 3,
+   "source_sha": "380c5764b77dd7b41a1b7326b22e6a7070c58d53",
+   "failure": null
+  },
+  {
+   "file": "A-B03-s4.json",
+   "sha256": "387bca18429a54a37c81de7c3692f35782f98bf4bc589e2f9274b002fa9cfe1c",
+   "version": "A",
+   "workload": "B03",
+   "sample": 4,
+   "source_sha": "380c5764b77dd7b41a1b7326b22e6a7070c58d53",
+   "failure": null
+  },
+  {
+   "file": "A-B03-s5.json",
+   "sha256": "36db8de1237a892eb159b389ed57395a7a97ca9be9720b93e7689c96126e4abd",
+   "version": "A",
+   "workload": "B03",
+   "sample": 5,
+   "source_sha": "380c5764b77dd7b41a1b7326b22e6a7070c58d53",
+   "failure": null
+  },
+  {
+   "file": "A-B04-s1.json",
+   "sha256": "af44afc2eec443f17b9f849211ec35c5541d2b4291409bb3f8e1b8e0652c67c2",
+   "version": "A",
+   "workload": "B04",
+   "sample": 1,
+   "source_sha": "380c5764b77dd7b41a1b7326b22e6a7070c58d53",
+   "failure": null
+  },
+  {
+   "file": "A-B04-s2.json",
+   "sha256": "898223ffc0e26388edc29ecde9c5f170c8084ca55af9eb7ca09c89da0a0fdad5",
+   "version": "A",
+   "workload": "B04",
+   "sample": 2,
+   "source_sha": "380c5764b77dd7b41a1b7326b22e6a7070c58d53",
+   "failure": null
+  },
+  {
+   "file": "A-B04-s3.json",
+   "sha256": "1f1e6a30b26d27a4a81eb120d7a9ab08f55b4406efc6dbc2cc873f739064ed04",
+   "version": "A",
+   "workload": "B04",
+   "sample": 3,
+   "source_sha": "380c5764b77dd7b41a1b7326b22e6a7070c58d53",
+   "failure": null
+  },
+  {
+   "file": "A-B04-s4.json",
+   "sha256": "4de0a496e16e3556fa852caaa31d468669a4edf3f53c8a9cb593e9d8c5b1651a",
+   "version": "A",
+   "workload": "B04",
+   "sample": 4,
+   "source_sha": "380c5764b77dd7b41a1b7326b22e6a7070c58d53",
+   "failure": "Manager GET or worker error"
+  },
+  {
+   "file": "A-B04-s5.json",
+   "sha256": "e89ead949ec71b98f01e863a2b82969cb17f8167f7f6df6a8cdf8029a3531a87",
+   "version": "A",
+   "workload": "B04",
+   "sample": 5,
+   "source_sha": "380c5764b77dd7b41a1b7326b22e6a7070c58d53",
+   "failure": "Manager GET or worker error"
+  },
+  {
+   "file": "A-B05-s1.json",
+   "sha256": "a4152a86f96f5b31c6e139dba228e8877229aa3154ec4b93982164a04000c143",
+   "version": "A",
+   "workload": "B05",
+   "sample": 1,
+   "source_sha": "380c5764b77dd7b41a1b7326b22e6a7070c58d53",
+   "failure": "AssertionError('transaction safety/count/SAFE_OFF failed')"
+  },
+  {
+   "file": "A-B05-s2.json",
+   "sha256": "dcaa6229ee293d257daaaa9b6f1a8e6e58113be45fa181e0659126c30511aa9d",
+   "version": "A",
+   "workload": "B05",
+   "sample": 2,
+   "source_sha": "380c5764b77dd7b41a1b7326b22e6a7070c58d53",
+   "failure": "AssertionError('transaction safety/count/SAFE_OFF failed')"
+  },
+  {
+   "file": "A-B05-s3.json",
+   "sha256": "4e5965fa55a73252d069fe84bf339c389de6c410b735f80f065f99f920a3917c",
+   "version": "A",
+   "workload": "B05",
+   "sample": 3,
+   "source_sha": "380c5764b77dd7b41a1b7326b22e6a7070c58d53",
+   "failure": "AssertionError('transaction safety/count/SAFE_OFF failed')"
+  },
+  {
+   "file": "B-B01-s1.json",
+   "sha256": "3be842a85eddb4ffde20db2f88e7d170beb5bf50b3a3da463637a702f7a0cd1b",
+   "version": "B",
+   "workload": "B01",
+   "sample": 1,
+   "source_sha": "0570c21afaf87387cd5430709493c15f765df41a",
+   "failure": null
+  },
+  {
+   "file": "B-B01-s2.json",
+   "sha256": "ffda86bb4beecb858a5e9c16ae18f1f8ca91b39861948fdd3041608b66546247",
+   "version": "B",
+   "workload": "B01",
+   "sample": 2,
+   "source_sha": "0570c21afaf87387cd5430709493c15f765df41a",
+   "failure": null
+  },
+  {
+   "file": "B-B01-s3.json",
+   "sha256": "83b9aa4e2938baf08ada043b58fbad720c0485387e967db14b78575b28e17962",
+   "version": "B",
+   "workload": "B01",
+   "sample": 3,
+   "source_sha": "0570c21afaf87387cd5430709493c15f765df41a",
+   "failure": null
+  },
+  {
+   "file": "B-B01-s4.json",
+   "sha256": "f7dd2281ae205f92cddf7d41b4f44b3000cb34a6c0f50fa2a8212cbcecf5c939",
+   "version": "B",
+   "workload": "B01",
+   "sample": 4,
+   "source_sha": "0570c21afaf87387cd5430709493c15f765df41a",
+   "failure": null
+  },
+  {
+   "file": "B-B01-s5.json",
+   "sha256": "0e08a83a38617496645c061b0b493c9301ae2779cc9c6bd32eccf729fc0be972",
+   "version": "B",
+   "workload": "B01",
+   "sample": 5,
+   "source_sha": "0570c21afaf87387cd5430709493c15f765df41a",
+   "failure": null
+  },
+  {
+   "file": "B-B02-s1.json",
+   "sha256": "dadf7a1fd846541a9e8cd5ee69de0cbf6be826e6cbee8ce8cec8d2c7dd402ec5",
+   "version": "B",
+   "workload": "B02",
+   "sample": 1,
+   "source_sha": "0570c21afaf87387cd5430709493c15f765df41a",
+   "failure": null
+  },
+  {
+   "file": "B-B02-s2.json",
+   "sha256": "c9beb121e0136e818513f7ddd9adc059a376a506cb294170404f30ebd33108bf",
+   "version": "B",
+   "workload": "B02",
+   "sample": 2,
+   "source_sha": "0570c21afaf87387cd5430709493c15f765df41a",
+   "failure": null
+  },
+  {
+   "file": "B-B02-s3.json",
+   "sha256": "0ac864f6132dda6c70805beca1a6d2b54544c8fba5beed98720063a0e4bc98b7",
+   "version": "B",
+   "workload": "B02",
+   "sample": 3,
+   "source_sha": "0570c21afaf87387cd5430709493c15f765df41a",
+   "failure": null
+  },
+  {
+   "file": "B-B02-s4.json",
+   "sha256": "3d800a62278870d2f91d16b9c3024e409ff913d900a492686e1f1aa7b669000e",
+   "version": "B",
+   "workload": "B02",
+   "sample": 4,
+   "source_sha": "0570c21afaf87387cd5430709493c15f765df41a",
+   "failure": null
+  },
+  {
+   "file": "B-B02-s5.json",
+   "sha256": "4253c4b7de6f8cbe46cee0367d0e23cbfe104eb80749fa89e4a06c44ee063af4",
+   "version": "B",
+   "workload": "B02",
+   "sample": 5,
+   "source_sha": "0570c21afaf87387cd5430709493c15f765df41a",
+   "failure": null
+  },
+  {
+   "file": "B-B03-s1.json",
+   "sha256": "534a15b320255aa92361704189a8f168f21181be70f89e3da4733220f321f754",
+   "version": "B",
+   "workload": "B03",
+   "sample": 1,
+   "source_sha": "0570c21afaf87387cd5430709493c15f765df41a",
+   "failure": null
+  },
+  {
+   "file": "B-B03-s2.json",
+   "sha256": "b4bf7ad6f9404d03e391486729a499eb4520fbe41d3181d1a2192800a5e26964",
+   "version": "B",
+   "workload": "B03",
+   "sample": 2,
+   "source_sha": "0570c21afaf87387cd5430709493c15f765df41a",
+   "failure": null
+  },
+  {
+   "file": "B-B03-s3.json",
+   "sha256": "986f653f44da3fa79ce2109eb7b405df3c8af05773b27931e3428f3fa5f968be",
+   "version": "B",
+   "workload": "B03",
+   "sample": 3,
+   "source_sha": "0570c21afaf87387cd5430709493c15f765df41a",
+   "failure": null
+  },
+  {
+   "file": "B-B03-s4.json",
+   "sha256": "5e22b9bc84beb10c974f6a474119422e470acc14c982a481b5232b7d5107e1d8",
+   "version": "B",
+   "workload": "B03",
+   "sample": 4,
+   "source_sha": "0570c21afaf87387cd5430709493c15f765df41a",
+   "failure": null
+  },
+  {
+   "file": "B-B03-s5.json",
+   "sha256": "64e9cf9d6e327ac28f4a9858b253ddbe62099e9345a48b1bd9ca347dfbad8a39",
+   "version": "B",
+   "workload": "B03",
+   "sample": 5,
+   "source_sha": "0570c21afaf87387cd5430709493c15f765df41a",
+   "failure": null
+  },
+  {
+   "file": "B-B04-s1.json",
+   "sha256": "caf7da78a07c680d40afca8573d1779fc69b0f597e4206f0645bef5b2ac234eb",
+   "version": "B",
+   "workload": "B04",
+   "sample": 1,
+   "source_sha": "0570c21afaf87387cd5430709493c15f765df41a",
+   "failure": "Manager GET or worker error"
+  },
+  {
+   "file": "B-B04-s2.json",
+   "sha256": "4f94e5fe8c430efdadee86579f2192313445853605c43ee0a0b9baff10e2e111",
+   "version": "B",
+   "workload": "B04",
+   "sample": 2,
+   "source_sha": "0570c21afaf87387cd5430709493c15f765df41a",
+   "failure": "Manager GET or worker error"
+  },
+  {
+   "file": "B-B04-s3.json",
+   "sha256": "7b4efc03139f4b4a137b3696e60ca5e2eac029af8b5e4daca19ba790b4abda28",
+   "version": "B",
+   "workload": "B04",
+   "sample": 3,
+   "source_sha": "0570c21afaf87387cd5430709493c15f765df41a",
+   "failure": "Manager GET or worker error"
+  },
+  {
+   "file": "B-B04-s4.json",
+   "sha256": "0628bebc1667027f4e8655040a79c11d4d214cb8a2a9e53bc20120c38c71d0e4",
+   "version": "B",
+   "workload": "B04",
+   "sample": 4,
+   "source_sha": "0570c21afaf87387cd5430709493c15f765df41a",
+   "failure": "Manager GET or worker error"
+  },
+  {
+   "file": "B-B04-s5.json",
+   "sha256": "98e6135e844df10568b0cf460d2c3e99c3033fc97da50ac7988ea4dcbac8be57",
+   "version": "B",
+   "workload": "B04",
+   "sample": 5,
+   "source_sha": "0570c21afaf87387cd5430709493c15f765df41a",
+   "failure": null
+  },
+  {
+   "file": "B-B05-s1.json",
+   "sha256": "c4abef0b1148fae27de9d669a0ec5a1c9a0d81cabd8a436d72da2c2d5a41b1e1",
+   "version": "B",
+   "workload": "B05",
+   "sample": 1,
+   "source_sha": "0570c21afaf87387cd5430709493c15f765df41a",
+   "failure": "AssertionError('transaction safety/count/SAFE_OFF failed')"
+  },
+  {
+   "file": "B-B05-s2.json",
+   "sha256": "e2fcb7fcbb192edfa69fb8962860068414c73ca5177c9fb947c94246e6aff2fa",
+   "version": "B",
+   "workload": "B05",
+   "sample": 2,
+   "source_sha": "0570c21afaf87387cd5430709493c15f765df41a",
+   "failure": "AssertionError('transaction safety/count/SAFE_OFF failed')"
+  },
+  {
+   "file": "B-B05-s3.json",
+   "sha256": "2b0046743b9c1d3d2d5794200a6a82615699a3ae1f5b51e4d8b72c8d04323bff",
+   "version": "B",
+   "workload": "B05",
+   "sample": 3,
+   "source_sha": "0570c21afaf87387cd5430709493c15f765df41a",
+   "failure": "AssertionError('transaction safety/count/SAFE_OFF failed')"
+  },
+  {
+   "file": "C-B01-s1.json",
+   "sha256": "1542ba8515902717042670cf8b0e5e7c7903abb8795bf0ea150bedb364370fbe",
+   "version": "C",
+   "workload": "B01",
+   "sample": 1,
+   "source_sha": "192dc8d94266b86c3a27460ab09629299f3e0d5b",
+   "failure": null
+  },
+  {
+   "file": "C-B01-s2.json",
+   "sha256": "323d07da11f4164033d387e95a5c5ea4d04811e0aa9fbf290fc12ffd7738430e",
+   "version": "C",
+   "workload": "B01",
+   "sample": 2,
+   "source_sha": "192dc8d94266b86c3a27460ab09629299f3e0d5b",
+   "failure": null
+  },
+  {
+   "file": "C-B01-s3.json",
+   "sha256": "1272a16c851dbaa26963d6a30c95b86e58f7fcebf6a88550142374496e9269a1",
+   "version": "C",
+   "workload": "B01",
+   "sample": 3,
+   "source_sha": "192dc8d94266b86c3a27460ab09629299f3e0d5b",
+   "failure": null
+  },
+  {
+   "file": "C-B01-s4.json",
+   "sha256": "32a02ff5e7e041cf4c6ca69f589f42e4eb2353ac35b44786b82bb3a10997819f",
+   "version": "C",
+   "workload": "B01",
+   "sample": 4,
+   "source_sha": "192dc8d94266b86c3a27460ab09629299f3e0d5b",
+   "failure": null
+  },
+  {
+   "file": "C-B01-s5.json",
+   "sha256": "e664e3047ce2c87c9141d61304d5ca904630effec656a45a7fbf6359c3de6a73",
+   "version": "C",
+   "workload": "B01",
+   "sample": 5,
+   "source_sha": "192dc8d94266b86c3a27460ab09629299f3e0d5b",
+   "failure": null
+  },
+  {
+   "file": "C-B02-s1.json",
+   "sha256": "5a9b6086e9a8115890c0197b318d93bf42b8e675c644441a504e4da78420c80f",
+   "version": "C",
+   "workload": "B02",
+   "sample": 1,
+   "source_sha": "192dc8d94266b86c3a27460ab09629299f3e0d5b",
+   "failure": null
+  },
+  {
+   "file": "C-B02-s2.json",
+   "sha256": "5685abbf62a5af661f1c84b62f358198ff922c9d07727a4b1f72de4764f6f8a0",
+   "version": "C",
+   "workload": "B02",
+   "sample": 2,
+   "source_sha": "192dc8d94266b86c3a27460ab09629299f3e0d5b",
+   "failure": null
+  },
+  {
+   "file": "C-B02-s3.json",
+   "sha256": "6c1f9e98e67f6d7d04694bb24f07bf34a9fdeca3862948462ed6d2e5fcb6606a",
+   "version": "C",
+   "workload": "B02",
+   "sample": 3,
+   "source_sha": "192dc8d94266b86c3a27460ab09629299f3e0d5b",
+   "failure": null
+  },
+  {
+   "file": "C-B02-s4.json",
+   "sha256": "4b6db955f0af9c6a12ef77910acd1f7b111673f14a1325a53cf6b1b0e7ee5004",
+   "version": "C",
+   "workload": "B02",
+   "sample": 4,
+   "source_sha": "192dc8d94266b86c3a27460ab09629299f3e0d5b",
+   "failure": null
+  },
+  {
+   "file": "C-B02-s5.json",
+   "sha256": "e298939fe3c8c222c5e496d630e2e0873d0401e7786d05ea6ea2abf003aeccd7",
+   "version": "C",
+   "workload": "B02",
+   "sample": 5,
+   "source_sha": "192dc8d94266b86c3a27460ab09629299f3e0d5b",
+   "failure": null
+  },
+  {
+   "file": "C-B03-s1.json",
+   "sha256": "959aba55438832c42c361145b470af69a65174a32f93823260759e32f8b94b52",
+   "version": "C",
+   "workload": "B03",
+   "sample": 1,
+   "source_sha": "192dc8d94266b86c3a27460ab09629299f3e0d5b",
+   "failure": null
+  },
+  {
+   "file": "C-B03-s2.json",
+   "sha256": "fee17e453be9d4c387061af8bc0a004826d280ae70ec0523af114e37311f4e0d",
+   "version": "C",
+   "workload": "B03",
+   "sample": 2,
+   "source_sha": "192dc8d94266b86c3a27460ab09629299f3e0d5b",
+   "failure": null
+  },
+  {
+   "file": "C-B03-s3.json",
+   "sha256": "8f3e333ce0f036aca15abc3a13f60b7b9ac01d6fd3865b871fa60cdc4e640e4b",
+   "version": "C",
+   "workload": "B03",
+   "sample": 3,
+   "source_sha": "192dc8d94266b86c3a27460ab09629299f3e0d5b",
+   "failure": null
+  },
+  {
+   "file": "C-B03-s4.json",
+   "sha256": "57cc7b003e36c871704e2945aec331a5b553817e627deb54be46a4c6f24c65fa",
+   "version": "C",
+   "workload": "B03",
+   "sample": 4,
+   "source_sha": "192dc8d94266b86c3a27460ab09629299f3e0d5b",
+   "failure": null
+  },
+  {
+   "file": "C-B03-s5.json",
+   "sha256": "c0b34ac14fa3cb0d68f390502453dbece3049a8a0acd720b146ed70fe54cda70",
+   "version": "C",
+   "workload": "B03",
+   "sample": 5,
+   "source_sha": "192dc8d94266b86c3a27460ab09629299f3e0d5b",
+   "failure": null
+  },
+  {
+   "file": "C-B04-s1.json",
+   "sha256": "eef73bc1ec1abfa7e77cecf589b77a29131720eb8021fa2fb92edd87e8ead3ed",
+   "version": "C",
+   "workload": "B04",
+   "sample": 1,
+   "source_sha": "192dc8d94266b86c3a27460ab09629299f3e0d5b",
+   "failure": null
+  },
+  {
+   "file": "C-B04-s2.json",
+   "sha256": "fbf6c095a1560965915dbebe7d36b2203cfcf4558eacc7a3b235c22b43cc3c16",
+   "version": "C",
+   "workload": "B04",
+   "sample": 2,
+   "source_sha": "192dc8d94266b86c3a27460ab09629299f3e0d5b",
+   "failure": null
+  },
+  {
+   "file": "C-B04-s3.json",
+   "sha256": "fe76de19dd5d0518adffd218afb651c8ad765a320ff06cd4fca7245933bf8389",
+   "version": "C",
+   "workload": "B04",
+   "sample": 3,
+   "source_sha": "192dc8d94266b86c3a27460ab09629299f3e0d5b",
+   "failure": null
+  },
+  {
+   "file": "C-B04-s4.json",
+   "sha256": "98f554baa1f19c35df0d506b637d00d217c641c0c4625f558a63e91756d8a9a8",
+   "version": "C",
+   "workload": "B04",
+   "sample": 4,
+   "source_sha": "192dc8d94266b86c3a27460ab09629299f3e0d5b",
+   "failure": null
+  },
+  {
+   "file": "C-B04-s5.json",
+   "sha256": "d850b74bfd1535b425f72bd9fa4219a2fc202da3069574bea4a99a8d1d6a7c47",
+   "version": "C",
+   "workload": "B04",
+   "sample": 5,
+   "source_sha": "192dc8d94266b86c3a27460ab09629299f3e0d5b",
+   "failure": null
+  },
+  {
+   "file": "C-B05-s1.json",
+   "sha256": "4a877a92a8e30c93112d54a78a6471311a4db59b63c10578e004ee755227abf8",
+   "version": "C",
+   "workload": "B05",
+   "sample": 1,
+   "source_sha": "192dc8d94266b86c3a27460ab09629299f3e0d5b",
+   "failure": null
+  },
+  {
+   "file": "C-B05-s2.json",
+   "sha256": "f08afe025818d6347e1eaada921280a7d13ecb0fff5495fffd39ec2c11784072",
+   "version": "C",
+   "workload": "B05",
+   "sample": 2,
+   "source_sha": "192dc8d94266b86c3a27460ab09629299f3e0d5b",
+   "failure": null
+  },
+  {
+   "file": "C-B05-s3.json",
+   "sha256": "9a461b4a5585143564f2d21a6e2bfd34b2111aed5f4b1a0e7c5e67fab5b6763c",
+   "version": "C",
+   "workload": "B05",
+   "sample": 3,
+   "source_sha": "192dc8d94266b86c3a27460ab09629299f3e0d5b",
+   "failure": null
+  }
+ ],
+ "summary": {
+  "A/B01": {
+   "samples": 5,
+   "passed": 5,
+   "failures": [],
+   "source_sha": [
+    "380c5764b77dd7b41a1b7326b22e6a7070c58d53"
+   ],
+   "conditions": {
+    "ppus": 1,
+    "sites_per_ppu": 1,
+    "cycles": 1,
+    "mock_job_s": 0.05,
+    "retry_limit": 0,
+    "timeout_s": 300,
+    "journal_history": "one fresh issued Start, no previous Run/Batch; private sample directory",
+    "image_sha256": "8d3ffb02b80f779758829ff5c3727f5ade466652806d9124fa17c39fc48d841d",
+    "test_run_retention": null,
+    "test_ppu_receipt_count": null,
+    "ppu_store_serialization": "per-PPU lock, as the single asyncio Runtime loop"
+   },
+   "metrics": {
+    "batch_e2e_s": {
+     "min": 0.11100320285186172,
+     "median": 0.11117235897108912,
+     "max": 0.11486036097630858
+    },
+    "controller_cycle_history_bytes": {
+     "min": 1728,
+     "median": 1728,
+     "max": 1728
+    },
+    "controller_history_growth_bytes": {
+     "min": 0,
+     "median": 0,
+     "max": 0
+    },
+    "cpu_usage_percent": {
+     "min": 28.404586678092333,
+     "median": 29.18577106588976,
+     "max": 30.09717020959278
+    },
+    "dispatch_delay_median_s": {
+     "min": 0.0016533010639250278,
+     "median": 0.001844865269958973,
+     "max": 0.0022129863500595093
+    },
+    "duplicate_terminal_evidence_count": {
+     "min": 0,
+     "median": 0,
+     "max": 0
+    },
+    "first_job_start_s": {
+     "min": 0.023119076155126095,
+     "median": 0.0251041310839355,
+     "max": 0.029836683068424463
+    },
+    "gather_window_s": {
+     "min": 0,
+     "median": 0,
+     "max": 0
+    },
+    "image_encoding_count": {
+     "min": 1,
+     "median": 1,
+     "max": 1
+    },
+    "image_transfer_bytes": {
+     "min": 25024,
+     "median": 25024,
+     "max": 25024
+    },
+    "image_transfer_count": {
+     "min": 1,
+     "median": 1,
+     "max": 1
+    },
+    "job_throughput_per_s": {
+     "min": 8.706223726793466,
+     "median": 8.995041656533118,
+     "max": 9.008749065867411
+    },
+    "jobs_per_command_mean": {
+     "min": 1,
+     "median": 1,
+     "max": 1
+    },
+    "journal_lock_wait_s": {
+     "min": 0.017720733303576708,
+     "median": 0.01947044814005494,
+     "max": 0.02133972803130746
+    },
+    "journal_persistence_s": {
+     "min": 0.0356971793808043,
+     "median": 0.041009687818586826,
+     "max": 0.042367959395051
+    },
+    "journal_serialized_bytes": {
+     "min": 102751,
+     "median": 102751,
+     "max": 102751
+    },
+    "journal_write_count": {
+     "min": 25,
+     "median": 25,
+     "max": 25
+    },
+    "manager_get_latency_median_s": {
+     "min": 0.0008620175067335367,
+     "median": 0.0009617786854505539,
+     "max": 0.0010848192032426596
+    },
+    "manager_get_timeout_rate": {
+     "min": 0.0,
+     "median": 0.0,
+     "max": 0.0
+    },
+    "peak_actual_mock_job_concurrency": {
+     "min": 1,
+     "median": 1,
+     "max": 1
+    },
+    "post_batch_verification_settle_s": {
+     "min": 4.046596586704254e-07,
+     "median": 5.243346095085144e-07,
+     "max": 8.121132850646973e-07
+    },
+    "ppu_command_count": {
+     "min": 1,
+     "median": 1,
+     "max": 1
+    },
+    "ppu_receipt_storage_growth_bytes": {
+     "min": 3214,
+     "median": 3214,
+     "max": 3214
+    },
+    "ppu_receipts_retained": {
+     "min": 1,
+     "median": 1,
+     "max": 1
+    },
+    "ppu_replay_tombstones": {
+     "min": 0,
+     "median": 0,
+     "max": 0
+    },
+    "resource_identity_resolution_count": {
+     "min": 8,
+     "median": 8,
+     "max": 8
+    },
+    "rss_end_kib": {
+     "min": 42600,
+     "median": 42644,
+     "max": 42688
+    },
+    "rss_peak_kib": {
+     "min": 42028,
+     "median": 42032,
+     "max": 42156
+    },
+    "status_producer_count": {
+     "min": 2,
+     "median": 2,
+     "max": 2
+    },
+    "status_request_count": {
+     "min": 11,
+     "median": 11,
+     "max": 11
+    },
+    "terminal_evidence_bytes": {
+     "min": 2561,
+     "median": 2561,
+     "max": 2561
+    }
+   }
+  },
+  "A/B02": {
+   "samples": 5,
+   "passed": 5,
+   "failures": [],
+   "source_sha": [
+    "380c5764b77dd7b41a1b7326b22e6a7070c58d53"
+   ],
+   "conditions": {
+    "ppus": 1,
+    "sites_per_ppu": 8,
+    "cycles": 1,
+    "mock_job_s": 0.05,
+    "retry_limit": 0,
+    "timeout_s": 300,
+    "journal_history": "one fresh issued Start, no previous Run/Batch; private sample directory",
+    "image_sha256": "8d3ffb02b80f779758829ff5c3727f5ade466652806d9124fa17c39fc48d841d",
+    "test_run_retention": null,
+    "test_ppu_receipt_count": null,
+    "ppu_store_serialization": "per-PPU lock, as the single asyncio Runtime loop"
+   },
+   "metrics": {
+    "batch_e2e_s": {
+     "min": 0.2936766208149493,
+     "median": 0.3096878048963845,
+     "max": 0.32445785496383905
+    },
+    "controller_cycle_history_bytes": {
+     "min": 13824,
+     "median": 13824,
+     "max": 13824
+    },
+    "controller_history_growth_bytes": {
+     "min": 0,
+     "median": 0,
+     "max": 0
+    },
+    "cpu_usage_percent": {
+     "min": 53.77616024104147,
+     "median": 56.440764936960115,
+     "max": 57.42160170320238
+    },
+    "dispatch_delay_median_s": {
+     "min": 0.010530480882152915,
+     "median": 0.012013067724183202,
+     "max": 0.014073730446398258
+    },
+    "duplicate_terminal_evidence_count": {
+     "min": 0,
+     "median": 0,
+     "max": 0
+    },
+    "first_job_start_s": {
+     "min": 0.04307932732626796,
+     "median": 0.05046191904693842,
+     "max": 0.07064600195735693
+    },
+    "gather_window_s": {
+     "min": 0,
+     "median": 0,
+     "max": 0
+    },
+    "image_encoding_count": {
+     "min": 8,
+     "median": 8,
+     "max": 8
+    },
+    "image_transfer_bytes": {
+     "min": 200192,
+     "median": 200192,
+     "max": 200192
+    },
+    "image_transfer_count": {
+     "min": 8,
+     "median": 8,
+     "max": 8
+    },
+    "job_throughput_per_s": {
+     "min": 24.656515099292644,
+     "median": 25.832466999069094,
+     "max": 27.240847357205663
+    },
+    "jobs_per_command_mean": {
+     "min": 1,
+     "median": 1,
+     "max": 1
+    },
+    "journal_lock_wait_s": {
+     "min": 2.4652045285329223,
+     "median": 2.6725993785075843,
+     "max": 2.7561106118373573
+    },
+    "journal_persistence_s": {
+     "min": 0.31405723467469215,
+     "median": 0.3189566577784717,
+     "max": 0.3234133804216981
+    },
+    "journal_serialized_bytes": {
+     "min": 4624286,
+     "median": 4780246,
+     "max": 4820761
+    },
+    "journal_write_count": {
+     "min": 163,
+     "median": 167,
+     "max": 168
+    },
+    "manager_get_latency_median_s": {
+     "min": 0.0040534548461437225,
+     "median": 0.00913196406327188,
+     "max": 0.01320389099419117
+    },
+    "manager_get_timeout_rate": {
+     "min": 0.0,
+     "median": 0.0,
+     "max": 0.0
+    },
+    "peak_actual_mock_job_concurrency": {
+     "min": 3,
+     "median": 4,
+     "max": 5
+    },
+    "post_batch_verification_settle_s": {
+     "min": 4.270114004611969e-07,
+     "median": 5.620531737804413e-07,
+     "max": 8.172355592250824e-07
+    },
+    "ppu_command_count": {
+     "min": 8,
+     "median": 8,
+     "max": 8
+    },
+    "ppu_receipt_storage_growth_bytes": {
+     "min": 25712,
+     "median": 25712,
+     "max": 25712
+    },
+    "ppu_receipts_retained": {
+     "min": 8,
+     "median": 8,
+     "max": 8
+    },
+    "ppu_replay_tombstones": {
+     "min": 0,
+     "median": 0,
+     "max": 0
+    },
+    "resource_identity_resolution_count": {
+     "min": 30,
+     "median": 31,
+     "max": 32
+    },
+    "rss_end_kib": {
+     "min": 45816,
+     "median": 45948,
+     "max": 46196
+    },
+    "rss_peak_kib": {
+     "min": 45364,
+     "median": 45484,
+     "max": 45612
+    },
+    "status_producer_count": {
+     "min": 8,
+     "median": 9,
+     "max": 9
+    },
+    "status_request_count": {
+     "min": 45,
+     "median": 50,
+     "max": 51
+    },
+    "terminal_evidence_bytes": {
+     "min": 20488,
+     "median": 20488,
+     "max": 20488
+    }
+   }
+  },
+  "A/B03": {
+   "samples": 5,
+   "passed": 5,
+   "failures": [],
+   "source_sha": [
+    "380c5764b77dd7b41a1b7326b22e6a7070c58d53"
+   ],
+   "conditions": {
+    "ppus": 8,
+    "sites_per_ppu": 1,
+    "cycles": 1,
+    "mock_job_s": 0.05,
+    "retry_limit": 0,
+    "timeout_s": 300,
+    "journal_history": "one fresh issued Start, no previous Run/Batch; private sample directory",
+    "image_sha256": "8d3ffb02b80f779758829ff5c3727f5ade466652806d9124fa17c39fc48d841d",
+    "test_run_retention": null,
+    "test_ppu_receipt_count": null,
+    "ppu_store_serialization": "per-PPU lock, as the single asyncio Runtime loop"
+   },
+   "metrics": {
+    "batch_e2e_s": {
+     "min": 0.35665510268881917,
+     "median": 0.3749553197994828,
+     "max": 0.3854846330359578
+    },
+    "controller_cycle_history_bytes": {
+     "min": 13824,
+     "median": 13824,
+     "max": 13824
+    },
+    "controller_history_growth_bytes": {
+     "min": 0,
+     "median": 0,
+     "max": 0
+    },
+    "cpu_usage_percent": {
+     "min": 70.2608357796687,
+     "median": 71.54274358434371,
+     "max": 72.27622774796815
+    },
+    "dispatch_delay_median_s": {
+     "min": 0.011008877540007234,
+     "median": 0.013752849772572517,
+     "max": 0.0166360957082361
+    },
+    "duplicate_terminal_evidence_count": {
+     "min": 0,
+     "median": 0,
+     "max": 0
+    },
+    "first_job_start_s": {
+     "min": 0.07273052120581269,
+     "median": 0.09745351923629642,
+     "max": 0.11777438689023256
+    },
+    "gather_window_s": {
+     "min": 0,
+     "median": 0,
+     "max": 0
+    },
+    "image_encoding_count": {
+     "min": 8,
+     "median": 8,
+     "max": 8
+    },
+    "image_transfer_bytes": {
+     "min": 200192,
+     "median": 200192,
+     "max": 200192
+    },
+    "image_transfer_count": {
+     "min": 8,
+     "median": 8,
+     "max": 8
+    },
+    "job_throughput_per_s": {
+     "min": 20.75309704823892,
+     "median": 21.33587544318136,
+     "max": 22.430633796314932
+    },
+    "jobs_per_command_mean": {
+     "min": 1,
+     "median": 1,
+     "max": 1
+    },
+    "journal_lock_wait_s": {
+     "min": 2.947756545152515,
+     "median": 3.341157319024205,
+     "max": 3.5083501958288252
+    },
+    "journal_persistence_s": {
+     "min": 0.36789201106876135,
+     "median": 0.37631320487707853,
+     "max": 0.3837763210758567
+    },
+    "journal_serialized_bytes": {
+     "min": 4665081,
+     "median": 4877899,
+     "max": 5060207
+    },
+    "journal_write_count": {
+     "min": 167,
+     "median": 171,
+     "max": 175
+    },
+    "manager_get_latency_median_s": {
+     "min": 0.004046380054205656,
+     "median": 0.00613676430657506,
+     "max": 0.017708592116832733
+    },
+    "manager_get_timeout_rate": {
+     "min": 0.0,
+     "median": 0.0,
+     "max": 0.0
+    },
+    "peak_actual_mock_job_concurrency": {
+     "min": 4,
+     "median": 5,
+     "max": 6
+    },
+    "post_batch_verification_settle_s": {
+     "min": 2.9476359486579895e-07,
+     "median": 4.828907549381256e-07,
+     "max": 5.080364644527435e-07
+    },
+    "ppu_command_count": {
+     "min": 8,
+     "median": 8,
+     "max": 8
+    },
+    "ppu_receipt_storage_growth_bytes": {
+     "min": 25712,
+     "median": 25712,
+     "max": 25712
+    },
+    "ppu_receipts_retained": {
+     "min": 8,
+     "median": 8,
+     "max": 8
+    },
+    "ppu_replay_tombstones": {
+     "min": 0,
+     "median": 0,
+     "max": 0
+    },
+    "resource_identity_resolution_count": {
+     "min": 120,
+     "median": 128,
+     "max": 128
+    },
+    "rss_end_kib": {
+     "min": 46836,
+     "median": 47160,
+     "max": 47448
+    },
+    "rss_peak_kib": {
+     "min": 46228,
+     "median": 46640,
+     "max": 46896
+    },
+    "status_producer_count": {
+     "min": 16,
+     "median": 16,
+     "max": 16
+    },
+    "status_request_count": {
+     "min": 132,
+     "median": 144,
+     "max": 148
+    },
+    "terminal_evidence_bytes": {
+     "min": 20488,
+     "median": 20488,
+     "max": 20488
+    }
+   }
+  },
+  "A/B04": {
+   "samples": 5,
+   "passed": 3,
+   "failures": [
+    "Manager GET or worker error",
+    "Manager GET or worker error"
+   ],
+   "source_sha": [
+    "380c5764b77dd7b41a1b7326b22e6a7070c58d53"
+   ],
+   "conditions": {
+    "ppus": 8,
+    "sites_per_ppu": 8,
+    "cycles": 1,
+    "mock_job_s": 0.05,
+    "retry_limit": 0,
+    "timeout_s": 300,
+    "journal_history": "one fresh issued Start, no previous Run/Batch; private sample directory",
+    "image_sha256": "8d3ffb02b80f779758829ff5c3727f5ade466652806d9124fa17c39fc48d841d",
+    "test_run_retention": null,
+    "test_ppu_receipt_count": null,
+    "ppu_store_serialization": "per-PPU lock, as the single asyncio Runtime loop"
+   },
+   "metrics": {
+    "batch_e2e_s": {
+     "min": 4.847432342823595,
+     "median": 4.868253519758582,
+     "max": 4.9770180569030344
+    },
+    "controller_cycle_history_bytes": {
+     "min": 110592,
+     "median": 110592,
+     "max": 110592
+    },
+    "controller_history_growth_bytes": {
+     "min": 0,
+     "median": 0,
+     "max": 0
+    },
+    "cpu_usage_percent": {
+     "min": 87.2614345245606,
+     "median": 88.70604340390445,
+     "max": 89.06693134204365
+    },
+    "dispatch_delay_median_s": {
+     "min": 0.07819781871512532,
+     "median": 0.10579986963421106,
+     "max": 0.16194502031430602
+    },
+    "duplicate_terminal_evidence_count": {
+     "min": 0,
+     "median": 0,
+     "max": 0
+    },
+    "first_job_start_s": {
+     "min": 0.16737589286640286,
+     "median": 0.20224691508337855,
+     "max": 0.34421485383063555
+    },
+    "gather_window_s": {
+     "min": 0,
+     "median": 0,
+     "max": 0
+    },
+    "image_encoding_count": {
+     "min": 64,
+     "median": 64,
+     "max": 64
+    },
+    "image_transfer_bytes": {
+     "min": 1601536,
+     "median": 1601536,
+     "max": 1601536
+    },
+    "image_transfer_count": {
+     "min": 64,
+     "median": 64,
+     "max": 64
+    },
+    "job_throughput_per_s": {
+     "min": 12.859105445927236,
+     "median": 13.146398341878829,
+     "max": 13.202866068826957
+    },
+    "jobs_per_command_mean": {
+     "min": 1,
+     "median": 1,
+     "max": 1
+    },
+    "journal_lock_wait_s": {
+     "min": 323.10371527215466,
+     "median": 349.0963899642229,
+     "max": 351.2982655512169
+    },
+    "journal_persistence_s": {
+     "min": 5.628503168467432,
+     "median": 5.769932991359383,
+     "max": 5.7704821433871984
+    },
+    "journal_serialized_bytes": {
+     "min": 268214894,
+     "median": 268501262,
+     "max": 272215095
+    },
+    "journal_write_count": {
+     "min": 1234,
+     "median": 1234,
+     "max": 1237
+    },
+    "manager_get_latency_median_s": {
+     "min": 0.09636058751493692,
+     "median": 0.15279299393296242,
+     "max": 0.17540859268046916
+    },
+    "manager_get_timeout_rate": {
+     "min": 0.0,
+     "median": 0.0,
+     "max": 0.0
+    },
+    "peak_actual_mock_job_concurrency": {
+     "min": 5,
+     "median": 5,
+     "max": 6
+    },
+    "post_batch_verification_settle_s": {
+     "min": 4.880130290985107e-07,
+     "median": 5.629844963550568e-07,
+     "max": 8.977949619293213e-07
+    },
+    "ppu_command_count": {
+     "min": 64,
+     "median": 64,
+     "max": 64
+    },
+    "ppu_receipt_storage_growth_bytes": {
+     "min": 205696,
+     "median": 205696,
+     "max": 205696
+    },
+    "ppu_receipts_retained": {
+     "min": 64,
+     "median": 64,
+     "max": 64
+    },
+    "ppu_replay_tombstones": {
+     "min": 0,
+     "median": 0,
+     "max": 0
+    },
+    "resource_identity_resolution_count": {
+     "min": 1266,
+     "median": 1270,
+     "max": 1308
+    },
+    "rss_end_kib": {
+     "min": 104224,
+     "median": 105448,
+     "max": 107444
+    },
+    "rss_peak_kib": {
+     "min": 104772,
+     "median": 106972,
+     "max": 107944
+    },
+    "status_producer_count": {
+     "min": 65,
+     "median": 68,
+     "max": 70
+    },
+    "status_request_count": {
+     "min": 1340,
+     "median": 1341,
+     "max": 1379
+    },
+    "terminal_evidence_bytes": {
+     "min": 163904,
+     "median": 163904,
+     "max": 163904
+    }
+   }
+  },
+  "A/B05": {
+   "samples": 3,
+   "passed": 0,
+   "failures": [
+    "AssertionError('transaction safety/count/SAFE_OFF failed')",
+    "AssertionError('transaction safety/count/SAFE_OFF failed')",
+    "AssertionError('transaction safety/count/SAFE_OFF failed')"
+   ],
+   "source_sha": [
+    "380c5764b77dd7b41a1b7326b22e6a7070c58d53"
+   ],
+   "conditions": {
+    "ppus": 8,
+    "sites_per_ppu": 8,
+    "cycles": 40,
+    "mock_job_s": 0.05,
+    "retry_limit": 0,
+    "timeout_s": 300,
+    "journal_history": "one fresh issued Start, no previous Run/Batch; private sample directory",
+    "image_sha256": "8d3ffb02b80f779758829ff5c3727f5ade466652806d9124fa17c39fc48d841d",
+    "test_run_retention": 16,
+    "test_ppu_receipt_count": 16,
+    "ppu_store_serialization": "per-PPU lock, as the single asyncio Runtime loop"
+   },
+   "metrics": {}
+  },
+  "B/B01": {
+   "samples": 5,
+   "passed": 5,
+   "failures": [],
+   "source_sha": [
+    "0570c21afaf87387cd5430709493c15f765df41a"
+   ],
+   "conditions": {
+    "ppus": 1,
+    "sites_per_ppu": 1,
+    "cycles": 1,
+    "mock_job_s": 0.05,
+    "retry_limit": 0,
+    "timeout_s": 300,
+    "journal_history": "one fresh issued Start, no previous Run/Batch; private sample directory",
+    "image_sha256": "8d3ffb02b80f779758829ff5c3727f5ade466652806d9124fa17c39fc48d841d",
+    "test_run_retention": null,
+    "test_ppu_receipt_count": null,
+    "ppu_store_serialization": "per-PPU lock, as the single asyncio Runtime loop"
+   },
+   "metrics": {
+    "batch_e2e_s": {
+     "min": 0.11304506007581949,
+     "median": 0.13721019821241498,
+     "max": 0.13856232911348343
+    },
+    "controller_cycle_history_bytes": {
+     "min": 1774,
+     "median": 1774,
+     "max": 1774
+    },
+    "controller_history_growth_bytes": {
+     "min": 0,
+     "median": 0,
+     "max": 0
+    },
+    "cpu_usage_percent": {
+     "min": 35.078014336433675,
+     "median": 35.993837147848325,
+     "max": 37.34406659148877
+    },
+    "dispatch_delay_median_s": {
+     "min": 0.0016648839227855206,
+     "median": 0.0018989602103829384,
+     "max": 0.0022051995620131493
+    },
+    "duplicate_terminal_evidence_count": {
+     "min": 2,
+     "median": 3,
+     "max": 3
+    },
+    "first_job_start_s": {
+     "min": 0.02576137986034155,
+     "median": 0.026516407262533903,
+     "max": 0.03091743402183056
+    },
+    "gather_window_s": {
+     "min": 0,
+     "median": 0,
+     "max": 0
+    },
+    "image_encoding_count": {
+     "min": 1,
+     "median": 1,
+     "max": 1
+    },
+    "image_transfer_bytes": {
+     "min": 25024,
+     "median": 25024,
+     "max": 25024
+    },
+    "image_transfer_count": {
+     "min": 1,
+     "median": 1,
+     "max": 1
+    },
+    "job_throughput_per_s": {
+     "min": 7.216968756212186,
+     "median": 7.288088006781398,
+     "max": 8.846030063846209
+    },
+    "jobs_per_command_mean": {
+     "min": 1,
+     "median": 1,
+     "max": 1
+    },
+    "journal_lock_wait_s": {
+     "min": 0.01501106470823288,
+     "median": 0.01937964651733637,
+     "max": 0.020887987222522497
+    },
+    "journal_persistence_s": {
+     "min": 0.03544298326596618,
+     "median": 0.038156356662511826,
+     "max": 0.04303205432370305
+    },
+    "journal_serialized_bytes": {
+     "min": 91942,
+     "median": 91942,
+     "max": 91942
+    },
+    "journal_write_count": {
+     "min": 23,
+     "median": 23,
+     "max": 23
+    },
+    "manager_get_latency_median_s": {
+     "min": 0.0007919510826468468,
+     "median": 0.0010475101880729198,
+     "max": 0.0013142777606844902
+    },
+    "manager_get_timeout_rate": {
+     "min": 0.0,
+     "median": 0.0,
+     "max": 0.0
+    },
+    "peak_actual_mock_job_concurrency": {
+     "min": 1,
+     "median": 1,
+     "max": 1
+    },
+    "post_batch_verification_settle_s": {
+     "min": 4.139728844165802e-07,
+     "median": 4.670582711696625e-07,
+     "max": 5.126930773258209e-07
+    },
+    "ppu_command_count": {
+     "min": 1,
+     "median": 1,
+     "max": 1
+    },
+    "ppu_receipt_storage_growth_bytes": {
+     "min": 3260,
+     "median": 3260,
+     "max": 3260
+    },
+    "ppu_receipts_retained": {
+     "min": 1,
+     "median": 1,
+     "max": 1
+    },
+    "ppu_replay_tombstones": {
+     "min": 0,
+     "median": 0,
+     "max": 0
+    },
+    "resource_identity_resolution_count": {
+     "min": 11,
+     "median": 13,
+     "max": 13
+    },
+    "rss_end_kib": {
+     "min": 42892,
+     "median": 42924,
+     "max": 42948
+    },
+    "rss_peak_kib": {
+     "min": 42072,
+     "median": 42324,
+     "max": 42448
+    },
+    "status_producer_count": {
+     "min": 2,
+     "median": 2,
+     "max": 2
+    },
+    "status_request_count": {
+     "min": 11,
+     "median": 13,
+     "max": 13
+    },
+    "terminal_evidence_bytes": {
+     "min": 7752,
+     "median": 10336,
+     "max": 10336
+    }
+   }
+  },
+  "B/B02": {
+   "samples": 5,
+   "passed": 5,
+   "failures": [],
+   "source_sha": [
+    "0570c21afaf87387cd5430709493c15f765df41a"
+   ],
+   "conditions": {
+    "ppus": 1,
+    "sites_per_ppu": 8,
+    "cycles": 1,
+    "mock_job_s": 0.05,
+    "retry_limit": 0,
+    "timeout_s": 300,
+    "journal_history": "one fresh issued Start, no previous Run/Batch; private sample directory",
+    "image_sha256": "8d3ffb02b80f779758829ff5c3727f5ade466652806d9124fa17c39fc48d841d",
+    "test_run_retention": null,
+    "test_ppu_receipt_count": null,
+    "ppu_store_serialization": "per-PPU lock, as the single asyncio Runtime loop"
+   },
+   "metrics": {
+    "batch_e2e_s": {
+     "min": 0.3710515690036118,
+     "median": 0.37409635400399566,
+     "max": 0.3884452460333705
+    },
+    "controller_cycle_history_bytes": {
+     "min": 14192,
+     "median": 14192,
+     "max": 14192
+    },
+    "controller_history_growth_bytes": {
+     "min": 0,
+     "median": 0,
+     "max": 0
+    },
+    "cpu_usage_percent": {
+     "min": 88.29470820676529,
+     "median": 90.2263356451731,
+     "max": 95.64261349250502
+    },
+    "dispatch_delay_median_s": {
+     "min": 0.014216374838724732,
+     "median": 0.01789879845455289,
+     "max": 0.02471386594697833
+    },
+    "duplicate_terminal_evidence_count": {
+     "min": 82,
+     "median": 91,
+     "max": 93
+    },
+    "first_job_start_s": {
+     "min": 0.04922739416360855,
+     "median": 0.051825365982949734,
+     "max": 0.06381244026124477
+    },
+    "gather_window_s": {
+     "min": 0,
+     "median": 0,
+     "max": 0
+    },
+    "image_encoding_count": {
+     "min": 8,
+     "median": 8,
+     "max": 8
+    },
+    "image_transfer_bytes": {
+     "min": 200192,
+     "median": 200192,
+     "max": 200192
+    },
+    "image_transfer_count": {
+     "min": 8,
+     "median": 8,
+     "max": 8
+    },
+    "job_throughput_per_s": {
+     "min": 20.594923175640403,
+     "median": 21.384864926843296,
+     "max": 21.560345429834655
+    },
+    "jobs_per_command_mean": {
+     "min": 1,
+     "median": 1,
+     "max": 1
+    },
+    "journal_lock_wait_s": {
+     "min": 2.384436200838536,
+     "median": 2.6941644945181906,
+     "max": 2.7264276477508247
+    },
+    "journal_persistence_s": {
+     "min": 0.34680041344836354,
+     "median": 0.3612316339276731,
+     "max": 0.36560622323304415
+    },
+    "journal_serialized_bytes": {
+     "min": 4251267,
+     "median": 4310304,
+     "max": 4329860
+    },
+    "journal_write_count": {
+     "min": 156,
+     "median": 156,
+     "max": 156
+    },
+    "manager_get_latency_median_s": {
+     "min": 0.003704823087900877,
+     "median": 0.004339043982326984,
+     "max": 0.010651849443092942
+    },
+    "manager_get_timeout_rate": {
+     "min": 0.0,
+     "median": 0.0,
+     "max": 0.0
+    },
+    "peak_actual_mock_job_concurrency": {
+     "min": 3,
+     "median": 4,
+     "max": 5
+    },
+    "post_batch_verification_settle_s": {
+     "min": 4.7404319047927856e-07,
+     "median": 5.359761416912079e-07,
+     "max": 5.569308996200562e-07
+    },
+    "ppu_command_count": {
+     "min": 8,
+     "median": 8,
+     "max": 8
+    },
+    "ppu_receipt_storage_growth_bytes": {
+     "min": 26080,
+     "median": 26080,
+     "max": 26080
+    },
+    "ppu_receipts_retained": {
+     "min": 8,
+     "median": 8,
+     "max": 8
+    },
+    "ppu_replay_tombstones": {
+     "min": 0,
+     "median": 0,
+     "max": 0
+    },
+    "resource_identity_resolution_count": {
+     "min": 41,
+     "median": 42,
+     "max": 43
+    },
+    "rss_end_kib": {
+     "min": 47300,
+     "median": 47396,
+     "max": 47776
+    },
+    "rss_peak_kib": {
+     "min": 46804,
+     "median": 46928,
+     "max": 47188
+    },
+    "status_producer_count": {
+     "min": 9,
+     "median": 9,
+     "max": 9
+    },
+    "status_request_count": {
+     "min": 41,
+     "median": 42,
+     "max": 43
+    },
+    "terminal_evidence_bytes": {
+     "min": 232560,
+     "median": 255816,
+     "max": 260984
+    }
+   }
+  },
+  "B/B03": {
+   "samples": 5,
+   "passed": 5,
+   "failures": [],
+   "source_sha": [
+    "0570c21afaf87387cd5430709493c15f765df41a"
+   ],
+   "conditions": {
+    "ppus": 8,
+    "sites_per_ppu": 1,
+    "cycles": 1,
+    "mock_job_s": 0.05,
+    "retry_limit": 0,
+    "timeout_s": 300,
+    "journal_history": "one fresh issued Start, no previous Run/Batch; private sample directory",
+    "image_sha256": "8d3ffb02b80f779758829ff5c3727f5ade466652806d9124fa17c39fc48d841d",
+    "test_run_retention": null,
+    "test_ppu_receipt_count": null,
+    "ppu_store_serialization": "per-PPU lock, as the single asyncio Runtime loop"
+   },
+   "metrics": {
+    "batch_e2e_s": {
+     "min": 0.428109145257622,
+     "median": 0.4501915890723467,
+     "max": 0.4523396729491651
+    },
+    "controller_cycle_history_bytes": {
+     "min": 14192,
+     "median": 14192,
+     "max": 14192
+    },
+    "controller_history_growth_bytes": {
+     "min": 0,
+     "median": 0,
+     "max": 0
+    },
+    "cpu_usage_percent": {
+     "min": 80.56183798466976,
+     "median": 81.37229046850761,
+     "max": 82.3722128536716
+    },
+    "dispatch_delay_median_s": {
+     "min": 0.015160884009674191,
+     "median": 0.01769722392782569,
+     "max": 0.02031367691233754
+    },
+    "duplicate_terminal_evidence_count": {
+     "min": 35,
+     "median": 39,
+     "max": 42
+    },
+    "first_job_start_s": {
+     "min": 0.10458148596808314,
+     "median": 0.12271919008344412,
+     "max": 0.12564857909455895
+    },
+    "gather_window_s": {
+     "min": 0,
+     "median": 0,
+     "max": 0
+    },
+    "image_encoding_count": {
+     "min": 8,
+     "median": 8,
+     "max": 8
+    },
+    "image_transfer_bytes": {
+     "min": 200192,
+     "median": 200192,
+     "max": 200192
+    },
+    "image_transfer_count": {
+     "min": 8,
+     "median": 8,
+     "max": 8
+    },
+    "job_throughput_per_s": {
+     "min": 17.685824344881322,
+     "median": 17.770212047907417,
+     "max": 18.686823415523776
+    },
+    "jobs_per_command_mean": {
+     "min": 1,
+     "median": 1,
+     "max": 1
+    },
+    "journal_lock_wait_s": {
+     "min": 3.755916759837419,
+     "median": 4.0066237398423254,
+     "max": 4.09257329069078
+    },
+    "journal_persistence_s": {
+     "min": 0.38330958876758814,
+     "median": 0.4211119464598596,
+     "max": 0.42911305371671915
+    },
+    "journal_serialized_bytes": {
+     "min": 4402660,
+     "median": 4459379,
+     "max": 4552859
+    },
+    "journal_write_count": {
+     "min": 163,
+     "median": 163,
+     "max": 163
+    },
+    "manager_get_latency_median_s": {
+     "min": 0.008504875935614109,
+     "median": 0.011761676985770464,
+     "max": 0.013232572004199028
+    },
+    "manager_get_timeout_rate": {
+     "min": 0.0,
+     "median": 0.0,
+     "max": 0.0
+    },
+    "peak_actual_mock_job_concurrency": {
+     "min": 5,
+     "median": 5,
+     "max": 6
+    },
+    "post_batch_verification_settle_s": {
+     "min": 4.316680133342743e-07,
+     "median": 5.061738193035126e-07,
+     "max": 6.770715117454529e-07
+    },
+    "ppu_command_count": {
+     "min": 8,
+     "median": 8,
+     "max": 8
+    },
+    "ppu_receipt_storage_growth_bytes": {
+     "min": 26080,
+     "median": 26080,
+     "max": 26080
+    },
+    "ppu_receipts_retained": {
+     "min": 8,
+     "median": 8,
+     "max": 8
+    },
+    "ppu_replay_tombstones": {
+     "min": 0,
+     "median": 0,
+     "max": 0
+    },
+    "resource_identity_resolution_count": {
+     "min": 125,
+     "median": 135,
+     "max": 137
+    },
+    "rss_end_kib": {
+     "min": 47968,
+     "median": 48228,
+     "max": 48680
+    },
+    "rss_peak_kib": {
+     "min": 47440,
+     "median": 47572,
+     "max": 48088
+    },
+    "status_producer_count": {
+     "min": 16,
+     "median": 16,
+     "max": 16
+    },
+    "status_request_count": {
+     "min": 125,
+     "median": 135,
+     "max": 137
+    },
+    "terminal_evidence_bytes": {
+     "min": 111112,
+     "median": 121448,
+     "max": 129200
+    }
+   }
+  },
+  "B/B04": {
+   "samples": 5,
+   "passed": 1,
+   "failures": [
+    "Manager GET or worker error",
+    "Manager GET or worker error",
+    "Manager GET or worker error",
+    "Manager GET or worker error"
+   ],
+   "source_sha": [
+    "0570c21afaf87387cd5430709493c15f765df41a"
+   ],
+   "conditions": {
+    "ppus": 8,
+    "sites_per_ppu": 8,
+    "cycles": 1,
+    "mock_job_s": 0.05,
+    "retry_limit": 0,
+    "timeout_s": 300,
+    "journal_history": "one fresh issued Start, no previous Run/Batch; private sample directory",
+    "image_sha256": "8d3ffb02b80f779758829ff5c3727f5ade466652806d9124fa17c39fc48d841d",
+    "test_run_retention": null,
+    "test_ppu_receipt_count": null,
+    "ppu_store_serialization": "per-PPU lock, as the single asyncio Runtime loop"
+   },
+   "metrics": {
+    "batch_e2e_s": {
+     "min": 6.750913379713893,
+     "median": 6.750913379713893,
+     "max": 6.750913379713893
+    },
+    "controller_cycle_history_bytes": {
+     "min": 113536,
+     "median": 113536,
+     "max": 113536
+    },
+    "controller_history_growth_bytes": {
+     "min": 0,
+     "median": 0,
+     "max": 0
+    },
+    "cpu_usage_percent": {
+     "min": 107.27766590462355,
+     "median": 107.27766590462355,
+     "max": 107.27766590462355
+    },
+    "dispatch_delay_median_s": {
+     "min": 0.11372450832277536,
+     "median": 0.11372450832277536,
+     "max": 0.11372450832277536
+    },
+    "duplicate_terminal_evidence_count": {
+     "min": 2472,
+     "median": 2472,
+     "max": 2472
+    },
+    "first_job_start_s": {
+     "min": 0.20343336090445518,
+     "median": 0.20343336090445518,
+     "max": 0.20343336090445518
+    },
+    "gather_window_s": {
+     "min": 0,
+     "median": 0,
+     "max": 0
+    },
+    "image_encoding_count": {
+     "min": 64,
+     "median": 64,
+     "max": 64
+    },
+    "image_transfer_bytes": {
+     "min": 1601536,
+     "median": 1601536,
+     "max": 1601536
+    },
+    "image_transfer_count": {
+     "min": 64,
+     "median": 64,
+     "max": 64
+    },
+    "job_throughput_per_s": {
+     "min": 9.480198663534377,
+     "median": 9.480198663534377,
+     "max": 9.480198663534377
+    },
+    "jobs_per_command_mean": {
+     "min": 1,
+     "median": 1,
+     "max": 1
+    },
+    "journal_lock_wait_s": {
+     "min": 426.22658415837213,
+     "median": 426.22658415837213,
+     "max": 426.22658415837213
+    },
+    "journal_persistence_s": {
+     "min": 7.794710538350046,
+     "median": 7.794710538350046,
+     "max": 7.794710538350046
+    },
+    "journal_serialized_bytes": {
+     "min": 266892086,
+     "median": 266892086,
+     "max": 266892086
+    },
+    "journal_write_count": {
+     "min": 1227,
+     "median": 1227,
+     "max": 1227
+    },
+    "manager_get_latency_median_s": {
+     "min": 0.14210072997957468,
+     "median": 0.14210072997957468,
+     "max": 0.14210072997957468
+    },
+    "manager_get_timeout_rate": {
+     "min": 0.0,
+     "median": 0.0,
+     "max": 0.0
+    },
+    "peak_actual_mock_job_concurrency": {
+     "min": 8,
+     "median": 8,
+     "max": 8
+    },
+    "post_batch_verification_settle_s": {
+     "min": 4.977919161319733e-07,
+     "median": 4.977919161319733e-07,
+     "max": 4.977919161319733e-07
+    },
+    "ppu_command_count": {
+     "min": 64,
+     "median": 64,
+     "max": 64
+    },
+    "ppu_receipt_storage_growth_bytes": {
+     "min": 208640,
+     "median": 208640,
+     "max": 208640
+    },
+    "ppu_receipts_retained": {
+     "min": 64,
+     "median": 64,
+     "max": 64
+    },
+    "ppu_replay_tombstones": {
+     "min": 0,
+     "median": 0,
+     "max": 0
+    },
+    "resource_identity_resolution_count": {
+     "min": 744,
+     "median": 744,
+     "max": 744
+    },
+    "rss_end_kib": {
+     "min": 110024,
+     "median": 110024,
+     "max": 110024
+    },
+    "rss_peak_kib": {
+     "min": 111124,
+     "median": 111124,
+     "max": 111124
+    },
+    "status_producer_count": {
+     "min": 66,
+     "median": 66,
+     "max": 66
+    },
+    "status_request_count": {
+     "min": 744,
+     "median": 744,
+     "max": 744
+    },
+    "terminal_evidence_bytes": {
+     "min": 6553024,
+     "median": 6553024,
+     "max": 6553024
+    }
+   }
+  },
+  "B/B05": {
+   "samples": 3,
+   "passed": 0,
+   "failures": [
+    "AssertionError('transaction safety/count/SAFE_OFF failed')",
+    "AssertionError('transaction safety/count/SAFE_OFF failed')",
+    "AssertionError('transaction safety/count/SAFE_OFF failed')"
+   ],
+   "source_sha": [
+    "0570c21afaf87387cd5430709493c15f765df41a"
+   ],
+   "conditions": {
+    "ppus": 8,
+    "sites_per_ppu": 8,
+    "cycles": 40,
+    "mock_job_s": 0.05,
+    "retry_limit": 0,
+    "timeout_s": 300,
+    "journal_history": "one fresh issued Start, no previous Run/Batch; private sample directory",
+    "image_sha256": "8d3ffb02b80f779758829ff5c3727f5ade466652806d9124fa17c39fc48d841d",
+    "test_run_retention": 16,
+    "test_ppu_receipt_count": 16,
+    "ppu_store_serialization": "per-PPU lock, as the single asyncio Runtime loop"
+   },
+   "metrics": {}
+  },
+  "C/B01": {
+   "samples": 5,
+   "passed": 5,
+   "failures": [],
+   "source_sha": [
+    "192dc8d94266b86c3a27460ab09629299f3e0d5b"
+   ],
+   "conditions": {
+    "ppus": 1,
+    "sites_per_ppu": 1,
+    "cycles": 1,
+    "mock_job_s": 0.05,
+    "retry_limit": 0,
+    "timeout_s": 300,
+    "journal_history": "one fresh issued Start, no previous Run/Batch; private sample directory",
+    "image_sha256": "8d3ffb02b80f779758829ff5c3727f5ade466652806d9124fa17c39fc48d841d",
+    "test_run_retention": null,
+    "test_ppu_receipt_count": null,
+    "ppu_store_serialization": "per-PPU lock, as the single asyncio Runtime loop"
+   },
+   "metrics": {
+    "batch_e2e_s": {
+     "min": 0.11371449381113052,
+     "median": 0.13335222098976374,
+     "max": 0.13500354159623384
+    },
+    "controller_cycle_history_bytes": {
+     "min": 1774,
+     "median": 1774,
+     "max": 1774
+    },
+    "controller_history_growth_bytes": {
+     "min": 12719,
+     "median": 12719,
+     "max": 12719
+    },
+    "cpu_usage_percent": {
+     "min": 31.476041185112305,
+     "median": 32.61711680271291,
+     "max": 33.982456153902845
+    },
+    "dispatch_delay_median_s": {
+     "min": 0.0017995741218328476,
+     "median": 0.0019262912683188915,
+     "max": 0.002817691769450903
+    },
+    "duplicate_terminal_evidence_count": {
+     "min": 0,
+     "median": 0,
+     "max": 0
+    },
+    "first_job_start_s": {
+     "min": 0.017785887699574232,
+     "median": 0.022045965772122145,
+     "max": 0.023045137990266085
+    },
+    "gather_window_s": {
+     "min": 0.075,
+     "median": 0.075,
+     "max": 0.075
+    },
+    "image_encoding_count": {
+     "min": 1,
+     "median": 1,
+     "max": 1
+    },
+    "image_transfer_bytes": {
+     "min": 25024,
+     "median": 25024,
+     "max": 25024
+    },
+    "image_transfer_count": {
+     "min": 1,
+     "median": 1,
+     "max": 1
+    },
+    "job_throughput_per_s": {
+     "min": 7.407213086237263,
+     "median": 7.498937719805665,
+     "max": 8.793953756333906
+    },
+    "jobs_per_command_mean": {
+     "min": 1,
+     "median": 1,
+     "max": 1
+    },
+    "journal_lock_wait_s": {
+     "min": 0.005503750406205654,
+     "median": 0.007314119953662157,
+     "max": 0.013305872213095427
+    },
+    "journal_persistence_s": {
+     "min": 0.032539349514991045,
+     "median": 0.033446870278567076,
+     "max": 0.03553782170638442
+    },
+    "journal_serialized_bytes": {
+     "min": 81393,
+     "median": 81400,
+     "max": 81400
+    },
+    "journal_write_count": {
+     "min": 18,
+     "median": 18,
+     "max": 18
+    },
+    "manager_get_latency_median_s": {
+     "min": 0.0008470597676932812,
+     "median": 0.0008933991193771362,
+     "max": 0.0010486389510333538
+    },
+    "manager_get_timeout_rate": {
+     "min": 0.0,
+     "median": 0.0,
+     "max": 0.0
+    },
+    "peak_actual_mock_job_concurrency": {
+     "min": 1,
+     "median": 1,
+     "max": 1
+    },
+    "post_batch_verification_settle_s": {
+     "min": 3.67872416973114e-07,
+     "median": 4.4284388422966003e-07,
+     "max": 4.889443516731262e-07
+    },
+    "ppu_command_count": {
+     "min": 1,
+     "median": 1,
+     "max": 1
+    },
+    "ppu_receipt_storage_growth_bytes": {
+     "min": 3499,
+     "median": 3499,
+     "max": 3499
+    },
+    "ppu_receipts_retained": {
+     "min": 1,
+     "median": 1,
+     "max": 1
+    },
+    "ppu_replay_tombstones": {
+     "min": 0,
+     "median": 0,
+     "max": 0
+    },
+    "resource_identity_resolution_count": {
+     "min": 8,
+     "median": 8,
+     "max": 8
+    },
+    "rss_end_kib": {
+     "min": 43124,
+     "median": 43164,
+     "max": 43244
+    },
+    "rss_peak_kib": {
+     "min": 42368,
+     "median": 42484,
+     "max": 42764
+    },
+    "status_producer_count": {
+     "min": 1,
+     "median": 1,
+     "max": 1
+    },
+    "status_request_count": {
+     "min": 8,
+     "median": 8,
+     "max": 8
+    },
+    "terminal_evidence_bytes": {
+     "min": 2584,
+     "median": 2584,
+     "max": 2584
+    }
+   }
+  },
+  "C/B02": {
+   "samples": 5,
+   "passed": 5,
+   "failures": [],
+   "source_sha": [
+    "192dc8d94266b86c3a27460ab09629299f3e0d5b"
+   ],
+   "conditions": {
+    "ppus": 1,
+    "sites_per_ppu": 8,
+    "cycles": 1,
+    "mock_job_s": 0.05,
+    "retry_limit": 0,
+    "timeout_s": 300,
+    "journal_history": "one fresh issued Start, no previous Run/Batch; private sample directory",
+    "image_sha256": "8d3ffb02b80f779758829ff5c3727f5ade466652806d9124fa17c39fc48d841d",
+    "test_run_retention": null,
+    "test_ppu_receipt_count": null,
+    "ppu_store_serialization": "per-PPU lock, as the single asyncio Runtime loop"
+   },
+   "metrics": {
+    "batch_e2e_s": {
+     "min": 0.31063412176445127,
+     "median": 0.3217622712254524,
+     "max": 0.3354495638050139
+    },
+    "controller_cycle_history_bytes": {
+     "min": 14192,
+     "median": 14192,
+     "max": 14192
+    },
+    "controller_history_growth_bytes": {
+     "min": 101847,
+     "median": 102135,
+     "max": 102326
+    },
+    "cpu_usage_percent": {
+     "min": 71.58792705021754,
+     "median": 72.45101237969395,
+     "max": 74.11658726533344
+    },
+    "dispatch_delay_median_s": {
+     "min": 0.015660587698221207,
+     "median": 0.019698641961440444,
+     "max": 0.023115285905078053
+    },
+    "duplicate_terminal_evidence_count": {
+     "min": 6,
+     "median": 10,
+     "max": 12
+    },
+    "first_job_start_s": {
+     "min": 0.05375947989523411,
+     "median": 0.05730633623898029,
+     "max": 0.06131109781563282
+    },
+    "gather_window_s": {
+     "min": 0.075,
+     "median": 0.075,
+     "max": 0.075
+    },
+    "image_encoding_count": {
+     "min": 1,
+     "median": 1,
+     "max": 1
+    },
+    "image_transfer_bytes": {
+     "min": 25024,
+     "median": 25024,
+     "max": 25024
+    },
+    "image_transfer_count": {
+     "min": 1,
+     "median": 1,
+     "max": 1
+    },
+    "job_throughput_per_s": {
+     "min": 23.8485926446163,
+     "median": 24.863076610975806,
+     "max": 25.753770881829485
+    },
+    "jobs_per_command_mean": {
+     "min": 8,
+     "median": 8,
+     "max": 8
+    },
+    "journal_lock_wait_s": {
+     "min": 0.9497616905719042,
+     "median": 1.3144749305211008,
+     "max": 1.404388353228569
+    },
+    "journal_persistence_s": {
+     "min": 0.218624257016927,
+     "median": 0.22446207469329238,
+     "max": 0.23747744783759117
+    },
+    "journal_serialized_bytes": {
+     "min": 3233795,
+     "median": 3339228,
+     "max": 3354925
+    },
+    "journal_write_count": {
+     "min": 102,
+     "median": 102,
+     "max": 102
+    },
+    "manager_get_latency_median_s": {
+     "min": 0.001904667355120182,
+     "median": 0.001962777692824602,
+     "max": 0.0021725157275795937
+    },
+    "manager_get_timeout_rate": {
+     "min": 0.0,
+     "median": 0.0,
+     "max": 0.0
+    },
+    "peak_actual_mock_job_concurrency": {
+     "min": 8,
+     "median": 8,
+     "max": 8
+    },
+    "post_batch_verification_settle_s": {
+     "min": 3.478489816188812e-07,
+     "median": 5.00120222568512e-07,
+     "max": 6.230548024177551e-07
+    },
+    "ppu_command_count": {
+     "min": 1,
+     "median": 1,
+     "max": 1
+    },
+    "ppu_receipt_storage_growth_bytes": {
+     "min": 27992,
+     "median": 27992,
+     "max": 27992
+    },
+    "ppu_receipts_retained": {
+     "min": 8,
+     "median": 8,
+     "max": 8
+    },
+    "ppu_replay_tombstones": {
+     "min": 0,
+     "median": 0,
+     "max": 0
+    },
+    "resource_identity_resolution_count": {
+     "min": 15,
+     "median": 18,
+     "max": 19
+    },
+    "rss_end_kib": {
+     "min": 47480,
+     "median": 48036,
+     "max": 48116
+    },
+    "rss_peak_kib": {
+     "min": 46852,
+     "median": 47244,
+     "max": 47496
+    },
+    "status_producer_count": {
+     "min": 1,
+     "median": 1,
+     "max": 1
+    },
+    "status_request_count": {
+     "min": 15,
+     "median": 18,
+     "max": 19
+    },
+    "terminal_evidence_bytes": {
+     "min": 36176,
+     "median": 46512,
+     "max": 51680
+    }
+   }
+  },
+  "C/B03": {
+   "samples": 5,
+   "passed": 5,
+   "failures": [],
+   "source_sha": [
+    "192dc8d94266b86c3a27460ab09629299f3e0d5b"
+   ],
+   "conditions": {
+    "ppus": 8,
+    "sites_per_ppu": 1,
+    "cycles": 1,
+    "mock_job_s": 0.05,
+    "retry_limit": 0,
+    "timeout_s": 300,
+    "journal_history": "one fresh issued Start, no previous Run/Batch; private sample directory",
+    "image_sha256": "8d3ffb02b80f779758829ff5c3727f5ade466652806d9124fa17c39fc48d841d",
+    "test_run_retention": null,
+    "test_ppu_receipt_count": null,
+    "ppu_store_serialization": "per-PPU lock, as the single asyncio Runtime loop"
+   },
+   "metrics": {
+    "batch_e2e_s": {
+     "min": 0.3815669217146933,
+     "median": 0.38467710092663765,
+     "max": 0.407098694704473
+    },
+    "controller_cycle_history_bytes": {
+     "min": 14192,
+     "median": 14192,
+     "max": 14192
+    },
+    "controller_history_growth_bytes": {
+     "min": 102038,
+     "median": 102326,
+     "max": 102421
+    },
+    "cpu_usage_percent": {
+     "min": 87.78682605686902,
+     "median": 88.9234403431083,
+     "max": 89.93775940274516
+    },
+    "dispatch_delay_median_s": {
+     "min": 0.005913091823458672,
+     "median": 0.008186564547941089,
+     "max": 0.015285626985132694
+    },
+    "duplicate_terminal_evidence_count": {
+     "min": 5,
+     "median": 6,
+     "max": 7
+    },
+    "first_job_start_s": {
+     "min": 0.07041050586849451,
+     "median": 0.07985196355730295,
+     "max": 0.09372843895107508
+    },
+    "gather_window_s": {
+     "min": 0.075,
+     "median": 0.075,
+     "max": 0.075
+    },
+    "image_encoding_count": {
+     "min": 8,
+     "median": 8,
+     "max": 8
+    },
+    "image_transfer_bytes": {
+     "min": 200192,
+     "median": 200192,
+     "max": 200192
+    },
+    "image_transfer_count": {
+     "min": 8,
+     "median": 8,
+     "max": 8
+    },
+    "job_throughput_per_s": {
+     "min": 19.651254361813848,
+     "median": 20.796662917363754,
+     "max": 20.96617800109463
+    },
+    "jobs_per_command_mean": {
+     "min": 1,
+     "median": 1,
+     "max": 1
+    },
+    "journal_lock_wait_s": {
+     "min": 2.10339121427387,
+     "median": 2.423080313950777,
+     "max": 2.4455254431813955
+    },
+    "journal_persistence_s": {
+     "min": 0.3335058935917914,
+     "median": 0.3436931800097227,
+     "max": 0.3577866586856544
+    },
+    "journal_serialized_bytes": {
+     "min": 3795312,
+     "median": 3875788,
+     "max": 3938576
+    },
+    "journal_write_count": {
+     "min": 123,
+     "median": 123,
+     "max": 123
+    },
+    "manager_get_latency_median_s": {
+     "min": 0.007055711932480335,
+     "median": 0.00991474324837327,
+     "max": 0.014115867670625448
+    },
+    "manager_get_timeout_rate": {
+     "min": 0.0,
+     "median": 0.0,
+     "max": 0.0
+    },
+    "peak_actual_mock_job_concurrency": {
+     "min": 7,
+     "median": 7,
+     "max": 7
+    },
+    "post_batch_verification_settle_s": {
+     "min": 4.7124922275543213e-07,
+     "median": 5.08967787027359e-07,
+     "max": 5.960464477539062e-07
+    },
+    "ppu_command_count": {
+     "min": 8,
+     "median": 8,
+     "max": 8
+    },
+    "ppu_receipt_storage_growth_bytes": {
+     "min": 27992,
+     "median": 27992,
+     "max": 27992
+    },
+    "ppu_receipts_retained": {
+     "min": 8,
+     "median": 8,
+     "max": 8
+    },
+    "ppu_replay_tombstones": {
+     "min": 0,
+     "median": 0,
+     "max": 0
+    },
+    "resource_identity_resolution_count": {
+     "min": 95,
+     "median": 96,
+     "max": 104
+    },
+    "rss_end_kib": {
+     "min": 49516,
+     "median": 49712,
+     "max": 49884
+    },
+    "rss_peak_kib": {
+     "min": 49028,
+     "median": 49160,
+     "max": 49420
+    },
+    "status_producer_count": {
+     "min": 8,
+     "median": 8,
+     "max": 8
+    },
+    "status_request_count": {
+     "min": 95,
+     "median": 96,
+     "max": 104
+    },
+    "terminal_evidence_bytes": {
+     "min": 33592,
+     "median": 36176,
+     "max": 38760
+    }
+   }
+  },
+  "C/B04": {
+   "samples": 5,
+   "passed": 5,
+   "failures": [],
+   "source_sha": [
+    "192dc8d94266b86c3a27460ab09629299f3e0d5b"
+   ],
+   "conditions": {
+    "ppus": 8,
+    "sites_per_ppu": 8,
+    "cycles": 1,
+    "mock_job_s": 0.05,
+    "retry_limit": 0,
+    "timeout_s": 300,
+    "journal_history": "one fresh issued Start, no previous Run/Batch; private sample directory",
+    "image_sha256": "8d3ffb02b80f779758829ff5c3727f5ade466652806d9124fa17c39fc48d841d",
+    "test_run_retention": null,
+    "test_ppu_receipt_count": null,
+    "ppu_store_serialization": "per-PPU lock, as the single asyncio Runtime loop"
+   },
+   "metrics": {
+    "batch_e2e_s": {
+     "min": 5.217612499836832,
+     "median": 5.393890380393714,
+     "max": 5.539154379162937
+    },
+    "controller_cycle_history_bytes": {
+     "min": 113536,
+     "median": 113536,
+     "max": 113536
+    },
+    "controller_history_growth_bytes": {
+     "min": 820158,
+     "median": 820160,
+     "max": 820160
+    },
+    "cpu_usage_percent": {
+     "min": 108.34033394503038,
+     "median": 108.77610910919392,
+     "max": 109.32026638962503
+    },
+    "dispatch_delay_median_s": {
+     "min": 0.2363662258721888,
+     "median": 0.31616130797192454,
+     "max": 0.33576512383297086
+    },
+    "duplicate_terminal_evidence_count": {
+     "min": 373,
+     "median": 429,
+     "max": 497
+    },
+    "first_job_start_s": {
+     "min": 0.29627350717782974,
+     "median": 0.38840016908943653,
+     "max": 0.46189103508368134
+    },
+    "gather_window_s": {
+     "min": 0.075,
+     "median": 0.075,
+     "max": 0.075
+    },
+    "image_encoding_count": {
+     "min": 41,
+     "median": 45,
+     "max": 48
+    },
+    "image_transfer_bytes": {
+     "min": 1025984,
+     "median": 1126080,
+     "max": 1201152
+    },
+    "image_transfer_count": {
+     "min": 41,
+     "median": 45,
+     "max": 48
+    },
+    "job_throughput_per_s": {
+     "min": 11.554110179841478,
+     "median": 11.865276356492895,
+     "max": 12.266146633541958
+    },
+    "jobs_per_command_mean": {
+     "min": 1.3333333333333333,
+     "median": 1.4222222222222223,
+     "max": 1.5609756097560976
+    },
+    "journal_lock_wait_s": {
+     "min": 407.41233080625534,
+     "median": 434.0655529522337,
+     "max": 467.8442775676958
+    },
+    "journal_persistence_s": {
+     "min": 6.331974534783512,
+     "median": 6.389400547370315,
+     "max": 6.500856811180711
+    },
+    "journal_serialized_bytes": {
+     "min": 222462021,
+     "median": 226043160,
+     "max": 226926041
+    },
+    "journal_write_count": {
+     "min": 861,
+     "median": 869,
+     "max": 875
+    },
+    "manager_get_latency_median_s": {
+     "min": 0.1627877769060433,
+     "median": 0.22360154194757342,
+     "max": 0.26658564689569175
+    },
+    "manager_get_timeout_rate": {
+     "min": 0.0,
+     "median": 0.0,
+     "max": 0.0
+    },
+    "peak_actual_mock_job_concurrency": {
+     "min": 7,
+     "median": 8,
+     "max": 12
+    },
+    "post_batch_verification_settle_s": {
+     "min": 4.461035132408142e-07,
+     "median": 5.126930773258209e-07,
+     "max": 5.210749804973602e-07
+    },
+    "ppu_command_count": {
+     "min": 41,
+     "median": 45,
+     "max": 48
+    },
+    "ppu_receipt_storage_growth_bytes": {
+     "min": 223936,
+     "median": 223936,
+     "max": 223936
+    },
+    "ppu_receipts_retained": {
+     "min": 64,
+     "median": 64,
+     "max": 64
+    },
+    "ppu_replay_tombstones": {
+     "min": 0,
+     "median": 0,
+     "max": 0
+    },
+    "resource_identity_resolution_count": {
+     "min": 394,
+     "median": 413,
+     "max": 426
+    },
+    "rss_end_kib": {
+     "min": 110948,
+     "median": 115740,
+     "max": 118896
+    },
+    "rss_peak_kib": {
+     "min": 123372,
+     "median": 124116,
+     "max": 133372
+    },
+    "status_producer_count": {
+     "min": 8,
+     "median": 8,
+     "max": 8
+    },
+    "status_request_count": {
+     "min": 394,
+     "median": 413,
+     "max": 426
+    },
+    "terminal_evidence_bytes": {
+     "min": 1129208,
+     "median": 1271328,
+     "max": 1449624
+    }
+   }
+  },
+  "C/B05": {
+   "samples": 3,
+   "passed": 3,
+   "failures": [],
+   "source_sha": [
+    "192dc8d94266b86c3a27460ab09629299f3e0d5b"
+   ],
+   "conditions": {
+    "ppus": 8,
+    "sites_per_ppu": 8,
+    "cycles": 40,
+    "mock_job_s": 0.05,
+    "retry_limit": 0,
+    "timeout_s": 300,
+    "journal_history": "one fresh issued Start, no previous Run/Batch; private sample directory",
+    "image_sha256": "8d3ffb02b80f779758829ff5c3727f5ade466652806d9124fa17c39fc48d841d",
+    "test_run_retention": 16,
+    "test_ppu_receipt_count": 16,
+    "ppu_store_serialization": "per-PPU lock, as the single asyncio Runtime loop"
+   },
+   "metrics": {
+    "batch_e2e_s": {
+     "min": 265.7193197659217,
+     "median": 266.05597488209605,
+     "max": 266.3036702587269
+    },
+    "controller_cycle_history_bytes": {
+     "min": 4547392,
+     "median": 4547392,
+     "max": 4547392
+    },
+    "controller_history_growth_bytes": {
+     "min": 32811286,
+     "median": 32813022,
+     "max": 32813320
+    },
+    "cpu_usage_percent": {
+     "min": 113.59393821541941,
+     "median": 113.59845431836902,
+     "max": 113.6831094434938
+    },
+    "dispatch_delay_median_s": {
+     "min": 0.32019285717979074,
+     "median": 0.32115929340943694,
+     "max": 0.33459314052015543
+    },
+    "duplicate_terminal_evidence_count": {
+     "min": 2531,
+     "median": 2681,
+     "max": 2716
+    },
+    "first_job_start_s": {
+     "min": 0.40194823732599616,
+     "median": 0.43306340416893363,
+     "max": 0.47264895075932145
+    },
+    "gather_window_s": {
+     "min": 0.075,
+     "median": 0.075,
+     "max": 0.075
+    },
+    "image_encoding_count": {
+     "min": 1784,
+     "median": 1808,
+     "max": 1824
+    },
+    "image_transfer_bytes": {
+     "min": 44642816,
+     "median": 45243392,
+     "max": 45643776
+    },
+    "image_transfer_count": {
+     "min": 1784,
+     "median": 1808,
+     "max": 1824
+    },
+    "job_throughput_per_s": {
+     "min": 9.613085683396086,
+     "median": 9.622035367311243,
+     "max": 9.634226078311368
+    },
+    "jobs_per_command_mean": {
+     "min": 1.4035087719298245,
+     "median": 1.415929203539823,
+     "max": 1.4349775784753362
+    },
+    "journal_lock_wait_s": {
+     "min": 20863.56425585877,
+     "median": 21001.630579221528,
+     "max": 21013.903404226527
+    },
+    "journal_persistence_s": {
+     "min": 303.93642037687823,
+     "median": 306.1042869905941,
+     "max": 306.8747067116201
+    },
+    "journal_serialized_bytes": {
+     "min": 10151925368,
+     "median": 10202401491,
+     "max": 10203475979
+    },
+    "journal_write_count": {
+     "min": 34299,
+     "median": 34347,
+     "max": 34379
+    },
+    "manager_get_latency_median_s": {
+     "min": 0.32064616424031556,
+     "median": 0.3440431719645858,
+     "max": 0.34547075303271413
+    },
+    "manager_get_timeout_rate": {
+     "min": 0.0,
+     "median": 0.0,
+     "max": 0.0
+    },
+    "peak_actual_mock_job_concurrency": {
+     "min": 13,
+     "median": 16,
+     "max": 16
+    },
+    "post_batch_verification_settle_s": {
+     "min": 5.047768354415894e-07,
+     "median": 0.01008051773533225,
+     "max": 0.010292761959135532
+    },
+    "ppu_command_count": {
+     "min": 1784,
+     "median": 1808,
+     "max": 1824
+    },
+    "ppu_receipt_storage_growth_bytes": {
+     "min": 1201792,
+     "median": 1201792,
+     "max": 1201792
+    },
+    "ppu_receipts_retained": {
+     "min": 128,
+     "median": 128,
+     "max": 128
+    },
+    "ppu_replay_tombstones": {
+     "min": 2432,
+     "median": 2432,
+     "max": 2432
+    },
+    "resource_identity_resolution_count": {
+     "min": 3654,
+     "median": 3714,
+     "max": 3727
+    },
+    "rss_end_kib": {
+     "min": 320916,
+     "median": 323192,
+     "max": 324140
+    },
+    "rss_peak_kib": {
+     "min": 322852,
+     "median": 324688,
+     "max": 325836
+    },
+    "status_producer_count": {
+     "min": 8,
+     "median": 8,
+     "max": 8
+    },
+    "status_request_count": {
+     "min": 3654,
+     "median": 3714,
+     "max": 3727
+    },
+    "terminal_evidence_bytes": {
+     "min": 12989768,
+     "median": 13379952,
+     "max": 13436800
+    }
+   }
+  }
+ }
+}
