@@ -1898,6 +1898,39 @@ class UniversalImageResourceAdmissionTests(unittest.TestCase):
         self.assertFalse(any(0x43100000 <= a < 0x43400000 or 0x43500000 <= a < 0x43510000
                              for a in absolute))
 
+    def test_programmable_spi_manifest_and_owner_isolation(self):
+        data = self.generator().image_manifest(4, 15, "c2" * 20, "ab" * 32,
+                                               programmable=True)
+        release = self.parse(data)
+        self.assertEqual(len(release.mmio_resources), 27)
+        self.assertEqual(guard.site_spi_clock(release, 2), 0x43610000)
+        self.assertEqual(guard.site_windows(release, 2, protocol="spi"),
+                         ((0x43210000, 0x43220000), (0x43410000, 0x43420000),
+                          (0x43610000, 0x43611000)))
+        self.assertIsNone(guard.site_spi_clock(self.parse(self.candidate()), 2))
+        stage.validate_hwh_bytes(self.hwh(data), release)
+        absolute = {release.axi_base + o: w for o, w, _ in release.identity_words}
+        absolute[0x43C03028] = 0x1F
+        self.assertEqual(absolute[0x43610000], 0x53434431)
+        stage.read_identity(lambda a: absolute[a], release)
+        absolute[0x43C03028] = 0xF
+        with self.assertRaisesRegex(stage.ImageDeploymentDenied, "PL_IDENTITY_MISMATCH"):
+            stage.read_identity(lambda a: absolute[a], release)
+        with patch.object(guard, "_site_record", return_value={"_protocol": "spi"}):
+            self.assertIsNone(guard._devmem_unproven(
+                "7", [(0x43610000, 0x1000)], {"7": 2}, release))
+            self.assertEqual(guard._devmem_unproven(
+                "7", [(0x43600000, 0x1000)], {"7": 2}, release),
+                ("MAPPING_OUTSIDE_SITE_PAGE", "MAPS"))
+        for site in (3, 4):
+            with self.assertRaisesRegex(guard.TargetSafetyDenied, "SITE_SPI_DENIED"):
+                guard.site_spi_clock(release, site)
+        for bad in ({**data, "image_id": data["image_id"].replace("v4", "v3")},
+                    {**data, "mmio_resources": [n for n in data["mmio_resources"]
+                                               if n != "spi-clock-site4"]}):
+            with self.assertRaisesRegex(stage.ImageDeploymentDenied, "SPI_CLOCK_IMAGE_CONTRACT_DENIED"):
+                self.parse(bad)
+
     def test_reduced_two_site_universal_admitted(self):
         release = self.parse(self.candidate(n=2))
         self.assertEqual(release.site_bitmap, 3)

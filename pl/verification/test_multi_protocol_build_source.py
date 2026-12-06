@@ -100,7 +100,12 @@ def test_reset_and_native_clock_contract():
     assert "zero/dout reset_100m/aux_reset_in" not in bd
     assert "RESET_POLARITY_UNEXPECTED" in bd and "RESET_TIE_OFF_MISMATCH" in bd
     assert "reset_spi" not in bd and not re.search(r"\bspi_mi\b", bd + site)
-    assert "CONFIG.Async_Clk 1" in site
+    assert "CONFIG.Async_Clk 0" in site and "CONFIG.ACLK_ASYNC 1" in site
+    assert "CONFIG.C_SCK_RATIO 2" in site
+    assert "rate_pending $mux/rate_pending" in bd
+    assert "rate_site_idle $guard/site_idle" in bd
+    assert v.address_map(4,15,programmable=True)["clkdiv_site4"] == (0x43630000,4096)
+    assert v.address_map(4,15,programmable=True)["spi_bus_site4"] == (0x43230000,65536)
     sim=(PROJECT/"simulate_native.tcl").read_text()
     assert "SIM_SOURCE_IN_SYNTHESIS_SET" in sim and "add_files -fileset sim_1" in sim
     build=(PROJECT/"create_project.tcl").read_text()
@@ -123,3 +128,49 @@ def test_internal_safety_constants_no_external_ports():
     assert not re.search(r"force\s+\S*(permit_i|fault_i)",tb)
     assert "plasma-multi-v3" in (PROJECT/"verify_hwh.py").read_text()
     assert "plasma-multi-v2" not in (PROJECT/"verify_hwh.py").read_text()
+
+
+def test_spi_clock_divider_candidate(tmp_path):
+    # Host RTL only, no native AMD IP model or hardware claim.
+    output = tmp_path / "spi_divider.vvp"
+    subprocess.run(["iverilog", "-g2012", "-s", "spi_clock_divider_tb",
+                    "-o", str(output), str(PL/"rtl/site/spi_clock_divider.sv"),
+                    str(PL/"sim/spi_clock_divider_tb.sv")], check=True)
+    result = subprocess.run(["vvp", str(output)], text=True, capture_output=True,
+                            check=True, timeout=30)
+    assert "SPI_CLOCK_DIVIDER_HOST PASS" in result.stdout
+
+
+def test_programmable_pynq_host_build_exercises_root_bundle():
+    # The wrapper must use the existing paired BIT/BIN/HWH/Root verifier
+    # on real output, not merely emit the engineering manifest.
+    wrapper=(PL.parent/"scripts/plasma_multi_protocol_host_build.py").read_text()
+    assert 'if programmable_spi and a.target == "pynq-z2":' in wrapper
+    assert 'v.fpga_bundle(out, a.source_sha, a.sites, a.mask,' in wrapper
+    assert 'root_bundle_validation.rpt' in wrapper
+    assert 'HOST_BUNDLE_AUTHORITY_INVALID' in wrapper
+
+
+def test_spi_router_iob_property_correction_is_exact_and_not_waiver():
+    source = (PROJECT/"create_project.tcl").read_text()
+    assert "spi_router_iob.xdc" in source
+    assert "NO_DUAL_QUAD_MODE.QSPI_NORMAL/IO1_I_REG" in source
+    assert "SCK_O_NE_4_FDRE_INST" in source
+    assert "NAME == %s" in source
+    driver = (PROJECT/"build_bitstream.tcl").read_text()
+    assert "MULTI_SPI_ROUTER_IOB_CELL_MISSING" in driver
+    assert "MULTI_SPI_ROUTER_IOB_PROPERTY_MISMATCH" in driver
+    assert "spi_router_iob.rpt" in driver
+    assert "puts $f [format {if" not in source
+    assert "set_property IOB FALSE $spi_internal_reg" in source
+    assert "set_property PROCESSING_ORDER LATE [get_files $iob_xdc]" in source
+    assert "set_false_path" not in source and "create_waiver" not in source
+
+
+def test_routed_hold_only_failure_attempts_physical_repair_before_signoff():
+    build = (PROJECT/"build_bitstream.tcl").read_text()
+    assert 'if {$pre_hold < 0}' in build
+    assert 'phys_opt_design -aggressive_hold_fix' in build
+    assert 'MULTI_POST_ROUTE_HOLD_OPT WNS=' in build
+    assert build.index('phys_opt_design -aggressive_hold_fix') < build.index('report_timing_summary -file')
+    assert 'if {$wns < 0 || $whs < 0} {error "MULTI_TIMING_FAIL"}' in build

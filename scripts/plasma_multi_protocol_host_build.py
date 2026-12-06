@@ -31,7 +31,7 @@ def main():
     p.add_argument("--sites",type=int,choices=[1,2,4],required=True)
     p.add_argument("--mask",type=int,choices=range(1,16),required=True)
     p.add_argument("--preflight-only",action="store_true")
-    p.add_argument("--simulate",choices=["v1","v2","v3","all"],
+    p.add_argument("--simulate",choices=["v1","v2","v3","all","clock"],
                    help="run simulate_native.tcl (xsim, actual AMD IP models) instead of a build")
     a=p.parse_args()
     if os.geteuid()==0:
@@ -45,7 +45,9 @@ def main():
               "vivado_settings_available":True,"license_file_available":True});return 0
     spec=importlib.util.spec_from_file_location("multi_verify",PROJECT/"verify_hwh.py")
     v=importlib.util.module_from_spec(spec);spec.loader.exec_module(v)
-    image_id=hashlib.sha256(f"plasma-multi-v3:{a.target}:{a.sites}:{a.mask}".encode()).hexdigest()[:32]
+    programmable_spi = bool(a.mask&4)
+    namespace = "plasma-multi-v4" if programmable_spi else "plasma-multi-v3"
+    image_id=hashlib.sha256(f"{namespace}:{a.target}:{a.sites}:{a.mask}".encode()).hexdigest()[:32]
     base=REPO/"pl/build"
     base.mkdir(parents=True,exist_ok=True)
     if not base.resolve().is_relative_to(REPO.resolve()):
@@ -53,7 +55,7 @@ def main():
     kind=f"sim{a.simulate}-" if a.simulate else ""
     out=Path(tempfile.mkdtemp(prefix=f"multi-{kind}{a.target}-{a.sites}-{a.mask}-{a.source_sha[:12]}-",dir=base))
     receipt={"source_sha":a.source_sha,"target":a.target,"sites":a.sites,"mask":a.mask,
-             "image_id":image_id,"build_dir":str(out.relative_to(REPO)),"hardware_hil":"NOT_RUN",
+             "image_id":image_id,"programmable_spi":programmable_spi,"build_dir":str(out.relative_to(REPO)),"hardware_hil":"NOT_RUN",
              "board_ps_preset_verified":a.target=="pynq-z2","deployment_authorized":False}
     env={"HOME":os.environ.get("HOME","/nonexistent"),"PATH":"/usr/bin:/bin",
          "XILINXD_LICENSE_FILE":str(LICENSE),"PLASMA_TARGET":a.target,
@@ -72,6 +74,10 @@ def main():
         receipt["board_file_hashes"]={x:v.sha(board/"pynq-z2/A.0"/x) for x in ("board.xml","preset.xml","part0_pins.xml")}
     else:
         receipt["board_preset_limitation"]="Z7-LITE R11 candidate PL mapping; DDR/MIO preset not validated"
+    if a.simulate == "clock":
+        if a.sites != 1 or a.mask != 4:
+            emit(dict(receipt,status="NOT_RUN",error="CLOCK_POC_REQUIRES_ONE_SPI_SITE"));return 69
+        return simulate_clock(out,env,receipt,v)
     if a.simulate:
         env["PLASMA_SIM_SUITE"]=a.simulate
         return simulate(a,out,env,receipt,v,image_id)
@@ -98,20 +104,20 @@ def main():
         path=report_dir/name
         if path.is_file():
             receipt[name]=[l[:200] for l in path.read_text(errors="replace").splitlines()
-                           if any(s in l for s in ("Slice LUTs","Slice Registers","Block RAM Tile","DSPs","Bonded IOB","WNS(ns)","TNS(ns)","WHS(ns)","THS(ns)"))][:30]
+                           if any(s in l for s in ("Slice LUTs","Slice Registers","Block RAM Tile","DSPs","Bonded IOB","BUFG","WNS(ns)","TNS(ns)","WHS(ns)","THS(ns)"))][:30]
     if rc!=0:
         emit(dict(receipt,status="FAIL",error=receipt.get("error","VIVADO_BUILD_FAILED")));return 2
     try:
         d=out/"artifacts";bit=d/"system_wrapper.bit";hwh=d/"system.hwh"
-        mapped=v.verify(hwh,a.sites,a.mask,image_id,a.source_sha)
+        mapped=v.verify(hwh,a.sites,a.mask,image_id,a.source_sha,programmable=programmable_spi)
         binary=d/"system_wrapper.bin";binary.write_bytes(v.bit_to_bin(bit.read_bytes(),a.target))
         receipt["artifact_hashes"]={f.name:v.sha(f) for f in (bit,hwh,binary)}
         receipt["address_map"]={k:{"base":hex(x[0]),"bytes":x[1]} for k,x in mapped.items()}
         receipt["reserved_address_map"]={k:{"base":hex(x[0]),"bytes":x[1],"present":k in mapped}
-                                         for k,x in v.address_map(4,15).items()}
+                                         for k,x in v.address_map(4,15,programmable=programmable_spi).items()}
         receipt["enabled_protocols"]=[k for i,k in enumerate(v.PROTOCOLS) if a.mask&(1<<i)]
         if a.mask&4:
-            receipt["spi_clock_plan"]={"axi_hz":100000000,"reference_hz":50000000,"async_clk_cdc":True,"ratio":64,"nominal_sck_hz":781250,"measured":False}
+            receipt["spi_clock_plan"]={"fabric_hz":100000000,"local_max_hz":50000000,"upstream_async_converter":True,"spi_async_clk":False,"ratio":2,"divider_range":[1,250],"reset_divider":32,"nominal_sck_hz":781250,"measured":False}
         receipt["fpga_part"]=v.PARTS[a.target];receipt["toolchain_requested"]="Vivado 2026.1"
         receipt["xdc_sha256"]=v.sha(out/"board.xdc")
         # Deliberately non-deployable engineering manifest. Root image schema
@@ -124,6 +130,16 @@ def main():
         receipt["sha256sums_sha256"]=v.sha(d/"SHA256SUMS")
         # Trusted Path 2 already uploads *.rpt; exact hash-index bytes, not a signoff claim.
         (out/"reports"/"artifact_sha256.rpt").write_bytes((d/"SHA256SUMS").read_bytes())
+        # Exercise the existing Root/Bundle verifier on actual programmable
+        # PYNQ-Z2 build output. This is offline evidence, not load authority.
+        if programmable_spi and a.target == "pynq-z2":
+            bundle_receipt = v.fpga_bundle(out, a.source_sha, a.sites, a.mask,
+                                           d/"host-verified-fpga.bundle")
+            if bundle_receipt.get("deployment_authorized") is not False:
+                raise ValueError("HOST_BUNDLE_AUTHORITY_INVALID")
+            receipt["root_bundle_verification"] = bundle_receipt
+            (report_dir/"root_bundle_validation.rpt").write_text(
+                json.dumps(bundle_receipt, indent=2, sort_keys=True)+"\n")
     except (OSError,ValueError,IndexError,KeyError) as exc:
         emit(dict(receipt,status="FAIL",error=str(exc)[:500]));return 2
     emit(receipt);return 0
@@ -175,6 +191,43 @@ def simulate(a,out,env,receipt,v,image_id):
         receipt.setdefault("error","NATIVE_SIM_FAILED")
     emit(receipt)
     return 0 if ok else 2
+
+def simulate_clock(out,env,receipt,v):
+    """Isolated native AMD clock PoC; no product image or hardware."""
+    log=out/"vivado.log"
+    rc=2
+    try:
+        with log.open("wb") as stream:
+            proc=subprocess.run(["bash","-c",'set -e; source "$1"; exec vivado -mode batch -notrace -nolog -nojournal -source "$2"',
+                "plasma-spi-clock",str(SETTINGS),str(PROJECT/"simulate_spi_clock.tcl")],
+                cwd=out,env=env,stdout=stream,stderr=subprocess.STDOUT,timeout=1650)
+        rc=proc.returncode
+    except (subprocess.TimeoutExpired,OSError) as exc:
+        receipt["error"]=type(exc).__name__
+    reports=out/"reports";reports.mkdir(exist_ok=True)
+    sims=list(out.glob("project/*.sim/sim_1/behav/xsim/simulate.log"))
+    text=sims[0].read_text(errors="replace") if len(sims)==1 else ""
+    lines=text.splitlines()
+    if text:
+        (reports/"spi_clock_native.rpt").write_text(text)
+        receipt["simulate_log_sha256"]=v.sha(sims[0])
+    receipt["vivado_exit_code"]=rc
+    if log.is_file():
+        receipt["log_sha256"]=v.sha(log)
+        receipt["diagnostics"]=[s[:300] for s in log.read_text(errors="replace").splitlines()
+                                if s.startswith(("ERROR:","CRITICAL WARNING:","SPI_CLOCK_"))][-20:]
+    checks=[s for s in lines if s.startswith("SPI_CLOCK_NATIVE_CHECK ")]
+    receipt["checks"]=checks
+    expected={(250,0),(32,0),(32,1),(32,2),(32,3),(25,0),(5,0),(1,0),(2,3)}
+    observed={(int(m[1]),int(m[2])) for s in checks
+              if (m:=re.fullmatch(r"SPI_CLOCK_NATIVE_CHECK div=(\d+) mode=(\d+) jedec=ffef4016 edges=\d+",s))}
+    passed=(rc==0 and lines.count("SPI_CLOCK_NATIVE_RESULT PASS")==1
+            and observed==expected and len(checks)==10
+            and not any(s.startswith(("Fatal:","FATAL","ERROR:")) for s in lines))
+    receipt.update(schema="plasma.fpga.spi_clock.native_poc.v1",suite="clock",
+                   status="SIM_PASS" if passed else "FAIL")
+    emit(receipt)
+    return 0 if passed else 2
 
 if __name__=="__main__":
     sys.exit(main())
