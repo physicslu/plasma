@@ -567,6 +567,7 @@ def test_source_only_catalog_repository_is_absent_from_staged_product(tmp_path: 
 
 def test_split_namespace_package_source_and_artifacts(tmp_path: Path, monkeypatch):
     import zipapp
+    tmp_path = tmp_path.resolve()
     tool = runtime._wheelhouse_tool()
     project = tmp_path / "software/python"
     gateway = project / "plasma_web"
@@ -587,13 +588,13 @@ def test_split_namespace_package_source_and_artifacts(tmp_path: Path, monkeypatc
     assert set(roots) == {str(project), str(catalog.parents[1])}
     assert json.loads(runtime._python_source_roots(tmp_path)) == roots
     probe = "from plasma_web.catalog_probe import result; assert result == 42"
-    subprocess.run([sys.executable, "-I", "-B", "-c",
+    subprocess.run([sys.executable, "-I", "-S", "-B", "-c",
                     f"import sys; sys.path[:0] = {roots!r}; {probe}"], cwd=tmp_path, check=True)
     staged = tmp_path / "staged"
     tool.stage_product_source(project, staged)
     assert (staged / "plasma_web/catalog_probe/__init__.py").read_bytes() == (catalog / "__init__.py").read_bytes()
     assert not (staged / "plasma_web/__init__.py").exists()
-    subprocess.run([sys.executable, "-I", "-B", "-c",
+    subprocess.run([sys.executable, "-I", "-S", "-B", "-c",
                     f"import sys; sys.path.insert(0, {str(staged)!r}); {probe}"], cwd=tmp_path, check=True)
     app = tmp_path / "app"
     app.mkdir()
@@ -602,7 +603,7 @@ def test_split_namespace_package_source_and_artifacts(tmp_path: Path, monkeypatc
     (app / "__main__.py").write_text(probe + "\n")
     archive = tmp_path / "probe.pyz"
     zipapp.create_archive(app, archive)
-    subprocess.run([sys.executable, "-I", "-B", str(archive)], cwd=tmp_path, check=True)
+    subprocess.run([sys.executable, "-I", "-S", "-B", str(archive)], cwd=tmp_path, check=True)
     # The original root must not retain an importable shadow of the moved child.
     (gateway / "catalog_probe.py").write_text("result = -1\n")
     with pytest.raises(ValueError, match="duplicate package source"):
