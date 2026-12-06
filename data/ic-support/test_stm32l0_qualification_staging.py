@@ -64,6 +64,7 @@ def validate(q):
 
     category_review(q, rows)
     pin_inventory(q)
+    pin_content_review(q, rows)
 
 
 def category_review(q, rows):
@@ -163,6 +164,78 @@ def acquire_pins(q, checkout):
           "raw_pin_records": sum(x["pin_count"] for x in observed.values())}, sort_keys=True))
 
 
+def pin_content_review(q, rows):
+    from collections import Counter
+    screen = q["pin_content_review"]
+    receipt = screen["receipt"]
+    require(screen["status"] == "HOSTED_CI_XML_BYTES_MATCH_CORE_SCREEN_NOT_L2" and
+            receipt == {"head": "6abc307a459fabb5c30cce874932ad759dee19c5", "run_id": 47611564138,
+                        "job_id": 145962205251, "files": 105, "raw_pin_records": 5139}, "pin receipt")
+    obs = screen["observed_files"]
+    locked = pin_inventory(q)
+    require(set(obs) == set(locked) and len(obs) == 105 and
+            sum(x["pin_count"] for x in obs.values()) == 5139, "pin evidence set")
+    for path, p in obs.items():
+        require(p["path"] == path and p["git_blob_sha1"] == locked[path] and
+                p["refname"] == Path(path).stem, "pin evidence identity")
+    counts, banks, temperatures = Counter(), Counter(), Counter()
+    require(len(screen["rows"]) == len(rows) == 360, "pin disposition count")
+    for actual, inv, cat, candidate in zip(screen["rows"], rows, q["category_screen"]["rows"],
+                                           q["manufacturer_pin_source"]["rows"]):
+        state, temp, path = "NO_EXACT_XML", None, None
+        if candidate["candidates"]:
+            path = candidate["candidates"][0]["path"]
+            p = obs[path]
+            require(p["die"] == ["DIE" + cat["device_id"][2:]] and
+                    p["package"] == inv["package"] + inv["pin_count"] and
+                    cat["kib"] in [int(v) for v in p["flash_kib"]] and
+                    p["pin_count"] == int(inv["pin_count"]), "pin identity geometry")
+            pins = p["pins"]
+            swd = [x for x in pins if x["name"] == "PA13" and "SYS_SWDIO" in x["signals"]]
+            swc = [x for x in pins if x["name"] == "PA14" and "SYS_SWCLK" in x["signals"]]
+            require(len(swd) == len(swc) == 1 and swd[0]["position"] != swc[0]["position"] and
+                    any(x["type"] == "Reset" for x in pins) and
+                    any("BOOT" in x["name"] for x in pins) and
+                    any(x["name"].startswith("VDD") for x in pins), "core pin evidence")
+            ground = any(x["name"].startswith("VSS") for x in pins)
+            require(ground or p["package"] == "UFQFPN32", "unexpected missing ground")
+            state = "PIN_CORE_MATCH_GROUND_PIN_PRESENT" if ground else "PIN_CORE_MATCH_EXPOSED_PAD_REVIEW"
+            require(len(p["temperature"]) == 1 and len(p["voltage"]) == 1, "raw electrical evidence")
+            t = p["temperature"][0]
+            temp = "XML_RANGE_MATCH" if inv["temperature_grade"] == t["Min"] + ".." + t["Max"] + " C" else "XML_RANGE_DIFF"
+            temperatures[temp] += 1
+        require(actual == {"icpn": inv["icpn"], "state": state, "temperature_observation": temp,
+                           "option_suffix": inv["option_suffix"], "catalog_temperature": inv["temperature_grade"],
+                           "source_reference": inv["source_reference"], "xml_path": path,
+                           "qualification_state": "RETAIN_L1_PENDING_REVIEW"}, "exact pin disposition")
+        counts[state] += 1
+        banks[cat["bank_review"] + "/" + state] += 1
+    require(dict(counts) == screen["counts"] ==
+            {"PIN_CORE_MATCH_GROUND_PIN_PRESENT": 304, "PIN_CORE_MATCH_EXPOSED_PAD_REVIEW": 32,
+             "NO_EXACT_XML": 24} and dict(banks) == screen["bank_counts"] and
+            dict(temperatures) == screen["temperature_counts"] == {"XML_RANGE_MATCH": 173, "XML_RANGE_DIFF": 163},
+            "pin and electrical disposition totals")
+
+
+def pin_negative(q):
+    screen = q["pin_content_review"]
+    first = next(iter(screen["observed_files"].values()))
+    for obj, key, bad in ((first, "die", ["DIE000"]), (first, "flash_kib", ["999"]),
+                          (first, "git_blob_sha1", "0" * 40),
+                          (screen["rows"][0], "qualification_state", "SUPPORTED_SOURCE_ONLY")):
+        old = obj[key]
+        obj[key] = bad
+        try:
+            try:
+                validate(q)
+            except AssertionError:
+                pass
+            else:
+                raise AssertionError("pin negative control accepted: " + key)
+        finally:
+            obj[key] = old
+
+
 def category_negative(q):
     screen = q["category_screen"]
     split = next(r for r in screen["rows"] if r["bank_review"] == "L010_SINGLE_BANK_DRIVER_FORCES_DUAL")
@@ -250,6 +323,8 @@ if __name__ == "__main__":
         validate(q)
         negative(q)
         category_negative(q)
+        pin_negative(q)
+        print("STM32L0_PIN_REPLAY_PASS: 105 files, 5139 raw records, 304 ground-pin matches, 32 pad review, 24 no exact XML; 4 negative controls")
         if args.pin_checkout:
             acquire_pins(q, args.pin_checkout)
         print("STM32L0_CATEGORY_REVIEW_PASS: 360 exact rows; 216 single-bank candidates, 2 L010 bank conflicts, 142 dual-bank route pending; 4 negative controls")
