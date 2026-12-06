@@ -293,6 +293,40 @@ module multi_protocol_native_tb;
         wr(b + 'h100, 32'h02);
         wr(b + 'h100, 32'h01);
     endtask
+    // IP-4B.1: same eight-register profiles and ordering as PS transport.
+    // No soft reset between rate changes: prove the native registers are
+    // writable while disabled and that the prior Job's speed is not retained.
+    task automatic iic_configure_rate(input int s, input int rate);
+        logic [31:0] b = iic_base(s), d;
+        logic [31:0] values[8];
+        case (rate)
+            100000: values = '{570,500,430,55,570,497,493,1};
+            400000: values = '{90,90,90,40,160,97,143,1};
+            1000000: values = '{38,38,38,17,62,37,53,1};
+            default: begin fail("IIC invalid test rate"); return; end
+        endcase
+        rd(b+'h104, d);
+        check((d & 32'hC4) == 32'hC0, "IIC rate change requires idle empty FIFOs");
+        wr(b+'h100, 0);
+        expect_rd(b+'h100, 0, "IIC disabled before rate change");
+        for (int i=0; i<8; i++) wr(b+'h128+4*i, values[i]);
+        for (int i=0; i<8; i++) expect_rd(b+'h128+4*i, values[i], "IIC rate register readback");
+        rd(b+'h104, d);
+        check((d & 32'hC4) == 32'hC0, "IIC idle after rate change");
+        wr(b+'h100, 2);
+        wr(b+'h120, 15);
+        wr(b+'h100, 1);
+        iic_clear_isr(s);
+    endtask
+
+    function automatic int site_iic_rate(input int s);
+        case (s)
+            1,4: return 100000;
+            2: return 400000;
+            default: return 1000000;
+        endcase
+    endfunction
+
     task automatic iic_clear_isr(input int s);
         logic [31:0] d;
         rd(iic_base(s) + 'h20, d);
@@ -419,6 +453,45 @@ module multi_protocol_native_tb;
             check(eeprom.repeated_starts > 0, $sformatf("site%0d no repeated START observed", S));
             $display("NATIVE_SIM_CHECK site=%0d iic eeprom=%s", S, hex(got));
         endtask
+
+        // Sample the first eight data-bit periods of a transaction, excluding
+        // START/STOP and any byte-boundary throttling. Test ideal digital
+        // pads only; not an electrical rise/fall-time measurement.
+        task automatic iic_rate_functional(input int rate, input int salt);
+            time target_period, high_limit, low_limit;
+            time low_min, high_min, period_min, period_max, fall, rise, low, high;
+            target_period = 1000000000 / rate;
+            case (rate)
+                100000: begin high_limit=4000ns; low_limit=4700ns; end
+                400000: begin high_limit=600ns; low_limit=1300ns; end
+                default: begin high_limit=260ns; low_limit=500ns; end
+            endcase
+            low_min = 64'hFFFFFFFFFFFFFFFF;
+            high_min = 64'hFFFFFFFFFFFFFFFF;
+            period_min = 64'hFFFFFFFFFFFFFFFF;
+            period_max = 0;
+            fork
+                begin
+                    @(negedge pads[S][11]);
+                    check(pads[S][10] === 1'b1, "IIC START while SCL high");
+                    @(negedge pads[S][10]); fall=$time;
+                    repeat (8) begin
+                        @(posedge pads[S][10]); rise=$time; low=rise-fall;
+                        @(negedge pads[S][10]); fall=$time; high=fall-rise;
+                        if (low<low_min) low_min=low;
+                        if (high<high_min) high_min=high;
+                        if (low+high<period_min) period_min=low+high;
+                        if (low+high>period_max) period_max=low+high;
+                    end
+                    check(low_min>=low_limit && high_min>=high_limit,
+                          $sformatf("site%0d IIC %0d high/low min %0t/%0t", S,rate,high_min,low_min));
+                    check(period_min>=target_period && period_max<=target_period*5/4,
+                          $sformatf("site%0d IIC %0d period min/max %0t/%0t", S,rate,period_min,period_max));
+                    $display("NATIVE_SIM_IIC_RATE site=%0d target=%0d period_min=%0t period_max=%0t high_min=%0t low_min=%0t",S,rate,period_min,period_max,high_min,low_min);
+                end
+                iic_functional(salt);
+            join
+        endtask
     end
 
     // Peer accessors (generate scopes cannot be indexed by a variable).
@@ -491,7 +564,24 @@ module multi_protocol_native_tb;
         if (HAS_IIC) begin
             byte unsigned got[$];
             bit nack;
-            g_site[1].iic_functional(1);
+            // Exercise all rates, then return to legacy default without reset.
+            iic_configure_rate(s,100000);
+            g_site[1].iic_rate_functional(100000,1);
+            iic_configure_rate(s,400000);
+            g_site[1].iic_rate_functional(400000,2);
+            iic_configure_rate(s,1000000);
+            g_site[1].iic_rate_functional(1000000,3);
+            // At the fastest rate verify actual clock-stretch and repeated START.
+            g_site[1].stretcher.stretch = 25us;
+            g_site[1].scl_low_max = 0;
+            iic_write(s, 7'h51, '{8'h07, 8'hA6}, nack);
+            check(!nack, "IIC 1MHz stretch target write NACK");
+            iic_read(s, 7'h51, '{8'h07}, 1, got);
+            check(hex(got) == "a6" && g_site[1].scl_low_max >= 25us,
+                  "IIC 1MHz clock stretching and repeated START");
+            g_site[1].stretcher.stretch = 0;
+            iic_configure_rate(s,100000);
+            g_site[1].iic_rate_functional(100000,4);
             // NACK from an absent target, then bounded recovery.
             iic_write(s, 7'h52, '{8'h00}, nack);
             check(nack, "IIC absent target did not NACK");
@@ -657,7 +747,7 @@ module multi_protocol_native_tb;
         fork
             begin if (HAS_UART) begin `SITE_DO(s, uart_functional(salt)) end end
             begin if (HAS_SPI) begin `SITE_DO(s, spi_functional(salt)) end end
-            begin if (HAS_IIC) begin `SITE_DO(s, iic_functional(salt)) end end
+            begin if (HAS_IIC) begin `SITE_DO(s, iic_rate_functional(site_iic_rate(s),salt)) end end
         join
     endtask
     task automatic v2_concurrent();
@@ -665,6 +755,7 @@ module multi_protocol_native_tb;
         $display("NATIVE_SIM_SUITE V2 %0d-Site concurrent functional", SITES);
         for (int s = 1; s <= SITES; s++) begin
             site_up(s);
+            if (HAS_IIC) iic_configure_rate(s,site_iic_rate(s));
             f0[s] = flash_cmds(s);
             e0[s] = eeprom_writes(s);
         end
