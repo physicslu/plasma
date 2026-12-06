@@ -9,6 +9,7 @@ import plasma_interfaces.axi_iic as iic_module
 from plasma_interfaces.axi_iic import (
     AxiIicTransport, IicMessage, IicProgrammingSession, IicTransportError,
     CR, ISR, RX, RX_PIRQ, SR, TX, START, STOP, site_apertures,
+    TIMING_REGISTERS, timing_profile,
 )
 from plasma_interfaces.linux_mmio import LinuxMMIO, MMIOError
 
@@ -20,6 +21,7 @@ class FakeIic:
     def __init__(self, *, data=b"\x11\x22\x33\x44", nack=False,
                  arbitration=False, stuck=False, hang=False):
         self.words = []
+        self.registers = {CR: 0, **dict.fromkeys(TIMING_REGISTERS, 0)}
         self.rx = deque()
         self.data = data
         self.flags = 0
@@ -38,6 +40,8 @@ class FakeIic:
             return self.flags
         if offset == RX:
             return self.rx.popleft()
+        if offset in self.registers:
+            return self.registers[offset]
         raise AssertionError(hex(address))
 
     def write32(self, address, value):
@@ -63,7 +67,9 @@ class FakeIic:
                 self.flags |= 4
             else:
                 self.flags |= 4  # output pipeline empty for repeated START
-        elif offset in (CR, RX_PIRQ):
+        elif offset in self.registers:
+            self.registers[offset] = value
+        elif offset == RX_PIRQ:
             pass
         else:
             raise AssertionError(hex(address))
@@ -239,3 +245,63 @@ def test_session_requires_current_root_admission(monkeypatch, tmp_path):
     record.chmod(0o600)
     with pytest.raises(IicTransportError, match="IIC_ADMISSION_INVALID"):
         iic_module._verify_admission(1, resource)
+
+
+@pytest.mark.parametrize("rate,expected", [
+    (100_000, (570, 500, 430, 55, 570, 497, 493, 1)),
+    (400_000, (90, 90, 90, 40, 160, 97, 143, 1)),
+    (1_000_000, (38, 38, 38, 17, 62, 37, 53, 1)),
+])
+def test_iic_clock_profile_readback_and_enable_order(rate, expected):
+    fake = FakeIic()
+    driver = AxiIicTransport(fake.read32, fake.write32, base=BASE,
+                             requested_hz=rate)
+    driver.initialize()
+    assert tuple(fake.words[:8]) == tuple(zip(TIMING_REGISTERS, expected))
+    assert tuple(fake.registers[x] for x in TIMING_REGISTERS) == expected
+    assert timing_profile(rate) == expected
+    with pytest.raises(IicTransportError, match="IIC_CLOCK_SESSION_ACTIVE"):
+        driver.configure_clock()
+    assert driver.safe_cleanup()
+    # Reopening a legacy profile explicitly returns to 100 kHz.
+    transport(fake).initialize()
+    assert tuple(fake.registers[x] for x in TIMING_REGISTERS) == timing_profile(100_000)
+
+
+@pytest.mark.parametrize("rate", [0, 100_001, 3_400_000, True, "400000", 400000.0])
+def test_iic_clock_invalid_rate_no_mmio(rate):
+    fake = FakeIic()
+    with pytest.raises(ValueError, match="IIC_CLOCK_RATE_UNSUPPORTED"):
+        AxiIicTransport(fake.read32, fake.write32, base=BASE, requested_hz=rate)
+    assert fake.words == []
+
+
+@pytest.mark.parametrize("busy", ["bus", "rx", "enabled"])
+def test_iic_clock_refuses_nonquiescent_core(busy):
+    fake = FakeIic(stuck=busy == "bus")
+    if busy == "rx":
+        fake.rx.append(1)
+    if busy == "enabled":
+        fake.registers[CR] = 1
+    with pytest.raises(IicTransportError, match="IIC_BUS_BUSY|IIC_CLOCK_NOT_QUIESCENT"):
+        transport(fake).initialize()
+    assert fake.words == []
+
+
+def test_iic_clock_readback_failure_poison_no_enable_or_retry():
+    fake = FakeIic()
+    read = fake.read32
+
+    def mismatch(address):
+        value = read(address)
+        return value ^ 1 if address == BASE + TIMING_REGISTERS[3] else value
+
+    driver = AxiIicTransport(mismatch, fake.write32, base=BASE,
+                             requested_hz=1_000_000)
+    with pytest.raises(IicTransportError, match="IIC_CLOCK_READBACK_MISMATCH") as err:
+        driver.initialize()
+    assert err.value.uncertain and driver.uncertain
+    assert all(offset in TIMING_REGISTERS for offset, _ in fake.words)
+    assert not driver.safe_cleanup()
+    with pytest.raises(IicTransportError, match="IIC_SESSION_INVALID"):
+        driver.initialize()
