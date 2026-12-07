@@ -853,6 +853,9 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
                 if not 1 <= limit <= 2000:
                     raise ValueError("limit must be from 1 to 2000")
                 call(lambda log: log.console(after, limit))
+            elif route == "/operator-events" and method == "POST":
+                body = self._read_json_object()
+                call(lambda log: log.operator_event(body))
             elif route == "/files" and method == "GET":
                 call(lambda log: {"files": log.files()})
             elif file_match is not None and method == "GET":

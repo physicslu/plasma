@@ -323,12 +323,19 @@ test("Console BFF relays the production log: bounded reads, declared-PPU mutatio
     assert.equal((await call(file, "", { method: "DELETE" })).status, 400);
     assert.equal((await call("production-log/rotate", "", { method: "POST", body: "{}" })).status, 400);
     assert.equal((await call("production-log/settings", "", { method: "PUT", body: '{"max_file_bytes":67108864}' })).status, 400);
+    const event = { mode: "EMode", event: "TARGET_SELECTED", ppu_alias: "z2", detail: "selected" };
+    assert.equal((await call("production-log/operator-events", "", { method: "POST", body: JSON.stringify(event) })).status, 400);
+    assert.equal((await call("production-log/operator-events", "?ppu_alias=z2",
+      { method: "POST", body: JSON.stringify({ ...event, ppu_alias: "other" }) })).status, 400);
     assert.equal(seen.length, before);
+    assert.equal((await call("production-log/operator-events", "?ppu_alias=z2",
+      { method: "POST", body: JSON.stringify(event) })).status, 200);
     assert.equal((await call(file, "?ppu_alias=z2", { method: "DELETE" })).status, 200);
     assert.equal((await call("production-log/rotate", "?ppu_alias=z2", { method: "POST", body: "{}" })).status, 200);
     assert.equal((await call("production-log/settings", "?ppu_alias=z2",
       { method: "PUT", body: '{"max_file_bytes":67108864}' })).status, 200);
     assert.deepEqual(seen.slice(before), [
+      "POST /api/programming/production-log/operator-events HTTP/1.1",
       `DELETE /api/programming/${file} HTTP/1.1`,
       "POST /api/programming/production-log/rotate HTTP/1.1",
       "PUT /api/programming/production-log/settings HTTP/1.1",

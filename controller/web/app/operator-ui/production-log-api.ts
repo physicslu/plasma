@@ -61,6 +61,26 @@ function acting(alias: string): string {
   return `ppu_alias=${encodeURIComponent(alias)}`;
 }
 
+export type ConsoleEvent = "TARGET_SELECTED" | "IC_SELECTED" | "SOURCE_SELECTED"
+  | "IMAGE_SELECTED" | "OPERATIONS_SELECTED" | "SITES_SELECTED" | "PRODUCTION_SET"
+  | "STATUS_LOST" | "STATUS_RESTORED" | "READ_SAVED" | "READ_SAVE_FAILED";
+
+/** Browser observations only. The Manager assigns severity and timestamps.
+ * Show an explicit local-only fallback on failure; do not blindly retry an
+ * ambiguous append or persist rendered Job/Receipt projections. */
+export function recordConsoleEvent(alias: string | null, mode: "EMode" | "PMode",
+  event: ConsoleEvent, detail: string, notSaved: () => void): void {
+  if (!alias) {
+    notSaved();
+    return;
+  }
+  void call<{ seq: number }>(`operator-events?${acting(alias)}`, {
+    method: "POST",
+    body: JSON.stringify({ mode, event, ppu_alias: alias,
+      detail: detail.replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 400) }),
+  }).catch(notSaved);
+}
+
 export function getProductionLogEvents(after: number, limit = 500): Promise<ProductionLogEvents> {
   return call(`events?after=${after}&limit=${limit}`);
 }

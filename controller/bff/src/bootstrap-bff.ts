@@ -142,7 +142,7 @@ function programmingResourceAllowed(method: string, resource: string): boolean {
   if (method === "PUT") return PROFILE_RESOURCE.test(resource) || resource === "production-log/settings";
   if (method === "DELETE") return PROFILE_RESOURCE.test(resource) || LOG_FILE.test(resource);
   if (method !== "POST") return false;
-  return resource === "production-log/rotate"
+  return resource === "production-log/rotate" || resource === "production-log/operator-events"
     || PROGRAMMING_POST_RESOURCES.some(pattern => pattern.test(resource));
 }
 
@@ -343,6 +343,16 @@ async function authorizedAliases(
   // the same declared-PPU boundary as issuing a start.
   if (resource === "profiles" || PROFILE_RESOURCE.test(resource)) return declared ? [declared] : null;
   // The production log belongs to this Controller too: same boundary.
+  if (resource === "production-log/operator-events") {
+    // Bind the recorded PPU to the same PPU whose capability is checked.
+    if (!declared || !body || body.byteLength > 8192) return null;
+    try {
+      const event = JSON.parse(new TextDecoder().decode(body)) as { ppu_alias?: unknown } | null;
+      return event?.ppu_alias === declared ? [declared] : null;
+    } catch {
+      return null;
+    }
+  }
   if (resource.startsWith("production-log/")) return declared ? [declared] : null;
   const stop = /^batches\/([0-9a-f]{32})\/(?:stop|continue)$/.exec(resource);
   if (stop) {

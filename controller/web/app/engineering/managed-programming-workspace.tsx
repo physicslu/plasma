@@ -10,6 +10,7 @@ import { BatchSummary } from "../operator-ui/batch-summary";
 import { OperatorPanelHeader } from "../operator-ui/operator-panel";
 import { ProgrammingJobPanel } from "../operator-ui/programming-job-panel";
 import { PROGRAMMING_SOURCE_ACCEPT } from "../operator-ui/programming-source-selector";
+import { recordConsoleEvent, type ConsoleEvent } from "../operator-ui/production-log-api";
 import { programmingRunLogLines, safeOffLogLabel, timeSyncLogLines } from "../programming/programming-run-log";
 import {
   batchStatistics, cycleHistoryLogLines, statisticsKpis, statisticsLogLine, statisticsMeta,
@@ -639,13 +640,19 @@ export default function ManagedProgrammingWorkspace() {
     setStatusNote(null);
   }
 
+  function recordSelection(alias: string | null, event: ConsoleEvent, detail: string,
+    category: EngineeringLogCategory = "USR", error = false) {
+    recordConsoleEvent(alias, "EMode", event, detail,
+      () => appendLog(`${detail} · [NOT SAVED]`, error, category));
+  }
+
   function selectAlias(alias: string | null) {
     if (active || alias === selectedAlias) return;
     setSelectedAlias(alias);
     setChosenSiteIds([]);
     clearRunState();
     clearReadState();
-    if (alias) appendLog(`[TARGET] SELECT · PPU ${alias}`, false, "USR");
+    if (alias) recordSelection(alias, "TARGET_SELECTED", `[TARGET] SELECT · PPU ${alias}`);
   }
 
   function selectFacility(facilityId: string) {
@@ -658,7 +665,8 @@ export default function ManagedProgrammingWorkspace() {
     setTargetDevice(device);
     clearRunState();
     clearReadState();
-    if (device) appendLog(`[TARGET IC] SELECT · ${device.vendor} / ${device.icpn ?? device.identifier}`, false, "USR");
+    if (device) recordSelection(selectedAlias, "IC_SELECTED",
+      `[TARGET IC] SELECT · ${device.vendor} / ${device.icpn ?? device.identifier}`);
   }
 
   // Switching the Programming Source only clears local state. It never plans,
@@ -668,14 +676,16 @@ export default function ManagedProgrammingWorkspace() {
     setSource(next);
     setFile(null);
     clearRunState();
-    appendLog(`[SOURCE] ${next.toUpperCase()} · previous file and plan cleared`, false, "USR");
+    recordSelection(selectedAlias, "SOURCE_SELECTED",
+      `[SOURCE] ${next.toUpperCase()} · previous file and plan cleared`);
   }
 
   function selectFile(next: File | null) {
     if (active) return;
     setFile(next);
     clearRunState();
-    appendLog(next ? `[IMG] SELECT ${source.toUpperCase()} · ${next.name} · ${next.size} B` : "[IMG] CLEAR", false, "USR");
+    recordSelection(selectedAlias, "IMAGE_SELECTED",
+      next ? `[IMG] SELECT ${source.toUpperCase()} · ${next.name} · ${next.size} B` : "[IMG] CLEAR", "DAT");
   }
 
   function toggleOperation(item: SequenceOperation) {
@@ -684,7 +694,8 @@ export default function ManagedProgrammingWorkspace() {
     setCheckedOperations(next);
     clearRunState();
     const list = SEQUENCE_OPERATIONS.filter(name => next[name] && declaredOperations.includes(name));
-    appendLog(`[OPS] ${list.length ? list.map(name => name.toUpperCase()).join(" → ") : "none"}`, false, "USR");
+    recordSelection(selectedAlias, "OPERATIONS_SELECTED",
+      `[OPS] ${list.length ? list.map(name => name.toUpperCase()).join(" → ") : "none"}`);
   }
 
   function updateSiteSelection(next: number[]) {
@@ -696,7 +707,8 @@ export default function ManagedProgrammingWorkspace() {
     setStopPolicy(current => (current.kind === "failed_sites" && current.threshold > next.length
       ? (next.length ? { kind: "failed_sites", threshold: next.length } : { kind: "never" })
       : current));
-    appendLog(`[SITE] SELECTION · ${next.length ? next.map(siteLabel).join(", ") : "none"}`, false, "USR");
+    recordSelection(selectedAlias, "SITES_SELECTED",
+      `[SITE] SELECTION · ${next.length ? next.map(siteLabel).join(", ") : "none"}`);
   }
 
   function toggleSite(id: number) {
@@ -1026,7 +1038,8 @@ export default function ManagedProgrammingWorkspace() {
         await writable.write(new Blob([result.data.slice().buffer], { type: "application/octet-stream" }));
         await writable.close();
         finish("PASS", `SHA256 verified; saved to ${handle.name}.`);
-        appendLog(`[READ] SAVED · ${label} · ${handle.name} · ${result.data.length} B · SHA256 ${output?.sha256 ?? "—"}`, false, "DAT");
+        recordSelection(alias, "READ_SAVED",
+          `[READ] SAVED · ${label} · ${handle.name} · ${result.data.length} B · SHA256 ${output?.sha256 ?? "—"}`, "DAT");
       } catch (reason) {
         const message = reason instanceof Error ? reason.message : "write failed";
         finish("SAVE FAILED", `The verified binary could not be written to ${handle.name}: ${message}. Use SAVE to download it.`,

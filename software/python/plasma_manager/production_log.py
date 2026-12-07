@@ -812,6 +812,44 @@ class ProductionLog:
         with self._lock:
             self._commit([self._notice(category, severity, message, **data)])
 
+    def operator_event(self, body: Mapping[str, Any]) -> dict[str, Any]:
+        """Bounded, explicitly browser-reported observations, never Job evidence.
+
+        Browser ingress uses the existing declared-PPU capability boundary.
+        The caller cannot supply a durable-state operation, severity, timestamp,
+        result, digest or evidence category. Do not send credentials or raw
+        gateway responses here.
+        """
+        event_types = {
+            "TARGET_SELECTED": ("USR", "INFO"),
+            "IC_SELECTED": ("USR", "INFO"),
+            "SOURCE_SELECTED": ("USR", "INFO"),
+            "IMAGE_SELECTED": ("DAT", "INFO"),
+            "OPERATIONS_SELECTED": ("USR", "INFO"),
+            "SITES_SELECTED": ("USR", "INFO"),
+            "PRODUCTION_SET": ("USR", "INFO"),
+            "STATUS_LOST": ("NET", "WARN"),
+            "STATUS_RESTORED": ("NET", "INFO"),
+            "READ_SAVED": ("DAT", "INFO"),
+            "READ_SAVE_FAILED": ("SYS", "WARN"),
+        }
+        if set(body) != {"mode", "event", "ppu_alias", "detail"}:
+            raise ValueError("operator event requires mode, event, ppu_alias and detail")
+        mode, event, alias, detail = (body[k] for k in ("mode", "event", "ppu_alias", "detail"))
+        if (not isinstance(mode, str) or mode not in ("EMode", "PMode")
+                or not isinstance(event, str) or event not in event_types
+                or not isinstance(alias, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,95}", alias)
+                or not isinstance(detail, str) or not 1 <= len(detail) <= 400
+                or any(ord(char) < 32 or ord(char) == 127 for char in detail)):
+            raise ValueError("invalid operator event")
+        category, severity = event_types[event]
+        with self._lock:
+            record = self._commit([self._notice(
+                category, severity, f"[CONSOLE {mode}] {event} · {alias} · {detail}",
+                origin="browser_reported", mode=mode, event=event, ppu_alias=alias,
+                detail=detail)])[0]
+            return {"seq": record["seq"]}
+
     def sync(self, entities: Mapping[str, Mapping[str, Mapping[str, Any]]], *,
              ledger: Iterable[tuple[str, Mapping[str, Any]]] = (),
              migrations: Mapping[str, Mapping[str, Any]] | None = None,

@@ -62,6 +62,7 @@ import {
   MANAGED_PRODUCTION_MODE, managedProductionSnapshot,
 } from "./managed-factory-backend";
 import ProductionLogPanel, { type ProductionLogEntry } from "./production-log-panel";
+import { recordConsoleEvent } from "../operator-ui/production-log-api";
 import "./factory-console-v2.css";
 
 type SiteRunState = ServerBatchSiteState;
@@ -788,7 +789,9 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
         if (runtimeRecoveryGenerationRef.current !== generation) return;
         setGatewayHealth("online");
         setRuntimes(current => ({ ...current, [item.key]: runtimeForStatus(item, status) }));
-        appendLog(`[PPU] STATUS RESTORED · ${item.target.display_name}`);
+        const notice = `[PPU] STATUS RESTORED · ${item.target.display_name}`;
+        recordConsoleEvent(item.target.ppu_id, "PMode", "STATUS_RESTORED", notice,
+          () => appendLog(`${notice} · [NOT SAVED]`));
       } catch (error) {
         if (runtimeRecoveryGenerationRef.current !== generation) return;
         setGatewayHealth("online");
@@ -835,7 +838,9 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
     results.forEach((result, index) => {
       if (result.status !== "rejected" || !isRecoverablePPUStatusError(result.reason)) return;
       const item = targets[index];
-      appendLog(`[PPU] STATUS ERROR · ${item.target.display_name} · RECONNECTING`, "WARN");
+      const notice = `[PPU] STATUS ERROR · ${item.target.display_name} · RECONNECTING`;
+      recordConsoleEvent(item.target.ppu_id, "PMode", "STATUS_LOST", notice,
+        () => appendLog(`${notice} · [NOT SAVED]`, "WARN"));
       void recoverTarget(item, 1);
     });
   }, [appendLog, text.loadFailed, visibleTopology]);
@@ -1231,7 +1236,11 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
     setBatchSnapshot(null);
     clearManagedBatch();
     setOperatorWarning(null);
-    appendLog(`[SET] COMMIT · ${selectionCounts(snapshot).facilities} Facilities · ${selectionCounts(snapshot).ppus} PPUs · ${selectionCounts(snapshot).sites} Sites`);
+    const notice = `[SET] COMMIT · ${selectionCounts(snapshot).facilities} Facilities · ${selectionCounts(snapshot).ppus} PPUs · ${selectionCounts(snapshot).sites} Sites`;
+    const actingAlias = catalog.facilities.flatMap(facility => facility.ppus.filter(
+      ppu => (snapshot[facility.facility_id]?.[ppu.ppu_id] ?? []).length > 0))[0]?.ppu_id ?? null;
+    recordConsoleEvent(actingAlias, "PMode", "PRODUCTION_SET", notice,
+      () => appendLog(`${notice} · [NOT SAVED]`));
     await loadSelectionRuntimes(catalog, snapshot);
   }
 
@@ -1285,7 +1294,9 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
     clearManagedBatch();
     loggedRecords.current.clear();
     setOperatorWarning(null);
-    appendLog(`[SOURCE] ${next.toUpperCase()} · previous file and results cleared`);
+    const notice = `[SOURCE] ${next.toUpperCase()} · previous file and results cleared`;
+    recordConsoleEvent(batchTargets[0]?.target.ppu_id ?? null, "PMode", "SOURCE_SELECTED", notice,
+      () => appendLog(`${notice} · [NOT SAVED]`));
   }
 
   // PR-D: ONE canonical Manager-owned Batch across every selected PPU/Site.
@@ -1652,7 +1663,9 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
                   setBatchSnapshot(null);
                   clearManagedBatch();
                   loggedRecords.current.clear();
-                  if (file) appendLog(`[IMG] SELECTED ${programmingSource.toUpperCase()} · ${file.name} · ${file.size} bytes`);
+                  const notice = file ? `[IMG] SELECTED ${programmingSource.toUpperCase()} · ${file.name} · ${file.size} bytes` : "[IMG] CLEAR";
+                  recordConsoleEvent(batchTargets[0]?.target.ppu_id ?? null, "PMode", "IMAGE_SELECTED", notice,
+                    () => appendLog(`${notice} · [NOT SAVED]`));
                 },
               }}
               operationsLabel={text.operations}

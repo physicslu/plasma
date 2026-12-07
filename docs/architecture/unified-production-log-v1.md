@@ -196,8 +196,20 @@ reconciliation, as with the old journal failure latch.
 Both Console modes use the same `OperatorLogPanel` with the same Manager
 event feed (`GET .../events?after=&limit=`). The Manager keeps the last 2,000
 events in memory and rebuilds them from the recovery file after a restart.
-The Console merges them with its own local lines and the existing category
-filters.
+The Console merges the persisted feed with transient local observations and
+existing rendered transaction projections. Explicit browser-only selection,
+source/image, operation/Site choice, production-set commit, PMode status
+loss/restoration and read-save observations use the existing log via
+`POST .../operator-events`. The Manager assigns time, category and severity
+from an allowlisted event type, marks the origin `browser_reported`, and
+never accepts browser observations as Run state, Receipt, ACK or SAFE_OFF.
+The PPU in the body must match the BFF capability scope. No raw gateway
+response, credential or automatic per-poll message is sent. A failure to
+append is visible locally as `[NOT SAVED]` (no blind retry); a disconnected
+browser cannot guarantee persistence. A successfully appended selection
+is shown from the Manager feed rather than a second local copy.
+Other local lines remain explicitly distinct from durable events; complete
+historical Console reconstruction still needs validation.
 
 **Clear** only empties the view; there is no route that deletes events.
 **Delete** is a separate, confirmed, per-file action on the *Log files*

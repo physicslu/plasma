@@ -316,6 +316,18 @@ def test_production_log_routes_list_download_rotate_delete_and_settings(manager,
         assert status == 200 and events["events"][0]["category"] == "SYS"
         assert call("GET", f"{LOG}/events?limit=0")[0] == 400
         assert call("GET", f"{LOG}/events?after=-1")[0] == 400
+        event = {"mode": "EMode", "event": "TARGET_SELECTED",
+                 "ppu_alias": "z2", "detail": "PPU z2 selected"}
+        status, saved = call("POST", f"{LOG}/operator-events", event)
+        assert status == 200 and saved["seq"] > 0
+        assert call("POST", f"{LOG}/operator-events", {**event, "event": "PASS"})[0] == 400
+        assert call("POST", f"{LOG}/operator-events", {**event, "severity": "INFO"})[0] == 400
+        assert call("POST", f"{LOG}/operator-events", {**event, "detail": "x" * 401})[0] == 400
+        assert call("POST", f"{LOG}/operator-events", {**event, "detail": "bad\nline"})[0] == 400
+        entries = call("GET", f"{LOG}/events?limit=2000")[1]["events"]
+        assert any(e["seq"] == saved["seq"] and e["category"] == "USR"
+                   and "[CONSOLE EMode] TARGET_SELECTED" in e["message"] for e in entries)
+        assert log.entities("run") == {}
 
         first = call("GET", f"{LOG}/files")[1]["files"]
         assert [f["state"] for f in first] == ["ACTIVE"]
