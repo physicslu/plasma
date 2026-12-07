@@ -113,7 +113,7 @@ def test_vfqfpn36_ten_isolated_stage_publish_and_rollback(tmp_path: Path) -> Non
                                                     qualification_registry=BeforeVFQFPN())
     before = repo.read_active()
     assert Counter(q["catalog_level"] for q in before.qualifications.values()) == {
-        0: 204, 1: 3816, 2: 2074, 3: 77,
+        0: 204, 1: 3975, 2: 2074, 3: 77,
     }
     preserved_l3 = {key: q for key, q in before.qualifications.items()
                     if q["catalog_level"] == 3}
@@ -287,7 +287,7 @@ def test_f102_thirteen_isolated_l1_to_l2_publish_and_rollback(tmp_path: Path) ->
     old_l3 = {key: q for key, q in before.qualifications.items()
               if q["catalog_level"] == 3}
     assert Counter(q["catalog_level"] for q in before.qualifications.values()) == {
-        0: 204, 1: 3819, 2: 2071, 3: 77,
+        0: 204, 1: 3978, 2: 2071, 3: 77,
     }
     changes = []
     for row in exacts:
@@ -422,7 +422,7 @@ def test_f101_thirty_isolated_l1_to_l2_publish_and_rollback(tmp_path: Path) -> N
     old_l3 = {key: q for key, q in before.qualifications.items()
               if q["catalog_level"] == 3}
     assert Counter(q["catalog_level"] for q in before.qualifications.values()) == {
-        0: 204, 1: 3836, 2: 2054, 3: 77,
+        0: 204, 1: 3995, 2: 2054, 3: 77,
     }
     changes = []
     for row in exacts:
@@ -485,7 +485,7 @@ def test_f101_high_xl_24_isolated_publish_preserves_customer_profiles(tmp_path: 
                                             qualification_registry=BeforeHighXL())
     before = repo.read_active()
     assert Counter(q["catalog_level"] for q in before.qualifications.values()) == {
-        0: 204, 1: 3830, 2: 2060, 3: 77,
+        0: 204, 1: 3989, 2: 2060, 3: 77,
     }
     old_l3 = {key: q for key, q in before.qualifications.items()
               if q["catalog_level"] == 3}
@@ -566,7 +566,7 @@ def test_f100_61_isolated_publish_rollback_and_profile_preservation(tmp_path: Pa
                                             qualification_registry=BeforeF100())
     before = repo.read_active()
     assert Counter(q["catalog_level"] for q in before.qualifications.values()) == {
-        0: 204, 1: 3866, 2: 2024, 3: 77,
+        0: 204, 1: 4025, 2: 2024, 3: 77,
     }
     old_l3 = {key: q for key, q in before.qualifications.items()
               if q["catalog_level"] == 3}
@@ -645,7 +645,7 @@ def test_connectivity_30_isolated_publish_rollback_and_profile_preservation(tmp_
                                             qualification_registry=BeforeConnectivity())
     before = repo.read_active()
     assert Counter(q["catalog_level"] for q in before.qualifications.values()) == {
-        0: 204, 1: 3834, 2: 2056, 3: 77,
+        0: 204, 1: 3993, 2: 2056, 3: 77,
     }
     old_l3 = {key: q for key, q in before.qualifications.items()
               if q["catalog_level"] == 3}
@@ -1027,7 +1027,7 @@ def test_xl_exact_twenty_isolated_publish_and_rollback(tmp_path: Path) -> None:
                                            qualification_registry=BeforeXL())
     snapshot = repo.read_active()
     assert Counter(q["catalog_level"] for q in snapshot.qualifications.values()) == {
-        0: 204, 1: 3826, 2: 2064, 3: 77,
+        0: 204, 1: 3985, 2: 2064, 3: 77,
     }
     old_l3 = {key: (snapshot.catalog.resolve(*key), value)
               for key, value in snapshot.qualifications.items()
@@ -1166,7 +1166,7 @@ def test_low_density_twelve_publish_from_l1_without_active_profile(
                                            qualification_registry=BeforePublication())
     old = repo.read_active()
     assert Counter(q["catalog_level"] for q in old.qualifications.values()) == {
-        0: 204, 1: 3818, 2: 2072, 3: 77,
+        0: 204, 1: 3977, 2: 2072, 3: 77,
     }
     assert all(old.qualifications[("stmicroelectronics", name.casefold())]["programming"] is None
                for name in exacts)
@@ -2050,7 +2050,7 @@ def test_stm32g0_308_isolated_sqlite_import_stage_publish_rollback(tmp_path: Pat
     before = repo.read_active()
     prior = {key: q for key, q in before.qualifications.items() if q["catalog_level"] >= 2}
     assert Counter(q["catalog_level"] for q in before.qualifications.values()) == {
-        0: 204, 1: 4114, 2: 1776, 3: 77}
+        0: 204, 1: 4273, 2: 1776, 3: 77}
     changes = []
     for icpn in sorted(promoted):
         record = catalog.resolve("STMicroelectronics", icpn)
@@ -2107,7 +2107,7 @@ def test_stm32f4_387_isolated_sqlite_import_stage_publish_rollback(tmp_path: Pat
     before = repo.read_active()
     prior = {key: q for key, q in before.qualifications.items() if q["catalog_level"] >= 2}
     assert Counter(q["catalog_level"] for q in before.qualifications.values()) == {
-        0: 204, 1: 4193, 2: 1697, 3: 77}
+        0: 204, 1: 4352, 2: 1697, 3: 77}
     changes = []
     for icpn in sorted(promoted):
         record = catalog.resolve("STMicroelectronics", icpn)
@@ -2164,7 +2164,7 @@ def test_stm32f2_105_isolated_sqlite_import_stage_publish_rollback(tmp_path: Pat
     before = repo.read_active()
     prior = {key: q for key, q in before.qualifications.items() if q["catalog_level"] >= 2}
     assert Counter(q["catalog_level"] for q in before.qualifications.values()) == {
-        0: 204, 1: 3911, 2: 1979, 3: 77}
+        0: 204, 1: 4070, 2: 1979, 3: 77}
     changes = []
     for icpn in sorted(promoted):
         record = catalog.resolve("STMicroelectronics", icpn)
