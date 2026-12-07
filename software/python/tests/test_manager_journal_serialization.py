@@ -394,3 +394,72 @@ def log_snapshot(root: Path) -> dict[str, bytes]:
     """Every byte the production log under ``root`` holds (read-only checks)."""
     directory = Path(root) / pl.DIRECTORY_NAME
     return {path.name: path.read_bytes() for path in log_files(directory)}
+
+
+# ------------------------------------------------------ JR06 deduplication
+RECEIPT = {"job_id": "job-20261207-100000-00000001", "safe_off": True, "outcome": "PASS",
+           "readback_sha256": "a" * 64, "stage_events": [{"stage": "verify"}], "pad": "x" * 2000}
+
+
+def records(log):
+    return [json.loads(line) for path in log_files(log.directory)
+            for line in path.read_text().splitlines()]
+
+
+def test_a_receipt_change_appends_only_its_changed_fields(tmp_path):
+    log = opened(tmp_path)
+    log.sync({"run": {"r1": run("r1", receipt=dict(RECEIPT, evidence_ack_pending=True))}})
+    before = log.stats["bytes_written"]
+    changed = {k: v for k, v in RECEIPT.items()}
+    changed["controller_debug_sha256"] = "d" * 64          # added
+    log.sync({"run": {"r1": run("r1", receipt=changed)}})   # evidence_ack_pending removed
+    patch = records(log)[-1]
+    assert patch["op"] == "patch" and "set" not in patch
+    assert patch["set_in"] == {"receipt": {"controller_debug_sha256": "d" * 64}}
+    assert patch["unset_in"] == {"receipt": ["evidence_ack_pending"]}
+    assert log.stats["bytes_written"] - before < 500           # never the 2 KB receipt again
+    log.close()
+    assert opened(tmp_path).entities("run")["r1"]["receipt"] == changed
+
+
+def test_history_records_reference_the_durable_receipt_and_read_back_whole(tmp_path):
+    clock = Clock()
+    log = opened(tmp_path, clock=clock)
+    receipt = dict(RECEIPT, run_id="r1")
+    log.sync({"run": {"r1": run("r1", receipt=receipt)}})
+    evidence = {"type": "transaction", "run_id": "r1", "job_id": receipt["job_id"],
+                "outcome": "PASS", "receipt": dict(receipt)}
+    cycle = {"type": "cycle", "batch_id": "b" * 32, "cycle_id": "c1", "outcome": "PASS",
+             "attempts": [{"run_id": "r1"}], "transaction_receipts": [dict(receipt)]}
+    # Evidence whose receipt differs from the durable one by a digest field,
+    # committed with that Run change (the Evidence ACK path).
+    with_digest = dict(receipt, controller_debug_sha256=pl.record_digest(evidence))
+    log.sync({"run": {"r1": run("r1", receipt=with_digest)}}, evidence=evidence)
+    log.ledger("b" * 32, cycle)
+    stored = [r for r in records(log) if r["kind"] in ("transaction", "ledger")]
+    for record in stored:                                     # stored once: references only
+        assert "x" * 2000 not in json.dumps(record)
+    assert stored[0]["data"]["receipt"][pl.RECEIPT_REF]["unset"] == ["controller_debug_sha256"]
+    # Read back whole and verified, also after the files rotate and restart.
+    log.rotate("manual")
+    log.sync({"run": {"r9": run("r9")}})                     # r1 leaves the working set
+    log.close()
+    again = opened(tmp_path, clock=clock)
+    history = {r["kind"]: r["data"] for r in again.history(lambda r: True)}
+    assert history["transaction"]["receipt"] == receipt
+    assert history["ledger"]["transaction_receipts"] == [receipt]
+    for data in history.values():
+        assert pl.record_digest({k: v for k, v in data.items() if k != "record_id"}) == data["record_id"]
+
+
+def test_a_receipt_without_a_durable_run_stays_inline_and_a_bad_reference_is_never_guessed(tmp_path):
+    log = opened(tmp_path)
+    receipt = dict(RECEIPT, run_id="gone")
+    log.ledger("b" * 32, {"type": "cycle", "batch_id": "b" * 32, "cycle_id": "c1",
+                          "attempts": [{"run_id": "gone"}], "transaction_receipts": [receipt]})
+    stored = [r for r in records(log) if r["kind"] == "ledger"][-1]
+    assert stored["data"]["transaction_receipts"] == [receipt]
+    ref = {pl.RECEIPT_REF: {"run_id": "r1", "sha256": "0" * 64}}
+    resolved = pl._resolve_receipt(ref, {"r1": run("r1", receipt=dict(RECEIPT))})
+    assert resolved[pl.RECEIPT_REF]["unresolved"] is True     # digest mismatch: marked
+    assert pl._resolve_receipt(ref, {})[pl.RECEIPT_REF]["unresolved"] is True

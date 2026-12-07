@@ -203,6 +203,18 @@ def _apply(state: dict[str, dict[str, Any]], record: Mapping[str, Any]) -> None:
         current.update(record.get("set") or {})
         for name in record.get("unset") or []:
             current.pop(name, None)
+        # JR06: a dict field (e.g. a Run's receipt) changes by its changed
+        # sub-fields only; the whole field is never rewritten.
+        nested = set(record.get("set_in") or {}) | set(record.get("unset_in") or {})
+        for name in nested:
+            if not isinstance(current.get(name), dict):
+                raise ProductionLogError("PRODUCTION_LOG_CORRUPT",
+                                         f"nested patch of non-object {kind} {key}.{name} "
+                                         f"at seq {record['seq']}")
+            field = {**current[name], **(record.get("set_in") or {}).get(name, {})}
+            for sub in (record.get("unset_in") or {}).get(name, []):
+                field.pop(sub, None)
+            current[name] = field
         table[key] = current
     elif op == "drop":
         table.pop(key, None)
@@ -397,6 +409,100 @@ def _ledger_message(record: Mapping[str, Any]) -> tuple[str, str]:
 # ------------------------------------------------------------------ the log
 _OPEN: "weakref.WeakValueDictionary[str, ProductionLog]" = weakref.WeakValueDictionary()
 _OPEN_LOCK = threading.Lock()
+
+
+def _nested_diff(before: Mapping[str, Any], changed: Mapping[str, Any]
+                 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, list[str]]]:
+    """Split changed top-level fields into whole values and, for an object
+    field that stays an object, only its changed / removed sub-fields."""
+    whole: dict[str, Any] = {}
+    set_in: dict[str, Any] = {}
+    unset_in: dict[str, list[str]] = {}
+    for name, value in changed.items():
+        old = before.get(name)
+        if isinstance(old, dict) and isinstance(value, dict) and old:
+            sub = {k: v for k, v in value.items() if k not in old or old[k] != v}
+            gone = sorted(k for k in old if k not in value)
+            if sub:
+                set_in[name] = sub
+            if gone:
+                unset_in[name] = gone
+        else:
+            whole[name] = value
+    return whole, set_in, unset_in
+
+
+#: JR06 receipt reference marker inside a history record's data.
+RECEIPT_REF = "$receipt"
+_MISSING = object()
+
+
+def _receipt_ref(receipt: Mapping[str, Any], run_id: str,
+                 durable: Mapping[str, Any]) -> dict[str, Any] | None:
+    """A reference to the Run's durable receipt plus only the fields that
+    differ, or None when inlining is smaller (nothing to share)."""
+    changed = {k: v for k, v in receipt.items() if durable.get(k, _MISSING) != v}
+    gone = sorted(k for k in durable if k not in receipt)
+    if len(_dumps(changed)) * 2 > len(_dumps(receipt)):
+        return None
+    ref: dict[str, Any] = {"run_id": run_id, "sha256": record_digest(receipt)}
+    if changed:
+        ref["set"] = changed
+    if gone:
+        ref["unset"] = gone
+    return {RECEIPT_REF: ref}
+
+
+def _resolve_receipt(value: Any, runs: Mapping[str, Any]) -> Any:
+    """The full receipt a reference stands for, verified by digest; an
+    unresolvable reference is returned marked, never guessed."""
+    if not (isinstance(value, dict) and set(value) == {RECEIPT_REF}):
+        return value
+    ref = value[RECEIPT_REF]
+    run = runs.get(ref.get("run_id"))
+    base = run.get("receipt") if isinstance(run, dict) else None
+    if isinstance(base, dict):
+        receipt = {**base, **(ref.get("set") or {})}
+        for name in ref.get("unset") or []:
+            receipt.pop(name, None)
+        if record_digest(receipt) == ref.get("sha256"):
+            return receipt
+    return {RECEIPT_REF: {**ref, "unresolved": True}}
+
+
+def _resolve_data(kind: Any, data: Any, runs: Mapping[str, Any]) -> Any:
+    if not isinstance(data, dict):
+        return data
+    if kind == "transaction" and "receipt" in data:
+        data = {**data, "receipt": _resolve_receipt(data["receipt"], runs)}
+    if isinstance(data.get("transaction_receipts"), list):
+        data = {**data, "transaction_receipts": [
+            _resolve_receipt(item, runs) for item in data["transaction_receipts"]]}
+    return data
+
+
+def _resolving(path: Path, limit: int | None = None
+               ) -> Iterator[tuple[int, int, dict[str, Any]]]:
+    """``iter_committed`` with every receipt reference resolved against the
+    Run state of the same file at that commit (checkpoint + later records)."""
+    runs: dict[str, dict[str, Any]] = {}
+    pending: list[tuple[int, int, dict[str, Any]]] = []
+    for offset, length, record in iter_committed(path, limit=limit):
+        if record.get("kind") == "run":
+            try:
+                _apply({"run": runs}, record)
+            except ProductionLogError:
+                pass  # history stays readable; references to it stay unresolved
+        pending.append((offset, length, record))
+        span = record.get("group")
+        if span is not None and record["seq"] != span[0] + span[1] - 1:
+            continue  # a group resolves against its own post-commit state
+        for item in pending:
+            entry = item[2]
+            if entry.get("kind") in ("ledger", "history", "transaction"):
+                entry = {**entry, "data": _resolve_data(entry["kind"], entry.get("data"), runs)}
+            yield item[0], item[1], entry
+        pending = []
 
 
 class ProductionLog:
@@ -615,6 +721,14 @@ class ProductionLog:
                     removed = [name for name in before if name not in value]
                     if changed or removed:
                         record = self._entity(kind, key, "patch", before, value, changed)
+                        whole, set_in, unset_in = _nested_diff(before, changed)
+                        record.pop("set")
+                        if whole:
+                            record["set"] = whole
+                        if set_in:
+                            record["set_in"] = set_in
+                        if unset_in:
+                            record["unset_in"] = unset_in
                         if removed:
                             record["unset"] = sorted(removed)
                         pending.append(record)
@@ -711,6 +825,7 @@ class ProductionLog:
             raise ProductionLogError(self._failure, "production log write failure is latched")
         ledger_records = self._ledger_records(ledger)
         records = pending + ledger_records
+        self._refer_receipts(records)
         try:
             changed = self._fd is None or os.fstat(self._fd).st_size != self._size
         except OSError:
@@ -732,6 +847,46 @@ class ProductionLog:
             self.rotate("size")
             frames = self._frame(records + self._index_records(ledger_records), now)
         return self._write(frames)
+
+    def _refer_receipts(self, records: list[dict[str, Any]]) -> None:
+        """JR06: a history record never repeats a receipt the log already
+        holds. Each receipt equal (or nearly equal) to its Run's receipt as
+        of this commit becomes a reference plus the differing fields; the
+        full receipt is stored once, in the Run's own records."""
+        if not any(r.get("kind") in ("ledger", "history", "transaction") for r in records):
+            return
+        runs = dict(self._state.get("run", {}))
+        scratch = {"run": runs}
+        for record in records:
+            if record.get("kind") == "run":
+                _apply(scratch, {**record, "seq": 0})
+
+        def refer(receipt: Any, candidates: Iterable[Any]) -> Any:
+            if not isinstance(receipt, dict):
+                return receipt
+            for run_id in candidates:
+                durable = (runs.get(run_id) or {}).get("receipt")
+                if isinstance(durable, dict):
+                    ref = _receipt_ref(receipt, run_id, durable)
+                    if ref is not None:
+                        return ref
+            return receipt
+
+        for record in records:
+            kind, data = record.get("kind"), record.get("data")
+            if kind not in ("ledger", "history", "transaction") or not isinstance(data, dict):
+                continue
+            data = dict(data)
+            if kind == "transaction" and "receipt" in data:
+                data["receipt"] = refer(data["receipt"], [data.get("run_id")])
+            receipts = data.get("transaction_receipts")
+            if isinstance(receipts, list):
+                attempts = [a.get("run_id") for a in data.get("attempts") or []
+                            if isinstance(a, dict)]
+                data["transaction_receipts"] = [
+                    refer(item, [item.get("run_id")] + attempts if isinstance(item, dict)
+                          else attempts) for item in receipts]
+            record["data"] = data
 
     def _index_records(self, ledger_records: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """A Batch's first ledger record in the active file indexes that file in
@@ -1063,7 +1218,7 @@ class ProductionLog:
         for name in names:
             try:
                 limit = active_size if name == active else None
-                for _offset, _length, record in iter_committed(self.directory / name, limit=limit):
+                for _offset, _length, record in _resolving(self.directory / name, limit=limit):
                     if (record.get("kind") in HISTORY_KINDS and not record.get("migrated")
                             and predicate(record)):
                         yield record
