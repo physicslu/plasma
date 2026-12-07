@@ -108,7 +108,7 @@ def main() -> int:
         "source_dirty": subprocess.check_output(["git", "-C", str(root), "status", "--porcelain"],
                                                 text=True),
         "harness_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-        "max_file_bytes": limit, "cycles": cycles and len(cycles), "commits": cycle + 1,
+        "max_file_bytes": limit, "cycles": cycle, "commits": cycle + 1,
         "write_s": write_s, "stats": stats, "files": report,
         "all_files_within_limit": all(item["within_limit"] for item in report),
         "rotations_by_size": len(report) - 1,
@@ -116,7 +116,7 @@ def main() -> int:
         "restart_recovery_s": recovery_s,
         "recovered_state_equal": recovered == expected,
         "cycle_history_across_files": len(cycles),
-        "cycle_history_expected": (cycle + 1) // 2,
+        "cycle_history_expected": cycle // 2,   # Batch 0 receives the even Cycles
     }
     Path(args.output).parent.mkdir(parents=True, exist_ok=True)
     Path(args.output).write_text(json.dumps(result, indent=1) + "\n")
