@@ -206,14 +206,26 @@ module multi_protocol_native_tb;
         wr(u + 'h0C, {24'h0, lcr});
         expect_rd(u + 'h0C, {24'h0, lcr}, "UART DLAB restored", 32'hFF);
     endtask
+    task automatic uart_wait_tx(input int s, input logic [31:0] mask);
+        logic [31:0] d;
+        for (int i=0;i<6000;i++) begin
+            rd(uart_base(s)+'h1014,d);
+            // LSR errors may clear on read; the TX poller must not hide
+            // a receiver error from the parallel RX stress poller.
+            check((d & 32'h9E)==0, $sformatf("site%0d UART TX poll line error %02h",s,d));
+            if ((d & mask)==mask) return;
+            #1000;
+        end
+        fail($sformatf("site%0d UART TX timeout mask=%02h",s,mask));
+    endtask
     task automatic uart_send(input int s, input byte unsigned data[]);
         logic [31:0] u = uart_base(s) + 'h1000;
         foreach (data[i]) begin
             if (i % 16 == 0)
-                poll(u + 'h14, 32'h20, 32'h20, "UART TX FIFO empty", 6000, 1000);
+                uart_wait_tx(s,32'h20);
             wr(u, {24'h0, data[i]});
         end
-        poll(u + 'h14, 32'h40, 32'h40, "UART shifter empty", 6000, 1000);
+        uart_wait_tx(s,32'h40);
     endtask
     task automatic uart_receive(input int s, input int n, output byte unsigned got[$],
                                 input logic [7:0] err_mask = 8'h1E, output logic [7:0] lsr_or);
