@@ -67,13 +67,13 @@ def git(*args, cwd=ROOT):
     return subprocess.check_output(["git", *args], cwd=cwd, text=True)
 
 
-def plan(base, head):
+def plan(base, head, root=ROOT):
     try:
         if not re.fullmatch("[0-9a-f]{40}", base) or not re.fullmatch("[0-9a-f]{40}", head):
             raise ValueError("unresolved Git commit")
-        before = json.loads(git("show", base + ":" + MANIFEST))
-        after = json.loads(git("show", head + ":" + MANIFEST))
-        paths = git("diff", "--name-only", "--no-renames", base, head).splitlines()
+        before = json.loads(git("show", base + ":" + MANIFEST, cwd=root))
+        after = json.loads(git("show", head + ":" + MANIFEST, cwd=root))
+        paths = git("diff", "--name-only", "--no-renames", base, head, cwd=root).splitlines()
         return select(before, after, paths)
     except (ValueError, subprocess.CalledProcessError) as exc:
         return {"mode": "all", "reason": str(exc), "staging": list(FAMILIES)}
@@ -102,6 +102,46 @@ def self_test():
     assert select(m, invalid, [MANIFEST])["mode"] == "all"
     assert select(m, m, ["unclassified-source"])["mode"] == "all"
     assert select(m, m, [])["staging"] == []
+    # Exercise real Git diff/manifest selection without touching the live catalog.
+    # The fixture measures selected staging checks, not runner-time savings.
+    with tempfile.TemporaryDirectory(prefix="plasma-catalog-delta-") as directory:
+        root = Path(directory)
+        git("init", "-q", cwd=root)
+        git("config", "user.name", "Catalog Delta Test", cwd=root)
+        git("config", "user.email", "catalog-delta@example.invalid", cwd=root)
+        manifest_path = root / MANIFEST
+        manifest_path.parent.mkdir(parents=True)
+        manifest_path.write_text(json.dumps(m))
+        for key in (nxp, st):
+            path = root / src[key][0]
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("fixture\n")
+        git("add", ".", cwd=root)
+        git("commit", "-qm", "baseline", cwd=root)
+        base = git("rev-parse", "HEAD", cwd=root).strip()
+        manifest_path.write_text(json.dumps(other))
+        (root / src[nxp][0]).write_text("fixture\nnew-row\n")
+        git("add", ".", cwd=root)
+        git("commit", "-qm", "NXP-only catalog delta", cwd=root)
+        nxp_head = git("rev-parse", "HEAD", cwd=root).strip()
+        nxp_plan = plan(base, nxp_head, root)
+        assert nxp_plan["mode"] == "scoped" and nxp_plan["staging"] == []
+        (root / src[st][0]).write_text("fixture\nchanged\n")
+        git("add", ".", cwd=root)
+        git("commit", "-qm", "ST-only catalog delta", cwd=root)
+        st_head = git("rev-parse", "HEAD", cwd=root).strip()
+        st_plan = plan(nxp_head, st_head, root)
+        assert st_plan["mode"] == "scoped" and st_plan["staging"] == ["STM32F3"]
+        (root / "shared-dependency").write_text("changed\n")
+        git("add", ".", cwd=root)
+        git("commit", "-qm", "unknown dependency", cwd=root)
+        shared_head = git("rev-parse", "HEAD", cwd=root).strip()
+        shared_plan = plan(st_head, shared_head, root)
+        assert shared_plan["mode"] == "all" and shared_plan["staging"] == list(FAMILIES)
+        print("CATALOG_GIT_DELTA_STAGING_PASS", json.dumps({
+            "total_staging": len(FAMILIES), "nxp_only": len(nxp_plan["staging"]),
+            "stm32f3_only": len(st_plan["staging"]), "shared": len(shared_plan["staging"]),
+        }, sort_keys=True))
     print("CATALOG_FAMILY_DELTA_SELF_TEST_PASS")
 
 
