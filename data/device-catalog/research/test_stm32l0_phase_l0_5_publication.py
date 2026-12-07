@@ -6,6 +6,7 @@ import csv
 import hashlib
 import json
 import unittest
+from unittest.mock import patch
 
 from publish_stm32l0_phase_l0_5 import (
     AUDIT_PATH,
@@ -22,6 +23,8 @@ from publish_stm32l0_phase_l0_5 import (
     FAMILY,
     PLAN_PATH,
     PRODUCTION_MANIFEST,
+    PRESTATE_MANIFEST,
+    _production_snapshot,
     PROPOSAL_PATH,
     _git_blob_sha,
     _set_sha,
@@ -108,6 +111,24 @@ class STM32L0PhaseL05PublicationTests(unittest.TestCase):
         ):
             self.assertFalse(self.audit[flag], flag)
         self.assertEqual(set(self.baseline["claims"].values()), {False})
+
+    def test_historical_snapshot_uses_locked_original_sources(self) -> None:
+        exact, bases, families = _production_snapshot(PRESTATE_MANIFEST)
+        self.assertEqual((exact, len(bases), len(families)), EXPECTED_PRESTATE)
+        self.assertEqual(families["STM32F0"], 42)
+        self.assertNotIn(FAMILY, families)
+        # Fail closed if a historic Git object is missing or substituted.
+        with patch("publish_stm32l0_phase_l0_5.subprocess.run",
+                   return_value=type("Result", (), {"stdout": b"manufacturer,icpn\\n"})()):
+            with self.assertRaises(RuntimeError):
+                _production_snapshot(PRESTATE_MANIFEST)
+
+    def test_live_snapshot_does_not_read_historical_blobs(self) -> None:
+        with patch("publish_stm32l0_phase_l0_5.subprocess.run",
+                   side_effect=AssertionError("live snapshot used historical source")):
+            exact, _, families = _production_snapshot(PRODUCTION_MANIFEST)
+        self.assertGreaterEqual(exact, EXPECTED_POSTSTATE[0])
+        self.assertEqual(families[FAMILY], EXPECTED_PUBLISHED_ROWS)
 
     def test_publisher_is_idempotent_after_expected_publication(self) -> None:
         result = publish()
