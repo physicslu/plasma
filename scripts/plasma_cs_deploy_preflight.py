@@ -29,32 +29,9 @@ def unique_object(pairs):
     return result
 
 
-def read_journal(path: Path, schemas: set[str], field: str, *, optional=False) -> list[dict]:
-    if optional and not path.exists() and not path.is_symlink():
-        return []
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_object)
-    except (OSError, ValueError, UnicodeError) as exc:
-        raise Blocked(f"{path.name}: unreadable journal") from exc
-    if (not isinstance(data, dict) or not isinstance(data.get("schema"), str)
-            or data["schema"] not in schemas
-            or not isinstance(data.get(field), list)
-            or any(not isinstance(item, dict) for item in data[field])):
-        raise Blocked(f"{path.name}: invalid schema or records")
-    if (data["schema"] == "plasma.manager.programming-batch-journal.v2"
-            and any("units" not in row for row in data[field])):
-        raise Blocked(f"{path.name}: missing v2 units")
-    return data[field]
-
-
 def batch_identity(batch: dict) -> dict:
-    """Match Manager's persisted *transaction* identity, not v1/v2 JSON layout.
-
-    v1 rows store ppu_alias/site_id/attempts flat; v2 nests those under
-    targets/units and adds bookkeeping, timestamps and status fields.
-    A matching migrated row must not be mistaken for a conflict; a changed
-    Start, Job, outcome or SAFE_OFF must always be rejected.
-    """
+    """Manager's persisted *transaction* identity: Start, Target Set, outcome
+    and every Job identity and SAFE_OFF result, without bookkeeping fields."""
     units = batch.get("units")
     if not isinstance(units, list) or not units:
         raise Blocked("Batch: missing or invalid Site units")
@@ -86,19 +63,23 @@ def batch_identity(batch: dict) -> dict:
             "outcome": batch.get("outcome"), "units": projected}
 
 
-def production_log_view(state_dir: Path) -> tuple[dict, dict] | None:
+def production_log_view(state_dir: Path) -> tuple[dict, dict]:
     """The Manager working set from the production log (PERF-04-01), read-only.
 
-    None when this state directory has no production log yet (a Manager from
-    before PERF-04-01): its journals are then read as they always were.
+    The production log is the only Controller persistence. Legacy journals
+    are never read: like the Manager, their presence blocks.
     """
-    if not (state_dir / "production-log" / "HEAD.json").exists():
-        return None
+    root = Path(__file__).resolve().parents[1] / "software" / "python"
+    if str(root) not in sys.path:
+        sys.path.insert(0, str(root))
+    from plasma_manager import production_log
     try:
-        root = Path(__file__).resolve().parents[1] / "software" / "python"
-        if str(root) not in sys.path:
-            sys.path.insert(0, str(root))
-        from plasma_manager import production_log
+        production_log.refuse_legacy_state(state_dir)
+    except production_log.ProductionLogError as exc:
+        raise Blocked(f"legacy Controller state requires operator handling ({exc})") from exc
+    if not (state_dir / production_log.DIRECTORY_NAME / production_log.HEAD_NAME).exists():
+        raise Blocked("production log: missing (no transaction evidence)")
+    try:
         return (production_log.journal_view(state_dir / "bundle-programming-runs.json"),
                 production_log.journal_view(state_dir / "programming-batches.json"))
     except Exception as exc:  # noqa: BLE001 - unreadable evidence blocks
@@ -106,52 +87,22 @@ def production_log_view(state_dir: Path) -> tuple[dict, dict] | None:
 
 
 def check_transactions(state_dir: Path) -> dict:
-    legacy = "plasma.manager.programming-batch-journal.v1"
-    current = "plasma.manager.programming-batch-journal.v2"
-    files = (("programming-batches.json", {legacy, current}),
-             ("programming-batches.json.v2", {current}))
     seen: dict[str, dict] = {}
     view = production_log_view(state_dir)
-    if view is None:
-        # A recorded Batch necessarily has a Manager-issued Start. An absent
-        # Run/Start ledger while a Batch ledger remains is not an empty system.
-        if (not (state_dir / "bundle-programming-runs.json").exists()
-                and any((state_dir / name).exists() for name, _ in files)):
-            raise Blocked("Run/Start journal missing with Batch history")
-        sources = [(name, schemas, read_journal(state_dir / name, schemas, "batches",
-                                                optional=name.endswith(".v2")))
-                   for name, schemas in files]
-    else:
-        sources = [("production-log", {current}, view[1]["batches"])]
+    sources = [("production-log", view[1]["batches"])]
     claimed_starts: dict[str, str] = {}
-    for name, schemas, records in sources:
+    for name, records in sources:
         local_ids = set()
         for raw in records:
             batch = dict(raw)
-            is_legacy = "units" not in batch
-            # v1 has one Site and flat attempts. Never require a v2-only
-            # units[] field from immutable legacy evidence.
-            if is_legacy:
-                if schemas == {current}:
-                    raise Blocked(f"{name}: missing v2 units")
-                if "site_id" not in batch or "ppu_alias" not in batch:
-                    raise Blocked(f"{name}: invalid legacy Site identity")
-                batch["units"] = [{
-                    "ppu_alias": batch["ppu_alias"], "site_id": batch["site_id"],
-                    "outcome": None if batch.get("outcome") == "STOPPED"
-                               else batch.get("outcome"),
-                    "attempts": batch.get("attempts", []),
-                }]
-                if batch.get("outcome") == "STOPPED":
-                    raise Blocked(f"{name}: stopped legacy Batch requires reconciliation")
+            if "units" not in batch:
+                raise Blocked(f"{name}: missing Batch units")
             batch_id = batch.get("batch_id")
             if not isinstance(batch_id, str) or not batch_id:
                 raise Blocked(f"{name}: invalid batch identity")
             if batch_id in local_ids:
                 raise Blocked(f"{name}: duplicate Batch identity")
             local_ids.add(batch_id)
-            if batch_id in seen and batch_identity(seen[batch_id]) != batch_identity(batch):
-                raise Blocked("conflicting Batch transaction identity between journals")
             seen[batch_id] = batch
             start_id = batch.get("start_id")
             if start_id is not None:
@@ -167,8 +118,7 @@ def check_transactions(state_dir: Path) -> dict:
             if batch.get("outcome") not in ("PASS", "FAIL", "PARTIAL", "BLOCKED"):
                 raise Blocked(f"Batch {batch_id}: nonterminal or invalid outcome")
             if (batch.get("state") != "finished"
-                    or batch.get("execution_status") not in
-                       ((None, "COMPLETED", "STOPPED") if is_legacy else ("COMPLETED", "STOPPED"))):
+                    or batch.get("execution_status") not in ("COMPLETED", "STOPPED")):
                 raise Blocked(f"Batch {batch_id}: nonterminal or invalid execution status")
             units = batch.get("units")
             if not isinstance(units, list) or not units:
@@ -233,9 +183,7 @@ def check_transactions(state_dir: Path) -> dict:
                 aggregate = "PASS"
             if batch["outcome"] != aggregate:
                 raise Blocked(f"Batch {batch_id}: aggregate/Site outcomes disagree")
-    data = state_dir / "bundle-programming-runs.json"
-    runs = (view[0]["runs"] if view is not None
-            else read_journal(data, {"plasma.manager.bundle-programming-journal.v1"}, "runs"))
+    runs = view[0]["runs"]
     # Acknowledgement is explicit on the run; a consumed Start is not itself
     # proof that a Job is still running, so do not invent a deployment blocker.
     run_ids = set()
@@ -258,8 +206,7 @@ def check_transactions(state_dir: Path) -> dict:
             raise Blocked(f"Run {ident}: invalid acknowledgement")
         if run.get("outcome") == "OUTCOME_UNKNOWN" and run.get("acknowledged") is not True:
             raise Blocked(f"Run {ident}: outcome unknown/unacknowledged")
-    starts = (view[0]["starts"] if view is not None
-              else read_journal(data, {"plasma.manager.bundle-programming-journal.v1"}, "starts"))
+    starts = view[0]["starts"]
     return {"batches": len(seen), "runs": len(runs), "starts": starts, "batch_records": seen,
             "run_records": runs}
 

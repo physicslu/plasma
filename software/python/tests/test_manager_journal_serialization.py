@@ -516,18 +516,6 @@ def test_one_writer_per_directory(tmp_path):
         os.close(fd)
 
 
-def test_retired_legacy_journal_is_kept_and_fences_an_older_manager(tmp_path):
-    legacy = tmp_path / "bundle-programming-runs.json"
-    legacy.write_text(json.dumps({"schema": pl.RUN_JOURNAL_SCHEMA, "runs": [], "starts": []}))
-    original = legacy.read_bytes()
-    retired = pl.retire_legacy(legacy)
-    assert retired.read_bytes() == original
-    assert pl.is_retired_marker(legacy)
-    with pytest.raises(ValueError):
-        json.loads(legacy.read_text())                              # an older Manager refuses
-    assert pl.retire_legacy(legacy) is None                         # idempotent
-
-
 def log_snapshot(root: Path) -> dict[str, bytes]:
     """Every byte the production log under ``root`` holds (read-only checks)."""
     directory = Path(root) / pl.DIRECTORY_NAME

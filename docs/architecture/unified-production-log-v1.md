@@ -40,7 +40,7 @@ Each line is one JSON object:
 |---|---|
 | `seq` | strictly increasing across files |
 | `at` | UTC ISO time of the commit |
-| `kind` | `checkpoint`, `run`, `start`, `batch`, `unit`, `index`, `migration`, `ledger` (Cycle History), `history` (terminal Site record outside a Cycle), `transaction` (complete Controller evidence for an ACK), `notice` |
+| `kind` | `checkpoint`, `run`, `start`, `batch`, `unit`, `index`, `ledger` (Cycle History), `history` (terminal Site record outside a Cycle), `transaction` (complete Controller evidence for an ACK), `notice` |
 | `key` | entity key: `run_id`, `start_id`, `batch_id`, `"{batch_id}#{index}"` |
 | `op` | `put` (`data`), `patch` (`set` / `unset` whole top-level fields; `set_in` / `unset_in` only the changed sub-fields of an object field such as a Run's `receipt`; `list_in` only the changed or appended items of a list such as `steps` / `attempts`), `drop` |
 | `category` | `USR` / `NET` / `DAT` / `PPU` / `SYS`, unchanged |
@@ -133,9 +133,8 @@ commit cannot fit, fail closed with `PRODUCTION_LOG_FILE_LIMIT` instead
 of splitting a commit or silently increasing the cap. Refuse a lower
 setting that cannot hold the current checkpoint and settings notice;
 previously written files are not truncated when the limit is lowered.
-If an unusually large recovery set or legacy migration cannot fit, keep
-the previous durable state and source evidence and reconcile or choose
-a sufficient explicit limit before restarting. File names are UTC; same-second names get
+If an unusually large recovery set cannot fit, keep the previous durable
+state and reconcile or choose a sufficient explicit limit before restarting. File names are UTC; same-second names get
 `_01`, `_02`, … and order numerically, so `_100` follows `_99`. A clock that
 moved backwards never produces a name that sorts before the newest existing
 file.
@@ -239,41 +238,39 @@ capability, as with History. The public mock demo cannot reach the log.
 Existing routes keep their shapes, including History (`/history`), Cycles
 (`/batches/{id}/cycles`), Batch, Start and Run status.
 
-## 10. Migration and rollback
+## 10. No legacy persistence
 
-On the first start, any pre-PERF-04-01 journal (Run journal, Batch v1/v2,
-Cycle segments) goes through its unchanged validation. Then:
+The production log is the only Controller-side production persistence:
+one write path, one read source, one persistence engine, no dual write and
+no runtime fallback. The pre-PERF-04-01 Run journal, Batch v1/v2 journals,
+Cycle segments, Production History archive and transaction archive are not
+read, migrated or kept in sync.
 
-1. It is imported into the first file in **one** commit, with a `migration`
-   record holding each source's SHA-256. Imported Cycle records are flagged
-   `migrated`, so history readers keep serving them from the untouched legacy
-   archive and never twice.
-2. Each source is renamed to `*.pre-production-log`, byte-for-byte unchanged.
-3. A marker `PLASMA-PRODUCTION-LOG-MIGRATED v1` is written in the original's
-   place.
+At start-up the Manager (and the deployment preflight) refuses with
+`PRODUCTION_LOG_LEGACY_STATE` if the state directory holds any of
+`bundle-programming-runs.json`, `programming-batches.json`,
+`programming-batches.json.v2`, `programming-batches.json.cycles`,
+`programming-batches.json.v2.cycles`, `programming-history/`, a file at the
+configured journal path, or a `*.pre-production-log*` leftover of a
+pre-release migration. Nothing is deleted, renamed or rewritten: starting
+beside them would silently present an empty production state. The operator
+reconciles that state with the Manager that wrote it (no running Batch, no
+unacknowledged OUTCOME_UNKNOWN, no unresolved Start), archives it outside the
+state directory, and then starts this Manager.
 
-The marker is not JSON. A pre-PERF-04-01 Manager therefore refuses to start
-instead of running on a stale journal, which could re-admit a consumed Start
-or lose an UNKNOWN. **Rollback is fenced**, and there is no export back to
-the old format.
-
-A crash between the commit and the renames is detected by digest on the next
-start, which then retires the sources again. A legacy file changed after
-migration refuses to start (`PRODUCTION_LOG_LEGACY_CHANGED`). The old
-`programming-history/` archive stays as read-only history and is never
-rewritten.
+PPU-side Job Receipt storage is unchanged. Host tests without a state
+directory keep their volatile in-memory working set and Cycle History.
 
 ## 11. Known limitations
 
-- Rolling back to a pre-PERF-04-01 Manager is fenced, not supported. Restoring
-  the `*.pre-production-log` files by hand is an explicit operator override,
-  and it loses everything recorded after the migration.
-- Deleting the entire `production-log/` directory when no marker exists
-  starts fresh. That is the same as deleting the old journals before.
-- Migration renumbers the sequence of torn Cycle segment lines; content and
-  `cycle_id` are preserved.
-- Day queries (`/history?date=`) scan the legacy archive for that UTC day,
-  plus the log files named for that day and the next. A commit is always in
+- Pre-PERF-04-01 state is not migrated and there is no export back to the
+  old format. Rolling back to a pre-PERF-04-01 Manager is not supported and
+  not fenced: that Manager does not read the production log and would start
+  with an empty working set, so a rollback across this boundary must not be
+  performed.
+- Deleting the entire `production-log/` directory starts fresh.
+- Day queries (`/history?date=`) scan the log files named for that UTC day
+  and the next. A commit is always in
   the file of its own UTC day, and a record's `settled_at` is never later
   than its commit. A clock moved back by more than a day can hide a record
   from its day query; the record itself is kept, and the file download shows

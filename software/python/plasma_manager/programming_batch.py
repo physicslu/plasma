@@ -79,7 +79,6 @@ never refused, and never rewritten in place.
 """
 from __future__ import annotations
 
-import json
 import os
 import secrets
 import threading
@@ -100,9 +99,6 @@ from . import production_log
 from .client import PPUHTTPError
 
 BATCH_SCHEMA = "plasma.manager.programming-batch.v2"
-JOURNAL_SCHEMA = "plasma.manager.programming-batch-journal.v2"
-LEGACY_BATCH_SCHEMA = "plasma.manager.programming-batch.v1"
-LEGACY_JOURNAL_SCHEMA = "plasma.manager.programming-batch-journal.v1"
 MAX_RETRY_LIMIT = 5
 #: Manual Repeat: Cycles per selected Site in one Manual Session (WP-02).
 MAX_REPEAT = 10000
@@ -409,28 +405,6 @@ def unit_statistics(unit: Mapping[str, Any]) -> dict[str, int]:
             "retry_attempts": retries}
 
 
-def ensure_cycle(batch: dict[str, Any]) -> None:
-    """A record journalled before Manual Repeat reads as a one-Cycle session."""
-    policy = batch.get("policy")
-    if isinstance(policy, dict):
-        policy.setdefault("replace_ic_before_next_cycle", True)
-    for unit in batch.get("units") or []:
-        if isinstance(unit.get("cycle"), dict):
-            continue
-        cycle = new_cycle(1)
-        outcome = unit.get("outcome")
-        attempts = unit.get("attempts") or []
-        cycle["cycle_id"] = None
-        if outcome in ("PASS", "FAIL"):
-            cycle.update(settled=1, state="ENDED", disposition="COMPLETED" if outcome == "PASS"
-                         else "COMPLETED_WITH_FAILURES",
-                         retry_attempts=max(0, len(attempts) - 1),
-                         **{outcome.lower(): 1})
-        elif outcome is not None:
-            cycle.update(state="ENDED", disposition=outcome)
-        unit["cycle"] = cycle
-
-
 def _receipt_summary(run: Mapping[str, Any] | None) -> dict[str, Any] | None:
     """The PPU evidence an operator sees for a settled Cycle (no free text)."""
     if not isinstance(run, Mapping):
@@ -460,50 +434,6 @@ def _site_failed(unit: Mapping[str, Any]) -> bool:
     """A Site counts toward ``failed_sites`` once, by any failed Cycle."""
     cycle = unit.get("cycle") or {}
     return unit.get("outcome") == "FAIL" or cycle.get("fail", 0) > 0
-
-
-def migrate_batch_record(batch: Mapping[str, Any]) -> dict[str, Any]:
-    """A journalled Batch of the previous schema, read as a single-Target one.
-
-    Read-only: the caller's record is not modified and the stored journal is
-    never rewritten in place. The shape changes; nothing is reinterpreted. An
-    interrupted attempt stays interrupted, for the restart rule to judge under
-    exactly the rule it would have met before the upgrade.
-    """
-    alias, site = batch["ppu_alias"], batch["site_id"]
-    attempts = [dict(attempt) for attempt in (batch.get("attempts") or [])]
-    for attempt in attempts:
-        attempt.setdefault("job_key", {"batch_id": batch["batch_id"], "ppu_alias": alias,
-                                       "site_id": site, "attempt": attempt.get("attempt")})
-    outcome = batch.get("outcome")
-    # A v1 Batch reported STOPPED in the outcome field. Execution status and
-    # outcome are separate now, so the stop moves to the status it always was.
-    stopped = outcome == "STOPPED"
-    unit_outcome = None if stopped else outcome
-    unit = {
-        "ppu_alias": alias, "site_id": site,
-        "status": _unit_status(unit_outcome, stopped=stopped),
-        "outcome": unit_outcome, "reason": batch.get("reason"),
-        "attempts": attempts,
-    }
-    return {
-        "schema": BATCH_SCHEMA, "batch_id": batch["batch_id"],
-        "start_id": batch.get("start_id"),
-        "targets": [{"ppu_alias": alias, "site_ids": [site]}],
-        "operations": batch.get("operations"), "source": batch.get("source"),
-        "icpn": batch.get("icpn"), "policy": batch.get("policy"),
-        "state": batch.get("state"),
-        "execution_status": ("STOPPED" if stopped or batch.get("stop_requested")
-                             else "COMPLETED" if batch.get("state") == "finished"
-                             else "RUNNING"),
-        "outcome": aggregate_outcome([unit]) if outcome is not None else None,
-        "reason": batch.get("reason"),
-        "stop_requested": bool(batch.get("stop_requested")),
-        "units": [unit],
-        "created_at": batch.get("created_at"), "updated_at": batch.get("updated_at"),
-        "started_at": batch.get("started_at"), "finished_at": batch.get("finished_at"),
-        "migrated_from": LEGACY_BATCH_SCHEMA,
-    }
 
 
 class ProgrammingBatchCoordinator:
@@ -539,12 +469,6 @@ class ProgrammingBatchCoordinator:
         #: Where a journal of the previous schema lives, if one does. It is
         #: opened, never written: not overwritten, truncated, deleted or
         #: renamed out of the way. The v2 writer keeps its own file.
-        self._legacy_path: Path | None = None
-        self._v2_path: Path | None = journal_path
-        #: Batches that came from the legacy journal. They stay in memory and
-        #: are never copied into the v2 file, so the v1 journal remains the
-        #: one and only record of its own Batches.
-        self._legacy_ids: set[str] = set()
         #: Cycle History when no journal file is configured (Host tests).
         self._memory_ledger: dict[str, list[dict[str, Any]]] = {}
         #: History records of a load or migration, committed together with
@@ -556,37 +480,17 @@ class ProgrammingBatchCoordinator:
         self._load_journal()
 
     # ------------------------------------------------------------------ journal
-    def _read_journal(self, path: Path) -> tuple[str, list[Any]]:
-        """One journal file, by schema. An unreadable journal fails closed."""
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-            if not isinstance(data, dict):
-                raise ValueError("schema")
-            schema = data.get("schema")
-            if schema not in (JOURNAL_SCHEMA, LEGACY_JOURNAL_SCHEMA):
-                raise ValueError("schema")
-            batches = data["batches"]
-            if not isinstance(batches, list):
-                raise ValueError("batches")
-            return schema, batches
-        except (OSError, ValueError, KeyError, TypeError) as exc:
-            raise RuntimeError(
-                "Programming batch journal is unreadable; refusing to start") from exc
-
     def _load_journal(self) -> None:
-        """Load the working set from the production log (PERF-04-01).
-
-        A Batch journal written before the production log existed is
-        migrated once: the legacy (v1) and v2 journals are read as before -
-        v1 for its history, v2 for everything since, both into the one
-        canonical in-memory model, v2 winning where both name a Batch - and
-        their Cycle segments are imported. The whole working set and history
-        are then committed to the log atomically, and the old files are kept
-        byte-for-byte beside markers that make an older Manager refuse them.
-        """
+        """Load the working set from the production log (PERF-04-01), the
+        only Controller persistence. Legacy journals are never read."""
         if self.journal_path is None:
             return
-        directory = self.journal_path.parent / production_log.DIRECTORY_NAME
+        state_dir = self.journal_path.parent
+        try:
+            production_log.refuse_legacy_state(state_dir, self.journal_path)
+        except production_log.ProductionLogError as exc:
+            raise RuntimeError(f"Refusing to start: {exc}") from exc
+        directory = state_dir / production_log.DIRECTORY_NAME
         log = self.workflow.production_log
         if log is None or log.directory != directory or log.superseded:
             try:
@@ -595,191 +499,31 @@ class ProgrammingBatchCoordinator:
                 raise RuntimeError(
                     f"Production log is unrecoverable; refusing to start: {exc}") from exc
         self.production_log = log
-        path = self.journal_path
-        marker = production_log.is_retired_marker(path)
-        if marker and not log.has_migration(path.name):
-            raise RuntimeError("Production log is missing after migration; refusing to start "
-                               "(restore it, or reconcile the retired journal)")
         try:
-            migrate = log.check_legacy(path)
+            records = production_log.assemble_batches({
+                "batch": log.entities("batch"), "unit": log.entities("unit")})
         except production_log.ProductionLogError as exc:
-            raise RuntimeError(f"Refusing to start: {exc}") from exc
-        legacy_records: list[Any] = []
-        v2_records: list[Any] = []
-        if migrate:
-            schema, records = self._read_journal(path)
-            if schema == LEGACY_JOURNAL_SCHEMA:
-                self._legacy_path = path
-                self._v2_path = path.with_name(path.name + ".v2")
-                legacy_records = records
-                if self._v2_path.exists():
-                    _schema, v2_records = self._read_journal(self._v2_path)
-            else:
-                v2_records = records
-        else:
-            try:
-                v2_records = production_log.assemble_batches({
-                    "batch": log.entities("batch"), "unit": log.entities("unit")})
-            except production_log.ProductionLogError as exc:
-                raise RuntimeError(
-                    "Programming batch journal is unreadable; refusing to start") from exc
-        # Migrated on read, never refused: an interrupted attempt in a legacy
-        # record is exactly what the restart rule has to judge.
-        legacy = {}
-        for record in legacy_records:
-            batch = migrate_batch_record(record)
-            legacy[batch["batch_id"]] = batch
-        current = {record["batch_id"]: record for record in v2_records}
-        self._refuse_conflicting_identities(legacy, current)
+            raise RuntimeError(
+                "Programming batch journal is unreadable; refusing to start") from exc
+        # Batches interrupted by a restart are closed now, and their settled
+        # Cycles committed atomically with the working set they explain.
         self._staged_ledger = []
-        imported = 0
-        if migrate:
-            segments = self._v2_path.with_name(self._v2_path.name + ".cycles")
-            for batch_id in list(legacy) + [b for b in current if b not in legacy]:
-                for record in self._read_segment(segments / f"{batch_id}.jsonl"):
-                    self._staged_ledger.append((batch_id, record, True))
-                    imported += 1
-        for batch_id, batch in legacy.items():
-            if batch_id in current:
-                # Both files tell the same story; v2 owns it from here, and
-                # the legacy copy is not loaded twice.
-                continue
-            self._admit_loaded(batch)
-        for record in v2_records:
+        for record in records:
             self._admit_loaded(record)
-        migrations = None
-        if migrate:
-            migrations = {path.name: {
-                "sha256": production_log.file_sha256(path), "kind": "batch",
-                "records": len(legacy) + len(current), "cycle_records": imported,
-                **({"v2_sha256": production_log.file_sha256(self._v2_path)}
-                   if self._legacy_path is not None and self._v2_path.exists() else {})}}
         with self._lock:
             try:
-                self._persist_locked(migrations=migrations)
+                self._persist_locked()
             finally:
                 self._staged_ledger = None
             # Interrupted Batches were just closed from their held Runs and
             # journalled; a Run whose Batch is no longer active is consumed.
             self.workflow.release_lane_runs(active_owners={
                 b["batch_id"] for b in self._batches.values() if b.get("state") != "finished"})
-        if not marker:
-            v2_path = self._v2_path or path
-            for retired in (path, path.with_name(path.name + ".v2"),
-                            v2_path.with_name(v2_path.name + ".cycles"),
-                            path.with_name(path.name + ".cycles")):
-                production_log.retire_legacy(retired)
-        self._v2_path = path
-
-    @staticmethod
-    def _read_segment(path: Path) -> list[dict[str, Any]]:
-        """Complete records of a pre-PERF-04-01 Cycle segment (migration)."""
-        if not path.exists():
-            return []
-        records = []
-        for line in path.read_text(encoding="utf-8").splitlines():
-            try:
-                record = json.loads(line)
-            except ValueError:
-                continue  # a torn line from a crash mid-append is not a record
-            if isinstance(record, dict):
-                records.append(record)
-        return records
-
-    @staticmethod
-    def _transaction_identity(batch: Mapping[str, Any]) -> dict[str, Any]:
-        """What two records of one Batch must agree on to be the same Batch.
-
-        Timestamps and bookkeeping are left out; what is compared is the
-        transaction: which start admitted it, what it was aimed at, what it
-        concluded, and every Job identity and SAFE_OFF result underneath.
-        """
-        return {
-            "start_id": batch.get("start_id"),
-            "targets": batch.get("targets"),
-            "outcome": batch.get("outcome"),
-            "units": [{
-                "ppu_alias": unit.get("ppu_alias"), "site_id": unit.get("site_id"),
-                "outcome": unit.get("outcome"),
-                "attempts": [{key: attempt.get(key) for key in
-                              ("attempt", "plan_id", "run_id", "job_id",
-                               "job_binding_sha256", "outcome", "safe_off")}
-                             for attempt in unit.get("attempts") or []],
-            } for unit in batch.get("units") or []],
-        }
-
-    def _refuse_conflicting_identities(self, legacy: Mapping[str, Any],
-                                       current: Mapping[str, Any]) -> None:
-        """Fail closed on a transaction identity that cannot be proven.
-
-        Two journals may hold the same Batch - that is normal, and harmless
-        while they say the same thing. When they do not, there is no safe way
-        to pick a winner: preferring the later writer can bury an
-        ``OUTCOME_UNKNOWN`` that an operator still has to reconcile, and
-        preferring the older one can lose a Job that really ran. The same is
-        true of a start ID that two different Batches claim, since one start
-        admits at most one Batch. Either way the Manager refuses to start and
-        says exactly which identity it could not prove; an operator reconciles
-        it. Deleting the v2 journal is NOT the remedy - it holds real
-        transactions.
-        """
-        conflicts = []
-        for batch_id, record in current.items():
-            older = legacy.get(batch_id)
-            if older is not None and (self._transaction_identity(older)
-                                      != self._transaction_identity(record)):
-                conflicts.append(f"batch_id {batch_id} differs between the journals")
-        claimed: dict[str, str] = {}
-        for batch_id, record in list(legacy.items()) + list(current.items()):
-            start_id = record.get("start_id")
-            if start_id is None:
-                continue
-            if claimed.setdefault(start_id, batch_id) != batch_id:
-                conflicts.append(
-                    f"start_id {start_id} is claimed by {claimed[start_id]} and {batch_id}")
-        if conflicts:
-            raise RuntimeError(
-                "Programming batch journals disagree about a transaction identity; "
-                "refusing to start without reconciliation: " + "; ".join(sorted(conflicts)))
 
     def _admit_loaded(self, batch: dict[str, Any]) -> None:
-        # Old journals have no authoritative timing; never infer it from updates.
-        batch.setdefault("started_at", None)
-        batch.setdefault("finished_at", None)
-        ensure_cycle(batch)
-        self._restore_attempt_counters(batch)
         if batch.get("outcome") is None:
             self._close_interrupted(batch)
         self._batches[batch["batch_id"]] = batch
-
-    def _restore_attempt_counters(self, batch: dict[str, Any]) -> None:
-        """A record journalled before Batch Statistics v1 has no
-        ``attempts_archived``: count it once, at load, from its own cycle
-        segment. Archived attempts are those of every ``blocked_dispatch``
-        record and of every settled Cycle other than the current one (whose
-        attempts are still held in the unit). Never repeated per read."""
-        units = [unit for unit in batch.get("units") or []
-                 if "attempts_archived" not in unit["cycle"]]
-        if not units:
-            return
-        records = self._ledger_records(batch["batch_id"])
-        for unit in units:
-            cycle = unit["cycle"]
-            # A crash after a segment append and before the main write leaves
-            # those attempts in the unit too: they are not archived yet.
-            held = {attempt.get("plan_id") for attempt in unit.get("attempts") or []}
-
-            def archived(record: Mapping[str, Any]) -> bool:
-                if (record.get("ppu_alias") != unit["ppu_alias"]
-                        or record.get("site_id") != unit["site_id"]):
-                    return False
-                if any(a.get("plan_id") in held for a in record.get("attempts") or []):
-                    return False
-                return (record.get("type") == "blocked_dispatch"
-                        or (record.get("type") == "cycle"
-                            and record.get("cycle_id") != cycle.get("cycle_id")))
-            cycle["attempts_archived"] = sum(
-                len(record.get("attempts") or []) for record in records if archived(record))
 
     def _close_interrupted(self, batch: dict[str, Any]) -> None:
         """A Batch the Manager was stopped in: decide from the run journal,
@@ -839,12 +583,9 @@ class ProgrammingBatchCoordinator:
                                          batch.get("reason") or "MANAGER_RESTARTED"),
                      finished_at=self._terminal_time(batch), updated_at=_now())
 
-    def _persist_locked(self, *, migrations: Mapping[str, Any] | None = None) -> None:
+    def _persist_locked(self) -> None:
         try:
-            if migrations:
-                self._write_journal_locked(migrations=migrations)
-            else:
-                self._write_journal_locked()
+            self._write_journal_locked()
             if self.invalidations is not None:
                 self.invalidations.publish("batch")
         except Exception as exc:
@@ -853,15 +594,14 @@ class ProgrammingBatchCoordinator:
                 self.workflow._control_failure = self._control_failure
             raise
 
-    def _write_journal_locked(self, *, migrations: Mapping[str, Any] | None = None) -> None:
+    def _write_journal_locked(self) -> None:
         """Append what changed in the retained Batches to the production log.
 
         Each Batch is stored as its head and one record per Site unit, and
         only changed fields are written (PERF-04-01); the retention rule is
         unchanged. A pruned Batch leaves the working set, never the history.
         """
-        owned = [batch for batch in self._batches.values()
-                 if batch["batch_id"] not in self._legacy_ids]
+        owned = list(self._batches.values())
         kept = sorted((b for b in owned if b["outcome"] not in (None, "OUTCOME_UNKNOWN")),
                       key=lambda b: b["created_at"])[-MAX_BATCHES_RETAINED:]
         kept += [b for b in owned if b["outcome"] in (None, "OUTCOME_UNKNOWN")]
@@ -886,7 +626,7 @@ class ProgrammingBatchCoordinator:
             heads[batch["batch_id"]] = head
             units.update(parts)
         self.production_log.sync({"batch": heads, "unit": units},
-                                 ledger=self._staged_ledger or (), migrations=migrations)
+                                 ledger=self._staged_ledger or ())
         if self._staged_ledger is not None:
             self._staged_ledger = []
 
@@ -919,31 +659,12 @@ class ProgrammingBatchCoordinator:
 
     def _read_history(self, predicate: Callable[[Mapping[str, Any], str | None], bool], *,
                       day: str | None = None) -> list[dict[str, Any]]:
-        """Production History records, oldest first: records archived before
-        the production log existed (read-only), then the log's."""
-        if self.journal_path is None:
+        """Production History records from the production log, oldest first."""
+        if self.production_log is None:
             return []
-        records = []
-        legacy = self.journal_path.parent / "programming-history" / "records"
-        for archive in ([legacy / f"{day}.jsonl"] if day is not None
-                        else sorted(legacy.glob("????-??-??.jsonl")) if legacy.is_dir() else []):
-            if not archive.exists():
-                continue
-            with archive.open() as stream:
-                for line in stream:
-                    if not line.endswith("\n"):
-                        continue
-                    try:
-                        record = json.loads(line)
-                    except ValueError:
-                        continue
-                    if isinstance(record, dict) and predicate(record, None):
-                        records.append(record)
-        if self.production_log is not None:
-            days = production_log.day_files(day) if day is not None else None
-            records.extend(entry["data"] for entry in self.production_log.history(
-                lambda entry: predicate(entry["data"], entry.get("at")), days=days))
-        return records
+        days = production_log.day_files(day) if day is not None else None
+        return [entry["data"] for entry in self.production_log.history(
+            lambda entry: predicate(entry["data"], entry.get("at")), days=days)]
 
     def controller_history(self, day: str, offset: int = 0, limit: int = 100) -> dict[str, Any]:
         try:

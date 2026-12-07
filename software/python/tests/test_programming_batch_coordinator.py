@@ -377,10 +377,10 @@ def test_manager_restart_never_resubmits_and_closes_the_batch_conservatively(tmp
     assert gateway.posts == [] and gateway2.posts == []
 
 
-def test_unreadable_batch_journal_refuses_to_start(tmp_path):
+def test_a_batch_journal_file_is_never_read_and_refuses_to_start(tmp_path):
     (tmp_path / "batches.json").write_text("{not json")
     _b, workflow, _g = rig(tmp_path / "w")
-    with pytest.raises(RuntimeError, match="journal is unreadable"):
+    with pytest.raises(RuntimeError, match="PRODUCTION_LOG_LEGACY_STATE"):
         ProgrammingBatchCoordinator(workflow, journal_path=tmp_path / "batches.json")
 
 

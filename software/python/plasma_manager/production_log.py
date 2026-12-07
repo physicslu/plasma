@@ -57,14 +57,17 @@ DEFAULT_MIN_FREE_BYTES = 256 * 1024 * 1024
 CONSOLE_CAPACITY = 2000
 CATEGORIES = ("USR", "NET", "DAT", "PPU", "SYS")
 SEVERITIES = ("INFO", "WARN", "ERROR")
-ENTITY_KINDS = ("run", "start", "batch", "unit", "index", "migration")
+ENTITY_KINDS = ("run", "start", "batch", "unit", "index")
 #: Production History: Cycle History, other Batch history, full evidence.
 HISTORY_KINDS = ("ledger", "history", "transaction")
 FILE_RE = re.compile(r"^(\d{8})_(\d{6})(?:_(\d{2,6}))?\.jsonl$")
-RETIRED_SUFFIX = ".pre-production-log"
-#: Not JSON on purpose: a Manager from before PERF-04-01 refuses to start on
-#: it ("journal is unreadable") instead of trusting a stale working set.
-RETIRED_MARKER = b"PLASMA-PRODUCTION-LOG-MIGRATED v1\n"
+#: Controller state written before the production log (Run/Start and Batch
+#: journals, Cycle segments, Production History archive) and the leftovers of
+#: a pre-release migration. None is read: their presence refuses start-up.
+LEGACY_STATE = ("bundle-programming-runs.json", "programming-batches.json",
+                "programming-batches.json.v2", "programming-batches.json.cycles",
+                "programming-batches.json.v2.cycles", "programming-history")
+LEGACY_SUFFIX = ".pre-production-log"
 
 
 class ProductionLogError(RuntimeError):
@@ -774,32 +777,6 @@ class ProductionLog:
         with self._lock:
             return copy.deepcopy(self._state.get(kind, {}))
 
-    def has_migration(self, name: str) -> bool:
-        with self._lock:
-            return name in self._state.get("migration", {})
-
-    def check_legacy(self, path: Path) -> bool:
-        """Whether the pre-PERF-04-01 journal at ``path`` still needs migrating.
-
-        A journal already migrated whose bytes are unchanged is only a crash
-        between the migration commit and its retirement (retire it again). A
-        migrated journal that CHANGED afterwards was written by an older
-        Manager behind this log (an unsupported rollback): neither copy can
-        be trusted to be newer, so the Manager refuses to start.
-        """
-        if not path.exists() or is_retired_marker(path):
-            return False
-        with self._lock:
-            migration = self._state.get("migration", {}).get(path.name)
-        if migration is None:
-            return True
-        if file_sha256(path) != migration.get("sha256"):
-            raise ProductionLogError(
-                "PRODUCTION_LOG_LEGACY_CHANGED",
-                f"{path.name} changed after it was migrated into the production log; "
-                "reconcile it before starting this Manager")
-        return False
-
     # --------------------------------------------------------------- writes
     def _notice(self, category: str, severity: str, message: str,
                 **data: Any) -> dict[str, Any]:
@@ -852,7 +829,6 @@ class ProductionLog:
 
     def sync(self, entities: Mapping[str, Mapping[str, Mapping[str, Any]]], *,
              ledger: Iterable[tuple[str, Mapping[str, Any]]] = (),
-             migrations: Mapping[str, Mapping[str, Any]] | None = None,
              evidence: Mapping[str, Any] | None = None) -> int:
         """Make the durable working set of these kinds equal to ``entities``.
 
@@ -902,10 +878,6 @@ class ProductionLog:
                 if batch_id in self._state.get("index", {}):
                     pending.append({"kind": "index", "key": batch_id, "op": "drop",
                                     "category": "DAT", "severity": "INFO"})
-            for name, data in (migrations or {}).items():
-                pending.append({"kind": "migration", "key": name, "op": "put", "data": dict(data),
-                                "category": "SYS", "severity": "INFO",
-                                "message": f"MIGRATED · {name} · {data.get('records', 0)} records"})
             if evidence is not None:
                 pending.append(self._transaction_entry(evidence))
             ledger = list(ledger)
@@ -966,18 +938,12 @@ class ProductionLog:
     def _ledger_records(self, ledger: Iterable[tuple[str, Mapping[str, Any]]]
                         ) -> list[dict[str, Any]]:
         out = []
-        for entry in ledger:
-            batch_id, record = entry[0], entry[1]
+        for batch_id, record in ledger:
             data = dict(record)
             data["record_id"] = record_digest(record)
             severity, message = _ledger_message(data)
             framed = {"kind": "ledger", "key": batch_id, "category": "DAT",
                       "severity": severity, "message": message, "data": data}
-            if len(entry) > 2 and entry[2]:
-                # Imported from a pre-PERF-04-01 Cycle segment: Cycle History
-                # only - its Production History copy is the legacy archive.
-                framed["migrated"] = True
-                framed.pop("message")
             out.append(framed)
         return out
 
@@ -1454,7 +1420,7 @@ class ProductionLog:
             try:
                 limit = active_size if name == active else None
                 for _offset, _length, record in _resolving(self.directory / name, limit=limit):
-                    if (record.get("kind") in HISTORY_KINDS and not record.get("migrated")
+                    if (record.get("kind") in HISTORY_KINDS
                             and predicate(record)):
                         yield record
             except FileNotFoundError:
@@ -1474,45 +1440,24 @@ def day_files(day: str) -> list[str]:
     return [start.strftime("%Y%m%d"), (start + timedelta(days=1)).strftime("%Y%m%d")]
 
 
-def retire_legacy(path: Path) -> Path | None:
-    """Keep a migrated legacy file byte-for-byte, and fence older Managers.
+def refuse_legacy_state(state_dir: Path, *journal_paths: Path) -> None:
+    """Fail closed on Controller state this Manager does not read.
 
-    The original is renamed (never rewritten or deleted) and a non-JSON
-    marker takes its place, so a Manager from before PERF-04-01 refuses to
-    start instead of trusting a stale working set.
+    A pre-production-log journal, Cycle segment or history archive is never
+    migrated, rewritten or deleted here: starting beside it would silently
+    present an empty production state. The operator reconciles it with the
+    Manager that wrote it, then moves it out of the state directory.
     """
-    if not path.exists() and not path.is_symlink():
-        return None
-    if is_retired_marker(path):
-        return None
-    target = path.with_name(path.name + RETIRED_SUFFIX)
-    counter = 0
-    while target.exists() or target.is_symlink():
-        counter += 1
-        target = path.with_name(f"{path.name}{RETIRED_SUFFIX}.{counter}")
-    os.rename(path, target)
-    _fsync_directory(path.parent)
-    if not target.is_dir():
-        _atomic_write(path, RETIRED_MARKER + _dumps({"retired_to": target.name}) + b"\n")
-    return target
-
-
-def is_retired_marker(path: Path) -> bool:
-    try:
-        if not path.is_file():
-            return False
-        with path.open("rb") as stream:
-            return stream.read(len(RETIRED_MARKER)) == RETIRED_MARKER
-    except OSError:
-        return False
-
-
-def file_sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
+    names = set(LEGACY_STATE) | {Path(path).name for path in journal_paths}
+    found = sorted(name for name in names if (state_dir / name).exists()
+                   or (state_dir / name).is_symlink())
+    found += sorted(path.name for path in state_dir.glob(f"*{LEGACY_SUFFIX}*"))
+    if found:
+        raise ProductionLogError(
+            "PRODUCTION_LOG_LEGACY_STATE",
+            f"legacy Controller state in {state_dir}: {', '.join(found)}; it is not "
+            "migrated - reconcile it with the Manager that wrote it, then move it "
+            "out of the state directory")
 
 
 RUN_JOURNAL_SCHEMA = "plasma.manager.bundle-programming-journal.v1"

@@ -213,8 +213,10 @@ def test_corrupt_journal_refuses_to_start_the_manager_workflow(tmp_path, content
     workflow, coord, gateway = ops_workflow(tmp_path)
     lost_read_start(workflow)
     (tmp_path / "runs.json").write_text(content)
-    with pytest.raises(RuntimeError):
+    # A journal file is never read (production log only): it refuses start-up.
+    with pytest.raises(RuntimeError, match="PRODUCTION_LOG_LEGACY_STATE"):
         make(tmp_path, coordinator=coord, gateway=gateway)
+    assert (tmp_path / "runs.json").read_text() == content
 
 
 def edit_journal(tmp_path, mutate):

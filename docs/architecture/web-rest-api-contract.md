@@ -332,8 +332,8 @@ History, Production History, transaction evidence and the Run/Batch working
 set are one append-only, Controller-local production log:
 `production-log/YYYYMMDD_HHMMSS.jsonl` (UTC; 64 MiB default per file,
 configurable; new file at Manager start, UTC day change, size limit or user
-request). Records written before PERF-04-01 stay readable in the read-only
-`programming-history/records/YYYY-MM-DD.jsonl` archive. These files are
+request). Pre-PERF-04-01 journals and the `programming-history/` archive
+are not read; their presence refuses Manager start-up. These files are
 independent of Batch working-set pruning and PPU Receipt retention. The Log
 Window can load historical dates from `GET /api/programming/history?date=YYYY-MM-DD&offset=0&limit=200`;
 existing per-Batch `/cycles` queries fall back to history after the Batch

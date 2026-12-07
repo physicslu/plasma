@@ -838,16 +838,7 @@ def test_t13_restart_keeps_cumulative_attempts_and_history(tmp_path):
     after = restarted.status_batch(s.batch_id)["batch"]["cycles"]
     assert after == before
     assert history(restarted, s.batch_id) == history_before
-    # A journal written before Batch Statistics v1 has no archive counter:
-    # it is rebuilt once, at load, from the Batch's own Cycle History.
-    path = tmp_path / "batches.json"
-    data = stored_journal(path)
-    for unit in next(b for b in data["batches"] if b["batch_id"] == s.batch_id)["units"]:
-        del unit["cycle"]["attempts_archived"]
-    store_journal(path, data)
-    migrated = reload(s).status_batch(s.batch_id)["batch"]
-    assert migrated["cycles"] == before
-    assert [u["cycle"]["attempts"] for u in migrated["units"]] == [6, 5]
+    assert [u["cycle"]["attempts"] for u in restarted.status_batch(s.batch_id)["batch"]["units"]] == [6, 5]
 
 
 def test_restart_mid_session_counts_archived_and_live_attempts_once(tmp_path):

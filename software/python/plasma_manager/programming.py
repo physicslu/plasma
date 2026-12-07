@@ -490,47 +490,22 @@ class BundleProgrammingWorkflow:
 
     # ------------------------------------------------------------------ journal
     def _load_journal(self) -> None:
-        """Load the working set from the production log (PERF-04-01).
-
-        A Run/Start journal written before the production log existed is
-        migrated once: loaded with the same validation, written to the log
-        as one atomic commit, then kept byte-for-byte beside a marker that
-        makes an older Manager refuse to start on it.
-        """
+        """Load the working set from the production log (PERF-04-01), the
+        only Controller persistence. Legacy journals are never read."""
         if self.journal_path is None:
             return
+        try:
+            production_log.refuse_legacy_state(self.journal_path.parent, self.journal_path)
+        except production_log.ProductionLogError as exc:
+            raise RuntimeError(f"Refusing to start: {exc}") from exc
         try:
             log = production_log.ProductionLog(
                 self.journal_path.parent / production_log.DIRECTORY_NAME)
         except production_log.ProductionLogError as exc:
             raise RuntimeError(f"Production log is unrecoverable; refusing to start: {exc}") from exc
         self.production_log = log
-        legacy = self.journal_path
-        marker = production_log.is_retired_marker(legacy)
-        if marker and not log.has_migration(legacy.name):
-            raise RuntimeError("Production log is missing after migration; refusing to start "
-                               "(restore it, or reconcile the retired journal)")
-        try:
-            migrate = log.check_legacy(legacy)
-        except production_log.ProductionLogError as exc:
-            raise RuntimeError(f"Refusing to start: {exc}") from exc
-        if migrate:
-            try:
-                data = json.loads(legacy.read_text(encoding="utf-8"))
-            except (OSError, ValueError) as exc:
-                raise RuntimeError(
-                    "Bundle programming journal is unreadable; refusing to start") from exc
-        else:
-            data = {"runs": list(log.entities("run").values()),
-                    "starts": list(log.entities("start").values())}
-        self._load_records(data)
-        if migrate:
-            with self._lock:
-                self._write_journal_locked(migrations={legacy.name: {
-                    "sha256": production_log.file_sha256(legacy), "kind": "run",
-                    "records": len(self._runs) + len(self._starts)}})
-        if legacy.exists() and not marker:
-            production_log.retire_legacy(legacy)
+        self._load_records({"runs": list(log.entities("run").values()),
+                            "starts": list(log.entities("start").values())})
 
     def _load_records(self, data: Any) -> None:
         try:
@@ -576,8 +551,7 @@ class BundleProgrammingWorkflow:
             self._journal_failure = f"RUN_JOURNAL_{type(exc).__name__}"
             raise
 
-    def _write_journal_locked(self, *, migrations: Mapping[str, Any] | None = None,
-                              evidence: Mapping[str, Any] | None = None) -> None:
+    def _write_journal_locked(self, *, evidence: Mapping[str, Any] | None = None) -> None:
         protected = [r for r in self._runs.values() if r.outcome is None
                      or r.outcome == "OUTCOME_UNKNOWN" or r.lane_held
                      or (isinstance(r.receipt, dict)
@@ -609,7 +583,7 @@ class BundleProgrammingWorkflow:
         self.production_log.sync({
             "run": {r.run_id: r.journal_dict() for r in runs},
             "start": {s["start_id"]: _journal_start(s) for s in starts[-MAX_STARTS_RETAINED:]},
-        }, migrations=migrations, evidence=evidence)
+        }, evidence=evidence)
         self._forget_unretained_runs_locked(retained_runs)
 
     def storage_refusal(self) -> str | None:
