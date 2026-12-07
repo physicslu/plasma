@@ -381,7 +381,11 @@ BLOCKED (nothing ran; never UNKNOWN, never resubmitted).
 `replay-floor.json` in the PPU output root is the durable, never-decreasing
 admission floor. Periodic maintenance raises it to
 `min(PPU now, newest admitted Job-ID ts) − 900 s`, fsyncs it, and only then
-removes records below it. Using the newest ID that both clocks agreed on means
+removes records below it. "Admitted" means durably admitted: an ID counts only
+once its `job_state.json` is written (restart rebuilds it from persisted records
+only), so an ID that passed the window but was then refused (duplicate,
+backpressure, Reservation, route) or failed to persist never moves the floor
+(PERF-04-03R CR04). Using the newest ID that both clocks agreed on means
 a lone PPU clock jump cannot advance the floor; a clock rollback or restart
 cannot lower it, so a removed ID is never admissible again. An unreadable floor
 fails closed. Only ACK-confirmed receipts/tombstones are removed (atomic rename
@@ -392,7 +396,33 @@ window of Jobs instead of growing with lifetime production.
 
 Submission expiry does not change the historical query contract: PPU Status by
 Job ID reads the runtime registry; an exact-ID Receipt below the floor answers
-410 `receipt_expired` like any retired receipt; a repeated evidence ACK for such
-an ID is idempotent (it was removed only after this PPU recorded a verified
-ACK). Clock correction itself remains the best-effort PR #1525 pre-start sync
+410 `receipt_expired` like any retired receipt. The evidence ACK response carries
+`evidence_ack`: `ACKNOWLEDGED` (this PPU holds and verified the ACK, idempotent)
+or `EXPIRED` — the ID is below the floor with no PPU record, so it can never run
+again and nothing is left to release, but this proves neither that it ran here
+nor that an ACK was ever recorded (PERF-04-03R CR02). The Manager ends its
+Lost-ACK retry on either and keeps the value in the receipt (`evidence_ack`), so
+an EXPIRED ACK is never reported as a PPU-verified one; no per-ID history is kept.
+
+**Runtime rollback guard (PERF-04-03R CR01).** A Runtime without replay-floor
+support only knows the exact-ID directories, so once records are pruned it
+would re-admit their IDs. Before the first prune the Runtime durably writes
+`{"state":"RECOVERY_REQUIRED","reason":"REPLAY_FLOOR_RUNTIME_REQUIRED","unproven_job_ids":[]}`
+to the existing `ppu-resource-reservation.json` and prunes nothing if it cannot.
+Every Runtime since WO-2 F2 M3 isolates itself on that record (no Job, Package
+Action or quiesce; Status/Receipt/ACK and explicit local recovery unchanged); a
+floor-capable Runtime reads it as no Reservation and, once a floor exists,
+restores it after Reservation release or recovery instead of deleting the file. Recovery from a rollback is to reinstall a floor-capable release
+(root installer); clearing the record with `recover_resource_reservation` on an
+older Runtime is an explicit operator override that re-opens pruned IDs there.
+Runtimes older than WO-2 F2 M3 ignore the file and are not protected.
+
+**Legacy Package Action IDs (PERF-04-03R CR03).** The trusted root Package Action
+keeps its 32-hex ID and permanent tombstone. Its Owner Operation Authorization
+(`asset.execute`) binds the 32-hex `transaction_id` but carries no issue time or
+expiry (valid until the pairing credential rotates) and the C-2 launch journal
+is also a permanent per-ID record, so no bounded lifecycle exists to expire it;
+migrating to the timestamp ID would change the Owner Authorization wire
+contract. These root-operator actions are manual and rare, so their tombstones
+are not a capacity risk. Clock correction itself remains the best-effort PR #1525 pre-start sync
 ([pre-start time sync](pre-start-time-sync-v1.md)); no time service is added.

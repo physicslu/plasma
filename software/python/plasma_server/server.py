@@ -288,14 +288,14 @@ class PlasmaServer:
             if metadata["ppu_id"] != self.config.ppu.id:
                 raise PlasmaError(ErrorCode.INVALID_ARGUMENT, "PPU ACK identity mismatch")
             try:
-                self.manager.output.acknowledge_evidence(
+                ack = self.manager.output.acknowledge_evidence(
                     metadata["ppu_id"], metadata["site_id"], metadata["job_id"],
                     verified_outcome=metadata["verified_outcome"],
                     safe_off_verified=metadata["safe_off_verified"],
                     debug_evidence_sha256=metadata["debug_evidence_sha256"])
             except (OSError, ValueError, KeyError, TypeError) as exc:
                 raise PlasmaError(ErrorCode.INVALID_ARGUMENT, "invalid evidence ACK") from exc
-            return self._success({})
+            return self._success({"evidence_ack": ack})
 
         if metadata.get("message_type") == "resource_reservation":
             if (frame.binary or frame.map_data

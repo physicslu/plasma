@@ -72,11 +72,12 @@ def read_replay_floor(root: Path) -> float:
     return float(floor)
 
 
-def replay_record_pruned(root: Path, job_id: str) -> bool:
+def replay_expired(root: Path, job_id: str) -> bool:
     """True when a canonical Job ID is below the floor and holds no PPU record.
 
-    Such an ID can never be admitted again; any record it had was a
-    Manager-ACKed tombstone, so its Receipt is gone (410) and an ACK is moot.
+    Such an ID can never be admitted again and this PPU holds nothing for it:
+    its Receipt is gone (410). This proves neither that it ever ran here nor
+    that a Manager ACK was ever recorded -- only that it is expired.
     """
     stamp = job_id_timestamp(job_id)
     return (stamp is not None and not (root / job_id).exists()
@@ -228,6 +229,9 @@ class OutputManager:
     abnormal_ttl_days: float = 30
     max_receipts: int = 10000
     max_storage_bytes: int = 1024 * 1024 * 1024
+    # Durably isolates a Runtime without replay-floor support (rollback) before
+    # any record is pruned; True only when that guard is on disk. None: never prune.
+    replay_guard: Any = field(default=None, repr=False, compare=False)
     # PERF-04-03 timestamp replay window for canonical Job IDs. The Manager
     # mints the ID immediately before one submit and never resends it, so the
     # window only needs Controller->PPU latency plus clock skew.
@@ -275,8 +279,10 @@ class OutputManager:
                               recoverable=True, context={
                                   "job_id_admission": reason, "job_id_utc": int(stamp),
                                   "ppu_utc": int(now), "replay_floor_utc": int(floor)})
-        # Two clocks agreed on this ID: it may advance the floor later.
-        self._newest = max(self._newest, stamp)
+
+    def _note_admitted(self, job_id: str) -> None:
+        # Only a durably admitted ID (both clocks agreed) may advance the floor.
+        self._newest = max(self._newest, job_id_timestamp(job_id) or 0.0)
 
     def _advance_replay_floor(self, now: float) -> float:
         """Persist the floor BEFORE any record below it is pruned.
@@ -308,6 +314,7 @@ class OutputManager:
     def write_state(self, job_id: str, data: dict[str, Any]) -> Path:
         path = self.job_directory(job_id) / "job_state.json"
         atomic_write_json(path, data)
+        self._note_admitted(job_id)
         return path
 
     def write_result(self, result: JobResult) -> Path:
@@ -317,7 +324,7 @@ class OutputManager:
 
     def terminal_receipt(self, job_id: str) -> dict[str, Any]:
         directory = self.job_directory(job_id)
-        if (directory / "retired-receipt.json").is_file() or replay_record_pruned(self.root, job_id):
+        if (directory / "retired-receipt.json").is_file() or replay_expired(self.root, job_id):
             raise ValueError("receipt expired; replay protection is retained")
         state = json.loads((directory / "job_state.json").read_text())
         result = json.loads((directory / "result.json").read_text())
@@ -355,7 +362,9 @@ class OutputManager:
 
     def acknowledge_evidence(self, ppu_id: str, site_id: int, job_id: str, *,
                              verified_outcome: str, safe_off_verified: bool,
-                             debug_evidence_sha256: str) -> None:
+                             debug_evidence_sha256: str) -> str:
+        """Record a verified Manager ACK: ACKNOWLEDGED, or EXPIRED when the ID
+        is below the replay floor with no record (unverifiable, never re-run)."""
         validate_site_id(site_id)
         if (verified_outcome not in {"PASS", "FAIL"} or safe_off_verified is not True
                 or not isinstance(debug_evidence_sha256, str)
@@ -366,13 +375,13 @@ class OutputManager:
                     "verified_outcome": verified_outcome, "safe_off_verified": True,
                     "debug_evidence_sha256": debug_evidence_sha256}
         directory = self.job_directory(job_id)
-        if replay_record_pruned(self.root, job_id):
-            return  # pruned only after this PPU recorded a verified ACK
+        if replay_expired(self.root, job_id):
+            return "EXPIRED"  # nothing left to release; not proof of an earlier ACK
         retired = directory / "retired-receipt.json"
         if retired.exists():
             if json.loads(retired.read_text()).get("ack") != expected:
                 raise ValueError("retired receipt ACK conflict")
-            return
+            return "ACKNOWLEDGED"
         job = self.terminal_receipt(job_id)
         if job["site_id"] != site_id or (job.get("job_binding") or {}).get("ppu_id") != ppu_id:
             raise ValueError("terminal evidence ACK identity mismatch")
@@ -382,8 +391,9 @@ class OutputManager:
         if marker.exists():
             if json.loads(marker.read_text()) != expected:
                 raise ValueError("terminal evidence ACK conflict")
-            return
+            return "ACKNOWLEDGED"
         atomic_write_json(marker, expected)
+        return "ACKNOWLEDGED"
 
     def pending_evidence_ids(self) -> list[str]:
         """Persisted receipts without a valid Manager ACK (O(live receipts))."""
@@ -448,7 +458,11 @@ class OutputManager:
                     if name.startswith(PRUNING_PREFIX):
                         shutil.rmtree(directory)  # finish a prune interrupted by a crash
                         continue
-                    self._newest = max(self._newest, job_id_timestamp(name) or 0.0)
+                    stamp = job_id_timestamp(name) or 0.0
+                    if stamp > self._newest and (name in self._retired
+                            or (directory / "job_state.json").is_file()
+                            or (directory / "retired-receipt.json").is_file()):
+                        self._newest = stamp  # durably admitted records only
                     if name in self._retired:
                         retired[name] = self._retired[name]
                         continue
@@ -490,8 +504,18 @@ class OutputManager:
             self._index_receipts()
         # Only periodic maintenance moves the durable floor (not per admission).
         floor = self.replay_floor() if admission else self._advance_replay_floor(now)
+        guard: list[bool] = []
+
+        def may_prune() -> bool:
+            # Asked lazily, once: nothing is isolated unless a record is pruned.
+            if not guard:
+                guard.append(floor > 0 and self.replay_guard is not None
+                             and self.replay_guard() is True)
+            return guard[0]
+
         if not admission:
-            for name in [n for n in self._retired if (job_id_timestamp(n) or floor) < floor]:
+            below = [n for n in self._retired if (job_id_timestamp(n) or floor) < floor]
+            for name in below if below and may_prune() else ():
                 self._prune(name)  # ACK-confirmed tombstone no longer needed
                 del self._retired[name]
         candidates, count = [], 0
@@ -526,7 +550,7 @@ class OutputManager:
             if not expired and not pressure:
                 continue
             before = sum(child.stat().st_size for child in directory.iterdir())
-            if (job_id_timestamp(directory.name) or floor) < floor:
+            if (job_id_timestamp(directory.name) or floor) < floor and may_prune():
                 # The durable floor already rejects this ID: no tombstone needed.
                 used -= self._tree_bytes(directory)
                 self._prune(directory.name)
