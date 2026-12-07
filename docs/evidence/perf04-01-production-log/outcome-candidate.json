@@ -1,0 +1,223 @@
+{
+ "source_sha": "2069044754caca5c87c2842621807459b6c06090",
+ "source_dirty": "",
+ "harness_sha256": "249e8afa2a406d756681cc0d93ede37fa7659ba1a8c90bfde8ff12cbba4ac49c",
+ "scenarios": {
+  "PASS": {
+   "batch_outcome": "PASS",
+   "reason": null,
+   "attempts": 1,
+   "journal_write_calls": 19,
+   "persistent_bytes": 41243,
+   "production_log_serialized_bytes": 40783,
+   "production_log_write_calls": 20,
+   "production_log_fsync_calls": 20,
+   "production_log_bytes_written": 40783,
+   "production_log_records": 28,
+   "production_log_rotations": 0,
+   "serialized_bytes": 40783,
+   "trace": [
+    {
+     "attempt": 1,
+     "outcome": "PASS",
+     "reason": null,
+     "job_id": "job-20261207-051624-798619ca",
+     "run_id": "9a9c0e65edf41c43f40c3d1f684ca6ee",
+     "safe_off": true,
+     "retry": null
+    }
+   ],
+   "history_kinds": [
+    "ledger",
+    "transaction"
+   ],
+   "history_severities": [
+    "INFO",
+    "INFO"
+   ]
+  },
+  "FAIL": {
+   "batch_outcome": "FAIL",
+   "reason": "JOB_NOT_SUCCESS",
+   "attempts": 1,
+   "journal_write_calls": 20,
+   "persistent_bytes": 42492,
+   "production_log_serialized_bytes": 42032,
+   "production_log_write_calls": 21,
+   "production_log_fsync_calls": 21,
+   "production_log_bytes_written": 42032,
+   "production_log_records": 29,
+   "production_log_rotations": 0,
+   "serialized_bytes": 42032,
+   "trace": [
+    {
+     "attempt": 1,
+     "outcome": "FAIL",
+     "reason": "JOB_NOT_SUCCESS",
+     "job_id": "job-20261207-051624-f878331f",
+     "run_id": "b71376aa531110e0033ce39a82bb7746",
+     "safe_off": true,
+     "retry": {
+      "decision": "NO_RETRY",
+      "eligible": true,
+      "reason": "DEFINITE_FAIL_SAFE_OFF_VERIFIED"
+     }
+    }
+   ],
+   "history_kinds": [
+    "ledger",
+    "transaction"
+   ],
+   "history_severities": [
+    "WARN",
+    "WARN"
+   ]
+  },
+  "FAIL_RETRY_PASS": {
+   "batch_outcome": "PASS",
+   "reason": null,
+   "attempts": 2,
+   "journal_write_calls": 31,
+   "persistent_bytes": 76694,
+   "production_log_serialized_bytes": 76234,
+   "production_log_write_calls": 32,
+   "production_log_fsync_calls": 32,
+   "production_log_bytes_written": 76234,
+   "production_log_records": 45,
+   "production_log_rotations": 0,
+   "serialized_bytes": 76234,
+   "trace": [
+    {
+     "attempt": 1,
+     "outcome": "FAIL",
+     "reason": "JOB_NOT_SUCCESS",
+     "job_id": "job-20261207-051624-43ddaee2",
+     "run_id": "5e4d01baaf25969b4f17e44b18fd78d9",
+     "safe_off": true,
+     "retry": {
+      "decision": "RETRY",
+      "eligible": true,
+      "reason": "DEFINITE_FAIL_SAFE_OFF_VERIFIED"
+     }
+    },
+    {
+     "attempt": 2,
+     "outcome": "PASS",
+     "reason": null,
+     "job_id": "job-20261207-051624-ecd24552",
+     "run_id": "d136eacec47264aed36539c7572783f7",
+     "safe_off": true,
+     "retry": null
+    }
+   ],
+   "history_kinds": [
+    "ledger",
+    "transaction",
+    "transaction"
+   ],
+   "history_severities": [
+    "WARN",
+    "INFO",
+    "INFO"
+   ]
+  },
+  "RETRY_EXHAUSTED": {
+   "batch_outcome": "FAIL",
+   "reason": "RETRY_LIMIT_EXHAUSTED",
+   "attempts": 3,
+   "journal_write_calls": 44,
+   "persistent_bytes": 117570,
+   "production_log_serialized_bytes": 117110,
+   "production_log_write_calls": 45,
+   "production_log_fsync_calls": 45,
+   "production_log_bytes_written": 117110,
+   "production_log_records": 63,
+   "production_log_rotations": 0,
+   "serialized_bytes": 117110,
+   "trace": [
+    {
+     "attempt": 1,
+     "outcome": "FAIL",
+     "reason": "JOB_NOT_SUCCESS",
+     "job_id": "job-20261207-051625-89cbab8a",
+     "run_id": "16e6aeb60a3ee4c03581512e0459eb55",
+     "safe_off": true,
+     "retry": {
+      "decision": "RETRY",
+      "eligible": true,
+      "reason": "DEFINITE_FAIL_SAFE_OFF_VERIFIED"
+     }
+    },
+    {
+     "attempt": 2,
+     "outcome": "FAIL",
+     "reason": "JOB_NOT_SUCCESS",
+     "job_id": "job-20261207-051625-1638d2c5",
+     "run_id": "e87674f386e4f2266bc27168eb49312c",
+     "safe_off": true,
+     "retry": {
+      "decision": "RETRY",
+      "eligible": true,
+      "reason": "DEFINITE_FAIL_SAFE_OFF_VERIFIED"
+     }
+    },
+    {
+     "attempt": 3,
+     "outcome": "FAIL",
+     "reason": "JOB_NOT_SUCCESS",
+     "job_id": "job-20261207-051625-b5291dee",
+     "run_id": "96455428042fd9cf111f8ccbe59f271d",
+     "safe_off": true,
+     "retry": {
+      "decision": "NO_RETRY",
+      "eligible": true,
+      "reason": "DEFINITE_FAIL_SAFE_OFF_VERIFIED"
+     }
+    }
+   ],
+   "history_kinds": [
+    "ledger",
+    "transaction",
+    "transaction",
+    "transaction"
+   ],
+   "history_severities": [
+    "WARN",
+    "WARN",
+    "WARN",
+    "WARN"
+   ]
+  },
+  "OUTCOME_UNKNOWN": {
+   "batch_outcome": "OUTCOME_UNKNOWN",
+   "reason": "JOB_SUBMISSION_OUTCOME_UNKNOWN_DO_NOT_RESUBMIT",
+   "attempts": 1,
+   "journal_write_calls": 14,
+   "persistent_bytes": 15542,
+   "production_log_serialized_bytes": 15082,
+   "production_log_write_calls": 15,
+   "production_log_fsync_calls": 15,
+   "production_log_bytes_written": 15082,
+   "production_log_records": 20,
+   "production_log_rotations": 0,
+   "serialized_bytes": 15082,
+   "trace": [
+    {
+     "attempt": 1,
+     "outcome": "OUTCOME_UNKNOWN",
+     "reason": "JOB_SUBMISSION_OUTCOME_UNKNOWN_DO_NOT_RESUBMIT",
+     "job_id": "job-20261207-051625-a1c10f60",
+     "run_id": "aac84514a5c748e15ab1f8eac0ba0629",
+     "safe_off": null,
+     "retry": null
+    }
+   ],
+   "history_kinds": [
+    "history"
+   ],
+   "history_severities": [
+    "ERROR"
+   ]
+  }
+ }
+}
