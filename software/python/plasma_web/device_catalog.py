@@ -79,7 +79,7 @@ def _is_lower_hex_digest(value: object, length: int) -> bool:
 
 def verify_family_catalog_source(
     root: Path, manifest_rel: str, catalog_rel: str, manufacturer: str,
-    family: str, expected_sha256: str,
+    family: str, expected_sha256: str, *, catalog: DeviceCatalog | None = None,
 ) -> None:
     """Bind qualification to one admitted source, not the aggregate revision.
 
@@ -115,6 +115,20 @@ def verify_family_catalog_source(
                 or source["row_count"] != len(rows) or not rows
                 or any(r.get("manufacturer") != manufacturer or r.get("family") != family for r in rows)):
             raise DeviceCatalogIntegrityError("qualification family source drift: " + family)
+        if catalog is not None:
+            if catalog.status != "production" or catalog.catalog_version != manifest.get("catalog_version"):
+                raise DeviceCatalogIntegrityError("qualification family Catalog metadata drift: " + family)
+            expected = _parse_admitted_source(
+                raw, origin=source["path"], expected_manufacturer=manufacturer,
+                expected_family=family, catalog_version=catalog.catalog_version,
+                catalog_revision_sha256=catalog.revision_sha256,
+            )
+            actual = [row for row in catalog.records if row.family == family]
+            if (len(expected) != len(actual)
+                    or len({row.identifier.casefold() for row in expected}) != len(expected)
+                    or sorted(expected, key=lambda row: row.identifier) !=
+                       sorted(actual, key=lambda row: row.identifier)):
+                raise DeviceCatalogIntegrityError("qualification family Catalog records drift: " + family)
     except (OSError, ValueError, TypeError, csv.Error) as exc:
         raise DeviceCatalogIntegrityError("cannot validate qualification family source: " + family) from exc
 
