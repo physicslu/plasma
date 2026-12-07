@@ -87,33 +87,45 @@ class AuthoritativePPU(MultiplexGateway):
         now = time.monotonic()
         if method == "POST" and path == "/api/jobs":
             command = json.loads(kw["body"])
-            assert len(command["jobs"]) == 1
-            post = {**command["jobs"][0],
-                    **{key: command[key] for key in ("image_asset", "asset_base64")
-                       if key in command}}
-            site, owner = post["site_id"], post.get("execution_owner_id")
+            admissions = []
             with self.lock:
                 self._settle(now)
-                if self.quiesced:
-                    return self._refuse(site, "PPU_BUSY")
-                if self.foreign or (self.lease_owner not in (None, owner)):
-                    return self._refuse(site, "PPU_BUSY")
-                if not self._site_idle(site, now):
-                    return self._refuse(site, "SITE_BUSY")
-                child = FakeGateway(image=image(), coordinator=self.coordinator,
-                                    resource_for=self.resource_for)
-                job_id = post["job_id"]
-                child._job_id = lambda: job_id
-                child.relay(method, path, **kw)
-                self.jobs[job_id] = {
-                    "site": site, "owner": owner, "posted": now, "child": child,
-                    "end": None if site in self.hold else now + self.job_s(site),
-                    "terminal_at": None}
-                self.lease_owner = owner
-                self.posts.append(post)
-                self.max_active = max(self.max_active, len(self._running()))
-            return self._resp(202, {"admissions": [{"site_id": site, "job_id": job_id,
-                "accepted": True, "job": {"job_id": job_id, "site_id": site, "state": "queued"}}]})
+                for item in command["jobs"]:
+                    post = {**item,
+                            **{key: command[key] for key in ("image_asset", "asset_base64")
+                               if key in command}}
+                    site, owner, job_id = post["site_id"], post.get("execution_owner_id"), post["job_id"]
+                    refusal = ("PPU_BUSY" if self.quiesced or self.foreign
+                               or self.lease_owner not in (None, owner) else
+                               "SITE_BUSY" if not self._site_idle(site, now) else None)
+                    if refusal:
+                        self.refusals.append((site, refusal))
+                        if len(command["jobs"]) == 1:
+                            return self._resp(409, {"ok": False, "error": {"code": refusal}})
+                        admissions.append({"site_id": site, "job_id": job_id,
+                                           "accepted": False, "not_enqueued": True,
+                                           "error": {"site_id": site, "job_id": job_id,
+                                                     "error_code": "E4010" if refusal == "PPU_BUSY" else "E4003",
+                                                     "error_type": refusal,
+                                                     "message": refusal,
+                                                     "recoverable": True}})
+                        continue
+                    child = FakeGateway(image=image(), coordinator=self.coordinator,
+                                        resource_for=self.resource_for)
+                    child._job_id = lambda job_id=job_id: job_id
+                    single = {**command, "jobs": [item]}
+                    child.relay(method, path, **{**kw, "body": json.dumps(single).encode()})
+                    self.jobs[job_id] = {
+                        "site": site, "owner": owner, "posted": now, "child": child,
+                        "end": None if site in self.hold else now + self.job_s(site),
+                        "terminal_at": None}
+                    self.lease_owner = owner
+                    self.posts.append(post)
+                    self.max_active = max(self.max_active, len(self._running()))
+                    admissions.append({"site_id": site, "job_id": job_id,
+                                       "accepted": True, "job": {"job_id": job_id,
+                                                                   "site_id": site, "state": "queued"}})
+            return self._resp(202, {"ok": True, "admissions": admissions})
         if method == "GET" and path.startswith("/api/status?job="):
             with self.lock:
                 self._settle(now)
@@ -507,9 +519,9 @@ def test_t8_unsafe_site_is_not_released_and_peer_keeps_cycling(tmp_path):
         result = original(method, path, **kw)
         if method == "POST" and path == "/api/jobs" and result[0] == 202:
             with r.ppu.lock:
-                job = list(r.ppu.jobs.values())[-1]
-                if job["site"] == 2:
-                    job["child"].job_final, job["child"].safe_off = "failed", False
+                for job in r.ppu.jobs.values():
+                    if job["site"] == 2:
+                        job["child"].job_final, job["child"].safe_off = "failed", False
         return result
     r.ppu.relay = relay
     r.workflow.gateway_client_factory = lambda _e, _t: SimpleNamespace(relay=relay)

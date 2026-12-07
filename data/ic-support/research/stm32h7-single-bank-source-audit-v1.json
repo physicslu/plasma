@@ -568,5 +568,140 @@
       "notes": "Indexed text supports geometry, word/ECC and erase queue behavior; screenshot failed. Full error/protection review pending."
     },
     "promoted_l2": 0
+  },
+  "native_single_bank_operation_review": {
+    "status": "STATIC_SOURCE_REVIEW_NOT_QUALIFICATION",
+    "source": {
+      "upstream_commit": "5088db4c9154ca833c6d558381074b33672e127a",
+      "driver_blob": "c91ab51602e192016d69a1ceff018dc1db481738",
+      "loader_path": "contrib/loaders/flash/stm32/stm32h7x.S",
+      "loader_blob": "e4a172a166feb7ab5aeabea6835dc58987391dff",
+      "loader_lines": [
+        [
+          42,
+          47
+        ],
+        [
+          65,
+          101
+        ]
+      ],
+      "driver_lines": [
+        [
+          382,
+          416
+        ],
+        [
+          674,
+          776
+        ],
+        [
+          778,
+          850
+        ]
+      ]
+    },
+    "paths": {
+      "async_loader": {
+        "cr": 2,
+        "psize": 0,
+        "parallelism_bits": 8,
+        "word_bytes": 32,
+        "initial_fifo_bytes": 16392,
+        "min_accepted_fifo_bytes": 520,
+        "uses_dsb": true,
+        "polls_qw": true,
+        "checks_error_mask": "0x07ee0000",
+        "bounded_poll_inside_loader": false,
+        "notes": "Host async algorithm timeout and cache/TCM access not yet verified; source assembly reviewed, binary correspondence not independently verified."
+      },
+      "direct": {
+        "cr": 50,
+        "psize": 3,
+        "parallelism_bits": 64,
+        "word_bytes": 32,
+        "polls_qw": true,
+        "driver_timeout_ms": 5,
+        "notes": "Only resource-not-available fallback; no retry on general loader failure."
+      }
+    },
+    "errata": {
+      "id": "ES0491",
+      "revision": 9,
+      "url": "https://www.st.com/resource/en/errata_sheet/es0491-stm32h72xx73xx-device-errata-stmicroelectronics.pdf",
+      "rendered_summary_pages": [
+        2,
+        3,
+        4,
+        5
+      ],
+      "rendered_detail_pages": [
+        6,
+        8,
+        9
+      ],
+      "dedicated_internal_flash_item_in_summary": false,
+      "items": [
+        {
+          "section": "2.1.3",
+          "revisions": [
+            "A",
+            "Z"
+          ],
+          "condition": "Both D-cache error bank registers locked and ECC error on cacheable store",
+          "candidate_disposition": "Avoid both locks; prove cache context if using target CPU loader"
+        },
+        {
+          "section": "2.1.4",
+          "revisions": [
+            "A",
+            "Z"
+          ],
+          "condition": "Cache maintenance followed by store without barrier",
+          "candidate_disposition": "Loader contains DSB around stores; full context still pending"
+        },
+        {
+          "section": "2.2.3",
+          "revisions": [
+            "A",
+            "Z"
+          ],
+          "candidate_disposition": "SFI excluded; no workaround"
+        },
+        {
+          "section": "2.16.1",
+          "revisions": [
+            "A",
+            "Z"
+          ],
+          "condition": "WWDG with VDD below 2.7 V and VOS0/VOS1",
+          "candidate_disposition": "Watchdog state and voltage scaling review before admission"
+        }
+      ],
+      "raw_pdf_sha256": null,
+      "notes": "No dedicated internal Flash erratum in reviewed summary; not evidence of absence of all programming risks."
+    },
+    "rm": {
+      "id": "RM0468",
+      "revision": 3,
+      "url": "https://www.st.com/resource/en/reference_manual/dm00603761.pdf",
+      "text_pages": [
+        165,
+        166,
+        167,
+        198
+      ],
+      "screenshot_available": false,
+      "raw_pdf_sha256": null
+    },
+    "pending": [
+      "x8 program timing/electrical data for async path",
+      "actual installed loader binary correspondence",
+      "cache/TCM state, host timeout and abort behavior",
+      "exact package electrical and protection evidence",
+      "raw source document lock"
+    ],
+    "promoted_l2": 0,
+    "runtime_execution_authorized": false
   }
 }

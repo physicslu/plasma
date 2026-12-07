@@ -53,6 +53,7 @@ The deployed Gateway (`gateway_phase3.Phase3PlasmaWebHandler`) has only `POST` w
 | --- | --- | --- |
 | `/api/jobs` | `site.job.submit` | denied |
 | `/api/jobs/<id>/cancel` | `site.job.cancel` | denied |
+| `/api/jobs/<id>/evidence-ack` (PERF-03R terminal evidence ACK) | `site.job.submit` | denied (evidence stays retained) |
 | `/api/settings/sites/<n>` | `site.settings.write` | denied |
 | `/api/settings/sites/activation` | `site.activation` | denied |
 | `/api/settings/gateway`, `/api/settings/ppu-network`, `/api/settings/ppu-network/activation`, `.../activation/<id>/commit`, `/api/mock/runtime` | `ppu.settings.write` | denied |

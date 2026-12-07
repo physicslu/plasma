@@ -119,3 +119,40 @@ Capability-based SWD on the Universal Image, reusing the OpenOCD `plasma_swd` ad
 ## IP-2E — External Safety Pin Decoupling (Gate 1 approved 2026-12-02)
 
 Implemented in PR #1611 (host-only evidence in the [verification plan](fpga-ip-verification-plan-v1.md#ip-2e-external-safety-pin-decoupling-2026-12-02-pr-1611)). Owner scope: remove external PERMIT/FAULT ports from PYNQ-Z2 and Z7-LITE development images, drive the existing internal guard inputs from constants 1/0, and keep the twelve existing pad assignments per Site, ABI 2.0, SWD-v5 ABI, reset/route/OE/ownership invariants and independently injectable RTL safety tests. No new Safety Manager or power IP in this increment. The development profile cannot sense external power faults; STATUS.SAFE is not electrical safety evidence and SAFETY_GEN does not measure external fault events. Future Power/Analog IP and independent hardware protection will supply real safety signals. Distinguish changed image identity and update all affected build/manifest/test/documentation consumers. Host-only verification: both boards, seven existing build profiles each, native V1–V3 simulation, focused regression and required CI. No deployment, hardware operation, sandbox relaxation or merge before Gate 2.
+
+
+## IP-4B.1 — IIC programmable timing (Gate 1 approved 2026-12-06)
+
+XC7Z020/PYNQ-Z2 host-only, existing AMD AXI IIC v2.1 and 100 MHz AXI.
+D01–D08: PG090 review, timing profiles, PS API, scoped MMIO allowlist,
+idle/ownership guard, bound Provider settings, actual native XSim, existing
+CI/Gate 2 preflight. No XC7Z010 build, Codex, physical operation, deployment,
+new gate, catalog promotion or merge without owner Gate 2.
+
+PG090 (2024-12-18) [IIC parameters](https://docs.amd.com/r/en-US/pg090-axi-iic/IIC-Parameters)
+and [THIGH](https://docs.amd.com/r/en-US/pg090-axi-iic/Timing-Parameter-THIGH-Register-THIGH)
+define SCL timing in AXI cycles, including controller and inertial-delay overhead.
+The generated default filter delays are zero; actual HWH/model inventory must be
+checked. PG090 warns the nominal period can vary by up to four AXI cycles.
+The initial profiles add four cycles to the nominal period and use asymmetric
+fast-mode timings to avoid a nominal 50%-duty low period shorter than the
+I2C tLOW minimum. Full eight-register readback is required before enable.
+Candidate values (TSUSTA, TSUSTO, THDSTA, TSUDAT, TBUF, THIGH, TLOW, THDDAT):
+100k (570,500,430,55,570,497,493,1);
+400k (90,90,90,40,160,97,143,1);
+1M (38,38,38,17,62,37,53,1).
+These are provisional 100 MHz profiles, not measured SCL/physical signoff.
+No extra PL clock domain or divider. Compare actual native model waveform
+against mode bounds; verify repeated START, NACK, clock stretching, Site
+isolation and default recovery. No relaxation of external electrical limits.
+
+The already Root-admitted Site 1/2 session writes timing only with controller
+disabled and both FIFOs empty, bus not busy. Apply every session including
+legacy default 100 kHz so settings cannot leak across Jobs. Uncertain MMIO or
+readback mismatch seals the session under existing UNKNOWN recovery.
+Optional exact bound EEPROM Provider setting iic_clock_hz selects one of
+100000/400000/1000000; omission selects 100000. It is part of the existing
+Profile identity/Plan, not an independent runtime override. Device-specific
+frequency and electrical applicability remain separately qualified; do not
+promote IC support or modify Catalog. Initial source implementation only;
+CI, actual XSim and integration evidence remain pending.

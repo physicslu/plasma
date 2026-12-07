@@ -246,6 +246,7 @@ export function safeOffLabel(
 }
 
 export type CycleHistoryRecord = {
+  planned_cycles?: number;
   seq: number;
   type: "cycle" | "continue" | "blocked_dispatch" | string;
   ppu_alias: string;
@@ -299,6 +300,10 @@ export function cycleHistoryLogLines(
   }
   if (record.type === "blocked_dispatch") {
     return [{ text: `[CYCLE ${record.cycle_index ?? "—"}/${repeat}] ${siteLabel} · NEXT CYCLE BLOCKED · ${record.reason ?? "—"} · nothing submitted`, failed: true }];
+  }
+  if (record.type === "run_terminal") {
+    return [{ text: `[RUN] ${siteLabel} · ${record.outcome ?? "—"} · ${record.reason ?? "—"}`,
+      failed: record.outcome !== "PASS" }];
   }
   if (record.type !== "cycle") return [];
   const receipt = record.receipt ?? null;

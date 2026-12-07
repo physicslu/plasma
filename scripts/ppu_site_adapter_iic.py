@@ -17,6 +17,7 @@ from typing import Any, Callable
 
 from plasma_interfaces.axi_iic import (
     ADMISSION_DIR, AxiIicTransport, IicProgrammingSession, site_apertures,
+    DEFAULT_IIC_CLOCK_HZ, timing_profile,
 )
 from plasma_interfaces.eeprom_24c import Eeprom24cProvider, EepromGeometry
 from plasma_interfaces.linux_mmio import LinuxMMIO
@@ -33,7 +34,7 @@ class IicJobSession:
 
 @contextmanager
 def root_iic_job_session(site: int, *, admit: Callable, revoke: Callable,
-                         router_library: Any):
+                         router_library: Any, requested_hz: int = DEFAULT_IIC_CLOCK_HZ):
     """Reuse existing native ownership, never acquire an unadmitted aperture.
 
     The caller is the trusted Root service, not an uploaded Profile or Package.
@@ -42,6 +43,8 @@ def root_iic_job_session(site: int, *, admit: Callable, revoke: Callable,
     """
     if os.geteuid() != 0 or site not in (1, 2):
         raise TransportDenied("IIC_ROOT_SITE_REQUIRED")
+    # Validate before Root admission, not after a hardware owner is opened.
+    timing_profile(requested_hz)
     record = ADMISSION_DIR / f"iic-site{site}-admission"
     if os.path.lexists(record):
         raise TransportDenied("SITE_ADMISSION_RECORD_PRESENT")
@@ -57,7 +60,8 @@ def root_iic_job_session(site: int, *, admit: Callable, revoke: Callable,
         raise TransportUnknown("IIC_ADMISSION_RECEIPT_INVALID")
     with LinuxMMIO(apertures, site_owner=site, site_owner_protocol="iic") as mmio:
         with mmio.claim_site(site, resource[0]) as iic, mmio.claim_site(site, resource[1]) as pins:
-            driver = AxiIicTransport(iic.read32, iic.write32, base=resource[0])
+            driver = AxiIicTransport(iic.read32, iic.write32, base=resource[0],
+                                     requested_hz=requested_hz)
             router = PinRouter(router_library, pins.read32, pins.write32,
                                site_id=site, base=resource[1])
             with IicProgrammingSession(driver, router, site=site, resource=resource) as native:
@@ -116,9 +120,15 @@ class IicEepromAdapter:
                 or not isinstance(bound.profile, MemoryProfile)):
             raise TransportDenied("IIC_PROFILE_REQUIRED")
         try:
-            geometry = EepromGeometry(**bound.profile.settings)
+            settings = dict(bound.profile.settings)
+            requested_hz = settings.pop("iic_clock_hz", DEFAULT_IIC_CLOCK_HZ)
+            geometry = EepromGeometry(**settings)
         except (TypeError, ValueError) as exc:
             raise TransportDenied("IIC_GEOMETRY_INVALID") from exc
+        try:
+            timing_profile(requested_hz)
+        except ValueError as exc:
+            raise TransportDenied("IIC_CLOCK_RATE_UNSUPPORTED") from exc
         if (bound.profile.address < 0
                 or bound.profile.address + bound.profile.size > geometry.capacity_bytes):
             raise TransportDenied("IIC_GEOMETRY_MISMATCH")
@@ -128,7 +138,13 @@ class IicEepromAdapter:
         if cancel.is_set() or self.clock() >= deadline:
             raise TransportDenied("IIC_JOB_EXPIRED")
         try:
-            with self._session_factory(site) as session:
+            # Legacy profiles and their existing host fixtures keep the
+            # default factory call; explicit fast modes must reach the
+            # same trusted Site session, never an alternative MMIO path.
+            session_context = (self._session_factory(site)
+                               if requested_hz == DEFAULT_IIC_CLOCK_HZ else
+                               self._session_factory(site, requested_hz=requested_hz))
+            with session_context as session:
                 def transfer(messages):
                     if cancel.is_set() or self.clock() >= deadline:
                         raise TransportUnknown("IIC_JOB_INTERRUPTED")

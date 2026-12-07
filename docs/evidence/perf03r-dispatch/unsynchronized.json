@@ -1,0 +1,133 @@
+{
+  "scope": "host-only EventGateway; no physical hardware",
+  "source_parent": "53834dfd1",
+  "samples": [
+    {
+      "command_sizes": {
+        "ppu0": [
+          1
+        ],
+        "ppu1": [
+          1
+        ],
+        "ppu2": [
+          1
+        ],
+        "ppu3": [
+          1
+        ],
+        "ppu4": [
+          1
+        ],
+        "ppu5": [
+          1
+        ],
+        "ppu6": [
+          1
+        ],
+        "ppu7": [
+          1
+        ]
+      },
+      "pass": 8,
+      "sites_per_ppu": 1
+    },
+    {
+      "command_sizes": {
+        "ppu0": [
+          2
+        ],
+        "ppu1": [
+          2
+        ],
+        "ppu2": [
+          2
+        ],
+        "ppu3": [
+          2
+        ],
+        "ppu4": [
+          2
+        ],
+        "ppu5": [
+          2
+        ],
+        "ppu6": [
+          2
+        ],
+        "ppu7": [
+          2
+        ]
+      },
+      "pass": 16,
+      "sites_per_ppu": 2
+    },
+    {
+      "command_sizes": {
+        "ppu0": [
+          4
+        ],
+        "ppu1": [
+          4
+        ],
+        "ppu2": [
+          4
+        ],
+        "ppu3": [
+          4
+        ],
+        "ppu4": [
+          4
+        ],
+        "ppu5": [
+          4
+        ],
+        "ppu6": [
+          4
+        ],
+        "ppu7": [
+          4
+        ]
+      },
+      "pass": 32,
+      "sites_per_ppu": 4
+    },
+    {
+      "command_sizes": {
+        "ppu0": [
+          3,
+          4,
+          1
+        ],
+        "ppu1": [
+          5,
+          3
+        ],
+        "ppu2": [
+          6,
+          2
+        ],
+        "ppu3": [
+          6,
+          2
+        ],
+        "ppu4": [
+          7,
+          1
+        ],
+        "ppu5": [
+          8
+        ],
+        "ppu6": [
+          8
+        ],
+        "ppu7": [
+          7,
+          1
+        ]
+      },
+      "pass": 64,
+      "sites_per_ppu": 8
+    }
+  ]
+}

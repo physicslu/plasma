@@ -249,6 +249,7 @@ class SiteWorker:
             # The PPU-verified binding survives a Runtime restart alongside the
             # terminal result; detailed recovery reads never infer it from PASS.
             "job_binding": runtime.job_binding,
+            "original_job_binding": request.metadata.get("job_binding"),
             "active_asset_set": runtime.active_asset_set,
             "stage": runtime.stage,
             "stage_state": runtime.stage_state,

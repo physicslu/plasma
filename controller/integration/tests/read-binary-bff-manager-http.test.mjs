@@ -268,3 +268,25 @@ test("Console BFF relays the Cycle History cursor and drops every other query", 
     await new Promise(resolve => server.close(resolve));
   }
 });
+
+test("Console BFF reads daily Controller history with date and cursor fields", async () => {
+  const seen = [];
+  const server = createServer(socket => {
+    socket.once("data", chunk => {
+      seen.push(chunk.toString("latin1").split("\r\n")[0]);
+      const body = '{"ok":true,"records":[],"next_offset":0,"total":0}';
+      socket.end(`HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n${body}`);
+    });
+    socket.on("error", () => {});
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  try {
+    useManager(server.address().port);
+    const response = await relayProgramming(new Request(
+      "http://console.local/api/manager/programming/history?date=2026-12-06&offset=4&limit=200&ppu_alias=physical&extra=1"), "history");
+    assert.equal(response.status, 200);
+    assert.equal(seen[0], "GET /api/programming/history?date=2026-12-06&offset=4&limit=200 HTTP/1.1");
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});

@@ -74,3 +74,19 @@ assert len(es["listed_exact_icpns"]) == 55 and len(es["not_listed_exact_icpns"])
 assert es["revision_codes"] == {"A": "0x1000", "Z": "0x1001"}
 assert e["promoted_l2"] == 0 and e["reference_manual"]["rendered_page_reviewed"] is False
 print("H7 native source-page replay: 63 exact rows, 55 listed / 8 unlisted; no promotion")
+
+# Source-derived operation model only: distinguish the two programming paths.
+op = q["native_single_bank_operation_review"]
+a, d = op["paths"]["async_loader"], op["paths"]["direct"]
+for x in (a, d):
+    assert x["psize"] == (x["cr"] >> 4) & 3
+    assert x["parallelism_bits"] == 8 << x["psize"]
+    assert x["word_bytes"] == 32 and x["polls_qw"]
+assert a["parallelism_bits"] == 8 and d["parallelism_bits"] == 64
+assert a["initial_fifo_bytes"] == 8 + 512 * 32
+assert a["min_accepted_fifo_bytes"] == 8 + 512
+assert a["bounded_poll_inside_loader"] is False
+assert op["errata"]["rendered_summary_pages"] == [2, 3, 4, 5]
+assert op["errata"]["raw_pdf_sha256"] is None
+assert op["promoted_l2"] == 0 and op["runtime_execution_authorized"] is False
+print("H7 source-derived operation distinctions replay PASS; no execution qualification")
