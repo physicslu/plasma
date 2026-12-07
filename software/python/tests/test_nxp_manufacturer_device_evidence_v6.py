@@ -41,9 +41,9 @@ class NXPManufacturerDeviceTests(unittest.TestCase):
         cls.addClassCleanup(cls._sqlite_environment.stop)
 
     def test_bounded_212_admitted_exact_and_source_verified(self) -> None:
-        self.assertEqual(self.catalog.size, 6171)
+        self.assertEqual(self.catalog.size, 6193)
         self.assertEqual(self.evidence.size, 212)
-        self.assertEqual(len(self.nxp), 527)
+        self.assertEqual(len(self.nxp), 549)
         self.assertEqual(len(self.new), 212)
         self.assertEqual(sum(r.family == "MCX" for r in self.new), 196)
         self.assertEqual(sum(r.family == "K32L2" for r in self.new), 16)
@@ -98,10 +98,10 @@ class NXPManufacturerDeviceTests(unittest.TestCase):
         self.assertTrue(payload["ok"])
         self.assertEqual(payload["levels"], [1, 2, 3])
         self.assertLess(payload["catalog_size"], self.catalog.size)
-        self.assertEqual(payload["total_count"], 426)
+        self.assertEqual(payload["total_count"], 448)
         self.assertEqual(len(payload["results"]), 100)
         for item in payload["results"]:
-            self.assertIn(item["family"], {"KL25", "LPC11U6X", "LPC81X", "LPC11U2X", "MCX", "S12XE"})
+            self.assertIn(item["family"], {"KL25", "LPC11U6X", "LPC81X", "LPC11U2X", "MCX", "S12XE", "LPC11UXX"})
             self.assertEqual(item["catalog_level"], 1)
             self.assertEqual(item["catalog_level_state"], "PROGRAMMING_CANDIDATE")
             self.assertFalse(item["job_selectable"])

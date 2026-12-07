@@ -41,8 +41,12 @@ class H5HostReadbackGuard:
         s12xe = sum((r.vendor, r.family) == ("NXP", "S12XE") for r in catalog.records)
         if s12xe:
             admitted_nxp_s12xe_programming_routes(catalog)
+        lpc11uxx = sum(r.vendor == "NXP" and r.family in {"LPC11UXX", "LPC11U2X"}
+                      and r.identifier != "LPC11U24FHI33/301Y" and r.mapping_status == "mapped"
+                      and r.target_config == "tcl/target/lpc11xx.cfg" for r in catalog.records)
         if (catalog.status != "production"
-                or catalog.size != 4870 + admitted_microchip_phase1_count(catalog) + s12xe or
+                or catalog.size != 4870 + admitted_microchip_phase1_count(catalog) + s12xe + lpc11uxx or
+                lpc11uxx not in {0, 22} or
                 sum(r.vendor == "STMicroelectronics" for r in catalog.records) != 4629 or
                 sum(r.vendor == "NXP" and r.family == "KL25" for r in catalog.records) != 12 or
                 sum(r.vendor == "NXP" and r.family == "MCX" and
