@@ -670,7 +670,23 @@ module multi_protocol_native_tb;
                         for (int stop=0;stop<2;stop++)
                             g_site[1].uart_frame_functional(bits,parity,1'(stop),(bits+parity+stop)%4);
                 g_site[1].uart_overrun_break();
+                // Match the candidate Root UART-only route and the
+                // disconnected configuration lifecycle, not just the
+                // all-protocol identity route used in the legacy suite.
+                lease(s,0);
+                commit_route(s,48'h0);
                 g_site[1].uart_peer_config(1000000,3,8,0,0);
+                commit_route(s,48'h5400);
+                expect_rd(gpio_base(s)+'h2C,0,"UART route still Hi-Z before lease");
+                lease(s,1);
+                expect_rd(gpio_base(s)+'h50,1,"UART native lease");
+                g_site[1].uart_functional(62);
+                lease(s,0);
+                commit_route(s,48'h0);
+                expect_rd(gpio_base(s)+'h2C,0,"UART route Hi-Z after cleanup");
+                expect_rd(gpio_base(s)+'h50,0,"UART lease released");
+                site_up(s);
+                $display("NATIVE_SIM_CHECK UART_ROOT_ROUTE site=1 route=0x5400");
             end
         end
         if (HAS_SPI) begin

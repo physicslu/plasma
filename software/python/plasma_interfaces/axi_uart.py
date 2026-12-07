@@ -7,16 +7,19 @@ opens /dev/mem nor grants admission, nor implements a DUT bootloader.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from fractions import Fraction
 import math
+import os
 from pathlib import Path
 import stat
 from threading import RLock
 import time
 from typing import Callable
 
-from .linux_mmio import MMIOAperture, SiteMMIO
+from .linux_mmio import LinuxMMIO, MMIOAperture, SiteMMIO
+from .pin_router import PinRouter
 
 DATA, IER, FCR, LCR, MCR, LSR = range(0x1000, 0x1018, 4)
 DLAB = 0x80
@@ -405,3 +408,61 @@ class UartProgrammingSession:
         except BaseException:
             uart.uncertain = True
             raise
+
+
+@dataclass
+class UartJobSession:
+    """Engineering transport session; no programming result or Catalog claim."""
+    native: UartProgrammingSession
+    config: UartConfig
+    release_verified: bool = False
+
+    def write(self, data: bytes, timeout_s: float):
+        self.native.write(data, timeout_s)
+
+    def read(self, size: int, timeout_s: float) -> bytes:
+        return self.native.read(size, timeout_s)
+
+
+@contextmanager
+def root_uart_job_session(site: int, *, bound_settings: Mapping,
+                          admit: Callable, revoke: Callable, router_library,
+                          cancel: Callable[[], bool] = lambda: False):
+    """Trusted Host supplies callbacks from its verified release.
+
+    No service registers a UART programming Provider in IP-4C.1. There is
+    no caller-supplied address/route or per-Site setting override. An
+    unproven failure retains the record for the existing startup seal.
+    """
+    cfg = UartConfig.from_bound_settings(bound_settings)
+    apertures = site_apertures(site)
+    if os.geteuid() != 0:
+        raise UartTransportError("UART_ROOT_SITE_REQUIRED")
+    record = ADMISSION_DIR / f"uart-site{site}-admission"
+    if os.path.lexists(record):
+        raise UartTransportError("SITE_ADMISSION_RECORD_PRESENT")
+    resource = (apertures[0].base, apertures[1].base, UART_ROUTE)
+    receipt = admit(site)
+    if (receipt.get("result") != "SITE_ADMISSION_RECORD_ISSUED"
+            or receipt.get("site_id") != site
+            or receipt.get("record") != str(record)
+            or receipt.get("uart_base") != f"0x{resource[0]:08X}"
+            or receipt.get("pin_router_base") != f"0x{resource[1]:08X}"
+            or receipt.get("uart_route") != f"0x{resource[2]:012X}"):
+        raise UartTransportError("UART_ADMISSION_RECEIPT_INVALID", uncertain=True)
+    _verify_admission(site, resource)
+    with LinuxMMIO(apertures, site_owner=site, site_owner_protocol="uart") as mmio:
+        with mmio.claim_site(site, resource[0]) as uart, mmio.claim_site(site, resource[1]) as pins:
+            driver = AxiUartTransport(uart.read32, uart.write32, base=resource[0],
+                                      config=cfg, cancel=cancel)
+            router = PinRouter(router_library, pins.read32, pins.write32,
+                               site_id=site, base=resource[1])
+            with UartProgrammingSession(driver, router, site=site, resource=resource) as native:
+                session = UartJobSession(native, cfg)
+                yield session
+            revoked = revoke(site)
+            if (revoked.get("result") != "SITE_ADMISSION_RECORD_REVOKED"
+                    or revoked.get("site_id") != site or revoked.get("existed") is not True
+                    or os.path.lexists(record)):
+                raise UartTransportError("UART_ADMISSION_REVOKE_UNPROVEN", uncertain=True)
+    session.release_verified = True
