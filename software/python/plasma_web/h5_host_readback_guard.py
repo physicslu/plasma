@@ -36,7 +36,13 @@ class H5HostReadbackGuard:
     """
 
     def __init__(self, catalog: DeviceCatalog, candidates: BackendCandidateRegistry):
-        if (catalog.status != "production" or catalog.size != 4870 + admitted_microchip_phase1_count(catalog) or
+        from .nxp_s12xe_route_evidence import admitted_nxp_s12xe_programming_routes
+
+        s12xe = sum((r.vendor, r.family) == ("NXP", "S12XE") for r in catalog.records)
+        if s12xe:
+            admitted_nxp_s12xe_programming_routes(catalog)
+        if (catalog.status != "production"
+                or catalog.size != 4870 + admitted_microchip_phase1_count(catalog) + s12xe or
                 sum(r.vendor == "STMicroelectronics" for r in catalog.records) != 4629 or
                 sum(r.vendor == "NXP" and r.family == "KL25" for r in catalog.records) != 12 or
                 sum(r.vendor == "NXP" and r.family == "MCX" and

@@ -334,7 +334,7 @@ class BrowserAcquisitionTests(unittest.TestCase):
     def test_browser_dependency_is_research_only_and_pinned(self) -> None:
         requirement = (HERE / "requirements-st-browser.txt").read_text(encoding="utf-8")
         self.assertIn("playwright==1.62.0", requirement)
-        web_package = (HERE.parents[2] / "software" / "web" / "package.json").read_text(
+        web_package = (HERE.parents[2] / "controller" / "web" / "package.json").read_text(
             encoding="utf-8"
         )
         self.assertNotIn("playwright", web_package)
