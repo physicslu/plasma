@@ -113,13 +113,38 @@ jobs:
             data/ic-support/research/stm32h7-single-bank-source-audit-v1.json \
             data/ic-support/test_stm32h7_classic_qualification_staging.py \
             data/ic-support/test_stm32h7_single_bank_source_audit.py \
-            release/openocd-qualification/engine-evidence-v1.json \
             scripts/ci/openocd-route-qualification.py \
             scripts/ci/test-openocd-route-qualification.py
           git checkout "$C0_SHA" -- \
             data/ic-support/research/stm32c0-qualification-candidates-v1.json \
             data/ic-support/research/stm32c0-qualification-ci-observations-v1.json \
             data/ic-support/test_stm32c0_qualification_staging.py
+          # Merge only the H7 addition. Replacing the complete older table
+          # would roll back the F2/F4/G0 receipts already accepted on main.
+          python - <<'PY'
+          import json
+          import os
+          import subprocess
+          from pathlib import Path
+          path = Path("release/openocd-qualification/engine-evidence-v1.json")
+          current = json.loads(path.read_text())
+          older = json.loads(subprocess.check_output(
+              ["git", "show", os.environ["H7_SHA"] + ":" + str(path)], text=True))
+          table = current["route_acceptance"]
+          old = older["route_acceptance"]
+          route = "stm32h7-classic"
+          receipt = old["routes"][route]
+          key = receipt["source"]
+          assert route not in table["routes"] and key not in table["sources"]
+          for existing in ("stm32f2", "stm32f4", "stm32g0"):
+              assert table["routes"][existing] != old["routes"][existing]
+          table["routes"][route] = receipt
+          table["sources"][key] = old["sources"][key]
+          path.write_text(json.dumps(current, indent=2) + "\n")
+          PY
+          git add release/openocd-qualification/engine-evidence-v1.json
+          python scripts/ci/openocd-route-qualification.py
+          echo "CD_H7_ADDITIVE_RECEIPT_REPLAY_PASS"
           # Port the offline steps without reviving the retired C0 NoInit producer.
           python - <<'PY'
           from pathlib import Path
