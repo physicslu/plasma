@@ -17,6 +17,8 @@ on:
       - "software/python/tests/test_nxp_lpc11u6x_l1_admission_v1.py"
       - "software/python/tests/test_nxp_lpc81x_lpc11u24_l1_admission_v1.py"
       - "software/python/tests/test_nxp_s12xe_l1_admission.py"
+      - "software/python/tests/test_nxp_mpc5748g_l1_admission.py"
+      - "software/python/plasma_web/nxp_mpc5748g_route_evidence.py"
       - "software/python/plasma_web/nxp_s12xe_route_evidence.py"
       - "data/device-catalog/production/**"
       - "data/device-catalog/research/**"
@@ -38,6 +40,8 @@ on:
       - "software/python/tests/test_nxp_lpc11u6x_l1_admission_v1.py"
       - "software/python/tests/test_nxp_lpc81x_lpc11u24_l1_admission_v1.py"
       - "software/python/tests/test_nxp_s12xe_l1_admission.py"
+      - "software/python/tests/test_nxp_mpc5748g_l1_admission.py"
+      - "software/python/plasma_web/nxp_mpc5748g_route_evidence.py"
       - "software/python/plasma_web/nxp_s12xe_route_evidence.py"
       - "data/device-catalog/production/**"
       - "data/device-catalog/research/**"
@@ -80,6 +84,7 @@ jobs:
           python software/python/tests/test_nxp_lpc11u6x_l1_admission_v1.py
           python software/python/tests/test_nxp_lpc81x_lpc11u24_l1_admission_v1.py
           python software/python/tests/test_nxp_s12xe_l1_admission.py
+          python software/python/tests/test_nxp_mpc5748g_l1_admission.py
       - name: Emit deterministic coverage and blocker report
         env:
           PYTHONPATH: software/python

@@ -63,7 +63,7 @@ class NXPInstalledWheelDataRootTests(unittest.TestCase):
     def test_nxp_customer_selector_exposes_routes_but_hides_level0_identity(self) -> None:
         found = _device_search_payload("NXP", limit=100)
         self.assertEqual(found["levels"], [1, 2, 3])
-        self.assertEqual(found["total_count"], 426)
+        self.assertEqual(found["total_count"], 458)
         self.assertTrue(found["results"])
         self.assertTrue(all(item["vendor"] == "NXP" for item in found["results"]))
         self.assertTrue(all(item["family"] in {"KL25", "LPC11U6X", "LPC81X", "LPC11U2X", "MCX", "S12XE"} for item in found["results"]))

@@ -300,6 +300,14 @@
       "row_count": 286,
       "git_blob_sha": "8b78d5b94db7fff0ee319d61815c49b827d37eda",
       "sha256": "907eea3a559d1c3b916d54951c185a37a270de401709d2993915783cdaf84249"
+    },
+    {
+      "manufacturer": "NXP",
+      "family": "MPC5748G",
+      "path": "../research/nxp-mpc5748g-32-commercial-l1-v1.csv",
+      "row_count": 32,
+      "git_blob_sha": "2123591ee871689b10b9da79d28e633909e4ba8b",
+      "sha256": "c757fa907f523088009dd06a2c09ca87752671967010b50e25415bd91347e2e3"
     }
   ]
 }
