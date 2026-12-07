@@ -107,19 +107,23 @@ class BackendCandidateRegistry:
         # frozen ST H5/C5 candidate inventory. The registry still exposes only
         # the original 362 ST research candidates, never NXP programming routes.
         st_count = sum(r.vendor == "STMicroelectronics" for r in catalog.records)
+        from .nxp_s12g_route_evidence import admitted_nxp_s12g_programming_routes
         from .nxp_s12xe_route_evidence import admitted_nxp_s12xe_programming_routes
 
         s12xe = [r for r in catalog.records if (r.vendor, r.family) == ("NXP", "S12XE")]
         if s12xe:
             admitted_nxp_s12xe_programming_routes(catalog)
-        nxp = [r for r in catalog.records if r.vendor == "NXP" and r.family != "S12XE"]
+        s12g = [r for r in catalog.records if (r.vendor, r.family) == ("NXP", "S12G")]
+        if s12g:
+            admitted_nxp_s12g_programming_routes(catalog)
+        nxp = [r for r in catalog.records if r.vendor == "NXP" and r.family not in {"S12XE", "S12G"}]
         microchip = admitted_microchip_phase1_count(catalog)
         _ensure(st_count == 4629, "historical ST Production Catalog count drift")
         _ensure(
             (not nxp and catalog.size == 4629) or
             (catalog.size == 4641 and len(nxp) == 12 and
              all(r.family == "KL25" and r.production_admitted for r in nxp)) or
-            (catalog.size == 4870 + microchip + len(s12xe) and len(nxp) == 241 and
+            (catalog.size == 4870 + microchip + len(s12xe) + len(s12g) and len(nxp) == 241 and
              Counter((r.family,r.mapping_status) for r in nxp) == {
                  ("KL25","mapped"):12,
                  ("MCX","no_mapping"):196,

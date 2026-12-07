@@ -300,6 +300,14 @@
       "row_count": 286,
       "git_blob_sha": "8b78d5b94db7fff0ee319d61815c49b827d37eda",
       "sha256": "907eea3a559d1c3b916d54951c185a37a270de401709d2993915783cdaf84249"
+    },
+    {
+      "manufacturer": "NXP",
+      "family": "S12G",
+      "path": "../research/nxp-s12g-159-commercial-l1-v1.csv",
+      "row_count": 159,
+      "git_blob_sha": "d2abca7d98a97b11df6286d626d401a40dd7b59d",
+      "sha256": "83ba4bc883e0000f1f0ee266a933d2d8e73bcadf9e45f4bcf08ab07eae3d41f8"
     }
   ]
 }
