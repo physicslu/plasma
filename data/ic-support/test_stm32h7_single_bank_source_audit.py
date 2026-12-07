@@ -108,3 +108,38 @@ assert h["adapter_boundary"]["site_safe_off_is_not_target_flash_idle"]
 assert not h["candidate_failure_disposition"]["automatic_replay_after_unknown_flash_outcome"]
 assert h["promoted_l2"] == 0 and not h["runtime_execution_authorized"]
 print("H7 host recovery and checked-in loader bytes source replay PASS; target recovery NOT_VERIFIED")
+
+# Exact pin topology replay from the pinned existing H7 staging packet.
+e = q["native_single_bank_package_electrical_review"]
+packet = (ROOT / e["pin_packet"]["path"]).read_bytes()
+assert hashlib.sha1(b"blob " + str(len(packet)).encode() + b"\0" + packet).hexdigest() == e["pin_packet"]["git_blob"]
+staging = json.loads(packet)
+src = staging["pin_source_review"]
+assert src["commit"] == e["pin_packet"]["upstream_commit"]
+native = {x["icpn"]: x for x in staging["entries"] if x["driver_class_candidate"] == "0x483"}
+xml = {x["icpn"]: x for x in src["exact_rows"]}
+assert len(e["rows"]) == len(native) == len({x["icpn"] for x in e["rows"]}) == 63
+assert {x["icpn"] for x in e["rows"]} == set(native)
+groups = {}
+for x in e["rows"]:
+    m = xml[x["icpn"]]
+    assert len(m["paths"]) == 1 and x["xml_path"] == m["paths"][0]["path"]
+    s = src["receipts"][x["xml_path"]]
+    assert x["xml_git_blob"] == s["git_blob_sha1"] == m["paths"][0]["git_blob_sha1"]
+    assert x["series"] == native[x["icpn"]]["series"] and x["package"] == s["package"]
+    pos = {n: [p["position"] for p in s["critical_pins"] if p["name"] == n or p["name"].startswith(n + "_")] for n in e["signature_fields"]}
+    assert x["positions"] == pos
+    assert x["critical_pins"] == [{k: p[k] for k in ("name", "position", "type")} for p in s["critical_pins"]]
+    sig = "/".join(str(len(pos[n])) for n in e["signature_fields"])
+    assert x["signature"] == sig
+    groups.setdefault(x["series"] + " " + x["package"] + " " + sig, []).append(x["icpn"])
+    assert x["disposition"] == "PIN_TOPOLOGY_SCREENED_NOT_ELECTRICALLY_QUALIFIED"
+assert groups == e["groups"] and len(groups) == 31
+smps = [x for x in e["rows"] if x["positions"]["VDDSMPS"]]
+assert len(smps) == e["summary"]["smps_pins"] == 46
+assert 63 - len(smps) == e["summary"]["no_smps_pins"] == 17
+assert sum(not x["positions"]["VDDLDO"] for x in smps) == e["summary"]["smps_without_exposed_vddldo"] == 5
+assert sum(not x["positions"]["PDR_ON"] for x in e["rows"]) == e["summary"]["pdr_on_not_exposed"]
+assert e["application_note"]["raw_pdf_sha256"] is None
+assert e["promoted_l2"] == 0 and not e["runtime_execution_authorized"]
+print("H7 63 exact package topology replay PASS; electrical qualification NOT_VERIFIED")
