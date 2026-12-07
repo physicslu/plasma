@@ -6,6 +6,7 @@ This is PLASMA's **primary operating contract** and the **compact instruction en
 - Path 2 (SWPC CLI): [plasma-path2-cli.md](docs/development/plasma-path2-cli.md)
 - Path 3 (SWPC Codex): [plasma-path3-codex.md](docs/development/plasma-path3-codex.md)
 - Domain contracts: see routing table below
+- RAO planning reference: [Repository Target Architecture](docs/architecture/repository-target-architecture.md) (target paths and D01–D12; not migration authorization).
 
 An abbreviated instruction never grants permissions that the full contract or an executable guard denies. ChatGPT Direct is the unnumbered default; do not renumber historical Path 2/3 identifiers.
 
