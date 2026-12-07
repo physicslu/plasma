@@ -448,6 +448,15 @@ def main():
         def tracked_fdopen(fd, mode='r', *a, **kw):
             stream = real_fdopen(fd, mode, *a, **kw)
             return CountingFile(stream) if fd in fd_paths and any(m in mode for m in 'wax+') else stream
+        # Descriptors opened before these hooks (the production log's active
+        # file is opened at Manager start) are registered by their path.
+        for entry in Path('/proc/self/fd').iterdir():
+            try:
+                target = os.readlink(entry)
+            except OSError:
+                continue
+            if manager_file(target):
+                fd_paths[int(entry.name)] = target
         os.open, os.write, os.fsync, os.close = tracked_open, tracked_write, tracked_fsync, tracked_close
         os.fdopen = tracked_fdopen
         builtins.open, Path.open = tracked_builtin_open, tracked_path_open
