@@ -280,6 +280,23 @@ class PlasmaServer:
         if metadata.get("message_type") == DIAGNOSTIC_REQUEST_MESSAGE_TYPE:
             return self._dispatch_diagnostic(frame, peer)
 
+        if metadata.get("message_type") == "terminal_evidence_ack":
+            if (frame.binary or frame.map_data or set(metadata) != {
+                    "protocol_version", "message_type", "ppu_id", "site_id", "job_id",
+                    "verified_outcome", "safe_off_verified", "debug_evidence_sha256"}):
+                raise PlasmaError(ErrorCode.INVALID_ARGUMENT, "invalid terminal evidence ACK")
+            if metadata["ppu_id"] != self.config.ppu.id:
+                raise PlasmaError(ErrorCode.INVALID_ARGUMENT, "PPU ACK identity mismatch")
+            try:
+                self.manager.output.acknowledge_evidence(
+                    metadata["ppu_id"], metadata["site_id"], metadata["job_id"],
+                    verified_outcome=metadata["verified_outcome"],
+                    safe_off_verified=metadata["safe_off_verified"],
+                    debug_evidence_sha256=metadata["debug_evidence_sha256"])
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                raise PlasmaError(ErrorCode.INVALID_ARGUMENT, "invalid evidence ACK") from exc
+            return self._success({})
+
         if metadata.get("message_type") == "resource_reservation":
             if (frame.binary or frame.map_data
                     or set(metadata) != {"protocol_version", "message_type", "action",
@@ -336,8 +353,22 @@ class PlasmaServer:
                                            "job_id": accepted["job_id"],
                                            "state": accepted["state"]}})
                 except PlasmaError as exc:
+                    if exc.code is not ErrorCode.DUPLICATE_JOB:
+                        try:
+                            runtime = self.manager.registry.get(job_id)
+                        except PlasmaError:
+                            runtime = None
+                        if runtime is not None and runtime.request.site_id == site:
+                            accepted = runtime.snapshot(protocol_version)
+                            admissions.append({"site_id": site, "job_id": job_id,
+                                               "accepted": True, "job": {
+                                                   "site_id": accepted["site_id"],
+                                                   "job_id": accepted["job_id"],
+                                                   "state": accepted["state"]}})
+                            continue
                     admissions.append({"site_id": site, "job_id": job_id,
                                        "accepted": False,
+                                       "not_enqueued": exc.code is not ErrorCode.DUPLICATE_JOB,
                                        "error": ErrorDetail.from_exception(exc, site_id=site,
                                                                            job_id=job_id).to_dict()})
             return self._success({"admissions": admissions})

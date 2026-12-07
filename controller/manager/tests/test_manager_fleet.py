@@ -212,6 +212,31 @@ class FleetAggregatorTests(unittest.TestCase):
         self.assertEqual(results, [{"sample": 1}, {"sample": 1}])
         self.assertEqual(aggregator.observe_status("http://ppu-2", read), {"sample": 2})
 
+    def test_job_consumers_share_observations_without_http_and_reject_stale(self):
+        from unittest.mock import patch
+        aggregator = FleetAggregator(self.config(["http://ppu-2"]), FakePPUClient)
+        endpoint = "http://ppu-2"
+        calls = []
+        with patch("plasma_manager.fleet.monotonic", return_value=100):
+            with self.assertRaises(PPUTransportError):
+                aggregator.latest_status(endpoint)
+            aggregator.observe_status(endpoint, lambda: calls.append(1) or {"sites": []})
+            self.assertIsNone(aggregator.latest_status(endpoint, after=101))
+            for _ in range(64):
+                sample = aggregator.latest_status(endpoint)
+                sample["sites"].append("local mutation")
+            self.assertEqual(calls, [1])
+            self.assertEqual(aggregator.latest_status(endpoint), {"sites": []})
+        with patch("plasma_manager.fleet.monotonic", return_value=1000):
+            with self.assertRaises(PPUTransportError):
+                aggregator.latest_status(endpoint)
+        def failed_read():
+            raise PPUTransportError("lost observation")
+        with self.assertRaises(PPUTransportError):
+            aggregator.observe_status(endpoint, failed_read)
+        with self.assertRaises(PPUTransportError):
+            aggregator.latest_status(endpoint)
+
     def test_aggregates_heterogeneous_2_4_8_site_ppus(self):
         snapshot = FleetAggregator(
             self.config(["http://ppu-2", "http://ppu-4", "http://ppu-8"]),

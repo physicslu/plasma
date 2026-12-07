@@ -98,6 +98,15 @@ Each Site entry carries its own `job_id`, operation, target, Profile and Job
 Binding. The Image fields, when needed, are shared at the command level. The
 response contains an `admissions` entry for every Site; HTTP 202 does not mean
 every Site was accepted. A rejected Site is explicit in its own entry.
+An admission with `accepted: false` proves no new Worker enqueue only when it
+also carries `not_enqueued: true`, the exact Site and Job IDs, and a matching
+`error` identity. A duplicate persisted Job ID reports `not_enqueued: false`:
+the previous Job may have executed and requires exact-ID reconciliation.
+Gateway validation errors before Runtime dispatch carry
+`submission_state: "not_dispatched"`. An HTTP error without that explicit
+marker may occur after partial Runtime admission and must be treated as an
+unknown submission outcome. A lost or malformed response is likewise unknown;
+neither condition permits a blind resend.
 
 `GET /api/status` observes all Sites and carries bounded recent terminal Job
 evidence. `GET /api/jobs/{job_id}/receipt` reads an exact persisted terminal
@@ -292,3 +301,64 @@ REST v3 does not change these domain invariants:
 - Provider selection and hardware validation remain separate concerns.
 
 Plasma Protocol v3.3 carries the **Normalized Image** execution representation using `image_size` and `image_sha256`; REST v3 carries the broader **Programming Asset** source/input representation.
+
+### Terminal evidence confirmation
+
+`POST /api/jobs/{job_id}/evidence-ack` carries exactly `ppu_id`, `site_id`,
+`job_id`. Gateway relays it to Runtime, which validates its own PPU identity and
+persisted terminal receipt Site/Job/Binding before atomically writing an
+idempotent confirmation marker. This stops Status broadcast only; receipt files
+and exact-ID recovery remain. Wrong identity and incomplete/mismatched receipts
+are rejected. Manager sends confirmation only after trusted verification and
+durable result storage, for PASS or trusted FAIL; UNKNOWN is never confirmed.
+Lost ACK leaves a durable pending intent, retried on a later observation of that
+PPU including after restart. Pending ACK runs are protected from pruning;
+admission bounds their backlog using the existing run retention limit until
+reconciliation. Only unresolved intents count as backlog: the first ACK is
+claimed atomically with the durable terminal update, is never sent twice
+concurrently, and is not backlog while in flight. PPU ACK never makes a
+Manager Run prunable by itself: a Batch-owned Run (`execution_owner_id`) stays
+lane-held in the run journal until its Batch has settled the Cycle (ledger and
+Controller archive durable), recorded a blocked dispatch, or finished; a
+Manager restart closes interrupted Batches from held Runs and then releases
+them. ACK-pending and OUTCOME_UNKNOWN Runs stay protected independently.
+Status selects bounded pending evidence from RAM and disk,
+including evicted/restarted Jobs. Overflow is explicit and stays pending.
+
+### Controller production history storage boundary
+
+Controller Batch Cycle History events also persist to daily Controller-local
+`programming-history/records/YYYY-MM-DD.jsonl` structured records and
+`programming-history/logs/YYYY-MM-DD.log` text logs (UTC day). These files are
+independent of Batch working-set pruning and PPU Receipt retention. The Log
+Window can load historical dates from `GET /api/programming/history?date=YYYY-MM-DD&offset=0&limit=200`;
+existing per-Batch `/cycles` queries fall back to this archive after segment
+pruning. Restart, PPU replacement and PPU receipt cleanup never remove archived
+production records. Page limits bound responses; daily files legitimately
+accumulate production history and are not a PPU storage leak.
+
+### Outcome-aware PPU receipt retention
+
+Server configuration: `receipt_pass_ttl_days=7`, `receipt_abnormal_ttl_days=30`,
+`receipt_max_count=10000`, `receipt_max_storage_bytes=1073741824`,
+`receipt_maintenance_interval_s=60`. All are configurable positive values
+(count/bytes are integers). These apply to PPU output only, never Controller
+production history. Expiry and capacity pressure clean confirmed PASS first,
+then confirmed/backed-up abnormal outcomes, oldest first. Active, unacknowledged,
+UNKNOWN/recovery-pending and unresolved SAFE_OFF evidence remains protected.
+
+Evidence ACK now carries `verified_outcome` (PASS or FAIL),
+`safe_off_verified:true`, and `debug_evidence_sha256` in addition to PPU/Site/Job
+identity. Before ACK the Manager retrieves the complete exact-ID receipt,
+checks Binding identity, and fsyncs the original Binding, Stage Events, Attempt
+History, Provider Result Details and Error Context in its existing daily
+structured archive. The ACK proof identifies that durable Controller record.
+
+Receipt cleanup leaves an atomic compact replay tombstone in the existing Job
+directory before removing payload files; duplicate Job IDs remain rejected,
+including across crashes/restarts. Tombstones count against the same PPU byte
+cap. If protected receipts/replay metadata leave no safe capacity, new Jobs are
+rejected before enqueue with explicit `receipt_backpressure:true`; Manager
+reports BLOCKED. No historical ID is forgotten to admit a new Job. Exact-ID
+receipt requests after expiry return 410; duplicate evidence ACK remains
+idempotent against the tombstone. This does not delete Controller records.

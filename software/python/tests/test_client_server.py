@@ -92,7 +92,62 @@ class ClientServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response["admissions"][1]["job_id"], disabled.job_id)
         self.assertEqual(response["admissions"][1]["error"]["error_code"],
                          ErrorCode.SITE_DISABLED.value)
+        self.assertTrue(response["admissions"][1]["not_enqueued"])
+        self.assertNotIn(disabled.job_id, self.server.manager.registry._jobs)
+        self.assertFalse(any(item.parent.name == disabled.job_id for item in
+                             self.server.manager.output.root.rglob("job_state.json")))
         result = await client.wait_for_job(first.job_id, poll_interval_s=0.01, timeout_s=2)
+        self.assertEqual(result["result"]["state"], "success")
+
+    async def test_ppu_command_all_rejected_before_worker_queue(self) -> None:
+        client = await self.start_server(enabled_sites=1)
+        jobs = [JobRequest(site_id=site, operation=Operation.ERASE) for site in (7, 8)]
+        response = await client.start_many(jobs)
+        self.assertEqual([row["accepted"] for row in response["admissions"]], [False, False])
+        self.assertTrue(all(row["not_enqueued"] for row in response["admissions"]))
+        self.assertFalse(any(job.job_id in self.server.manager.registry._jobs for job in jobs))
+
+    async def test_runtime_exception_after_first_admission_keeps_accepted_job(self) -> None:
+        client = await self.start_server(enabled_sites=2, max_concurrent_jobs=2)
+        first, second = [reserved_request(self.server.manager,
+                         JobRequest(site_id=site, operation=Operation.ERASE)) for site in (1, 2)]
+        dispatch = self.server._dispatch
+        calls = 0
+
+        async def fail_after_first(frame, peer):
+            nonlocal calls
+            if frame.metadata.get("operation") == "jobs":
+                return await dispatch(frame, peer)
+            calls += 1
+            if calls == 2:
+                raise RuntimeError("fault after first Runtime admission")
+            return await dispatch(frame, peer)
+
+        self.server._dispatch = fail_after_first
+        with self.assertRaises(PlasmaError):
+            await client.start_many([first, second])
+        self.assertIn(first.job_id, self.server.manager.registry._jobs)
+        self.assertNotIn(second.job_id, self.server.manager.registry._jobs)
+        result = await client.wait_for_job(first.job_id, timeout_s=2)
+        self.assertEqual(result["result"]["state"], "success")
+
+    async def test_post_enqueue_error_is_reported_as_accepted(self) -> None:
+        client = await self.start_server(enabled_sites=1)
+        job = reserved_request(self.server.manager,
+                               JobRequest(site_id=1, operation=Operation.ERASE))
+        dispatch = self.server._dispatch
+
+        async def fail_after_enqueue(frame, peer):
+            result = await dispatch(frame, peer)
+            if frame.metadata.get("operation") == "erase":
+                raise PlasmaError(ErrorCode.INTERNAL_ERROR, "injected after enqueue")
+            return result
+
+        self.server._dispatch = fail_after_enqueue
+        response = await client.start_many([job])
+        self.assertTrue(response["admissions"][0]["accepted"])
+        self.assertIn(job.job_id, self.server.manager.registry._jobs)
+        result = await client.wait_for_job(job.job_id, timeout_s=2)
         self.assertEqual(result["result"]["state"], "success")
 
     async def test_ppu_command_rejects_duplicate_sites_before_enqueue(self) -> None:
@@ -140,6 +195,113 @@ class ClientServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("stage_states", evidence[first.job_id])
         self.assertIn("progress_percent", evidence[first.job_id])
         self.assertNotIn("stage_events", evidence[first.job_id])
+
+    async def test_pending_evidence_survives_eviction_restart_and_idempotent_ack(self):
+        import json
+        client = await self.start_server(enabled_sites=1)
+        request = reserved_request(self.server.manager,
+                                   JobRequest(site_id=1, operation=Operation.ERASE))
+        await client.start_many([request])
+        await client.wait_for_job(request.job_id, timeout_s=2)
+        output = self.server.manager.output
+        path = output.job_directory(request.job_id) / "job_state.json"
+        state = json.loads(path.read_text())
+        state["job_binding"] = {"ppu_id": self.server.config.ppu.id}
+        output.write_state(request.job_id, state)
+        self.server.manager.registry.discard(request.job_id)
+        status = await client.status()
+        self.assertIn(request.job_id, [j["job_id"] for j in status["terminal_evidence"]])
+        with self.assertRaises(ValueError):
+            output.acknowledge_evidence("wrong-ppu", 1, request.job_id,
+                verified_outcome="PASS", safe_off_verified=True, debug_evidence_sha256="d" * 64)
+        self.assertFalse(output.evidence_acknowledged(request.job_id))
+        await self.server.close()
+        self.server = None
+        client = await self.start_server(enabled_sites=1)
+        output = self.server.manager.output
+        self.assertIn(request.job_id, [j["job_id"] for j in
+                                      (await client.status())["terminal_evidence"]])
+        for _ in range(2):
+            await client.acknowledge_terminal_evidence(self.server.config.ppu.id, 1, request.job_id,
+                verified_outcome="PASS", safe_off_verified=True, debug_evidence_sha256="d" * 64)
+        self.assertNotIn(request.job_id, [j["job_id"] for j in
+                                         (await client.status())["terminal_evidence"]])
+        self.assertEqual(output.terminal_receipt(request.job_id)["state"], "success")
+        await self.server.close()
+        self.server = None
+        client = await self.start_server(enabled_sites=1)
+        self.assertNotIn(request.job_id, [j["job_id"] for j in
+                                         (await client.status())["terminal_evidence"]])
+
+    async def test_pending_disk_evidence_pages_until_ack_without_receipt_deletion(self):
+        import json
+        client = await self.start_server(enabled_sites=1)
+        output = self.server.manager.output
+        ppu_id = self.server.config.ppu.id
+        expected = {f"pending-{number}" for number in range(40)}
+        for job_id in expected:
+            state = {"job_id": job_id, "site_id": 1, "operation": "erase",
+                     "state": "failed", "job_binding": {"ppu_id": ppu_id}}
+            output.write_state(job_id, state)
+            (output.job_directory(job_id) / "result.json").write_text(json.dumps({
+                "job_id": job_id, "site_id": 1, "operation": "erase", "state": "failed"}))
+        seen = set()
+        for _ in range(3):
+            sample = self.server.manager.status()
+            page = sample["terminal_evidence"]
+            self.assertLessEqual(len(page), 16)
+            self.assertEqual(sample["terminal_evidence_overflow"], len(expected - seen) - len(page))
+            self.assertFalse(seen.intersection(j["job_id"] for j in page))
+            for job in page:
+                await client.acknowledge_terminal_evidence(ppu_id, 1, job["job_id"],
+                    verified_outcome="FAIL", safe_off_verified=True, debug_evidence_sha256="d" * 64)
+                seen.add(job["job_id"])
+        self.assertEqual(seen, expected)
+        self.assertEqual((await client.status())["terminal_evidence"], [])
+        self.assertEqual(len(list(output.root.glob("*/result.json"))), 40)
+
+    async def test_ppu_receipt_backpressure_refuses_before_enqueue(self):
+        client = await self.start_server(enabled_sites=1)
+        self.server.manager.output.max_receipts = 1
+        first = reserved_request(self.server.manager,
+                                 JobRequest(site_id=1, operation=Operation.ERASE))
+        await client.start_many([first])
+        await client.wait_for_job(first.job_id, timeout_s=2)
+        second = reserved_request(self.server.manager,
+                                  JobRequest(site_id=1, operation=Operation.ERASE))
+        response = await client.start_many([second])
+        admission = response["admissions"][0]
+        self.assertFalse(admission["accepted"])
+        self.assertTrue(admission["not_enqueued"])
+        self.assertTrue(admission["error"]["context"]["receipt_backpressure"])
+        self.assertFalse(self.server.manager.output.job_directory(second.job_id).exists())
+        self.assertEqual(len(self.server.manager.registry.all()), 1)
+
+    async def test_receipt_cleanup_keeps_replay_protection_after_restart(self):
+        import json
+        import time
+        client = await self.start_server(enabled_sites=1)
+        request = reserved_request(self.server.manager,
+                                   JobRequest(site_id=1, operation=Operation.ERASE))
+        await client.start_many([request])
+        await client.wait_for_job(request.job_id, timeout_s=2)
+        output = self.server.manager.output
+        path = output.job_directory(request.job_id) / "job_state.json"
+        state = json.loads(path.read_text())
+        state["job_binding"] = {"ppu_id": self.server.config.ppu.id}
+        output.write_state(request.job_id, state)
+        await client.acknowledge_terminal_evidence(self.server.config.ppu.id, 1, request.job_id,
+            verified_outcome="PASS", safe_off_verified=True, debug_evidence_sha256="d" * 64)
+        output.maintain_receipts(now=time.time() + 8 * 86400)
+        self.assertTrue((output.job_directory(request.job_id) / "retired-receipt.json").exists())
+        await self.server.close()
+        self.server = None
+        client = await self.start_server(enabled_sites=1)
+        repeated = JobRequest(site_id=1, operation=Operation.ERASE, job_id=request.job_id)
+        response = await client.start_many([repeated])
+        self.assertFalse(response["admissions"][0]["accepted"])
+        self.assertEqual(response["admissions"][0]["error"]["error_code"], ErrorCode.DUPLICATE_JOB.value)
+        self.assertEqual(self.server.manager.registry.all(), [])
 
     async def test_ppu_restart_refuses_persisted_duplicate_job_id(self) -> None:
         client = await self.start_server(enabled_sites=1)
@@ -295,3 +457,138 @@ class ClientServerTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(PlasmaError) as caught:
             await disconnected.status()
         self.assertEqual(caught.exception.code, ErrorCode.CONNECTION_FAILED)
+
+
+class OutcomeRetentionTests(unittest.TestCase):
+    def setUp(self):
+        import datetime
+        from plasma_core.job_logging import OutputManager
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.output = OutputManager(Path(self.temporary.name) / "ppu")
+        self.now = datetime.datetime(2026, 12, 6, tzinfo=datetime.timezone.utc).timestamp()
+
+    def receipt(self, job_id, state="success", age=0, ack=True, safe=True, backed=True):
+        import datetime
+        from plasma_core.job_logging import atomic_write_json
+        stamp = datetime.datetime.fromtimestamp(self.now - age * 86400,
+                    tz=datetime.timezone.utc).isoformat()
+        metadata = {"job_id": job_id, "site_id": 1, "operation": "programming",
+                    "state": state, "finished_at": stamp, "job_binding": {"ppu_id": "ppu"}}
+        self.output.write_state(job_id, metadata)
+        atomic_write_json(self.output.job_directory(job_id) / "result.json", {
+            **metadata, "details": {"safe_off": safe, "debug": "x" * 4096}})
+        if ack:
+            self.output.acknowledge_evidence("ppu", 1, job_id,
+                verified_outcome="PASS" if state == "success" else "FAIL",
+                safe_off_verified=True, debug_evidence_sha256="d" * 64)
+            if not safe or not backed:
+                path = self.output.job_directory(job_id) / "manager-evidence-ack.json"
+                import json
+                value = json.loads(path.read_text())
+                if not safe:
+                    value["safe_off_verified"] = False
+                if not backed:
+                    value["debug_evidence_sha256"] = ""
+                atomic_write_json(path, value)
+        return self.output.job_directory(job_id)
+
+    def test_outcome_ttls_and_protected_receipts(self):
+        expired = {"pass-old": "success", "fail-old": "failed",
+                   "timeout-old": "timeout", "aborted-old": "aborted"}
+        for job, state in expired.items():
+            self.receipt(job, state, age=8 if state == "success" else 31)
+        for job, state, age in (("pass-young", "success", 6), ("fail-young", "failed", 8)):
+            self.receipt(job, state, age)
+        self.receipt("unacknowledged", age=60, ack=False)
+        self.receipt("active", state="running", age=60, ack=False)
+        self.receipt("unknown", state="failed", age=60, ack=False)
+        self.receipt("unsafe", state="failed", age=60, safe=False)
+        self.receipt("not-backed-up", state="failed", age=60, backed=False)
+        result = self.output.maintain_receipts(now=self.now)
+        self.assertEqual(result["retired"], 4)
+        for job in expired:
+            self.assertTrue((self.output.job_directory(job) / "retired-receipt.json").exists())
+            self.assertFalse((self.output.job_directory(job) / "result.json").exists())
+            self.assertTrue(self.output.job_directory(job).exists())  # permanent replay guard
+        for job in ("pass-young", "fail-young", "unacknowledged", "active", "unknown", "unsafe", "not-backed-up"):
+            self.assertTrue((self.output.job_directory(job) / "result.json").exists())
+
+    def test_pressure_prefers_confirmed_pass_and_then_oldest(self):
+        self.output.max_receipts = 2
+        self.receipt("older-fail", "failed", age=20)
+        self.receipt("older-pass", age=3)
+        self.receipt("newer-pass", age=1)
+        result = self.output.maintain_receipts(admission=True, now=self.now)
+        self.assertEqual(result["retired"], 2)
+        self.assertTrue((self.output.job_directory("older-fail") / "result.json").exists())
+        self.assertFalse((self.output.job_directory("older-pass") / "result.json").exists())
+        self.assertFalse((self.output.job_directory("newer-pass") / "result.json").exists())
+
+    def test_storage_pressure_and_replay_metadata_backpressure(self):
+        self.receipt("confirmed", age=1)
+        used = self.output.receipt_storage_bytes()
+        self.output.max_storage_bytes = used - 1024
+        result = self.output.maintain_receipts(admission=True, now=self.now)
+        self.assertEqual(result["retired"], 1)
+        self.assertLessEqual(result["storage_bytes"], self.output.max_storage_bytes)
+        self.output.max_storage_bytes = self.output.receipt_storage_bytes()
+        with self.assertRaises(PlasmaError) as caught:
+            self.output.maintain_receipts(admission=True, required_bytes=1, now=self.now)
+        self.assertEqual(caught.exception.code, ErrorCode.PPU_BUSY)
+        self.assertTrue(self.output.job_directory("confirmed").exists())
+
+    def test_no_safe_candidate_backpressures_without_deleting_evidence(self):
+        self.output.max_receipts = 1
+        path = self.receipt("pending", state="failed", age=60, ack=False)
+        before = (path / "result.json").read_bytes()
+        with self.assertRaises(PlasmaError):
+            self.output.maintain_receipts(admission=True, now=self.now)
+        self.assertEqual((path / "result.json").read_bytes(), before)
+
+    def test_admission_cost_is_bounded_by_live_receipts_not_history(self):
+        from unittest.mock import patch
+        from plasma_core.job_logging import OutputManager
+        self.output.max_receipts = 4
+        for index in range(40):
+            self.receipt(f"hist-{index:03d}", age=1)
+            self.output.maintain_receipts(admission=True, now=self.now)
+        retired = {p.parent.name for p in self.output.root.glob("*/retired-receipt.json")}
+        self.assertGreaterEqual(len(retired), 36)
+        self.receipt("pending", state="failed", ack=False)
+        reads = []
+        original = OutputManager.evidence_acknowledged
+        def counted(output, job_id):
+            reads.append(job_id)
+            return original(output, job_id)
+        with patch.object(OutputManager, "evidence_acknowledged", counted):
+            self.output.maintain_receipts(admission=True, now=self.now)
+            self.assertEqual(self.output.pending_evidence_ids(), ["pending"])
+        self.assertFalse(set(reads) & retired)  # tombstones are never re-read
+        # Restart rebuilds the same accounting and keeps every replay guard.
+        restarted = OutputManager(self.output.root, max_receipts=4)
+        self.assertEqual(restarted.receipt_storage_bytes(), self.output.receipt_storage_bytes())
+        self.assertEqual(restarted.pending_evidence_ids(), ["pending"])
+        self.assertTrue(all(restarted.job_directory(job).exists() for job in retired))
+        # A corrupt tombstone is counted but never cleaned.
+        (self.output.job_directory("pending") / "retired-receipt.json").write_text("{")
+        restarted.maintain_receipts(now=self.now)
+        self.assertTrue((restarted.job_directory("pending") / "result.json").exists())
+
+    def test_crash_during_cleanup_recovers_from_durable_replay_marker(self):
+        from unittest.mock import patch
+        self.receipt("crash", age=8)
+        original = Path.unlink
+        def fail(path, *args, **kwargs):
+            if path.name == "result.json":
+                raise OSError("power-loss boundary")
+            return original(path, *args, **kwargs)
+        with patch.object(Path, "unlink", fail):
+            with self.assertRaises(OSError):
+                self.output.maintain_receipts(now=self.now)
+        from plasma_core.job_logging import OutputManager
+        restarted = OutputManager(self.output.root)
+        restarted.maintain_receipts(now=self.now)
+        self.assertEqual([p.name for p in restarted.job_directory("crash").iterdir()], ["retired-receipt.json"])
+        restarted.acknowledge_evidence("ppu", 1, "crash", verified_outcome="PASS",
+            safe_off_verified=True, debug_evidence_sha256="d" * 64)

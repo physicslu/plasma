@@ -36,7 +36,7 @@ foreach cell [lsort [get_bd_cells -hierarchical -filter {TYPE == ip}]] {
     set vlnv [get_property VLNV $cell]
     if {[regexp {axi_uart16550|axi_quad_spi|axi_iic|axi_intc|clk_wiz|proc_sys_reset|processing_system7} $vlnv]} {
         set keys {}
-        foreach k {C_SCK_RATIO Multiples16 Async_Clk C_FIFO_DEPTH C_EXTERNAL_XIN_CLK_HZ_d IIC_FREQ_KHZ C_NUM_INTR_INPUTS C_KIND_OF_INTR C_IRQ_IS_LEVEL C_AUX_RESET_HIGH CLKOUT1_REQUESTED_OUT_FREQ CLKOUT2_REQUESTED_OUT_FREQ} {
+        foreach k {C_SCK_RATIO Multiples16 Async_Clk C_FIFO_DEPTH C_EXTERNAL_XIN_CLK_HZ_d IIC_FREQ_KHZ C_SCL_INERTIAL_DELAY C_SDA_INERTIAL_DELAY AXI_ACLK_FREQ_MHZ C_NUM_INTR_INPUTS C_KIND_OF_INTR C_IRQ_IS_LEVEL C_AUX_RESET_HIGH CLKOUT1_REQUESTED_OUT_FREQ CLKOUT2_REQUESTED_OUT_FREQ} {
             set val [get_property -quiet CONFIG.$k $cell]
             if {$val ne ""} {lappend keys $k=$val}
         }

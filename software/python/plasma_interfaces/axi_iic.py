@@ -19,6 +19,27 @@ ISR, CR, SR, TX, RX, RX_PIRQ = 0x20, 0x100, 0x104, 0x108, 0x10C, 0x120
 ISR_ARB_LOST, ISR_TX_ERROR, ISR_TX_EMPTY = 1, 2, 4
 CR_EN, CR_TX_RESET = 1, 2
 SR_RX_EMPTY, SR_TX_FULL, SR_BUS_BUSY = 0x40, 0x10, 0x04
+SR_TX_EMPTY = 0x80
+TIMING_REGISTERS = tuple(range(0x128, 0x148, 4))
+DEFAULT_IIC_CLOCK_HZ = 100_000
+# Fixed 100 MHz AXI, default zero inertial-delay configuration (PG090).
+# Timing order: TSUSTA, TSUSTO, THDSTA, TSUDAT, TBUF, THIGH, TLOW, THDDAT.
+# SCL high/low estimates are (register + 7) cycles; budget four extra
+# cycles per period for the PG090 approximate SCL frequency. Deliberately
+# asymmetric fast-mode profiles leave room for tLOW, not a 50% duty claim.
+# Exact pad timing requires native model measurement and eventual HIL.
+_TIMING_PROFILES = {
+    100_000: (570, 500, 430, 55, 570, 497, 493, 1),
+    400_000: (90, 90, 90, 40, 160, 97, 143, 1),
+    1_000_000: (38, 38, 38, 17, 62, 37, 53, 1),
+}
+
+
+def timing_profile(requested_hz: int) -> tuple[int, ...]:
+    """Return only an explicitly supported, bounded mode at 100 MHz AXI."""
+    if type(requested_hz) is not int or requested_hz not in _TIMING_PROFILES:
+        raise ValueError("IIC_CLOCK_RATE_UNSUPPORTED")
+    return _TIMING_PROFILES[requested_hz]
 START, STOP = 0x100, 0x200
 MAX_WRITE, MAX_READ = 14, 16  # 16-entry FIFO; first candidate is AT24C02.
 ADMISSION_DIR = Path("/run/plasma-z2-swd05")
@@ -71,8 +92,8 @@ def site_apertures(site: int) -> tuple[MMIOAperture, MMIOAperture]:
     iic = 0x43300000 + (site - 1) * 0x10000
     router = 0x43400000 + (site - 1) * 0x10000
     return (
-        MMIOAperture(iic, frozenset({ISR, CR, SR, RX}),
-                     frozenset({ISR, CR, TX, RX_PIRQ}), size=0x10000),
+        MMIOAperture(iic, frozenset({ISR, CR, SR, RX, *TIMING_REGISTERS}),
+                     frozenset({ISR, CR, TX, RX_PIRQ, *TIMING_REGISTERS}), size=0x10000),
         MMIOAperture(router,
                      frozenset({0x00, 0x04, 0x08, 0x10, 0x14, 0x1C, 0x2C,
                                 0x4C, 0x50, 0x54, 0x100, 0x104, 0x140, 0x144}),
@@ -108,12 +129,15 @@ class AxiIicTransport:
     def __init__(self, read32: Callable[[int], int],
                  write32: Callable[[int, int], None], *, base: int,
                  timeout_s: float = 0.25,
+                 requested_hz: int = DEFAULT_IIC_CLOCK_HZ,
                  clock: Callable[[], float] = time.monotonic) -> None:
         if (type(base) is not int or base & 0xFFF or
                 type(timeout_s) not in (float, int) or not 0 < timeout_s <= 10):
             raise ValueError("IIC_TRANSPORT_CONFIG_INVALID")
         self.read32, self.write32 = read32, write32
         self.base, self.timeout_s, self.clock = base, timeout_s, clock
+        self.requested_hz = requested_hz
+        self._timing = timing_profile(requested_hz)
         self.started = False
         self.controller_enabled = False
         self.uncertain = False
@@ -162,13 +186,39 @@ class AxiIicTransport:
         self._wait(lambda s: not s & SR_TX_FULL, deadline, receiving=receiving)
         self._write(TX, word)
 
-    def initialize(self) -> None:
-        """Enable an idle controller; never reset a busy bus or foreign owner."""
-        if self.started or self.uncertain:
-            raise IicTransportError("IIC_SESSION_INVALID")
+    def configure_clock(self) -> None:
+        """Apply the selected mode only to a disabled, empty, idle core.
+
+        Called during the already-owned Site session, before enabling the
+        controller. Reapply even the default on every session so a previous
+        faster Job cannot leak its settings. A partial update or mismatched
+        readback poisons the session; do not attempt a blind restore.
+        """
+        if self.started or self.controller_enabled or self.uncertain:
+            raise IicTransportError("IIC_CLOCK_SESSION_ACTIVE")
         status = self._read(SR)
         if status & SR_BUS_BUSY:
             raise IicTransportError("IIC_BUS_BUSY")
+        if (status & (SR_TX_EMPTY | SR_RX_EMPTY) != (SR_TX_EMPTY | SR_RX_EMPTY)
+                or self._read(CR) & CR_EN):
+            raise IicTransportError("IIC_CLOCK_NOT_QUIESCENT")
+        for offset, value in zip(TIMING_REGISTERS, self._timing):
+            self._write(offset, value)
+        for offset, value in zip(TIMING_REGISTERS, self._timing):
+            if self._read(offset) != value:
+                self.uncertain = True
+                raise IicTransportError("IIC_CLOCK_READBACK_MISMATCH", uncertain=True)
+        status = self._read(SR)
+        if (status & (SR_BUS_BUSY | SR_TX_EMPTY | SR_RX_EMPTY) !=
+                (SR_TX_EMPTY | SR_RX_EMPTY) or self._read(CR) & CR_EN):
+            self.uncertain = True
+            raise IicTransportError("IIC_CLOCK_IDLE_LOST", uncertain=True)
+
+    def initialize(self) -> None:
+        """Configure and enable an idle controller; never reset a busy bus."""
+        if self.started or self.uncertain:
+            raise IicTransportError("IIC_SESSION_INVALID")
+        self.configure_clock()
         self._write(CR, CR_TX_RESET)
         self._write(RX_PIRQ, 0x0F)
         self._write(CR, CR_EN)

@@ -295,7 +295,8 @@ def test_neutral_profile_c3_worker_reuses_job_guard_and_receipt(tmp_path, monkey
 
 
 
-def test_neutral_runtime_active_bundle_to_real_c3_socket():
+@pytest.mark.parametrize("requested_hz", [None, 400_000, 1_000_000])
+def test_neutral_runtime_active_bundle_to_real_c3_socket(tmp_path, requested_hz):
     """Existing C-3 socket, binding and executor; only IIC hardware simulated."""
     import asyncio
     from contextlib import contextmanager
@@ -318,11 +319,19 @@ def test_neutral_runtime_active_bundle_to_real_c3_socket():
     from ppu_site_adapter_iic import IicEepromAdapter, IicJobSession
     from ppu_opf_site_session import execute_neutral_memory
 
-    route = b.load_route(root / "examples/opf-at24c02c-host-only-route.json")
+    import json
+    original = root / "examples/opf-at24c02c-host-only-route.json"
+    route_doc = json.loads(original.read_text())
+    settings = route_doc["profile"]["programming_profile"]["provider"]["settings"]
+    geometry = EepromGeometry(**settings)
+    if requested_hz is not None:
+        settings["iic_clock_hz"] = requested_hz
+    candidate = tmp_path / original.name
+    candidate.write_text(json.dumps(route_doc))
+    route = b.load_route(candidate)
     image = bytes(range(256))
     built = b.build_user_image_bundle(route, image)
     resource = b.resource_set_descriptor(route)
-    geometry = EepromGeometry(**route.programming_profile["provider"]["settings"])
     fake = FakeEeprom(geometry)
     clock_start = time.monotonic()
     identity = {"status": "IMAGE", "image_id": "host-only",
@@ -330,8 +339,9 @@ def test_neutral_runtime_active_bundle_to_real_c3_socket():
                 "firmware_sha256": "a" * 64}
 
     @contextmanager
-    def session(site):
+    def session(site, *, requested_hz=100_000):
         assert site == 1
+        assert requested_hz == (route.programming_profile["provider"]["settings"].get("iic_clock_hz", 100_000))
         s = IicJobSession(fake.transfer)
         yield s
         s.release_verified = True
@@ -480,3 +490,25 @@ def test_manager_to_ppu_neutral_eeprom_receipt(tmp_path):
                 assert not { "B1_create", "B2", "B3" } & set(coord.calls)
 
     run(scenario())
+
+
+@pytest.mark.parametrize("bad", [0, 400_001, 3_400_000, True, "1000000"])
+def test_iic_profile_refuses_invalid_rate_before_session(monkeypatch, bad):
+    import json
+    import threading
+    import time
+    from pathlib import Path
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[3] / "scripts"))
+    from ppu_site_adapter_iic import IicEepromAdapter
+    from ppu_site_worker import FlashRange, MemoryProfile, TransportDenied
+    example = Path(__file__).resolve().parents[3] / "examples/opf-at24c02c-host-only-route.json"
+    doc = json.loads(example.read_text())["profile"]["programming_profile"]
+    doc["provider"]["settings"]["iic_clock_hz"] = bad
+    profile = MemoryProfile("HOST-ONLY", 0, 256, ("read",), json.dumps(doc).encode())
+    def forbidden(*args, **kwargs):
+        pytest.fail("invalid clock reached hardware session factory")
+    adapter = IicEepromAdapter(driver_abi="host-only-iic:1", session_factory=forbidden,
+                               identity=lambda: {}, startup_sealed_sites=lambda: set())
+    with pytest.raises(TransportDenied, match="IIC_CLOCK_RATE_UNSUPPORTED"):
+        adapter.run(1, "read", deadline=time.monotonic()+1, cancel=threading.Event(),
+                    flash_range=FlashRange(profile, "read", 0, 1))

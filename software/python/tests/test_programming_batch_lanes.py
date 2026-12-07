@@ -25,6 +25,7 @@ class EventGateway(MultiplexGateway):
         self.release = {s: threading.Event() for s in sites}
         self.observed = {s: threading.Event() for s in sites}
         self.jobs, self.active, self.finals = {}, {}, {}
+        self.commands = []
         self.unknown = set()
         self.max_active = 0
         self.before_post = None
@@ -38,34 +39,38 @@ class EventGateway(MultiplexGateway):
     def relay(self, method, path, **kw):
         if method == "POST" and path == "/api/jobs":
             command = json.loads(kw["body"])
-            assert len(command["jobs"]) == 1
-            post = {**command["jobs"][0],
-                    **{key: command[key] for key in ("image_asset", "asset_base64")
-                       if key in command}}
-            site = post["site_id"]
-            if self.before_post:
-                self.before_post(post)
-            with self.lock:
-                assert site not in self.active, "same Site overlapped"
-                owner = post["execution_owner_id"]
-                assert all(o == owner for o in self.active.values()), "foreign lease owner"
-                child = FakeGateway(image=image(), coordinator=self.coordinator,
-                                    resource_for=self.resource_for,
-                                    job_final=self.finals.get(site, "success"),
-                                    safe_off=self.safe_off_by_site.get(site, True))
-                child.worker_failure = self.worker_failure_by_site.get(site, False)
-                job_id = post["job_id"]
-                child._job_id = lambda: job_id
-                child.relay(method, path, **kw)
-                self.jobs[job_id] = child
-                self.posts.append(post)
-                self.active[site] = owner
-                self.max_active = max(self.max_active, len(self.active))
-                self.submitted[site].set()
-            if site in self.unknown:
+            self.commands.append(command)
+            admissions = []
+            for job in command["jobs"]:
+                post = {**job,
+                        **{key: command[key] for key in ("image_asset", "asset_base64")
+                           if key in command}}
+                site = post["site_id"]
+                if self.before_post:
+                    self.before_post(post)
+                with self.lock:
+                    assert site not in self.active, "same Site overlapped"
+                    owner = post["execution_owner_id"]
+                    assert all(o == owner for o in self.active.values()), "foreign lease owner"
+                    child = FakeGateway(image=image(), coordinator=self.coordinator,
+                                        resource_for=self.resource_for,
+                                        job_final=self.finals.get(site, "success"),
+                                        safe_off=self.safe_off_by_site.get(site, True))
+                    child.worker_failure = self.worker_failure_by_site.get(site, False)
+                    job_id = post["job_id"]
+                    child._job_id = lambda job_id=job_id: job_id
+                    single = {**command, "jobs": [job]}
+                    child.relay(method, path, **{**kw, "body": json.dumps(single).encode()})
+                    self.jobs[job_id] = child
+                    self.posts.append(post)
+                    self.active[site] = owner
+                    self.max_active = max(self.max_active, len(self.active))
+                    self.submitted[site].set()
+                admissions.append({"site_id": site, "job_id": job_id,
+                    "accepted": True, "job": {"job_id": job_id, "site_id": site, "state": "queued"}})
+            if any(job["site_id"] in self.unknown for job in command["jobs"]):
                 raise TimeoutError("lost POST answer; never resend")
-            return self._resp(202, {"admissions": [{"site_id": site, "job_id": job_id,
-                "accepted": True, "job": {"job_id": job_id, "site_id": site, "state": "queued"}}]})
+            return self._resp(202, {"ok": True, "admissions": admissions})
         if method == "GET" and path.startswith("/api/status?job="):
             child = self.jobs[path.split("=", 1)[1]]
             site = child.posts[0]["site_id"]
@@ -151,7 +156,7 @@ class Harness:
         return self.batches.status_batch(self.started["batch"]["batch_id"])["batch"]
 
 
-@pytest.mark.parametrize("count", [2, 8])
+@pytest.mark.parametrize("count", [1, 2, 4, 8])
 def test_independent_sites_overlap_and_persist_terminal_updates(tmp_path, count):
     h = Harness(tmp_path, range(1, count + 1))
     gateway = h.gateways["z2"]
@@ -178,12 +183,49 @@ def test_independent_sites_overlap_and_persist_terminal_updates(tmp_path, count)
     finally:
         batch = h.finish()
     assert batch["counts"]["pass"] == count
+    assert len(gateway.commands) == 1
+    assert len(gateway.commands[0]["jobs"]) == count
+    assert "image_asset" in gateway.commands[0]
+    assert "asset_base64" in gateway.commands[0]
+    assert all("asset_base64" not in job for job in gateway.commands[0]["jobs"])
     assert batch["counts"]["attempts"] == count
     stored = json.loads((tmp_path / "batches.json").read_text())["batches"][0]
     assert [u["outcome"] for u in stored["units"]] == ["PASS"] * count
     reloaded = ProgrammingBatchCoordinator(h.workflow, journal_path=tmp_path / "batches.json")
     assert reloaded.status_batch(batch["batch_id"])["batch"]["outcome"] == "PASS"
     assert len(gateway.posts) == count
+
+
+def test_eight_ppus_eight_ready_sites_each_send_one_shared_image(tmp_path):
+    aliases = tuple(f"ppu{i}" for i in range(8))
+    h = Harness(tmp_path, range(1, 9), aliases=aliases)
+    # This fixture proves the conditional all-ready command contract. The
+    # unsynchronised path is measured separately; planning can stagger lanes.
+    barriers = {alias: threading.Barrier(8) for alias in aliases}
+    # All eight join, so ``ready`` ends the wait at once; a long window only
+    # keeps a CPU-starved peer from missing it under full-suite load.
+    h.workflow.submission_gather_window_s = WAIT
+    submit = h.workflow._submit_once
+
+    def all_ready(run, plan, client):
+        barriers[run.alias].wait(WAIT)
+        return submit(run, plan, client)
+
+    h.workflow._submit_once = all_ready
+    targets = [one(alias, *range(1, 9)) for alias in aliases]
+    h.start(targets)
+    try:
+        assert all(event.wait(WAIT) for gateway in h.gateways.values()
+                   for event in gateway.submitted.values())
+        command_sizes = {alias: [len(command["jobs"]) for command in gateway.commands]
+                         for alias, gateway in h.gateways.items()}
+        assert all(sizes == [8] for sizes in command_sizes.values()), command_sizes
+    finally:
+        batch = h.finish()
+    assert batch["counts"]["pass"] == 64
+    assert sum(len(gateway.commands) for gateway in h.gateways.values()) == 8
+    assert sum("asset_base64" in command for gateway in h.gateways.values()
+               for command in gateway.commands) == 8
 
 
 @pytest.mark.parametrize("count", [2, 8])
@@ -399,6 +441,113 @@ def test_shared_failure_stops_global_admission_and_observes_accepted_job(tmp_pat
     assert batch["failure_domain"] == "SHARED_CONTROL_FAILURE"
     assert [u["outcome"] for u in batch["units"]] == ["PASS", None, None]
     assert "AUTHORITY_UNAVAILABLE" in batch["reason"]
+
+
+def test_follower_deadline_is_unknown_and_cannot_trigger_late_send(tmp_path):
+    h = Harness(tmp_path, (1, 2))
+    entered, release = threading.Event(), threading.Event()
+    dispatch = h.workflow._dispatch_job_command
+    h.workflow.submission_follower_deadline_s = 0.02
+
+    def hold_leader(entries):
+        entered.set()
+        assert release.wait(WAIT)
+        return dispatch(entries)
+
+    h.workflow._dispatch_job_command = hold_leader
+    h.start()
+    assert entered.wait(WAIT)
+    try:
+        deadline = time.monotonic() + WAIT
+        while time.monotonic() < deadline:
+            runs = json.loads((tmp_path / "runs.json").read_text())["runs"]
+            if any(run["outcome"] == "OUTCOME_UNKNOWN" for run in runs):
+                break
+            time.sleep(0.005)
+        else:
+            raise AssertionError("follower deadline did not latch UNKNOWN")
+    finally:
+        release.set()
+    batch = h.finish()
+    assert batch["outcome"] == "OUTCOME_UNKNOWN"
+    assert not h.gateways["z2"].posts
+
+
+def test_leader_exception_wakes_followers_without_sending(tmp_path):
+    h = Harness(tmp_path, (1, 2))
+
+    def fail_leader(entries):
+        assert len(entries) == 2
+        raise RuntimeError("fault before durable submission")
+
+    h.workflow._dispatch_job_command = fail_leader
+    h.start()
+    batch = h.finish()
+    assert batch["execution_status"] == "COMPLETED"
+    assert not h.gateways["z2"].posts
+    assert not h.workflow._submission_groups
+
+
+def test_slow_ppu_after_send_keeps_timed_out_follower_unknown(tmp_path):
+    h = Harness(tmp_path, (1, 2))
+    gateway = h.gateways["z2"]
+    relay = gateway.relay
+    h.workflow.submission_follower_deadline_s = 0.02
+    entered = threading.Event()
+
+    def slow_post(method, path, **kwargs):
+        if method == "POST" and path == "/api/jobs":
+            entered.set()
+            time.sleep(0.1)
+        return relay(method, path, **kwargs)
+
+    gateway.relay = slow_post
+    client = h.workflow.gateway_client_factory(
+        h.workflow.registry.record_by_alias("z2").endpoint, 5)
+    client.relay = slow_post
+    h.start()
+    assert entered.wait(WAIT)
+    batch = h.finish()
+    assert len(gateway.posts) == 2
+    assert batch["outcome"] == "OUTCOME_UNKNOWN"
+    assert any(unit["outcome"] == "OUTCOME_UNKNOWN" for unit in batch["units"])
+
+
+def test_reservation_invalidation_after_gather_blocks_before_send(tmp_path):
+    h = Harness(tmp_path, (1, 2))
+    dispatch = h.workflow._dispatch_job_command
+
+    def invalidate(entries):
+        owner = entries[0][2]["execution_owner_id"]
+        h.workflow._batch_resources.pop((owner, "z2"))
+        return dispatch(entries)
+
+    h.workflow._dispatch_job_command = invalidate
+    h.start()
+    batch = h.finish()
+    assert not h.gateways["z2"].posts
+    assert batch["outcome"] == "BLOCKED"
+
+
+def test_stop_during_gather_finishes_started_lanes_without_deadlock(tmp_path):
+    h = Harness(tmp_path, (1, 2))
+    entered, release = threading.Event(), threading.Event()
+    dispatch = h.workflow._dispatch_job_command
+
+    def hold(entries):
+        entered.set()
+        assert release.wait(WAIT)
+        return dispatch(entries)
+
+    h.workflow._dispatch_job_command = hold
+    h.start()
+    assert entered.wait(WAIT)
+    h.batches.request_stop_batch(h.started["batch"]["batch_id"])
+    release.set()
+    batch = h.finish()
+    assert batch["stop_requested"] is True
+    assert not h.workflow._submission_groups
+    assert all(unit["outcome"] != "OUTCOME_UNKNOWN" for unit in batch["units"])
 
 
 @pytest.mark.parametrize("journal", ["batch", "run"])
@@ -714,3 +863,221 @@ def test_job_status_and_b3_deployment_use_one_second_defaults(tmp_path):
     assert defaults["job_poll_interval_s"].default == 1.0
     assert inspect.signature(ProgrammingBatchCoordinator.__init__).parameters[
         "poll_interval_s"].default == 0.1
+
+
+@pytest.mark.parametrize("count", [1, 2, 4, 8])
+def test_unsynchronized_eight_ppu_dispatch_preserves_every_job(tmp_path, count):
+    aliases = tuple(f"ppu{i}" for i in range(8))
+    h = Harness(tmp_path, range(1, count + 1), aliases=aliases)
+    h.start([one(alias, *range(1, count + 1)) for alias in aliases])
+    try:
+        assert all(event.wait(WAIT) for gateway in h.gateways.values()
+                   for event in gateway.submitted.values())
+        trace = {}
+        for alias, gateway in h.gateways.items():
+            jobs = [job for command in gateway.commands for job in command["jobs"]]
+            assert len(jobs) == count
+            assert len({job["job_id"] for job in jobs}) == count
+            assert sorted(job["site_id"] for job in jobs) == list(range(1, count + 1))
+            assert len(gateway.posts) == count
+            trace[alias] = [len(command["jobs"]) for command in gateway.commands]
+    finally:
+        batch = h.finish()
+    assert batch["counts"]["pass"] == 8 * count
+    assert batch["counts"]["attempts"] == 8 * count
+    print(json.dumps({"sites_per_ppu": count, "command_sizes": trace,
+                      "pass": batch["counts"]["pass"]}, sort_keys=True))
+
+
+def _gate_lane_consumption(h, sites):
+    """Hold every Batch lane's run poll until each Site's evidence ACK is done.
+
+    This is the B05 race made deterministic: PPU evidence ACK clears the ACK
+    protection while the lane has not yet consumed its terminal Run.
+    """
+    acked, consumed = [], threading.Event()
+    original_ack = h.workflow._ack_terminal_evidence_once
+    def ack(run, client):
+        original_ack(run, client)
+        if isinstance(run.receipt, dict) and run.receipt.get("evidence_ack_pending") is False:
+            acked.append(run.run_id)
+    h.workflow._ack_terminal_evidence_once = ack
+    original_status = h.workflow.run_status
+    gateway = h.gateways["z2"]
+    def status(alias, run_id):
+        if all(gateway.submitted[s].is_set() for s in sites):
+            assert consumed.wait(WAIT), "test did not open the lane gate"
+        return original_status(alias, run_id)
+    h.workflow.run_status = status
+    return acked, consumed
+
+
+@pytest.mark.parametrize("stop", [False, True])
+def test_acked_terminal_run_is_held_until_its_lane_consumes_it(tmp_path, monkeypatch, stop):
+    from plasma_manager import programming
+    monkeypatch.setattr(programming, "MAX_RUNS_RETAINED", 1)
+    sites = range(1, 9)
+    h = Harness(tmp_path, sites)
+    acked, consumed = _gate_lane_consumption(h, sites)
+    h.start()
+    try:
+        for event in h.gateways["z2"].release.values():
+            event.set()
+        deadline = time.monotonic() + WAIT
+        while len(set(acked)) < 8 and time.monotonic() < deadline:
+            time.sleep(0.005)
+        assert len(set(acked)) == 8, "every PPU ACK completed before any lane consumed"
+        held = json.loads((tmp_path / "runs.json").read_text())["runs"]
+        # ACK retired PPU Status evidence only; the Manager Run is still owned.
+        assert {r["run_id"] for r in held} >= set(acked)
+        if stop:
+            # Stop never cancels committed work nor drops its evidence.
+            h.batches.request_stop_batch(h.started["batch"]["batch_id"])
+    finally:
+        consumed.set()
+        batch = h.finish()
+    assert batch["outcome"] == "PASS" and batch.get("failure_domain") is None
+    assert [u["outcome"] for u in batch["units"]] == ["PASS"] * 8
+    assert batch["counts"]["attempts"] == 8 and len(h.gateways["z2"].posts) == 8
+    assert all(a["job_id"] and a["safe_off"] is True for u in batch["units"] for a in u["attempts"])
+    # Protection ends once the Batch consumed and archived every Run.
+    assert not any(r.lane_held for r in h.workflow._runs.values())
+    assert len(json.loads((tmp_path / "runs.json").read_text())["runs"]) <= 1
+    day = json.loads((tmp_path / "batches.json").read_text())["batches"][0]["finished_at"][:10]
+    history = h.batches.controller_history(day, limit=1000)["records"]
+    archived = {r["job_id"] for rec in history for r in rec.get("transaction_receipts", [])}
+    assert {a["job_id"] for u in batch["units"] for a in u["attempts"]} <= archived
+
+
+def test_restart_after_ack_before_lane_consumption_settles_from_held_runs(tmp_path, monkeypatch):
+    import shutil
+    from plasma_manager import programming
+    from plasma_manager.programming import BundleProgrammingWorkflow
+    monkeypatch.setattr(programming, "MAX_RUNS_RETAINED", 1)
+    sites = range(1, 5)
+    h = Harness(tmp_path / "live", sites)
+    acked, consumed = _gate_lane_consumption(h, sites)
+    h.start()
+    try:
+        for event in h.gateways["z2"].release.values():
+            event.set()
+        deadline = time.monotonic() + WAIT
+        while len(set(acked)) < 4 and time.monotonic() < deadline:
+            time.sleep(0.005)
+        assert len(set(acked)) == 4
+        crashed = tmp_path / "crashed"
+        shutil.copytree(tmp_path / "live", crashed)
+    finally:
+        consumed.set()
+        h.finish()
+    w = h.workflow
+    restarted = BundleProgrammingWorkflow(
+        coordinator=w.coordinator, registry=w.registry,
+        gateway_client_factory=w.gateway_client_factory, gate=w.gate,
+        request_timeout_s=w.request_timeout_s, routes_root=w.routes_root,
+        journal_path=crashed / "runs.json", sleep=lambda _s: None,
+        spawn=lambda target: target(), poll_interval_s=0.0)
+    assert sum(r.lane_held for r in restarted._runs.values()) == 4
+    posts = len(h.gateways["z2"].posts)
+    recovered = ProgrammingBatchCoordinator(restarted, journal_path=crashed / "batches.json")
+    batch = next(iter(recovered._batches.values()))
+    # Settled from the durable Runs: never OUTCOME_UNKNOWN, never resent.
+    assert [u["outcome"] for u in batch["units"]] == ["PASS"] * 4
+    assert len(h.gateways["z2"].posts) == posts
+    assert not any(r.lane_held for r in restarted._runs.values())
+    assert len(json.loads((crashed / "runs.json").read_text())["runs"]) <= 1
+
+
+def test_lane_hold_never_retires_unknown_or_unacknowledged_runs(tmp_path, monkeypatch):
+    from plasma_manager import programming
+    monkeypatch.setattr(programming, "MAX_RUNS_RETAINED", 1)
+    h = Harness(tmp_path, (1, 2), aliases=("z2", "peer"))
+    h.gateways["peer"].unknown.add(1)
+    original = h.workflow._ack_terminal_evidence_once
+    h.workflow._ack_terminal_evidence_once = (
+        lambda run, client: None if (run.alias, run.site) == ("z2", 2) else original(run, client))
+    h.start([one("z2", 1, 2), one("peer", 1)], retry_limit=3)
+    batch = h.finish()
+    assert [u["outcome"] for u in batch["units"]] == ["PASS", "PASS", "OUTCOME_UNKNOWN"]
+    assert batch.get("failure_domain") is None
+    assert len(h.gateways["z2"].posts) == 2 and len(h.gateways["peer"].posts) == 1
+    runs = {(r["ppu_alias"], r["site_id"]): r
+            for r in json.loads((tmp_path / "runs.json").read_text())["runs"]}
+    # Lane release never makes ACK-pending or UNKNOWN evidence prunable.
+    assert runs[("z2", 2)]["receipt"]["evidence_ack_pending"] is True
+    assert runs[("peer", 1)]["outcome"] == "OUTCOME_UNKNOWN"
+    assert not any(r.lane_held for r in h.workflow._runs.values()
+                   if r.outcome not in (None, "OUTCOME_UNKNOWN"))
+
+
+def test_multi_cycle_retention_boundary_keeps_every_transaction(tmp_path, monkeypatch):
+    """B05 shape: 8 Sites x repeated Cycles across tight Run and Batch retention."""
+    from plasma_manager import programming, programming_batch
+    monkeypatch.setattr(programming, "MAX_RUNS_RETAINED", 1)
+    monkeypatch.setattr(programming_batch, "MAX_BATCHES_RETAINED", 1)
+    h = Harness(tmp_path, range(1, 9))
+    for event in h.gateways["z2"].release.values():
+        event.set()
+    jobs = []
+    for _ in range(3):
+        h.done.clear()
+        h.start(repeat=3, replace_ic_before_next_cycle=False)
+        batch = h.finish()
+        assert batch["outcome"] == "PASS" and batch.get("failure_domain") is None
+        assert batch["counts"]["pass"] == 8 and batch["counts"]["attempts"] == 24
+        jobs += [r["job_id"] for r in h.batches.cycle_records(batch["batch_id"], limit=100)["records"]
+                 for r in r.get("attempts", [])]
+        assert not any(r.lane_held for r in h.workflow._runs.values())
+        assert len(json.loads((tmp_path / "runs.json").read_text())["runs"]) <= 1
+    assert len(jobs) == len(set(jobs)) == 72 == len(h.gateways["z2"].posts)
+
+
+def test_inflight_ack_is_not_backlog_and_is_never_sent_twice(tmp_path, monkeypatch):
+    from plasma_manager import programming
+    monkeypatch.setattr(programming, "MAX_RUNS_RETAINED", 1)
+    h = Harness(tmp_path, (1, 2))
+    gateway = h.gateways["z2"]
+    for event in gateway.release.values():
+        event.set()
+    peer_next = threading.Event()
+    before = gateway.before_post
+    def post(job):
+        if job["site_id"] == 2 and sum(p["site_id"] == 2 for p in gateway.posts) == 1:
+            peer_next.set()
+        if before:
+            before(job)
+    gateway.before_post = post
+    calls = []
+    original = h.workflow._ack_terminal_evidence_once
+    def ack(run, client):
+        calls.append(run.run_id)
+        if run.site == 1:
+            # Site 1's first ACK stays in flight until Site 2 starts its next Cycle.
+            assert peer_next.wait(3), "an in-flight ACK was counted as backlog"
+        original(run, client)
+    h.workflow._ack_terminal_evidence_once = ack
+    h.start(repeat=2, replace_ic_before_next_cycle=False)
+    batch = h.finish()
+    assert batch["outcome"] == "PASS" and batch["counts"]["attempts"] == 4
+    assert len(calls) == len(set(calls)) == 4
+    day = batch["finished_at"][:10]
+    records = h.batches.controller_history(day, limit=1000)["records"]
+    debug = [r["job_id"] for r in records if r.get("type") == "transaction"]
+    assert len(debug) == len(set(debug)) == 4
+
+
+def test_lost_ack_remains_admission_backlog(tmp_path, monkeypatch):
+    from plasma_manager import programming
+    monkeypatch.setattr(programming, "MAX_RUNS_RETAINED", 1)
+    h = Harness(tmp_path, (1, 2))
+    gateway = h.gateways["z2"]
+    for event in gateway.release.values():
+        event.set()
+    h.workflow._ack_terminal_evidence_once = lambda run, client: None  # ACK always lost
+    h.start([one("z2", 1)])
+    assert h.finish()["outcome"] == "PASS"
+    h.done.clear()
+    h.start([one("z2", 2)])
+    batch = h.finish()
+    assert batch["units"][0]["reason"] == "terminal_evidence_ack_backlog"
+    assert batch["units"][0]["outcome"] == "BLOCKED" and len(gateway.posts) == 1

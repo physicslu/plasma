@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from datetime import datetime, timezone
 from threading import Lock
+from time import monotonic
 from typing import Any, Callable
 
 from .client import PPUHTTPError, PPUHttpClient, PPUTransportError
@@ -31,10 +32,25 @@ class FleetAggregator:
         self.config = config
         self.client_factory = client_factory
         self.registry_provider = registry_provider
+        self.on_status_observed: Callable[[str], None] | None = None
         self._status_guard = Lock()
         self._status_locks: dict[str, Lock] = {}
         self._status_versions: dict[str, int] = {}
         self._status_recent: dict[str, dict[str, Any]] = {}
+        self._status_observed_at: dict[str, float] = {}
+
+    def latest_status(self, endpoint: str, *, after: float = 0.0) -> dict[str, Any] | None:
+        """Consume a bounded-age observation without issuing a PPU request."""
+        with self._status_guard:
+            lock = self._status_locks.setdefault(endpoint, Lock())
+        with lock:
+            observed = self._status_observed_at.get(endpoint)
+            max_age = self.config.poll_interval_s + self.config.request_timeout_s * 4
+            if observed is None or monotonic() - observed > max_age:
+                raise PPUTransportError("PPU status observation is unavailable or stale")
+            if observed < after:
+                return None
+            return deepcopy(self._status_recent[endpoint])
 
     def observe_status(self, endpoint: str, read: Callable[[], dict[str, Any]]) -> dict[str, Any]:
         """One fresh PPU Status read for concurrent UI and transaction observers."""
@@ -46,8 +62,13 @@ class FleetAggregator:
                 return deepcopy(self._status_recent[endpoint])
             # A failed read never turns a stale cache entry into admission
             # evidence. Other PPUs use different locks and remain independent.
-            status = read()
+            try:
+                status = read()
+            except Exception:
+                self._status_observed_at.pop(endpoint, None)
+                raise
             self._status_recent[endpoint] = deepcopy(status)
+            self._status_observed_at[endpoint] = monotonic()
             self._status_versions[endpoint] = seen_version + 1
             return status
 
@@ -197,6 +218,8 @@ class FleetAggregator:
 
             status = self.observe_status(entry.endpoint, lambda: client.status()[1])
             self._validate_status(node, status)
+            if self.on_status_observed is not None:
+                self.on_status_observed(entry.endpoint)
             result["ppu"] = dict(node["ppu"])
             result["sites"] = list(status["sites"])
             return result
