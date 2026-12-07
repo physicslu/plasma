@@ -88,6 +88,7 @@ test("EMode and PMode share the Controller production log; Clear Console never d
   ]);
   for (const adapter of [production, engineering]) {
     assert.match(adapter, /const controller = useProductionLogEvents\(\);/);
+    assert.match(adapter, /if \(historyEntries !== null\) return historyEntries/);
     assert.match(adapter, /\[\.\.\.localLogs, \.\.\.controller\.entries\]/);
     assert.match(adapter, /onClear=\{\(\) => \{ controller\.clear\(\); onClear\(\); \}\}/);
     assert.match(adapter, /<ProductionLogFiles alias=\{alias\} \/>/);
@@ -101,5 +102,10 @@ test("EMode and PMode share the Controller production log; Clear Console never d
   assert.match(files, /disabled=\{busy \|\| !alias \|\| !file\.deletable\}/);
   assert.match(api, /`files\/\$\{encodeURIComponent\(name\)\}\?\$\{acting\(alias\)\}`, \{ method: "DELETE" \}/);
   assert.match(factory, /alias=\{batchTargets\[0\]\?\.target\.ppu_id \?\? null\}/);
-  assert.match(workspace, /<EngineeringLogPanel logs=\{logs\} onClear=\{\(\) => setLogs\(\[\]\)\} alias=\{selectedAlias\} \/>/);
+  assert.match(workspace, /<EngineeringLogPanel logs=\{logs\} historyEntries=\{historyEntries\}/);
+  for (const screen of [factory, workspace]) {
+    assert.match(screen, /getProductionLogHistory\(day, before\)/);
+    assert.match(screen, /Older events/);
+    assert.match(screen, /Return to live/);
+  }
 });

@@ -309,11 +309,13 @@ test("Console BFF relays the production log: bounded reads, declared-PPU mutatio
   try {
     useManager(server.address().port);
     assert.equal((await call("production-log/events", "?after=17&limit=500&ppu_alias=z2&x=1")).status, 200);
+    assert.equal((await call("production-log/events", "?date=2026-12-07&before=17&limit=500&x=1")).status, 200);
     assert.equal((await call("production-log/files")).status, 200);
     assert.equal((await call(file, "?offset=4096&limit=1048576&date=x")).status, 200);
     assert.equal((await call("production-log/settings")).status, 200);
     assert.deepEqual(seen, [
       "GET /api/programming/production-log/events?after=17&limit=500 HTTP/1.1",
+      "GET /api/programming/production-log/events?date=2026-12-07&before=17&limit=500 HTTP/1.1",
       "GET /api/programming/production-log/files HTTP/1.1",
       `GET /api/programming/${file}?offset=4096&limit=1048576 HTTP/1.1`,
       "GET /api/programming/production-log/settings HTTP/1.1",

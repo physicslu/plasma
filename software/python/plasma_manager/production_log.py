@@ -1131,14 +1131,20 @@ class ProductionLog:
         self._size = position
         return written
 
-    def _console_add(self, record: Mapping[str, Any]) -> None:
+    @staticmethod
+    def _console_entry(record: Mapping[str, Any]) -> dict[str, Any] | None:
         message = record.get("message")
         if not message:
-            return
-        self._console.append({"seq": record["seq"], "at": record.get("at"),
-                              "category": record.get("category", "SYS"),
-                              "severity": record.get("severity", "INFO"),
-                              "kind": record.get("kind"), "message": message})
+            return None
+        return {"seq": record["seq"], "at": record.get("at"),
+                "category": record.get("category", "SYS"),
+                "severity": record.get("severity", "INFO"),
+                "kind": record.get("kind"), "message": message}
+
+    def _console_add(self, record: Mapping[str, Any]) -> None:
+        entry = self._console_entry(record)
+        if entry is not None:
+            self._console.append(entry)
 
     # ------------------------------------------------------------- rotation
     @staticmethod
@@ -1327,6 +1333,46 @@ class ProductionLog:
             return {"events": events, "last_seq": self._seq, "oldest_seq": oldest,
                     "next_after": events[-1]["seq"] if events else max(after, 0),
                     "active_file": self._file, "failure": self._failure}
+
+    def console_history(self, day: str, before: int = 0,
+                        limit: int = 500) -> dict[str, Any]:
+        """Latest/older bounded UTC-day Console pages from persisted records.
+
+        Scan candidate files on demand, newest first. A file name never goes
+        backwards on clock rollback, so a later-named file may contain events
+        for this day. Never reconstruct browser observations from Batch data.
+        """
+        if not isinstance(day, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+            raise ValueError("date must be YYYY-MM-DD")
+        day_key = datetime.strptime(day, "%Y-%m-%d").strftime("%Y%m%d")
+        if type(before) is not int or before < 0 or not 1 <= limit <= 2000:
+            raise ValueError("invalid Console history cursor or limit")
+        with self._lock:
+            active, active_size, last_seq = self._file, self._size, self._seq
+            failure = self._failure
+            names = [name for name in _log_files(self.directory) if name[:8] >= day_key]
+        newest: list[dict[str, Any]] = []
+        for name in reversed(names):
+            # Keep only the newest needed records of this file in memory.
+            page: collections.deque[dict[str, Any]] = collections.deque(maxlen=limit + 1)
+            try:
+                for _offset, _length, record in iter_committed(
+                        self.directory / name, limit=active_size if name == active else None):
+                    if (record["seq"] > last_seq or (before and record["seq"] >= before)
+                            or str(record.get("at", ""))[:10] != day):
+                        continue
+                    entry = self._console_entry(record)
+                    if entry is not None:
+                        page.append(entry)
+            except FileNotFoundError:
+                continue  # explicitly deleted history is no longer available
+            newest.extend(reversed(page))
+            if len(newest) > limit:
+                break
+        events = list(reversed(newest[:limit]))
+        return {"events": events, "last_seq": last_seq, "active_file": active,
+                "failure": failure, "next_after": events[-1]["seq"] if events else 0,
+                "next_before": events[0]["seq"] if len(newest) > limit else None}
 
     # ---------------------------------------------------------------- reads
     def _scan_ledgers(self, names: Iterable[str]) -> dict[str, list[tuple[str, int, int]]]:

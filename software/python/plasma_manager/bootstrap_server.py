@@ -852,7 +852,16 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
                 after, limit = integer("after", 0), integer("limit", 500)
                 if not 1 <= limit <= 2000:
                     raise ValueError("limit must be from 1 to 2000")
-                call(lambda log: log.console(after, limit))
+                if "date" in query:
+                    dates = query["date"]
+                    if len(dates) != 1 or "after" in query:
+                        raise ValueError("date history uses before, not after")
+                    before = integer("before", 0)
+                    call(lambda log: log.console_history(dates[0], before, limit))
+                elif "before" in query:
+                    raise ValueError("before requires date")
+                else:
+                    call(lambda log: log.console(after, limit))
             elif route == "/operator-events" and method == "POST":
                 body = self._read_json_object()
                 call(lambda log: log.operator_event(body))

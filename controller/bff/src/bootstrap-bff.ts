@@ -98,7 +98,11 @@ function programmingReadQuery(request: Request, resource: string): string {
     return query ? `?${query}` : "";
   }
   if (request.method === "GET" && (resource === LOG_EVENTS || LOG_FILE.test(resource))) {
-    for (const name of resource === LOG_EVENTS ? ["after", "limit"] : ["offset", "limit"]) {
+    if (resource === LOG_EVENTS) {
+      const date = params.get("date");
+      if (date != null && /^\d{4}-\d{2}-\d{2}$/.test(date)) kept.set("date", date);
+    }
+    for (const name of resource === LOG_EVENTS ? ["after", "before", "limit"] : ["offset", "limit"]) {
       const value = params.get(name);
       if (value != null && /^\d{1,12}$/.test(value)) kept.set(name, value);
     }

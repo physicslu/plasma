@@ -328,6 +328,13 @@ def test_production_log_routes_list_download_rotate_delete_and_settings(manager,
         assert any(e["seq"] == saved["seq"] and e["category"] == "USR"
                    and "[CONSOLE EMode] TARGET_SELECTED" in e["message"] for e in entries)
         assert log.entities("run") == {}
+        day = next(e["at"][:10] for e in entries if e["seq"] == saved["seq"])
+        assert call("GET", f"{LOG}/events?date=2026-02-31")[0] == 400
+        assert call("GET", f"{LOG}/events?before=1")[0] == 400
+        assert call("GET", f"{LOG}/events?date={day}&after=1")[0] == 400
+        status, history = call("GET", f"{LOG}/events?date={day}&limit=1")
+        assert status == 200 and history["events"][0]["seq"] == saved["seq"]
+        assert history["next_before"] == saved["seq"]
 
         first = call("GET", f"{LOG}/files")[1]["files"]
         assert [f["state"] for f in first] == ["ACTIVE"]

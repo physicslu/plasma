@@ -38,7 +38,7 @@ import {
   siteLabel, sourceFileReadiness,
   type ManagedTopology, type ProgrammingSource, type RoutesState,
 } from "../programming/managed-programming";
-import { getControllerProgrammingHistoryWindow, getProgrammingBatch, getStartReconciliation, normalizeOperations,
+import { getProgrammingBatch, getStartReconciliation, normalizeOperations,
   continueProgrammingBatch, operationsTakeImage, stopProgrammingBatch,
   type ProgrammingBatch, type ProgrammingRun, type SequenceOperation,
 } from "../engineering/bundle-programming-api";
@@ -62,7 +62,8 @@ import {
   MANAGED_PRODUCTION_MODE, managedProductionSnapshot,
 } from "./managed-factory-backend";
 import ProductionLogPanel, { type ProductionLogEntry } from "./production-log-panel";
-import { recordConsoleEvent } from "../operator-ui/production-log-api";
+import { getProductionLogHistory, productionLogEntry, recordConsoleEvent } from "../operator-ui/production-log-api";
+import type { OperatorLogEntry } from "../operator-ui/operator-log-panel";
 import "./factory-console-v2.css";
 
 type SiteRunState = ServerBatchSiteState;
@@ -489,29 +490,34 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
     }].slice(-500));
   }, []);
 
+  const [historyEntries, setHistoryEntries] = useState<OperatorLogEntry[] | null>(null);
+  const [historyBefore, setHistoryBefore] = useState<number | null>(null);
+  const [loadedHistoryDate, setLoadedHistoryDate] = useState<string | null>(null);
   const historyLoadVersion = useRef(0);
-  const loadControllerHistory = useCallback(async () => {
+  const loadControllerHistory = useCallback(async (before = 0, day = historyDate) => {
     const version = ++historyLoadVersion.current;
-    if (!historyDate) return;
+    if (!day) return;
     try {
-      const restored: LogEntry[] = [];
-      for (const record of await getControllerProgrammingHistoryWindow(historyDate, 500)) {
-        const label = `PPU ${record.ppu_alias} · ${siteLabel(record.site_id)}`;
-        for (const line of cycleHistoryLogLines(record, record.planned_cycles ?? record.cycle_index ?? 1, label)) {
-          restored.push({ id: ++logSequence.current, time: historyDate,
-            level: line.failed ? "WARN" : "INFO", text: line.text });
-        }
-      }
-      if (version === historyLoadVersion.current) setLogs(restored.slice(-500));
+      const page = await getProductionLogHistory(day, before);
+      if (version !== historyLoadVersion.current) return;
+      setHistoryEntries(page.events.map(productionLogEntry).reverse());
+      setHistoryBefore(page.next_before ?? null);
+      setLoadedHistoryDate(day);
     } catch {
+      if (version !== historyLoadVersion.current) return;
+      setHistoryEntries(null);
+      setHistoryBefore(null);
+      setLoadedHistoryDate(null);
       appendLog("Controller production history is unavailable", "WARN");
     }
   }, [historyDate, appendLog]);
-  useEffect(() => {
-    // Deferred like the other initial loads: no setState inside the effect body.
-    const initial = window.setTimeout(() => { void loadControllerHistory(); }, 0);
-    return () => window.clearTimeout(initial);
-  }, [loadControllerHistory]);
+
+  function returnToLive() {
+    ++historyLoadVersion.current;
+    setHistoryEntries(null);
+    setHistoryBefore(null);
+    setLoadedHistoryDate(null);
+  }
 
   const recordObservedStart = useCallback((batch: ProgrammingBatch, snapshot: ServerBatchSnapshot, accepted = false) => {
     if (needsStartHold(batch, snapshot)) {
@@ -1873,8 +1879,15 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
               <label>Controller history (UTC) <input type="date" value={historyDate}
                 onChange={event => setHistoryDate(event.target.value)} /></label>
               <button type="button" onClick={() => void loadControllerHistory()}>Load history</button>
+          {loadedHistoryDate && <>
+            <span>History: {loadedHistoryDate} UTC</span>
+            <button type="button" disabled={historyBefore === null}
+              onClick={() => { if (historyBefore !== null) void loadControllerHistory(historyBefore, loadedHistoryDate); }}>Older events</button>
+            <button type="button" onClick={returnToLive}>Return to live</button>
+          </>}
             </div>
-            <ProductionLogPanel number={4} logs={logs} title={text.factoryLog} clearLabel={text.clearLog} onClear={() => setLogs([])}
+            <ProductionLogPanel number={4} logs={logs} historyEntries={historyEntries} title={text.factoryLog} clearLabel={text.clearLog}
+              onClear={() => { setLogs([]); if (historyEntries !== null) setHistoryEntries([]); }}
               alias={batchTargets[0]?.target.ppu_id ?? null} />
           </>
         )}

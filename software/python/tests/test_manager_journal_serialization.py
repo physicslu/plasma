@@ -468,6 +468,37 @@ def test_console_carries_category_and_independent_severity(tmp_path):
     assert any("OUTCOME_UNKNOWN" in e["message"] for e in opened(tmp_path).console(0)["events"])
 
 
+def test_console_history_pages_survive_rotation_restart_and_clock_rollback(tmp_path):
+    clock = Clock("2026-12-07T10:00:00+00:00")
+    log = opened(tmp_path, clock)
+    for text in ("first", "second"):
+        log.notice("USR", "INFO", text)
+    log.rotate()
+    log.operator_event({"mode": "EMode", "event": "TARGET_SELECTED",
+                        "ppu_alias": "z2", "detail": "selected"})
+    clock.advance(days=3)
+    log.notice("SYS", "INFO", "different day")
+    clock.advance(days=-3)
+    log.notice("NET", "WARN", "after clock rollback")
+    log.close()
+    again = opened(tmp_path, clock)
+    entries = []
+    before = 0
+    while True:
+        page = again.console_history("2026-12-07", before, 2)
+        entries = page["events"] + entries
+        before = page["next_before"]
+        if before is None:
+            break
+    seqs = [e["seq"] for e in entries]
+    assert seqs == sorted(set(seqs))
+    messages = [e["message"] for e in entries]
+    assert "first" in messages and "second" in messages
+    assert "after clock rollback" in messages
+    assert "different day" not in messages
+    assert any("TARGET_SELECTED" in m for m in messages)
+
+
 # ------------------------------------------------- ownership / migration
 def test_one_writer_per_directory(tmp_path):
     import fcntl

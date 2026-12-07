@@ -20,6 +20,7 @@ export type ProductionLogEntry = {
 
 type ProductionLogPanelProps = {
   logs: ProductionLogEntry[];
+  historyEntries?: OperatorLogEntry[] | null;
   /** Section number in the Console chapter order (PMode: 4. FACTORY LOG). */
   number?: number;
   title: string;
@@ -59,11 +60,12 @@ function productionLogClassification(message: string): ProductionLogClassificati
   return { category: "SYS", message };
 }
 
-export default function ProductionLogPanel({ logs, number, title, clearLabel, onClear, alias = null }: ProductionLogPanelProps) {
+export default function ProductionLogPanel({ logs, historyEntries = null, number, title, clearLabel, onClear, alias = null }: ProductionLogPanelProps) {
   // The Controller's persisted production events, merged with this Console's
   // own lines. Clear hides both and deletes nothing.
   const controller = useProductionLogEvents();
   const allLogs = useMemo<OperatorLogEntry[]>(() => {
+    if (historyEntries !== null) return historyEntries;
     const localLogs = logs.map(entry => {
       const classification = productionLogClassification(entry.text);
       return {
@@ -77,7 +79,7 @@ export default function ProductionLogPanel({ logs, number, title, clearLabel, on
       const timeOrder = right.text.slice(0, 8).localeCompare(left.text.slice(0, 8));
       return timeOrder || right.id - left.id;
     });
-  }, [logs, controller.entries]);
+  }, [logs, controller.entries, historyEntries]);
 
 
   return (

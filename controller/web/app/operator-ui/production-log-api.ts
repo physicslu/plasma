@@ -22,6 +22,7 @@ export type ProductionLogEvents = {
   events: ProductionLogEvent[];
   last_seq: number;
   next_after: number;
+  next_before?: number | null;
   active_file: string | null;
   failure: string | null;
 };
@@ -77,12 +78,19 @@ export function recordConsoleEvent(alias: string | null, mode: "EMode" | "PMode"
   void call<{ seq: number }>(`operator-events?${acting(alias)}`, {
     method: "POST",
     body: JSON.stringify({ mode, event, ppu_alias: alias,
-      detail: detail.replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 400) }),
+      detail: Array.from(detail).map(char => {
+        const code = char.charCodeAt(0);
+        return code < 32 || code === 127 ? " " : char;
+      }).slice(0, 400).join("") }),
   }).catch(notSaved);
 }
 
 export function getProductionLogEvents(after: number, limit = 500): Promise<ProductionLogEvents> {
   return call(`events?after=${after}&limit=${limit}`);
+}
+
+export function getProductionLogHistory(date: string, before = 0, limit = 500): Promise<ProductionLogEvents> {
+  return call(`events?date=${encodeURIComponent(date)}&before=${before}&limit=${limit}`);
 }
 
 export async function listProductionLogFiles(): Promise<ProductionLogFile[]> {

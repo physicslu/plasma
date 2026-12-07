@@ -208,8 +208,14 @@ response, credential or automatic per-poll message is sent. A failure to
 append is visible locally as `[NOT SAVED]` (no blind retry); a disconnected
 browser cannot guarantee persistence. A successfully appended selection
 is shown from the Manager feed rather than a second local copy.
-Other local lines remain explicitly distinct from durable events; complete
-historical Console reconstruction still needs validation.
+Other local lines remain explicitly distinct from durable events. Both modes'
+existing UTC date selector now loads bounded pages of persisted Console
+events (including browser-reported observations) directly from the files,
+rather than reconstructing only Cycle History. History mode is separate
+from the live feed, with Older events and Return to live; downloads retain
+the full file. The date query uses record timestamps and also considers
+later-named files after a clock rollback. It scans files on demand, not
+on each live poll.
 
 **Clear** only empties the view; there is no route that deletes events.
 **Delete** is a separate, confirmed, per-file action on the *Log files*
