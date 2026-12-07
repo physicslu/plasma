@@ -76,6 +76,8 @@ jobs:
         run: python data/ic-support/test_stm32l0_qualification_staging.py
       - name: Validate STM32H7 Classic exact inventory and pending review boundary
         run: python data/ic-support/test_stm32h7_classic_qualification_staging.py
+      - name: Replay STM32H7 single-bank source audit
+        run: python data/ic-support/test_stm32h7_single_bank_source_audit.py
       - name: Validate reusable ARMv7 Engine and route evidence
         env:
           GH_TOKEN: ${{ github.token }}

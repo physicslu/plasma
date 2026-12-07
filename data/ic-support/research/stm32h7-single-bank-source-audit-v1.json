@@ -1,0 +1,362 @@
+{
+  "schema": "plasma.stm32h7.single-bank-source-audit.v1",
+  "scope": "Static source review only; no physical E/P/V, no L2 promotion or runtime authorization",
+  "catalog": {
+    "path": "data/device-catalog/research/stm32h7-classic-commercial-icpn.csv",
+    "git_blob_sha": "511840493c716016cddc99ac6c71f34196479d11",
+    "total": 205,
+    "single_bank": 78
+  },
+  "sources": {
+    "upstream_commit": "5088db4c9154ca833c6d558381074b33672e127a",
+    "driver": {
+      "path": "src/flash/nor/stm32h7x.c",
+      "git_blob_sha": "c91ab51602e192016d69a1ceff018dc1db481738",
+      "reviewed_lines": [
+        [
+          233,
+          290
+        ],
+        [
+          916,
+          1007
+        ],
+        [
+          685,
+          721
+        ],
+        [
+          766,
+          817
+        ],
+        [
+          1322,
+          1325
+        ]
+      ]
+    },
+    "cfg": {
+      "path": "tcl/target/stm32h7x.cfg",
+      "git_blob_sha": "9da421f271d96cf665b27faa930df3306cdd8844",
+      "reviewed_lines": [
+        [
+          17,
+          28
+        ],
+        [
+          54,
+          57
+        ],
+        [
+          88,
+          104
+        ]
+      ]
+    },
+    "abi5": {
+      "path": "scripts/ppu_site_adapter_abi5.py",
+      "git_blob_sha": "89b0c1226b6fbe6a6dbddfd0c593bb9df60bf683",
+      "reviewed_lines": [
+        [
+          363,
+          381
+        ],
+        [
+          397,
+          397
+        ]
+      ],
+      "finding": "XL-specific extra probe and raw capacity guard; H7 guard not established"
+    },
+    "manuals": [
+      {
+        "id": "RM0468",
+        "observed_revision": 3,
+        "pages": [
+          152,
+          155,
+          156
+        ],
+        "url": "https://www.st.com/resource/en/reference_manual/dm00603761.pdf",
+        "finding": "H72/H73 single bank, 128 KiB sector, 32-byte flash word"
+      },
+      {
+        "id": "RM0433",
+        "observed_revision": 9,
+        "pages": [
+          151,
+          152,
+          153
+        ],
+        "url": "https://www.st.com/resource/en/reference_manual/rm0433-stm32h7-series-and-stm32h7rs-lines-armbased-32bit-mcus-stmicroelectronics.pdf",
+        "finding": "H750xB 128 KiB user sector, no bank 2"
+      },
+      {
+        "id": "RM0455",
+        "observed_revision": 12,
+        "current_index_revision": 13,
+        "pages": [
+          152
+        ],
+        "url": "https://www.st.com/resource/en/reference_manual/dm00463927-stm32h7a3-b3-and-stm32h7b0-value-line-advanced-arm-based-32-bit-mcus-stmicroelectronics.pdf",
+        "finding": "H7B0 16 x 8 KiB sectors, 16-byte flash word; current revision bytes unresolved"
+      }
+    ],
+    "manual_evidence_status": "Official indexed text reviewed; PDF screenshot unavailable and raw bytes/revision hash NOT_VERIFIED"
+  },
+  "cohorts": [
+    {
+      "series": "STM32H723",
+      "flash_kib": 512,
+      "device_id_candidate": "0x483",
+      "base": "0x08000000",
+      "sector_kib": 128,
+      "sectors": 4,
+      "write_bytes": 32,
+      "exact_icpns": [
+        "STM32H723VEH6",
+        "STM32H723VET6",
+        "STM32H723VET6TR",
+        "STM32H723ZEI6",
+        "STM32H723ZET6"
+      ]
+    },
+    {
+      "series": "STM32H723",
+      "flash_kib": 1024,
+      "device_id_candidate": "0x483",
+      "base": "0x08000000",
+      "sector_kib": 128,
+      "sectors": 8,
+      "write_bytes": 32,
+      "exact_icpns": [
+        "STM32H723VGH6",
+        "STM32H723VGT6",
+        "STM32H723ZGI6",
+        "STM32H723ZGT6"
+      ]
+    },
+    {
+      "series": "STM32H725",
+      "flash_kib": 512,
+      "device_id_candidate": "0x483",
+      "base": "0x08000000",
+      "sector_kib": 128,
+      "sectors": 4,
+      "write_bytes": 32,
+      "exact_icpns": [
+        "STM32H725AEI6",
+        "STM32H725IEK6",
+        "STM32H725IET6",
+        "STM32H725REV6",
+        "STM32H725VEH6",
+        "STM32H725VET6",
+        "STM32H725VET6TR",
+        "STM32H725ZET6"
+      ]
+    },
+    {
+      "series": "STM32H725",
+      "flash_kib": 1024,
+      "device_id_candidate": "0x483",
+      "base": "0x08000000",
+      "sector_kib": 128,
+      "sectors": 8,
+      "write_bytes": 32,
+      "exact_icpns": [
+        "STM32H725AGI3",
+        "STM32H725AGI3TR",
+        "STM32H725AGI6",
+        "STM32H725IGK3",
+        "STM32H725IGK3TR",
+        "STM32H725IGK6",
+        "STM32H725IGT6",
+        "STM32H725RGV3",
+        "STM32H725RGV3TR",
+        "STM32H725RGV6",
+        "STM32H725VGH3",
+        "STM32H725VGH6",
+        "STM32H725VGT3",
+        "STM32H725VGT3TR",
+        "STM32H725VGT6",
+        "STM32H725VGT6TR",
+        "STM32H725VGY6TR",
+        "STM32H725ZGT3",
+        "STM32H725ZGT3TR",
+        "STM32H725ZGT6",
+        "STM32H725ZGT6TR"
+      ]
+    },
+    {
+      "series": "STM32H730",
+      "flash_kib": 128,
+      "device_id_candidate": "0x483",
+      "base": "0x08000000",
+      "sector_kib": 128,
+      "sectors": 1,
+      "write_bytes": 32,
+      "exact_icpns": [
+        "STM32H730ABI6Q",
+        "STM32H730IBK6Q",
+        "STM32H730IBK6QTR",
+        "STM32H730IBT6Q",
+        "STM32H730VBH6",
+        "STM32H730VBT6",
+        "STM32H730ZBI6",
+        "STM32H730ZBT6"
+      ]
+    },
+    {
+      "series": "STM32H733",
+      "flash_kib": 1024,
+      "device_id_candidate": "0x483",
+      "base": "0x08000000",
+      "sector_kib": 128,
+      "sectors": 8,
+      "write_bytes": 32,
+      "exact_icpns": [
+        "STM32H733VGH6",
+        "STM32H733VGT6",
+        "STM32H733ZGI6",
+        "STM32H733ZGT6"
+      ]
+    },
+    {
+      "series": "STM32H735",
+      "flash_kib": 1024,
+      "device_id_candidate": "0x483",
+      "base": "0x08000000",
+      "sector_kib": 128,
+      "sectors": 8,
+      "write_bytes": 32,
+      "exact_icpns": [
+        "STM32H735AGI6",
+        "STM32H735IGK3",
+        "STM32H735IGK6",
+        "STM32H735IGT3",
+        "STM32H735IGT6",
+        "STM32H735RGV6",
+        "STM32H735VGH3",
+        "STM32H735VGH6",
+        "STM32H735VGT6",
+        "STM32H735VGY6TR",
+        "STM32H735ZGT3",
+        "STM32H735ZGT3TR",
+        "STM32H735ZGT6"
+      ]
+    },
+    {
+      "series": "STM32H750",
+      "flash_kib": 128,
+      "device_id_candidate": "0x450",
+      "base": "0x08000000",
+      "sector_kib": 128,
+      "sectors": 1,
+      "write_bytes": 32,
+      "exact_icpns": [
+        "STM32H750IBK6",
+        "STM32H750IBT6",
+        "STM32H750VBT6",
+        "STM32H750VBT6TR",
+        "STM32H750XBH6",
+        "STM32H750ZBT6"
+      ]
+    },
+    {
+      "series": "STM32H7B0",
+      "flash_kib": 128,
+      "device_id_candidate": "0x480",
+      "base": "0x08000000",
+      "sector_kib": 8,
+      "sectors": 16,
+      "write_bytes": 16,
+      "exact_icpns": [
+        "STM32H7B0ABI6Q",
+        "STM32H7B0IBK6Q",
+        "STM32H7B0IBT6",
+        "STM32H7B0RBT6",
+        "STM32H7B0RBT6TR",
+        "STM32H7B0VBT6",
+        "STM32H7B0VBT6TR",
+        "STM32H7B0ZBT6",
+        "STM32H7B0ZBT6TR"
+      ]
+    }
+  ],
+  "driver_classes": {
+    "0x483": {
+      "raw_register": "0x1FF1E880",
+      "max_kib": 1024,
+      "dual_capable": false
+    },
+    "0x450": {
+      "raw_register": "0x1FF1E880",
+      "max_kib": 2048,
+      "dual_capable": true
+    },
+    "0x480": {
+      "raw_register": "0x08FFF80C",
+      "max_kib": 2048,
+      "dual_capable": true
+    }
+  },
+  "source_model_cases": [
+    {
+      "id": "0x483",
+      "raw": null,
+      "bank_kib": 1024,
+      "dual": false
+    },
+    {
+      "id": "0x483",
+      "raw": 65535,
+      "bank_kib": 1024,
+      "dual": false
+    },
+    {
+      "id": "0x450",
+      "raw": null,
+      "bank_kib": 1024,
+      "dual": true
+    },
+    {
+      "id": "0x480",
+      "raw": null,
+      "bank_kib": 1024,
+      "dual": true
+    },
+    {
+      "id": "0x450",
+      "raw": 65535,
+      "bank_kib": 32767,
+      "dual": true
+    },
+    {
+      "id": "0x480",
+      "raw": 65535,
+      "bank_kib": 32767,
+      "dual": true
+    },
+    {
+      "id": "0x450",
+      "raw": 128,
+      "bank_kib": 128,
+      "dual": false
+    },
+    {
+      "id": "0x480",
+      "raw": 128,
+      "bank_kib": 128,
+      "dual": false
+    }
+  ],
+  "candidate_preconditions": [
+    "Read exact DEV_ID and admitted REV_ID; distinguish raw read success from fallback and require raw KiB equal commercial capacity before any operation",
+    "Validate single bank geometry and limit to exact commercial user window; no OTP/system/option-byte access",
+    "Require applicable current datasheet, errata, electrical/power/reset/boot and package evidence; no inference from NoInit",
+    "Bound E/P/V and protection policy; no automatic unlock or option modification; no-SRAM path and error recovery review pending"
+  ],
+  "promoted_l2": 0,
+  "promoted_l3": 0,
+  "runtime_execution_authorized": false
+}
