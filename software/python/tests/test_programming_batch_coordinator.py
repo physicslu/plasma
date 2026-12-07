@@ -19,6 +19,7 @@ from .test_bundle_programming_workflow import (
     ALIAS, FakeCoordinator, FakeGateway, OPS_RESOURCE_SHA, image, make, ops_body,
 )
 from .test_programming_batch_targets import MultiplexGateway
+from .test_manager_journal_serialization import store_journal, stored_journal
 
 FULL = ["erase", "program", "verify"]
 
@@ -68,7 +69,8 @@ def test_batch_and_durable_cycle_publish_coalesced_invalidations(tmp_path):
     assert broker.wait(subscriber, 0) == {"resync"}
     start(batches, ALIAS, body())
     assert broker.wait(subscriber, 0) == {"batch", "cycle"}
-    assert list(tmp_path.glob("*.cycles/*.jsonl"))
+    assert any('"kind":"ledger"' in path.read_text()
+               for path in (tmp_path / "production-log").glob("*.jsonl"))
 
 
 # ------------------------------------------------------------------ policy
@@ -96,8 +98,7 @@ def test_policy_is_validated_including_repeat_bounds(tmp_path, policy, code):
     with pytest.raises(ProgrammingError) as caught:
         start(batches, ALIAS, {**ops_body(FULL), **policy})
     assert caught.value.code == code and gateway.posts == []
-    assert json.loads((tmp_path / "batches.json").read_text())["batches"] == [] \
-        if (tmp_path / "batches.json").exists() else True
+    assert stored_journal(tmp_path / "batches.json")["batches"] == []
 
 
 def test_default_policy_is_one_attempt_repeat_one_never_stop():

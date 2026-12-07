@@ -66,6 +66,13 @@ const PROGRAMMING_GET_RESOURCES = [
   new RegExp(`^starts/${RUN_ID}$`),
 ];
 const CYCLE_HISTORY_RESOURCE = new RegExp(`^batches/${RUN_ID}/cycles$`);
+// PERF-04-01 unified production log: Console events, log files, settings.
+// Reads carry no capability, like History; every mutation (new file, delete
+// a CLOSED file, settings) needs the maintenance capability of the PPU this
+// Console acts for, like a Profile. Clear Console never reaches the Manager.
+const LOG_EVENTS = "production-log/events";
+const LOG_FILE = /^production-log\/files\/\d{8}_\d{6}(?:_\d{2,})?\.jsonl$/;
+const LOG_GET_RESOURCES = [/^production-log\/(?:events|files|settings)$/, LOG_FILE];
 
 /**
  * The only query a programming read forwards: the Cycle History cursor, as
@@ -87,6 +94,14 @@ function programmingReadQuery(request: Request, resource: string): string {
   if ((request.method === "GET" || request.method === "DELETE") && PROFILE_RESOURCE.test(resource)) {
     const revision = params.get("revision");
     if (revision != null && /^[1-9]\d{0,8}$/.test(revision)) kept.set("revision", revision);
+    const query = kept.toString();
+    return query ? `?${query}` : "";
+  }
+  if (request.method === "GET" && (resource === LOG_EVENTS || LOG_FILE.test(resource))) {
+    for (const name of resource === LOG_EVENTS ? ["after", "limit"] : ["offset", "limit"]) {
+      const value = params.get(name);
+      if (value != null && /^\d{1,12}$/.test(value)) kept.set(name, value);
+    }
     const query = kept.toString();
     return query ? `?${query}` : "";
   }
@@ -120,10 +135,15 @@ function bootstrapActionAllowed(method: string, action: string): boolean {
 }
 
 function programmingResourceAllowed(method: string, resource: string): boolean {
-  if (method === "GET") return PROGRAMMING_GET_RESOURCES.some(pattern => pattern.test(resource));
-  if (method === "PUT" || method === "DELETE") return PROFILE_RESOURCE.test(resource);
+  if (method === "GET") {
+    return PROGRAMMING_GET_RESOURCES.some(pattern => pattern.test(resource))
+      || LOG_GET_RESOURCES.some(pattern => pattern.test(resource));
+  }
+  if (method === "PUT") return PROFILE_RESOURCE.test(resource) || resource === "production-log/settings";
+  if (method === "DELETE") return PROFILE_RESOURCE.test(resource) || LOG_FILE.test(resource);
   if (method !== "POST") return false;
-  return PROGRAMMING_POST_RESOURCES.some(pattern => pattern.test(resource));
+  return resource === "production-log/rotate"
+    || PROGRAMMING_POST_RESOURCES.some(pattern => pattern.test(resource));
 }
 
 /** The PPUs a Batch request would operate, or null when it names none. */
@@ -322,6 +342,8 @@ async function authorizedAliases(
   // the PPU selected in EMode, whose maintenance capability it must hold:
   // the same declared-PPU boundary as issuing a start.
   if (resource === "profiles" || PROFILE_RESOURCE.test(resource)) return declared ? [declared] : null;
+  // The production log belongs to this Controller too: same boundary.
+  if (resource.startsWith("production-log/")) return declared ? [declared] : null;
   const stop = /^batches\/([0-9a-f]{32})\/(?:stop|continue)$/.exec(resource);
   if (stop) {
     // Stop queuing and Continue change the Manager's scheduling state for
@@ -364,7 +386,8 @@ export async function relayManagerProgrammingRequest(
   resource: string,
 ): Promise<Response> {
   const normalizedResource = resource.replace(/^\/+|\/+$/g, "");
-  if (publicMockDemo() && normalizedResource === "history") return publicMockDenied();
+  if (publicMockDemo() && (normalizedResource === "history"
+      || normalizedResource.startsWith("production-log/"))) return publicMockDenied();
   if (publicMockDemo() && request.method !== "GET" &&
       !(/^(batches|batches\/[0-9a-f]{32}\/(stop|continue)|starts|starts\/[0-9a-f]{32}\/void)$/.test(normalizedResource))) {
     return publicMockDenied();

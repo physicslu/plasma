@@ -22,6 +22,7 @@ from plasma_manager.programming_batch import (
 )
 
 from .test_programming_batch_targets import MultiplexGateway, rig, with_start
+from .test_manager_journal_serialization import store_journal, stored_journal
 
 WAIT = 10.0
 
@@ -268,7 +269,10 @@ def test_one_site_paused_on_fail_never_holds_back_a_healthy_site(tmp_path):
     s = Session(tmp_path, {1: ["failed"], 2: ["success"]}, sites=(1, 2), repeat=3,
                 replace_ic_before_next_cycle=False)
     s.awaiting(1)
-    s.until(lambda b: b["units"][1]["cycle"]["settled"] == 3, "Site 2 completes")
+    # Site 2 finishes (its outcome follows its third settled Cycle) while
+    # Site 1 is still paused.
+    s.until(lambda b: b["units"][1]["cycle"]["settled"] == 3
+            and b["units"][1]["outcome"] is not None, "Site 2 completes")
     assert s.unit(1)["cycle"]["state"] == AWAITING_CONTINUE  # still paused alone
     assert s.unit(2)["outcome"] == "PASS"
     s.batches.request_stop_batch(s.batch_id, {"stop": "STOP_QUEUING"})
@@ -432,7 +436,7 @@ def test_restart_between_segment_and_journal_counts_the_cycle_once(tmp_path):
     # Rewind the main record to "Cycle 1 in flight": the crash came after the
     # segment append and before the main journal write.
     path = tmp_path / "batches.json"
-    data = json.loads(path.read_text())
+    data = stored_journal(path)
     record = next(b for b in data["batches"] if b["batch_id"] == s.batch_id)
     record.update(outcome=None, state="running", execution_status="RUNNING",
                   stop_requested=False, finished_at=None)
@@ -440,7 +444,7 @@ def test_restart_between_segment_and_journal_counts_the_cycle_once(tmp_path):
     unit.update(outcome=None, status="RUNNING")
     unit["cycle"].update(settled=0, **{"pass": 0}, last=None, state="ACTIVE",
                          continue_seq=0, disposition=None)
-    path.write_text(json.dumps(data))
+    store_journal(path, data)
     restarted = reload(s)
     unit = restarted.status_batch(s.batch_id)["batch"]["units"][0]
     assert (unit["cycle"]["settled"], unit["cycle"]["pass"]) == (1, 1)
@@ -458,7 +462,7 @@ def test_long_session_keeps_every_cycle_with_bounded_memory_and_journal(tmp_path
     assert [r["cycle_index"] for r in records] == list(range(1, cycles + 1))
     assert len(set(job_ids(records))) == cycles
     # The rewritten main record holds counters + the current Cycle only.
-    assert (tmp_path / "batches.json").stat().st_size < 64 * 1024
+    assert len(json.dumps(stored_journal(tmp_path / "batches.json"))) < 64 * 1024
     assert len(s.workflow._runs) <= 64 + 1
     page = s.batches.cycle_records(s.batch_id, cycles - 10, 50)
     assert page["total"] == cycles and len(page["records"]) == 10
@@ -571,9 +575,10 @@ def test_stress_10000_cycles_counts_journal_restart_and_resources(tmp_path):
     assert [r["cycle_index"] for r in records] == list(range(1, cycles + 1))
     assert len(set(job_ids(records))) == cycles
     assert len(s.workflow._runs) <= 64 + 1
-    main = (tmp_path / "batches.json").stat().st_size
-    runs = (tmp_path / "runs.json").stat().st_size
-    segment = s.batches._ledger_path(s.batch_id).stat().st_size
+    files = list(s.batches.production_log.directory.glob("*.jsonl"))
+    main = len(json.dumps(stored_journal(tmp_path / "batches.json")))
+    runs = len(json.dumps(stored_journal(tmp_path / "runs.json")))
+    segment = sum(p.stat().st_size for p in files)
     assert main < 64 * 1024
     loaded = time.monotonic()
     restarted = reload(s)
@@ -583,8 +588,8 @@ def test_stress_10000_cycles_counts_journal_restart_and_resources(tmp_path):
     metrics = {"cycles": cycles, "elapsed_s": round(elapsed, 1),
                "cycles_per_s": round(cycles / elapsed, 1),
                "max_rss_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
-               "main_journal_bytes": main, "run_journal_bytes": runs,
-               "cycle_segment_bytes": segment, "workflow_runs_in_memory": len(s.workflow._runs),
+               "main_working_set_bytes": main, "run_working_set_bytes": runs,
+               "production_log_bytes": segment, "production_log_files": len(files), "workflow_runs_in_memory": len(s.workflow._runs),
                "restart_load_s": round(reload_s, 3)}
     out = os.environ.get("PLASMA_REPEAT_STRESS_METRICS")
     if out:
@@ -836,10 +841,10 @@ def test_t13_restart_keeps_cumulative_attempts_and_history(tmp_path):
     # A journal written before Batch Statistics v1 has no archive counter:
     # it is rebuilt once, at load, from the Batch's own Cycle History.
     path = tmp_path / "batches.json"
-    data = json.loads(path.read_text())
+    data = stored_journal(path)
     for unit in next(b for b in data["batches"] if b["batch_id"] == s.batch_id)["units"]:
         del unit["cycle"]["attempts_archived"]
-    path.write_text(json.dumps(data))
+    store_journal(path, data)
     migrated = reload(s).status_batch(s.batch_id)["batch"]
     assert migrated["cycles"] == before
     assert [u["cycle"]["attempts"] for u in migrated["units"]] == [6, 5]
@@ -932,16 +937,19 @@ def test_t21_status_and_history_reads_stay_bounded(tmp_path, monkeypatch):
 def test_torn_history_line_keeps_a_stable_cursor(tmp_path):
     s = Session(tmp_path, repeat=3, replace_ic_before_next_cycle=False)
     s.done()
-    segment = s.batches._ledger_path(s.batch_id)
-    with segment.open("ab") as stream:
-        stream.write(b'{"type": "cycle", "torn')   # crash mid-append
+    log = s.batches.production_log
+    with (log.directory / log._file).open("ab") as stream:
+        stream.write(b'{"seq": 0, "kind": "ledger", "torn')   # crash mid-append
     restarted = reload(s)
-    restarted._ledger_append_locked(s.batch_id, {"type": "probe", "batch_id": s.batch_id})
+    with restarted._lock:
+        restarted._ledger_append_locked(s.batch_id, {"type": "probe", "batch_id": s.batch_id})
     live = restarted.cycle_records(s.batch_id, 0, 100)
-    assert [r["seq"] for r in live["records"]] == [0, 1, 2, 4] and live["total"] == 5
+    # A torn line was never committed: it is not a record and takes no seq.
+    assert [r["seq"] for r in live["records"]] == [0, 1, 2, 3] and live["total"] == 4
     assert live["records"][-1]["type"] == "probe"
     again = reload(s).cycle_records(s.batch_id, 0, 100)
-    assert again["records"] == live["records"] and again["total"] == 5
+    assert again["records"] == live["records"] and again["total"] == 4
+
 
 def test_sse_reconnect_resumes_durable_cycle_cursor_without_resend(tmp_path):
     from plasma_manager.poller import InvalidationBroker
@@ -973,10 +981,13 @@ def test_sse_reconnect_resumes_durable_cycle_cursor_without_resend(tmp_path):
 
 def test_daily_controller_archive_survives_batch_and_ppu_history_loss(tmp_path, monkeypatch):
     import plasma_manager.programming_batch as module
-    monkeypatch.setattr(module, "_now", lambda: "2026-12-06T08:00:00+00:00")
     import plasma_manager.programming as workflow_module
-    monkeypatch.setattr(workflow_module, "_now", lambda: "2026-12-06T08:00:00+00:00")
+    from datetime import datetime
+    stamp = {"now": "2026-12-06T08:00:00+00:00"}
+    monkeypatch.setattr(module, "_now", lambda: stamp["now"])
+    monkeypatch.setattr(workflow_module, "_now", lambda: stamp["now"])
     s = Session(tmp_path, repeat=1)
+    s.batches.production_log.clock = lambda: datetime.fromisoformat(stamp["now"])
     assert s.done()["outcome"] == "PASS"
     history_before = s.batches.cycle_records(s.batch_id)
     first = s.batches.controller_history("2026-12-06")
@@ -984,39 +995,41 @@ def test_daily_controller_archive_survives_batch_and_ppu_history_loss(tmp_path, 
     cycle_record = next(record for record in first["records"] if record["type"] == "cycle")
     assert cycle_record["outcome"] == "PASS"
     assert cycle_record["transaction_receipts"][0]["ppu_id"]
-    root = s.batches._v2_path.parent / "programming-history"
-    assert (root / "records" / "2026-12-06.jsonl").is_file()
-    assert (root / "logs" / "2026-12-06.log").is_file()
+    # One copy: the Cycle History page is the same record, minus archive fields.
+    assert history_before["records"][0]["cycle_id"] == cycle_record["cycle_id"]
+    assert "transaction_receipts" not in history_before["records"][0]
     # Model independent short-term Batch retention and replacement of the PPU.
-    s.batches._ledger_path(s.batch_id).unlink()
-    s.batches._batches.pop(s.batch_id)
+    with s.batches._lock:
+        s.batches._batches.pop(s.batch_id)
+        s.batches._persist_locked()          # the Batch leaves the working set
     s.gateway.jobs.clear()
     archived = s.batches.cycle_records(s.batch_id)
     assert archived["records"][0]["receipt"] == history_before["records"][0]["receipt"]
     restarted = reload(s)
     assert restarted.controller_history("2026-12-06") == first
-    monkeypatch.setattr(module, "_now", lambda: "2026-12-07T08:00:00+00:00")
+    stamp["now"] = "2026-12-07T08:00:00+00:00"
+    restarted.production_log.clock = lambda: datetime.fromisoformat(stamp["now"])
     with restarted._lock:
         restarted._ledger_append_locked(s.batch_id, {"type": "probe", "batch_id": s.batch_id})
     assert restarted.controller_history("2026-12-06") == first
     assert restarted.controller_history("2026-12-07")["total"] == 1
-    assert (root / "logs" / "2026-12-07.log").is_file()
+    assert any(e["message"].startswith("PROBE") for e in restarted.production_log.console()["events"])
     with pytest.raises(ProgrammingError):
         restarted.controller_history("../../private")
 
 
-def test_daily_archive_repairs_torn_append_without_duplicate_record(tmp_path):
+def test_torn_history_append_is_never_a_record_and_history_stays_readable(tmp_path):
     s = Session(tmp_path, repeat=1)
     s.done()
-    record = {"type": "probe", "batch_id": s.batch_id, "marker": "torn-repair"}
-    root = s.batches._v2_path.parent / "programming-history"
     from plasma_manager.programming_batch import _now
     day = _now()[:10]
-    records = root / "records" / f"{day}.jsonl"
-    with records.open("ab") as stream:
-        stream.write(b'{"broken":')
-    for _ in range(2):
-        s.batches._archive_controller_record(record)
+    log = s.batches.production_log
+    with (log.directory / log._file).open("ab") as stream:
+        stream.write(b'{"broken":')                      # crash mid-append
+    restarted = reload(s)
+    with restarted._lock:
+        restarted._archive_controller_record({"type": "probe", "batch_id": s.batch_id,
+                                              "marker": "after-torn", "at": _now()})
     page = reload(s).controller_history(day)
-    assert sum(r.get("marker") == "torn-repair" for r in page["records"]) == 1
-    assert page["total"] == 3  # transaction, Cycle, repaired probe
+    assert sum(r.get("marker") == "after-torn" for r in page["records"]) == 1
+    assert page["total"] == 3  # transaction, Cycle, probe

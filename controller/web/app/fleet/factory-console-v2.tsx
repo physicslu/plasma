@@ -1861,7 +1861,8 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
                 onChange={event => setHistoryDate(event.target.value)} /></label>
               <button type="button" onClick={() => void loadControllerHistory()}>Load history</button>
             </div>
-            <ProductionLogPanel number={4} logs={logs} title={text.factoryLog} clearLabel={text.clearLog} onClear={() => setLogs([])} />
+            <ProductionLogPanel number={4} logs={logs} title={text.factoryLog} clearLabel={text.clearLog} onClear={() => setLogs([])}
+              alias={batchTargets[0]?.target.ppu_id ?? null} />
           </>
         )}
       </section>

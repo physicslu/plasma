@@ -24,6 +24,7 @@ from .programming import (
     BundleProgrammingWorkflow, ProgrammingError,
 )
 from .programming_batch import ProgrammingBatchCoordinator
+from .production_log import ProductionLogError
 from .registry import RegistryEntryNotFound
 from .shared_control import SharedControlError, shared_boundary
 from .verified_bootstrap import VerifiedManagerBootstrapCoordinator
@@ -51,6 +52,10 @@ PROGRAMMING_ACK_RE = re.compile(r"^programming/runs/([0-9a-f]{32})/acknowledge$"
 #: like the Batch: not under a PPU. Validate / save / list never touch a PPU.
 CANONICAL_PROFILES = "/api/programming/profiles"
 CANONICAL_PROFILE_RE = re.compile(r"^/api/programming/profiles/([0-9a-f]{32})$")
+#: PERF-04-01 unified production log: Console events, log files, settings.
+PRODUCTION_LOG = "/api/programming/production-log"
+PRODUCTION_LOG_FILE_RE = re.compile(
+    r"^/api/programming/production-log/files/([0-9]{8}_[0-9]{6}(?:_[0-9]{2,})?\.jsonl)$")
 #: Retired in PR-C. A Console tab loaded before the Control Station was
 #: upgraded still holds the old JavaScript and will ask for these.
 RETIRED_PROGRAMMING_ACTIONS = (
@@ -803,17 +808,90 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
                 "code": "invalid_request", "message": str(exc)}})
         return True
 
+    def _production_log_request(self, parsed) -> bool:
+        """The unified production log (PERF-04-01); False: not one of its routes.
+
+        Clear Console is a view-only action of the Console and has no route
+        here: a log file is removed only by an explicit DELETE of a CLOSED
+        file, which the log refuses for any file recovery still depends on.
+        """
+        path = parsed.path
+        if path != PRODUCTION_LOG and not path.startswith(PRODUCTION_LOG + "/"):
+            return False
+        file_match = PRODUCTION_LOG_FILE_RE.fullmatch(path)
+        route = (None if file_match is not None else path[len(PRODUCTION_LOG):])
+        method = self.command
+        query = parse_qs(parsed.query)
+
+        def integer(name: str, default: int) -> int:
+            values = query.get(name) or [str(default)]
+            if len(values) != 1 or not re.fullmatch(r"[0-9]{1,12}", values[0]):
+                raise ValueError(f"{name} must be a non-negative integer")
+            return int(values[0])
+
+        def call(action) -> None:
+            def run():
+                log = getattr(self._programming(), "production_log", None)
+                if log is None:
+                    raise ProgrammingError(HTTPStatus.SERVICE_UNAVAILABLE,
+                                           "production_log_unavailable",
+                                           "the production log is not open")
+                try:
+                    return HTTPStatus.OK, {"ok": True, **action(log)}
+                except ProductionLogError as exc:
+                    status = {"PRODUCTION_LOG_FILE_NOT_FOUND": HTTPStatus.NOT_FOUND,
+                              "PRODUCTION_LOG_FILE_INVALID": HTTPStatus.BAD_REQUEST,
+                              "PRODUCTION_LOG_RANGE_INVALID": HTTPStatus.BAD_REQUEST,
+                              "PRODUCTION_LOG_FILE_PROTECTED": HTTPStatus.CONFLICT,
+                              }.get(exc.code, HTTPStatus.INSUFFICIENT_STORAGE)
+                    raise ProgrammingError(status, exc.code.lower(), str(exc)) from exc
+            self._programming_call(run)
+
+        try:
+            if route == "/events" and method == "GET":
+                after, limit = integer("after", 0), integer("limit", 500)
+                if not 1 <= limit <= 2000:
+                    raise ValueError("limit must be from 1 to 2000")
+                call(lambda log: log.console(after, limit))
+            elif route == "/files" and method == "GET":
+                call(lambda log: {"files": log.files()})
+            elif file_match is not None and method == "GET":
+                offset, limit = integer("offset", 0), integer("limit", 1024 * 1024)
+                call(lambda log: log.read_chunk(file_match.group(1), offset, limit))
+            elif file_match is not None and method == "DELETE":
+                call(lambda log: log.delete_file(file_match.group(1)))
+            elif route == "/rotate" and method == "POST":
+                body = self._read_json_object()
+                if body:
+                    raise ValueError("rotate takes an empty JSON object")
+                call(lambda log: {"file": log.rotate("manual")})
+            elif route == "/settings" and method == "GET":
+                call(lambda log: {"settings": log.settings()})
+            elif route == "/settings" and method == "PUT":
+                body = self._read_json_object()
+                call(lambda log: {"settings": log.update_settings(body)})
+            else:
+                self._json(HTTPStatus.NOT_FOUND, {"ok": False, "error": {
+                    "code": "production_log_route_not_found",
+                    "message": "this production log route or method is not supported"}})
+        except ValueError as exc:
+            self._json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": {
+                "code": "invalid_request", "message": str(exc)}})
+        return True
+
     def do_PUT(self) -> None:  # noqa: N802
-        if not self._profiles_request(urlparse(self.path)):
+        parsed = urlparse(self.path)
+        if not self._profiles_request(parsed) and not self._production_log_request(parsed):
             super().do_PUT()
 
     def do_DELETE(self) -> None:  # noqa: N802
-        if not self._profiles_request(urlparse(self.path)):
+        parsed = urlparse(self.path)
+        if not self._profiles_request(parsed) and not self._production_log_request(parsed):
             super().do_DELETE()
 
     def do_GET(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
-        if self._profiles_request(parsed):
+        if self._profiles_request(parsed) or self._production_log_request(parsed):
             return
         batch_match = CANONICAL_BATCH_RE.fullmatch(parsed.path)
         if batch_match is not None:
@@ -881,7 +959,7 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
 
     def do_POST(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
-        if self._profiles_request(parsed):
+        if self._profiles_request(parsed) or self._production_log_request(parsed):
             return
         if self._canonical_programming_post(parsed.path):
             return

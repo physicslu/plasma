@@ -1,107 +1,396 @@
-"""Host-only regression for the two atomic Manager journal snapshot writers."""
+"""Host-only regression for the unified Controller production log (PERF-04-01).
 
+It replaced the two whole-file Manager journal snapshot writers; the
+helpers below give tests the working set in the old journal shape.
+"""
+
+from __future__ import annotations
+
+import errno
 import json
-import io
 import os
+from datetime import datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
-from plasma_manager import programming, programming_batch
+from plasma_manager import production_log as pl
 
 
-@pytest.fixture(params=["run", "batch"])
-def writer(tmp_path, request):
-    path = tmp_path / f"{request.param}.json"
-    if request.param == "run":
-        owner = object.__new__(programming.BundleProgrammingWorkflow)
-        owner._runs = {}
-        owner._starts = {}
-        owner.pruned_batch_ids = set()
-        owner.journal_path = path
-        owner._forget_unretained_runs_locked = lambda _retained: None
-        module = programming
+# ----------------------------------------------------------- test helpers
+def stored_journal(path: Path) -> dict:
+    """What the Manager durably holds, shaped like the old journal at path."""
+    return pl.journal_view(path)
+
+
+def store_journal(path: Path, data: dict) -> None:
+    """Replace the durable working set of the journal at ``path`` (a test
+    stand-in for editing the old journal file on disk)."""
+    directory = Path(path).parent / pl.DIRECTORY_NAME
+    log = pl.live_log(directory) or pl.ProductionLog(directory)
+    if "batch" in Path(path).name:
+        heads, units = {}, {}
+        for batch in data.get("batches", []):
+            head, parts = pl.split_batch(batch)
+            heads[batch["batch_id"]] = head
+            units.update(parts)
+        log.sync({"batch": heads, "unit": units})
     else:
-        owner = object.__new__(programming_batch.ProgrammingBatchCoordinator)
-        owner._v2_path = path
-        owner._batches = {}
-        owner._legacy_ids = set()
-        owner.workflow = SimpleNamespace(pruned_batch_ids=set())
-        module = programming_batch
-    return owner._write_journal_locked, path, module
+        log.sync({"run": {r["run_id"]: r for r in data.get("runs", [])},
+                  "start": {s["start_id"]: s for s in data.get("starts", [])}})
 
 
-def test_atomic_journal_matches_prior_serialization_and_permissions(writer):
-    write, path, _module = writer
-    write()
-    payload = json.loads(path.read_text(encoding="utf-8"))
-    assert path.read_bytes() == json.dumps(payload, sort_keys=True).encode("utf-8")
-    assert path.stat().st_mode & 0o777 == 0o600
-    assert not list(path.parent.glob(f".{path.name}.*"))
+def log_files(directory: Path) -> list[Path]:
+    return [directory / name for name in pl._log_files(directory)]
 
 
-def test_nested_unicode_null_and_large_record_keep_exact_bytes(writer):
-    write, path, module = writer
-    record = {"label": "測試 Δ", "nested": {"null": None, "items": [1, True, "x" * 65536]}}
-    if module is programming:
-        owner = write.__self__
-        owner._runs = {"run-1": SimpleNamespace(
-            run_id="run-1", outcome="PASS", created_at="2026-12-04T00:00:00Z", lane_held=False, receipt=None,
-            journal_dict=lambda: record)}
-    else:
-        write.__self__._batches = {"batch-1": {
-            "batch_id": "batch-1", "outcome": "PASS",
-            "created_at": "2026-12-04T00:00:00Z", **record}}
-    write()
-    payload = json.loads(path.read_text(encoding="utf-8"))
-    old = io.StringIO()
-    json.dump(payload, old, sort_keys=True)
-    assert path.read_bytes() == old.getvalue().encode("utf-8")
-    assert "\\u6e2c\\u8a66" in old.getvalue()
+class Clock:
+    def __init__(self, start="2026-12-07T10:00:00+00:00"):
+        self.now = datetime.fromisoformat(start)
+
+    def __call__(self):
+        return self.now
+
+    def advance(self, **delta):
+        self.now += timedelta(**delta)
 
 
-@pytest.mark.parametrize("stage", ["serialize", "write", "flush", "fsync", "replace"])
-def test_failed_snapshot_keeps_committed_journal_and_cleans_temp(writer, monkeypatch, stage):
-    write, path, module = writer
-    write()
-    committed = path.read_bytes()
+def opened(tmp_path, clock=None, **kwargs):
+    return pl.ProductionLog(tmp_path / "production-log", clock=clock or Clock(), **kwargs)
 
-    def fail(*_args, **_kwargs):
-        raise OSError(stage)
+
+def run(run_id, **fields):
+    return {"run_id": run_id, "ppu_alias": "z2", "site_id": 1, "outcome": None,
+            "state": "accepted", "steps": [], "plan": {"plan_id": "p-" + run_id}, **fields}
+
+
+# ---------------------------------------------------- append / recovery
+def test_only_changed_fields_are_appended_and_recovery_reproduces_state(tmp_path):
+    log = opened(tmp_path)
+    assert log.sync({"run": {"r1": run("r1")}}) == 1
+    written = log.stats["bytes_written"]
+    assert log.sync({"run": {"r1": run("r1")}}) == 0          # unchanged: nothing written
+    assert log.stats["bytes_written"] == written
+    log.sync({"run": {"r1": run("r1", state="finished", outcome="PASS")}})
+    patch = json.loads(log_files(log.directory)[-1].read_text().splitlines()[-1])
+    assert patch["op"] == "patch" and set(patch["set"]) == {"state", "outcome"}
+    assert patch["category"] == "PPU" and patch["severity"] == "INFO"
+    log.sync({"run": {"r2": run("r2")}})                       # r1 leaves the working set
+    log.close()
+    again = opened(tmp_path)
+    assert again.entities("run") == {"r2": run("r2")}
+    # Nothing is lost from history: r1's records stay in the closed file.
+    assert any('"key":"r1"' in path.read_text() for path in log_files(again.directory))
+
+
+def test_a_loaded_entity_changed_in_place_is_still_written(tmp_path):
+    log = opened(tmp_path)
+    log.sync({"run": {"r1": run("r1", receipt={"evidence_ack_pending": True})}})
+    loaded = log.entities("run")                      # what a restarting owner holds
+    loaded["r1"]["receipt"]["controller_debug_sha256"] = "d" * 64
+    assert log.sync({"run": loaded}) == 1             # the change is not mistaken as durable
+    log.close()
+    assert opened(tmp_path).entities("run")["r1"]["receipt"]["controller_debug_sha256"] == "d" * 64
+
+
+def test_unicode_null_and_large_values_round_trip_exactly(tmp_path):
+    value = run("r1", label="測試 Δ", nested={"null": None, "items": [1, True, "x" * 65536]})
+    log = opened(tmp_path)
+    log.sync({"run": {"r1": value}})
+    log.close()
+    assert opened(tmp_path).entities("run")["r1"] == value
+    for path in log_files(tmp_path / "production-log"):
+        path.read_bytes().decode("ascii")                          # ASCII-only files
+
+
+def test_a_torn_group_is_never_half_applied(tmp_path):
+    log = opened(tmp_path)
+    log.sync({"run": {"r1": run("r1")}})
+    log.sync({"run": {"r1": run("r1", outcome="PASS"), "r2": run("r2")}})  # one 2-line group
+    active = log_files(log.directory)[-1]
+    log.close()
+    lines = active.read_bytes().split(b"\n")
+    # Crash after the first line of the group reached the disk.
+    active.write_bytes(b"\n".join(lines[:-2]) + b"\n")
+    assert opened(tmp_path).entities("run") == {"r1": run("r1")}
+
+
+def test_a_torn_final_line_is_skipped_and_never_appended_to(tmp_path):
+    log = opened(tmp_path)
+    log.sync({"run": {"r1": run("r1")}})
+    active = log_files(log.directory)[-1]
+    log.close()
+    with active.open("ab") as stream:
+        stream.write(b'{"seq": 99, "kind": "run"')                  # torn, no newline
+    again = opened(tmp_path)
+    assert again.entities("run") == {"r1": run("r1")}
+    again.sync({"run": {"r1": run("r1", outcome="PASS")}})
+    assert not active.read_bytes().endswith(b"\n")                 # a new file took the write
+
+
+def test_a_corrupt_committed_record_refuses_recovery(tmp_path):
+    log = opened(tmp_path)
+    log.sync({"run": {"r1": run("r1")}})
+    log.sync({"run": {"r1": run("r1", outcome="PASS")}})
+    active = log_files(log.directory)[-1]
+    log.close()
+    lines = active.read_bytes().split(b"\n")
+    lines[-3] = b"garbage"
+    active.write_bytes(b"\n".join(lines))
+    with pytest.raises(pl.ProductionLogError) as caught:
+        opened(tmp_path)
+    assert caught.value.code == "PRODUCTION_LOG_CORRUPT"
+
+
+def test_external_deletion_of_head_or_recovery_file_fails_closed(tmp_path):
+    log = opened(tmp_path)
+    log.sync({"run": {"r1": run("r1")}})
+    log.close()
+    head = tmp_path / "production-log" / pl.HEAD_NAME
+    saved = head.read_bytes()
+    head.unlink()
+    with pytest.raises(pl.ProductionLogError) as caught:
+        opened(tmp_path)
+    assert caught.value.code == "PRODUCTION_LOG_HEAD_MISSING"
+    head.write_bytes(saved)
+    log_files(tmp_path / "production-log")[-1].unlink()
+    with pytest.raises(pl.ProductionLogError) as caught:
+        opened(tmp_path)
+    assert caught.value.code == "PRODUCTION_LOG_FILE_MISSING"
+
+
+def test_an_interrupted_first_startup_is_still_fresh(tmp_path):
+    log = opened(tmp_path)
+    log.close()
+    (tmp_path / "production-log" / pl.HEAD_NAME).unlink()
+    assert opened(tmp_path).fresh
+
+
+# ------------------------------------------------------------- rotation
+def test_rotation_at_startup_date_size_and_request_never_splits_a_record(tmp_path):
+    clock = Clock("2026-12-07T23:59:59+00:00")
+    log = opened(tmp_path, clock)
+    log.update_settings({"max_file_bytes": pl.MIN_MAX_FILE_BYTES})
+    assert [p.name for p in log_files(log.directory)] == ["20261207_235959.jsonl"]
+    log.sync({"run": {"r1": run("r1")}})
+    clock.advance(seconds=2)                                        # UTC date boundary
+    log.sync({"run": {"r1": run("r1", state="running")}})
+    assert log_files(log.directory)[-1].name == "20261208_000001.jsonl"
+    big = "y" * (pl.MIN_MAX_FILE_BYTES // 3)
+    for index in range(4):                                          # size threshold
+        log.sync({"run": {"r1": run("r1", state="running", blob=big + str(index))}})
+    names = [p.name for p in log_files(log.directory)]
+    assert names[-1].startswith("20261208_000001_")                 # same-second collision
+    huge = "z" * (pl.MIN_MAX_FILE_BYTES * 2)                         # larger than a whole file
+    log.sync({"run": {"r1": run("r1", state="running", blob=huge)}})
+    assert log.rotate("manual") not in names
+    assert all(path.stat().st_size <= 3 * pl.MIN_MAX_FILE_BYTES + 4096
+               for path in log_files(log.directory))
+    for path in log_files(log.directory):
+        for line in path.read_bytes().splitlines():
+            json.loads(line)                                        # every line is a whole record
+    reasons = [e["message"] for e in log.console(0)["events"] if e["kind"] == "checkpoint"]
+    assert {"DATE", "SIZE", "MANUAL", "STARTUP"} <= {r.split(" · ")[1] for r in reasons}
+    log.close()
+    again = opened(tmp_path, clock)
+    assert again.entities("run")["r1"]["blob"] == huge
+
+
+def test_collision_suffix_and_clock_rollback_keep_names_ordered(tmp_path):
+    clock = Clock()
+    log = opened(tmp_path, clock)
+    names = [log.rotate() for _ in range(120)]
+    clock.advance(hours=-1)                                         # clock rolled back
+    names.append(log.rotate())
+    assert names == sorted(names, key=pl.file_order)
+    assert names[100] == "20261207_100000_101.jsonl"
+    log.sync({"run": {"r1": run("r1")}})
+    log.close()
+    assert opened(tmp_path, clock).entities("run") == {"r1": run("r1")}
+
+
+# ------------------------------------------------- failure / capacity
+@pytest.mark.parametrize("stage,code", [("write", errno.ENOSPC), ("write", errno.EIO),
+                                         ("fsync", errno.EIO)])
+def test_a_failed_append_latches_and_never_changes_durable_state(tmp_path, monkeypatch,
+                                                                stage, code):
+    log = opened(tmp_path)
+    log.sync({"run": {"r1": run("r1")}})
+    active = log_files(log.directory)[-1]
+    before = active.read_bytes()
+    real_write = os.write
+
+    def fail(fd, data=None):
+        if stage == "write":
+            real_write(fd, bytes(data[:10]))
+        raise OSError(code, os.strerror(code))
 
     with monkeypatch.context() as patch:
-        if stage == "serialize":
-            patch.setattr(module.json, "dumps", fail)
-        elif stage in ("write", "flush"):
-            real_fdopen = os.fdopen
+        patch.setattr(pl.os, stage, fail)
+        with pytest.raises(pl.ProductionLogError):
+            log.sync({"run": {"r1": run("r1", outcome="PASS")}})
+    assert active.read_bytes() == before                           # partial append undone
+    assert log.entities("run") == {"r1": run("r1")}
+    assert log.failure() == ("PRODUCTION_LOG_STORAGE_FULL" if code == errno.ENOSPC
+                             else "PRODUCTION_LOG_WRITE_OSError")
+    assert log.admission_refusal() == log.failure()
+    with pytest.raises(pl.ProductionLogError):
+        log.sync({"run": {"r2": run("r2")}})                        # latched: fail closed
+    log.close()
+    assert opened(tmp_path).entities("run") == {"r1": run("r1")}
 
-            class FaultStream:
-                def __init__(self, stream):
-                    self.stream = stream
 
-                def __enter__(self):
-                    return self
+def test_low_free_space_refuses_new_work_but_keeps_writing_evidence(tmp_path):
+    free = {"bytes": 10**12}
+    log = opened(tmp_path, free_bytes=lambda _path: free["bytes"])
+    assert log.admission_refusal() is None
+    free["bytes"] = pl.DEFAULT_MIN_FREE_BYTES - 1
+    assert log.admission_refusal() == "PRODUCTION_LOG_STORAGE_LOW"
+    log.sync({"run": {"r1": run("r1", outcome="PASS")}})            # in-flight evidence still lands
+    assert log.transaction({"run_id": "r1", "job_id": "j", "outcome": "PASS"})
 
-                def __exit__(self, *args):
-                    return self.stream.__exit__(*args)
 
-                def write(self, value):
-                    return fail() if stage == "write" else self.stream.write(value)
+def test_a_record_over_the_hard_limit_is_refused(tmp_path, monkeypatch):
+    log = opened(tmp_path)
+    monkeypatch.setattr(pl, "MAX_RECORD_BYTES", 1024)
+    with pytest.raises(pl.ProductionLogError) as caught:
+        log.sync({"run": {"r1": run("r1", blob="x" * 2048)}})
+    assert caught.value.code == "PRODUCTION_LOG_RECORD_TOO_LARGE"
 
-                def flush(self):
-                    return fail() if stage == "flush" else self.stream.flush()
 
-                def fileno(self):
-                    return self.stream.fileno()
+# ------------------------------------------------------ file management
+def test_only_closed_files_without_open_obligations_may_be_deleted(tmp_path):
+    log = opened(tmp_path)
+    log.sync({"run": {"unknown": run("unknown", outcome="OUTCOME_UNKNOWN"),
+                      "done": run("done", outcome="PASS")}})
+    unknown_file = log_files(log.directory)[-1].name
+    plain = log.rotate()                                            # checkpoint names "unknown"
+    log.rotate()
+    states = {item["name"]: item for item in log.files()}
+    assert states[unknown_file]["state"] == "PROTECTED"
+    assert states[plain]["state"] == "PROTECTED"
+    active = log_files(log.directory)[-1].name
+    assert states[active]["state"] == "ACTIVE" and not states[active]["deletable"]
+    for name, code in ((active, "PRODUCTION_LOG_FILE_PROTECTED"),
+                       (unknown_file, "PRODUCTION_LOG_FILE_PROTECTED"),
+                       ("../HEAD.json", "PRODUCTION_LOG_FILE_INVALID"),
+                       ("20990101_000000.jsonl", "PRODUCTION_LOG_FILE_NOT_FOUND")):
+        with pytest.raises(pl.ProductionLogError) as caught:
+            log.delete_file(name)
+        assert caught.value.code == code
+    log.sync({"run": {"unknown": run("unknown", outcome="FAIL"),
+                      "done": run("done", outcome="PASS")}})         # reconciled
+    log.rotate()
+    deleted = log.delete_file(unknown_file)
+    assert deleted["deleted"] and not (log.directory / unknown_file).exists()
+    assert log.console()["events"][-1]["category"] == "USR"
+    log.close()
+    assert opened(tmp_path).entities("run")["unknown"]["outcome"] == "FAIL"
 
-            patch.setattr(module.os, "fdopen", lambda *a, **kw: FaultStream(real_fdopen(*a, **kw)))
-        elif stage == "fsync":
-            patch.setattr(module.os, "fsync", fail)
-        else:
-            patch.setattr(module.os, "replace", fail)
-        with pytest.raises(OSError, match=stage):
-            write()
 
-    assert path.read_bytes() == committed
-    assert not list(path.parent.glob(f".{path.name}.*"))
+def test_cycle_history_of_a_retained_batch_is_protected(tmp_path):
+    log = opened(tmp_path)
+    log.sync({"batch": {"b1": {"batch_id": "b1", "state": "finished", "outcome": "PASS",
+                               "unit_count": 0}}})
+    log.ledger("b1", {"type": "cycle", "batch_id": "b1", "outcome": "PASS"})
+    history = log_files(log.directory)[-1].name
+    log.rotate()
+    assert {i["name"]: i["state"] for i in log.files()}[history] == "PROTECTED"
+    assert log.ledger_records("b1")[0]["outcome"] == "PASS"
+    log.sync({"batch": {}})                                          # Batch pruned
+    log.rotate()
+    assert {i["name"]: i["state"] for i in log.files()}[history] == "CLOSED"
+
+
+def test_externally_deleted_cycle_history_is_reported_not_invented(tmp_path):
+    log = opened(tmp_path)
+    log.sync({"batch": {"b1": {"batch_id": "b1", "state": "running", "outcome": None,
+                               "unit_count": 0}}})
+    log.ledger("b1", {"type": "cycle", "batch_id": "b1", "outcome": "PASS"})
+    history = log_files(log.directory)[-1]
+    log.rotate()
+    log.close()
+    history.unlink()                                                 # behind the Manager's back
+    again = opened(tmp_path)
+    with pytest.raises(pl.ProductionLogError) as caught:
+        again.ledger_records("b1")
+    assert caught.value.code == "PRODUCTION_LOG_FILE_MISSING"
+
+
+def test_download_chunks_reproduce_the_file(tmp_path):
+    log = opened(tmp_path)
+    for index in range(50):
+        log.sync({"run": {"r": run("r", blob=str(index) * 100)}})
+    name = log_files(log.directory)[-1].name
+    data, offset = "", 0
+    while True:
+        chunk = log.read_chunk(name, offset, 4096)
+        data += chunk["data"]
+        offset = chunk["next_offset"]
+        if chunk["eof"]:
+            break
+    assert data.encode() == (log.directory / name).read_bytes()
+
+
+def test_settings_are_validated_and_persisted(tmp_path):
+    log = opened(tmp_path)
+    assert log.settings()["max_file_bytes"] == 64 * 1024 * 1024
+    for bad in ({"max_file_bytes": 10}, {"max_file_bytes": "64"}, {"other": 1}):
+        with pytest.raises(ValueError):
+            log.update_settings(bad)
+    log.update_settings({"max_file_bytes": 8 * 1024 * 1024})
+    log.close()
+    assert opened(tmp_path).max_file_bytes == 8 * 1024 * 1024
+
+
+def test_console_carries_category_and_independent_severity(tmp_path):
+    log = opened(tmp_path)
+    log.sync({"run": {"r1": run("r1")}})
+    log.sync({"run": {"r1": run("r1", outcome="OUTCOME_UNKNOWN", state="finished")}})
+    log.ledger("b1", {"type": "cycle", "batch_id": "b1", "ppu_alias": "z2", "site_id": 1,
+                      "cycle_index": 1, "outcome": "FAIL",
+                      "attempts": [{"outcome": "FAIL"}, {"outcome": "PASS"}]})
+    events = log.console(0)["events"]
+    tags = [(e["category"], e["severity"]) for e in events]
+    assert ("PPU", "ERROR") in tags and ("DAT", "WARN") in tags and ("SYS", "INFO") in tags
+    assert any("1 retry" in e["message"] for e in events)           # Retry evidence is visible
+    assert all(e["category"] in pl.CATEGORIES and e["severity"] in pl.SEVERITIES for e in events)
+    assert log.console(events[-1]["seq"])["events"] == []
+    log.close()
+    # The console is rebuilt from the recovery file after a restart.
+    assert any("OUTCOME_UNKNOWN" in e["message"] for e in opened(tmp_path).console(0)["events"])
+
+
+# ------------------------------------------------- ownership / migration
+def test_one_writer_per_directory(tmp_path):
+    import fcntl
+    first = opened(tmp_path)
+    second = opened(tmp_path)                                       # in-process restart
+    with pytest.raises(pl.ProductionLogError) as caught:
+        first.sync({"run": {"r1": run("r1")}})
+    assert caught.value.code == "PRODUCTION_LOG_SUPERSEDED"
+    second.sync({"run": {"r1": run("r1")}})
+    fd = os.open(second.directory / pl.LOCK_NAME, os.O_RDWR)
+    try:
+        with pytest.raises(OSError):                                # another process is refused
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    finally:
+        os.close(fd)
+
+
+def test_retired_legacy_journal_is_kept_and_fences_an_older_manager(tmp_path):
+    legacy = tmp_path / "bundle-programming-runs.json"
+    legacy.write_text(json.dumps({"schema": pl.RUN_JOURNAL_SCHEMA, "runs": [], "starts": []}))
+    original = legacy.read_bytes()
+    retired = pl.retire_legacy(legacy)
+    assert retired.read_bytes() == original
+    assert pl.is_retired_marker(legacy)
+    with pytest.raises(ValueError):
+        json.loads(legacy.read_text())                              # an older Manager refuses
+    assert pl.retire_legacy(legacy) is None                         # idempotent
+
+
+def log_snapshot(root: Path) -> dict[str, bytes]:
+    """Every byte the production log under ``root`` holds (read-only checks)."""
+    directory = Path(root) / pl.DIRECTORY_NAME
+    return {path.name: path.read_bytes() for path in log_files(directory)}

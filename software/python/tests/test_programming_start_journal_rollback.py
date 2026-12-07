@@ -1,12 +1,11 @@
 """Host-only: the start journal survives a Control Station ROLLBACK.
 
 PR-C made a Batch start Manager-owned, so its record carries no PPU. The
-journal still writes ``ppu_alias`` as a string, because a Manager rolled back
-to a release that predates PR-C validates that field's type and refuses to
-start when it fails. These tests exercise that claim as behaviour, not as a
-type assertion: an older Manager must START, must still see both an
-unconsumed and a consumed start, must keep the history it did not write, and
-must not destroy this release's transaction evidence when it persists.
+journal still writes ``ppu_alias`` as a string (the PR-C record shape).
+Since PERF-04-01 the journal is the production log, which a pre-PERF-04-01
+Manager cannot read: a rollback is fenced (that Manager refuses to start) and
+the migrated journal is kept byte-for-byte, so no history is lost and no
+Manager ever starts on a stale working set.
 
 The empty ``ppu_alias`` is a placeholder and never an identity: the record
 says what it is in ``start_scope``, and no PPU is ever addressed by "".
@@ -23,6 +22,7 @@ from plasma_manager.programming import (
     MANAGER_SCOPE, BundleProgrammingWorkflow, CONFIRM_TOKEN, ProgrammingError, VOID_TOKEN,
 )
 
+from .test_manager_journal_serialization import store_journal, stored_journal
 from .test_bundle_programming_workflow import (
     ALIAS, FakeCoordinator, FakeGateway, OPS_RESOURCE_SHA, READ_BODY, image, make,
 )
@@ -45,13 +45,6 @@ def legacy_load(path) -> dict[str, dict]:
     return starts
 
 
-def legacy_persist(path, starts: dict[str, dict]) -> None:
-    """The old writer: it writes the records it loaded, verbatim."""
-    data = json.loads(path.read_text(encoding="utf-8"))
-    ordered = sorted(starts.values(), key=lambda record: record["issued_at"])
-    path.write_text(json.dumps({**data, "starts": ordered}, sort_keys=True), encoding="utf-8")
-
-
 def rig(tmp_path):
     coord = FakeCoordinator(active_sha="e" * 64)
     gateway = FakeGateway(image=image(), coordinator=coord,
@@ -65,8 +58,16 @@ def journal(tmp_path):
 
 
 def written(tmp_path) -> dict[str, dict]:
-    return {record["start_id"]: record
-            for record in json.loads(journal(tmp_path).read_text(encoding="utf-8"))["starts"]}
+    return {record["start_id"]: record for record in stored_journal(journal(tmp_path))["starts"]}
+
+
+def restart(workflow, coord, gateway, tmp_path):
+    return BundleProgrammingWorkflow(
+        coordinator=coord, registry=workflow.registry,
+        gateway_client_factory=lambda endpoint, timeout: gateway,
+        gate=workflow.gate, request_timeout_s=5.0, routes_root=workflow.routes_root,
+        journal_path=journal(tmp_path), sleep=lambda _s: None,
+        spawn=lambda target: target(), poll_interval_s=0.0)
 
 
 def seeded(tmp_path):
@@ -99,72 +100,68 @@ def test_a_canonical_start_says_so_and_carries_no_ppu_identity(tmp_path):
 
 
 # --------------------------------------------------------- the rollback itself
+# PERF-04-01 replaced the whole-file journal with the production log. A
+# Manager from before that change cannot read the log, so a rollback is
+# FENCED: the migrated journal is kept byte-for-byte under a new name and a
+# non-JSON marker takes its place, which the older reader refuses. An older
+# Manager therefore never starts on a stale working set.
 
-def test_an_older_manager_starts_on_a_journal_this_release_wrote(tmp_path):
-    _w, _c, _g, plan_id, pending, consumed = seeded(tmp_path)
-    # Startup: the old validation accepts every record. A raise here is a
-    # Control Station that will not come up after a rollback.
-    old = legacy_load(journal(tmp_path))
-    assert set(old) == {plan_id, pending, consumed}
-    # History it did not write is kept, with its state and evidence.
-    assert old[pending]["state"] == "ISSUED"
-    assert old[consumed]["state"] == "CONSUMED"
-    assert old[consumed]["batch_id"] == "b" * 32
-    assert old[consumed]["targets"] == [{"ppu_alias": ALIAS, "site_ids": [2, 3]}]
-    assert old[plan_id]["kind"] == "run" and old[plan_id]["state"] == "CONSUMED"
-
-
-def test_the_placeholder_alias_matches_no_ppu_for_an_older_manager(tmp_path):
-    _w, _c, _g, _plan, pending, consumed = seeded(tmp_path)
-    old = legacy_load(journal(tmp_path))
-    # The pre-PR-C reconcile and void compared `record["ppu_alias"] != alias`.
-    # "" is not an alias any registry can hold, so an older Manager answers
-    # "not this PPU's" for a canonical start instead of granting it to one.
-    for start_id in (pending, consumed):
-        assert old[start_id]["ppu_alias"] == ""
-        assert old[start_id]["ppu_alias"] != ALIAS
-
-
-def test_an_older_manager_persisting_keeps_this_release_s_evidence(tmp_path):
+def migrated(tmp_path):
+    """A pre-PERF-04-01 journal this release's records, migrated on startup."""
     workflow, coord, gateway, plan_id, pending, consumed = seeded(tmp_path)
-    # The rolled-back Manager runs for a while and writes the journal itself.
-    legacy_persist(journal(tmp_path), legacy_load(journal(tmp_path)))
-    # Rolling forward again: the canonical starts are still canonical, the
-    # Batch transaction evidence is intact, and nothing became a PPU.
-    workflow2 = BundleProgrammingWorkflow(
-        coordinator=coord, registry=workflow.registry,
-        gateway_client_factory=lambda endpoint, timeout: gateway,
-        gate=workflow.gate, request_timeout_s=5.0, routes_root=workflow.routes_root,
-        journal_path=journal(tmp_path), sleep=lambda _s: None,
-        spawn=lambda target: target(), poll_interval_s=0.0)
+    data = stored_journal(journal(tmp_path))
+    workflow.production_log.close()
+    log_dir = tmp_path / "production-log"
+    for path in log_dir.iterdir():
+        path.unlink()
+    log_dir.rmdir()
+    journal(tmp_path).write_text(json.dumps(data, sort_keys=True), encoding="utf-8")
+    original = journal(tmp_path).read_bytes()
+    assert set(legacy_load(journal(tmp_path))) == {plan_id, pending, consumed}
+    workflow2 = restart(workflow, coord, gateway, tmp_path)
+    return workflow2, coord, gateway, original, (plan_id, pending, consumed)
+
+
+def test_an_older_manager_is_fenced_from_a_migrated_journal(tmp_path):
+    workflow, _c, _g, original, ids = migrated(tmp_path)
+    with pytest.raises(ValueError):
+        legacy_load(journal(tmp_path))        # the older Manager refuses to start
+    kept = journal(tmp_path).with_name("runs.json.pre-production-log")
+    assert kept.read_bytes() == original      # nothing was rewritten or lost
+    assert set(workflow._starts) == set(ids)  # this release carries every record on
+    plan_id, pending, consumed = ids
+    assert workflow._starts[consumed]["batch_id"] == "b" * 32
+    assert workflow._starts[consumed]["start_scope"] == MANAGER_SCOPE
+    assert workflow._starts[pending]["state"] == "ISSUED"
+
+
+def test_a_journal_an_older_manager_changed_after_migration_refuses_to_start(tmp_path):
+    workflow, coord, gateway, original, _ids = migrated(tmp_path)
+    # An unsupported rollback: the old copy is restored and written to again.
+    changed = json.loads(original)
+    changed["starts"] = changed["starts"][:1]
+    journal(tmp_path).write_text(json.dumps(changed), encoding="utf-8")
+    with pytest.raises(RuntimeError, match="changed after it was migrated"):
+        restart(workflow, coord, gateway, tmp_path)
+    # Restoring the unchanged copy is harmless: the log is newer and wins.
+    journal(tmp_path).write_bytes(original)
+    again = restart(workflow, coord, gateway, tmp_path)
+    assert set(again._starts) == set(workflow._starts)
+
+
+def test_the_placeholder_alias_matches_no_ppu(tmp_path):
+    _w, _c, _g, _plan, pending, consumed = seeded(tmp_path)
+    records = written(tmp_path)
+    # "" is not an alias any registry can hold: a canonical start is never
+    # granted to a PPU by a reader comparing ``record["ppu_alias"] != alias``.
     for start_id in (pending, consumed):
-        record = workflow2._starts[start_id]
-        assert record["ppu_alias"] is None
-        assert record["start_scope"] == MANAGER_SCOPE
-    assert workflow2._starts[consumed]["batch_id"] == "b" * 32
-    assert workflow2._starts[consumed]["targets"] == [{"ppu_alias": ALIAS, "site_ids": [2, 3]}]
-    assert workflow2._starts[consumed]["state"] == "CONSUMED"
-    assert workflow2._starts[plan_id]["ppu_alias"] == ALIAS
-    # The consumed start still reconciles as admitted, so a replay is still a
-    # 409 rather than a second Batch.
-    view = workflow2.reconcile_start(consumed)["reconciliation"]
-    assert view["ppu_alias"] is None
-    assert view["state"] == "OUTCOME_UNKNOWN"  # the Batch record itself is gone here
-    assert view["reason"] == "ADMITTED_RECORD_MISSING"
-    with pytest.raises(ProgrammingError) as caught:
-        workflow2.require_batch_start(consumed)
-    assert caught.value.code == "programming_start_not_startable"
+        assert records[start_id]["ppu_alias"] == ""
+        assert records[start_id]["ppu_alias"] != ALIAS
 
 
 def test_an_unconsumed_start_does_not_survive_a_restart_as_startable(tmp_path):
     workflow, coord, gateway, _plan, pending, _consumed = seeded(tmp_path)
-    legacy_persist(journal(tmp_path), legacy_load(journal(tmp_path)))
-    workflow2 = BundleProgrammingWorkflow(
-        coordinator=coord, registry=workflow.registry,
-        gateway_client_factory=lambda endpoint, timeout: gateway,
-        gate=workflow.gate, request_timeout_s=5.0, routes_root=workflow.routes_root,
-        journal_path=journal(tmp_path), sleep=lambda _s: None,
-        spawn=lambda target: target(), poll_interval_s=0.0)
+    workflow2 = restart(workflow, coord, gateway, tmp_path)
     # Admissibility is memory only, as it always was: after any restart the
     # ISSUED record is still there to be reconciled, but nothing can start it.
     assert workflow2._starts[pending]["state"] == "ISSUED"
@@ -190,11 +187,11 @@ def test_an_unconsumed_start_does_not_survive_a_restart_as_startable(tmp_path):
 ])
 def test_a_record_that_contradicts_itself_refuses_to_load(tmp_path, patch):
     workflow, coord, gateway, _plan, _pending, consumed = seeded(tmp_path)
-    data = json.loads(journal(tmp_path).read_text(encoding="utf-8"))
+    data = stored_journal(journal(tmp_path))
     for record in data["starts"]:
         if record["start_id"] == consumed:
             record.update(patch)
-    journal(tmp_path).write_text(json.dumps(data), encoding="utf-8")
+    store_journal(journal(tmp_path), data)
     with pytest.raises(RuntimeError):
         BundleProgrammingWorkflow(
             coordinator=coord, registry=workflow.registry,

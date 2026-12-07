@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 import yaml
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -85,21 +86,45 @@ def batch_identity(batch: dict) -> dict:
             "outcome": batch.get("outcome"), "units": projected}
 
 
+def production_log_view(state_dir: Path) -> tuple[dict, dict] | None:
+    """The Manager working set from the production log (PERF-04-01), read-only.
+
+    None when this state directory has no production log yet (a Manager from
+    before PERF-04-01): its journals are then read as they always were.
+    """
+    if not (state_dir / "production-log" / "HEAD.json").exists():
+        return None
+    try:
+        root = Path(__file__).resolve().parents[1] / "software" / "python"
+        if str(root) not in sys.path:
+            sys.path.insert(0, str(root))
+        from plasma_manager import production_log
+        return (production_log.journal_view(state_dir / "bundle-programming-runs.json"),
+                production_log.journal_view(state_dir / "programming-batches.json"))
+    except Exception as exc:  # noqa: BLE001 - unreadable evidence blocks
+        raise Blocked(f"production log: unreadable transaction evidence ({exc})") from exc
+
+
 def check_transactions(state_dir: Path) -> dict:
     legacy = "plasma.manager.programming-batch-journal.v1"
     current = "plasma.manager.programming-batch-journal.v2"
     files = (("programming-batches.json", {legacy, current}),
              ("programming-batches.json.v2", {current}))
     seen: dict[str, dict] = {}
-    # A recorded Batch necessarily has a Manager-issued Start. An absent
-    # Run/Start ledger while a Batch ledger remains is not an empty system.
-    if (not (state_dir / "bundle-programming-runs.json").exists()
-            and any((state_dir / name).exists() for name, _ in files)):
-        raise Blocked("Run/Start journal missing with Batch history")
+    view = production_log_view(state_dir)
+    if view is None:
+        # A recorded Batch necessarily has a Manager-issued Start. An absent
+        # Run/Start ledger while a Batch ledger remains is not an empty system.
+        if (not (state_dir / "bundle-programming-runs.json").exists()
+                and any((state_dir / name).exists() for name, _ in files)):
+            raise Blocked("Run/Start journal missing with Batch history")
+        sources = [(name, schemas, read_journal(state_dir / name, schemas, "batches",
+                                                optional=name.endswith(".v2")))
+                   for name, schemas in files]
+    else:
+        sources = [("production-log", {current}, view[1]["batches"])]
     claimed_starts: dict[str, str] = {}
-    for name, schemas in files:
-        records = read_journal(state_dir / name, schemas, "batches",
-                               optional=name.endswith(".v2"))
+    for name, schemas, records in sources:
         local_ids = set()
         for raw in records:
             batch = dict(raw)
@@ -209,7 +234,8 @@ def check_transactions(state_dir: Path) -> dict:
             if batch["outcome"] != aggregate:
                 raise Blocked(f"Batch {batch_id}: aggregate/Site outcomes disagree")
     data = state_dir / "bundle-programming-runs.json"
-    runs = read_journal(data, {"plasma.manager.bundle-programming-journal.v1"}, "runs")
+    runs = (view[0]["runs"] if view is not None
+            else read_journal(data, {"plasma.manager.bundle-programming-journal.v1"}, "runs"))
     # Acknowledgement is explicit on the run; a consumed Start is not itself
     # proof that a Job is still running, so do not invent a deployment blocker.
     run_ids = set()
@@ -232,7 +258,8 @@ def check_transactions(state_dir: Path) -> dict:
             raise Blocked(f"Run {ident}: invalid acknowledgement")
         if run.get("outcome") == "OUTCOME_UNKNOWN" and run.get("acknowledged") is not True:
             raise Blocked(f"Run {ident}: outcome unknown/unacknowledged")
-    starts = read_journal(data, {"plasma.manager.bundle-programming-journal.v1"}, "starts")
+    starts = (view[0]["starts"] if view is not None
+              else read_journal(data, {"plasma.manager.bundle-programming-journal.v1"}, "starts"))
     return {"batches": len(seen), "runs": len(runs), "starts": starts, "batch_records": seen,
             "run_records": runs}
 

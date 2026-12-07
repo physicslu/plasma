@@ -1444,7 +1444,7 @@ export default function ManagedProgrammingWorkspace() {
             onChange={event => setHistoryDate(event.target.value)} /></label>
           <button type="button" onClick={() => void loadControllerHistory()}>Load history</button>
         </div>
-        <EngineeringLogPanel logs={logs} onClear={() => setLogs([])} />
+        <EngineeringLogPanel logs={logs} onClear={() => setLogs([])} alias={selectedAlias} />
       </main>
     </section>
   );

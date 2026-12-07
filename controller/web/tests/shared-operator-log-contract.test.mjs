@@ -74,3 +74,32 @@ test("mode-local Operator Log styles are placement-only and legacy style sheets 
   await assert.rejects(fs.access(new URL("../app/engineering/engineering-log.css", import.meta.url)));
   await assert.rejects(fs.access(new URL("../app/fleet/production-log.css", import.meta.url)));
 });
+
+test("EMode and PMode share the Controller production log; Clear Console never deletes a log file", async () => {
+  const [shared, production, engineering, hook, api, files, factory, workspace] = await Promise.all([
+    source("../app/operator-ui/operator-log-panel.tsx"),
+    source("../app/fleet/production-log-panel.tsx"),
+    source("../app/engineering/engineering-log-panel.tsx"),
+    source("../app/operator-ui/use-production-log.ts"),
+    source("../app/operator-ui/production-log-api.ts"),
+    source("../app/operator-ui/production-log-files.tsx"),
+    source("../app/fleet/factory-console-v2.tsx"),
+    source("../app/engineering/managed-programming-workspace.tsx"),
+  ]);
+  for (const adapter of [production, engineering]) {
+    assert.match(adapter, /const controller = useProductionLogEvents\(\);/);
+    assert.match(adapter, /\[\.\.\.localLogs, \.\.\.controller\.entries\]/);
+    assert.match(adapter, /onClear=\{\(\) => \{ controller\.clear\(\); onClear\(\); \}\}/);
+    assert.match(adapter, /<ProductionLogFiles alias=\{alias\} \/>/);
+  }
+  assert.match(shared, /\{children\}/);
+  // Clear only drops what this view shows; it never calls the Manager.
+  assert.match(hook, /const clear = useCallback\(\(\) => setEntries\(\[\]\), \[\]\);/);
+  assert.doesNotMatch(hook, /deleteProductionLogFile|method: "DELETE"/);
+  // Deletion is a separate, confirmed, per-file action the Manager may refuse.
+  assert.match(files, /window\.confirm\(`Delete production log file/);
+  assert.match(files, /disabled=\{busy \|\| !alias \|\| !file\.deletable\}/);
+  assert.match(api, /`files\/\$\{encodeURIComponent\(name\)\}\?\$\{acting\(alias\)\}`, \{ method: "DELETE" \}/);
+  assert.match(factory, /alias=\{batchTargets\[0\]\?\.target\.ppu_id \?\? null\}/);
+  assert.match(workspace, /<EngineeringLogPanel logs=\{logs\} onClear=\{\(\) => setLogs\(\[\]\)\} alias=\{selectedAlias\} \/>/);
+});

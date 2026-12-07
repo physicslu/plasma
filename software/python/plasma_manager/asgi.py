@@ -71,6 +71,13 @@ _PROGRAMMING_ROUTES = (
     ("/api/programming/profiles/{profile_id}", "GET", "Read programming profile"),
     ("/api/programming/profiles/{profile_id}", "PUT", "Update programming profile"),
     ("/api/programming/profiles/{profile_id}", "DELETE", "Delete programming profile"),
+    ("/api/programming/production-log/events", "GET", "Production log Console events"),
+    ("/api/programming/production-log/files", "GET", "List production log files"),
+    ("/api/programming/production-log/files/{name}", "GET", "Download production log file chunk"),
+    ("/api/programming/production-log/files/{name}", "DELETE", "Delete closed production log file"),
+    ("/api/programming/production-log/rotate", "POST", "Start a new production log file"),
+    ("/api/programming/production-log/settings", "GET", "Production log settings"),
+    ("/api/programming/production-log/settings", "PUT", "Update production log settings"),
 )
 
 

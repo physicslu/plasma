@@ -9,6 +9,8 @@ import {
   type OperatorLogCategory,
   type OperatorLogEntry,
 } from "../operator-ui/operator-log-panel";
+import { ProductionLogFiles } from "../operator-ui/production-log-files";
+import { useProductionLogEvents } from "../operator-ui/use-production-log";
 import "./engineering-log-placement.css";
 
 export type EngineeringLogCategory = OperatorLogCategory;
@@ -54,10 +56,15 @@ function engineeringLogText(entry: EngineeringLogEntry): string {
 type EngineeringLogPanelProps = {
   logs: EngineeringLogEntry[];
   onClear: () => void;
+  /** The PPU this Console acts for: authorises log-file management. */
+  alias?: string | null;
 };
 
-export default function EngineeringLogPanel({ logs, onClear }: EngineeringLogPanelProps) {
+export default function EngineeringLogPanel({ logs, onClear, alias = null }: EngineeringLogPanelProps) {
   const { t } = useI18n();
+  // The Controller's persisted production events, merged with this Console's
+  // own lines. Clear hides both and deletes nothing.
+  const controller = useProductionLogEvents();
   const allLogs = useMemo<OperatorLogEntry[]>(() => {
     const localLogs = logs
       .filter(log => !log.text.includes("[SESSION] ACTIVE ·"))
@@ -67,11 +74,11 @@ export default function EngineeringLogPanel({ logs, onClear }: EngineeringLogPan
         level: log.error ? "error" as const : "info" as const,
         category: log.category,
       }));
-    return localLogs.sort((left, right) => {
+    return [...localLogs, ...controller.entries].sort((left, right) => {
       const timeOrder = right.text.slice(0, 8).localeCompare(left.text.slice(0, 8));
       return timeOrder || right.id - left.id;
     });
-  }, [logs]);
+  }, [logs, controller.entries]);
 
 
   return (
@@ -80,12 +87,14 @@ export default function EngineeringLogPanel({ logs, onClear }: EngineeringLogPan
       number={4}
       title={t("engineeringProgramming.jobLog")}
       clearLabel={t("engineeringProgramming.clear")}
-      onClear={onClear}
+      onClear={() => { controller.clear(); onClear(); }}
       downloadFilenamePrefix="plasma-engineering"
       filterAriaLabel="Engineering log filters"
       filterItemAriaLabelPrefix="Engineering log filter"
       logAriaLabel="Engineering job log"
       className="engineeringOperatorLog"
-    />
+    >
+      <ProductionLogFiles alias={alias} />
+    </OperatorLogPanel>
   );
 }
