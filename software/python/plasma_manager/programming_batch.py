@@ -615,6 +615,10 @@ class ProgrammingBatchCoordinator:
             self._admit_loaded(record)
         with self._lock:
             self._persist_locked()
+            # Interrupted Batches were just closed from their held Runs and
+            # journalled; a Run whose Batch is no longer active is consumed.
+            self.workflow.release_lane_runs(active_owners={
+                b["batch_id"] for b in self._batches.values() if b.get("state") != "finished"})
 
     @staticmethod
     def _transaction_identity(batch: Mapping[str, Any]) -> dict[str, Any]:
@@ -844,9 +848,53 @@ class ProgrammingBatchCoordinator:
             return None
         return self._v2_path.with_name(self._v2_path.name + ".cycles") / f"{batch_id}.jsonl"
 
-    def _ledger_append_locked(self, batch_id: str, record: Mapping[str, Any]) -> None:
+    def _archive_controller_record(self, record: Mapping[str, Any]) -> None:
+        """Controller archive is independent of PPU/Batch working retention."""
+        if self._v2_path is None:
+            return
+        from plasma_core.job_logging import append_controller_record
+        batch = self._batches.get(str(record.get("batch_id")), {})
+        with self.workflow._lock:
+            receipts = [dict(run.receipt) for attempt in record.get("attempts", [])
+                        if (run := self.workflow._runs.get(attempt.get("run_id"))) is not None
+                        and isinstance(run.receipt, dict)]
+        append_controller_record(self._v2_path.parent / "programming-history", {
+            **record, "transaction_receipts": receipts,
+            "planned_cycles": (batch.get("policy") or {}).get("repeat", 1)}, at=_now())
+
+    def controller_history(self, day: str, offset: int = 0, limit: int = 100) -> dict[str, Any]:
+        try:
+            if datetime.strptime(day, "%Y-%m-%d").strftime("%Y-%m-%d") != day:
+                raise ValueError("date")
+            if offset < 0 or not 1 <= limit <= 1000:
+                raise ValueError("page")
+        except (ValueError, TypeError):
+            raise ProgrammingError(400, "invalid_request", "date YYYY-MM-DD and valid page required")
+        page, total = [], 0
+        with self._lock:
+            path = (self._v2_path.parent / "programming-history" / "records" / f"{day}.jsonl"
+                    if self._v2_path is not None else None)
+            if path is not None and path.exists():
+                with path.open() as stream:
+                    for line in stream:
+                        if not line.endswith("\n"):
+                            continue
+                        try:
+                            record = json.loads(line)
+                        except ValueError:
+                            continue
+                        if offset <= total < offset + limit:
+                            page.append({**record, "seq": total})
+                        total += 1
+        return {"ok": True, "date": day, "offset": offset, "total": total,
+                "next_offset": offset + len(page), "records": page}
+
+    def _ledger_append_locked(self, batch_id: str, record: Mapping[str, Any], *,
+                              archived: bool = False) -> None:
         """Durably append one record BEFORE the main journal reflects it."""
         try:
+            if not archived:
+                self._archive_controller_record(record)
             path = self._ledger_path(batch_id)
             if path is None:
                 self._memory_ledger.setdefault(batch_id, []).append(dict(record))
@@ -974,8 +1022,24 @@ class ProgrammingBatchCoordinator:
                 and r.get("site_id") == unit["site_id"]
                 and r.get("ppu_alias") == unit["ppu_alias"]
                 for r in self._ledger_records(batch["batch_id"])))
+        if not already:
+            # Controller archive first, as before, but outside the Batch lock:
+            # its fsync and the workflow/archive locks no longer stall readers.
+            # Only this Site's lane settles its Cycle; a failure latches below.
+            try:
+                self._archive_controller_record(record)
+            except Exception as exc:
+                with self._lock:
+                    self._control_failure = f"BATCH_CYCLE_JOURNAL_{type(exc).__name__}"
+                    with self.workflow._lock:
+                        self.workflow._control_failure = self._control_failure
+                raise
+        with self._lock:
+            if cycle["last"] is not None and cycle["last"].get("cycle_id") == record["cycle_id"] \
+                    and record["cycle_id"] is not None:
+                return  # accounted concurrently; never counted twice
             if not already:
-                self._ledger_append_locked(batch["batch_id"], record)
+                self._ledger_append_locked(batch["batch_id"], record, archived=True)
             cycle["settled"] += 1
             cycle["pass" if outcome == "PASS" else "fail"] += 1
             cycle["retry_attempts"] += max(0, len(attempts) - 1)
@@ -1022,10 +1086,11 @@ class ProgrammingBatchCoordinator:
         if attempt is None:
             return None
         with self.workflow._lock:
+            if attempt.get("run_id") is not None:
+                # Direct lookup: a Batch status read must not copy every Run.
+                run = self.workflow._runs.get(attempt["run_id"])
+                return run.as_dict() if run is not None and run.alias == alias else None
             runs = [run.as_dict() for run in self.workflow._runs.values() if run.alias == alias]
-        for run in runs:
-            if attempt.get("run_id") is not None and run["run_id"] == attempt["run_id"]:
-                return run
         for run in runs:
             if (attempt.get("run_id") is None
                     and (run.get("plan") or {}).get("plan_id") == attempt.get("plan_id")):
@@ -1365,7 +1430,9 @@ class ProgrammingBatchCoordinator:
         return self.workflow.reconcile_start(start_id, find_batch)
 
     def status_batch(self, batch_id: str) -> dict[str, Any]:
-        with self._lock:
+        # One workflow-lock acquisition for every Site's progress, in the
+        # established coordinator -> workflow order (not one wait per Site).
+        with self._lock, self.workflow._lock:
             return {"ok": True, "batch": self._view(self._get(batch_id))}
 
     def request_stop_batch(self, batch_id: str,
@@ -1467,8 +1534,28 @@ class ProgrammingBatchCoordinator:
             raise ProgrammingError(400, "invalid_request",
                                    "offset must be >= 0 and limit 1..1000")
         with self._lock:
-            batch = self._get(batch_id)
-            total, page = self._ledger_page(batch_id, offset, limit)
+            batch = self._batches.get(batch_id)
+            path = self._ledger_path(batch_id)
+            if batch is None or (path is not None and not path.exists()):
+                total, page = 0, []
+                root = self._v2_path.parent / "programming-history" / "records" if self._v2_path else None
+                for archive in sorted(root.glob("????-??-??.jsonl")) if root else []:
+                    with archive.open() as stream:
+                        for line in stream:
+                            try:
+                                record = json.loads(line)
+                            except ValueError:
+                                continue
+                            if record.get("batch_id") != batch_id:
+                                continue
+                            if offset <= total < offset + limit:
+                                page.append((total, record))
+                            total += 1
+                if batch is None and total == 0:
+                    self._get(batch_id)  # preserve the existing missing-Batch error
+                batch = batch or {}
+            else:
+                total, page = self._ledger_page(batch_id, offset, limit)
         records = [{**record, "seq": seq} for seq, record in page if record is not None]
         return {"ok": True, "batch_id": batch_id,
                 "ppu_class": batch.get("ppu_class") or PPU_CLASS_UNKNOWN,
@@ -1567,13 +1654,41 @@ class ProgrammingBatchCoordinator:
         }
         try:
             self._update(batch, **changes)
+            with self._lock:
+                for unit in batch["units"]:
+                    if unit.get("outcome") in {"OUTCOME_UNKNOWN", "BLOCKED"}:
+                        self._archive_controller_record({
+                            "type": "run_terminal", "batch_id": batch["batch_id"],
+                            "ppu_alias": unit["ppu_alias"], "site_id": unit["site_id"],
+                            "outcome": unit["outcome"], "reason": unit.get("reason"),
+                            "attempts": unit.get("attempts", []),
+                            "finished_at": changes["finished_at"]})
         except Exception:  # noqa: BLE001 - a failed journal is reported, not hidden
             self._control_failure = "BATCH_FINAL_JOURNAL_UNAVAILABLE"
             # The end of this Batch could not be recorded. Nothing further is
             # submitted either way, and the Batch says plainly that its final
-            # state is not durable rather than implying it was stored.
+            # state is not durable rather than implying it was stored. Its
+            # Runs stay held: a restart closes the Batch from them.
             with self._lock:
                 batch.update(changes, journal_persisted=False, updated_at=_now())
+        else:
+            self._release_attempt_runs(batch, None)
+
+    def _release_attempt_runs(self, batch: Mapping[str, Any],
+                              attempts: list[Mapping[str, Any]] | None) -> None:
+        """Release lane-held Runs (all of this Batch when attempts is None).
+
+        A failed run journal write is latched by the workflow itself and
+        stops further dispatch; the Runs simply stay held.
+        """
+        run_ids = None if attempts is None else {
+            a["run_id"] for a in attempts if a.get("run_id")}
+        if run_ids is not None and not run_ids:
+            return
+        try:
+            self.workflow.release_lane_runs(batch["batch_id"], run_ids=run_ids)
+        except Exception:  # noqa: BLE001 - latched as RUN_JOURNAL_* by the workflow
+            pass
 
     def _skip(self, batch: dict[str, Any], unit: dict[str, Any], status: str,
               reason: str, outcome: str | None = None, domain: str | None = None) -> None:
@@ -1730,7 +1845,8 @@ class ProgrammingBatchCoordinator:
             try:
                 self.workflow.begin_batch_resource(alias, owner_id, resource_sha,
                                                    target["site_ids"][0],
-                                                   observed=observed.get(alias))
+                                                   observed=observed.get(alias),
+                                                   dispatch_sites=len(target["site_ids"]))
                 reserved.append(alias)
             except Exception as exc:
                 refuse(alias, exc)
@@ -1841,6 +1957,9 @@ class ProgrammingBatchCoordinator:
                 attempts = unit.get("attempts") or []
                 run = self._run_of(alias, attempts[-1]) if attempts else None
                 self._settle_cycle(batch, unit, outcome, reason, run)
+                # Cycle ledger + Controller archive are durable: the lane has
+                # consumed these Runs, so ordinary retention may prune them.
+                self._release_attempt_runs(batch, unit.get("attempts") or [])
                 if cycle["settled"] >= cycle["planned"]:
                     return self._conclude(unit, None, reason)
                 released, why = terminal_evidence(run)
@@ -1914,6 +2033,7 @@ class ProgrammingBatchCoordinator:
                                  run: Mapping[str, Any] | None = None) -> None:
         with self._lock:
             attempts = unit.get("attempts") or []
+            consumed = list(attempts)
             if attempts:
                 self._ledger_append_locked(batch["batch_id"], {
                     "type": "blocked_dispatch", "batch_id": batch["batch_id"],
@@ -1928,6 +2048,7 @@ class ProgrammingBatchCoordinator:
             unit["attempts"] = []
             batch["updated_at"] = _now()
             self._persist_locked()
+        self._release_attempt_runs(batch, consumed)
 
     def _run_cycle(self, batch: dict[str, Any], unit: dict[str, Any],
                    plan_body: Mapping[str, Any], platform: Future,
@@ -2055,17 +2176,13 @@ class ProgrammingBatchCoordinator:
                 block = self._dispatch_block(batch, alias)
                 if block is not None:
                     return ("FAIL" if number > 1 else None), block
+                # Once this durable boundary is crossed, a crash must never
+                # treat a missing Run answer as proof that Start was unsent.
+                attempt["state"] = "starting"
                 unit["attempts"].append(attempt)
                 unit["status"] = "RUNNING"
                 batch["updated_at"] = _now()
                 # Journalled BEFORE the single start of this attempt.
-                self._persist_locked()
-                block = self._dispatch_block(batch, alias)
-                if block is not None:
-                    return ("FAIL" if number > 1 else None), block
-                # Once this durable boundary is crossed, a crash must never
-                # treat a missing Run answer as proof that Start was unsent.
-                attempt["state"] = "starting"
                 self._persist_locked()
             try:
                 with self._lock:

@@ -10,6 +10,7 @@ from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
+from plasma_core.job_logging import OutputManager
 from plasma_web.gateway import PlasmaWebHandler
 
 
@@ -168,12 +169,75 @@ class WebGatewayTests(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertFalse(payload["ok"])
 
+    def test_terminal_receipt_accepts_timeout_and_restart_aborted(self):
+        for state_name in ("timeout", "aborted"):
+            with self.subTest(state=state_name):
+                job_id = f"receipt-{state_name}-1"
+                directory = self.output_root / job_id
+                directory.mkdir(exist_ok=True)
+                state = {"job_id": job_id, "site_id": 1, "operation": "programming",
+                         "state": state_name, "job_binding": {"job_binding_sha256": "b" * 64}}
+                result = {"job_id": job_id, "site_id": 1, "operation": "programming",
+                          "state": state_name, "error": {"error_code": "E9002"}}
+                (directory / "job_state.json").write_text(json.dumps(state))
+                (directory / "result.json").write_text(json.dumps(result))
+                status, payload, _ = self.request("GET", f"/api/jobs/{job_id}/receipt")
+                self.assertEqual(status, 200)
+                self.assertEqual(payload["job"]["state"], state_name)
+
+        job_id = "receipt-restart-aborted-1"
+        directory = self.output_root / job_id
+        directory.mkdir(exist_ok=True)
+        state = {"job_id": job_id, "site_id": 1, "operation": "programming",
+                 "state": "running", "job_binding": {"job_binding_sha256": "c" * 64}}
+        (directory / "job_state.json").write_text(json.dumps(state))
+        # Simulate a crash between result and terminal state writes.
+        (directory / "result.json").write_text(json.dumps({
+            "job_id": job_id, "site_id": 1, "operation": "programming", "state": "success"}))
+        self.assertEqual(OutputManager(self.output_root).recover_incomplete(), [job_id])
+        status, payload, _ = self.request("GET", f"/api/jobs/{job_id}/receipt")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["job"]["state"], "aborted")
+        self.assertEqual(payload["job"]["result"]["state"], "aborted")
+        self.assertEqual(payload["job"]["job_binding"], state["job_binding"])
+
+    def test_terminal_evidence_ack_is_identity_bound_and_preserves_receipt(self):
+        job_id = "receipt-ack-1"
+        directory = self.output_root / job_id
+        directory.mkdir()
+        state = {"job_id": job_id, "site_id": 1, "operation": "programming",
+                 "state": "failed", "job_binding": {"ppu_id": "ppu-test"}}
+        (directory / "job_state.json").write_text(json.dumps(state))
+        (directory / "result.json").write_text(json.dumps({
+            "job_id": job_id, "site_id": 1, "operation": "programming", "state": "failed"}))
+        root = self.output_root
+        class AckClient(FakeClient):
+            async def acknowledge_terminal_evidence(self, ppu_id, site_id, job_id, **proof):
+                OutputManager(root).acknowledge_evidence(ppu_id, site_id, job_id, **proof)
+                return {"ok": True}
+        self.addCleanup(setattr, PlasmaWebHandler, "client_factory", PlasmaWebHandler.client_factory)
+        PlasmaWebHandler.client_factory = staticmethod(AckClient)
+        route = f"/api/jobs/{job_id}/evidence-ack"
+        body = {"ppu_id": "wrong", "site_id": 1, "job_id": job_id,
+                "verified_outcome": "FAIL", "safe_off_verified": True,
+                "debug_evidence_sha256": "d" * 64}
+        self.assertEqual(self.request("POST", route, body)[0], 400)
+        self.assertFalse((directory / "manager-evidence-ack.json").exists())
+        body["ppu_id"] = "ppu-test"
+        for _ in range(2):
+            self.assertEqual(self.request("POST", route, body)[0], 200)
+        self.assertTrue((directory / "manager-evidence-ack.json").exists())
+        self.assertEqual(self.request("GET", f"/api/jobs/{job_id}/receipt")[0], 200)
+
     def test_verify_requires_programming_asset(self):
+        FakeClient.last_requests = None
         status, payload, _ = self.request(
             "POST", "/api/jobs", {"jobs": [{"site_id": 1, "operation": "verify"}]}
         )
         self.assertEqual(status, 400)
         self.assertFalse(payload["ok"])
+        self.assertEqual(payload["submission_state"], "not_dispatched")
+        self.assertIsNone(FakeClient.last_requests)
 
     def test_read_without_asset_uses_logical_range(self):
         status, _, _ = self.request(

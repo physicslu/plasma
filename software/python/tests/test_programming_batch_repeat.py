@@ -44,28 +44,27 @@ class ScriptedGateway(MultiplexGateway):
         with self.job_lock:
             if method == "POST" and path == "/api/jobs":
                 command = json.loads(kwargs["body"])
-                site = command["jobs"][0]["job_binding"]["site_id"]
-                queue = self.script.get(site) or ["success"]
-                final = queue.pop(0) if len(queue) > 1 else queue[0]
-                if final == "lost":
-                    self.posts.append({**command["jobs"][0], **{
-                        key: command[key] for key in ("image_asset", "asset_base64")
-                        if key in command}})
-                    raise TimeoutError("job POST response lost")
-                saved = dict(self.job_kwargs)
-                refusal = {"denied": "denied", "failed_safe": "failed_safe",
-                           "code_only": {"mode": "denied", "safety": None}}.get(final)
-                self.job_kwargs.update(
-                    job_final=("failed" if final == "unsafe" else
-                               "error" if refusal else final),
-                    safe_off=final != "unsafe", worker_refusal=refusal)
-                self.job_final = self.job_kwargs["job_final"]
-                try:
-                    return super().relay(method, path, **kwargs)
-                finally:
-                    self.job_kwargs.clear()
-                    self.job_kwargs.update(saved)
+                self._next_options = {}
+                for job in command["jobs"]:
+                    site = job["job_binding"]["site_id"]
+                    queue = self.script.get(site) or ["success"]
+                    final = queue.pop(0) if len(queue) > 1 else queue[0]
+                    refusal = {"denied": "denied", "failed_safe": "failed_safe",
+                               "code_only": {"mode": "denied", "safety": None}}.get(final)
+                    self._next_options[job["job_id"]] = dict(
+                        job_final=("failed" if final == "unsafe" else
+                                   "error" if refusal else final),
+                        safe_off=final != "unsafe", worker_refusal=refusal)
+                    if final == "lost":
+                        self.posts.extend({**item, **{
+                            key: command[key] for key in ("image_asset", "asset_base64")
+                            if key in command}} for item in command["jobs"])
+                        raise TimeoutError("job POST response lost")
+                return super().relay(method, path, **kwargs)
             return super().relay(method, path, **kwargs)
+
+    def _job_options(self, job):
+        return {**super()._job_options(job), **self._next_options[job["job_id"]]}
 
 
 class Session:
@@ -970,3 +969,54 @@ def test_sse_reconnect_resumes_durable_cycle_cursor_without_resend(tmp_path):
     assert len(s.gateway.posts) == 2
     assert restarted.cycle_records(s.batch_id, resumed["next_offset"], 10)["records"] == []
     broker.unsubscribe(reconnect)
+
+
+def test_daily_controller_archive_survives_batch_and_ppu_history_loss(tmp_path, monkeypatch):
+    import plasma_manager.programming_batch as module
+    monkeypatch.setattr(module, "_now", lambda: "2026-12-06T08:00:00+00:00")
+    import plasma_manager.programming as workflow_module
+    monkeypatch.setattr(workflow_module, "_now", lambda: "2026-12-06T08:00:00+00:00")
+    s = Session(tmp_path, repeat=1)
+    assert s.done()["outcome"] == "PASS"
+    history_before = s.batches.cycle_records(s.batch_id)
+    first = s.batches.controller_history("2026-12-06")
+    assert first["total"] == 2  # complete transaction debug backup + settled Cycle
+    cycle_record = next(record for record in first["records"] if record["type"] == "cycle")
+    assert cycle_record["outcome"] == "PASS"
+    assert cycle_record["transaction_receipts"][0]["ppu_id"]
+    root = s.batches._v2_path.parent / "programming-history"
+    assert (root / "records" / "2026-12-06.jsonl").is_file()
+    assert (root / "logs" / "2026-12-06.log").is_file()
+    # Model independent short-term Batch retention and replacement of the PPU.
+    s.batches._ledger_path(s.batch_id).unlink()
+    s.batches._batches.pop(s.batch_id)
+    s.gateway.jobs.clear()
+    archived = s.batches.cycle_records(s.batch_id)
+    assert archived["records"][0]["receipt"] == history_before["records"][0]["receipt"]
+    restarted = reload(s)
+    assert restarted.controller_history("2026-12-06") == first
+    monkeypatch.setattr(module, "_now", lambda: "2026-12-07T08:00:00+00:00")
+    with restarted._lock:
+        restarted._ledger_append_locked(s.batch_id, {"type": "probe", "batch_id": s.batch_id})
+    assert restarted.controller_history("2026-12-06") == first
+    assert restarted.controller_history("2026-12-07")["total"] == 1
+    assert (root / "logs" / "2026-12-07.log").is_file()
+    with pytest.raises(ProgrammingError):
+        restarted.controller_history("../../private")
+
+
+def test_daily_archive_repairs_torn_append_without_duplicate_record(tmp_path):
+    s = Session(tmp_path, repeat=1)
+    s.done()
+    record = {"type": "probe", "batch_id": s.batch_id, "marker": "torn-repair"}
+    root = s.batches._v2_path.parent / "programming-history"
+    from plasma_manager.programming_batch import _now
+    day = _now()[:10]
+    records = root / "records" / f"{day}.jsonl"
+    with records.open("ab") as stream:
+        stream.write(b'{"broken":')
+    for _ in range(2):
+        s.batches._archive_controller_record(record)
+    page = reload(s).controller_history(day)
+    assert sum(r.get("marker") == "torn-repair" for r in page["records"]) == 1
+    assert page["total"] == 3  # transaction, Cycle, repaired probe

@@ -57,6 +57,7 @@ _DOCUMENTED_ROUTES = (
     ("/api/devices/search", "GET", "Search qualified Device Catalog"),
 )
 _PROGRAMMING_ROUTES = (
+    ("/api/programming/history", "GET", "Daily Controller production history"),
     ("/api/programming/batches", "POST", "Start managed programming batch"),
     ("/api/programming/batches/{batch_id}", "GET", "Batch status"),
     ("/api/programming/batches/{batch_id}/cycles", "GET", "Batch cycle history"),

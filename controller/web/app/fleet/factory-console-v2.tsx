@@ -38,7 +38,7 @@ import {
   siteLabel, sourceFileReadiness,
   type ManagedTopology, type ProgrammingSource, type RoutesState,
 } from "../programming/managed-programming";
-import { getProgrammingBatch, getStartReconciliation, normalizeOperations,
+import { getControllerProgrammingHistoryWindow, getProgrammingBatch, getStartReconciliation, normalizeOperations,
   continueProgrammingBatch, operationsTakeImage, stopProgrammingBatch,
   type ProgrammingBatch, type ProgrammingRun, type SequenceOperation,
 } from "../engineering/bundle-programming-api";
@@ -434,6 +434,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
   const [siteRetryLimit, setSiteRetryLimit] = useJobSetting(`${jobMode}.siteRetryLimit`, mockOnly ? "0" : "3");
   const [failedSiteThreshold, setFailedSiteThreshold] = useJobSetting(`${jobMode}.failedSiteThreshold`, "");
   const [logs, setLogs] = useState<LogEntry[]>([]);
+  const [historyDate, setHistoryDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [programmingJobCollapsed, setProgrammingJobCollapsed] = useState(false);
 
   // Formal Control Station: Manager Registry / Fleet / Programming Routes and
@@ -486,6 +487,30 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
       text: message,
     }].slice(-500));
   }, []);
+
+  const historyLoadVersion = useRef(0);
+  const loadControllerHistory = useCallback(async () => {
+    const version = ++historyLoadVersion.current;
+    if (!historyDate) return;
+    try {
+      const restored: LogEntry[] = [];
+      for (const record of await getControllerProgrammingHistoryWindow(historyDate, 500)) {
+        const label = `PPU ${record.ppu_alias} · ${siteLabel(record.site_id)}`;
+        for (const line of cycleHistoryLogLines(record, record.planned_cycles ?? record.cycle_index ?? 1, label)) {
+          restored.push({ id: ++logSequence.current, time: historyDate,
+            level: line.failed ? "WARN" : "INFO", text: line.text });
+        }
+      }
+      if (version === historyLoadVersion.current) setLogs(restored.slice(-500));
+    } catch {
+      appendLog("Controller production history is unavailable", "WARN");
+    }
+  }, [historyDate, appendLog]);
+  useEffect(() => {
+    // Deferred like the other initial loads: no setState inside the effect body.
+    const initial = window.setTimeout(() => { void loadControllerHistory(); }, 0);
+    return () => window.clearTimeout(initial);
+  }, [loadControllerHistory]);
 
   const recordObservedStart = useCallback((batch: ProgrammingBatch, snapshot: ServerBatchSnapshot, accepted = false) => {
     if (needsStartHold(batch, snapshot)) {
@@ -1831,6 +1856,11 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
 
             {batchSnapshot && batchSnapshot.error?.message && <div className="factoryRuntimeError">{batchSnapshot.error.error_code ? `${batchSnapshot.error.error_code} · ` : ""}{batchSnapshot.error.message}</div>}
 
+            <div className="flex items-center gap-2">
+              <label>Controller history (UTC) <input type="date" value={historyDate}
+                onChange={event => setHistoryDate(event.target.value)} /></label>
+              <button type="button" onClick={() => void loadControllerHistory()}>Load history</button>
+            </div>
             <ProductionLogPanel number={4} logs={logs} title={text.factoryLog} clearLabel={text.clearLog} onClear={() => setLogs([])} />
           </>
         )}

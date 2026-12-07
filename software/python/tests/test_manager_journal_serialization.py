@@ -47,7 +47,7 @@ def test_nested_unicode_null_and_large_record_keep_exact_bytes(writer):
     if module is programming:
         owner = write.__self__
         owner._runs = {"run-1": SimpleNamespace(
-            run_id="run-1", outcome="PASS", created_at="2026-12-04T00:00:00Z",
+            run_id="run-1", outcome="PASS", created_at="2026-12-04T00:00:00Z", lane_held=False, receipt=None,
             journal_dict=lambda: record)}
     else:
         write.__self__._batches = {"batch-1": {

@@ -336,6 +336,8 @@ def test_every_manager_forwarded_post_route_is_classified():
         "/api/resource-reservations": "site.job.submit",
         "/api/pre-start-time-sync": "site.job.submit",
         "/api/jobs/job-1/cancel": "site.job.cancel",
+        "/api/jobs/job-1/evidence-ack": "site.job.submit",
+        "/api/jobs/job-1/evidence-ack/x": None,
         "/api/settings/ppu-network/activation": "ppu.settings.write",
         "/api/settings/ppu-network/activation/act-1/commit": "ppu.settings.write",
         "/api/engineering/session": None,         # retired with the Engineering Job path (U7)

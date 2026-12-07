@@ -98,7 +98,11 @@ class SiteManager:
     ) -> None:
         config.validate()
         self.config = config
-        self.output = OutputManager(config.server.output_root)
+        self.output = OutputManager(config.server.output_root,
+            pass_ttl_days=config.server.receipt_pass_ttl_days,
+            abnormal_ttl_days=config.server.receipt_abnormal_ttl_days,
+            max_receipts=config.server.receipt_max_count,
+            max_storage_bytes=config.server.receipt_max_storage_bytes)
         self.server_log = ServerEventLogger(config.server.log_root)
         self.registry = JobRegistry()
         self._active_asset_set_reader = active_asset_set_reader
@@ -124,6 +128,7 @@ class SiteManager:
         # Production Stage C wiring supplies the root Site Worker status.
         self._site_worker_status_reader: Callable[[], dict[str, Any]] | None = None
         self._started = False
+        self._retention_task: asyncio.Task | None = None
 
         for site in config.sites:
             if not site.enabled:
@@ -167,9 +172,11 @@ class SiteManager:
         if self._started:
             return []
         recovered = self.output.recover_incomplete()
+        self.output.maintain_receipts()
         for worker in self.workers.values():
             worker.start()
         self._started = True
+        self._retention_task = asyncio.create_task(self._maintain_receipts(), name="ppu-receipt-retention")
         self.server_log.event(
             "INFO",
             "site_manager_started",
@@ -180,9 +187,21 @@ class SiteManager:
         )
         return recovered
 
+    async def _maintain_receipts(self) -> None:
+        while True:
+            await asyncio.sleep(self.config.server.receipt_maintenance_interval_s)
+            try:
+                self.output.maintain_receipts()
+            except (OSError, PlasmaError) as exc:
+                self.server_log.event("ERROR", "receipt_retention_failed", error=str(exc))
+
     async def shutdown(self) -> None:
         if not self._started:
             return
+        if self._retention_task is not None:
+            self._retention_task.cancel()
+            await asyncio.gather(self._retention_task, return_exceptions=True)
+            self._retention_task = None
         for runtime in self.registry.all():
             if not runtime.state.terminal:
                 worker = self.workers.get(runtime.request.site_id)
@@ -1067,6 +1086,13 @@ class SiteManager:
         if self.output.job_directory(request.job_id).exists():
             raise PlasmaError(ErrorCode.DUPLICATE_JOB,
                               f"persisted Job already exists: {request.job_id}")
+        pending = [runtime.request for runtime in self.registry.all() if not runtime.state.terminal]
+        # Reserve bounded state/result frames and read-output headroom for every
+        # already admitted lane before allowing another Job across admission.
+        reserve = sum(self.config.server.max_map_bytes * 2 + (
+            self.config.server.max_binary_bytes if item.operation is Operation.READ else 0)
+            for item in [*pending, request])
+        self.output.maintain_receipts(admission=True, required_bytes=reserve)
         # Reserve before reading Active identity or resolving a hardware route.
         # The same lease excludes activation/FPGA reload through every queued
         # Job, retry and cancellation cleanup, across the whole PPU.
@@ -1117,6 +1143,12 @@ class SiteManager:
             self.output.write_state(request.job_id, worker._state_payload(runtime))
             lap("write_state")
             runtime.admission_timing_ms = timing
+            self.server_log.event(
+                "INFO", "job_queued", ppu_id=self.config.ppu.id,
+                facility_id=self.config.ppu.facility_id, job_id=request.job_id,
+                site_id=request.site_id, operation=request.operation.value,
+                execution_owner_kind=owner_kind, execution_owner_id=owner_id,
+                admission_timing_ms=timing)
             worker.enqueue(runtime)
         except Exception:
             self.registry.discard(request.job_id)
@@ -1133,18 +1165,6 @@ class SiteManager:
                        site_id=request.site_id,
                        duration_ms=round((time.monotonic() - enqueue_started) * 1000, 3),
                        admission_timing_ms=timing)
-        self.server_log.event(
-            "INFO",
-            "job_queued",
-            ppu_id=self.config.ppu.id,
-            facility_id=self.config.ppu.facility_id,
-            job_id=request.job_id,
-            site_id=request.site_id,
-            operation=request.operation.value,
-            execution_owner_kind=owner_kind,
-            execution_owner_id=owner_id,
-            admission_timing_ms=timing,
-        )
         return runtime.future
 
     async def submit(self, request: JobRequest) -> JobResult:
@@ -1255,7 +1275,8 @@ class SiteManager:
         evidence_bytes = 0
         for runtime in reversed(self.registry.all()):
             current_id = runtime.request.site_id
-            if current_id in site_ids and runtime.state.terminal and runtime.result is not None:
+            if (current_id in site_ids and runtime.state.terminal and runtime.result is not None
+                    and not self.output.evidence_acknowledged(runtime.request.job_id)):
                 if terminal_count_by_site.get(current_id, 0) >= 16 or len(terminal_evidence) >= 32:
                     terminal_evidence_overflow += 1
                     continue
@@ -1267,6 +1288,28 @@ class SiteManager:
                     terminal_count_by_site[current_id] = terminal_count_by_site.get(current_id, 0) + 1
                 else:
                     terminal_evidence_overflow += 1
+        # The bounded RAM registry is not the owner of pending evidence.
+        # Persisted exact-ID receipts survive eviction/restart and remain pending
+        # until the Manager durably verifies them and writes an identity ACK.
+        resident = {runtime.request.job_id for runtime in self.registry.all()}
+        for job_id in self.output.pending_evidence_ids():
+            if job_id in resident:
+                continue
+            try:
+                evidence = self.output.terminal_receipt(job_id)
+            except (OSError, ValueError, KeyError, TypeError):
+                continue  # incomplete/corrupt receipt remains available for recovery
+            current_id = evidence["site_id"]
+            if current_id not in site_ids:
+                continue
+            size = len(json.dumps(evidence, separators=(",", ":")).encode("utf-8"))
+            if (terminal_count_by_site.get(current_id, 0) >= 16
+                    or len(terminal_evidence) >= 32 or evidence_bytes + size > 512 * 1024):
+                terminal_evidence_overflow += 1
+                continue
+            terminal_evidence.append(evidence)
+            evidence_bytes += size
+            terminal_count_by_site[current_id] = terminal_count_by_site.get(current_id, 0) + 1
         sites: list[dict[str, Any]] = []
         for current_id in site_ids:
             config = self._site_configs.get(current_id)
