@@ -560,16 +560,51 @@ module multi_protocol_native_tb;
             for (int i = 0; i < 20; i++) uart.send(8'h55,0,0,0.0);
             rd(u+'h14,d);
             check(d[1], "UART RX overrun reported");
+            // FCR resets the FIFO, not necessarily an in-flight RX
+            // shifter. Let the last overrun frame finish before flushing.
+            #(uart.bit_ns * 20.0);
             wr(u+'h08,32'h07);
-            expect_rd(u+'h14,32'h60,"UART RX reset after overrun",32'h63);
-            uart.send_break();
-            rd(u+'h14,d);
-            // Framing error already has an independent malformed-stop
-            // assertion in V1. BREAK needs a full-word sustained low.
-            check(d[4], $sformatf("UART break not reported LSR=%02h",d));
-            if (d[0]) rd(u,d);
-            wr(u+'h08,32'h07);
-            expect_rd(u+'h14,32'h60,"UART RX reset after break",32'h61);
+            #(uart.bit_ns * 20.0);
+            expect_rd(u+'h14,32'h60,"UART clean RX after overrun",32'hFF);
+            begin
+                logic [31:0] status, value;
+                int count, breaks;
+                // PG143: BI/FE/PE are per-character in FIFO mode; bit 7
+                // can report an error behind the current head. Put a known
+                // good byte ahead of BREAK to exercise that distinction.
+                count=0; breaks=0;
+                uart.send(8'hA5);
+                uart.send_break();
+                #(uart.bit_ns * 20.0);
+                for (int k=0;k<16;k++) begin
+                    rd(u+'h14,status);
+                    if (!status[0]) break;
+                    rd(u,value);
+                    $display("NATIVE_SIM_CHECK site=%0d UART_BREAK_ENTRY index=%0d LSR=%02h RBR=%02h",
+                             S,count,status[7:0],value[7:0]);
+                    check((status & 32'h06)==0,"UART break test unexpected parity/overrun");
+                    if (count==0)
+                        check(value[7:0]==8'hA5 && !status[4] && !status[3],
+                              "UART break preceding good byte");
+                    if (status[4]) begin
+                        breaks++;
+                        check(value[7:0]==0 && count>0,"UART BREAK associated with zero character");
+                    end
+                    count++;
+                end
+                check(count>=2 && breaks>=1,
+                      $sformatf("UART BREAK missing per-character BI count=%0d breaks=%0d",count,breaks));
+                expect_rd(u+'h14,32'h60,"UART RX drained after break",32'hFF);
+                // New valid start after marking must recover normal RX.
+                uart.send(8'h3C);
+                rd(u+'h14,status);
+                check((status & 32'h9F)==1,"UART valid byte after BREAK status");
+                if (status[0]) begin
+                    rd(u,value);
+                    check(value[7:0]==8'h3C,"UART valid byte after BREAK data");
+                end
+                expect_rd(u+'h14,32'h60,"UART RX idle after break recovery",32'hFF);
+            end
             $display("NATIVE_SIM_CHECK site=%0d UART_OVERRUN_BREAK",S);
         endtask
 
