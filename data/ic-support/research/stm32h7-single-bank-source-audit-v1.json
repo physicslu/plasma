@@ -703,5 +703,89 @@
     ],
     "promoted_l2": 0,
     "runtime_execution_authorized": false
+  },
+  "native_single_bank_host_recovery_review": {
+    "status": "STATIC_SOURCE_AND_COMMITTED_BYTE_ARRAY_REVIEW_ONLY",
+    "sources": {
+      "target": {
+        "path": "src/target/target.c",
+        "blob": "b1e28f0087ff5c94b2c77faebb7607705338777f",
+        "lines": [
+          [
+            829,
+            900
+          ],
+          [
+            946,
+            1097
+          ]
+        ]
+      },
+      "armv7m": {
+        "path": "src/target/armv7m.c",
+        "blob": "6db73553047c08aaf5479465c2cba3eb5347747d",
+        "lines": [
+          [
+            655,
+            759
+          ]
+        ]
+      },
+      "loader_inc": {
+        "path": "contrib/loaders/flash/stm32/stm32h7x.inc",
+        "blob": "015644ffa5e2331ea40f992f1e69978b17956fe2",
+        "bytes_hex": "466807686fb3bf1b42bf7f183f1a083fa742f6d34ff00207ef604ff00408b4fbf8f8bff34f8f56f8047b42f8047bbff34f8f8e4228bf00f10806b8f10108f0d12f6917f0040ffbd1dff81c8017ea080f03d14660013bd4d103e05ff00008c0f80480384600be00000000ee07",
+        "byte_count": 108,
+        "pg_instruction_offset_bytes": 20,
+        "pg_instruction_hex": "4ff00207ef60",
+        "scope": "Checked-in byte array included by driver, consistent with MOV.W r7,#2; STR r7,[r5,#12]. Not a full disassembly, reproducible rebuild or extraction from installed engine."
+      },
+      "adapter": {
+        "path": "scripts/ppu_site_adapter_abi5.py",
+        "blob": "89b0c1226b6fbe6a6dbddfd0c593bb9df60bf683",
+        "lines": [
+          [
+            763,
+            841
+          ]
+        ]
+      }
+    },
+    "host": {
+      "fifo_poll_sleep_ms": 2,
+      "fifo_timeout_postincrement_threshold": 2500,
+      "fifo_timeout_sleep_only_ms": 5002,
+      "fifo_timeout_early_return": true,
+      "fifo_timeout_calls_common_abort": false,
+      "fifo_timeout_calls_wait_algorithm": false,
+      "common_abort_wp_zero_on_error": true,
+      "common_abort_write_result_checked": false,
+      "corrupt_rp_break_sets_error": false,
+      "completion_wait_ms": 10000,
+      "forced_halt_wait_ms": 500,
+      "completion_timeout_restores_register_context": false,
+      "timeout_clears_running_algorithm_flag": false
+    },
+    "adapter_boundary": {
+      "process_deadline_enforced": true,
+      "process_group_killed_on_cancel_or_deadline": true,
+      "admission_revoke_in_finally": true,
+      "safe_off_marker_required": true,
+      "site_safe_off_is_not_target_flash_idle": true,
+      "notes": "Native SAFE_OFF/admission evidence is a transport/ownership boundary. It does not establish that the target Flash QW is clear or that CPU/loader state is recovered."
+    },
+    "candidate_failure_disposition": {
+      "automatic_replay_after_unknown_flash_outcome": false,
+      "require_target_recovery_and_exact_state_evidence": true,
+      "notes": "Proposed qualification constraint, not implemented runtime enforcement. Distinguish source-derived risk from observed target failure."
+    },
+    "pending": [
+      "Full loader binary identity in installed pinned engine",
+      "Target cache/TCM configuration and watchdog context",
+      "Package electrical profile and official document lock",
+      "Recovery evidence and programming path admission"
+    ],
+    "promoted_l2": 0,
+    "runtime_execution_authorized": false
   }
 }

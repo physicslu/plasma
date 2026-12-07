@@ -90,3 +90,21 @@ assert op["errata"]["rendered_summary_pages"] == [2, 3, 4, 5]
 assert op["errata"]["raw_pdf_sha256"] is None
 assert op["promoted_l2"] == 0 and op["runtime_execution_authorized"] is False
 print("H7 source-derived operation distinctions replay PASS; no execution qualification")
+
+# Reproduce static facts only; not a simulation of target recovery.
+h = q["native_single_bank_host_recovery_review"]
+inc = h["sources"]["loader_inc"]
+code = bytes.fromhex(inc["bytes_hex"])
+assert len(code) == inc["byte_count"] == 108
+assert code[inc["pg_instruction_offset_bytes"]:][:6].hex() == inc["pg_instruction_hex"] == "4ff00207ef60"
+assert inc["blob"] == "015644ffa5e2331ea40f992f1e69978b17956fe2"
+host = h["host"]
+assert host["fifo_timeout_sleep_only_ms"] == (host["fifo_timeout_postincrement_threshold"] + 1) * host["fifo_poll_sleep_ms"] == 5002
+assert host["fifo_timeout_early_return"] and not host["fifo_timeout_calls_common_abort"] and not host["fifo_timeout_calls_wait_algorithm"]
+assert host["completion_wait_ms"] == 10000 and host["forced_halt_wait_ms"] == 500
+assert not host["common_abort_write_result_checked"] and not host["corrupt_rp_break_sets_error"]
+assert not host["completion_timeout_restores_register_context"] and not host["timeout_clears_running_algorithm_flag"]
+assert h["adapter_boundary"]["site_safe_off_is_not_target_flash_idle"]
+assert not h["candidate_failure_disposition"]["automatic_replay_after_unknown_flash_outcome"]
+assert h["promoted_l2"] == 0 and not h["runtime_execution_authorized"]
+print("H7 host recovery and checked-in loader bytes source replay PASS; target recovery NOT_VERIFIED")
