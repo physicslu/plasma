@@ -6,18 +6,25 @@ opens /dev/mem nor grants admission, nor implements a DUT bootloader.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from fractions import Fraction
 import math
+from pathlib import Path
+import stat
 from threading import RLock
 import time
 from typing import Callable
+
+from .linux_mmio import MMIOAperture, SiteMMIO
 
 DATA, IER, FCR, LCR, MCR, LSR = range(0x1000, 0x1018, 4)
 DLAB = 0x80
 DR, OE, PE, FE, BI, THRE, TEMT, RX_ERROR = (1 << i for i in range(8))
 ERROR_MASK = OE | PE | FE | BI | RX_ERROR
 REFERENCE_HZ = 48_000_000
+UART_ROUTE = 0x5400  # PIO2 TX (4), PIO3 RX (5); same as native pad peer.
+ADMISSION_DIR = Path("/run/plasma-z2-swd05")
 SUPPORTED_BAUD = (9600, 19200, 38400, 57600, 115200, 230400,
                   500000, 750000, 1000000)
 
@@ -40,6 +47,17 @@ class UartConfig:
             raise ValueError("UART_CONFIG_UNSUPPORTED")
         if abs(self.actual_baud - self.baud) * 100 > self.baud * 2:
             raise ValueError("UART_BAUD_TOLERANCE")
+
+    @classmethod
+    def from_bound_settings(cls, settings: Mapping) -> UartConfig:
+        """Consume one immutable, already-bound Profile, never a Site override."""
+        fields = {"uart_baud", "uart_data_bits", "uart_parity",
+                  "uart_stop_bits_x2", "uart_rx_trigger"}
+        if not isinstance(settings, Mapping) or set(settings) != fields:
+            raise ValueError("UART_PROFILE_SETTINGS_INVALID")
+        return cls(settings["uart_baud"], settings["uart_data_bits"],
+                   settings["uart_parity"], settings["uart_stop_bits_x2"],
+                   settings["uart_rx_trigger"])
 
     @property
     def divisor(self) -> int:
@@ -171,10 +189,18 @@ class AxiUartTransport:
             if self._read(LCR) != cfg.line_control or self._read(IER) != 0:
                 self._fail("UART_FRAME_READBACK")
             self._write(FCR, cfg.fifo_control | 6)
-            # IIR FIFO-mode bits verify enable; trigger readback is checked
-            # separately against the actual native model during qualification.
             if self._read(FCR) & 0xC0 != 0xC0:
                 self._fail("UART_FIFO_ENABLE_UNPROVEN")
+            # PG143: FCR can be read in the DLAB bank. Ignore transient
+            # self-clearing reset bits, verify only persistent mode/trigger.
+            self._write(LCR, cfg.line_control | DLAB)
+            if self._read(LCR) != cfg.line_control | DLAB:
+                self._fail("UART_DLAB_READBACK")
+            if self._read(FCR) & 0xC9 != cfg.fifo_control:
+                self._fail("UART_FIFO_READBACK")
+            self._write(LCR, cfg.line_control)
+            if self._read(LCR) != cfg.line_control or self._read(IER) != 0:
+                self._fail("UART_FRAME_READBACK")
             if self._status() & (TEMT | THRE | DR) != (TEMT | THRE):
                 self._fail("UART_CONFIGURATION_IDLE_LOST")
             self.started = True
@@ -237,3 +263,145 @@ class AxiUartTransport:
             except UartTransportError:
                 self.uncertain = True
                 return False
+
+
+def site_apertures(site: int) -> tuple[MMIOAperture, MMIOAperture]:
+    """Only Root's current programming Sites; exact word allowlists."""
+    if type(site) is not int or site not in (1, 2):
+        raise ValueError("UART_SITE_INVALID")
+    uart = 0x43100000 + (site-1)*0x10000
+    router = 0x43400000 + (site-1)*0x10000
+    return (
+        MMIOAperture(uart, frozenset({DATA, IER, FCR, LCR, MCR, LSR}),
+                     frozenset({DATA, IER, FCR, LCR, MCR}), size=0x10000),
+        MMIOAperture(router,
+                     frozenset({0x00, 0x04, 0x08, 0x10, 0x14, 0x1C, 0x2C,
+                                0x4C, 0x50, 0x54, 0x100, 0x104, 0x140, 0x144}),
+                     frozenset({0x10, 0x14, 0x1C, 0x48, 0x50, 0x100, 0x104}),
+                     size=0x10000),
+    )
+
+
+def _verify_admission(site: int, resource: tuple[int, int, int]) -> None:
+    try:
+        path = ADMISSION_DIR / f"uart-site{site}-admission"
+        info = path.lstat()
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or
+                info.st_mode & 0o077 or not 0 < info.st_size <= 4096):
+            raise ValueError("untrusted record")
+        entries = [line.split("=", 1) for line in path.read_text().splitlines()]
+        values = dict(entries)
+        if len(values) != len(entries):
+            raise ValueError("duplicate record fields")
+        boot_id = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+        expected = {"schema": "plasma.uart.ps-admission.v1",
+                    "site_id": str(site), "boot_id": boot_id,
+                    "uart_base": f"0x{resource[0]:08X}",
+                    "pin_router_base": f"0x{resource[1]:08X}",
+                    "uart_route": f"0x{resource[2]:012X}",
+                    "manager_operating": "1", "active_image_attested": "1",
+                    "owner_scan_complete": "1", "axi_isolation_proven": "1"}
+        if (any(values.get(k) != v for k, v in expected.items()) or
+                int(values.get("record_expires_epoch", "0")) <= time.time()):
+            raise ValueError("record mismatch or expiry")
+    except (OSError, ValueError) as exc:
+        raise UartTransportError("UART_ADMISSION_INVALID") from exc
+
+
+def _verify_owned_leases(transport, router, site: int) -> None:
+    uart = getattr(transport.read32, "__self__", None)
+    route = getattr(router._read32, "__self__", None)
+    if (not isinstance(uart, SiteMMIO) or not isinstance(route, SiteMMIO) or
+            getattr(transport.write32, "__self__", None) is not uart or
+            getattr(router._write32, "__self__", None) is not route or
+            uart._parent is not route._parent or
+            uart._parent.site_owner != site or
+            uart._parent.site_owner_protocol != "uart" or
+            uart.site_id != site or route.site_id != site or
+            uart.base != transport.base or route.base != router.base or
+            uart._parent._owners.get(uart.base) is not uart or
+            uart._parent._owners.get(route.base) is not route):
+        raise UartTransportError("UART_SITE_LEASE_INVALID")
+
+
+class UartProgrammingSession:
+    """Root-admitted session. Configuration happens before any pad drive.
+
+    No device algorithm or production route registration is added here.
+    Caller retains the Root record and seals/reconciles on unproven cleanup.
+    """
+    def __init__(self, transport: AxiUartTransport, router, *, site: int,
+                 resource: tuple[int, int, int]):
+        uart, pins = site_apertures(site)
+        if (resource != (uart.base, pins.base, UART_ROUTE) or
+                transport.base != uart.base or router.site_id != site or
+                router.base != pins.base):
+            raise ValueError("UART_SITE_RESOURCE_MISMATCH")
+        self.transport, self.router, self.site = transport, router, site
+        self.resource = resource
+        self.active = False
+        self.engaged_status = 0
+
+    def __enter__(self):
+        _verify_owned_leases(self.transport, self.router, self.site)
+        _verify_admission(self.site, self.resource)
+        r, uart = self.router, self.transport
+        touched = False
+        try:
+            r.admit()
+            if not r.capability & 2:
+                raise UartTransportError("UART_CAPABILITY_ABSENT")
+            status = r.status()
+            if (not status & 8 or status & 0x11 or r.native_lock() or
+                    r.gpio_state()[0] or r.active() or r.shadow() or r.pad_oe()):
+                raise UartTransportError("UART_ROUTER_NOT_IDLE")
+            # The disconnected route prevents a live RX start bit and TX
+            # drive while the aliased registers change banks.
+            uart.configure()
+            touched = True
+            r.stage_route(UART_ROUTE)
+            self.engaged_status = r.commit()
+            if r.active() != UART_ROUTE or r.pad_oe():
+                uart._fail("UART_ROUTE_UNPROVEN")
+            r.lease_acquire()
+            if r.native_lock() != 1:
+                uart._fail("UART_LEASE_UNPROVEN")
+            self.active = True
+            return self
+        except BaseException:
+            if not uart.uncertain and not r.counters["poisoned"]:
+                try:
+                    if uart.started and not uart.safe_cleanup():
+                        uart._fail("UART_RELEASE_UNPROVEN")
+                    if touched:
+                        report = r.safe_cleanup()
+                        if any(report[k] for k in ("native_lock", "active", "pad_oe", "gpio_dir")):
+                            uart._fail("UART_RELEASE_UNPROVEN")
+                except BaseException:
+                    uart.uncertain = True
+            raise
+
+    def write(self, data: bytes, timeout_s: float):
+        if not self.active:
+            raise UartTransportError("UART_SESSION_INVALID")
+        self.transport.write(data, timeout_s)
+
+    def read(self, size: int, timeout_s: float) -> bytes:
+        if not self.active:
+            raise UartTransportError("UART_SESSION_INVALID")
+        return self.transport.read(size, timeout_s)
+
+    def __exit__(self, _type, _value, _traceback):
+        self.active = False
+        uart, r = self.transport, self.router
+        if uart.uncertain or r.counters["poisoned"] or not uart.safe_cleanup():
+            uart._fail("UART_RELEASE_UNPROVEN")
+        try:
+            report = r.safe_cleanup()
+            if (any(report[k] for k in ("native_lock", "active", "pad_oe", "gpio_dir"))
+                    or (report["status"] >> 16) & 0xFF !=
+                       (self.engaged_status >> 16) & 0xFF):
+                uart._fail("UART_RELEASE_UNPROVEN")
+        except BaseException:
+            uart.uncertain = True
+            raise
