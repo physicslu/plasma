@@ -496,7 +496,7 @@ def test_console_history_pages_survive_rotation_restart_and_clock_rollback(tmp_p
     assert "first" in messages and "second" in messages
     assert "after clock rollback" in messages
     assert "different day" not in messages
-    assert any("TARGET_SELECTED" in m for m in messages)
+    assert "selected" in messages
 
 
 # ------------------------------------------------- ownership / migration

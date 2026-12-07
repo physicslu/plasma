@@ -326,7 +326,13 @@ def test_production_log_routes_list_download_rotate_delete_and_settings(manager,
         assert call("POST", f"{LOG}/operator-events", {**event, "detail": "bad\nline"})[0] == 400
         entries = call("GET", f"{LOG}/events?limit=2000")[1]["events"]
         assert any(e["seq"] == saved["seq"] and e["category"] == "USR"
-                   and "[CONSOLE EMode] TARGET_SELECTED" in e["message"] for e in entries)
+                   and e["message"] == "PPU z2 selected" for e in entries)
+        # The Console shows the operator's line; the durable record keeps the attribution.
+        records = [json.loads(line) for path in (tmp_path / "production-log").glob("*.jsonl")
+                   for line in path.read_text().splitlines() if line.strip()]
+        assert any(r.get("seq") == saved["seq"] and r.get("data") == {
+            "origin": "browser_reported", "mode": "EMode", "event": "TARGET_SELECTED",
+            "ppu_alias": "z2", "detail": "PPU z2 selected"} for r in records)
         assert log.entities("run") == {}
         day = next(e["at"][:10] for e in entries if e["seq"] == saved["seq"])
         assert call("GET", f"{LOG}/events?date=2026-02-31")[0] == 400

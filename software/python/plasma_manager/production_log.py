@@ -824,7 +824,7 @@ class ProductionLog:
             "TARGET_SELECTED": ("USR", "INFO"),
             "IC_SELECTED": ("USR", "INFO"),
             "SOURCE_SELECTED": ("USR", "INFO"),
-            "IMAGE_SELECTED": ("DAT", "INFO"),
+            "IMAGE_SELECTED": ("USR", "INFO"),
             "OPERATIONS_SELECTED": ("USR", "INFO"),
             "SITES_SELECTED": ("USR", "INFO"),
             "PRODUCTION_SET": ("USR", "INFO"),
@@ -845,7 +845,7 @@ class ProductionLog:
         category, severity = event_types[event]
         with self._lock:
             record = self._commit([self._notice(
-                category, severity, f"[CONSOLE {mode}] {event} · {alias} · {detail}",
+                category, severity, detail,
                 origin="browser_reported", mode=mode, event=event, ppu_alias=alias,
                 detail=detail)])[0]
             return {"seq": record["seq"]}

@@ -690,7 +690,7 @@ export default function ManagedProgrammingWorkspace() {
     setFile(next);
     clearRunState();
     recordSelection(selectedAlias, "IMAGE_SELECTED",
-      next ? `[IMG] SELECT ${source.toUpperCase()} · ${next.name} · ${next.size} B` : "[IMG] CLEAR", "DAT");
+      next ? `[IMG] SELECT ${source.toUpperCase()} · ${next.name} · ${next.size} B` : "[IMG] CLEAR");
   }
 
   function toggleOperation(item: SequenceOperation) {
