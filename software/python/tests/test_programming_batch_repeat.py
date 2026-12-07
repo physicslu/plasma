@@ -937,9 +937,16 @@ def test_t21_status_and_history_reads_stay_bounded(tmp_path, monkeypatch):
 def test_torn_history_line_keeps_a_stable_cursor(tmp_path):
     s = Session(tmp_path, repeat=3, replace_ic_before_next_cycle=False)
     s.done()
+    # Simulate a crashed writer, not external modification of a live writer.
+    # Reopen the shared persistence owner before reconstructing the coordinator.
+    from plasma_manager.production_log import ProductionLog
     log = s.batches.production_log
-    with (log.directory / log._file).open("ab") as stream:
-        stream.write(b'{"seq": 0, "kind": "ledger", "torn')   # crash mid-append
+    directory = log.directory
+    active = directory / log._file
+    log.close()
+    with active.open("ab") as stream:
+        stream.write(b'{"seq": 0, "kind": "ledger", "torn')  # crash mid-append
+    s.workflow.production_log = ProductionLog(directory)
     restarted = reload(s)
     with restarted._lock:
         restarted._ledger_append_locked(s.batch_id, {"type": "probe", "batch_id": s.batch_id})
@@ -1023,9 +1030,16 @@ def test_torn_history_append_is_never_a_record_and_history_stays_readable(tmp_pa
     s.done()
     from plasma_manager.programming_batch import _now
     day = _now()[:10]
+    # Simulate a crashed writer, not external modification of a live writer.
+    # Reopen the shared persistence owner before reconstructing the coordinator.
+    from plasma_manager.production_log import ProductionLog
     log = s.batches.production_log
-    with (log.directory / log._file).open("ab") as stream:
-        stream.write(b'{"broken":')                      # crash mid-append
+    directory = log.directory
+    active = directory / log._file
+    log.close()
+    with active.open("ab") as stream:
+        stream.write(b'{"broken":')  # crash mid-append
+    s.workflow.production_log = ProductionLog(directory)
     restarted = reload(s)
     with restarted._lock:
         restarted._archive_controller_record({"type": "probe", "batch_id": s.batch_id,
