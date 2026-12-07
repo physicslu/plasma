@@ -565,7 +565,21 @@ module multi_protocol_native_tb;
             #(uart.bit_ns * 20.0);
             wr(u+'h08,32'h07);
             #(uart.bit_ns * 20.0);
-            expect_rd(u+'h14,32'h60,"UART clean RX after overrun",32'hFF);
+            // PG143 Receiver Line Status: reading LSR acknowledges the
+            // line-status interrupt. FIFO reset alone need not clear OE.
+            // Record residual OE, but never accept any other error or DR.
+            rd(u+'h14,d);
+            $display("NATIVE_SIM_CHECK site=%0d UART_OVERRUN_POST_RESET LSR=%02h",S,d[7:0]);
+            check((d[7:0] & 8'hFD)==8'h60,"UART empty RX after overrun reset; only residual OE permitted");
+            expect_rd(u+'h14,32'h60,"UART clean RX after LSR acknowledgement",32'hFF);
+            // Prove fresh data is accepted after the error, not merely
+            // that a status read cleared a latch. No new overflow stimulus.
+            uart.send(8'h69);
+            expect_rd(u+'h14,32'h61,"UART valid byte after overrun status",32'hFF);
+            rd(u,d);
+            check(d[7:0]==8'h69,"UART valid byte after overrun data");
+            expect_rd(u+'h14,32'h60,"UART idle after overrun recovery",32'hFF);
+            $display("NATIVE_SIM_CHECK site=%0d UART_OVERRUN_RECOVERY data=69",S);
             begin
                 logic [31:0] status, value;
                 int count, breaks;
