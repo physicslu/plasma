@@ -2747,6 +2747,10 @@ class BundleProgrammingWorkflow:
                     except Exception:
                         receipt.pop("controller_debug_sha256", None)
                         raise
+            # Also check on a lost-ACK retry with a previously saved digest.
+            if self.production_log is None:
+                return
+            self.production_log.verify_durable()
             body = {"ppu_id": receipt["ppu_id"], "site_id": run.site,
                     "job_id": receipt["job_id"], "verified_outcome": run.outcome,
                     "safe_off_verified": receipt["safe_off"] is True,

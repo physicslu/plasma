@@ -560,6 +560,8 @@ class ProductionLog:
         self._file: str | None = None
         self._size = 0
         self._checkpoint_bytes = 0
+        self._active_stamp: tuple[int, ...] | None = None
+        self._head_stamp: tuple[int, ...] | None = None
         self._console: collections.deque[dict[str, Any]] = collections.deque(maxlen=CONSOLE_CAPACITY)
         self._ledger_offsets: dict[str, list[tuple[str, int, int]]] = {}
         self._refs_cache: dict[str, tuple[int, int, dict[str, set[str]]]] = {}
@@ -688,16 +690,62 @@ class ProductionLog:
     def failure(self) -> str | None:
         return self._failure
 
+    @staticmethod
+    def _file_stamp(info: os.stat_result) -> tuple[int, ...]:
+        return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns,
+                info.st_ctime_ns, info.st_nlink)
+
+    def _check_active(self, expected_size: int, *, unchanged: bool) -> tuple[int, ...]:
+        """The named file, not merely an open descriptor, must be durable."""
+        try:
+            if self._fd is None or self._file is None:
+                raise OSError("no active production log")
+            fd_stat = os.fstat(self._fd)
+            stamp = self._file_stamp(fd_stat)
+            named = self._file_stamp(os.stat(self.directory / self._file,
+                                             follow_symlinks=False))
+            if (stamp != named or fd_stat.st_nlink != 1
+                    or fd_stat.st_size != expected_size
+                    or (unchanged and stamp != self._active_stamp)):
+                raise OSError("active file was changed, removed or replaced")
+            return stamp
+        except OSError as exc:
+            self._failure = "PRODUCTION_LOG_ACTIVE_FILE_CHANGED"
+            raise ProductionLogError(self._failure, str(exc)) from exc
+
+    def verify_durable(self) -> None:
+        """Refuse new work or evidence ACK after observed external file loss.
+
+        The directory is Manager-owned. This detects changes at each durable
+        boundary; it cannot protect against arbitrary deletion after a check.
+        """
+        with self._lock:
+            if self._superseded:
+                raise ProductionLogError("PRODUCTION_LOG_SUPERSEDED",
+                                         "a newer Manager instance owns this production log")
+            if self._failure is not None:
+                raise ProductionLogError(self._failure, "production log failure is latched")
+            self._check_active(self._size, unchanged=True)
+            try:
+                if self._file_stamp(os.stat(self.directory / HEAD_NAME,
+                                             follow_symlinks=False)) != self._head_stamp:
+                    raise OSError("HEAD was changed or replaced")
+            except OSError as exc:
+                self._failure = "PRODUCTION_LOG_HEAD_CHANGED"
+                raise ProductionLogError(self._failure, str(exc)) from exc
+
     def admission_refusal(self) -> str | None:
         """Why new work must not start now, or None (capacity protection)."""
-        if self._failure is not None:
-            return self._failure
-        try:
-            if self.min_free_bytes and self._free_bytes(self.directory) < self.min_free_bytes:
-                return "PRODUCTION_LOG_STORAGE_LOW"
-        except OSError:
-            return "PRODUCTION_LOG_STORAGE_UNOBSERVABLE"
-        return None
+        with self._lock:
+            try:
+                self.verify_durable()
+                if self.min_free_bytes and self._free_bytes(self.directory) < self.min_free_bytes:
+                    return "PRODUCTION_LOG_STORAGE_LOW"
+            except ProductionLogError as exc:
+                return exc.code
+            except OSError:
+                return "PRODUCTION_LOG_STORAGE_UNOBSERVABLE"
+            return None
 
     # ---------------------------------------------------------------- state
     def entities(self, kind: str) -> dict[str, Any]:
@@ -758,6 +806,7 @@ class ProductionLog:
         with that Run change.
         """
         with self._lock:
+            self.verify_durable()  # including a no-op persistence request
             pending: list[dict[str, Any]] = []
             dropped_batches = []
             for kind, current in entities.items():
@@ -885,14 +934,8 @@ class ProductionLog:
         ledger_records = self._ledger_records(ledger)
         records = pending + ledger_records
         self._refer_receipts(records)
-        try:
-            changed = self._fd is None or os.fstat(self._fd).st_size != self._size
-        except OSError:
-            changed = True
-        if changed:
-            # The active file was changed or truncated behind this writer:
-            # never append to it again; continue in a new checkpointed file.
-            self.rotate("external-change")
+        # Do not hide an externally lost file behind a new checkpoint.
+        self.verify_durable()
         now = self.clock()
         if self._file is not None and self._file_day(self._file) < now.strftime("%Y%m%d"):
             self.rotate("date")
@@ -981,6 +1024,7 @@ class ProductionLog:
         data = b"".join(line for line, _ in frames)
         assert self._fd is not None
         start = self._size
+        self._check_active(start, unchanged=True)
         try:
             view = memoryview(data)
             while view:
@@ -996,6 +1040,9 @@ class ProductionLog:
             self._failure = ("PRODUCTION_LOG_STORAGE_FULL" if exc.errno in (errno.ENOSPC, errno.EDQUOT)
                              else f"PRODUCTION_LOG_WRITE_{type(exc).__name__}")
             raise ProductionLogError(self._failure, str(exc)) from exc
+        # An unlinked fd can accept write/fsync successfully. Verify the
+        # directory entry before publishing this commit to the working set.
+        self._active_stamp = self._check_active(start + len(data), unchanged=False)
         self.stats["write_calls"] += 1
         self.stats["fsync_calls"] += 1
         self.stats["bytes_written"] += len(data)
@@ -1058,6 +1105,8 @@ class ProductionLog:
             if self._failure is not None:
                 raise ProductionLogError(self._failure, "production log write failure is latched")
             previous = self._file
+            if self._fd is not None:
+                self.verify_durable()
             try:
                 name = self._next_name()
                 fd = os.open(self.directory / name, os.O_WRONLY | os.O_APPEND)
@@ -1066,6 +1115,7 @@ class ProductionLog:
                 raise ProductionLogError(self._failure, str(exc)) from exc
             self._close_file()
             self._fd, self._file, self._size, self._checkpoint_bytes = fd, name, 0, 0
+            self._active_stamp = self._check_active(0, unchanged=False)
             entity_count = sum(len(table) for table in self._state.values())
             records: list[dict[str, Any]] = [{
                 "kind": "checkpoint", "category": "SYS", "severity": "INFO",
@@ -1084,6 +1134,9 @@ class ProductionLog:
                 _atomic_write(self.directory / HEAD_NAME, _dumps(
                     {"schema": SCHEMA, "checkpoint_file": name,
                      "updated_at": self.clock().isoformat()}) + b"\n")
+                self._head_stamp = self._file_stamp(os.stat(
+                    self.directory / HEAD_NAME, follow_symlinks=False))
+                self.verify_durable()
             except (OSError, ProductionLogError) as exc:
                 self._state = state
                 if self._failure is None:

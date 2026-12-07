@@ -159,6 +159,60 @@ def test_external_deletion_of_head_or_recovery_file_fails_closed(tmp_path):
     assert caught.value.code == "PRODUCTION_LOG_FILE_MISSING"
 
 
+@pytest.mark.parametrize("damage", ["unlink", "replace", "same_inode", "head"])
+def test_live_external_log_damage_blocks_new_work_and_ack(tmp_path, damage):
+    log = opened(tmp_path)
+    log.sync({"run": {"r1": run("r1")}})
+    active = log_files(log.directory)[-1]
+    old_state = log.entities("run")
+    if damage == "unlink":
+        active.unlink()
+    elif damage == "replace":
+        replacement = active.with_suffix(".replacement")
+        replacement.write_bytes(active.read_bytes())
+        os.replace(replacement, active)
+    elif damage == "same_inode":
+        # Change the timestamp deterministically without changing length.
+        st = active.stat()
+        os.utime(active, ns=(st.st_atime_ns, st.st_mtime_ns + 1000000000))
+    else:
+        (log.directory / pl.HEAD_NAME).unlink()
+    expected = ("PRODUCTION_LOG_HEAD_CHANGED" if damage == "head"
+                else "PRODUCTION_LOG_ACTIVE_FILE_CHANGED")
+    assert log.admission_refusal() == expected
+    for action in (log.verify_durable, log.rotate,
+                   lambda: log.sync({"run": old_state}),
+                   lambda: log.sync({"run": {"r1": run("r1", outcome="PASS")}})):
+        with pytest.raises(pl.ProductionLogError) as caught:
+            action()
+        assert caught.value.code == expected
+    assert log.entities("run") == old_state
+
+
+def test_live_unlink_during_fsync_never_publishes_commit(tmp_path, monkeypatch):
+    log = opened(tmp_path)
+    log.sync({"run": {"r1": run("r1")}})
+    active = log_files(log.directory)[-1]
+    old_state = log.entities("run")
+    real_fsync = os.fsync
+
+    def unlink_then_fsync(fd):
+        active.unlink()
+        real_fsync(fd)  # valid fd even after its directory entry disappeared
+
+    with monkeypatch.context() as patch:
+        patch.setattr(pl.os, "fsync", unlink_then_fsync)
+        with pytest.raises(pl.ProductionLogError) as caught:
+            log.sync({"run": {"r1": run("r1", outcome="PASS")}})
+    assert caught.value.code == "PRODUCTION_LOG_ACTIVE_FILE_CHANGED"
+    assert log.entities("run") == old_state
+    assert log.admission_refusal() == caught.value.code
+    log.close()
+    with pytest.raises(pl.ProductionLogError) as restarted:
+        opened(tmp_path)
+    assert restarted.value.code == "PRODUCTION_LOG_FILE_MISSING"
+
+
 def test_an_interrupted_first_startup_is_still_fresh(tmp_path):
     log = opened(tmp_path)
     log.close()
