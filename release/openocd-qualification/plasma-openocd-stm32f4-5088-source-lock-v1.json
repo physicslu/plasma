@@ -72,7 +72,7 @@
   },
   "qualification_packet": {
     "path": "release/openocd-qualification/plasma-openocd-5088-stm32f4-20261202-v1.json",
-    "sha256": "747cbccd926d419a182a0aacdd640948ff8b48d2df0487b14b10330ee251bdf2"
+    "sha256": "02f81cdb5612db3b44653842c86f439ca4a83551066697deb197e11759031078"
   },
   "profiles": {
     "data/ic-support/profiles/programming/stm32f4-f401bc-flash-v1.json": "edc53f1ed51ae9b1efb8d750d7f320e29c1d8ddcb8dbe63c4cb07bb04a68bcf9",

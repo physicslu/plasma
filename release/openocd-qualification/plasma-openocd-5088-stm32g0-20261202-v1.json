@@ -3,7 +3,7 @@
   "qualification_id": "plasma-openocd-5088-stm32g0-20261202-v1",
   "status": "reviewed_source_only",
   "provider_source_lock_id": "plasma-openocd-stm32g0-5088-v1",
-  "baseline_manifest_sha256": "1076cf7a203d6a5c4cf84778d875cb01c9b7e5c954ced15773c4767d8093350d",
+  "baseline_manifest_sha256": "9219379f8f39772ba959547f08e3c57b1ce0807b100c65cc4e37abd534593427",
   "canonical_catalog_sha256": "8d6a556364835a00aa479434ebd10977721fb61b2d45485e4e662620a33fcdef",
   "device_basic_profile_sha256": "a55503880f81351b14143195fcdf835f058800ca0e1ef24d61086ff53af9cbe6",
   "provider": {
