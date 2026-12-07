@@ -145,7 +145,9 @@ class STM32L4PhaseL45PublicationTests(unittest.TestCase):
                    side_effect=AssertionError("live snapshot used historical source")):
             exact, _, families = _production_snapshot(PRODUCTION_MANIFEST)
         self.assertGreaterEqual(exact, EXPECTED_POSTSTATE[0])
-        self.assertEqual(families[FAMILY], EXPECTED_PUBLISHED_ROWS)
+        # The live family may grow; the historical 446-row cohort stays locked.
+        self.assertGreaterEqual(families[FAMILY], EXPECTED_PUBLISHED_ROWS)
+        self.assertEqual(families[FAMILY], len(self.current_rows))
 
     def test_publisher_is_idempotent_after_expected_publication(self) -> None:
         result = publish()
