@@ -53,10 +53,12 @@ def main()->int:
     # Historical v6.21 ST source-only postimage remains exactly frozen.
     # The new NXP KL25 source is independently validated and intentionally
     # omitted from the historical ST-specific route partition.
-    # Replay the historical scope without the separately validated S12XE cohort.
+    # Replay the historical scope without the separately validated S12XE and MPC5603B cohorts.
     manifest["sources"] = [entry for entry in manifest["sources"]
-                       if (entry.get("manufacturer"), entry.get("family"), entry.get("path")) !=
-                       ("NXP", "S12XE", "../research/nxp-s12xe-286-commercial-l1-v1.csv")]
+                       if (entry.get("manufacturer"), entry.get("family"), entry.get("path")) not in {
+                           ("NXP", "S12XE", "../research/nxp-s12xe-286-commercial-l1-v1.csv"),
+                           ("NXP", "MPC5603B", "../research/nxp-mpc5603b-34-commercial-l1-v1.csv"),
+                       }]
     req(len(manifest["sources"])==36,"Production source count drift")
     req(sum(int(s["row_count"]) for s in manifest["sources"])==5885,
         "Production exact total drift")
