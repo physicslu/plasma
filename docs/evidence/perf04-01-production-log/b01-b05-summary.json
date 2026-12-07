@@ -47,47 +47,47 @@
   },
   {
    "file": "candidate-B01-1.json",
-   "sha256": "3fef502ebd3763333558d75b6e7aa166c55f0b242fcf0464ab4e2f05049f79f0",
+   "sha256": "67889f97c951bb1658f5dce40a9c914e927aa690a4ebde0229f3147d3a19faf8",
    "version": "candidate",
    "workload": "B01",
    "sample": 1,
-   "source_sha": "2069044754caca5c87c2842621807459b6c06090",
+   "source_sha": "4a90ceee869b0146e31a083f93007620fd9eaecf",
    "failure": null
   },
   {
    "file": "candidate-B02-1.json",
-   "sha256": "7b93cec2e1078af135baab593aa7c58c499e23944025d88906786a047e023708",
+   "sha256": "5d4851c160fb4dbdb7c08b7528e8a2b3641e3b8718c2ee36747370c74a4a6b36",
    "version": "candidate",
    "workload": "B02",
    "sample": 1,
-   "source_sha": "2069044754caca5c87c2842621807459b6c06090",
+   "source_sha": "4a90ceee869b0146e31a083f93007620fd9eaecf",
    "failure": null
   },
   {
    "file": "candidate-B03-1.json",
-   "sha256": "abf8ca98ebbddec3f160a26922a72b8ba13f2e4ecb75dd95b328b290e144cd2c",
+   "sha256": "f5f45ec141bf2bb09c8b3d9eb48d8a0a0f6356b6cd3942f0501b45d019777f90",
    "version": "candidate",
    "workload": "B03",
    "sample": 1,
-   "source_sha": "2069044754caca5c87c2842621807459b6c06090",
+   "source_sha": "4a90ceee869b0146e31a083f93007620fd9eaecf",
    "failure": null
   },
   {
    "file": "candidate-B04-1.json",
-   "sha256": "d8913b5fe2a55515575cf4d15c64338e0d679a52d8d5a3b9d53e7dfe860c2ba7",
+   "sha256": "2a9c0f011cbf26a0f97535ece6834f7dec82d4f4a1988f4180f4dc5d1d902bef",
    "version": "candidate",
    "workload": "B04",
    "sample": 1,
-   "source_sha": "2069044754caca5c87c2842621807459b6c06090",
+   "source_sha": "4a90ceee869b0146e31a083f93007620fd9eaecf",
    "failure": null
   },
   {
    "file": "candidate-B05-1.json",
-   "sha256": "e816a741bd8816425ce4d6ac354708fab5651e62de8599ebfd17bfb744b99ab8",
+   "sha256": "86c03be762d82112c75f7f1b160285a51635f42825b289377a7ec601f508cf17",
    "version": "candidate",
    "workload": "B05",
    "sample": 1,
-   "source_sha": "2069044754caca5c87c2842621807459b6c06090",
+   "source_sha": "4a90ceee869b0146e31a083f93007620fd9eaecf",
    "failure": null
   }
  ],
@@ -1137,7 +1137,7 @@
    "passed": 1,
    "failures": [],
    "source_sha": [
-    "2069044754caca5c87c2842621807459b6c06090"
+    "4a90ceee869b0146e31a083f93007620fd9eaecf"
    ],
    "conditions": {
     "ppus": 1,
@@ -1154,9 +1154,9 @@
    },
    "metrics": {
     "batch_e2e_s": {
-     "min": 0.13552436605095863,
-     "median": 0.13552436605095863,
-     "max": 0.13552436605095863
+     "min": 0.13598480774089694,
+     "median": 0.13598480774089694,
+     "max": 0.13598480774089694
     },
     "controller_cycle_history_bytes": {
      "min": 0,
@@ -1169,24 +1169,24 @@
      "max": 0
     },
     "cpu_usage_percent": {
-     "min": 32.70508934410653,
-     "median": 32.70508934410653,
-     "max": 32.70508934410653
+     "min": 33.61479253410201,
+     "median": 33.61479253410201,
+     "max": 33.61479253410201
     },
     "dispatch_delay_median_s": {
-     "min": 0.002089270856231451,
-     "median": 0.002089270856231451,
-     "max": 0.002089270856231451
+     "min": 0.0028441688045859337,
+     "median": 0.0028441688045859337,
+     "max": 0.0028441688045859337
     },
     "duplicate_terminal_evidence_count": {
-     "min": 0,
-     "median": 0,
-     "max": 0
+     "min": 1,
+     "median": 1,
+     "max": 1
     },
     "first_job_start_s": {
-     "min": 0.01999554503709078,
-     "median": 0.01999554503709078,
-     "max": 0.01999554503709078
+     "min": 0.020282174926251173,
+     "median": 0.020282174926251173,
+     "max": 0.020282174926251173
     },
     "fsync_calls": {
      "min": 19,
@@ -1214,9 +1214,9 @@
      "max": 1
     },
     "job_throughput_per_s": {
-     "min": 7.378746930452264,
-     "median": 7.378746930452264,
-     "max": 7.378746930452264
+     "min": 7.353762649026076,
+     "median": 7.353762649026076,
+     "max": 7.353762649026076
     },
     "jobs_per_command_mean": {
      "min": 1,
@@ -1224,19 +1224,19 @@
      "max": 1
     },
     "journal_lock_wait_s": {
-     "min": 0.012119679246097803,
-     "median": 0.012119679246097803,
-     "max": 0.012119679246097803
+     "min": 0.0138620063662529,
+     "median": 0.0138620063662529,
+     "max": 0.0138620063662529
     },
     "journal_persistence_s": {
-     "min": 0.027552238199859858,
-     "median": 0.027552238199859858,
-     "max": 0.027552238199859858
+     "min": 0.030927596613764763,
+     "median": 0.030927596613764763,
+     "max": 0.030927596613764763
     },
     "journal_serialized_bytes": {
-     "min": 40540,
-     "median": 40540,
-     "max": 40540
+     "min": 24763,
+     "median": 24763,
+     "max": 24763
     },
     "journal_write_count": {
      "min": 18,
@@ -1244,9 +1244,9 @@
      "max": 18
     },
     "manager_get_latency_median_s": {
-     "min": 0.0008328240364789963,
-     "median": 0.0008328240364789963,
-     "max": 0.0008328240364789963
+     "min": 0.0010584560222923756,
+     "median": 0.0010584560222923756,
+     "max": 0.0010584560222923756
     },
     "manager_get_timeout_rate": {
      "min": 0.0,
@@ -1254,9 +1254,9 @@
      "max": 0.0
     },
     "manager_persistent_bytes_end": {
-     "min": 42861,
-     "median": 42861,
-     "max": 42861
+     "min": 27084,
+     "median": 27084,
+     "max": 27084
     },
     "peak_actual_mock_job_concurrency": {
      "min": 1,
@@ -1264,14 +1264,14 @@
      "max": 1
     },
     "persistence_file_bytes_written": {
-     "min": 40540,
-     "median": 40540,
-     "max": 40540
+     "min": 24763,
+     "median": 24763,
+     "max": 24763
     },
     "post_batch_verification_settle_s": {
-     "min": 4.5727938413619995e-07,
-     "median": 4.5727938413619995e-07,
-     "max": 4.5727938413619995e-07
+     "min": 8.372589945793152e-07,
+     "median": 8.372589945793152e-07,
+     "max": 8.372589945793152e-07
     },
     "ppu_command_count": {
      "min": 1,
@@ -1294,19 +1294,19 @@
      "max": 0
     },
     "process_storage_write_bytes": {
-     "min": 135168,
-     "median": 135168,
-     "max": 135168
+     "min": 118784,
+     "median": 118784,
+     "max": 118784
     },
     "production_log_bytes_written": {
-     "min": 40540,
-     "median": 40540,
-     "max": 40540
+     "min": 24763,
+     "median": 24763,
+     "max": 24763
     },
     "production_log_dir_bytes": {
-     "min": 41595,
-     "median": 41595,
-     "max": 41595
+     "min": 25818,
+     "median": 25818,
+     "max": 25818
     },
     "production_log_files": {
      "min": 1,
@@ -1319,9 +1319,9 @@
      "max": 19
     },
     "production_log_lock_wait_s": {
-     "min": 0.0011842837557196617,
-     "median": 0.0011842837557196617,
-     "max": 0.0011842837557196617
+     "min": 0.0013142707757651806,
+     "median": 0.0013142707757651806,
+     "max": 0.0013142707757651806
     },
     "production_log_records": {
      "min": 27,
@@ -1334,9 +1334,9 @@
      "max": 0
     },
     "production_log_serialized_bytes": {
-     "min": 40540,
-     "median": 40540,
-     "max": 40540
+     "min": 24763,
+     "median": 24763,
+     "max": 24763
     },
     "production_log_write_calls": {
      "min": 19,
@@ -1349,14 +1349,14 @@
      "max": 8
     },
     "rss_end_kib": {
-     "min": 44172,
-     "median": 44172,
-     "max": 44172
+     "min": 45232,
+     "median": 45232,
+     "max": 45232
     },
     "rss_peak_kib": {
-     "min": 43740,
-     "median": 43740,
-     "max": 43740
+     "min": 44648,
+     "median": 44648,
+     "max": 44648
     },
     "status_producer_count": {
      "min": 1,
@@ -1369,9 +1369,9 @@
      "max": 8
     },
     "terminal_evidence_bytes": {
-     "min": 2584,
-     "median": 2584,
-     "max": 2584
+     "min": 5168,
+     "median": 5168,
+     "max": 5168
     }
    }
   },
@@ -1380,7 +1380,7 @@
    "passed": 1,
    "failures": [],
    "source_sha": [
-    "2069044754caca5c87c2842621807459b6c06090"
+    "4a90ceee869b0146e31a083f93007620fd9eaecf"
    ],
    "conditions": {
     "ppus": 1,
@@ -1397,9 +1397,9 @@
    },
    "metrics": {
     "batch_e2e_s": {
-     "min": 0.3385496851988137,
-     "median": 0.3385496851988137,
-     "max": 0.3385496851988137
+     "min": 0.3222897918894887,
+     "median": 0.3222897918894887,
+     "max": 0.3222897918894887
     },
     "controller_cycle_history_bytes": {
      "min": 0,
@@ -1412,24 +1412,24 @@
      "max": 0
     },
     "cpu_usage_percent": {
-     "min": 64.13148069315079,
-     "median": 64.13148069315079,
-     "max": 64.13148069315079
+     "min": 67.35347580429516,
+     "median": 67.35347580429516,
+     "max": 67.35347580429516
     },
     "dispatch_delay_median_s": {
-     "min": 0.013915004441514611,
-     "median": 0.013915004441514611,
-     "max": 0.013915004441514611
+     "min": 0.022827660897746682,
+     "median": 0.022827660897746682,
+     "max": 0.022827660897746682
     },
     "duplicate_terminal_evidence_count": {
-     "min": 8,
-     "median": 8,
-     "max": 8
+     "min": 6,
+     "median": 6,
+     "max": 6
     },
     "first_job_start_s": {
-     "min": 0.06683406606316566,
-     "median": 0.06683406606316566,
-     "max": 0.06683406606316566
+     "min": 0.06412208266556263,
+     "median": 0.06412208266556263,
+     "max": 0.06412208266556263
     },
     "fsync_calls": {
      "min": 110,
@@ -1457,9 +1457,9 @@
      "max": 1
     },
     "job_throughput_per_s": {
-     "min": 23.630209537196855,
-     "median": 23.630209537196855,
-     "max": 23.630209537196855
+     "min": 24.822380979237323,
+     "median": 24.822380979237323,
+     "max": 24.822380979237323
     },
     "jobs_per_command_mean": {
      "min": 8,
@@ -1467,19 +1467,19 @@
      "max": 8
     },
     "journal_lock_wait_s": {
-     "min": 1.7605955842882395,
-     "median": 1.7605955842882395,
-     "max": 1.7605955842882395
+     "min": 1.3959195157513022,
+     "median": 1.3959195157513022,
+     "max": 1.3959195157513022
     },
     "journal_persistence_s": {
-     "min": 0.22069951286539435,
-     "median": 0.22069951286539435,
-     "max": 0.22069951286539435
+     "min": 0.20234743924811482,
+     "median": 0.20234743924811482,
+     "max": 0.20234743924811482
     },
     "journal_serialized_bytes": {
-     "min": 321566,
-     "median": 321566,
-     "max": 321566
+     "min": 187003,
+     "median": 187003,
+     "max": 187003
     },
     "journal_write_count": {
      "min": 102,
@@ -1487,9 +1487,9 @@
      "max": 102
     },
     "manager_get_latency_median_s": {
-     "min": 0.0031787059269845486,
-     "median": 0.0031787059269845486,
-     "max": 0.0031787059269845486
+     "min": 0.002393861301243305,
+     "median": 0.002393861301243305,
+     "max": 0.002393861301243305
     },
     "manager_get_timeout_rate": {
      "min": 0.0,
@@ -1497,9 +1497,9 @@
      "max": 0.0
     },
     "manager_persistent_bytes_end": {
-     "min": 323887,
-     "median": 323887,
-     "max": 323887
+     "min": 189324,
+     "median": 189324,
+     "max": 189324
     },
     "peak_actual_mock_job_concurrency": {
      "min": 8,
@@ -1507,14 +1507,14 @@
      "max": 8
     },
     "persistence_file_bytes_written": {
-     "min": 321566,
-     "median": 321566,
-     "max": 321566
+     "min": 187003,
+     "median": 187003,
+     "max": 187003
     },
     "post_batch_verification_settle_s": {
-     "min": 9.080395102500916e-07,
-     "median": 9.080395102500916e-07,
-     "max": 9.080395102500916e-07
+     "min": 5.629844963550568e-07,
+     "median": 5.629844963550568e-07,
+     "max": 5.629844963550568e-07
     },
     "ppu_command_count": {
      "min": 1,
@@ -1537,19 +1537,19 @@
      "max": 0
     },
     "process_storage_write_bytes": {
-     "min": 901120,
-     "median": 901120,
-     "max": 901120
+     "min": 765952,
+     "median": 765952,
+     "max": 765952
     },
     "production_log_bytes_written": {
-     "min": 321566,
-     "median": 321566,
-     "max": 321566
+     "min": 187003,
+     "median": 187003,
+     "max": 187003
     },
     "production_log_dir_bytes": {
-     "min": 322621,
-     "median": 322621,
-     "max": 322621
+     "min": 188058,
+     "median": 188058,
+     "max": 188058
     },
     "production_log_files": {
      "min": 1,
@@ -1562,14 +1562,14 @@
      "max": 110
     },
     "production_log_lock_wait_s": {
-     "min": 0.05395482154563069,
-     "median": 0.05395482154563069,
-     "max": 0.05395482154563069
+     "min": 0.03897881181910634,
+     "median": 0.03897881181910634,
+     "max": 0.03897881181910634
     },
     "production_log_records": {
-     "min": 202,
-     "median": 202,
-     "max": 202
+     "min": 210,
+     "median": 210,
+     "max": 210
     },
     "production_log_rotations": {
      "min": 0,
@@ -1577,9 +1577,9 @@
      "max": 0
     },
     "production_log_serialized_bytes": {
-     "min": 321566,
-     "median": 321566,
-     "max": 321566
+     "min": 187003,
+     "median": 187003,
+     "max": 187003
     },
     "production_log_write_calls": {
      "min": 110,
@@ -1587,19 +1587,19 @@
      "max": 110
     },
     "resource_identity_resolution_count": {
-     "min": 16,
-     "median": 16,
-     "max": 16
+     "min": 17,
+     "median": 17,
+     "max": 17
     },
     "rss_end_kib": {
-     "min": 46836,
-     "median": 46836,
-     "max": 46836
+     "min": 46904,
+     "median": 46904,
+     "max": 46904
     },
     "rss_peak_kib": {
-     "min": 46564,
-     "median": 46564,
-     "max": 46564
+     "min": 46052,
+     "median": 46052,
+     "max": 46052
     },
     "status_producer_count": {
      "min": 1,
@@ -1607,14 +1607,14 @@
      "max": 1
     },
     "status_request_count": {
-     "min": 16,
-     "median": 16,
-     "max": 16
+     "min": 17,
+     "median": 17,
+     "max": 17
     },
     "terminal_evidence_bytes": {
-     "min": 41344,
-     "median": 41344,
-     "max": 41344
+     "min": 36176,
+     "median": 36176,
+     "max": 36176
     }
    }
   },
@@ -1623,7 +1623,7 @@
    "passed": 1,
    "failures": [],
    "source_sha": [
-    "2069044754caca5c87c2842621807459b6c06090"
+    "4a90ceee869b0146e31a083f93007620fd9eaecf"
    ],
    "conditions": {
     "ppus": 8,
@@ -1640,9 +1640,9 @@
    },
    "metrics": {
     "batch_e2e_s": {
-     "min": 0.349060180131346,
-     "median": 0.349060180131346,
-     "max": 0.349060180131346
+     "min": 0.3776296912692487,
+     "median": 0.3776296912692487,
+     "max": 0.3776296912692487
     },
     "controller_cycle_history_bytes": {
      "min": 0,
@@ -1655,14 +1655,14 @@
      "max": 0
     },
     "cpu_usage_percent": {
-     "min": 84.1997691886273,
-     "median": 84.1997691886273,
-     "max": 84.1997691886273
+     "min": 86.06029730016216,
+     "median": 86.06029730016216,
+     "max": 86.06029730016216
     },
     "dispatch_delay_median_s": {
-     "min": 0.008925670990720391,
-     "median": 0.008925670990720391,
-     "max": 0.008925670990720391
+     "min": 0.0067552863620221615,
+     "median": 0.0067552863620221615,
+     "max": 0.0067552863620221615
     },
     "duplicate_terminal_evidence_count": {
      "min": 3,
@@ -1670,9 +1670,9 @@
      "max": 3
     },
     "first_job_start_s": {
-     "min": 0.09872877225279808,
-     "median": 0.09872877225279808,
-     "max": 0.09872877225279808
+     "min": 0.0771994492970407,
+     "median": 0.0771994492970407,
+     "max": 0.0771994492970407
     },
     "fsync_calls": {
      "min": 131,
@@ -1700,9 +1700,9 @@
      "max": 8
     },
     "job_throughput_per_s": {
-     "min": 22.918684099084928,
-     "median": 22.918684099084928,
-     "max": 22.918684099084928
+     "min": 21.184774886506545,
+     "median": 21.184774886506545,
+     "max": 21.184774886506545
     },
     "jobs_per_command_mean": {
      "min": 1,
@@ -1710,19 +1710,19 @@
      "max": 1
     },
     "journal_lock_wait_s": {
-     "min": 2.2739319638349116,
-     "median": 2.2739319638349116,
-     "max": 2.2739319638349116
+     "min": 2.4699641880579293,
+     "median": 2.4699641880579293,
+     "max": 2.4699641880579293
     },
     "journal_persistence_s": {
-     "min": 0.27525109238922596,
-     "median": 0.27525109238922596,
-     "max": 0.27525109238922596
+     "min": 0.3324868883937597,
+     "median": 0.3324868883937597,
+     "max": 0.3324868883937597
     },
     "journal_serialized_bytes": {
-     "min": 339791,
-     "median": 339791,
-     "max": 339791
+     "min": 197358,
+     "median": 197358,
+     "max": 197358
     },
     "journal_write_count": {
      "min": 123,
@@ -1730,9 +1730,9 @@
      "max": 123
     },
     "manager_get_latency_median_s": {
-     "min": 0.0073831467889249325,
-     "median": 0.0073831467889249325,
-     "max": 0.0073831467889249325
+     "min": 0.011985045857727528,
+     "median": 0.011985045857727528,
+     "max": 0.011985045857727528
     },
     "manager_get_timeout_rate": {
      "min": 0.0,
@@ -1740,9 +1740,9 @@
      "max": 0.0
     },
     "manager_persistent_bytes_end": {
-     "min": 342112,
-     "median": 342112,
-     "max": 342112
+     "min": 199679,
+     "median": 199679,
+     "max": 199679
     },
     "peak_actual_mock_job_concurrency": {
      "min": 8,
@@ -1750,14 +1750,14 @@
      "max": 8
     },
     "persistence_file_bytes_written": {
-     "min": 339791,
-     "median": 339791,
-     "max": 339791
+     "min": 197358,
+     "median": 197358,
+     "max": 197358
     },
     "post_batch_verification_settle_s": {
-     "min": 4.991888999938965e-07,
-     "median": 4.991888999938965e-07,
-     "max": 4.991888999938965e-07
+     "min": 4.139728844165802e-07,
+     "median": 4.139728844165802e-07,
+     "max": 4.139728844165802e-07
     },
     "ppu_command_count": {
      "min": 8,
@@ -1780,19 +1780,19 @@
      "max": 0
     },
     "process_storage_write_bytes": {
-     "min": 1007616,
-     "median": 1007616,
-     "max": 1007616
+     "min": 864256,
+     "median": 864256,
+     "max": 864256
     },
     "production_log_bytes_written": {
-     "min": 339791,
-     "median": 339791,
-     "max": 339791
+     "min": 197358,
+     "median": 197358,
+     "max": 197358
     },
     "production_log_dir_bytes": {
-     "min": 340846,
-     "median": 340846,
-     "max": 340846
+     "min": 198413,
+     "median": 198413,
+     "max": 198413
     },
     "production_log_files": {
      "min": 1,
@@ -1805,9 +1805,9 @@
      "max": 131
     },
     "production_log_lock_wait_s": {
-     "min": 0.060398826375603676,
-     "median": 0.060398826375603676,
-     "max": 0.060398826375603676
+     "min": 0.10451551293954253,
+     "median": 0.10451551293954253,
+     "max": 0.10451551293954253
     },
     "production_log_records": {
      "min": 241,
@@ -1820,9 +1820,9 @@
      "max": 0
     },
     "production_log_serialized_bytes": {
-     "min": 339791,
-     "median": 339791,
-     "max": 339791
+     "min": 197358,
+     "median": 197358,
+     "max": 197358
     },
     "production_log_write_calls": {
      "min": 131,
@@ -1830,19 +1830,19 @@
      "max": 131
     },
     "resource_identity_resolution_count": {
-     "min": 92,
-     "median": 92,
-     "max": 92
+     "min": 96,
+     "median": 96,
+     "max": 96
     },
     "rss_end_kib": {
-     "min": 49084,
-     "median": 49084,
-     "max": 49084
+     "min": 49224,
+     "median": 49224,
+     "max": 49224
     },
     "rss_peak_kib": {
-     "min": 48848,
-     "median": 48848,
-     "max": 48848
+     "min": 48996,
+     "median": 48996,
+     "max": 48996
     },
     "status_producer_count": {
      "min": 8,
@@ -1850,9 +1850,9 @@
      "max": 8
     },
     "status_request_count": {
-     "min": 92,
-     "median": 92,
-     "max": 92
+     "min": 96,
+     "median": 96,
+     "max": 96
     },
     "terminal_evidence_bytes": {
      "min": 28424,
@@ -1866,7 +1866,7 @@
    "passed": 1,
    "failures": [],
    "source_sha": [
-    "2069044754caca5c87c2842621807459b6c06090"
+    "4a90ceee869b0146e31a083f93007620fd9eaecf"
    ],
    "conditions": {
     "ppus": 8,
@@ -1883,9 +1883,9 @@
    },
    "metrics": {
     "batch_e2e_s": {
-     "min": 3.5414037560112774,
-     "median": 3.5414037560112774,
-     "max": 3.5414037560112774
+     "min": 3.481133821886033,
+     "median": 3.481133821886033,
+     "max": 3.481133821886033
     },
     "controller_cycle_history_bytes": {
      "min": 0,
@@ -1898,29 +1898,29 @@
      "max": 0
     },
     "cpu_usage_percent": {
-     "min": 104.38048072675699,
-     "median": 104.38048072675699,
-     "max": 104.38048072675699
+     "min": 104.77200801846696,
+     "median": 104.77200801846696,
+     "max": 104.77200801846696
     },
     "dispatch_delay_median_s": {
-     "min": 0.17864186665974557,
-     "median": 0.17864186665974557,
-     "max": 0.17864186665974557
+     "min": 0.19207382551394403,
+     "median": 0.19207382551394403,
+     "max": 0.19207382551394403
     },
     "duplicate_terminal_evidence_count": {
-     "min": 193,
-     "median": 193,
-     "max": 193
+     "min": 156,
+     "median": 156,
+     "max": 156
     },
     "first_job_start_s": {
-     "min": 0.24350886372849345,
-     "median": 0.24350886372849345,
-     "max": 0.24350886372849345
+     "min": 0.24548969184979796,
+     "median": 0.24548969184979796,
+     "max": 0.24548969184979796
     },
     "fsync_calls": {
-     "min": 927,
-     "median": 927,
-     "max": 927
+     "min": 921,
+     "median": 921,
+     "max": 921
     },
     "gather_window_s": {
      "min": 0.075,
@@ -1928,54 +1928,54 @@
      "max": 0.075
     },
     "image_encoding_count": {
-     "min": 42,
-     "median": 42,
-     "max": 42
+     "min": 39,
+     "median": 39,
+     "max": 39
     },
     "image_transfer_bytes": {
-     "min": 1051008,
-     "median": 1051008,
-     "max": 1051008
+     "min": 975936,
+     "median": 975936,
+     "max": 975936
     },
     "image_transfer_count": {
-     "min": 42,
-     "median": 42,
-     "max": 42
+     "min": 39,
+     "median": 39,
+     "max": 39
     },
     "job_throughput_per_s": {
-     "min": 18.071929779643064,
-     "median": 18.071929779643064,
-     "max": 18.071929779643064
+     "min": 18.384814624944706,
+     "median": 18.384814624944706,
+     "max": 18.384814624944706
     },
     "jobs_per_command_mean": {
-     "min": 1.5238095238095237,
-     "median": 1.5238095238095237,
-     "max": 1.5238095238095237
+     "min": 1.641025641025641,
+     "median": 1.641025641025641,
+     "max": 1.641025641025641
     },
     "journal_lock_wait_s": {
-     "min": 274.78183217020705,
-     "median": 274.78183217020705,
-     "max": 274.78183217020705
+     "min": 258.4415987129323,
+     "median": 258.4415987129323,
+     "max": 258.4415987129323
     },
     "journal_persistence_s": {
-     "min": 3.317861589603126,
-     "median": 3.317861589603126,
-     "max": 3.317861589603126
+     "min": 3.2670406117103994,
+     "median": 3.2670406117103994,
+     "max": 3.2670406117103994
     },
     "journal_serialized_bytes": {
-     "min": 2608770,
-     "median": 2608770,
-     "max": 2608770
+     "min": 1509480,
+     "median": 1509480,
+     "max": 1509480
     },
     "journal_write_count": {
-     "min": 863,
-     "median": 863,
-     "max": 863
+     "min": 857,
+     "median": 857,
+     "max": 857
     },
     "manager_get_latency_median_s": {
-     "min": 0.13221132196485996,
-     "median": 0.13221132196485996,
-     "max": 0.13221132196485996
+     "min": 0.12091976404190063,
+     "median": 0.12091976404190063,
+     "max": 0.12091976404190063
     },
     "manager_get_timeout_rate": {
      "min": 0.0,
@@ -1983,29 +1983,29 @@
      "max": 0.0
     },
     "manager_persistent_bytes_end": {
-     "min": 2611091,
-     "median": 2611091,
-     "max": 2611091
+     "min": 1511801,
+     "median": 1511801,
+     "max": 1511801
     },
     "peak_actual_mock_job_concurrency": {
-     "min": 10,
-     "median": 10,
-     "max": 10
+     "min": 11,
+     "median": 11,
+     "max": 11
     },
     "persistence_file_bytes_written": {
-     "min": 2608770,
-     "median": 2608770,
-     "max": 2608770
+     "min": 1509480,
+     "median": 1509480,
+     "max": 1509480
     },
     "post_batch_verification_settle_s": {
-     "min": 5.369074642658234e-07,
-     "median": 5.369074642658234e-07,
-     "max": 5.369074642658234e-07
+     "min": 6.011687219142914e-07,
+     "median": 6.011687219142914e-07,
+     "max": 6.011687219142914e-07
     },
     "ppu_command_count": {
-     "min": 42,
-     "median": 42,
-     "max": 42
+     "min": 39,
+     "median": 39,
+     "max": 39
     },
     "ppu_receipt_storage_growth_bytes": {
      "min": 223936,
@@ -2023,19 +2023,19 @@
      "max": 0
     },
     "process_storage_write_bytes": {
-     "min": 7454720,
-     "median": 7454720,
-     "max": 7454720
+     "min": 6328320,
+     "median": 6328320,
+     "max": 6328320
     },
     "production_log_bytes_written": {
-     "min": 2608770,
-     "median": 2608770,
-     "max": 2608770
+     "min": 1509480,
+     "median": 1509480,
+     "max": 1509480
     },
     "production_log_dir_bytes": {
-     "min": 2609825,
-     "median": 2609825,
-     "max": 2609825
+     "min": 1510535,
+     "median": 1510535,
+     "max": 1510535
     },
     "production_log_files": {
      "min": 1,
@@ -2043,19 +2043,19 @@
      "max": 1
     },
     "production_log_fsync_calls": {
-     "min": 927,
-     "median": 927,
-     "max": 927
+     "min": 921,
+     "median": 921,
+     "max": 921
     },
     "production_log_lock_wait_s": {
-     "min": 0.6444390565156937,
-     "median": 0.6444390565156937,
-     "max": 0.6444390565156937
+     "min": 0.6042738747783005,
+     "median": 0.6042738747783005,
+     "max": 0.6042738747783005
     },
     "production_log_records": {
-     "min": 1747,
-     "median": 1747,
-     "max": 1747
+     "min": 1743,
+     "median": 1743,
+     "max": 1743
     },
     "production_log_rotations": {
      "min": 0,
@@ -2063,29 +2063,29 @@
      "max": 0
     },
     "production_log_serialized_bytes": {
-     "min": 2608770,
-     "median": 2608770,
-     "max": 2608770
+     "min": 1509480,
+     "median": 1509480,
+     "max": 1509480
     },
     "production_log_write_calls": {
-     "min": 927,
-     "median": 927,
-     "max": 927
+     "min": 921,
+     "median": 921,
+     "max": 921
     },
     "resource_identity_resolution_count": {
-     "min": 320,
-     "median": 320,
-     "max": 320
+     "min": 321,
+     "median": 321,
+     "max": 321
     },
     "rss_end_kib": {
-     "min": 69556,
-     "median": 69556,
-     "max": 69556
+     "min": 68920,
+     "median": 68920,
+     "max": 68920
     },
     "rss_peak_kib": {
-     "min": 70736,
-     "median": 70736,
-     "max": 70736
+     "min": 69844,
+     "median": 69844,
+     "max": 69844
     },
     "status_producer_count": {
      "min": 8,
@@ -2093,14 +2093,14 @@
      "max": 8
     },
     "status_request_count": {
-     "min": 320,
-     "median": 320,
-     "max": 320
+     "min": 321,
+     "median": 321,
+     "max": 321
     },
     "terminal_evidence_bytes": {
-     "min": 664088,
-     "median": 664088,
-     "max": 664088
+     "min": 565896,
+     "median": 565896,
+     "max": 565896
     }
    }
   },
@@ -2109,7 +2109,7 @@
    "passed": 1,
    "failures": [],
    "source_sha": [
-    "2069044754caca5c87c2842621807459b6c06090"
+    "4a90ceee869b0146e31a083f93007620fd9eaecf"
    ],
    "conditions": {
     "ppus": 8,
@@ -2126,9 +2126,9 @@
    },
    "metrics": {
     "batch_e2e_s": {
-     "min": 189.70751672284678,
-     "median": 189.70751672284678,
-     "max": 189.70751672284678
+     "min": 194.91422744560987,
+     "median": 194.91422744560987,
+     "max": 194.91422744560987
     },
     "controller_cycle_history_bytes": {
      "min": 0,
@@ -2141,29 +2141,29 @@
      "max": 0
     },
     "cpu_usage_percent": {
-     "min": 111.17891843850127,
-     "median": 111.17891843850127,
-     "max": 111.17891843850127
+     "min": 111.00855990175356,
+     "median": 111.00855990175356,
+     "max": 111.00855990175356
     },
     "dispatch_delay_median_s": {
-     "min": 0.3661467954516411,
-     "median": 0.3661467954516411,
-     "max": 0.3661467954516411
+     "min": 0.35930907004512846,
+     "median": 0.35930907004512846,
+     "max": 0.35930907004512846
     },
     "duplicate_terminal_evidence_count": {
-     "min": 524,
-     "median": 524,
-     "max": 524
+     "min": 882,
+     "median": 882,
+     "max": 882
     },
     "first_job_start_s": {
-     "min": 0.17745752818882465,
-     "median": 0.17745752818882465,
-     "max": 0.17745752818882465
+     "min": 0.3502678796648979,
+     "median": 0.3502678796648979,
+     "max": 0.3502678796648979
     },
     "fsync_calls": {
-     "min": 35839,
-     "median": 35839,
-     "max": 35839
+     "min": 35631,
+     "median": 35631,
+     "max": 35631
     },
     "gather_window_s": {
      "min": 0.075,
@@ -2171,54 +2171,54 @@
      "max": 0.075
     },
     "image_encoding_count": {
-     "min": 1272,
-     "median": 1272,
-     "max": 1272
+     "min": 1170,
+     "median": 1170,
+     "max": 1170
     },
     "image_transfer_bytes": {
-     "min": 31830528,
-     "median": 31830528,
-     "max": 31830528
+     "min": 29278080,
+     "median": 29278080,
+     "max": 29278080
     },
     "image_transfer_count": {
-     "min": 1272,
-     "median": 1272,
-     "max": 1272
+     "min": 1170,
+     "median": 1170,
+     "max": 1170
     },
     "job_throughput_per_s": {
-     "min": 13.494457384838537,
-     "median": 13.494457384838537,
-     "max": 13.494457384838537
+     "min": 13.133982231822246,
+     "median": 13.133982231822246,
+     "max": 13.133982231822246
     },
     "jobs_per_command_mean": {
-     "min": 2.0125786163522013,
-     "median": 2.0125786163522013,
-     "max": 2.0125786163522013
+     "min": 2.1880341880341883,
+     "median": 2.1880341880341883,
+     "max": 2.1880341880341883
     },
     "journal_lock_wait_s": {
-     "min": 13059.92525392957,
-     "median": 13059.92525392957,
-     "max": 13059.92525392957
+     "min": 13504.867614085786,
+     "median": 13504.867614085786,
+     "max": 13504.867614085786
     },
     "journal_persistence_s": {
-     "min": 153.10867902915925,
-     "median": 153.10867902915925,
-     "max": 153.10867902915925
+     "min": 155.60641198046505,
+     "median": 155.60641198046505,
+     "max": 155.60641198046505
     },
     "journal_serialized_bytes": {
-     "min": 100690595,
-     "median": 100690595,
-     "max": 100690595
+     "min": 59441195,
+     "median": 59441195,
+     "max": 59441195
     },
     "journal_write_count": {
-     "min": 33275,
-     "median": 33275,
-     "max": 33275
+     "min": 33071,
+     "median": 33071,
+     "max": 33071
     },
     "manager_get_latency_median_s": {
-     "min": 0.22283099312335253,
-     "median": 0.22283099312335253,
-     "max": 0.22283099312335253
+     "min": 0.1599099151790142,
+     "median": 0.1599099151790142,
+     "max": 0.1599099151790142
     },
     "manager_get_timeout_rate": {
      "min": 0.0,
@@ -2226,29 +2226,29 @@
      "max": 0.0
     },
     "manager_persistent_bytes_end": {
-     "min": 100687440,
-     "median": 100687440,
-     "max": 100687440
+     "min": 59443516,
+     "median": 59443516,
+     "max": 59443516
     },
     "peak_actual_mock_job_concurrency": {
-     "min": 19,
-     "median": 19,
-     "max": 19
+     "min": 21,
+     "median": 21,
+     "max": 21
     },
     "persistence_file_bytes_written": {
-     "min": 100685255,
-     "median": 100685255,
-     "max": 100685255
+     "min": 59441195,
+     "median": 59441195,
+     "max": 59441195
     },
     "post_batch_verification_settle_s": {
-     "min": 4.0279701352119446e-07,
-     "median": 4.0279701352119446e-07,
-     "max": 4.0279701352119446e-07
+     "min": 4.931353032588959e-07,
+     "median": 4.931353032588959e-07,
+     "max": 4.931353032588959e-07
     },
     "ppu_command_count": {
-     "min": 1272,
-     "median": 1272,
-     "max": 1272
+     "min": 1170,
+     "median": 1170,
+     "max": 1170
     },
     "ppu_receipt_storage_growth_bytes": {
      "min": 1202088,
@@ -2266,69 +2266,69 @@
      "max": 2432
     },
     "process_storage_write_bytes": {
-     "min": 299454464,
-     "median": 299454464,
-     "max": 299454464
+     "min": 257368064,
+     "median": 257368064,
+     "max": 257368064
     },
     "production_log_bytes_written": {
-     "min": 100685119,
-     "median": 100685119,
-     "max": 100685119
+     "min": 59441195,
+     "median": 59441195,
+     "max": 59441195
     },
     "production_log_dir_bytes": {
-     "min": 100686174,
-     "median": 100686174,
-     "max": 100686174
+     "min": 59442250,
+     "median": 59442250,
+     "max": 59442250
     },
     "production_log_files": {
-     "min": 2,
-     "median": 2,
-     "max": 2
-    },
-    "production_log_fsync_calls": {
-     "min": 35836,
-     "median": 35836,
-     "max": 35836
-    },
-    "production_log_lock_wait_s": {
-     "min": 25.65845546964556,
-     "median": 25.65845546964556,
-     "max": 25.65845546964556
-    },
-    "production_log_records": {
-     "min": 70772,
-     "median": 70772,
-     "max": 70772
-    },
-    "production_log_rotations": {
      "min": 1,
      "median": 1,
      "max": 1
     },
+    "production_log_fsync_calls": {
+     "min": 35631,
+     "median": 35631,
+     "max": 35631
+    },
+    "production_log_lock_wait_s": {
+     "min": 25.502802317030728,
+     "median": 25.502802317030728,
+     "max": 25.502802317030728
+    },
+    "production_log_records": {
+     "min": 70484,
+     "median": 70484,
+     "max": 70484
+    },
+    "production_log_rotations": {
+     "min": 0,
+     "median": 0,
+     "max": 0
+    },
     "production_log_serialized_bytes": {
-     "min": 100690595,
-     "median": 100690595,
-     "max": 100690595
+     "min": 59441195,
+     "median": 59441195,
+     "max": 59441195
     },
     "production_log_write_calls": {
-     "min": 35836,
-     "median": 35836,
-     "max": 35836
+     "min": 35631,
+     "median": 35631,
+     "max": 35631
     },
     "resource_identity_resolution_count": {
-     "min": 2885,
-     "median": 2885,
-     "max": 2885
+     "min": 2938,
+     "median": 2938,
+     "max": 2938
     },
     "rss_end_kib": {
-     "min": 229044,
-     "median": 229044,
-     "max": 229044
+     "min": 231652,
+     "median": 231652,
+     "max": 231652
     },
     "rss_peak_kib": {
-     "min": 230028,
-     "median": 230028,
-     "max": 230028
+     "min": 232868,
+     "median": 232868,
+     "max": 232868
     },
     "status_producer_count": {
      "min": 8,
@@ -2336,14 +2336,14 @@
      "max": 8
     },
     "status_request_count": {
-     "min": 2885,
-     "median": 2885,
-     "max": 2885
+     "min": 2938,
+     "median": 2938,
+     "max": 2938
     },
     "terminal_evidence_bytes": {
-     "min": 6144752,
-     "median": 6144752,
-     "max": 6144752
+     "min": 7149928,
+     "median": 7149928,
+     "max": 7149928
     }
    }
   }

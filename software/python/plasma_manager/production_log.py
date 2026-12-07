@@ -605,6 +605,18 @@ class ProductionLog:
                 os.close(self._lock_fd)
                 self._lock_fd = None
 
+    def __del__(self) -> None:
+        # Raw descriptors are not closed by garbage collection on their own:
+        # an instance nobody holds any more must not keep its lock and file.
+        for name in ("_fd", "_lock_fd"):
+            fd = getattr(self, name, None)
+            if fd is not None:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+                setattr(self, name, None)
+
     def close(self) -> None:
         with _OPEN_LOCK:
             if _OPEN.get(str(self.directory.resolve())) is self:

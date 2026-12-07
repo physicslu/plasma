@@ -492,3 +492,12 @@ def test_transaction_evidence_keeps_one_job_binding_and_reads_back_whole(tmp_pat
     data = next(r["data"] for r in log.history(lambda r: r["kind"] == "transaction"))
     assert {k: v for k, v in data.items() if k != "record_id"} == evidence
     assert data["record_id"] == pl.record_digest(evidence)
+
+
+def test_an_unreferenced_log_releases_its_descriptors(tmp_path):
+    import gc
+    before = len(os.listdir("/proc/self/fd"))
+    for index in range(50):
+        pl.ProductionLog(tmp_path / str(index) / "production-log")
+    gc.collect()
+    assert len(os.listdir("/proc/self/fd")) - before <= 2
