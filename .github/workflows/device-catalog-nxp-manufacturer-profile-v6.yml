@@ -45,11 +45,11 @@ jobs:
           )
           from plasma_web.device_catalog import get_default_device_catalog
           catalog=get_default_device_catalog()
-          assert catalog.size == 6171
+          assert catalog.size == 6197
           assert sum(r.vendor=="Microchip" for r in catalog.records)==1015
           assert all(r.mapping_status == "no_mapping" and not r.target_config for r in catalog.records if r.vendor=="Microchip")
           assert evidence().size == 212
-          assert sum(r.vendor=="NXP" for r in catalog.records)==527
+          assert sum(r.vendor=="NXP" for r in catalog.records)==553
           assert sum(r.vendor=="STMicroelectronics" for r in catalog.records)==4629
           assert all(r.mapping_status == "no_mapping" and not r.target_config for
                      r in catalog.records if r.vendor=="NXP" and r.family in {"MCX","K32L2"})

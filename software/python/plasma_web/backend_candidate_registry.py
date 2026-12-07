@@ -119,7 +119,7 @@ class BackendCandidateRegistry:
             (not nxp and catalog.size == 4629) or
             (catalog.size == 4641 and len(nxp) == 12 and
              all(r.family == "KL25" and r.production_admitted for r in nxp)) or
-            (catalog.size == 4870 + microchip + len(s12xe) and len(nxp) == 241 and
+            (catalog.size == 4629 + len(nxp) + microchip + len(s12xe) and len(nxp) in {241, 267} and
              Counter((r.family,r.mapping_status) for r in nxp) == {
                  ("KL25","mapped"):12,
                  ("MCX","no_mapping"):196,
@@ -127,11 +127,12 @@ class BackendCandidateRegistry:
                  ("LPC11U6X","mapped"):8,
                  ("LPC81X","mapped"):8,
                  ("LPC11U2X","mapped"):1,
+                 **({("S32K144","mapped"):26} if len(nxp) == 267 else {}),
              } and
              all(r.production_admitted and
                  (r.target_config == {"KL25": "tcl/target/kl25.cfg", "LPC11U6X": "tcl/target/lpc11xx.cfg",
-                                      "LPC81X": "tcl/target/lpc8xx.cfg", "LPC11U2X": "tcl/target/lpc11xx.cfg"}[r.family]
-                  if r.family in {"KL25","LPC11U6X","LPC81X","LPC11U2X"} else not r.target_config)
+                                      "LPC81X": "tcl/target/lpc8xx.cfg", "LPC11U2X": "tcl/target/lpc11xx.cfg", "S32K144": "tcl/target/s32k.cfg"}[r.family]
+                  if r.family in {"KL25","LPC11U6X","LPC81X","LPC11U2X","S32K144"} else not r.target_config)
                  for r in nxp)),
             "unexpected Production Catalog size or unreviewed NXP family",
         )
