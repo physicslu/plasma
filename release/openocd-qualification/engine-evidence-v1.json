@@ -126,6 +126,13 @@
         "artifact_id": 16076219756,
         "artifact_name": "unified-openocd-software-qualification-armv7l-d805cdf1f75185d93f959653bdba10f547f24c5f",
         "artifact_digest": "sha256:491e04d44a0dadf070ed59fed7eac46ccc340a654fa50eee85888d32bdf19371"
+      },
+      "lpc11uxx-catalog-manifest-rebind-v2": {
+        "run_id": 47862700490,
+        "head": "4c125672e71d8874040dabbc19f3ab2dc36e553e",
+        "artifact_id": 16077049538,
+        "artifact_name": "unified-openocd-software-qualification-armv7l-c06c17562fef44cd59493738d4b0c8156c7634a4",
+        "artifact_digest": "sha256:831af1c546e74d1844e746a7655f270022e0e03513cec2c4de7699551dcea2de"
       }
     },
     "routes": {
@@ -278,7 +285,7 @@
         }
       },
       "stm32g0": {
-        "source": "lpc11uxx-catalog-manifest-rebind",
+        "source": "lpc11uxx-catalog-manifest-rebind-v2",
         "inputs": {
           "release/plasma-openocd-engine.json": "5803cdf387895ff520cd916a98339cf579745cde",
           "release/plasma-openocd-engine-artifacts.json": "502f10b292d04d996e104da66d08a2514e68fdb7",
@@ -286,7 +293,7 @@
           "data/ic-support/unified_openocd_engine.py": "5a47c184f47e60788a3d716bed4353e16d613eb1",
           "data/ic-support/target/plasma_stm32f103xl.cfg": "d082f3e444b36aba89f8c6a10fc0beb483fb2aa6",
           "data/ic-support/validate_stm32g0_openocd_noinit.py": "64bc45649eb9a3567436931c4fb208bec8d49d8c",
-          "release/openocd-qualification/plasma-openocd-stm32g0-5088-source-lock-v1.json": "1bae1fa80da0c26a6ad616a6837fff578f9c4b50"
+          "release/openocd-qualification/plasma-openocd-stm32g0-5088-source-lock-v1.json": "c1458e4eda3041233afebab0216933de15a5070b"
         },
         "report": {
           "result": "PASS",
@@ -299,7 +306,7 @@
         }
       },
       "stm32f4": {
-        "source": "lpc11uxx-catalog-manifest-rebind",
+        "source": "lpc11uxx-catalog-manifest-rebind-v2",
         "inputs": {
           "release/plasma-openocd-engine.json": "5803cdf387895ff520cd916a98339cf579745cde",
           "release/plasma-openocd-engine-artifacts.json": "502f10b292d04d996e104da66d08a2514e68fdb7",
@@ -307,7 +314,7 @@
           "data/ic-support/unified_openocd_engine.py": "5a47c184f47e60788a3d716bed4353e16d613eb1",
           "data/ic-support/target/plasma_stm32f103xl.cfg": "d082f3e444b36aba89f8c6a10fc0beb483fb2aa6",
           "data/ic-support/validate_stm32f4_openocd_noinit.py": "0f1ed167ffa815c4d517db4b01ab7605e19f9fb4",
-          "release/openocd-qualification/plasma-openocd-stm32f4-5088-source-lock-v1.json": "caacb44afeeb9b7d0aa3b40d6d8768a6dceb8c90"
+          "release/openocd-qualification/plasma-openocd-stm32f4-5088-source-lock-v1.json": "176cbedb7163000c8d0ea150ecb001a97da31345"
         },
         "report": {
           "result": "PASS",
@@ -320,7 +327,7 @@
         }
       },
       "stm32f2": {
-        "source": "lpc11uxx-catalog-manifest-rebind",
+        "source": "lpc11uxx-catalog-manifest-rebind-v2",
         "inputs": {
           "release/plasma-openocd-engine.json": "5803cdf387895ff520cd916a98339cf579745cde",
           "release/plasma-openocd-engine-artifacts.json": "502f10b292d04d996e104da66d08a2514e68fdb7",
@@ -328,7 +335,7 @@
           "data/ic-support/unified_openocd_engine.py": "5a47c184f47e60788a3d716bed4353e16d613eb1",
           "data/ic-support/target/plasma_stm32f103xl.cfg": "d082f3e444b36aba89f8c6a10fc0beb483fb2aa6",
           "data/ic-support/validate_stm32f2_openocd_noinit.py": "eab65405371956ac0184cd65a813da11809ebb67",
-          "release/openocd-qualification/plasma-openocd-stm32f2-5088-source-lock-v1.json": "e07be4a30c83a8885eec53acf5fea13acbebb32c"
+          "release/openocd-qualification/plasma-openocd-stm32f2-5088-source-lock-v1.json": "3d81c659580acabbb886b21adb9f2ad019255663"
         },
         "report": {
           "result": "PASS",
