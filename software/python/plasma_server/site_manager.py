@@ -1083,6 +1083,8 @@ class SiteManager:
 
         enqueue_started = (time.monotonic()
                            if os.environ.get("PLASMA_M0_TIMING") == "1" else None)
+        # PERF-04-03: bounded timestamp replay window before the exact-ID guard.
+        self.output.check_job_admission(request.job_id, legacy=trusted_provider is not None)
         if self.output.job_directory(request.job_id).exists():
             raise PlasmaError(ErrorCode.DUPLICATE_JOB,
                               f"persisted Job already exists: {request.job_id}")

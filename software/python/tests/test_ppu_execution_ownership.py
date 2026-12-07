@@ -13,7 +13,7 @@ from plasma_interfaces.mock import MockInterface
 from plasma_server.server import PlasmaServer
 from plasma_server.site_manager import SiteManager
 
-from tests.helpers import make_config
+from tests.helpers import cid, make_config
 from tests.test_mock_programming_operations import reserved_request
 
 
@@ -48,14 +48,14 @@ class PPUExecutionOwnershipTests(unittest.IsolatedAsyncioTestCase):
         return reserved_request(self.manager, JobRequest(
             site_id=site_id,
             operation=Operation.ERASE,
-            job_id=job_id,
+            job_id=cid(job_id),
             client_id="ownership-test-client",
         ), owner_id)
 
     def foreign_request(self, site_id: int, job_id: str, owner_id: str) -> JobRequest:
         """Another Batch's Job while ``owner-a`` holds the Reservation."""
         return JobRequest(
-            site_id=site_id, operation=Operation.ERASE, job_id=job_id,
+            site_id=site_id, operation=Operation.ERASE, job_id=cid(job_id),
             client_id="ownership-test-client",
             metadata={"execution_owner_kind": "rest_client", "execution_owner_id": owner_id,
                       "resource_reservation_token": "0" * 32})
@@ -127,11 +127,11 @@ class PPUExecutionOwnershipTests(unittest.IsolatedAsyncioTestCase):
         # token no Programming Job is admitted and nothing is left behind.
         client = await self.start_server()
         for request in (
-            JobRequest(site_id=1, operation=Operation.ERASE, job_id="batch-a-site-1",
+            JobRequest(site_id=1, operation=Operation.ERASE, job_id=cid("batch-a-site-1"),
                        client_id="plasma-batch-runtime", metadata={"batch_id": "batch-a"}),
-            JobRequest(site_id=1, operation=Operation.ERASE, job_id="rest-job-a",
+            JobRequest(site_id=1, operation=Operation.ERASE, job_id=cid("rest-job-a"),
                        client_id="plasma-web-engineering"),
-            JobRequest(site_id=1, operation=Operation.ERASE, job_id="labelled",
+            JobRequest(site_id=1, operation=Operation.ERASE, job_id=cid("labelled"),
                        metadata={"execution_owner_kind": "diagnostic",
                                  "execution_owner_id": "mock"}),
         ):
@@ -149,7 +149,7 @@ class PPUExecutionOwnershipTests(unittest.IsolatedAsyncioTestCase):
         invalid = JobRequest(
             site_id=1,
             operation=Operation.ERASE,
-            job_id="invalid-owner",
+            job_id=cid("invalid-owner"),
             metadata={"execution_owner_id": "owner-a"},
         )
         with self.assertRaises(PlasmaError) as caught:
@@ -193,7 +193,7 @@ class PPUSiteConcurrencyOracleTests(unittest.IsolatedAsyncioTestCase):
         await manager.start()
         self.addAsyncCleanup(manager.shutdown)
         futures = [manager.enqueue(reserved_request(manager, JobRequest(
-            site_id=site, operation=Operation.ERASE, job_id=f"batch-a-site-{site}",
+            site_id=site, operation=Operation.ERASE, job_id=cid(f"batch-a-site-{site}"),
             client_id="plasma-batch-runtime"), "batch-a"))
             for site in (1, 2)]
         return manager, arrived, release, futures
@@ -204,7 +204,7 @@ class PPUSiteConcurrencyOracleTests(unittest.IsolatedAsyncioTestCase):
         lease = manager.execution_lease_snapshot()
         self.assertEqual((lease["owner_kind"], lease["owner_id"], lease["active_job_count"]),
                          ("rest_client", "batch-a", 2))
-        states = {site: manager.registry.get(f"batch-a-site-{site}").state.value for site in (1, 2)}
+        states = {site: manager.registry.get(cid(f"batch-a-site-{site}")).state.value for site in (1, 2)}
         self.assertEqual(states, {1: "running", 2: "running"})
         release.set()
         results = await asyncio.wait_for(asyncio.gather(*futures), 5)
@@ -221,7 +221,7 @@ class PPUSiteConcurrencyOracleTests(unittest.IsolatedAsyncioTestCase):
         for _ in range(50):  # the peer is admitted and queued, never on hardware
             await asyncio.sleep(0.01)
             self.assertFalse(arrived[other].is_set(), "max_concurrent_jobs=1 let a peer overlap")
-        self.assertEqual(manager.registry.get(f"batch-a-site-{other}").state.value, "queued")
+        self.assertEqual(manager.registry.get(cid(f"batch-a-site-{other}")).state.value, "queued")
         self.assertEqual(manager.execution_lease_snapshot()["active_job_count"], 2)
         release.set()
         await asyncio.wait_for(arrived[other].wait(), 5)

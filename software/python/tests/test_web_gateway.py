@@ -169,6 +169,13 @@ class WebGatewayTests(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertFalse(payload["ok"])
 
+    def test_receipt_below_replay_floor_is_gone_not_unavailable(self):
+        (self.output_root / "replay-floor.json").write_text('{"replay_floor_utc": 1796515200}')
+        status, payload, _ = self.request("GET", "/api/jobs/job-20261201-000000-0123abcd/receipt")
+        self.assertEqual((status, payload["error"]["code"]), (410, "receipt_expired"))
+        status, _, _ = self.request("GET", "/api/jobs/job-20261231-000000-0123abcd/receipt")
+        self.assertEqual(status, 400)  # above the floor: absent, not pruned
+
     def test_terminal_receipt_accepts_timeout_and_restart_aborted(self):
         for state_name in ("timeout", "aborted"):
             with self.subTest(state=state_name):

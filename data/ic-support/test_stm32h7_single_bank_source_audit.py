@@ -143,3 +143,23 @@ assert sum(not x["positions"]["PDR_ON"] for x in e["rows"]) == e["summary"]["pdr
 assert e["application_note"]["raw_pdf_sha256"] is None
 assert e["promoted_l2"] == 0 and not e["runtime_execution_authorized"]
 print("H7 63 exact package topology replay PASS; electrical qualification NOT_VERIFIED")
+
+# Cross-check the first LDO cohort against manufacturer Table 7 transcription.
+ldo = q["early_ldo_cohort"]
+power_rows = {x["icpn"]: x for x in e["rows"] if not x["positions"]["VDDSMPS"]}
+assert len(power_rows) == len(ldo["rows"]) == ldo["summary"]["matched"] == 17
+assert {x["icpn"] for x in ldo["rows"]} == set(power_rows)
+for x in ldo["rows"]:
+    p = power_rows[x["icpn"]]
+    assert x["source_xml_git_blob"] == p["xml_git_blob"] and x["package"] == p["package"]
+    expected = ldo["pin_map"][x["package"]]
+    actual = {n: sorted(k["position"] for k in p["critical_pins"] if k["name"] == n or k["name"].startswith((n+"(", n+"_"))) for n in expected}
+    assert x["observed_pin_positions"] == actual
+    assert actual == {k: sorted(v) for k,v in expected.items()}
+    assert x["matched"] and not x["mismatches"] and x["errata_table_listed"]
+    assert x["icpn"] in q["native_single_bank_electrical_review"]["errata"]["listed_exact_icpns"]
+    assert x["status"] == "L1_RETAINED_PENDING_L2_ADMISSION"
+assert len(ldo["pin_map"]) == 4
+assert ldo["summary"]["pdr_internal"] == sum(not x["observed_pin_positions"]["PDR_ON"] for x in ldo["rows"]) == 5
+assert ldo["promoted_l2"] == 0 and not ldo["runtime_execution_authorized"]
+print("H7 early LDO exact 17 package pin cross-check replay PASS; L2 admission pending")

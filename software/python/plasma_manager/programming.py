@@ -2188,6 +2188,10 @@ class BundleProgrammingWorkflow:
                             and isinstance(error.get("context"), dict)
                             and error["context"].get("receipt_backpressure") is True):
                         results[run.run_id] = _StepFailure("PPU_RECEIPT_BACKPRESSURE", outcome="BLOCKED")
+                    elif (isinstance(error.get("context"), dict)
+                          and type(error["context"].get("job_id_admission")) is str):
+                        # Controller/PPU clock disagreement: nothing ran (PERF-04-03).
+                        results[run.run_id] = _StepFailure("PPU_JOB_ID_ADMISSION_WINDOW", outcome="BLOCKED")
                     else:
                         results[run.run_id] = _StepFailure("JOB_SUBMISSION_REJECTED_BY_PPU")
                 else:

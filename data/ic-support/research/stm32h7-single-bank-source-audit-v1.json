@@ -15990,5 +15990,728 @@
     ],
     "promoted_l2": 0,
     "runtime_execution_authorized": false
+  },
+  "early_ldo_cohort": {
+    "status": "EXACT_PIN_SUBSET_CROSSCHECK_COMPLETE_NOT_L2",
+    "documents": [
+      {
+        "series": "STM32H723",
+        "document": "DS13313",
+        "revision": 5,
+        "url": "https://www.st.com/resource/en/datasheet/stm32h723vg.pdf",
+        "rendered_pages": [
+          59,
+          67
+        ],
+        "text_pages": [
+          63,
+          70,
+          71
+        ],
+        "raw_pdf_sha256": null
+      },
+      {
+        "series": "STM32H730",
+        "document": "DS13315",
+        "revision": 5,
+        "url": "https://www.st.com/resource/en/datasheet/stm32h730ib.pdf",
+        "rendered_pages": [
+          65,
+          79,
+          103
+        ],
+        "text_pages": [
+          72,
+          84
+        ],
+        "raw_pdf_sha256": null
+      },
+      {
+        "series": "STM32H733",
+        "document": "DS13314",
+        "revision": 4,
+        "url": "https://www.st.com/resource/en/datasheet/stm32h733vg.pdf",
+        "rendered_pages": [
+          60,
+          68,
+          88
+        ],
+        "text_pages": [
+          64,
+          71,
+          72
+        ],
+        "raw_pdf_sha256": null
+      }
+    ],
+    "application_note": {
+      "id": "AN5419",
+      "revision": 3,
+      "url": "https://www.st.com/resource/en/application_note/dm00663674.pdf",
+      "rendered_pages": [
+        4,
+        8
+      ],
+      "facts": [
+        "Where LDO is available and VDDLDO is not exposed, VDDLDO connects internally to VDD on H723/H733 and some H730.",
+        "PDR_ON absent from package is internally tied to VDD; otherwise select PDR_ON=VDD for this candidate.",
+        "VDD33USB unused permits 0–3.6 V; absent pin is internally tied to VDD on applicable packages."
+      ],
+      "raw_pdf_sha256": null
+    },
+    "pin_map": {
+      "TFBGA100": {
+        "PA13": [
+          "A10"
+        ],
+        "PA14": [
+          "A9"
+        ],
+        "NRST": [
+          "E1"
+        ],
+        "BOOT0": [
+          "D5"
+        ],
+        "VCAP": [
+          "E7",
+          "F8"
+        ],
+        "PDR_ON": [
+          "F7"
+        ],
+        "VDDLDO": []
+      },
+      "LQFP100": {
+        "PA13": [
+          "72"
+        ],
+        "PA14": [
+          "76"
+        ],
+        "NRST": [
+          "14"
+        ],
+        "BOOT0": [
+          "94"
+        ],
+        "VCAP": [
+          "48",
+          "73"
+        ],
+        "PDR_ON": [],
+        "VDDLDO": []
+      },
+      "LQFP144": {
+        "PA13": [
+          "105"
+        ],
+        "PA14": [
+          "109"
+        ],
+        "NRST": [
+          "25"
+        ],
+        "BOOT0": [
+          "138"
+        ],
+        "VCAP": [
+          "71",
+          "106"
+        ],
+        "PDR_ON": [
+          "143"
+        ],
+        "VDDLDO": []
+      },
+      "UFBGA144": {
+        "PA13": [
+          "A12"
+        ],
+        "PA14": [
+          "A11"
+        ],
+        "NRST": [
+          "F1"
+        ],
+        "BOOT0": [
+          "D5"
+        ],
+        "VCAP": [
+          "G9",
+          "H7"
+        ],
+        "PDR_ON": [
+          "E5"
+        ],
+        "VDDLDO": []
+      }
+    },
+    "rows": [
+      {
+        "icpn": "STM32H723VEH6",
+        "series": "STM32H723",
+        "package": "TFBGA100",
+        "source_xml_git_blob": "d371b6447e9dc3eee51f62a28c32295fd0cb0af4",
+        "observed_pin_positions": {
+          "PA13": [
+            "A10"
+          ],
+          "PA14": [
+            "A9"
+          ],
+          "NRST": [
+            "E1"
+          ],
+          "BOOT0": [
+            "D5"
+          ],
+          "VCAP": [
+            "E7",
+            "F8"
+          ],
+          "PDR_ON": [
+            "F7"
+          ],
+          "VDDLDO": []
+        },
+        "matched": true,
+        "mismatches": [],
+        "errata_table_listed": true,
+        "status": "L1_RETAINED_PENDING_L2_ADMISSION"
+      },
+      {
+        "icpn": "STM32H723VET6",
+        "series": "STM32H723",
+        "package": "LQFP100",
+        "source_xml_git_blob": "dd51baac95974afbbedd631d824a3450737b70bf",
+        "observed_pin_positions": {
+          "PA13": [
+            "72"
+          ],
+          "PA14": [
+            "76"
+          ],
+          "NRST": [
+            "14"
+          ],
+          "BOOT0": [
+            "94"
+          ],
+          "VCAP": [
+            "48",
+            "73"
+          ],
+          "PDR_ON": [],
+          "VDDLDO": []
+        },
+        "matched": true,
+        "mismatches": [],
+        "errata_table_listed": true,
+        "status": "L1_RETAINED_PENDING_L2_ADMISSION"
+      },
+      {
+        "icpn": "STM32H723VET6TR",
+        "series": "STM32H723",
+        "package": "LQFP100",
+        "source_xml_git_blob": "dd51baac95974afbbedd631d824a3450737b70bf",
+        "observed_pin_positions": {
+          "PA13": [
+            "72"
+          ],
+          "PA14": [
+            "76"
+          ],
+          "NRST": [
+            "14"
+          ],
+          "BOOT0": [
+            "94"
+          ],
+          "VCAP": [
+            "48",
+            "73"
+          ],
+          "PDR_ON": [],
+          "VDDLDO": []
+        },
+        "matched": true,
+        "mismatches": [],
+        "errata_table_listed": true,
+        "status": "L1_RETAINED_PENDING_L2_ADMISSION"
+      },
+      {
+        "icpn": "STM32H723VGH6",
+        "series": "STM32H723",
+        "package": "TFBGA100",
+        "source_xml_git_blob": "98f73fd54e02b90b33ecd9f96443f2deedf37561",
+        "observed_pin_positions": {
+          "PA13": [
+            "A10"
+          ],
+          "PA14": [
+            "A9"
+          ],
+          "NRST": [
+            "E1"
+          ],
+          "BOOT0": [
+            "D5"
+          ],
+          "VCAP": [
+            "E7",
+            "F8"
+          ],
+          "PDR_ON": [
+            "F7"
+          ],
+          "VDDLDO": []
+        },
+        "matched": true,
+        "mismatches": [],
+        "errata_table_listed": true,
+        "status": "L1_RETAINED_PENDING_L2_ADMISSION"
+      },
+      {
+        "icpn": "STM32H723VGT6",
+        "series": "STM32H723",
+        "package": "LQFP100",
+        "source_xml_git_blob": "70e22cd731a02067c97e074a4e824a5cbc2247e2",
+        "observed_pin_positions": {
+          "PA13": [
+            "72"
+          ],
+          "PA14": [
+            "76"
+          ],
+          "NRST": [
+            "14"
+          ],
+          "BOOT0": [
+            "94"
+          ],
+          "VCAP": [
+            "48",
+            "73"
+          ],
+          "PDR_ON": [],
+          "VDDLDO": []
+        },
+        "matched": true,
+        "mismatches": [],
+        "errata_table_listed": true,
+        "status": "L1_RETAINED_PENDING_L2_ADMISSION"
+      },
+      {
+        "icpn": "STM32H723ZEI6",
+        "series": "STM32H723",
+        "package": "UFBGA144",
+        "source_xml_git_blob": "072903ec55a68b8d6aa20189c24be57ae182352a",
+        "observed_pin_positions": {
+          "PA13": [
+            "A12"
+          ],
+          "PA14": [
+            "A11"
+          ],
+          "NRST": [
+            "F1"
+          ],
+          "BOOT0": [
+            "D5"
+          ],
+          "VCAP": [
+            "G9",
+            "H7"
+          ],
+          "PDR_ON": [
+            "E5"
+          ],
+          "VDDLDO": []
+        },
+        "matched": true,
+        "mismatches": [],
+        "errata_table_listed": true,
+        "status": "L1_RETAINED_PENDING_L2_ADMISSION"
+      },
+      {
+        "icpn": "STM32H723ZET6",
+        "series": "STM32H723",
+        "package": "LQFP144",
+        "source_xml_git_blob": "4ec4b8e3972a27db73b188e274534adccfe853e9",
+        "observed_pin_positions": {
+          "PA13": [
+            "105"
+          ],
+          "PA14": [
+            "109"
+          ],
+          "NRST": [
+            "25"
+          ],
+          "BOOT0": [
+            "138"
+          ],
+          "VCAP": [
+            "106",
+            "71"
+          ],
+          "PDR_ON": [
+            "143"
+          ],
+          "VDDLDO": []
+        },
+        "matched": true,
+        "mismatches": [],
+        "errata_table_listed": true,
+        "status": "L1_RETAINED_PENDING_L2_ADMISSION"
+      },
+      {
+        "icpn": "STM32H723ZGI6",
+        "series": "STM32H723",
+        "package": "UFBGA144",
+        "source_xml_git_blob": "5d3a58107874c6523cc99463af94eb9d66f9e573",
+        "observed_pin_positions": {
+          "PA13": [
+            "A12"
+          ],
+          "PA14": [
+            "A11"
+          ],
+          "NRST": [
+            "F1"
+          ],
+          "BOOT0": [
+            "D5"
+          ],
+          "VCAP": [
+            "G9",
+            "H7"
+          ],
+          "PDR_ON": [
+            "E5"
+          ],
+          "VDDLDO": []
+        },
+        "matched": true,
+        "mismatches": [],
+        "errata_table_listed": true,
+        "status": "L1_RETAINED_PENDING_L2_ADMISSION"
+      },
+      {
+        "icpn": "STM32H723ZGT6",
+        "series": "STM32H723",
+        "package": "LQFP144",
+        "source_xml_git_blob": "5d12689cad460a6d9f036abcded31fc2d46e02e1",
+        "observed_pin_positions": {
+          "PA13": [
+            "105"
+          ],
+          "PA14": [
+            "109"
+          ],
+          "NRST": [
+            "25"
+          ],
+          "BOOT0": [
+            "138"
+          ],
+          "VCAP": [
+            "106",
+            "71"
+          ],
+          "PDR_ON": [
+            "143"
+          ],
+          "VDDLDO": []
+        },
+        "matched": true,
+        "mismatches": [],
+        "errata_table_listed": true,
+        "status": "L1_RETAINED_PENDING_L2_ADMISSION"
+      },
+      {
+        "icpn": "STM32H730VBH6",
+        "series": "STM32H730",
+        "package": "TFBGA100",
+        "source_xml_git_blob": "56988601e21a819fb82e7e1bb4556c5ffd1121a7",
+        "observed_pin_positions": {
+          "PA13": [
+            "A10"
+          ],
+          "PA14": [
+            "A9"
+          ],
+          "NRST": [
+            "E1"
+          ],
+          "BOOT0": [
+            "D5"
+          ],
+          "VCAP": [
+            "E7",
+            "F8"
+          ],
+          "PDR_ON": [
+            "F7"
+          ],
+          "VDDLDO": []
+        },
+        "matched": true,
+        "mismatches": [],
+        "errata_table_listed": true,
+        "status": "L1_RETAINED_PENDING_L2_ADMISSION"
+      },
+      {
+        "icpn": "STM32H730VBT6",
+        "series": "STM32H730",
+        "package": "LQFP100",
+        "source_xml_git_blob": "906301ff72a83613479d53c2d87dc62402da16e7",
+        "observed_pin_positions": {
+          "PA13": [
+            "72"
+          ],
+          "PA14": [
+            "76"
+          ],
+          "NRST": [
+            "14"
+          ],
+          "BOOT0": [
+            "94"
+          ],
+          "VCAP": [
+            "48",
+            "73"
+          ],
+          "PDR_ON": [],
+          "VDDLDO": []
+        },
+        "matched": true,
+        "mismatches": [],
+        "errata_table_listed": true,
+        "status": "L1_RETAINED_PENDING_L2_ADMISSION"
+      },
+      {
+        "icpn": "STM32H730ZBI6",
+        "series": "STM32H730",
+        "package": "UFBGA144",
+        "source_xml_git_blob": "17658f9caf5966fe289736aa4b1f57a1c2b7ecd4",
+        "observed_pin_positions": {
+          "PA13": [
+            "A12"
+          ],
+          "PA14": [
+            "A11"
+          ],
+          "NRST": [
+            "F1"
+          ],
+          "BOOT0": [
+            "D5"
+          ],
+          "VCAP": [
+            "G9",
+            "H7"
+          ],
+          "PDR_ON": [
+            "E5"
+          ],
+          "VDDLDO": []
+        },
+        "matched": true,
+        "mismatches": [],
+        "errata_table_listed": true,
+        "status": "L1_RETAINED_PENDING_L2_ADMISSION"
+      },
+      {
+        "icpn": "STM32H730ZBT6",
+        "series": "STM32H730",
+        "package": "LQFP144",
+        "source_xml_git_blob": "a303b8ab302327abd9c44e4abf55a023a2596a5b",
+        "observed_pin_positions": {
+          "PA13": [
+            "105"
+          ],
+          "PA14": [
+            "109"
+          ],
+          "NRST": [
+            "25"
+          ],
+          "BOOT0": [
+            "138"
+          ],
+          "VCAP": [
+            "106",
+            "71"
+          ],
+          "PDR_ON": [
+            "143"
+          ],
+          "VDDLDO": []
+        },
+        "matched": true,
+        "mismatches": [],
+        "errata_table_listed": true,
+        "status": "L1_RETAINED_PENDING_L2_ADMISSION"
+      },
+      {
+        "icpn": "STM32H733VGH6",
+        "series": "STM32H733",
+        "package": "TFBGA100",
+        "source_xml_git_blob": "7fb88a43e687fe117a5cfea151a006967b7b0f3e",
+        "observed_pin_positions": {
+          "PA13": [
+            "A10"
+          ],
+          "PA14": [
+            "A9"
+          ],
+          "NRST": [
+            "E1"
+          ],
+          "BOOT0": [
+            "D5"
+          ],
+          "VCAP": [
+            "E7",
+            "F8"
+          ],
+          "PDR_ON": [
+            "F7"
+          ],
+          "VDDLDO": []
+        },
+        "matched": true,
+        "mismatches": [],
+        "errata_table_listed": true,
+        "status": "L1_RETAINED_PENDING_L2_ADMISSION"
+      },
+      {
+        "icpn": "STM32H733VGT6",
+        "series": "STM32H733",
+        "package": "LQFP100",
+        "source_xml_git_blob": "1b2f95c3af1ffaf2b710440baaa30ac04fb93189",
+        "observed_pin_positions": {
+          "PA13": [
+            "72"
+          ],
+          "PA14": [
+            "76"
+          ],
+          "NRST": [
+            "14"
+          ],
+          "BOOT0": [
+            "94"
+          ],
+          "VCAP": [
+            "48",
+            "73"
+          ],
+          "PDR_ON": [],
+          "VDDLDO": []
+        },
+        "matched": true,
+        "mismatches": [],
+        "errata_table_listed": true,
+        "status": "L1_RETAINED_PENDING_L2_ADMISSION"
+      },
+      {
+        "icpn": "STM32H733ZGI6",
+        "series": "STM32H733",
+        "package": "UFBGA144",
+        "source_xml_git_blob": "e9a441d71089458a4175238f5beaa26bd018bcbf",
+        "observed_pin_positions": {
+          "PA13": [
+            "A12"
+          ],
+          "PA14": [
+            "A11"
+          ],
+          "NRST": [
+            "F1"
+          ],
+          "BOOT0": [
+            "D5"
+          ],
+          "VCAP": [
+            "G9",
+            "H7"
+          ],
+          "PDR_ON": [
+            "E5"
+          ],
+          "VDDLDO": []
+        },
+        "matched": true,
+        "mismatches": [],
+        "errata_table_listed": true,
+        "status": "L1_RETAINED_PENDING_L2_ADMISSION"
+      },
+      {
+        "icpn": "STM32H733ZGT6",
+        "series": "STM32H733",
+        "package": "LQFP144",
+        "source_xml_git_blob": "37c960ff3e3c12a175ab7109f7875e355e9e158f",
+        "observed_pin_positions": {
+          "PA13": [
+            "105"
+          ],
+          "PA14": [
+            "109"
+          ],
+          "NRST": [
+            "25"
+          ],
+          "BOOT0": [
+            "138"
+          ],
+          "VCAP": [
+            "106",
+            "71"
+          ],
+          "PDR_ON": [
+            "143"
+          ],
+          "VDDLDO": []
+        },
+        "matched": true,
+        "mismatches": [],
+        "errata_table_listed": true,
+        "status": "L1_RETAINED_PENDING_L2_ADMISSION"
+      }
+    ],
+    "summary": {
+      "exact": 17,
+      "matched": 17,
+      "packages": 4,
+      "errata_listed": 17,
+      "pdr_internal": 5
+    },
+    "candidate_scope": {
+      "provider": "OpenOCD",
+      "target": "target/stm32h7x.cfg",
+      "driver": "stm32h7x",
+      "dev_id": "0x483",
+      "bank_base": "0x08000000",
+      "sector_bytes": 131072,
+      "program_word_bytes": 32,
+      "voltage_nominal_mv": 3300,
+      "scope": "source-only candidate, main user flash only; no runtime execution or hardware authority",
+      "pending": [
+        "source byte/revision receipts or explicitly accepted reviewed-fact alternative",
+        "complete power-pin and supply sequencing profile",
+        "bounded E/P/V and protection policy for pinned programming route",
+        "formal provider record and registry admission"
+      ]
+    },
+    "raw_acquisition": {
+      "status": "PENDING_HOSTED_PROBE",
+      "local_attempt": "ST DS13313 PDF direct download failed; no hash inferred from indexed content"
+    },
+    "promoted_l2": 0,
+    "runtime_execution_authorized": false
   }
 }

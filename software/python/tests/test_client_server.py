@@ -15,7 +15,7 @@ from plasma_core.protocol import PROTOCOL_VERSION, Frame, encode_frame
 from plasma_server.server import PlasmaServer
 from plasma_server.site_manager import SiteManager
 
-from tests.helpers import make_config, reserved_client
+from tests.helpers import cid, make_config, reserved_client
 from tests.test_mock_programming_operations import reserved_request
 
 
@@ -277,6 +277,24 @@ class ClientServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.server.manager.output.job_directory(second.job_id).exists())
         self.assertEqual(len(self.server.manager.registry.all()), 1)
 
+    async def test_job_id_outside_admission_window_is_never_enqueued(self):
+        import datetime
+        client = await self.start_server(enabled_sites=1)
+        now = datetime.datetime.now(datetime.timezone.utc)
+        cases = {"EXPIRED": (now - datetime.timedelta(hours=1)).strftime("job-%Y%m%d-%H%M%S-0123abcd"),
+                 "FUTURE": (now + datetime.timedelta(hours=1)).strftime("job-%Y%m%d-%H%M%S-0123abcd"),
+                 "NON_CANONICAL": "job-1"}
+        for reason, job_id in cases.items():
+            request = reserved_request(self.server.manager, JobRequest(
+                site_id=1, operation=Operation.ERASE, job_id=job_id))
+            admission = (await client.start_many([request]))["admissions"][0]
+            self.assertFalse(admission["accepted"])
+            self.assertTrue(admission["not_enqueued"])
+            self.assertEqual(admission["error"]["error_code"], ErrorCode.INVALID_ARGUMENT.value)
+            self.assertEqual(admission["error"]["context"]["job_id_admission"], reason)
+            self.assertFalse(self.server.manager.output.job_directory(job_id).exists())
+        self.assertEqual(self.server.manager.registry.all(), [])
+
     async def test_receipt_cleanup_keeps_replay_protection_after_restart(self):
         import json
         import time
@@ -421,7 +439,7 @@ class ClientServerTests(unittest.IsolatedAsyncioTestCase):
         request = JobRequest(
             site_id=1,
             operation=Operation.ERASE,
-            job_id="network-cancel-job",
+            job_id=cid("network-cancel-job"),
         )
         submission = asyncio.create_task(client.submit(request))
         for _ in range(100):
@@ -440,10 +458,10 @@ class ClientServerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_job_status_by_id(self) -> None:
         client = await self.start_server(enabled_sites=1)
-        request = JobRequest(site_id=1, operation=Operation.ERASE, job_id="status-job")
+        request = JobRequest(site_id=1, operation=Operation.ERASE, job_id=cid("status-job"))
         await client.submit(request)
-        response = await client.status(job_id="status-job")
-        self.assertEqual(response["job"]["job_id"], "status-job")
+        response = await client.status(job_id=cid("status-job"))
+        self.assertEqual(response["job"]["job_id"], cid("status-job"))
         self.assertEqual(response["job"]["site_id"], 1)
         self.assertEqual(response["job"]["state"], "success")
 
@@ -592,3 +610,137 @@ class OutcomeRetentionTests(unittest.TestCase):
         self.assertEqual([p.name for p in restarted.job_directory("crash").iterdir()], ["retired-receipt.json"])
         restarted.acknowledge_evidence("ppu", 1, "crash", verified_outcome="PASS",
             safe_off_verified=True, debug_evidence_sha256="d" * 64)
+
+    # --- PERF-04-03: bounded timestamp replay protection -------------------
+
+    def cid(self, offset_s=0, suffix="0123abcd", at=None):
+        import datetime
+        stamp = datetime.datetime.fromtimestamp((self.now if at is None else at) + offset_s,
+                                                tz=datetime.timezone.utc)
+        return stamp.strftime("job-%Y%m%d-%H%M%S-") + suffix
+
+    def rejected(self, job_id, **kwargs):
+        with self.assertRaises(PlasmaError) as caught:
+            self.output.check_job_admission(job_id, **kwargs)
+        self.assertEqual(caught.exception.code, ErrorCode.INVALID_ARGUMENT)
+        return caught.exception.context["job_id_admission"]
+
+    def test_admission_window_expired_future_midnight_and_legacy(self):
+        import datetime
+        from plasma_core.models import new_job_id, job_id_timestamp
+        admit = self.output.check_job_admission
+        for offset in (0, -899, 299):
+            admit(self.cid(offset), now=self.now)
+        self.assertEqual(self.rejected(self.cid(-901), now=self.now), "EXPIRED")
+        self.assertEqual(self.rejected(self.cid(301), now=self.now), "FUTURE")
+        # Same second, distinct random suffix: both admissible (exact IDs differ).
+        admit(self.cid(0, "aaaaaaaa"), now=self.now)
+        admit(self.cid(0, "bbbbbbbb"), now=self.now)
+        # Midnight: the full UTC timestamp is compared, never a day bucket.
+        midnight = datetime.datetime(2026, 12, 7, tzinfo=datetime.timezone.utc).timestamp()
+        admit(self.cid(-1, at=midnight), now=midnight + 5)
+        admit(self.cid(+1, at=midnight), now=midnight - 5)
+        self.assertEqual(self.rejected(self.cid(-1, at=midnight), now=midnight + 901), "EXPIRED")
+        # Non-canonical IDs: only the trusted root Package Action keeps them.
+        for legacy in ("job-1", "0" * 32, "job-20261340-000000-0123abcd",
+                       "job-20261206-000000-0123ABCD", "job-٢٠٢٦١٢٠٦-000000-0123abcd"):
+            self.assertEqual(self.rejected(legacy, now=self.now), "NON_CANONICAL")
+        admit("0" * 32, legacy=True, now=self.now)
+        produced = new_job_id()
+        self.assertEqual(len(produced), 28)
+        self.assertIsNotNone(job_id_timestamp(produced))
+
+    def test_floor_prunes_only_confirmed_records_across_rollback_and_restart(self):
+        import json
+        from plasma_core.job_logging import OutputManager, REPLAY_FLOOR_FILE, replay_record_pruned
+        old, unacked, pressured = self.cid(-8 * 86400, "00000001"), self.cid(-8 * 86400, "00000002"), self.cid(-100, "00000003")
+        self.receipt(old, age=8)
+        self.receipt(unacked, state="failed", age=60, ack=False)
+        self.receipt("legacy-old", age=8)
+        self.receipt(pressured, age=0)
+        self.output.max_receipts = 2
+        self.output.maintain_receipts(admission=True, now=self.now)  # pressure: tombstone in window
+        self.assertTrue((self.output.root / pressured / "retired-receipt.json").exists())
+        self.output.check_job_admission(self.cid(0, "00000004"), now=self.now)  # newest agreed ID
+        self.output.maintain_receipts(now=self.now)
+        floor = json.loads((self.output.root / REPLAY_FLOOR_FILE).read_text())["replay_floor_utc"]
+        self.assertEqual(floor, int(self.now) - 900)
+        self.assertFalse((self.output.root / old).exists())  # ACKed + below floor: gone
+        self.assertTrue((self.output.root / pressured / "retired-receipt.json").exists())  # in window
+        self.assertTrue((self.output.root / unacked / "result.json").exists())  # protected evidence
+        self.assertTrue((self.output.root / "legacy-old" / "retired-receipt.json").exists())  # permanent
+        # Historical replay, then PPU clock rollback and restart: never re-admitted.
+        self.assertEqual(self.rejected(old, now=self.now), "BELOW_REPLAY_FLOOR")
+        restarted = OutputManager(self.output.root)
+        restarted.maintain_receipts(now=self.now - 8 * 86400)  # rollback never lowers the floor
+        with self.assertRaises(PlasmaError) as caught:
+            restarted.check_job_admission(old, now=self.now - 8 * 86400)
+        self.assertEqual(caught.exception.context["job_id_admission"], "BELOW_REPLAY_FLOOR")
+        self.assertEqual(restarted.replay_floor(), floor)
+        # Status/Receipt/ACK of the pruned ID stay coherent: 410 and idempotent ACK.
+        self.assertTrue(replay_record_pruned(restarted.root, old))
+        with self.assertRaisesRegex(ValueError, "expired"):
+            restarted.terminal_receipt(old)
+        restarted.acknowledge_evidence("ppu", 1, old, verified_outcome="PASS",
+            safe_off_verified=True, debug_evidence_sha256="d" * 64)  # lost-ACK retry
+        self.assertFalse((restarted.root / old).exists())
+        self.assertFalse(replay_record_pruned(restarted.root, unacked))
+        # Window passes the pressured tombstone: it is pruned after its ACK.
+        restarted.check_job_admission(self.cid(1000, "00000005"), now=self.now + 1000)
+        restarted.maintain_receipts(now=self.now + 1000)
+        self.assertFalse((restarted.root / pressured).exists())
+        self.assertTrue((restarted.root / unacked / "result.json").exists())
+
+    def test_lone_clock_jump_or_corrupt_floor_cannot_reopen_or_poison(self):
+        from plasma_core.job_logging import REPLAY_FLOOR_FILE
+        self.receipt(self.cid(0, "00000001"), age=0)
+        self.output.maintain_receipts(now=self.now + 365 * 86400)  # PPU-only forward jump
+        self.assertEqual(self.output.replay_floor(), int(self.now) - 900)
+        self.output.check_job_admission(self.cid(0, "00000002"), now=self.now)  # recovers
+        (self.output.root / REPLAY_FLOOR_FILE).write_text("{")
+        from plasma_core.job_logging import OutputManager
+        with self.assertRaises(PlasmaError) as caught:
+            OutputManager(self.output.root).check_job_admission(self.cid(0, "00000003"), now=self.now)
+        self.assertEqual(caught.exception.code, ErrorCode.INTERNAL_ERROR)  # fails closed
+
+    def test_crash_during_prune_resumes_and_keeps_rejecting(self):
+        import shutil
+        from unittest.mock import patch
+        from plasma_core.job_logging import OutputManager
+        old = self.cid(-8 * 86400)
+        self.receipt(old, age=8)
+        self.output.check_job_admission(self.cid(0, "00000002"), now=self.now)
+        with patch.object(shutil, "rmtree", side_effect=OSError("power loss")):
+            with self.assertRaises(OSError):
+                self.output.maintain_receipts(now=self.now)
+        self.assertTrue((self.output.root / (".pruned-" + old)).exists())
+        restarted = OutputManager(self.output.root)
+        restarted.maintain_receipts(now=self.now)
+        self.assertEqual([p.name for p in restarted.root.iterdir()], ["replay-floor.json"])
+        with self.assertRaises(PlasmaError):
+            restarted.check_job_admission(old, now=self.now)
+
+    def test_long_term_production_replay_storage_is_bounded(self):
+        """RP09: 14 simulated days of ACKed production; storage plateaus."""
+        self.output.pass_ttl_days = 1
+        self.output.max_receipts = 40  # capacity pressure creates in-window tombstones too
+        peak_dirs = peak_bytes = 0
+        admitted, base = [], self.now
+        for hour in range(14 * 24):
+            now = self.now = base + hour * 3600
+            for index in range(4):
+                job_id = self.cid(index, f"{hour:04x}{index:04x}", at=now)
+                self.output.check_job_admission(job_id, now=now)
+                self.output.maintain_receipts(admission=True, now=now)
+                self.receipt(job_id, age=0)
+                admitted.append(job_id)
+            self.output.maintain_receipts(now=now + 60)  # periodic maintenance
+            peak_dirs = max(peak_dirs, sum(1 for p in self.output.root.iterdir() if p.is_dir()))
+            if hour >= 48:
+                peak_bytes = max(peak_bytes, self.output.receipt_storage_bytes())
+        self.assertEqual(len(admitted), 1344)
+        self.assertLessEqual(peak_dirs, 44)  # live cap + one window of tombstones
+        self.assertLess(peak_bytes, 44 * 16384)
+        for job_id in admitted[:-44]:  # every forgotten ID is still refused
+            self.assertIn(self.rejected(job_id, now=base + 14 * 86400),
+                          {"BELOW_REPLAY_FLOOR", "EXPIRED"})

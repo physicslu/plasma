@@ -88,6 +88,8 @@ class MultiplexGateway(FakeGateway):
         self.job_kwargs = kwargs
         self.jobs = {}
         self.reject_sites = set()
+        self.reject_error = {'error_code': 'E4002', 'error_type': 'SITE_DISABLED',
+                             'message': 'Site is disabled', 'recoverable': False}
         self.resource_reservation = None
         self.reservation_calls = []
         self.time_sync_calls = []
@@ -146,10 +148,7 @@ class MultiplexGateway(FakeGateway):
                     if job['site_id'] in self.reject_sites:
                         admissions.append({'site_id': job['site_id'], 'job_id': job['job_id'],
                                            'accepted': False, 'not_enqueued': True,
-                                           'error': {'error_code': 'E4002',
-                                                     'error_type': 'SITE_DISABLED',
-                                                     'message': 'Site is disabled',
-                                                     'recoverable': False,
+                                           'error': {**self.reject_error,
                                                      'site_id': job['site_id'],
                                                      'job_id': job['job_id']}})
                         continue
@@ -351,6 +350,20 @@ def test_shared_command_rejects_one_site_before_worker_queue(tmp_path):
     assert len(gateway.jobs) == len(gateway.posts) == 1
     assert list(gateway.jobs.values())[0].posts[0]["site_id"] == 2
     assert batch["units"][1]["attempts"][0]["reason"] == "JOB_SUBMISSION_REJECTED_BY_PPU"
+
+
+def test_job_id_admission_window_rejection_is_blocked_not_resent(tmp_path):
+    batches, workflow, gateways, _ = rig(tmp_path)
+    gateway = gateways["z2"]
+    gateway.reject_sites.add(3)
+    gateway.reject_error = {"error_code": "E1001", "error_type": "INVALID_ARGUMENT",
+                            "message": "job_id is outside the PPU admission window: FUTURE",
+                            "recoverable": True, "context": {"job_id_admission": "FUTURE"}}
+    started = batches.start_batch(with_start(workflow, [one("z2", 2, 3)]))
+    batch = batches.status_batch(started["batch"]["batch_id"])["batch"]
+    assert units_of(batch)[1][2] == "BLOCKED"
+    assert batch["units"][1]["attempts"][0]["reason"] == "PPU_JOB_ID_ADMISSION_WINDOW"
+    assert len(gateway.posts) == 1  # one submission, never resent
 
 
 def test_contradictory_admission_is_unknown_without_harming_peer(tmp_path):
