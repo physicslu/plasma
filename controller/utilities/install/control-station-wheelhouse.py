@@ -221,6 +221,7 @@ ENGINEERING_ONLY_MODULES = (
     "plasma_web/nxp_manufacturer_device_evidence.py",
     "plasma_web/nxp_mcxa_route_evidence.py",
     "plasma_web/nxp_s12xe_route_evidence.py",
+    "plasma_web/nxp_mpc5602d_route_evidence.py",
     "plasma_web/openocd_provider_registry.py",
     "plasma_web/physical_compatibility.py",
     "plasma_web/route_evidence_admission.py",
