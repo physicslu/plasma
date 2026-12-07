@@ -218,14 +218,14 @@ module multi_protocol_native_tb;
         end
         fail($sformatf("site%0d UART TX timeout mask=%02h",s,mask));
     endtask
-    task automatic uart_send(input int s, input byte unsigned data[]);
+    task automatic uart_send(input int s, input byte unsigned data[], input bit wait_complete = 0);
         logic [31:0] u = uart_base(s) + 'h1000;
         foreach (data[i]) begin
             if (i % 16 == 0)
                 uart_wait_tx(s,32'h20);
             wr(u, {24'h0, data[i]});
         end
-        uart_wait_tx(s,32'h40);
+        if (wait_complete) uart_wait_tx(s,32'h40);
     endtask
     task automatic uart_receive(input int s, input int n, output byte unsigned got[$],
                                 input logic [7:0] err_mask = 8'h1E, output logic [7:0] lsr_or);
@@ -451,7 +451,7 @@ module multi_protocol_native_tb;
             uart.clear();
             uart.armed = 1'b1;
             fork
-                uart_send(S, tx);
+                uart_send(S, tx, 1);
                 foreach (rx[i]) uart.send(rx[i], 1'b0, 1'b0, gap_bits);
                 uart_receive(S, rx.size(), got, 8'h9E, lsr);
             join
@@ -488,7 +488,7 @@ module multi_protocol_native_tb;
             uart_peer_config(baud, divisor, 8, 0, 0);
             uart.clear(); uart.armed = 1;
             fork
-                uart_send(S, '{8'h55});
+                uart_send(S, '{8'h55}, 1);
                 begin
                     @(negedge pads[S][2]); first_edge = $realtime; last_edge = first_edge;
                     repeat (9) begin
@@ -523,7 +523,7 @@ module multi_protocol_native_tb;
             // Zero payloads expose the start-to-start frame duration; the
             // second falling edge is the next start (all data bits zero).
             fork
-                uart_send(S, '{8'h00,8'h00});
+                uart_send(S, '{8'h00,8'h00}, 1);
                 begin
                     @(negedge pads[S][2]); first_start = $realtime;
                     @(negedge pads[S][2]); next_start = $realtime;
