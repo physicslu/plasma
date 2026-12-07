@@ -34,8 +34,11 @@ class C5HostLoaderGuard:
         s12xe = sum((r.vendor, r.family) == ("NXP", "S12XE") for r in catalog.records)
         if s12xe:
             admitted_nxp_s12xe_programming_routes(catalog)
+        s32k146 = sum(r.vendor == "NXP" and r.family == "S32K146" and r.mapping_status == "mapped"
+                      and r.target_config == "tcl/target/s32k.cfg" for r in catalog.records)
         if (catalog.status != "production"
-                or catalog.size != 4870 + admitted_microchip_phase1_count(catalog) + s12xe or
+                or catalog.size != 4870 + admitted_microchip_phase1_count(catalog) + s12xe + s32k146 or
+                s32k146 not in {0, 22} or
                 sum(r.vendor == "STMicroelectronics" for r in catalog.records) != 4629 or
                 sum(r.vendor == "NXP" and r.family == "KL25" for r in catalog.records) != 12 or
                 sum(r.vendor == "NXP" and r.family == "MCX" and

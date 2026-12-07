@@ -300,6 +300,14 @@
       "row_count": 286,
       "git_blob_sha": "8b78d5b94db7fff0ee319d61815c49b827d37eda",
       "sha256": "907eea3a559d1c3b916d54951c185a37a270de401709d2993915783cdaf84249"
+    },
+    {
+      "manufacturer": "NXP",
+      "family": "S32K146",
+      "path": "../research/nxp-s32k146-22-commercial-l1-v1.csv",
+      "row_count": 22,
+      "git_blob_sha": "238c4e6341c3a378b2f3c432d6e145eb5f6d6762",
+      "sha256": "ca945717f3d32fcea496cfea02d1b79b356d1a62bd8b79cffd891d0485d7b051"
     }
   ]
 }
