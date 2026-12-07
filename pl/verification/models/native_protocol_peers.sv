@@ -13,7 +13,7 @@ module plasma_uart_peer (
     int  data_bits = 8;
     bit  parity_en = 1'b0;
     bit  parity_even = 1'b0;
-    int  stop_bits = 1;
+    real stop_bits = 1.0;
     bit  armed = 1'b0;
     byte unsigned rx_q[$];
     int  framing_errors = 0;
@@ -49,7 +49,7 @@ module plasma_uart_peer (
     end
 
     task automatic send(input byte unsigned b, input bit bad_stop = 1'b0,
-                        input bit bad_parity = 1'b0);
+                        input bit bad_parity = 1'b0, input real gap_bits = 2.0);
         tx_q = 1'b0;
         #(bit_ns);
         for (int i = 0; i < data_bits; i++) begin
@@ -63,7 +63,7 @@ module plasma_uart_peer (
         tx_q = !bad_stop;
         #(bit_ns * stop_bits);
         tx_q = 1'b1;
-        #(bit_ns * 2.0);
+        #(bit_ns * gap_bits);
     endtask
 
     task automatic clear();
