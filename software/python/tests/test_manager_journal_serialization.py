@@ -235,10 +235,8 @@ def test_rotation_at_startup_date_size_and_request_never_splits_a_record(tmp_pat
         log.sync({"run": {"r1": run("r1", state="running", blob=big + str(index))}})
     names = [p.name for p in log_files(log.directory)]
     assert names[-1].startswith("20261208_000001_")                 # same-second collision
-    huge = "z" * (pl.MIN_MAX_FILE_BYTES * 2)                         # larger than a whole file
-    log.sync({"run": {"r1": run("r1", state="running", blob=huge)}})
     assert log.rotate("manual") not in names
-    assert all(path.stat().st_size <= 3 * pl.MIN_MAX_FILE_BYTES + 4096
+    assert all(path.stat().st_size <= pl.MIN_MAX_FILE_BYTES
                for path in log_files(log.directory))
     for path in log_files(log.directory):
         for line in path.read_bytes().splitlines():
@@ -247,7 +245,62 @@ def test_rotation_at_startup_date_size_and_request_never_splits_a_record(tmp_pat
     assert {"DATE", "SIZE", "MANUAL", "STARTUP"} <= {r.split(" · ")[1] for r in reasons}
     log.close()
     again = opened(tmp_path, clock)
-    assert again.entities("run")["r1"]["blob"] == huge
+    assert again.entities("run")["r1"]["blob"] == big + "3"
+
+
+@pytest.mark.parametrize("separate_records", [False, True])
+def test_configured_limit_refuses_oversized_atomic_commit(tmp_path, separate_records):
+    log = opened(tmp_path)
+    log.update_settings({"max_file_bytes": pl.MIN_MAX_FILE_BYTES})
+    log.sync({"run": {"old": run("old")}})
+    before = log.entities("run")
+    blob = "x" * (pl.MIN_MAX_FILE_BYTES * 3 // 5)
+    new_runs = {"old": run("old")}
+    if separate_records:
+        new_runs.update({"r1": run("r1", blob=blob), "r2": run("r2", blob=blob)})
+    else:
+        new_runs["r1"] = run("r1", blob=blob * 2)
+    with pytest.raises(pl.ProductionLogError) as caught:
+        log.sync({"run": new_runs})
+    assert caught.value.code == "PRODUCTION_LOG_FILE_LIMIT"
+    assert log.entities("run") == before
+    assert log.admission_refusal() == caught.value.code
+    assert all(path.stat().st_size <= pl.MIN_MAX_FILE_BYTES for path in log_files(log.directory))
+    log.close()
+    assert opened(tmp_path).entities("run") == before
+
+
+def test_lower_limit_cannot_strand_recovery_checkpoint(tmp_path):
+    log = opened(tmp_path)
+    log.sync({"run": {"r1": run("r1", blob="x" * (2 * pl.MIN_MAX_FILE_BYTES))}})
+    before = log.entities("run")
+    with pytest.raises(ValueError, match="recovery checkpoint"):
+        log.update_settings({"max_file_bytes": pl.MIN_MAX_FILE_BYTES})
+    assert log.max_file_bytes == pl.DEFAULT_MAX_FILE_BYTES
+    assert log.failure() is None
+    log.close()
+    again = opened(tmp_path)
+    assert again.max_file_bytes == pl.DEFAULT_MAX_FILE_BYTES
+    assert again.entities("run") == before
+
+
+def test_head_removed_during_fsync_never_publishes_commit(tmp_path, monkeypatch):
+    log = opened(tmp_path)
+    log.sync({"run": {"r1": run("r1")}})
+    old_state = log.entities("run")
+    real_fsync = os.fsync
+
+    def unlink_head(fd):
+        (log.directory / pl.HEAD_NAME).unlink()
+        real_fsync(fd)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(pl.os, "fsync", unlink_head)
+        with pytest.raises(pl.ProductionLogError) as caught:
+            log.sync({"run": {"r1": run("r1", outcome="PASS")}})
+    assert caught.value.code == "PRODUCTION_LOG_HEAD_CHANGED"
+    assert log.entities("run") == old_state
+    assert log.admission_refusal() == caught.value.code
 
 
 def test_collision_suffix_and_clock_rollback_keep_names_ordered(tmp_path):

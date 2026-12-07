@@ -14,8 +14,8 @@ One append-only JSONL source on the Controller host serves three uses:
 
 Files are ``YYYYMMDD_HHMMSS.jsonl`` (UTC, ``_NN`` on a same-second collision)
 and rotate at Manager startup, at the UTC date boundary, at the configured
-size (default 64 MiB) or on request. A record is never split; a record
-larger than the limit is written alone in a new file. Nothing is deleted
+size (default 64 MiB) or on request. Records and atomic groups are never
+split; a checkpoint or commit that cannot fit is refused. Nothing is deleted
 automatically: a user may delete a closed file that no recovery or unresolved
 transaction depends on.
 
@@ -673,13 +673,30 @@ class ProductionLog:
     def update_settings(self, values: Mapping[str, Any]) -> dict[str, Any]:
         validated = self._validate_settings(values)
         with self._lock:
+            self.verify_durable()
             merged = {"max_file_bytes": self.max_file_bytes,
                       "min_free_bytes": self.min_free_bytes, **validated}
+            notice = self._notice("USR", "INFO", "LOG SETTINGS · max file "
+                                  f"{merged['max_file_bytes']} B · reserve {merged['min_free_bytes']} B")
+            if merged["max_file_bytes"] < self.max_file_bytes:
+                # Refuse an unusable lower limit before persisting settings.
+                # Preview with the longest valid name and full UTC precision.
+                now = self.clock().replace(microsecond=999999)
+                checkpoint = self._checkpoint_records(
+                    "99999999_999999_999999.jsonl", "settings",
+                    previous="99999999_999999_999999.jsonl",
+                    max_file_bytes=merged["max_file_bytes"])
+                frames = self._frame(checkpoint, now, account=False)
+                notice_frames = self._frame([notice], now, account=False,
+                                            first_seq=self._seq + len(frames) + 1)
+                if sum(len(line) for line, _ in frames + notice_frames) > merged["max_file_bytes"]:
+                    raise ValueError("max_file_bytes cannot hold the recovery checkpoint and settings record")
             _atomic_write(self.directory / SETTINGS_NAME, _dumps(merged) + b"\n")
             self.max_file_bytes = merged["max_file_bytes"]
             self.min_free_bytes = merged["min_free_bytes"]
-            self._commit([self._notice("USR", "INFO", "LOG SETTINGS · max file "
-                                       f"{self.max_file_bytes} B · reserve {self.min_free_bytes} B")])
+            if self._size > self.max_file_bytes:
+                self.rotate("settings")
+            self._commit([notice])
         return self.settings()
 
     # ------------------------------------------------------------ admission
@@ -726,13 +743,16 @@ class ProductionLog:
             if self._failure is not None:
                 raise ProductionLogError(self._failure, "production log failure is latched")
             self._check_active(self._size, unchanged=True)
-            try:
-                if self._file_stamp(os.stat(self.directory / HEAD_NAME,
-                                             follow_symlinks=False)) != self._head_stamp:
-                    raise OSError("HEAD was changed or replaced")
-            except OSError as exc:
-                self._failure = "PRODUCTION_LOG_HEAD_CHANGED"
-                raise ProductionLogError(self._failure, str(exc)) from exc
+            self._check_head()
+
+    def _check_head(self) -> None:
+        try:
+            if self._file_stamp(os.stat(self.directory / HEAD_NAME,
+                                         follow_symlinks=False)) != self._head_stamp:
+                raise OSError("HEAD was changed or replaced")
+        except OSError as exc:
+            self._failure = "PRODUCTION_LOG_HEAD_CHANGED"
+            raise ProductionLogError(self._failure, str(exc)) from exc
 
     def admission_refusal(self) -> str | None:
         """Why new work must not start now, or None (capacity protection)."""
@@ -944,8 +964,7 @@ class ProductionLog:
             self._failure = "PRODUCTION_LOG_RECORD_TOO_LARGE"
             raise ProductionLogError(self._failure, "a record exceeds the hard record limit")
         size = sum(len(line) for line, _ in frames)
-        effective = max(self.max_file_bytes, 2 * self._checkpoint_bytes)
-        if self._size > self._checkpoint_bytes and self._size + size > effective:
+        if self._size > self._checkpoint_bytes and self._size + size > self.max_file_bytes:
             self.rotate("size")
             frames = self._frame(records + self._index_records(ledger_records), now)
         return self._write(frames)
@@ -1005,11 +1024,12 @@ class ProductionLog:
                                          else {"set": {"files": files + [self._file]}})})
         return index_records
 
-    def _frame(self, records: list[dict[str, Any]], now: datetime
+    def _frame(self, records: list[dict[str, Any]], now: datetime, *,
+               account: bool = True, first_seq: int | None = None
                ) -> list[tuple[bytes, dict[str, Any]]]:
         """``(line, record)`` per record: serialized once, applied as written."""
         at = now.isoformat()
-        first = self._seq + 1
+        first = self._seq + 1 if first_seq is None else first_seq
         count = len(records)
         frames = []
         for offset, record in enumerate(records):
@@ -1017,10 +1037,19 @@ class ProductionLog:
             if count > 1:
                 framed["group"] = [first, count]
             frames.append((_dumps(framed) + b"\n", framed))
-        self.stats["serialized_bytes"] += sum(len(line) for line, _ in frames)
+        if account:
+            self.stats["serialized_bytes"] += sum(len(line) for line, _ in frames)
         return frames
 
     def _write(self, frames: list[tuple[bytes, dict[str, Any]]]) -> list[dict[str, Any]]:
+        if any(len(line) > MAX_RECORD_BYTES for line, _ in frames):
+            self._failure = "PRODUCTION_LOG_RECORD_TOO_LARGE"
+            raise ProductionLogError(self._failure, "a record exceeds the hard record limit")
+        size = sum(len(line) for line, _ in frames)
+        if self._size + size > self.max_file_bytes:
+            self._failure = "PRODUCTION_LOG_FILE_LIMIT"
+            raise ProductionLogError(self._failure,
+                                     "checkpoint or atomic commit cannot fit within max_file_bytes")
         data = b"".join(line for line, _ in frames)
         assert self._fd is not None
         start = self._size
@@ -1043,6 +1072,8 @@ class ProductionLog:
         # An unlinked fd can accept write/fsync successfully. Verify the
         # directory entry before publishing this commit to the working set.
         self._active_stamp = self._check_active(start + len(data), unchanged=False)
+        if self._head_stamp is not None:
+            self._check_head()
         self.stats["write_calls"] += 1
         self.stats["fsync_calls"] += 1
         self.stats["bytes_written"] += len(data)
@@ -1096,6 +1127,23 @@ class ProductionLog:
             return name
         raise ProductionLogError("PRODUCTION_LOG_NAME_EXHAUSTED", stamp)
 
+    def _checkpoint_records(self, name: str, reason: str, *,
+                            previous: str | None,
+                            max_file_bytes: int | None = None) -> list[dict[str, Any]]:
+        entity_count = sum(len(table) for table in self._state.values())
+        records: list[dict[str, Any]] = [{
+            "kind": "checkpoint", "category": "SYS", "severity": "INFO",
+            "message": f"LOG FILE {name} · {reason.upper()} · checkpoint {entity_count} entities",
+            "data": {"schema": SCHEMA, "reason": reason,
+                     "previous_file": previous,
+                     "entities": entity_count, "max_file_bytes": (
+                         self.max_file_bytes if max_file_bytes is None else max_file_bytes)}}]
+        for kind in ENTITY_KINDS:
+            for key, value in self._state.get(kind, {}).items():
+                records.append({"kind": kind, "key": key, "op": "put", "data": value,
+                                "checkpoint": True})
+        return records
+
     def rotate(self, reason: str = "manual") -> str:
         """Close the active file; open a new one that starts with a checkpoint."""
         with self._lock:
@@ -1116,16 +1164,7 @@ class ProductionLog:
             self._close_file()
             self._fd, self._file, self._size, self._checkpoint_bytes = fd, name, 0, 0
             self._active_stamp = self._check_active(0, unchanged=False)
-            entity_count = sum(len(table) for table in self._state.values())
-            records: list[dict[str, Any]] = [{
-                "kind": "checkpoint", "category": "SYS", "severity": "INFO",
-                "message": f"LOG FILE {name} · {reason.upper()} · checkpoint {entity_count} entities",
-                "data": {"schema": SCHEMA, "reason": reason, "previous_file": previous,
-                         "entities": entity_count, "max_file_bytes": self.max_file_bytes}}]
-            for kind in ENTITY_KINDS:
-                for key, value in self._state.get(kind, {}).items():
-                    records.append({"kind": kind, "key": key, "op": "put", "data": value,
-                                    "checkpoint": True})
+            records = self._checkpoint_records(name, reason, previous=previous)
             state = self._state
             self._state = {}
             try:

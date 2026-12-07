@@ -112,8 +112,14 @@ A new file is started on:
 - a commit that would exceed `max_file_bytes` (default 64 MiB, configurable
   from 1 MiB to 4 GiB);
 - an explicit user request (`POST .../rotate`);
-- an active file found changed behind the writer (size mismatch), so the
-  writer never appends after unknown bytes.
+- lowering the configured limit when the active file already exceeds it.
+
+An externally changed, missing or replaced active file or HEAD is **not**
+a rotation trigger. Verify the named file's identity and metadata before
+writing, after fsync and before evidence ACK; latch the failure instead of
+creating a checkpoint that conceals lost evidence. The Manager-owned
+directory must not be edited externally; these boundary checks cannot
+prevent arbitrary deletion after a check.
 
 Rotation never happens per Batch, Cycle or Job. A record is never split
 across files. A single record larger than 256 MiB is refused, and the log
@@ -121,9 +127,15 @@ then latches a failure.
 
 Every new file begins with a **checkpoint group**: one `put` for each live
 entity, which is the minimal Recovery Index. Only after that group is durable
-is `HEAD.json` atomically repointed to the new file. The effective size limit
-is `max(max_file_bytes, 2 × checkpoint size)`, so a large working set cannot
-make a file rotate on every commit. File names are UTC; same-second names get
+is `HEAD.json` atomically repointed to the new file. The configured size
+limit is hard for newly written files: if a complete checkpoint or atomic
+commit cannot fit, fail closed with `PRODUCTION_LOG_FILE_LIMIT` instead
+of splitting a commit or silently increasing the cap. Refuse a lower
+setting that cannot hold the current checkpoint and settings notice;
+previously written files are not truncated when the limit is lowered.
+If an unusually large recovery set or legacy migration cannot fit, keep
+the previous durable state and source evidence and reconcile or choose
+a sufficient explicit limit before restarting. File names are UTC; same-second names get
 `_01`, `_02`, … and order numerically, so `_100` follows `_99`. A clock that
 moved backwards never produces a name that sorts before the newest existing
 file.
@@ -165,16 +177,19 @@ an empty history.
 
 If free space in the log directory is below `min_free_bytes` (default
 256 MiB), or the log has latched a write failure (ENOSPC, EIO, rotation
-failure), **new** work is refused:
+failure, configured file limit, or external file damage), **new** work is refused:
 
 - `POST /api/programming/starts` and Batch admission return `507
   production_log_storage_unavailable`;
 - an admitted Batch's next dispatch ends
   `PRODUCTION_LOG_STORAGE_LOW_NOTHING_SUBMITTED`.
 
-In-flight transactions keep writing their evidence into the reserve. A failed
-write is truncated back to the previous size, so no torn record remains, and
-the latch stays until restart, as with the old journal failure latch.
+In-flight transactions may write evidence into the free-space reserve when
+only the admission threshold is reached. A hard file-limit or observed
+external-damage failure refuses further commits and evidence ACK; an
+unpersisted result must not authorize PPU cleanup. A failed append attempts
+to truncate back to its previous size. The latch stays until restart and
+reconciliation, as with the old journal failure latch.
 
 ## 8. Console (EMode and PMode)
 
