@@ -1837,6 +1837,8 @@ class MMIOResourceAdmissionTests(unittest.TestCase):
                                  if name == "axi-iic" and site in (1, 2)
                                  else "site-owner-spi"
                                  if name == "quad-spi" and site in (1, 2)
+                                 else "site-owner-uart"
+                                 if name == "uart16550" and site in (1, 2)
                                  else "register-diagnostic")
                 self.assertEqual(bool(item[4]), name == "pin-router")
 
@@ -2011,6 +2013,29 @@ class UniversalImageResourceAdmissionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             with patch.object(guard, "OWNER_DIR", Path(folder)):
                 (Path(folder) / "spi-site1-admission").write_text("pending")
+                self.assertEqual(guard.site_admission_records(), {1})
+
+    def test_ip4c_uart_resource_and_record_isolation(self):
+        release = self.parse(self.candidate())
+        self.assertEqual(guard.site_uart(release, 1),
+                         (0x43100000, 0x43400000, 0x5400))
+        self.assertEqual(guard.site_windows(release, 2, protocol="uart"),
+                         ((0x43110000, 0x43120000), (0x43410000, 0x43420000)))
+        with patch.object(guard, "_site_record", return_value={"_protocol": "uart"}):
+            self.assertIsNone(guard._devmem_unproven(
+                "7", [(0x43110000, 0x10000), (0x43410000, 0x10000)],
+                {"7": 2}, release))
+            self.assertEqual(guard._devmem_unproven(
+                "7", [(0x43100000, 0x10000)], {"7": 2}, release),
+                ("MAPPING_OUTSIDE_SITE_PAGE", "MAPS"))
+        for site in (3, 4):
+            with self.assertRaisesRegex(guard.TargetSafetyDenied, "SITE_UART_DENIED"):
+                guard.site_uart(release, site)
+        with self.assertRaisesRegex(guard.TargetSafetyDenied, "SITE_UART_DENIED"):
+            guard.site_uart(self.parse(self.candidate(n=2, mask=1)), 1)
+        with tempfile.TemporaryDirectory() as folder:
+            with patch.object(guard, "OWNER_DIR", Path(folder)):
+                (Path(folder) / "uart-site1-admission").write_text("pending")
                 self.assertEqual(guard.site_admission_records(), {1})
 
     def test_iic_record_blocks_reload_and_same_site_admission(self):

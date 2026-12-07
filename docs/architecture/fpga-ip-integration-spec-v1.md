@@ -156,3 +156,41 @@ Profile identity/Plan, not an independent runtime override. Device-specific
 frequency and electrical applicability remain separately qualified; do not
 promote IC support or modify Catalog. Initial source implementation only;
 CI, actual XSim and integration evidence remain pending.
+
+
+## IP-4C.1 — UART programmable configuration (Gate 1 approved 2026-12-07)
+
+XC7Z020/PYNQ-Z2 Universal four-Site; reuse AMD AXI UART 16550 v2.0,
+48 MHz external XIN and 100 MHz AXI. D01–D08: vendor register/clock review,
+immutable configuration, bounded PS transport, same-Site Root/MMIO and
+Pin Router session, bound settings, CDC/STA, actual AMD native V1–V3 and
+routed FPGA build/CI/preflight. No XC7Z010, Codex, deployment, physical
+operation, additional gate, bootloader algorithm or Catalog qualification.
+
+[PG143 register space](https://docs.amd.com/r/en-US/pg143-axi-uart16550/Register-Space)
+and [XIN](https://docs.amd.com/r/en-US/pg143-axi-uart16550/XIN-Clock):
+external XIN <= AXI/2; integer divisor = 48 MHz/(16*baud). Candidate
+requested baud/divisor: 9600/313, 19200/156, 38400/78, 57600/52,
+115200/26, 230400/13, 500000/6, 750000/4, 1000000/3; admission
+error <=2%, not a DUT electrical tolerance guarantee. Data bits 5–8,
+none/odd/even parity, legal 1/1.5/2 stop bits, FIFO triggers 1/4/8/14.
+No flow control or DMA. PG143 LCR stop setting changes TX duration;
+RX checks only the first stop bit. Readback DLAB/DLL/DLM/LCR/FCR, use
+TEMT rather than THRE alone for release, observe all destructive LSR
+errors. No reconfiguration of an active session.
+
+Production Batch binds one immutable UART Profile (same settings for every
+participating PPU/Site); independent hardware rates remain engineering
+coverage only. Initial UART transport source consumes exact bound fields;
+no unqualified UART bootloader Provider/production Catalog registration.
+Root Site 1/2 candidate UART resources are the existing 64 KiB windows,
+same-Site Pin Router ABI 2, fixed route 0x5400 (pad2 TX/pad3 RX, matching
+native test peers). Configure with disconnected route, then acquire
+native lease. No new privileges, direct hardware invocation or Site 3/4
+programming admission. Pending or unknown admission records block reload
+and subsequent Site use; no blind revoke. Native FIFO simulation cannot
+prove Linux polling scheduling at 1 Mbaud; physical throughput NOT_RUN.
+
+Retain actual routed UART XIN CDC-11 findings until their structure,
+independence and timing are reviewed; no blanket waiver or false path.
+All new source/driver/native/routed acceptance initially NOT_RUN.
