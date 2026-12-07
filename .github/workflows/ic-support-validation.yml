@@ -78,16 +78,6 @@ jobs:
         run: python data/ic-support/test_stm32h7_classic_qualification_staging.py
       - name: Replay STM32H7 single-bank source audit
         run: python data/ic-support/test_stm32h7_single_bank_source_audit.py
-      - name: Acquire H7 LDO official source receipts (temporary research only)
-        if: github.event_name == 'pull_request' && github.event.pull_request.number == 1662
-        timeout-minutes: 6
-        run: |
-          if ! command -v pdftotext >/dev/null 2>&1; then
-            timeout 120s sudo -n apt-get update
-            timeout 120s sudo -n apt-get install -y --no-install-recommends poppler-utils
-          fi
-          pdftotext -v
-          python data/ic-support/research/capture_stm32h7_early_ldo_sources.py
       - name: Validate reusable ARMv7 Engine and route evidence
         env:
           GH_TOKEN: ${{ github.token }}

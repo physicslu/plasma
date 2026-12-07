@@ -16780,6 +16780,461 @@
       "notes": "All six PDFs downloaded from official ST HTTPS endpoints and hashed in hosted CI. The first acquisition could not inspect cover revision because pdftotext was absent. These are raw-byte observations, not approved source locks. Repeat against identical SHA256 and byte length before accepting cover revision."
     },
     "promoted_l2": 0,
-    "runtime_execution_authorized": false
+    "runtime_execution_authorized": false,
+    "verified_document_lock": {
+      "status": "BYTE_AND_COVER_REVISION_VERIFIED",
+      "origin_head": "59e0c6e5b6186febb507d2ace7f3956e322b7754",
+      "run_id": 47749450222,
+      "job_id": 146398678775,
+      "parser": "pdftotext 26.01.0",
+      "receipts": [
+        {
+          "byte_length": 3195081,
+          "document": "DS13313",
+          "expected_revision": 5,
+          "final_url": "https://www.st.com/resource/en/datasheet/stm32h723vg.pdf",
+          "matches_prior_bytes": true,
+          "observed_cover_revision_tokens": [
+            "DS13313 Rev 5"
+          ],
+          "sha256": "0a5bec4bfab75d44768e917943db1ffc8ebf7f291b6cdd2a17b8d1642e210492",
+          "status": "BYTE_AND_COVER_REVISION_OBSERVED",
+          "url": "https://www.st.com/resource/en/datasheet/stm32h723vg.pdf"
+        },
+        {
+          "byte_length": 3193664,
+          "document": "DS13314",
+          "expected_revision": 4,
+          "final_url": "https://www.st.com/resource/en/datasheet/stm32h733vg.pdf",
+          "matches_prior_bytes": true,
+          "observed_cover_revision_tokens": [
+            "DS13314 Rev 4"
+          ],
+          "sha256": "0519fe0c10ae8e2b0a053565274caadf39a8feef4f6adcccbacf3cbed5f47754",
+          "status": "BYTE_AND_COVER_REVISION_OBSERVED",
+          "url": "https://www.st.com/resource/en/datasheet/stm32h733vg.pdf"
+        },
+        {
+          "byte_length": 3581931,
+          "document": "DS13315",
+          "expected_revision": 5,
+          "final_url": "https://www.st.com/resource/en/datasheet/stm32h730ib.pdf",
+          "matches_prior_bytes": true,
+          "observed_cover_revision_tokens": [
+            "DS13315 Rev 5"
+          ],
+          "sha256": "e451215ff7a012070a18ee6212928d0a24eb91f4fb2bed6d678157fdbc5616c0",
+          "status": "BYTE_AND_COVER_REVISION_OBSERVED",
+          "url": "https://www.st.com/resource/en/datasheet/stm32h730ib.pdf"
+        },
+        {
+          "byte_length": 1493268,
+          "document": "AN5419",
+          "expected_revision": 3,
+          "final_url": "https://www.st.com/resource/en/application_note/dm00663674.pdf",
+          "matches_prior_bytes": true,
+          "observed_cover_revision_tokens": [
+            "AN5419 - Rev 3"
+          ],
+          "sha256": "94ab1c7d0ca0fae31f6227badfe48bc99c94d87516252bc7ebd5f38bc775ac30",
+          "status": "BYTE_AND_COVER_REVISION_OBSERVED",
+          "url": "https://www.st.com/resource/en/application_note/dm00663674.pdf"
+        },
+        {
+          "byte_length": 66309457,
+          "document": "RM0468",
+          "expected_revision": 3,
+          "final_url": "https://www.st.com/resource/en/reference_manual/dm00603761.pdf",
+          "matches_prior_bytes": true,
+          "observed_cover_revision_tokens": [
+            "RM0468 Rev 3"
+          ],
+          "sha256": "e93804cc95acbe39134b1e7cbca5a663d2d2a9607c62b1d140a922e5d180dcf9",
+          "status": "BYTE_AND_COVER_REVISION_OBSERVED",
+          "url": "https://www.st.com/resource/en/reference_manual/dm00603761.pdf"
+        },
+        {
+          "byte_length": 2041138,
+          "document": "ES0491",
+          "expected_revision": 9,
+          "final_url": "https://www.st.com/resource/en/errata_sheet/es0491-stm32h72xx73xx-device-errata-stmicroelectronics.pdf",
+          "matches_prior_bytes": true,
+          "observed_cover_revision_tokens": [
+            "ES0491 - Rev 9"
+          ],
+          "sha256": "7e66d68be3c7f6a98acf9dd88272e7dd477bed6fe9e6c7e5d50e29b92d8b51e3",
+          "status": "BYTE_AND_COVER_REVISION_OBSERVED",
+          "url": "https://www.st.com/resource/en/errata_sheet/es0491-stm32h72xx73xx-device-errata-stmicroelectronics.pdf"
+        }
+      ],
+      "verified": 6,
+      "qualification": false,
+      "notes": "Verified two independent hosted downloads agree in bytes and actual cover revision. Does not establish all sections reviewed or L2 eligibility."
+    },
+    "profile_candidate": {
+      "status": "REVIEWED_CANDIDATE_NOT_REGISTERED",
+      "provider": "OpenOCD",
+      "engine_commit": "5088db4c9154ca833c6d558381074b33672e127a",
+      "target_config": "target/stm32h7x.cfg",
+      "driver": "stm32h7x",
+      "device_id": "0x483",
+      "candidate_revision_ids": [
+        "0x1000",
+        "0x1001"
+      ],
+      "nominal_vdd_mv": 3300,
+      "raw_flash_size_register": "0x1FF1E880",
+      "profiles": [
+        {
+          "id": "h7-483-single-128k",
+          "flash_kib": 128,
+          "base": 134217728,
+          "end_exclusive": 134348800,
+          "sector_bytes": 131072,
+          "sector_count": 1,
+          "program_word_bytes": 32,
+          "sector_ranges": [
+            {
+              "index": 0,
+              "base": 134217728,
+              "size": 131072,
+              "snb": 0
+            }
+          ]
+        },
+        {
+          "id": "h7-483-single-512k",
+          "flash_kib": 512,
+          "base": 134217728,
+          "end_exclusive": 134742016,
+          "sector_bytes": 131072,
+          "sector_count": 4,
+          "program_word_bytes": 32,
+          "sector_ranges": [
+            {
+              "index": 0,
+              "base": 134217728,
+              "size": 131072,
+              "snb": 0
+            },
+            {
+              "index": 1,
+              "base": 134348800,
+              "size": 131072,
+              "snb": 1
+            },
+            {
+              "index": 2,
+              "base": 134479872,
+              "size": 131072,
+              "snb": 2
+            },
+            {
+              "index": 3,
+              "base": 134610944,
+              "size": 131072,
+              "snb": 3
+            }
+          ]
+        },
+        {
+          "id": "h7-483-single-1024k",
+          "flash_kib": 1024,
+          "base": 134217728,
+          "end_exclusive": 135266304,
+          "sector_bytes": 131072,
+          "sector_count": 8,
+          "program_word_bytes": 32,
+          "sector_ranges": [
+            {
+              "index": 0,
+              "base": 134217728,
+              "size": 131072,
+              "snb": 0
+            },
+            {
+              "index": 1,
+              "base": 134348800,
+              "size": 131072,
+              "snb": 1
+            },
+            {
+              "index": 2,
+              "base": 134479872,
+              "size": 131072,
+              "snb": 2
+            },
+            {
+              "index": 3,
+              "base": 134610944,
+              "size": 131072,
+              "snb": 3
+            },
+            {
+              "index": 4,
+              "base": 134742016,
+              "size": 131072,
+              "snb": 4
+            },
+            {
+              "index": 5,
+              "base": 134873088,
+              "size": 131072,
+              "snb": 5
+            },
+            {
+              "index": 6,
+              "base": 135004160,
+              "size": 131072,
+              "snb": 6
+            },
+            {
+              "index": 7,
+              "base": 135135232,
+              "size": 131072,
+              "snb": 7
+            }
+          ]
+        }
+      ],
+      "bindings": [
+        {
+          "icpn": "STM32H723VEH6",
+          "geometry_id": "h7-483-single-512k",
+          "package": "TFBGA100",
+          "document": "DS13313",
+          "required_document_ids": [
+            "DS13313",
+            "AN5419",
+            "RM0468",
+            "ES0491"
+          ]
+        },
+        {
+          "icpn": "STM32H723VET6",
+          "geometry_id": "h7-483-single-512k",
+          "package": "LQFP100",
+          "document": "DS13313",
+          "required_document_ids": [
+            "DS13313",
+            "AN5419",
+            "RM0468",
+            "ES0491"
+          ]
+        },
+        {
+          "icpn": "STM32H723VET6TR",
+          "geometry_id": "h7-483-single-512k",
+          "package": "LQFP100",
+          "document": "DS13313",
+          "required_document_ids": [
+            "DS13313",
+            "AN5419",
+            "RM0468",
+            "ES0491"
+          ]
+        },
+        {
+          "icpn": "STM32H723VGH6",
+          "geometry_id": "h7-483-single-1024k",
+          "package": "TFBGA100",
+          "document": "DS13313",
+          "required_document_ids": [
+            "DS13313",
+            "AN5419",
+            "RM0468",
+            "ES0491"
+          ]
+        },
+        {
+          "icpn": "STM32H723VGT6",
+          "geometry_id": "h7-483-single-1024k",
+          "package": "LQFP100",
+          "document": "DS13313",
+          "required_document_ids": [
+            "DS13313",
+            "AN5419",
+            "RM0468",
+            "ES0491"
+          ]
+        },
+        {
+          "icpn": "STM32H723ZEI6",
+          "geometry_id": "h7-483-single-512k",
+          "package": "UFBGA144",
+          "document": "DS13313",
+          "required_document_ids": [
+            "DS13313",
+            "AN5419",
+            "RM0468",
+            "ES0491"
+          ]
+        },
+        {
+          "icpn": "STM32H723ZET6",
+          "geometry_id": "h7-483-single-512k",
+          "package": "LQFP144",
+          "document": "DS13313",
+          "required_document_ids": [
+            "DS13313",
+            "AN5419",
+            "RM0468",
+            "ES0491"
+          ]
+        },
+        {
+          "icpn": "STM32H723ZGI6",
+          "geometry_id": "h7-483-single-1024k",
+          "package": "UFBGA144",
+          "document": "DS13313",
+          "required_document_ids": [
+            "DS13313",
+            "AN5419",
+            "RM0468",
+            "ES0491"
+          ]
+        },
+        {
+          "icpn": "STM32H723ZGT6",
+          "geometry_id": "h7-483-single-1024k",
+          "package": "LQFP144",
+          "document": "DS13313",
+          "required_document_ids": [
+            "DS13313",
+            "AN5419",
+            "RM0468",
+            "ES0491"
+          ]
+        },
+        {
+          "icpn": "STM32H730VBH6",
+          "geometry_id": "h7-483-single-128k",
+          "package": "TFBGA100",
+          "document": "DS13315",
+          "required_document_ids": [
+            "DS13315",
+            "AN5419",
+            "RM0468",
+            "ES0491"
+          ]
+        },
+        {
+          "icpn": "STM32H730VBT6",
+          "geometry_id": "h7-483-single-128k",
+          "package": "LQFP100",
+          "document": "DS13315",
+          "required_document_ids": [
+            "DS13315",
+            "AN5419",
+            "RM0468",
+            "ES0491"
+          ]
+        },
+        {
+          "icpn": "STM32H730ZBI6",
+          "geometry_id": "h7-483-single-128k",
+          "package": "UFBGA144",
+          "document": "DS13315",
+          "required_document_ids": [
+            "DS13315",
+            "AN5419",
+            "RM0468",
+            "ES0491"
+          ]
+        },
+        {
+          "icpn": "STM32H730ZBT6",
+          "geometry_id": "h7-483-single-128k",
+          "package": "LQFP144",
+          "document": "DS13315",
+          "required_document_ids": [
+            "DS13315",
+            "AN5419",
+            "RM0468",
+            "ES0491"
+          ]
+        },
+        {
+          "icpn": "STM32H733VGH6",
+          "geometry_id": "h7-483-single-1024k",
+          "package": "TFBGA100",
+          "document": "DS13314",
+          "required_document_ids": [
+            "DS13314",
+            "AN5419",
+            "RM0468",
+            "ES0491"
+          ]
+        },
+        {
+          "icpn": "STM32H733VGT6",
+          "geometry_id": "h7-483-single-1024k",
+          "package": "LQFP100",
+          "document": "DS13314",
+          "required_document_ids": [
+            "DS13314",
+            "AN5419",
+            "RM0468",
+            "ES0491"
+          ]
+        },
+        {
+          "icpn": "STM32H733ZGI6",
+          "geometry_id": "h7-483-single-1024k",
+          "package": "UFBGA144",
+          "document": "DS13314",
+          "required_document_ids": [
+            "DS13314",
+            "AN5419",
+            "RM0468",
+            "ES0491"
+          ]
+        },
+        {
+          "icpn": "STM32H733ZGT6",
+          "geometry_id": "h7-483-single-1024k",
+          "package": "LQFP144",
+          "document": "DS13314",
+          "required_document_ids": [
+            "DS13314",
+            "AN5419",
+            "RM0468",
+            "ES0491"
+          ]
+        }
+      ],
+      "operation_scope": {
+        "candidate_operations": [
+          "read",
+          "blank_check",
+          "erase",
+          "program",
+          "verify"
+        ],
+        "excluded": [
+          "option_byte_write",
+          "rdp_regression",
+          "protection_removal",
+          "otp",
+          "system_flash",
+          "external_flash",
+          "sfi"
+        ],
+        "conditions": [
+          "Exact raw capacity and DEV_ID required; no fallback admission",
+          "RDP level 0; no WRP, PCROP or secure-only protected target range",
+          "Sector-aligned erase within exact commercial Flash; complete 32-byte aligned Flash words; no repeated partial ECC word writes",
+          "No blind retry after unknown target outcome"
+        ],
+        "source_review": "RM0468 Rev3 indexed pp155,159,165-169,179-181,197-199; screenshot access failed. Driver path static review, no runtime execution."
+      },
+      "remaining": [
+        "Review exact power supply sequencing and bounded x8 programming path",
+        "Finalize protection and operation acceptance evidence",
+        "Implement provider and registry admission with negative tests"
+      ],
+      "promoted_l2": 0,
+      "runtime_execution_authorized": false
+    }
   }
 }

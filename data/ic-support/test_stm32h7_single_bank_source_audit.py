@@ -177,3 +177,38 @@ for x in raw["receipts"]:
     assert x["status"] == "NOT_VERIFIED" and "pdftotext" in x["error"]
 assert not raw["qualification"]
 print("H7 six hosted raw PDF receipts retained; cover revision remains NOT_VERIFIED")
+
+# Seal observed hosted byte/revision verification, without network in routine CI.
+lock = ldo["verified_document_lock"]
+assert lock["status"] == "BYTE_AND_COVER_REVISION_VERIFIED"
+assert lock["origin_head"] == "59e0c6e5b6186febb507d2ace7f3956e322b7754"
+assert (lock["run_id"], lock["job_id"]) == (47749450222, 146398678775)
+old_receipts = {x["document"]: x for x in raw["receipts"]}
+assert lock["verified"] == len(lock["receipts"]) == 6
+assert {x["document"] for x in lock["receipts"]} == set(old_receipts)
+for x in lock["receipts"]:
+    prev = old_receipts[x["document"]]
+    for k in ("sha256", "byte_length", "url", "final_url", "expected_revision"):
+        assert x[k] == prev[k]
+    assert x["matches_prior_bytes"] and x["status"] == "BYTE_AND_COVER_REVISION_OBSERVED"
+    assert any(t.replace(" - ", " ") == f'{x["document"]} Rev {x["expected_revision"]}' for t in x["observed_cover_revision_tokens"])
+assert not lock["qualification"]
+
+# Candidate profile/geometry consistency. Not registration or target execution.
+c = ldo["profile_candidate"]
+geom = {p["id"]: p for p in c["profiles"]}
+assert {p["flash_kib"] for p in geom.values()} == {128, 512, 1024}
+assert len(c["bindings"]) == 17 and {x["icpn"] for x in c["bindings"]} == {x["icpn"] for x in ldo["rows"]}
+size = {icpn: g["flash_kib"] for g in q["cohorts"] for icpn in g["exact_icpns"]}
+for p in geom.values():
+    assert p["base"] == 0x08000000 and p["end_exclusive"] == p["base"] + p["flash_kib"] * 1024
+    assert p["sector_bytes"] == 131072 and p["program_word_bytes"] == 32
+    assert len(p["sector_ranges"]) == p["sector_count"] == p["flash_kib"] // 128
+    for i, s in enumerate(p["sector_ranges"]):
+        assert s == {"index": i, "base": p["base"] + i * 131072, "size": 131072, "snb": i}
+for b in c["bindings"]:
+    assert geom[b["geometry_id"]]["flash_kib"] == size[b["icpn"]]
+    assert set(b["required_document_ids"]) <= set(old_receipts)
+    assert len(b["required_document_ids"]) == 4
+assert c["promoted_l2"] == 0 and not c["runtime_execution_authorized"]
+print("H7 six byte/revision receipts and 17 candidate geometry bindings replay PASS; no L2 registration")
