@@ -840,7 +840,6 @@ class ProductionLog:
         with that Run change.
         """
         with self._lock:
-            self.verify_durable()  # including a no-op persistence request
             pending: list[dict[str, Any]] = []
             dropped_batches = []
             for kind, current in entities.items():
@@ -882,8 +881,9 @@ class ProductionLog:
                 pending.append(self._transaction_entry(evidence))
             ledger = list(ledger)
             if not pending and not ledger:
+                self.verify_durable()  # a no-op persistence request still fails closed
                 return 0
-            self._commit(pending, ledger=ledger)
+            self._commit(pending, ledger=ledger)  # verifies before writing
             return len(pending) + len(ledger)
 
     def _entity(self, kind: str, key: str, op: str, before: Mapping[str, Any] | None,
@@ -1057,7 +1057,8 @@ class ProductionLog:
         data = b"".join(line for line, _ in frames)
         assert self._fd is not None
         start = self._size
-        self._check_active(start, unchanged=True)
+        # The named file was verified just before, under this lock, by every
+        # caller (_commit: verify_durable or a rotation; rotate: the new file).
         try:
             view = memoryview(data)
             while view:
