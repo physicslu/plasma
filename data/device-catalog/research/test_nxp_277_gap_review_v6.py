@@ -69,8 +69,10 @@ class Nxp277GapReviewTests(unittest.TestCase):
                 # the old immutable source.
                 current = json.loads(path.read_text(encoding="utf-8"))
                 current["sources"] = [entry for entry in current["sources"]
-                    if (entry["manufacturer"], entry["family"], entry["path"]) !=
-                    ("NXP", "S12XE", "../research/nxp-s12xe-286-commercial-l1-v1.csv")]
+                    if (entry["manufacturer"], entry["family"], entry["path"]) not in {
+                        ("NXP", "S12XE", "../research/nxp-s12xe-286-commercial-l1-v1.csv"),
+                        ("NXP", "LPC111X", "../research/nxp-lpc111x-81-commercial-l1-v1.csv"),
+                    }]
                 self.assertEqual(len(current["sources"]), 36)
                 self.assertEqual(current["sources"][-1], {
                     "manufacturer":"Microchip","family":"PIC32MX",

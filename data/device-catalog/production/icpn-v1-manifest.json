@@ -306,8 +306,8 @@
       "family": "LPC111X",
       "path": "../research/nxp-lpc111x-81-commercial-l1-v1.csv",
       "row_count": 81,
-      "git_blob_sha": "cf26c192613999d9e523bf226ede5f59ddbe9bcc",
-      "sha256": "1d69a8e982dec01de90356794423e20204f2d6cf281a9afee39193d656f66996"
+      "git_blob_sha": "6be376c04124d73a3f88a2c3a75c3672f078669b",
+      "sha256": "3937376259687fc8de8ddd9ea37fcd92223ee56e71d608cc77db9169fb54de42"
     }
   ]
 }
