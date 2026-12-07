@@ -300,7 +300,7 @@ export default function ManagedProgrammingWorkspace() {
   const [historyBefore, setHistoryBefore] = useState<number | null>(null);
   const [loadedHistoryDate, setLoadedHistoryDate] = useState<string | null>(null);
   const historyLoadVersion = useRef(0);
-  const loadControllerHistory = useCallback(async (before = 0, day = historyDate) => {
+  async function loadControllerHistory(before = 0, day = historyDate) {
     const version = ++historyLoadVersion.current;
     if (!day) return;
     try {
@@ -316,7 +316,7 @@ export default function ManagedProgrammingWorkspace() {
       setLoadedHistoryDate(null);
       appendLog("Controller production history is unavailable", true, "SYS");
     }
-  }, [historyDate, appendLog]);
+  }
 
   function returnToLive() {
     ++historyLoadVersion.current;

@@ -494,7 +494,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
   const [historyBefore, setHistoryBefore] = useState<number | null>(null);
   const [loadedHistoryDate, setLoadedHistoryDate] = useState<string | null>(null);
   const historyLoadVersion = useRef(0);
-  const loadControllerHistory = useCallback(async (before = 0, day = historyDate) => {
+  async function loadControllerHistory(before = 0, day = historyDate) {
     const version = ++historyLoadVersion.current;
     if (!day) return;
     try {
@@ -510,7 +510,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
       setLoadedHistoryDate(null);
       appendLog("Controller production history is unavailable", "WARN");
     }
-  }, [historyDate, appendLog]);
+  }
 
   function returnToLive() {
     ++historyLoadVersion.current;
