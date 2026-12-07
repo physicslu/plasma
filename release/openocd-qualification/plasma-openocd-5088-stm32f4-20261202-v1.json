@@ -3,7 +3,7 @@
   "qualification_id": "plasma-openocd-5088-stm32f4-20261202-v1",
   "status": "reviewed_source_only",
   "provider_source_lock_id": "plasma-openocd-stm32f4-5088-v1",
-  "baseline_manifest_sha256": "d345642b5af7307ed3232b784fa3844d2391b584e892cf2c5da075d61c89bce4",
+  "baseline_manifest_sha256": "b315f67e304edbab093246d80ce8e0cd3153b9481429cea8fb6776553abd0679",
   "canonical_catalog_sha256": "5bead55152fcaaa7f8d06ec330b9aa9e9c43a2b71c78fb3d1ecfccb3afc69cfb",
   "provider": {
     "provider_id": "plasma-openocd",

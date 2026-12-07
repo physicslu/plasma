@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+from historical_nxp_lpc11u2x import restore_original_lpc11u2x_source
+
 import csv,hashlib,io,json
 from pathlib import Path
 
@@ -54,11 +56,11 @@ def main()->int:
     # The new NXP KL25 source is independently validated and intentionally
     # omitted from the historical ST-specific route partition.
     # Replay the historical scope without separately validated NXP cohorts.
-    manifest["sources"] = [entry for entry in manifest["sources"]
+    manifest["sources"] = [entry for entry in restore_original_lpc11u2x_source(manifest["sources"], MANIFEST.parent)
                        if (entry.get("manufacturer"), entry.get("family"), entry.get("path")) not in {
                            ("NXP", "S12XE", "../research/nxp-s12xe-286-commercial-l1-v1.csv"),
                            ("NXP", "LPC11UXX", "../research/nxp-lpc11uxx-16-commercial-l1-v1.csv"),
-                           ("NXP", "LPC11U2X", "../research/nxp-lpc11u2x-6-commercial-l1-v1.csv"),
+
                        }]
     req(len(manifest["sources"])==36,"Production source count drift")
     req(sum(int(s["row_count"]) for s in manifest["sources"])==5885,

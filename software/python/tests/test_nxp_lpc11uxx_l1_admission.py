@@ -62,7 +62,7 @@ class TestNxpLpc11uxxL1Admission(unittest.TestCase):
         manifest = json.loads((RESEARCH.parent / "production/icpn-v1-manifest.json").read_bytes())
         for family, name, count in (
             ("LPC11UXX", "nxp-lpc11uxx-16-commercial-l1-v1.csv", 16),
-            ("LPC11U2X", "nxp-lpc11u2x-6-commercial-l1-v1.csv", 6),
+            ("LPC11U2X", "nxp-lpc11u2x-7-commercial-l1-v1.csv", 7),
         ):
             source = RESEARCH / name
             raw = source.read_bytes()
@@ -72,6 +72,9 @@ class TestNxpLpc11uxxL1Admission(unittest.TestCase):
             self.assertEqual(entry["git_blob_sha"], hashlib.sha1(f"blob {len(raw)}\0".encode() + raw).hexdigest())
             with source.open(newline="") as f:
                 self.assertEqual(len(list(csv.DictReader(f))), count)
+            if family == "LPC11U2X":
+                historical = (RESEARCH / "nxp-lpc11u24-1-commercial-l1-v1.csv").read_bytes()
+                self.assertTrue(raw.startswith(historical))
 
 
 if __name__ == "__main__":

@@ -53,7 +53,7 @@ class C5HostLoaderGuard:
                     r.mapping_status == "mapped" and r.target_config == "tcl/target/lpc8xx.cfg"
                     for r in catalog.records) != 8 or
                 sum(r.vendor == "NXP" and r.family == "LPC11U2X" and
-                    r.mapping_status == "mapped" and r.target_config == "tcl/target/lpc11xx.cfg"
+                    r.identifier == "LPC11U24FHI33/301Y" and r.mapping_status == "mapped" and r.target_config == "tcl/target/lpc11xx.cfg"
                     for r in catalog.records) != 1 or
                 not registry.evidence_available or registry.size != 362 or
                 catalog.revision_sha256 != registry.catalog_revision_sha256):

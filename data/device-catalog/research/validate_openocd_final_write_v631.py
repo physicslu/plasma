@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+from historical_nxp_lpc11u2x import restore_original_lpc11u2x_source
+
 import csv,hashlib,io,json
 from copy import deepcopy
 from pathlib import Path
@@ -167,11 +169,11 @@ def validate()->dict:
     # from the in-memory replay. Never rewrite the historical receipt.
     live_manifest=json.loads(MANIFEST.read_bytes())
     # Replay the historical scope without separately validated NXP cohorts.
-    live_manifest["sources"] = [entry for entry in live_manifest["sources"]
+    live_manifest["sources"] = [entry for entry in restore_original_lpc11u2x_source(live_manifest["sources"], MANIFEST.parent)
                        if (entry.get("manufacturer"), entry.get("family"), entry.get("path")) not in {
                            ("NXP", "S12XE", "../research/nxp-s12xe-286-commercial-l1-v1.csv"),
                            ("NXP", "LPC11UXX", "../research/nxp-lpc11uxx-16-commercial-l1-v1.csv"),
-                           ("NXP", "LPC11U2X", "../research/nxp-lpc11u2x-6-commercial-l1-v1.csv"),
+
                        }]
     live_sources=live_manifest["sources"]
     req(len(live_sources)==36 and sum(int(s["row_count"]) for s in live_sources)==5885,

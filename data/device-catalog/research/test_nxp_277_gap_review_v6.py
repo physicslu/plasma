@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """277 manufacturer-only Exact Active NXP data gaps, no backend admission."""
+from historical_nxp_lpc11u2x import restore_original_lpc11u2x_source
+
 import csv
 import hashlib
 import json
@@ -68,10 +70,10 @@ class Nxp277GapReviewTests(unittest.TestCase):
                 # Microchip publication, not treat an amended manifest as
                 # the old immutable source.
                 current = json.loads(path.read_text(encoding="utf-8"))
-                current["sources"] = [entry for entry in current["sources"]
+                current["sources"] = [entry for entry in restore_original_lpc11u2x_source(current["sources"], MANIFEST.parent)
                     if (entry["manufacturer"], entry["family"], entry["path"]) not in {
                         ("NXP", "S12XE", "../research/nxp-s12xe-286-commercial-l1-v1.csv"),
-                        ("NXP", "LPC11UXX", "../research/nxp-lpc11uxx-22-commercial-l1-v1.csv"),
+                        ("NXP", "LPC11UXX", "../research/nxp-lpc11uxx-16-commercial-l1-v1.csv"),
                     }]
                 self.assertEqual(len(current["sources"]), 36)
                 self.assertEqual(current["sources"][-1], {

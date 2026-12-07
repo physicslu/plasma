@@ -7,6 +7,8 @@ they still lack exact DFP algorithm applicability evidence.
 """
 from __future__ import annotations
 
+from historical_nxp_lpc11u2x import restore_original_lpc11u2x_source
+
 import argparse
 import csv
 import hashlib
@@ -59,11 +61,11 @@ def get_catalog() -> tuple[list[dict[str, str]], dict]:
     ensure(manifest.get("schema_version") == 1 and manifest.get("status") == "production",
            "Production manifest must remain schema 1")
     # Replay the historical scope without separately validated NXP cohorts.
-    manifest["sources"] = [entry for entry in manifest["sources"]
+    manifest["sources"] = [entry for entry in restore_original_lpc11u2x_source(manifest["sources"], MANIFEST.parent)
                        if (entry.get("manufacturer"), entry.get("family"), entry.get("path")) not in {
                            ("NXP", "S12XE", "../research/nxp-s12xe-286-commercial-l1-v1.csv"),
                            ("NXP", "LPC11UXX", "../research/nxp-lpc11uxx-16-commercial-l1-v1.csv"),
-                           ("NXP", "LPC11U2X", "../research/nxp-lpc11u2x-6-commercial-l1-v1.csv"),
+
                        }]
     sources = manifest["sources"]
     # Historical ST C5 evidence remains bound to the original 28 ST
