@@ -300,6 +300,14 @@
       "row_count": 286,
       "git_blob_sha": "8b78d5b94db7fff0ee319d61815c49b827d37eda",
       "sha256": "907eea3a559d1c3b916d54951c185a37a270de401709d2993915783cdaf84249"
+    },
+    {
+      "manufacturer": "NXP",
+      "family": "K10",
+      "path": "../research/nxp-k10-64-commercial-l1-v1.csv",
+      "row_count": 64,
+      "git_blob_sha": "a0078051007e750ca646b3e8acf5ece13747bb6f",
+      "sha256": "b55b8384681d9be30c1db8708057b9927ab86b55fed4ebd8ba1fbfb247354b39"
     }
   ]
 }

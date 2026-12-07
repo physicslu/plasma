@@ -29,13 +29,17 @@ class C5HostLoaderGuard:
     """Inspect an exact C5 research candidate, never generate a flash plan."""
 
     def __init__(self, catalog: DeviceCatalog, registry: BackendCandidateRegistry):
+        from .nxp_k10_route_evidence import admitted_nxp_k10_programming_routes
         from .nxp_s12xe_route_evidence import admitted_nxp_s12xe_programming_routes
 
         s12xe = sum((r.vendor, r.family) == ("NXP", "S12XE") for r in catalog.records)
         if s12xe:
             admitted_nxp_s12xe_programming_routes(catalog)
+        k10 = [r for r in catalog.records if (r.vendor, r.family) == ("NXP", "K10")]
+        if k10:
+            admitted_nxp_k10_programming_routes(catalog)
         if (catalog.status != "production"
-                or catalog.size != 4870 + admitted_microchip_phase1_count(catalog) + s12xe or
+                or catalog.size != 4870 + admitted_microchip_phase1_count(catalog) + s12xe + len(k10) or
                 sum(r.vendor == "STMicroelectronics" for r in catalog.records) != 4629 or
                 sum(r.vendor == "NXP" and r.family == "KL25" for r in catalog.records) != 12 or
                 sum(r.vendor == "NXP" and r.family == "MCX" and
