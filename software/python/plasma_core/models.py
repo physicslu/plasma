@@ -15,6 +15,9 @@ from .failure_policy import failure_source
 
 PROTOCOL_VERSION = "3.3"
 JOB_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+# The canonical 28-byte UTC Job ID that new_job_id() produces; its timestamp
+# bounds PPU replay protection (PERF-04-03).
+CANONICAL_JOB_ID = re.compile(r"job-([0-9]{8}-[0-9]{6})-[0-9a-f]{8}\Z")
 SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 LOCAL_MOCK_BLOB_SCHEME = "local_mock_blob"
 RESERVED_METADATA_KEYS = frozenset(
@@ -48,6 +51,17 @@ def iso_now() -> str:
 def new_job_id() -> str:
     stamp = utc_now().strftime("%Y%m%d-%H%M%S")
     return f"job-{stamp}-{uuid.uuid4().hex[:8]}"
+
+
+def job_id_timestamp(job_id: object) -> float | None:
+    """UTC epoch seconds of a canonical Job ID, or None for any other ID."""
+    match = CANONICAL_JOB_ID.fullmatch(job_id) if isinstance(job_id, str) else None
+    if match is None:
+        return None
+    try:
+        return datetime.strptime(match[1], "%Y%m%d-%H%M%S").replace(tzinfo=timezone.utc).timestamp()
+    except ValueError:
+        return None
 
 
 def validate_job_id(job_id: str) -> None:

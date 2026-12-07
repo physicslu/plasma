@@ -18,7 +18,7 @@ from plasma_interfaces.mock import MockInterface
 from plasma_server.server import PlasmaServer
 from plasma_server.site_manager import SiteManager
 
-from tests.helpers import make_config, reserved_client
+from tests.helpers import cid, make_config, reserved_client
 
 
 class ShutdownFailureMock(MockInterface):
@@ -131,7 +131,7 @@ class ExecutionContractServerTests(unittest.IsolatedAsyncioTestCase):
             site_id=1,
             operation=Operation.PROGRAM,
             image=image,
-            job_id="shared-registry-image",
+            job_id=cid("shared-registry-image"),
         )
         accepted = await client.start(request)
         self.assertTrue(accepted["accepted"])

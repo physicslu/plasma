@@ -362,3 +362,37 @@ rejected before enqueue with explicit `receipt_backpressure:true`; Manager
 reports BLOCKED. No historical ID is forgotten to admit a new Job. Exact-ID
 receipt requests after expiry return 410; duplicate evidence ACK remains
 idempotent against the tombstone. This does not delete Controller records.
+
+### Bounded replay protection (PERF-04-03)
+
+Every PPU Job admission (single submit, `jobs` envelope, Gateway REST) requires
+the canonical 28-byte UTC Job ID `job-YYYYMMDD-HHMMSS-xxxxxxxx` (lower-case hex)
+that `new_job_id()` produces. Only the trusted root Package Action keeps its
+32-hex transaction ID, with the permanent exact-ID tombstone described above.
+Before the exact-ID duplicate check the PPU admits an ID only when
+`replay_floor ≤ ts`, `now − 900 s ≤ ts` and `ts ≤ now + 300 s`. The Manager
+mints the ID immediately before one submit and never resends it, so 900 s
+covers Controller→PPU latency plus the 300 s clock-skew allowance. Rejections
+are `INVALID_ARGUMENT`, `not_enqueued:true` and carry
+`context.job_id_admission` = `NON_CANONICAL`, `EXPIRED`, `FUTURE` or
+`BELOW_REPLAY_FLOOR`; the Manager reports `PPU_JOB_ID_ADMISSION_WINDOW` as
+BLOCKED (nothing ran; never UNKNOWN, never resubmitted).
+
+`replay-floor.json` in the PPU output root is the durable, never-decreasing
+admission floor. Periodic maintenance raises it to
+`min(PPU now, newest admitted Job-ID ts) − 900 s`, fsyncs it, and only then
+removes records below it. Using the newest ID that both clocks agreed on means
+a lone PPU clock jump cannot advance the floor; a clock rollback or restart
+cannot lower it, so a removed ID is never admissible again. An unreadable floor
+fails closed. Only ACK-confirmed receipts/tombstones are removed (atomic rename
+to `.pruned-<id>`, resumed after a crash); active, unacknowledged, UNKNOWN,
+unbacked or SAFE_OFF-unverified receipts and corrupt tombstones stay protected
+regardless of age. Replay metadata is therefore bounded by one 900 s admission
+window of Jobs instead of growing with lifetime production.
+
+Submission expiry does not change the historical query contract: PPU Status by
+Job ID reads the runtime registry; an exact-ID Receipt below the floor answers
+410 `receipt_expired` like any retired receipt; a repeated evidence ACK for such
+an ID is idempotent (it was removed only after this PPU recorded a verified
+ACK). Clock correction itself remains the best-effort PR #1525 pre-start sync
+([pre-start time sync](pre-start-time-sync-v1.md)); no time service is added.

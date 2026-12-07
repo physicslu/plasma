@@ -60,3 +60,20 @@ def reserved_client(manager: Any, *args: Any, owner: str = "test-batch", **kwarg
             return await super().start(reserved_request(manager, request, owner))
 
     return ReservedClient(*args, **kwargs)
+
+
+_CANONICAL_IDS: dict[str, tuple[float, str]] = {}
+
+
+def cid(label: str) -> str:
+    """A canonical, currently admissible Job ID that is stable per test label (PERF-04-03)."""
+    import hashlib
+    import time
+
+    from plasma_core.models import new_job_id
+
+    made = _CANONICAL_IDS.get(label)
+    if made is None or time.monotonic() - made[0] > 300:
+        made = (time.monotonic(), new_job_id()[:-8] + hashlib.sha256(label.encode()).hexdigest()[:8])
+        _CANONICAL_IDS[label] = made
+    return made[1]
