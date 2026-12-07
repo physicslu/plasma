@@ -203,6 +203,22 @@ def _apply(state: dict[str, dict[str, Any]], record: Mapping[str, Any]) -> None:
         current.update(record.get("set") or {})
         for name in record.get("unset") or []:
             current.pop(name, None)
+        # JR06: a list field changes by its changed / appended items only.
+        for name, diff in (record.get("list_in") or {}).items():
+            old = current.get(name)
+            length = diff.get("len") if isinstance(diff, dict) else None
+            if not isinstance(old, list) or type(length) is not int or length < 0:
+                raise ProductionLogError("PRODUCTION_LOG_CORRUPT",
+                                         f"list patch of {kind} {key}.{name} at seq {record['seq']}")
+            field = list(old[:length]) + [None] * max(0, length - len(old))
+            for index, item in (diff.get("items") or {}).items():
+                position = int(index)
+                if not 0 <= position < length:
+                    raise ProductionLogError("PRODUCTION_LOG_CORRUPT",
+                                             f"list item outside {kind} {key}.{name} "
+                                             f"at seq {record['seq']}")
+                field[position] = item
+            current[name] = field
         # JR06: a dict field (e.g. a Run's receipt) changes by its changed
         # sub-fields only; the whole field is never rewritten.
         nested = set(record.get("set_in") or {}) | set(record.get("unset_in") or {})
@@ -411,16 +427,32 @@ _OPEN: "weakref.WeakValueDictionary[str, ProductionLog]" = weakref.WeakValueDict
 _OPEN_LOCK = threading.Lock()
 
 
+def _list_diff(old: list[Any], new: list[Any]) -> dict[str, Any] | None:
+    """The changed / appended items of a list that kept most of its items,
+    or None when writing the whole list is not larger."""
+    items = {str(i): item for i, item in enumerate(new) if i >= len(old) or old[i] != item}
+    diff = {"len": len(new), "items": items}
+    return diff if len(_dumps(diff)) < len(_dumps(new)) else None
+
+
 def _nested_diff(before: Mapping[str, Any], changed: Mapping[str, Any]
                  ) -> tuple[dict[str, Any], dict[str, Any], dict[str, list[str]]]:
     """Split changed top-level fields into whole values and, for an object
-    field that stays an object, only its changed / removed sub-fields."""
+    field that stays an object, only its changed / removed sub-fields; for a
+    list that stays a list, only its changed / appended items (``list_in``,
+    returned inside ``set_in`` under the ``"[]"`` key)."""
     whole: dict[str, Any] = {}
     set_in: dict[str, Any] = {}
     unset_in: dict[str, list[str]] = {}
     for name, value in changed.items():
         old = before.get(name)
-        if isinstance(old, dict) and isinstance(value, dict) and old:
+        if isinstance(old, list) and isinstance(value, list) and old:
+            diff = _list_diff(old, value)
+            if diff is not None:
+                set_in.setdefault("[]", {})[name] = diff
+            else:
+                whole[name] = value
+        elif isinstance(old, dict) and isinstance(value, dict) and old:
             sub = {k: v for k, v in value.items() if k not in old or old[k] != v}
             gone = sorted(k for k in old if k not in value)
             if sub:
@@ -434,6 +466,8 @@ def _nested_diff(before: Mapping[str, Any], changed: Mapping[str, Any]
 
 #: JR06 receipt reference marker inside a history record's data.
 RECEIPT_REF = "$receipt"
+#: JR06 in-record reference: this field equals another field of the record.
+SAME_AS = "$same"
 _MISSING = object()
 
 
@@ -475,6 +509,11 @@ def _resolve_data(kind: Any, data: Any, runs: Mapping[str, Any]) -> Any:
         return data
     if kind == "transaction" and "receipt" in data:
         data = {**data, "receipt": _resolve_receipt(data["receipt"], runs)}
+    binding = data.get("original_job_binding")
+    if (kind == "transaction" and isinstance(binding, dict)
+            and binding.get(SAME_AS) == "job.original_job_binding"
+            and isinstance(data.get("job"), dict)):
+        data = {**data, "original_job_binding": data["job"].get("original_job_binding")}
     if isinstance(data.get("transaction_receipts"), list):
         data = {**data, "transaction_receipts": [
             _resolve_receipt(item, runs) for item in data["transaction_receipts"]]}
@@ -723,6 +762,9 @@ class ProductionLog:
                         record = self._entity(kind, key, "patch", before, value, changed)
                         whole, set_in, unset_in = _nested_diff(before, changed)
                         record.pop("set")
+                        lists = set_in.pop("[]", None)
+                        if lists:
+                            record["list_in"] = lists
                         if whole:
                             record["set"] = whole
                         if set_in:
@@ -775,6 +817,11 @@ class ProductionLog:
     @staticmethod
     def _transaction_entry(record: Mapping[str, Any]) -> dict[str, Any]:
         data = {**record, "record_id": record_digest(record)}
+        job = data.get("job")
+        if (isinstance(job, dict) and "original_job_binding" in job
+                and data.get("original_job_binding") == job["original_job_binding"]):
+            # JR06: the Job's own copy is the one stored.
+            data["original_job_binding"] = {SAME_AS: "job.original_job_binding"}
         return {"kind": "transaction", "key": str(record.get("run_id") or ""),
                 "category": "DAT", "severity": _severity(record.get("outcome")),
                 "message": f"EVIDENCE · {record.get('job_id')} · {_label(record)} · "

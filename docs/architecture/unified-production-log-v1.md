@@ -42,7 +42,7 @@ Each line is one JSON object:
 | `at` | UTC ISO time of the commit |
 | `kind` | `checkpoint`, `run`, `start`, `batch`, `unit`, `index`, `migration`, `ledger` (Cycle History), `history` (terminal Site record outside a Cycle), `transaction` (complete Controller evidence for an ACK), `notice` |
 | `key` | entity key: `run_id`, `start_id`, `batch_id`, `"{batch_id}#{index}"` |
-| `op` | `put` (`data`), `patch` (`set` / `unset` whole top-level fields; `set_in` / `unset_in` only the changed sub-fields of an object field such as a Run's `receipt`), `drop` |
+| `op` | `put` (`data`), `patch` (`set` / `unset` whole top-level fields; `set_in` / `unset_in` only the changed sub-fields of an object field such as a Run's `receipt`; `list_in` only the changed or appended items of a list such as `steps` / `attempts`), `drop` |
 | `category` | `USR` / `NET` / `DAT` / `PPU` / `SYS`, unchanged |
 | `severity` | `INFO` / `WARN` / `ERROR`, independent of category. UNKNOWN is ERROR; FAIL / BLOCKED / PARTIAL are WARN |
 | `message` | the Console line |
@@ -50,8 +50,9 @@ Each line is one JSON object:
 
 The Run and Batch working sets are entities. A change appends only the
 fields that changed (`patch`). For an object field, such as a Run's
-`receipt`, only its changed sub-fields are written. An unchanged state
-writes nothing.
+`receipt`, only its changed sub-fields are written. For a list, such as
+`steps` or `attempts`, only its changed or appended items are written. An
+unchanged state writes nothing.
 
 **Deduplication (JR06).** A complete receipt is stored once, in its Run's
 records. A Cycle History, Production History or transaction record that
@@ -72,7 +73,9 @@ History readers return the full receipt, so API shapes are unchanged. Each
 resolved receipt is verified against its SHA-256, and `record_id` still
 covers the whole record. A reference that cannot be verified is returned
 marked `unresolved`; it is never guessed. When a receipt has no durable Run,
-or differs too much from it, it is written inline.
+or differs too much from it, it is written inline. Inside a
+transaction record, `original_job_binding` is stored once, in the Job, and
+the top-level field refers to it (`{"$same": "job.original_job_binding"}`).
 A Batch is a head record plus one `unit` record per Target Site, so a Site's
 Cycle never rewrites its peers. Diagnostic data (receipts, attempts, SAFE_OFF,
 Job Binding, retry decision, failure domain) stays inside the same records:

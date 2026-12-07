@@ -463,3 +463,32 @@ def test_a_receipt_without_a_durable_run_stays_inline_and_a_bad_reference_is_nev
     resolved = pl._resolve_receipt(ref, {"r1": run("r1", receipt=dict(RECEIPT))})
     assert resolved[pl.RECEIPT_REF]["unresolved"] is True     # digest mismatch: marked
     assert pl._resolve_receipt(ref, {})[pl.RECEIPT_REF]["unresolved"] is True
+
+
+def test_a_list_change_appends_only_its_changed_and_new_items(tmp_path):
+    log = opened(tmp_path)
+    steps = [{"step": i, "state": "pending", "pad": "s" * 300} for i in range(4)]
+    log.sync({"run": {"r1": run("r1", steps=steps)}})
+    later = [dict(step) for step in steps]
+    later[1]["state"] = "completed"
+    later.append({"step": 4, "state": "pending"})
+    log.sync({"run": {"r1": run("r1", steps=later)}})
+    patch = records(log)[-1]
+    assert set(patch["list_in"]["steps"]["items"]) == {"1", "4"} and "set" not in patch
+    shorter = later[:2]
+    log.sync({"run": {"r1": run("r1", steps=shorter)}})     # truncation
+    log.close()
+    assert opened(tmp_path).entities("run")["r1"]["steps"] == shorter
+
+
+def test_transaction_evidence_keeps_one_job_binding_and_reads_back_whole(tmp_path):
+    log = opened(tmp_path)
+    binding = {"job_id": "job-1", "site_id": 1, "pad": "b" * 400}
+    evidence = {"type": "transaction", "run_id": "r1", "job_id": "job-1", "outcome": "PASS",
+                "job": {"job_id": "job-1", "original_job_binding": binding},
+                "original_job_binding": binding}
+    log.transaction(evidence)
+    assert json.dumps(records(log)[-1]).count("b" * 400) == 1
+    data = next(r["data"] for r in log.history(lambda r: r["kind"] == "transaction"))
+    assert {k: v for k, v in data.items() if k != "record_id"} == evidence
+    assert data["record_id"] == pl.record_digest(evidence)
