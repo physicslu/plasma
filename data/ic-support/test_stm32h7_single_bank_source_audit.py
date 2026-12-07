@@ -55,3 +55,22 @@ assert q["promoted_l2"] == q["promoted_l3"] == 0
 assert q["runtime_execution_authorized"] is False
 assert "NOT_VERIFIED" in q["sources"]["manual_evidence_status"]
 print("H7 single-bank source audit: 78 exact ICPNs, geometry, 8 static driver cases and capacity negatives PASS; no qualification")
+
+# Replay observed page evidence and exact applicability; not a device test.
+e = q["native_single_bank_electrical_review"]
+native_rows = [r for r in rows if r["series"].startswith(("STM32H72", "STM32H73"))]
+assert len(native_rows) == 63
+assert {d["series"] for d in e["datasheets"]} == {r["series"] for r in native_rows}
+assert len(e["datasheets"]) == 5 and all(d["rendered_page_reviewed"] and d["raw_pdf_sha256"] is None for d in e["datasheets"])
+ep = e["programming"]
+assert (ep["parallelism_bits"], ep["voltage_min_mv"], ep["voltage_max_mv"]) == (64, 1800, 3600)
+assert (ep["data_word_bits"], ep["ecc_bits"], ep["word_max_us"]) == (256, 10, 200)
+assert ep["sector_erase_x64_max_ms"] is None
+es = e["errata"]
+listed = set(es["table1_base_devices"])
+assert set(es["listed_exact_icpns"]) == {r["icpn"] for r in native_rows if r["base_device"] in listed}
+assert set(es["not_listed_exact_icpns"]) == {r["icpn"] for r in native_rows if r["base_device"] not in listed}
+assert len(es["listed_exact_icpns"]) == 55 and len(es["not_listed_exact_icpns"]) == 8
+assert es["revision_codes"] == {"A": "0x1000", "Z": "0x1001"}
+assert e["promoted_l2"] == 0 and e["reference_manual"]["rendered_page_reviewed"] is False
+print("H7 native source-page replay: 63 exact rows, 55 listed / 8 unlisted; no promotion")
