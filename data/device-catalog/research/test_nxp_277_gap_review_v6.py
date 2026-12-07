@@ -50,8 +50,8 @@ class Nxp277GapReviewTests(unittest.TestCase):
         extra = {r["icpn"] for r in csvrows(SOURCE_148)}
         self.assertEqual({r["icpn"] for r in self.queue}, original | extra)
         self.assertEqual(len(original & extra), 0)
-        self.assertEqual(self.catalog.size, 6171)
-        self.assertEqual(sum(x.vendor == "NXP" for x in self.catalog.records), 527)
+        self.assertEqual(self.catalog.size, 6187)
+        self.assertEqual(sum(x.vendor == "NXP" for x in self.catalog.records), 543)
         self.assertTrue(all(self.catalog.resolve("NXP",r["icpn"]) is None
                             for r in self.queue))
 
@@ -69,8 +69,10 @@ class Nxp277GapReviewTests(unittest.TestCase):
                 # the old immutable source.
                 current = json.loads(path.read_text(encoding="utf-8"))
                 current["sources"] = [entry for entry in current["sources"]
-                    if (entry["manufacturer"], entry["family"], entry["path"]) !=
-                    ("NXP", "S12XE", "../research/nxp-s12xe-286-commercial-l1-v1.csv")]
+                    if (entry["manufacturer"], entry["family"], entry["path"]) not in {
+                        ("NXP", "S12XE", "../research/nxp-s12xe-286-commercial-l1-v1.csv"),
+                        ("NXP", "MPC5604C", "../research/nxp-mpc5604c-16-commercial-l1-v1.csv"),
+                    }]
                 self.assertEqual(len(current["sources"]), 36)
                 self.assertEqual(current["sources"][-1], {
                     "manufacturer":"Microchip","family":"PIC32MX",
