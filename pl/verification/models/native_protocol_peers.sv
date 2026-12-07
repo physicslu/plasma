@@ -66,6 +66,15 @@ module plasma_uart_peer (
         #(bit_ns * gap_bits);
     endtask
 
+    task automatic send_break();
+        // A malformed stop is not necessarily a BREAK. Hold RX low for
+        // longer than the entire 8N1 word, then restore mark.
+        tx_q = 1'b0;
+        #(bit_ns * 12.0);
+        tx_q = 1'b1;
+        #(bit_ns * 2.0);
+    endtask
+
     task automatic clear();
         rx_q.delete();
         framing_errors = 0;

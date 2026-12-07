@@ -488,7 +488,7 @@ module multi_protocol_native_tb;
             uart_peer_config(baud, divisor, 8, 0, 0);
             uart.clear(); uart.armed = 1;
             fork
-                uart_send(S, '{8'h55}, 1);
+                uart_send(S, '{8'h55});
                 begin
                     @(negedge pads[S][2]); first_edge = $realtime; last_edge = first_edge;
                     repeat (9) begin
@@ -501,8 +501,15 @@ module multi_protocol_native_tb;
                     measured = (last_edge-first_edge)/9.0;
                 end
             join
+            // TEMT may be visible before the independent peer's stop-bit
+            // sample. Await the peer's completed observation, not an AXI
+            // poll verdict, then prove TX idle separately.
+            for (int k=0;k<12 && uart.rx_q.size()<1;k++) #(uart.bit_ns);
             check(uart.rx_q.size() == 1 && uart.rx_q[0] == 8'h55 &&
-                  uart.framing_errors == 0, "UART rate peer TX data");
+                  uart.framing_errors == 0 && uart.parity_errors == 0,
+                  $sformatf("UART rate peer TX data site=%0d baud=%0d count=%0d got=%s fe=%0d",
+                            S,baud,uart.rx_q.size(),hex(uart.rx_q),uart.framing_errors));
+            uart_wait_tx(S,32'h40);
             uart.armed = 0;
             fork
                 uart.send(8'hA6);
@@ -523,7 +530,7 @@ module multi_protocol_native_tb;
             // Zero payloads expose the start-to-start frame duration; the
             // second falling edge is the next start (all data bits zero).
             fork
-                uart_send(S, '{8'h00,8'h00}, 1);
+                uart_send(S, '{8'h00,8'h00});
                 begin
                     @(negedge pads[S][2]); first_start = $realtime;
                     @(negedge pads[S][2]); next_start = $realtime;
@@ -533,8 +540,12 @@ module multi_protocol_native_tb;
                                     bits, parity, uart.stop_bits, next_start-first_start, expected));
                 end
             join
+            for (int k=0;k<12 && uart.rx_q.size()<2;k++) #(uart.bit_ns);
             check(uart.rx_q.size() == 2 && uart.rx_q[0] == 0 && uart.rx_q[1] == 0 &&
-                  uart.framing_errors == 0 && uart.parity_errors == 0, "UART frame TX decode");
+                  uart.framing_errors == 0 && uart.parity_errors == 0,
+                  $sformatf("UART frame TX decode bits=%0d parity=%0d stop=%0.1f got=%s",
+                            bits,parity,uart.stop_bits,hex(uart.rx_q)));
+            uart_wait_tx(S,32'h40);
             uart.armed = 0;
             uart_functional(61, 3, 0.0);
             $display("NATIVE_SIM_CHECK site=%0d UART_FRAME bits=%0d parity=%0d stop=%0.1f trigger=%0d",
@@ -551,13 +562,36 @@ module multi_protocol_native_tb;
             check(d[1], "UART RX overrun reported");
             wr(u+'h08,32'h07);
             expect_rd(u+'h14,32'h60,"UART RX reset after overrun",32'h63);
-            uart.send(8'h00,1,0);
+            uart.send_break();
             rd(u+'h14,d);
-            check(d[4] && d[3], "UART break and framing error reported");
+            // Framing error already has an independent malformed-stop
+            // assertion in V1. BREAK needs a full-word sustained low.
+            check(d[4], $sformatf("UART break not reported LSR=%02h",d));
             if (d[0]) rd(u,d);
             wr(u+'h08,32'h07);
             expect_rd(u+'h14,32'h60,"UART RX reset after break",32'h61);
             $display("NATIVE_SIM_CHECK site=%0d UART_OVERRUN_BREAK",S);
+        endtask
+
+        task automatic uart_stress_peer_start();
+            uart.clear();
+            uart.armed = 1;
+        endtask
+
+        task automatic uart_stress_peer_send(input int salt);
+            for (int k=0;k<256;k++) uart.send(pattern(S,salt+1,k),0,0,0.0);
+        endtask
+
+        task automatic uart_stress_peer_check(input int salt);
+            for (int k=0;k<12 && uart.rx_q.size()<256;k++) #(uart.bit_ns);
+            check(uart.rx_q.size()==256,
+                  $sformatf("site%0d stress TX peer count=%0d",S,uart.rx_q.size()));
+            foreach(uart.rx_q[k])
+                check(uart.rx_q[k]==pattern(S,salt,k),
+                      $sformatf("site%0d stress TX data index=%0d",S,k));
+            check(uart.framing_errors==0 && uart.parity_errors==0,
+                  $sformatf("site%0d stress TX framing/parity",S));
+            uart.armed=0;
         endtask
 
         task automatic spi_functional(input int salt);
@@ -907,6 +941,56 @@ module multi_protocol_native_tb;
             begin if (HAS_IIC) begin `SITE_DO(s, iic_rate_functional(site_iic_rate(s),salt)) end end
         join
     endtask
+    // One round-robin AXI service loop rather than eight competing
+    // semaphore waiters. RX is back-to-back on all four pads: never add
+    // gaps to the source to hide an overrun. THRE grants at most 16
+    // writes; one per turn prevents a TX burst starving another RX.
+    // This measures simulated VIP service, NOT ARM/Linux schedulability.
+    task automatic uart_stress_service(input int salt);
+        int tx_count[1:4], rx_count[1:4], credit[1:4];
+        realtime last_service[1:4], max_gap[1:4], now;
+        logic [31:0] d, b;
+        bit complete;
+        realtime deadline;
+        foreach(tx_count[s]) begin
+            tx_count[s]=0; rx_count[s]=0; credit[s]=0;
+            last_service[s]=$realtime; max_gap[s]=0.0;
+        end
+        deadline=$realtime+5ms;
+        while ($realtime<deadline) begin
+            complete=1;
+            for (int s=1;s<=SITES;s++) begin
+                b=uart_base(s)+'h1000;
+                rd(b+'h14,d);
+                now=$realtime;
+                if (now-last_service[s]>max_gap[s]) max_gap[s]=now-last_service[s];
+                last_service[s]=now;
+                check((d & 32'h9E)==0,$sformatf("site%0d stress LSR=%02h",s,d));
+                if (d[0]) begin
+                    logic [31:0] value;
+                    rd(b,value);
+                    check(rx_count[s]<256 && value[7:0]==pattern(s,salt+1,rx_count[s]),
+                          $sformatf("site%0d stress RX data index=%0d got=%02h",s,rx_count[s],value));
+                    rx_count[s]++;
+                end
+                if (credit[s]==0 && d[5]) credit[s]=16;
+                if (tx_count[s]<256 && credit[s]>0) begin
+                    wr(b,{24'h0,pattern(s,salt,tx_count[s])});
+                    tx_count[s]++; credit[s]--;
+                end
+                if (tx_count[s]!=256 || rx_count[s]!=256 || !d[6]) complete=0;
+            end
+            if (complete) break;
+        end
+        check(complete,"UART round-robin stress complete before deadline");
+        for (int s=1;s<=SITES;s++) begin
+            check(tx_count[s]==256 && rx_count[s]==256,
+                  $sformatf("site%0d stress counts tx=%0d rx=%0d",s,tx_count[s],rx_count[s]));
+            $display("NATIVE_SIM_CHECK UART_STRESS_SERVICE site=%0d tx=%0d rx=%0d max_poll_gap_ns=%0.3f",
+                     s,tx_count[s],rx_count[s],max_gap[s]);
+        end
+    endtask
+
     task automatic v2_concurrent();
         int f0[5], e0[5];
         $display("NATIVE_SIM_SUITE V2 %0d-Site concurrent functional", SITES);
@@ -927,12 +1011,19 @@ module multi_protocol_native_tb;
         if (HAS_UART) begin
             // Production-shaped common settings: all participating Sites
             // transfer back-to-back frames at 1 Mbaud, independent data.
+            for (int s=1;s<=SITES;s++) begin
+                `SITE_DO(s, uart_stress_peer_start())
+            end
             fork
-                begin if (SITES >= 1) g_site[1].uart_functional(54,256,0.0); end
-                begin if (SITES >= 2) g_site[2].uart_functional(54,256,0.0); end
-                begin if (SITES >= 3) g_site[3].uart_functional(54,256,0.0); end
-                begin if (SITES >= 4) g_site[4].uart_functional(54,256,0.0); end
+                begin if (SITES >= 1) g_site[1].uart_stress_peer_send(54); end
+                begin if (SITES >= 2) g_site[2].uart_stress_peer_send(54); end
+                begin if (SITES >= 3) g_site[3].uart_stress_peer_send(54); end
+                begin if (SITES >= 4) g_site[4].uart_stress_peer_send(54); end
+                uart_stress_service(54);
             join
+            for (int s=1;s<=SITES;s++) begin
+                `SITE_DO(s, uart_stress_peer_check(54))
+            end
             $display("NATIVE_SIM_CHECK UART_STRESS sites=%0d bytes_per_direction=256 baud=1000000", SITES);
             // Engineering-only independence, not mixed production Batch.
             fork
