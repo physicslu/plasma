@@ -80,6 +80,12 @@ class PPUExecutionLease:
 
 
 RESERVATION_FILE = "ppu-resource-reservation.json"
+# PERF-04-03R CR01: once the replay floor prunes a record, a Runtime without
+# replay-floor support (rollback) must not admit Jobs on this store. Every
+# such Runtime since WO-2 F2 M3 isolates itself on any record in this file
+# (RECOVERY_REQUIRED: no Job, Package Action or quiesce; Status/Receipt/ACK
+# and explicit local recovery unchanged). This Runtime reads it as no record.
+REPLAY_FLOOR_GUARD_REASON = "REPLAY_FLOOR_RUNTIME_REQUIRED"
 RESERVATION_TTL_S = 90
 #: U8: a Batch Reservation pins the loaded-image identity the root Site Worker
 #: reports from the Root journal (status, image, session, boot and image digest
@@ -102,7 +108,8 @@ class SiteManager:
             pass_ttl_days=config.server.receipt_pass_ttl_days,
             abnormal_ttl_days=config.server.receipt_abnormal_ttl_days,
             max_receipts=config.server.receipt_max_count,
-            max_storage_bytes=config.server.receipt_max_storage_bytes)
+            max_storage_bytes=config.server.receipt_max_storage_bytes,
+            replay_guard=self._ensure_replay_guard)
         self.server_log = ServerEventLogger(config.server.log_root)
         self.registry = JobRegistry()
         self._active_asset_set_reader = active_asset_set_reader
@@ -435,6 +442,9 @@ class SiteManager:
         try:
             raw = json.loads(self._reservation_path.read_text(encoding="utf-8"))
             reason = raw.get("reason") if raw.get("state") == "RECOVERY_REQUIRED" else None
+            if (reason == REPLAY_FLOOR_GUARD_REASON and raw.get("unproven_job_ids") == []
+                    and "owner_id" not in raw and not raw.get("job_ids")):
+                return None  # replay-floor guard only (also as an old Runtime rewrote it)
         except FileNotFoundError:
             return None
         except (OSError, ValueError, AttributeError):
@@ -462,7 +472,9 @@ class SiteManager:
     def _persist_reservation(self, record: dict[str, Any] | None) -> None:
         """Durable PPU state; a failed write is logged, the memory state still blocks."""
         try:
-            if record is None:
+            if record is None and self._replay_guard_required():
+                self._write_replay_guard()
+            elif record is None:
                 self._reservation_path.unlink(missing_ok=True)
             else:
                 atomic_write_json(self._reservation_path, {
@@ -474,6 +486,35 @@ class SiteManager:
             if record is not None and record["state"] == "ACTIVE":
                 raise PlasmaError(ErrorCode.PPU_BUSY,
                                   "PPU Resource Reservation could not be made durable") from None
+
+    def _replay_guard_required(self) -> bool:
+        try:
+            return self.output.replay_floor() > 0
+        except PlasmaError:
+            return True  # unreadable floor: keep isolating an older Runtime
+
+    def _write_replay_guard(self) -> None:
+        atomic_write_json(self._reservation_path, {
+            "state": "RECOVERY_REQUIRED", "reason": REPLAY_FLOOR_GUARD_REASON,
+            "unproven_job_ids": []})
+        fd = os.open(self._reservation_path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+    def _ensure_replay_guard(self) -> bool:
+        """Before any prune: a durable record must isolate an older Runtime."""
+        with self._execution_lock:
+            if self._reservation_path.is_file():
+                return True  # a Reservation record or the guard: both isolate
+            try:
+                self._write_replay_guard()
+            except OSError as exc:
+                self.server_log.event("ERROR", "ppu_replay_floor_guard_failed",
+                                      ppu_id=self.config.ppu.id, error=type(exc).__name__)
+                return False  # keep tombstones; never prune unguarded
+            return True
 
     def _guard_reserved_fpga_identity(self, job_id: str, identity: Any) -> None:
         """U8: one loaded FPGA image for the whole Batch Reservation.
