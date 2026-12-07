@@ -21,7 +21,7 @@ SCHEMA = "plasma.iic.ps-admission.v1"
 
 def render_record(fields: dict, *, protocol: str = "iic") -> str:
     """Use the SWD record fields and replace only protocol-specific routing."""
-    shared.need(protocol in ("iic", "spi"), "SITE_PROTOCOL_DENIED")
+    shared.need(protocol in ("iic", "spi", "uart"), "SITE_PROTOCOL_DENIED")
     schema = f"plasma.{protocol}.ps-admission.v1"
     router = fields["pin_router_base"]
     swd_fields = dict(fields)
@@ -42,7 +42,7 @@ def render_record(fields: dict, *, protocol: str = "iic") -> str:
 
 
 def admit(site: int, *, protocol: str = "iic", require_programmable: bool = False) -> dict:
-    shared.need(protocol in ("iic", "spi") and
+    shared.need(protocol in ("iic", "spi", "uart") and
                 (not require_programmable or protocol == "spi"), "SITE_PROTOCOL_DENIED")
     shared.need(site in (1, 2) and os.geteuid() == 0, f"{protocol.upper()}_ROOT_SITE_REQUIRED")
     code_sha = shared.verify_protected_tree()
@@ -56,7 +56,8 @@ def admit(site: int, *, protocol: str = "iic", require_programmable: bool = Fals
                 "ROOT_MODULE_NOT_PROTECTED")
     root.trusted_local()
     release = root.read_image_manifest()
-    native, router, route = (guard.site_iic if protocol == "iic" else guard.site_spi)(release, site)
+    native, router, route = {"iic": guard.site_iic, "spi": guard.site_spi,
+                             "uart": guard.site_uart}[protocol](release, site)
     clock = guard.site_spi_clock(release, site) if protocol == "spi" else None
     # The programmable Provider must not issue a legacy admission record.
     # Check the protected image resource before any owner record or MMIO access.
@@ -118,7 +119,7 @@ def admit(site: int, *, protocol: str = "iic", require_programmable: bool = Fals
 
 
 def revoke(site: int, *, protocol: str = "iic") -> dict:
-    shared.need(protocol in ("iic", "spi"), "SITE_PROTOCOL_DENIED")
+    shared.need(protocol in ("iic", "spi", "uart"), "SITE_PROTOCOL_DENIED")
     shared.need(site in (1, 2) and os.geteuid() == 0, f"{protocol.upper()}_REVOKE_DENIED")
     target = shared.RECORD_DIR / f"{protocol}-site{site}-admission"
     existed = target.exists()
