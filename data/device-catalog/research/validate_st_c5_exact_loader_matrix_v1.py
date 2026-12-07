@@ -58,6 +58,10 @@ def get_catalog() -> tuple[list[dict[str, str]], dict]:
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
     ensure(manifest.get("schema_version") == 1 and manifest.get("status") == "production",
            "Production manifest must remain schema 1")
+    # Replay the historical scope without the separately validated S12XE cohort.
+    manifest["sources"] = [entry for entry in manifest["sources"]
+                       if (entry.get("manufacturer"), entry.get("family"), entry.get("path")) !=
+                       ("NXP", "S12XE", "../research/nxp-s12xe-286-commercial-l1-v1.csv")]
     sources = manifest["sources"]
     # Historical ST C5 evidence remains bound to the original 28 ST
     # sources. One separately vetted KL25 source may be appended without

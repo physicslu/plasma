@@ -13,6 +13,8 @@ import csv
 import hashlib
 import io
 import json
+import re
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -74,10 +76,26 @@ def _production_snapshot(manifest_path: Path) -> tuple[int, set[tuple[str, str]]
         path_value = source.get("path")
         if not isinstance(family, str) or not isinstance(path_value, str):
             raise RuntimeError("Production manifest source identity is incomplete")
-        path = (manifest_path.parent / path_value).resolve()
-        data = path.read_bytes()
-        with path.open(newline="", encoding="utf-8") as handle:
-            rows = list(csv.DictReader(handle))
+        if manifest_path.resolve() == PRESTATE_MANIFEST.resolve():
+            # Replay the immutable historical transaction, not mutable live CSV paths.
+            # The frozen manifest is separately bound by its original SHA-256 and Git blob.
+            if (file_sha256(PRESTATE_MANIFEST) != EXPECTED_PRESTATE_MANIFEST_SHA256
+                    or _git_blob_sha(PRESTATE_MANIFEST.read_bytes()) != EXPECTED_PRESTATE_MANIFEST_BLOB):
+                raise RuntimeError("L0.5 frozen Production prestate drifted")
+            blob = source.get("git_blob_sha")
+            if not isinstance(blob, str) or not re.fullmatch(r"[0-9a-f]{40}", blob):
+                raise RuntimeError(f"{family}: invalid historical source Git blob")
+            try:
+                data = subprocess.run(
+                    ["git", "cat-file", "blob", blob], cwd=HERE,
+                    check=True, capture_output=True, timeout=30,
+                ).stdout
+            except (OSError, subprocess.SubprocessError) as exc:
+                raise RuntimeError(f"{family}: locked historical source unavailable; use full Git history") from exc
+        else:
+            path = (manifest_path.parent / path_value).resolve()
+            data = path.read_bytes()
+        rows = list(csv.DictReader(io.StringIO(data.decode("utf-8"), newline="")))
         if len(rows) != source.get("row_count"):
             raise RuntimeError(f"{family}: manifest row_count mismatch")
         if hashlib.sha256(data).hexdigest() != source.get("sha256"):
