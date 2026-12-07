@@ -30,6 +30,8 @@ def main():
     with tempfile.TemporaryDirectory(dir=args.workdir) as temporary:
         output = OutputManager(Path(temporary) / 'ppu', pass_ttl_days=args.pass_ttl_days)
         candidate = hasattr(output, 'check_job_admission')
+        if hasattr(output, 'replay_guard'):
+            output.replay_guard = lambda: True  # the Runtime's durable rollback guard (CR01)
         step = 3600 / args.per_hour
         admitted = blocked = 0
         days = []

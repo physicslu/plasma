@@ -1846,8 +1846,11 @@ def test_polling_gap_fetches_exact_persisted_terminal_receipt():
 
 
 @pytest.mark.parametrize("job_state", ["success", "failed"])
-@pytest.mark.parametrize("ack_loss", [False, True])
+@pytest.mark.parametrize("ack_loss", [False, True, "expired"])
 def test_terminal_evidence_ack_follows_durable_verification(tmp_path, ack_loss, job_state):
+    """``expired``: the ACK response is lost and, before the retry, the PPU replay
+    floor passed the ID and pruned it (PERF-04-03R CR02). The retry ends the
+    Lost-ACK loop but is recorded as EXPIRED, never as a PPU-verified ACK."""
     gateway = FakeGateway(image=image(), job_final=job_state)
     workflow, _, _ = make(tmp_path, gateway=gateway)
     relay = gateway.relay
@@ -1873,19 +1876,25 @@ def test_terminal_evidence_ack_follows_durable_verification(tmp_path, ack_loss, 
             attempts.append(body)
             if ack_loss and len(attempts) == 1:
                 raise TimeoutError("ACK response lost")
-            return 200, {}, b'{"ok": true}'
+            if ack_loss == "expired":
+                return 200, {}, b'{"ok": true, "evidence_ack": "EXPIRED"}'
+            return 200, {}, b'{"ok": true, "evidence_ack": "ACKNOWLEDGED"}'
         return relay(method, path, **kwargs)
     gateway.relay = transport
     _, result = run_once(workflow)
     assert result["outcome"] == ("PASS" if job_state == "success" else "FAIL")
     run = workflow._runs[result["run_id"]]
-    assert run.receipt["evidence_ack_pending"] is ack_loss
+    assert run.receipt["evidence_ack_pending"] is bool(ack_loss)
+    assert ("evidence_ack" in run.receipt) is not bool(ack_loss)
     if ack_loss:
         restarted, _, _ = make(tmp_path, gateway=gateway)
         restarted.retry_terminal_evidence_acks(restarted._record(ALIAS).endpoint)
         run = restarted._runs[result["run_id"]]
         assert attempts[0] == attempts[1]
     assert run.receipt["evidence_ack_pending"] is False
+    assert run.receipt["evidence_ack"] == ("EXPIRED" if ack_loss == "expired" else "ACKNOWLEDGED")
+    stored = json.loads(workflow.journal_path.read_text())["runs"][0]["receipt"]
+    assert stored["evidence_ack"] == run.receipt["evidence_ack"]  # durable
 
 
 def test_untrusted_terminal_evidence_is_never_acknowledged(tmp_path):

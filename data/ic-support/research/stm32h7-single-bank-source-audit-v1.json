@@ -16708,8 +16708,76 @@
       ]
     },
     "raw_acquisition": {
-      "status": "PENDING_HOSTED_PROBE",
-      "local_attempt": "ST DS13313 PDF direct download failed; no hash inferred from indexed content"
+      "status": "RAW_BYTES_OBSERVED_REVISION_PENDING",
+      "origin_head": "950f3d3c96b1e646470148998b8d79eb97935a5b",
+      "run_id": 47745844423,
+      "job_id": 146387329704,
+      "receipts": [
+        {
+          "byte_length": 3195081,
+          "document": "DS13313",
+          "error": "[Errno 2] No such file or directory: 'pdftotext'",
+          "expected_revision": 5,
+          "final_url": "https://www.st.com/resource/en/datasheet/stm32h723vg.pdf",
+          "sha256": "0a5bec4bfab75d44768e917943db1ffc8ebf7f291b6cdd2a17b8d1642e210492",
+          "status": "NOT_VERIFIED",
+          "url": "https://www.st.com/resource/en/datasheet/stm32h723vg.pdf"
+        },
+        {
+          "byte_length": 3193664,
+          "document": "DS13314",
+          "error": "[Errno 2] No such file or directory: 'pdftotext'",
+          "expected_revision": 4,
+          "final_url": "https://www.st.com/resource/en/datasheet/stm32h733vg.pdf",
+          "sha256": "0519fe0c10ae8e2b0a053565274caadf39a8feef4f6adcccbacf3cbed5f47754",
+          "status": "NOT_VERIFIED",
+          "url": "https://www.st.com/resource/en/datasheet/stm32h733vg.pdf"
+        },
+        {
+          "byte_length": 3581931,
+          "document": "DS13315",
+          "error": "[Errno 2] No such file or directory: 'pdftotext'",
+          "expected_revision": 5,
+          "final_url": "https://www.st.com/resource/en/datasheet/stm32h730ib.pdf",
+          "sha256": "e451215ff7a012070a18ee6212928d0a24eb91f4fb2bed6d678157fdbc5616c0",
+          "status": "NOT_VERIFIED",
+          "url": "https://www.st.com/resource/en/datasheet/stm32h730ib.pdf"
+        },
+        {
+          "byte_length": 1493268,
+          "document": "AN5419",
+          "error": "[Errno 2] No such file or directory: 'pdftotext'",
+          "expected_revision": 3,
+          "final_url": "https://www.st.com/resource/en/application_note/dm00663674.pdf",
+          "sha256": "94ab1c7d0ca0fae31f6227badfe48bc99c94d87516252bc7ebd5f38bc775ac30",
+          "status": "NOT_VERIFIED",
+          "url": "https://www.st.com/resource/en/application_note/dm00663674.pdf"
+        },
+        {
+          "byte_length": 66309457,
+          "document": "RM0468",
+          "error": "[Errno 2] No such file or directory: 'pdftotext'",
+          "expected_revision": 3,
+          "final_url": "https://www.st.com/resource/en/reference_manual/dm00603761.pdf",
+          "sha256": "e93804cc95acbe39134b1e7cbca5a663d2d2a9607c62b1d140a922e5d180dcf9",
+          "status": "NOT_VERIFIED",
+          "url": "https://www.st.com/resource/en/reference_manual/dm00603761.pdf"
+        },
+        {
+          "byte_length": 2041138,
+          "document": "ES0491",
+          "error": "[Errno 2] No such file or directory: 'pdftotext'",
+          "expected_revision": 9,
+          "final_url": "https://www.st.com/resource/en/errata_sheet/es0491-stm32h72xx73xx-device-errata-stmicroelectronics.pdf",
+          "sha256": "7e66d68be3c7f6a98acf9dd88272e7dd477bed6fe9e6c7e5d50e29b92d8b51e3",
+          "status": "NOT_VERIFIED",
+          "url": "https://www.st.com/resource/en/errata_sheet/es0491-stm32h72xx73xx-device-errata-stmicroelectronics.pdf"
+        }
+      ],
+      "observed_bytes": 6,
+      "observed_cover_revision": 0,
+      "qualification": false,
+      "notes": "All six PDFs downloaded from official ST HTTPS endpoints and hashed in hosted CI. The first acquisition could not inspect cover revision because pdftotext was absent. These are raw-byte observations, not approved source locks. Repeat against identical SHA256 and byte length before accepting cover revision."
     },
     "promoted_l2": 0,
     "runtime_execution_authorized": false

@@ -16,7 +16,7 @@ from plasma_client.client import PlasmaClient
 from plasma_core.assets import ProgrammingAsset
 from plasma_core.enums import JobState, Operation
 from plasma_core.errors import ErrorCode, PlasmaError
-from plasma_core.job_logging import replay_record_pruned
+from plasma_core.job_logging import replay_expired
 from plasma_core.models import JobRequest, validate_job_id
 from plasma_opf import bundle_v3
 
@@ -427,7 +427,7 @@ class PlasmaWebHandler(BaseHTTPRequestHandler):
         root = (self.job_output_root or self.output_root).resolve()
         if directory.parent != root:
             raise ValueError("invalid job output path")
-        if (directory / "retired-receipt.json").is_file() or replay_record_pruned(root, job_id):
+        if (directory / "retired-receipt.json").is_file() or replay_expired(root, job_id):
             self._json(HTTPStatus.GONE, {"ok": False, "error": {"code": "receipt_expired"}})
             return
         state_path, result_path = directory / "job_state.json", directory / "result.json"

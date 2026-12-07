@@ -163,3 +163,17 @@ assert len(ldo["pin_map"]) == 4
 assert ldo["summary"]["pdr_internal"] == sum(not x["observed_pin_positions"]["PDR_ON"] for x in ldo["rows"]) == 5
 assert ldo["promoted_l2"] == 0 and not ldo["runtime_execution_authorized"]
 print("H7 early LDO exact 17 package pin cross-check replay PASS; L2 admission pending")
+
+# Actual hosted acquisition receipts, not a completed document source lock.
+raw = ldo["raw_acquisition"]
+assert raw["status"] == "RAW_BYTES_OBSERVED_REVISION_PENDING"
+assert raw["origin_head"] == "950f3d3c96b1e646470148998b8d79eb97935a5b"
+assert (raw["run_id"], raw["job_id"]) == (47745844423, 146387329704)
+assert raw["observed_bytes"] == len(raw["receipts"]) == 6 and raw["observed_cover_revision"] == 0
+assert {x["document"] for x in raw["receipts"]} == {"DS13313", "DS13314", "DS13315", "AN5419", "RM0468", "ES0491"}
+for x in raw["receipts"]:
+    assert x["byte_length"] > 0 and len(bytes.fromhex(x["sha256"])) == 32
+    assert x["url"] == x["final_url"] and x["url"].startswith("https://www.st.com/")
+    assert x["status"] == "NOT_VERIFIED" and "pdftotext" in x["error"]
+assert not raw["qualification"]
+print("H7 six hosted raw PDF receipts retained; cover revision remains NOT_VERIFIED")

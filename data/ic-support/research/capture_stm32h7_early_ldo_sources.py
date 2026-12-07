@@ -21,6 +21,10 @@ SOURCES = [
     ("ES0491", 9, "https://www.st.com/resource/en/errata_sheet/es0491-stm32h72xx73xx-device-errata-stmicroelectronics.pdf"),
 ]
 
+# Bind the second attempt to the exact bytes observed on the initial hosted run.
+AUDIT = json.loads((Path(__file__).resolve().parent / "stm32h7-single-bank-source-audit-v1.json").read_text(encoding="utf-8"))
+PRIOR = {row["document"]: row for row in AUDIT["early_ldo_cohort"]["raw_acquisition"]["receipts"]}
+
 def acquire(item):
     doc, rev, url = item
     row = {"document": doc, "expected_revision": rev, "url": url, "status": "NOT_VERIFIED"}
@@ -29,10 +33,17 @@ def acquire(item):
         if urlparse(final).scheme != "https" or urlparse(final).hostname not in ("st.com", "www.st.com"):
             raise ValueError("unexpected final source host")
         row.update(byte_length=len(raw), sha256=hashlib.sha256(raw).hexdigest(), final_url=final)
+        prior = PRIOR[doc]
+        row["matches_prior_bytes"] = (row["sha256"] == prior["sha256"] and row["byte_length"] == prior["byte_length"])
+        if not row["matches_prior_bytes"]:
+            raise ValueError("official PDF bytes changed from initial hosted acquisition")
+        if rev != prior["expected_revision"] or url != prior["url"]:
+            raise ValueError("source identity changed from initial acquisition")
         # Find document/revision on cover, including ST line-wrapped revision labels.
         cover = subprocess.run(["pdftotext", "-f", "1", "-l", "1", "-", "-"], input=raw,
                                capture_output=True, check=True, timeout=30).stdout.decode("utf-8", "replace")
         pattern = rf"\b{doc}\s*[-–—]?\s*Rev(?:ision)?\.?\s*{rev}\b"
+        row["observed_cover_revision_tokens"] = re.findall(rf"\b{doc}\s*[-–—]?\s*Rev(?:ision)?\.?\s*\d+\b", cover, flags=re.I)
         if not re.search(pattern, cover, flags=re.I):
             raise ValueError("expected document/revision not confirmed on cover")
         row["status"] = "BYTE_AND_COVER_REVISION_OBSERVED"

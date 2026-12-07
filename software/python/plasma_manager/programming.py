@@ -2703,10 +2703,15 @@ class BundleProgrammingWorkflow:
                 "POST", "/api/jobs/" + quote(body["job_id"], safe="") + "/evidence-ack",
                 headers={"Content-Type": "application/json"}, body=json.dumps(body).encode(),
                 timeout_s=self.request_timeout_s, max_response_bytes=65536)
-            if status != 200 or json.loads(raw).get("ok") is not True:
+            reply = json.loads(raw)
+            if status != 200 or reply.get("ok") is not True:
                 return
         except Exception:
             return  # durable result remains; lost ACK is safely repeatable
         with self._lock:
             receipt["evidence_ack_pending"] = False
+            # EXPIRED: below the PPU replay floor with no PPU record. Nothing is
+            # left to release there, but that is not a PPU-verified ACK.
+            receipt["evidence_ack"] = ("EXPIRED" if reply.get("evidence_ack") == "EXPIRED"
+                                       else "ACKNOWLEDGED")
             self._persist_locked()
