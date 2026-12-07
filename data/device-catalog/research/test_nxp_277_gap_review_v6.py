@@ -50,8 +50,8 @@ class Nxp277GapReviewTests(unittest.TestCase):
         extra = {r["icpn"] for r in csvrows(SOURCE_148)}
         self.assertEqual({r["icpn"] for r in self.queue}, original | extra)
         self.assertEqual(len(original & extra), 0)
-        self.assertEqual(self.catalog.size, 6171)
-        self.assertEqual(sum(x.vendor == "NXP" for x in self.catalog.records), 527)
+        self.assertEqual(self.catalog.size, 6252)
+        self.assertEqual(sum(x.vendor == "NXP" for x in self.catalog.records), 608)
         self.assertTrue(all(self.catalog.resolve("NXP",r["icpn"]) is None
                             for r in self.queue))
 

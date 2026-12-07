@@ -300,6 +300,14 @@
       "row_count": 286,
       "git_blob_sha": "8b78d5b94db7fff0ee319d61815c49b827d37eda",
       "sha256": "907eea3a559d1c3b916d54951c185a37a270de401709d2993915783cdaf84249"
+    },
+    {
+      "manufacturer": "NXP",
+      "family": "LPC111X",
+      "path": "../research/nxp-lpc111x-81-commercial-l1-v1.csv",
+      "row_count": 81,
+      "git_blob_sha": "cf26c192613999d9e523bf226ede5f59ddbe9bcc",
+      "sha256": "1d69a8e982dec01de90356794423e20204f2d6cf281a9afee39193d656f66996"
     }
   ]
 }

@@ -127,7 +127,7 @@ class NxpLpc11U6xL1AdmissionTests(unittest.TestCase):
             self.assertFalse(wave["physical_hil_verified"])
 
     def test_canonical_qualification_and_selector_are_fail_closed(self) -> None:
-        self.assertEqual(len([r for r in self.catalog.records if r.vendor == "NXP"]), 527)
+        self.assertEqual(len([r for r in self.catalog.records if r.vendor == "NXP"]), 608)
         framework = CatalogPromotionFramework(self.catalog, self.registry)
         for icpn in EXPECTED:
             record = self.catalog.resolve("NXP", icpn)
@@ -151,8 +151,8 @@ class NxpLpc11U6xL1AdmissionTests(unittest.TestCase):
             self.assertFalse(q["job_selectable"])
         report = framework.report
         nxp = next(x for x in report["manufacturers"] if x["manufacturer"] == "NXP")
-        self.assertEqual(nxp["catalog_level_counts"], {"0": 101, "1": 426, "2": 0, "3": 0})
-        self.assertEqual(nxp["selector_visible_exact_icpns"], 426)
+        self.assertEqual(nxp["catalog_level_counts"], {"0": 101, "1": 507, "2": 0, "3": 0})
+        self.assertEqual(nxp["selector_visible_exact_icpns"], 507)
         self.assertEqual(nxp["job_selectable_exact_icpns"], 0)
 
     def test_no_fuzzy_material_admission_and_tamper_evidence_detection(self) -> None:
