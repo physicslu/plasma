@@ -75,6 +75,13 @@ UTC observation time and dispersion. EMode and PMode show one log line per PPU
 through their existing Batch polling UI. No new Dashboard or settings page is
 introduced.
 
+PERF-04-03 reuses this UTC basis for Job admission: a canonical Job ID is
+admitted only within −900 s/+300 s of PPU UTC and above the durable replay
+floor ([REST contract](web-rest-api-contract.md#bounded-replay-protection-perf-04-03)).
+A PPU clock that this best-effort sync could not correct therefore produces an
+explicit `not_enqueued` admission rejection (Manager BLOCKED), never an
+unchecked Job. Time sync itself is unchanged.
+
 ## Evidence boundary
 
 Host-only tests replace the chronyc subprocess runner and never invoke a real

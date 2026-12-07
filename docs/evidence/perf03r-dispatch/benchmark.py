@@ -165,6 +165,8 @@ def main():
                     if (alias, post['site_id']) in ready:
                         dispatch_delays.append(clock() - ready[(alias, post['site_id'])])
                 with store_locks[alias]:
+                    if hasattr(store, 'check_job_admission'):
+                        store.check_job_admission(job_id)  # PERF-04-03 enqueue order
                     if is_candidate:
                         store.maintain_receipts(admission=True)
                     store.write_state(job_id, {'job_id': job_id, 'site_id': post['site_id'],
