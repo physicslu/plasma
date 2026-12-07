@@ -211,3 +211,35 @@ python docs/evidence/perf04-01-production-log/benchmark.py --summarize out b01-b
 python docs/evidence/perf04-01-production-log/outcome_sizes.py --root $C --output outcome-candidate.json
 python docs/evidence/perf04-01-production-log/rotation_recovery.py --root $C --output rotation.json
 ```
+
+## 7. Gate 2 delta: CR01–CR03, E2E fix and legacy removal
+
+Final candidate `aa4b667f8` (clean checkout, Python 3.11.15, same harness;
+`b05-gate2-delta.json`, raw outputs archived on SWPC). Baseline `c54b65483`
+and previous candidate `4a90ceee8` are the §2 samples; a same-session control
+of `4a90ceee8` reproduced them (156.5 s persistence, 194.3 s E2E).
+
+| B05 | Baseline | Previous `4a90ceee8` | Final `aa4b667f8` (2 samples) |
+|---|---:|---:|---:|
+| Serialized bytes | 10,256,318,060 | 59,441,195 | 59,329,644 / 59,337,467 |
+| fsync calls | 47,289 | 35,631 | 36,083 / 36,353 |
+| Persistence time | 338.5 s | 155.6 s | 192.4 / 191.7 s |
+| E2E time | 291.4 s | 194.9 s | 217.5 / 216.7 s |
+| Peak RSS | 337 MiB | 227 MiB | 227 / 225 MiB |
+| Final on-disk size | 37.7 MB | 59.4 MB | 59.3 / 59.3 MB |
+| Peak actual concurrency | 12 | 21 | 23 / 23 |
+
+Both samples: 2560/2560 PASS, SAFE_OFF verified 2560/2560, no duplicate
+execution, no blind resubmit. Sample 1 recorded 2 of 548 Manager status GETs
+over the harness's 2 s timeout (harness `failure: Manager GET or worker
+error`); sample 2 had none. Baseline and previous candidate had none.
+
+**Attribution.** The +36 s persistence / +22 s E2E against `4a90ceee8` is the
+CR01 active-file/HEAD identity checks (`stat`/`fstat` at each durable
+boundary). Diagnostic run with the checks disabled (dirty, not evidence):
+156.4 s / 196.8 s. Before `aa4b667f8` each commit verified three times before
+writing (207.8 s / 228.2 s); `aa4b667f8` keeps exactly the contracted
+boundaries (before the write, after fsync, before evidence ACK). The
+remaining cost is the price of CR01 durability under 8×8 contention.
+Legacy removal does not touch the write path.
+
