@@ -190,19 +190,16 @@ limit.
 
 ### Other limitations
 
-1. **Rollback is fenced, not supported.**
-   - A pre-PERF-04-01 Manager refuses to start on the migration marker
-     (tested); there is no export back to the old journal format.
-   - Restoring `*.pre-production-log` by hand loses everything recorded
-     after migration.
-2. **Deleting the whole `production-log/` directory without a marker**
-   starts fresh, the same as deleting the old journals before.
-3. **Migration** renumbers the `seq` of torn Cycle segment lines; content
-   and `cycle_id` are preserved.
-4. **Clock moved back by more than one day:** a record can be missing from
+1. **No migration, no rollback (Gate 1 revision).** Pre-PERF-04-01 state is
+   neither read nor migrated; its presence refuses start-up
+   (`PRODUCTION_LOG_LEGACY_STATE`) until an operator reconciles and archives
+   it. A pre-PERF-04-01 Manager does not read the production log, so rolling
+   back across this boundary is unsupported and unfenced.
+2. **Deleting the whole `production-log/` directory** starts fresh.
+3. **Clock moved back by more than one day:** a record can be missing from
    its `/history?date=` day query. It stays in its file and in downloads.
-5. **Single sample per workload.** Timing figures carry host variance.
-6. **Physical hardware and real network:** NOT_RUN.
+4. **Single sample per workload.** Timing figures carry host variance.
+5. **Physical hardware and real network:** NOT_RUN.
 
 ## 6. Reproduce
 
