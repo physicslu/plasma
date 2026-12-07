@@ -300,6 +300,14 @@
       "row_count": 286,
       "git_blob_sha": "8b78d5b94db7fff0ee319d61815c49b827d37eda",
       "sha256": "907eea3a559d1c3b916d54951c185a37a270de401709d2993915783cdaf84249"
+    },
+    {
+      "manufacturer": "NXP",
+      "family": "MPC5605BK",
+      "path": "../research/nxp-mpc5605bk-23-commercial-l1-v1.csv",
+      "row_count": 23,
+      "git_blob_sha": "4cf9e5be06477e6c83c0f5cc3b79f64c1aa6a67f",
+      "sha256": "4b7e3a879686796af46dbcc72d2ed30a58f1cfdf29a40036823536729bc8bf43"
     }
   ]
 }

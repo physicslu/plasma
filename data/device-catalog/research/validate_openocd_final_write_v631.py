@@ -166,10 +166,12 @@ def validate()->dict:
     # vendor admission must be independently locked, then removed solely
     # from the in-memory replay. Never rewrite the historical receipt.
     live_manifest=json.loads(MANIFEST.read_bytes())
-    # Replay the historical scope without the separately validated S12XE cohort.
+    # Replay the historical scope without the separately validated S12XE and MPC5605BK cohorts.
     live_manifest["sources"] = [entry for entry in live_manifest["sources"]
-                       if (entry.get("manufacturer"), entry.get("family"), entry.get("path")) !=
-                       ("NXP", "S12XE", "../research/nxp-s12xe-286-commercial-l1-v1.csv")]
+                       if (entry.get("manufacturer"), entry.get("family"), entry.get("path")) not in {
+                           ("NXP", "S12XE", "../research/nxp-s12xe-286-commercial-l1-v1.csv"),
+                           ("NXP", "MPC5605BK", "../research/nxp-mpc5605bk-23-commercial-l1-v1.csv"),
+                       }]
     live_sources=live_manifest["sources"]
     req(len(live_sources)==36 and sum(int(s["row_count"]) for s in live_sources)==5885,
         "current Production scope must remain ST 4629 + NXP 241 + Microchip 122 SAML1X + 893 PIC32MX")
