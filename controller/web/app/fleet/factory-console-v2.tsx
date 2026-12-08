@@ -38,7 +38,7 @@ import {
   siteLabel, sourceFileReadiness,
   type ManagedTopology, type ProgrammingSource, type RoutesState,
 } from "../programming/managed-programming";
-import { getControllerProgrammingHistoryWindow, getProgrammingBatch, getStartReconciliation, normalizeOperations,
+import { getProgrammingBatch, getStartReconciliation, normalizeOperations,
   continueProgrammingBatch, operationsTakeImage, stopProgrammingBatch,
   type ProgrammingBatch, type ProgrammingRun, type SequenceOperation,
 } from "../engineering/bundle-programming-api";
@@ -62,6 +62,8 @@ import {
   MANAGED_PRODUCTION_MODE, managedProductionSnapshot,
 } from "./managed-factory-backend";
 import ProductionLogPanel, { type ProductionLogEntry } from "./production-log-panel";
+import { getProductionLogHistory, productionLogEntry, recordConsoleEvent } from "../operator-ui/production-log-api";
+import type { OperatorLogEntry } from "../operator-ui/operator-log-panel";
 import "./factory-console-v2.css";
 
 type SiteRunState = ServerBatchSiteState;
@@ -488,29 +490,34 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
     }].slice(-500));
   }, []);
 
+  const [historyEntries, setHistoryEntries] = useState<OperatorLogEntry[] | null>(null);
+  const [historyBefore, setHistoryBefore] = useState<number | null>(null);
+  const [loadedHistoryDate, setLoadedHistoryDate] = useState<string | null>(null);
   const historyLoadVersion = useRef(0);
-  const loadControllerHistory = useCallback(async () => {
+  async function loadControllerHistory(before = 0, day = historyDate) {
     const version = ++historyLoadVersion.current;
-    if (!historyDate) return;
+    if (!day) return;
     try {
-      const restored: LogEntry[] = [];
-      for (const record of await getControllerProgrammingHistoryWindow(historyDate, 500)) {
-        const label = `PPU ${record.ppu_alias} · ${siteLabel(record.site_id)}`;
-        for (const line of cycleHistoryLogLines(record, record.planned_cycles ?? record.cycle_index ?? 1, label)) {
-          restored.push({ id: ++logSequence.current, time: historyDate,
-            level: line.failed ? "WARN" : "INFO", text: line.text });
-        }
-      }
-      if (version === historyLoadVersion.current) setLogs(restored.slice(-500));
+      const page = await getProductionLogHistory(day, before);
+      if (version !== historyLoadVersion.current) return;
+      setHistoryEntries(page.events.map(productionLogEntry).reverse());
+      setHistoryBefore(page.next_before ?? null);
+      setLoadedHistoryDate(day);
     } catch {
+      if (version !== historyLoadVersion.current) return;
+      setHistoryEntries(null);
+      setHistoryBefore(null);
+      setLoadedHistoryDate(null);
       appendLog("Controller production history is unavailable", "WARN");
     }
-  }, [historyDate, appendLog]);
-  useEffect(() => {
-    // Deferred like the other initial loads: no setState inside the effect body.
-    const initial = window.setTimeout(() => { void loadControllerHistory(); }, 0);
-    return () => window.clearTimeout(initial);
-  }, [loadControllerHistory]);
+  }
+
+  function returnToLive() {
+    ++historyLoadVersion.current;
+    setHistoryEntries(null);
+    setHistoryBefore(null);
+    setLoadedHistoryDate(null);
+  }
 
   const recordObservedStart = useCallback((batch: ProgrammingBatch, snapshot: ServerBatchSnapshot, accepted = false) => {
     if (needsStartHold(batch, snapshot)) {
@@ -788,7 +795,9 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
         if (runtimeRecoveryGenerationRef.current !== generation) return;
         setGatewayHealth("online");
         setRuntimes(current => ({ ...current, [item.key]: runtimeForStatus(item, status) }));
-        appendLog(`[PPU] STATUS RESTORED · ${item.target.display_name}`);
+        const notice = `[PPU] STATUS RESTORED · ${item.target.display_name}`;
+        recordConsoleEvent(item.target.ppu_id, "PMode", "STATUS_RESTORED", notice,
+          () => appendLog(`${notice} · [NOT SAVED]`));
       } catch (error) {
         if (runtimeRecoveryGenerationRef.current !== generation) return;
         setGatewayHealth("online");
@@ -835,7 +844,9 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
     results.forEach((result, index) => {
       if (result.status !== "rejected" || !isRecoverablePPUStatusError(result.reason)) return;
       const item = targets[index];
-      appendLog(`[PPU] STATUS ERROR · ${item.target.display_name} · RECONNECTING`, "WARN");
+      const notice = `[PPU] STATUS ERROR · ${item.target.display_name} · RECONNECTING`;
+      recordConsoleEvent(item.target.ppu_id, "PMode", "STATUS_LOST", notice,
+        () => appendLog(`${notice} · [NOT SAVED]`, "WARN"));
       void recoverTarget(item, 1);
     });
   }, [appendLog, text.loadFailed, visibleTopology]);
@@ -1231,7 +1242,11 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
     setBatchSnapshot(null);
     clearManagedBatch();
     setOperatorWarning(null);
-    appendLog(`[SET] COMMIT · ${selectionCounts(snapshot).facilities} Facilities · ${selectionCounts(snapshot).ppus} PPUs · ${selectionCounts(snapshot).sites} Sites`);
+    const notice = `[SET] COMMIT · ${selectionCounts(snapshot).facilities} Facilities · ${selectionCounts(snapshot).ppus} PPUs · ${selectionCounts(snapshot).sites} Sites`;
+    const actingAlias = catalog.facilities.flatMap(facility => facility.ppus.filter(
+      ppu => (snapshot[facility.facility_id]?.[ppu.ppu_id] ?? []).length > 0))[0]?.ppu_id ?? null;
+    recordConsoleEvent(actingAlias, "PMode", "PRODUCTION_SET", notice,
+      () => appendLog(`${notice} · [NOT SAVED]`));
     await loadSelectionRuntimes(catalog, snapshot);
   }
 
@@ -1285,7 +1300,9 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
     clearManagedBatch();
     loggedRecords.current.clear();
     setOperatorWarning(null);
-    appendLog(`[SOURCE] ${next.toUpperCase()} · previous file and results cleared`);
+    const notice = `[SOURCE] ${next.toUpperCase()} · previous file and results cleared`;
+    recordConsoleEvent(batchTargets[0]?.target.ppu_id ?? null, "PMode", "SOURCE_SELECTED", notice,
+      () => appendLog(`${notice} · [NOT SAVED]`));
   }
 
   // PR-D: ONE canonical Manager-owned Batch across every selected PPU/Site.
@@ -1652,7 +1669,9 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
                   setBatchSnapshot(null);
                   clearManagedBatch();
                   loggedRecords.current.clear();
-                  if (file) appendLog(`[IMG] SELECTED ${programmingSource.toUpperCase()} · ${file.name} · ${file.size} bytes`);
+                  const notice = file ? `[IMG] SELECTED ${programmingSource.toUpperCase()} · ${file.name} · ${file.size} bytes` : "[IMG] CLEAR";
+                  recordConsoleEvent(batchTargets[0]?.target.ppu_id ?? null, "PMode", "IMAGE_SELECTED", notice,
+                    () => appendLog(`${notice} · [NOT SAVED]`));
                 },
               }}
               operationsLabel={text.operations}
@@ -1860,8 +1879,16 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
               <label>Controller history (UTC) <input type="date" value={historyDate}
                 onChange={event => setHistoryDate(event.target.value)} /></label>
               <button type="button" onClick={() => void loadControllerHistory()}>Load history</button>
+          {loadedHistoryDate && <>
+            <span>History: {loadedHistoryDate} UTC</span>
+            <button type="button" disabled={historyBefore === null}
+              onClick={() => { if (historyBefore !== null) void loadControllerHistory(historyBefore, loadedHistoryDate); }}>Older events</button>
+            <button type="button" onClick={returnToLive}>Return to live</button>
+          </>}
             </div>
-            <ProductionLogPanel number={4} logs={logs} title={text.factoryLog} clearLabel={text.clearLog} onClear={() => setLogs([])} />
+            <ProductionLogPanel number={4} logs={logs} historyEntries={historyEntries} title={text.factoryLog} clearLabel={text.clearLog}
+              onClear={() => { setLogs([]); if (historyEntries !== null) setHistoryEntries([]); }}
+              alias={batchTargets[0]?.target.ppu_id ?? null} />
           </>
         )}
       </section>

@@ -1,0 +1,54 @@
+{
+ "source_sha": "4a90ceee869b0146e31a083f93007620fd9eaecf",
+ "source_dirty": "",
+ "harness_sha256": "035a822041074563d225e43dfb5ae4b165fdd03e480587105df5df93dea83b0b",
+ "max_file_bytes": 67108864,
+ "cycles": 222662,
+ "commits": 222663,
+ "write_s": 534.4915247471072,
+ "stats": {
+  "serialized_bytes": 209718179,
+  "write_calls": 222667,
+  "fsync_calls": 222667,
+  "bytes_written": 209715358,
+  "records": 668780,
+  "rotations": 4
+ },
+ "files": [
+  {
+   "file": "20261207_055630.jsonl",
+   "bytes": 67108572,
+   "records": 215165,
+   "checkpoint_bytes": 324,
+   "within_limit": true
+  },
+  {
+   "file": "20261207_055922.jsonl",
+   "bytes": 67108305,
+   "records": 213790,
+   "checkpoint_bytes": 164741,
+   "within_limit": true
+  },
+  {
+   "file": "20261207_060214.jsonl",
+   "bytes": 67108819,
+   "records": 213430,
+   "checkpoint_bytes": 164853,
+   "within_limit": true
+  },
+  {
+   "file": "20261207_060504.jsonl",
+   "bytes": 8389662,
+   "records": 26395,
+   "checkpoint_bytes": 164901,
+   "within_limit": true
+  }
+ ],
+ "all_files_within_limit": true,
+ "rotations_by_size": 3,
+ "head_names_newest": true,
+ "restart_recovery_s": 0.30037016700953245,
+ "recovered_state_equal": true,
+ "cycle_history_across_files": 111331,
+ "cycle_history_expected": 111331
+}

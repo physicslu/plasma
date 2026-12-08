@@ -290,3 +290,73 @@ test("Console BFF reads daily Controller history with date and cursor fields", a
     await new Promise(resolve => server.close(resolve));
   }
 });
+
+test("Console BFF relays the production log: bounded reads, declared-PPU mutations, no Clear route", async () => {
+  const seen = [];
+  const server = createServer(socket => {
+    socket.once("data", chunk => {
+      seen.push(chunk.toString("latin1").split("\r\n")[0]);
+      const body = '{"ok":true}';
+      socket.end(`HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n${body}`);
+    });
+    socket.on("error", () => {});
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const base = "http://console.local/api/manager/programming/";
+  const call = (resource, query = "", init = undefined) =>
+    relayProgramming(new Request(`${base}${resource}${query}`, init), resource);
+  const file = "production-log/files/20261207_010203_02.jsonl";
+  try {
+    useManager(server.address().port);
+    assert.equal((await call("production-log/events", "?after=17&limit=500&ppu_alias=z2&x=1")).status, 200);
+    assert.equal((await call("production-log/events", "?date=2026-12-07&before=17&limit=500&x=1")).status, 200);
+    assert.equal((await call("production-log/files")).status, 200);
+    assert.equal((await call(file, "?offset=4096&limit=1048576&date=x")).status, 200);
+    assert.equal((await call("production-log/settings")).status, 200);
+    assert.deepEqual(seen, [
+      "GET /api/programming/production-log/events?after=17&limit=500 HTTP/1.1",
+      "GET /api/programming/production-log/events?date=2026-12-07&before=17&limit=500 HTTP/1.1",
+      "GET /api/programming/production-log/files HTTP/1.1",
+      `GET /api/programming/${file}?offset=4096&limit=1048576 HTTP/1.1`,
+      "GET /api/programming/production-log/settings HTTP/1.1",
+    ]);
+    // Every mutation must name the PPU this Console acts for; unnamed, nothing is sent.
+    const before = seen.length;
+    assert.equal((await call(file, "", { method: "DELETE" })).status, 400);
+    assert.equal((await call("production-log/rotate", "", { method: "POST", body: "{}" })).status, 400);
+    assert.equal((await call("production-log/settings", "", { method: "PUT", body: '{"max_file_bytes":67108864}' })).status, 400);
+    const event = { mode: "EMode", event: "TARGET_SELECTED", ppu_alias: "z2", detail: "selected" };
+    assert.equal((await call("production-log/operator-events", "", { method: "POST", body: JSON.stringify(event) })).status, 400);
+    assert.equal((await call("production-log/operator-events", "?ppu_alias=z2",
+      { method: "POST", body: JSON.stringify({ ...event, ppu_alias: "other" }) })).status, 400);
+    assert.equal(seen.length, before);
+    assert.equal((await call("production-log/operator-events", "?ppu_alias=z2",
+      { method: "POST", body: JSON.stringify(event) })).status, 200);
+    assert.equal((await call(file, "?ppu_alias=z2", { method: "DELETE" })).status, 200);
+    assert.equal((await call("production-log/rotate", "?ppu_alias=z2", { method: "POST", body: "{}" })).status, 200);
+    assert.equal((await call("production-log/settings", "?ppu_alias=z2",
+      { method: "PUT", body: '{"max_file_bytes":67108864}' })).status, 200);
+    assert.deepEqual(seen.slice(before), [
+      "POST /api/programming/production-log/operator-events HTTP/1.1",
+      `DELETE /api/programming/${file} HTTP/1.1`,
+      "POST /api/programming/production-log/rotate HTTP/1.1",
+      "PUT /api/programming/production-log/settings HTTP/1.1",
+    ]);
+    // Clear Console is view-only: there is no route that deletes events, and
+    // no other name, path or method reaches the log.
+    const routed = seen.length;
+    for (const [resource, method] of [
+      ["production-log/events", "DELETE"], ["production-log/events", "POST"],
+      ["production-log/files", "DELETE"], ["production-log/files/../HEAD.json", "GET"],
+      ["production-log/files/HEAD.json", "GET"], ["production-log/files/settings.json", "DELETE"],
+      ["production-log/settings", "DELETE"], ["production-log/rotate", "GET"],
+    ]) {
+      const response = await call(resource, "?ppu_alias=z2", method === "GET" || method === "DELETE"
+        ? { method } : { method, body: "{}" });
+      assert.equal(response.status, 404, `${method} ${resource}`);
+    }
+    assert.equal(seen.length, routed);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});
