@@ -17,7 +17,7 @@ on:
       - "software/python/plasma_web/runtime_evidence_root.py"
       - "software/python/plasma_web/physical_compatibility.py"
       - "software/python/plasma_web/family_ready.py"
-      - "software/python/plasma_web/catalog_product_projection.py"
+      - "controller/storage/src/**"
       - "software/python/plasma_web/catalog_engineering_display.py"
       - "software/python/plasma_web/catalog_engineering_repository.py"
       - "software/python/plasma_web/backend_*.py"
@@ -31,7 +31,7 @@ on:
       - "scripts/ci/validate-engine-qualification-evidence.py"
       - "scripts/ci/component-artifact-cache.py"
       - "scripts/ci/merged-validation-evidence.py"
-      - "scripts/control-station-runtime.py"
+      - "controller/packaging/tools/control-station-runtime.py"
       - "release/openocd-qualification/**"
       - "release/physical-compatibility/**"
       - "software/python/plasma_core/manufacturer_device_basic.py"
@@ -54,6 +54,7 @@ on:
       - "software/python/plasma_web/catalog_promotion_framework.py"
       - "software/python/plasma_web/nxp_manufacturer_device_evidence.py"
       - "software/python/plasma_web/nxp_mcxa_route_evidence.py"
+      - "software/python/plasma_web/nxp_s12xe_route_evidence.py"
       - "software/python/plasma_web/microchip_phase1_admission_guard.py"
       - "software/python/plasma_web/microchip_pic32mx_route_evidence.py"
       - "software/python/plasma_web/microchip_saml1x_route_evidence.py"
@@ -74,7 +75,7 @@ on:
       - "software/python/plasma_web/runtime_evidence_root.py"
       - "software/python/plasma_web/physical_compatibility.py"
       - "software/python/plasma_web/family_ready.py"
-      - "software/python/plasma_web/catalog_product_projection.py"
+      - "controller/storage/src/**"
       - "software/python/plasma_web/catalog_engineering_display.py"
       - "software/python/plasma_web/catalog_engineering_repository.py"
       - "software/python/plasma_web/backend_*.py"
@@ -88,7 +89,7 @@ on:
       - "scripts/ci/validate-engine-qualification-evidence.py"
       - "scripts/ci/component-artifact-cache.py"
       - "scripts/ci/merged-validation-evidence.py"
-      - "scripts/control-station-runtime.py"
+      - "controller/packaging/tools/control-station-runtime.py"
       - "release/openocd-qualification/**"
       - "release/physical-compatibility/**"
       - "software/python/plasma_core/manufacturer_device_basic.py"
@@ -111,6 +112,7 @@ on:
       - "software/python/plasma_web/catalog_promotion_framework.py"
       - "software/python/plasma_web/nxp_manufacturer_device_evidence.py"
       - "software/python/plasma_web/nxp_mcxa_route_evidence.py"
+      - "software/python/plasma_web/nxp_s12xe_route_evidence.py"
       - "software/python/plasma_web/microchip_phase1_admission_guard.py"
       - "software/python/plasma_web/microchip_pic32mx_route_evidence.py"
       - "software/python/plasma_web/microchip_saml1x_route_evidence.py"
@@ -189,7 +191,7 @@ jobs:
           set -euo pipefail
           payload="$RUNNER_TEMP/catalog-component"
           mkdir "$payload"
-          python scripts/control-station-runtime.py publish-catalog --output "$payload/product.sqlite3" > "$payload/product-revision.json"
+          python controller/packaging/tools/control-station-runtime.py publish-catalog --output "$payload/product.sqlite3" > "$payload/product-revision.json"
           python scripts/ci/component-artifact-cache.py seal --component icpn-catalog \
             --payload "$payload" --receipt "$RUNNER_TEMP/catalog-component-receipt.json" \
             --sealed "$RUNNER_TEMP/catalog-component-sealed"
@@ -209,8 +211,12 @@ jobs:
           echo "Catalog parity baseline main: $base_sha"
           baseline="$RUNNER_TEMP/icpn-sep-baseline"
           mkdir -p "$baseline"
-          git archive "$base_sha" -- software/python scripts/control-station-runtime.py | tar -x -C "$baseline"
-          python - "$baseline" <<'PY'
+          baseline_publisher="controller/packaging/tools/control-station-runtime.py"
+          if ! git cat-file -e "$base_sha:$baseline_publisher" 2>/dev/null; then
+            baseline_publisher="scripts/control-station-runtime.py"
+          fi
+          git archive "$base_sha" -- software/python "$baseline_publisher" | tar -x -C "$baseline"
+          python - "$baseline" "$baseline_publisher" <<'PY'
           import importlib.util, json, os, subprocess, sys, tempfile
           from pathlib import Path
           def load(path, name):
@@ -221,8 +227,8 @@ jobs:
               return mod
           root = Path.cwd()
           previous = Path(sys.argv[1])
-          publisher = load(root / "scripts/control-station-runtime.py", "new_catalog_publisher")
-          old = load(previous / "scripts/control-station-runtime.py", "old_catalog_publisher")
+          publisher = load(root / "controller/packaging/tools/control-station-runtime.py", "new_catalog_publisher")
+          old = load(previous / sys.argv[2], "old_catalog_publisher")
           with tempfile.TemporaryDirectory(prefix="icpn-sep-parity-") as directory:
               canonical = Path(directory)
               publisher._export_canonical_catalog(root, canonical)

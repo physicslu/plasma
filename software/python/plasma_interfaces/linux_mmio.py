@@ -213,10 +213,14 @@ class LinuxMMIO:
                 from .axi_iic import site_apertures
                 if items != site_apertures(site_owner):
                     raise MMIOError("IIC Site requires exact transport and Router apertures")
+            elif site_owner_protocol == "uart":
+                from .axi_uart import site_apertures
+                if items != site_apertures(site_owner):
+                    raise MMIOError("UART Site requires exact transport and Router apertures")
             elif site_owner_protocol == "spi":
                 from .axi_spi import site_apertures
-                if items != site_apertures(site_owner):
-                    raise MMIOError("SPI Site requires exact transport and Router apertures")
+                if items not in (site_apertures(site_owner), site_apertures(site_owner, programmable=True)):
+                    raise MMIOError("SPI Site requires exact transport and Router apertures (and admitted clock if present)")
             else:
                 raise MMIOError("Site protocol unsupported")
             if device == "/dev/mem" and owner_lock != "/run/lock/plasma-mmio.lock":
@@ -311,7 +315,7 @@ class LinuxMMIO:
                 raise MMIOError("Site identity must be one-based 1..8")
             if type(base) is not int or base not in self._apertures:
                 raise MMIOError("Site aperture must be explicitly configured")
-            if base in self._owners or (self.site_owner_protocol not in ("iic", "spi") and
+            if base in self._owners or (self.site_owner_protocol not in ("iic", "spi", "uart") and
                                        any(owner.site_id == site_id
                                            for owner in self._owners.values())):
                 raise MMIOError("Site ID/aperture already claimed")

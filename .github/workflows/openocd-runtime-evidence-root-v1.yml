@@ -8,6 +8,7 @@ on:
       - 'software/python/plasma_web/openocd_provider_registry.py'
       - 'software/python/tests/test_runtime_openocd_evidence_root_v1.py'
       - 'scripts/render-start.sh'
+      - 'demo/tools/render-start.sh'
       - 'docs/architecture/runtime-evidence-root-implementation-v1.md'
       - '.github/workflows/openocd-runtime-evidence-root-v1.yml'
   workflow_dispatch:
@@ -31,16 +32,16 @@ jobs:
       - name: Verify code executes from site-packages rather than source checkout
         run: |
           python - <<'PY'
-          import plasma_web
+          from plasma_web import runtime_evidence_root
           from pathlib import Path
           import os
-          path = Path(plasma_web.__file__).resolve()
+          path = Path(runtime_evidence_root.__file__).resolve()
           assert "site-packages" in str(path), path
           assert not path.is_relative_to(Path(os.environ["GITHUB_WORKSPACE"]).resolve()), path
           print("installed-wheel test PASS:", path)
           PY
       - name: Verify bash startup syntax
-        run: bash -n scripts/render-start.sh
+        run: bash -n scripts/render-start.sh && bash -n demo/tools/render-start.sh
       - name: Full-root/partial/slim/source-only vendor regression
         run: python -m unittest discover -s software/python/tests -p 'test_runtime_openocd_evidence_root_v1.py' -v
       - name: H5/C5 source-locked candidate registry replay

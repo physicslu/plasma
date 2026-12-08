@@ -126,9 +126,9 @@ def await_batch(origin: str, programming: str, batch_id: str,
 
 def main() -> None:
     install_opener(build_opener(HTTPCookieProcessor(CookieJar())))
-    console_root = REPOSITORY_ROOT / "software/web/dist/standalone"
+    console_root = REPOSITORY_ROOT / "controller/web/dist/standalone"
     if not (console_root / "server.js").is_file():
-        raise SystemExit("Control Station runtime is missing; run npm run build:product in software/web")
+        raise SystemExit("Control Station runtime is missing; run npm run build:product in controller/web")
 
     public_port = reserve_port()
     gateway_port = reserve_port()
@@ -159,7 +159,7 @@ def main() -> None:
         # The acceptance workflow builds the Console but does not run render-build.
         # Exercise the same trusted publisher before starting the runtime.
         published = subprocess.run(
-            [sys.executable, str(REPOSITORY_ROOT / "scripts/control-station-runtime.py"),
+            [sys.executable, str(REPOSITORY_ROOT / "controller/packaging/tools/control-station-runtime.py"),
              "publish-catalog", "--output", str(artifact_root / "product.sqlite3")],
             cwd=REPOSITORY_ROOT, check=True, capture_output=True, text=True, timeout=900,
         )
@@ -170,6 +170,7 @@ def main() -> None:
                            PLASMA_DEVICE_CATALOG_MANIFEST=str(root / "missing-manifest.json"),
                            PLASMA_IC_SUPPORT_ROOT=str(root / "missing-support"),
                            PLASMA_RUNTIME_EVIDENCE_ROOT=str(root / "missing-evidence"))
+        # Exercise the stable external entrypoint, not just the canonical implementation.
         process = subprocess.Popen(
             ["bash", "scripts/render-start.sh"],
             cwd=REPOSITORY_ROOT,

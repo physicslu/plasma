@@ -36,6 +36,7 @@ on:
       - "scripts/ppu_provider_options.py"
       - "scripts/ppu_site_adapter_abi5.py"
       - "scripts/ppu_site_adapter_iic.py"
+      - "scripts/ppu_site_adapter_spi.py"
       - "scripts/z2/plasma_iic_site_admission.py"
       - "scripts/z2/plasma_spi_site_admission.py"
       - "scripts/z2/plasma_swd_site_admission.py"
@@ -53,13 +54,13 @@ on:
       - "docs/deployment/ppu-bootstrap-factory-and-hil.md"
       - "docs/deployment/port-profile-matrix.md"
       - "software/python/pyproject.toml"
-      - "software/python/plasma_manager/bootstrap.py"
-      - "software/python/plasma_manager/bootstrap_server.py"
-      - "software/python/plasma_manager/bootstrap_request_auth.py"
-      - "software/python/plasma_manager/verified_bootstrap.py"
-      - "software/python/plasma_manager/local_enrollment.py"
-      - "software/python/plasma_manager/client.py"
-      - "software/python/plasma_manager/server.py"
+      - "controller/manager/src/plasma_manager/bootstrap.py"
+      - "controller/manager/src/plasma_manager/bootstrap_server.py"
+      - "controller/manager/src/plasma_manager/bootstrap_request_auth.py"
+      - "controller/manager/src/plasma_manager/verified_bootstrap.py"
+      - "controller/manager/src/plasma_manager/local_enrollment.py"
+      - "controller/manager/src/plasma_manager/client.py"
+      - "controller/manager/src/plasma_manager/server.py"
       - "software/python/plasma_web/controller_admission.py"
       - "software/python/plasma_web/gateway_phase3.py"
       - "software/python/plasma_web/gateway_base.py"
@@ -141,6 +142,7 @@ on:
       - "scripts/ppu_provider_options.py"
       - "scripts/ppu_site_adapter_abi5.py"
       - "scripts/ppu_site_adapter_iic.py"
+      - "scripts/ppu_site_adapter_spi.py"
       - "scripts/z2/plasma_iic_site_admission.py"
       - "scripts/z2/plasma_spi_site_admission.py"
       - "scripts/z2/plasma_swd_site_admission.py"
@@ -158,13 +160,13 @@ on:
       - "docs/deployment/ppu-bootstrap-factory-and-hil.md"
       - "docs/deployment/port-profile-matrix.md"
       - "software/python/pyproject.toml"
-      - "software/python/plasma_manager/bootstrap.py"
-      - "software/python/plasma_manager/bootstrap_server.py"
-      - "software/python/plasma_manager/bootstrap_request_auth.py"
-      - "software/python/plasma_manager/verified_bootstrap.py"
-      - "software/python/plasma_manager/local_enrollment.py"
-      - "software/python/plasma_manager/client.py"
-      - "software/python/plasma_manager/server.py"
+      - "controller/manager/src/plasma_manager/bootstrap.py"
+      - "controller/manager/src/plasma_manager/bootstrap_server.py"
+      - "controller/manager/src/plasma_manager/bootstrap_request_auth.py"
+      - "controller/manager/src/plasma_manager/verified_bootstrap.py"
+      - "controller/manager/src/plasma_manager/local_enrollment.py"
+      - "controller/manager/src/plasma_manager/client.py"
+      - "controller/manager/src/plasma_manager/server.py"
       - "software/python/plasma_web/controller_admission.py"
       - "software/python/plasma_web/gateway_phase3.py"
       - "software/python/plasma_web/gateway_base.py"
@@ -264,6 +266,7 @@ jobs:
           scripts/ppu_provider_options.py
           scripts/ppu_site_adapter_abi5.py
           scripts/ppu_site_adapter_iic.py
+          scripts/ppu_site_adapter_spi.py
           scripts/z2/plasma_iic_site_admission.py
           scripts/z2/plasma_spi_site_admission.py
           scripts/ppu_site_recovery.py
@@ -359,6 +362,7 @@ jobs:
             scripts/ppu_provider_options.py \
             scripts/ppu_site_adapter_abi5.py \
             scripts/ppu_site_adapter_iic.py \
+            scripts/ppu_site_adapter_spi.py \
             scripts/ppu_site_recovery.py \
             scripts/ppu_fpga_qualification.py \
             "$root/scripts/"

@@ -69,6 +69,8 @@ MMIO_RESOURCES = {
                               if kind == "native-iic" and site in (1, 2)
                               else "site-owner-spi"
                               if kind == "native-spi" and site in (1, 2)
+                              else "site-owner-uart"
+                              if kind == "native-uart" and site in (1, 2)
                               else "register-diagnostic")
        for name, kind, base, words in (
            ("uart16550", "native-uart", 0x43100000, ()),
@@ -79,6 +81,10 @@ MMIO_RESOURCES = {
            # Image carrying it fails this identity probe (fail closed).
            ("pin-router", "pin-router", 0x43400000,
             ((0x000, 0x504D5558), (0x004, 0x00020000))))
+       for site in (1, 2, 3, 4)},
+    **{f"spi-clock-site{site}": ("spi-clock", site, 0x43600000 + (site - 1) * 0x10000,
+                              0x1000, ((0, 0x53434431), (4, 0x10000)),
+                              "site-owner-spi" if site in (1, 2) else "register-diagnostic")
        for site in (1, 2, 3, 4)},
 }
 # Sites whose SWD window may be admitted for native programming (ADR-0007).
@@ -95,6 +101,9 @@ SITE_SWD_ROUTES = {1: 0x000000000032, 2: 0x000000000032}
 SITE_IIC_ROUTES = {1: 0x000000DC0000, 2: 0x000000DC0000}
 # PIO0..3: SCK, MOSI, MISO, CS; logical route, not electrical evidence.
 SITE_SPI_ROUTES = {1: 0x00000000BA98, 2: 0x00000000BA98}
+# Native UART peer uses pad2 TX (selector 4), pad3 RX (selector 5).
+# A fixed Root route, not a Profile-provided arbitrary pin mapping.
+SITE_UART_ROUTES = {1: 0x000000005400, 2: 0x000000005400}
 
 
 def _policy_disjoint() -> None:
@@ -411,14 +420,14 @@ def site_admission_records() -> set[int]:
     """Sites holding an un-revoked Root admission record (any state)."""
     return {site for site in (1, 2)
             if any(os.path.lexists(OWNER_DIR / f"{kind}-site{site}-admission")
-                   for kind in ("swd", "iic", "spi"))}
+                   for kind in ("swd", "iic", "spi", "uart"))}
 
 
 def _site_record(site: int) -> dict | None:
     """A root-private ``key=value`` admission record, or None if unusable."""
     try:
         paths = [OWNER_DIR / f"{kind}-site{site}-admission"
-                 for kind in ("swd", "iic", "spi")
+                 for kind in ("swd", "iic", "spi", "uart")
                  if os.path.lexists(OWNER_DIR / f"{kind}-site{site}-admission")]
         if len(paths) != 1:
             return None
@@ -506,9 +515,14 @@ def site_windows(release, site: int, *, protocol: str = "swd") -> tuple[tuple[in
     if protocol == "iic":
         iic, router, _ = site_iic(release, site)
         return ((iic, iic + 0x10000), (router, router + 0x10000))
+    if protocol == "uart":
+        uart, router, _ = site_uart(release, site)
+        return ((uart, uart + 0x10000), (router, router + 0x10000))
     if protocol == "spi":
         spi, router, _ = site_spi(release, site)
-        return ((spi, spi + 0x10000), (router, router + 0x10000))
+        windows = ((spi, spi + 0x10000), (router, router + 0x10000))
+        clock = site_spi_clock(release, site)
+        return windows if clock is None else windows + ((clock, clock + 0x1000),)
     need(protocol == "swd", "SITE_PROTOCOL_DENIED")
     low, high = site_page(release, site)
     windows = [(low, high)]
@@ -558,6 +572,23 @@ def site_iic(release, site: int) -> tuple[int, int, int]:
     return iic[2], router[2], SITE_IIC_ROUTES[site]
 
 
+def site_uart(release, site: int) -> tuple[int, int, int]:
+    """Same-Site UART and ABI 2 Router policy; not a live admission."""
+    need(site in PROGRAMMING_SITES, "SITE_UART_DENIED")
+    try:
+        resources = devmem_resources(release)
+    except TargetSafetyDenied as exc:
+        raise TargetSafetyDenied("SITE_UART_DENIED") from exc
+    uart = resources.get(f"uart16550-site{site}")
+    router = resources.get(f"pin-router-site{site}")
+    need(uart is not None and uart[:2] == ("native-uart", site) and
+         uart[3] == 0x10000 and uart[5] == "site-owner-uart" and
+         router is not None and router[:2] == ("pin-router", site) and
+         router[3] == 0x10000 and router[5] == "site-owner-route",
+         "SITE_UART_DENIED")
+    return uart[2], router[2], SITE_UART_ROUTES[site]
+
+
 def site_spi(release, site: int) -> tuple[int, int, int]:
     """Root-policy (SPI base, Router base, route) for a programming Site.
 
@@ -578,6 +609,18 @@ def site_spi(release, site: int) -> tuple[int, int, int]:
          router[3] == 0x10000 and router[5] == "site-owner-route",
          "SITE_SPI_DENIED")
     return spi[2], router[2], SITE_SPI_ROUTES[site]
+
+
+def site_spi_clock(release, site: int) -> int | None:
+    """Return the same-Site divider only for a Root-declared SPI-clock resource."""
+    site_spi(release, site)
+    resources = devmem_resources(release)
+    item = resources.get(f"spi-clock-site{site}")
+    if item is None:
+        return None
+    need(item[:2] == ("spi-clock", site) and item[3] == 0x1000 and
+         item[5] == "site-owner-spi", "SITE_SPI_CLOCK_DENIED")
+    return item[2]
 
 
 def cooperating_site_owners(*, release, admitting_site: int, boot_id: str,
@@ -616,7 +659,9 @@ def cooperating_site_owners(*, release, admitting_site: int, boot_id: str,
                       (record.get("_protocol") == "iic" and
                        record.get("schema") == "plasma.iic.ps-admission.v1") or
                       (record.get("_protocol") == "spi" and
-                       record.get("schema") == "plasma.spi.ps-admission.v1")) and
+                       record.get("schema") == "plasma.spi.ps-admission.v1") or
+                      (record.get("_protocol") == "uart" and
+                       record.get("schema") == "plasma.uart.ps-admission.v1")) and
                      int(record.get("record_expires_epoch", "0")) > now)
         except ValueError:
             valid = False

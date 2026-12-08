@@ -99,7 +99,7 @@ class OpenOCDEvidenceRootTests(unittest.TestCase):
                 self.assertEqual(row["physical_validation"]["socket_status"], "no_evidence")
         nxp = _device_search_payload("NXP", limit=1)
         self.assertEqual(nxp["levels"], [1, 2, 3])
-        self.assertEqual(nxp["total_count"], 140)
+        self.assertEqual(nxp["total_count"], 426)
 
     def test_explicit_empty_and_partially_missing_roots_fail_closed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -147,7 +147,7 @@ class OpenOCDEvidenceRootTests(unittest.TestCase):
                     ))
 
     def test_render_start_uses_product_projection_and_checks_metadata_before_public_start(self) -> None:
-        script = (REPO / "scripts/render-start.sh").read_text(encoding="utf-8")
+        script = (REPO / "demo/tools/render-start.sh").read_text(encoding="utf-8")
         self.assertIn('unset PLASMA_DEVICE_CATALOG_MANIFEST PLASMA_IC_SUPPORT_ROOT PLASMA_RUNTIME_EVIDENCE_ROOT', script)
         self.assertIn('PLASMA_CATALOG_PRODUCT_ONLY=1', script)
         self.assertNotIn("get_default_backend_candidate_registry()", script)
@@ -187,7 +187,7 @@ _XL_DOCUMENTARY_REVIEW = "docs/architecture/stm32f103-high-xl-l2-data-only-gap-a
 class PackagedCatalogExportRootTests(unittest.TestCase):
     """The Control Station Catalog export must hold every file the loaders read.
 
-    scripts/control-station-runtime.py exports only CATALOG_TREES via git
+    controller/packaging/tools/control-station-runtime.py exports only CATALOG_TREES via git
     archive; its full Selector trace runs only in the manual packaging suite.
     #1551 locked a docs/architecture review outside that export and broke every
     runtime build without failing ordinary CI. Build the root-reading registries
@@ -200,7 +200,7 @@ class PackagedCatalogExportRootTests(unittest.TestCase):
         import importlib.util
 
         spec = importlib.util.spec_from_file_location(
-            "control_station_runtime_evidence_root", REPO / "scripts" / "control-station-runtime.py")
+            "control_station_runtime_evidence_root", REPO / "controller" / "packaging" / "tools" / "control-station-runtime.py")
         assert spec and spec.loader
         packager = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(packager)

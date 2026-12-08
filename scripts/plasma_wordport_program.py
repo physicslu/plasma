@@ -763,7 +763,8 @@ def on_z2(args, *, socket_base: Path = Path("/run")):
     run_end_ns = time.monotonic_ns()
     (evidence / "openocd.log").write_text(log)
     (evidence / "bridge.log").write_text(bridge_stdout + bridge_stderr)
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "software/python"))
+    sys.path[:0] = [str(Path(__file__).resolve().parents[1] / path)
+                    for path in ("software/python", "software/mock/src")]
     from plasma_interfaces.wordport_stage_monitor import stage_report
     events = []
     if stage_evidence.is_file():

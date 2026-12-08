@@ -124,7 +124,7 @@ class DeviceCatalogRuntimePathTests(unittest.TestCase):
                 DeviceCatalog.from_manifest(manifest)
 
     def test_render_start_uses_approved_product_artifact(self) -> None:
-        script = (REPOSITORY_ROOT / "scripts/render-start.sh").read_text(encoding="utf-8")
+        script = (REPOSITORY_ROOT / "demo/tools/render-start.sh").read_text(encoding="utf-8")
         self.assertIn("Missing approved Product Catalog artifact", script)
         self.assertIn("product-revision.json", script)
         self.assertIn("seed_product_snapshot(", script)

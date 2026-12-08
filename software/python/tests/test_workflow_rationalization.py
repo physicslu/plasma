@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import yaml
+
 
 ROOT = Path(__file__).resolve().parents[3]
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -38,8 +40,18 @@ def test_repository_contracts_preserve_distinct_jobs_and_routing() -> None:
     assert "Reject new retired domain vocabulary" in entrypoint
     assert "software/python/plasma_web/gateway_settings.py" in entrypoint
     assert "software/python/plasma_core/errors.py" in entrypoint
-    assert 'path.startswith("software/python/")' in entrypoint
-    assert 'path.startswith("software/web/")' in entrypoint
+    assert 'path.startswith(("software/python/", "controller/manager/src/", "controller/manager/tests/"))' in entrypoint
+    # BaseLoader retains the GitHub Actions "on" key as a string (YAML 1.1
+    # SafeLoader would interpret it as a boolean).
+    events = yaml.load(entrypoint, Loader=yaml.BaseLoader)["on"]
+    for event in ("push", "pull_request"):
+        event_paths = events[event]["paths"]
+        assert "software/python/**" in event_paths
+        assert "controller/manager/src/**" in event_paths
+        assert "controller/storage/src/**" in event_paths
+        assert "software/mock/src/**" in event_paths
+        assert "controller/manager/tests/**" in event_paths
+    assert 'path.startswith("controller/web/")' in entrypoint
 
 
 def test_web_validation_preserves_fast_and_e2e_event_boundaries() -> None:
@@ -64,7 +76,7 @@ def test_web_validation_preserves_fast_and_e2e_event_boundaries() -> None:
     assert "github.event_name == 'push' && github.ref == 'refs/heads/main'" in e2e
     assert "needs: scope" in integration
     assert "if: needs.scope.outputs.web == 'false'" in integration
-    assert "node --test software/web/tests/source-integration.test.mjs" in integration
+    assert "node --test controller/web/tests/source-integration.test.mjs" in integration
     assert "npm " not in integration
     assert "Install visual regression CJK font" in entrypoint
     assert "Playwright E2E" in entrypoint

@@ -22,7 +22,26 @@ import sys
 import tokenize
 
 PY = "software/python/"
-WEB = "software/web/"
+MANAGER_SRC = "controller/manager/src/"
+STORAGE_SRC = "controller/storage/src/"
+MOCK_SRC = "software/mock/src/"
+WEB = "controller/web/"
+LEGACY_WEB = "software/web/"
+BFF = "controller/bff/src/"
+
+
+def controller_path(path):
+    """Normalize historical paths for classification only; read original Git blobs."""
+    if path.startswith(LEGACY_WEB):
+        path = WEB + path[len(LEGACY_WEB):]
+    if path.startswith(WEB + "app/api/manager/") and PurePosixPath(path).name in {
+            "bootstrap-bff.ts", "manager-bff.ts", "maintenance-capability.mjs"}:
+        return BFF + PurePosixPath(path).name
+    if path == WEB + "app/public-demo-session.ts":
+        return BFF + "public-demo-session.ts"
+    if path.startswith("packaging/"):
+        return "controller/" + path
+    return path
 EXTS = {".py", ".ts", ".tsx", ".js", ".mjs", ".css", ".sh", ".ps1"}
 # Preserve quoted strings while recognizing ordinary JS/CSS comment markers.
 # This intentionally counts ambiguous regex/JSX/template syntax conservatively.
@@ -60,7 +79,8 @@ def loc(path, source):
 
 
 def module_name(path):
-    name = path[len(PY):-3].replace("/", ".")
+    prefix = next(p for p in (MANAGER_SRC, STORAGE_SRC, MOCK_SRC, PY) if path.startswith(p))
+    name = path[len(prefix):-3].replace("/", ".")
     return name.removesuffix(".__init__")
 
 
@@ -114,6 +134,8 @@ def manager_layer(path):
 
 def web_layer(path):
     name = PurePosixPath(path).name
+    if path.startswith(BFF):
+        return "API/Transport"
     if path.startswith(WEB + "db/"):
         return "Data Storage" if name == "schema.ts" else "Data Access"
     if path.startswith(WEB + "app/api/") or name == "route.ts" or path.startswith(WEB + "worker/"):
@@ -132,8 +154,11 @@ def inventory(ref):
     paths = git("ls-tree", "-r", "--name-only", sha).splitlines()
     modules, sources = {}, {}
     for path in paths:
-        if re.fullmatch(r"software/python/plasma_[^/]+/(?:[^/]+/)*[^/]+\.py", path):
-            modules[module_name(path)] = path
+        if re.fullmatch(r"(?:software/python/plasma_[^/]+|controller/manager/src/plasma_manager|controller/storage/src/plasma_web|software/mock/src/plasma_[^/]+)/(?:[^/]+/)*[^/]+\.py", path):
+            name = module_name(path)
+            if name in modules:
+                raise ValueError(f"duplicate Python source for {name}: {modules[name]}, {path}")
+            modules[name] = path
             sources[path] = git("show", sha + ":" + path)
     manager = {name for name in modules if name == "plasma_manager" or name.startswith("plasma_manager.")}
     ppu_roots = {name for name in modules if name.startswith("plasma_server.")}
@@ -150,9 +175,11 @@ def inventory(ref):
         ext = PurePosixPath(path).suffix
         if (ext not in EXTS and path != "utilities/plasmactl/backends/plasmactl-local-control-station") or path in rows:
             continue
-        if path.startswith((WEB + "app/", WEB + "db/", WEB + "worker/")):
-            layer = web_layer(path)
-        elif path.startswith((WEB + "tests/", WEB + "e2e/")):
+        logical = controller_path(path)
+        if logical.startswith((WEB + "app/", WEB + "db/", WEB + "worker/", BFF)):
+            layer = web_layer(logical)
+        elif logical.startswith((WEB + "tests/", WEB + "e2e/", "controller/bff/tests/",
+                                 "controller/integration/tests/", "demo/tests/", "controller/manager/tests/")):
             layer = "Tests"
         elif path.startswith(PY + "tests/"):
             source = git("show", sha + ":" + path)
@@ -161,8 +188,10 @@ def inventory(ref):
                 continue
             layer = "Tests"
             sources[path] = source
-        elif (path.startswith((WEB + "build/", WEB + "scripts/"))
-              or re.fullmatch(r"software/web/(?:vite|next|drizzle|postcss|eslint)\.config\..+", path)
+        elif (logical.startswith((WEB + "build/", WEB + "scripts/", "controller/packaging/",
+                                  "controller/utilities/install/"))
+              or re.fullmatch(r"controller/web/(?:vite|next|drizzle|postcss|eslint)\.config\..+", logical)
+              or logical in {"demo/tools/render-build.sh", "demo/tools/render-start.sh"}
               or re.fullmatch(r"scripts/(?:control-station[^/]*|(?:macos|windows)-control-station[^/]*|render-(?:build|start)|plasma_cs_deploy_preflight|product-release)\.[^/]+", path)
               or path == "utilities/plasmactl/backends/plasmactl-local-control-station"):
             layer = "Packaging/deployment"
@@ -187,9 +216,9 @@ def main():
     args = parser.parse_args()
     before, after = inventory(args.baseline), inventory(args.candidate)
     print("CONTROLLER_LOC_METHOD " + json.dumps({
-        "version": 1, "python": sys.version.split()[0],
+        "version": 4, "python": sys.version.split()[0],
         "python_scope": "static first-party import closure of all plasma_manager modules; dual-use intersection with PPU/client roots",
-        "web_scope": "tracked app/db/worker source; tests/build separately",
+        "web_scope": "historical/current tracked app/db/worker and BFF source; moved tests/build/packaging separately; original paths retained",
         "counting": "physical nonblank noncomment lines; Python tokenize; conservative JS/TS/CSS lexical comment rule; docstrings count",
         "limitations": "dynamic imports, non-source data, generated/vendor output excluded; mixed-role files classified once; test scope selected by imports/names",
     }, sort_keys=True))

@@ -1228,6 +1228,11 @@ def test_site_admission_record_fields_are_complete_and_validated():
     assert "schema=plasma.spi.ps-admission.v1" in spi_text
     assert "spi_base=0x43200000" in spi_text and "spi_route=0x00000000BA98" in spi_text
     assert "swd_route" not in spi_text and "iic_route" not in spi_text
+    assert "spi_clock_base" not in spi_text
+    clock_fields = {**spi_fields, "spi_clock_base": "0x43600000"}
+    assert "spi_clock_base=0x43600000" in iic_adm.render_record(clock_fields, protocol="spi")
+    with pytest.raises(adm.SiteAdmissionDenied):
+        iic_adm.render_record({**clock_fields, "spi_clock_base": "0x43610000"}, protocol="spi")
     # v4 Root-policy route facts: "none" (fixed-pin Image) or fixed-width hex.
     assert adm.SCHEMA == "plasma.swd.ps-admission.v4"
     assert adm.route_fields(None) == {"pin_router_base": "none", "swd_route": "none"}

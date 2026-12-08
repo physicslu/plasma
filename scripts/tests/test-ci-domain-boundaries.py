@@ -225,6 +225,17 @@ def validate_p1_path_filter_contracts() -> None:
         forbid(source, "  push:", owner=f"Explicit packaging: {name}")
         forbid(source, "  pull_request:", owner=f"Explicit packaging: {name}")
 
+    # Public Render is independently deployed by the owner. Its live browser
+    # check must never be a PR or push acceptance dependency.
+    public_browser = read("render-public-browser.yml")
+    require(public_browser, "  workflow_dispatch:", owner="Render explicit post-deployment browser")
+    forbid(public_browser, "  pull_request:", owner="Render browser is not candidate CI")
+    forbid(public_browser, "  push:", owner="Render browser follows manual deployment")
+    require(public_browser, 'expected="${DISPATCH_EXPECTED_COMMIT:-${GITHUB_SHA}}"',
+            owner="Render deployed commit identity")
+    require(public_browser, "EXPECTED_RENDER_COMMIT: ${{ steps.target.outputs.expected_commit }}",
+            owner="Render exact SHA browser guard")
+
     source = read("control-station-runtime.yml")
     require(source, "  workflow_dispatch:", owner="Controller explicit full platform packaging")
     forbid(source, "  push:", owner="Controller packaging: no post-merge duplication")
@@ -236,11 +247,17 @@ def validate_p1_path_filter_contracts() -> None:
         ".github/workflows/control-station-runtime.yml",
         "scripts/ci/component-artifact-cache.py",
         "scripts/control-station-runtime-acceptance.py",
-        "scripts/control-station-runtime.py",
-        "scripts/control-station-wheelhouse.py",
-        "software/web/scripts/build-product.mjs",
-        "software/web/scripts/validate-product-runtime.mjs",
+        "scripts/control-station-runtime-smoke.py",
+        "controller/utilities/install/control-station-wheelhouse.py",
+        "controller/packaging/**",
+        "controller/web/scripts/build-product.mjs",
+        "controller/web/scripts/validate-product-runtime.mjs",
     }, ("Controller packaging PR recipe scope", pr_paths)
+    for path in ("controller/packaging/tools/macos-control-station-pkg.py",
+                 "controller/packaging/tools/windows-control-station-msi.py",
+                 "controller/packaging/tools/control-station-runtime.py",
+                 "controller/packaging/tools/control-station-release.py"):
+        assert any(fnmatchcase(path, pattern) for pattern in pr_paths), ("Controller packaging tool", path)
     require(source, "github.event_name == 'pull_request' && '[\"ubuntu-latest\"]'",
             owner="Controller packaging Linux-only PR acceptance")
 
@@ -262,6 +279,7 @@ def validate_p1_path_filter_contracts() -> None:
         "mock-cd.yml",
         "mock-cd-browser.yml",
         "control-station-runtime.yml",
+        "render-public-browser.yml",
         "product-release.yml",
         "kl25-installed-backend-lock-root-v1.yml",
         "plasma-armv7-barrier-hil-a-contract.yml",
@@ -281,6 +299,10 @@ def validate_p1_path_filter_contracts() -> None:
     router = repository_contracts.split("ci_boundary_exact = {", 1)[1].split("}", 1)[0]
     require(router, '".github/workflows/control-station-runtime.yml"',
             owner="Controller packaging contract router")
+    require(router, '".github/workflows/render-public-browser.yml"',
+            owner="Render manual browser contract router")
+    require(router, '".github/workflows/python-icpn-sqlite.yml"',
+            owner="ICPN contract router")
     require(repository_contracts, '"**/*.md"', owner="REPO docs contract")
     require(
         read("openocd-software-qualification.yml"),
@@ -332,16 +354,34 @@ def validate_component_build_boundaries() -> None:
         + [name if name.startswith("software/") else "scripts/" + name
            for name in declared_tuple(installer, "PRIVILEGED_SOURCE_INPUTS")]
     )
-    catalog = ["software/python/" + name for name in
-               declared_tuple("scripts/ppu-runtime.py", "CATALOG_ONLY_MODULES")]
+    # The archive exclusion inventory is logical; CI routes physical source paths.
+    catalog = [("controller/storage/src/" if name.endswith("/__init__.py")
+                else "software/python/") + name
+               for name in declared_tuple("scripts/ppu-runtime.py", "CATALOG_ONLY_MODULES")]
     negatives = (
+        "controller/storage/src/plasma_web/catalog_product_projection/__init__.py",
+        "software/python/plasma_web/catalog_product_projection.py",
+        "controller/storage/src/plasma_web/catalog_sqlite_selector/__init__.py",
+        "software/python/plasma_web/catalog_sqlite_selector.py",
+        "software/python/plasma_web/catalog_sqlite_repository.py",
+        "controller/storage/src/plasma_web/catalog_sqlite_repository/__init__.py",
+        "controller/storage/src/plasma_web/catalog_sqlite_repository/__main__.py",
+        "controller/manager/config/manager.example.yaml",
         "utilities/plasmactl/backends/plasmactl-swpc-z2like",
         "utilities/plasmactl/backends/plasmactl-swpc-z2like-orchestrator",
         "utilities/plasmactl/backends/plasmactl-local-control-station",
         "scripts/codex-cloud-worker.sh",
-        "scripts/mock-cd.py",
-        "scripts/mock-cd-browser-stack.py",
+        "demo/tools/mock-cd.py",
+        "demo/tools/mock-cd-browser-stack.py",
         "scripts/render-build.sh",
+        "scripts/render-start.sh",
+        "demo/tools/render-build.sh",
+        "demo/tools/render-start.sh",
+        "demo/tests/render-deployment.test.mjs",
+        "controller/bff/tests/managed-bff-behavior.test.mjs",
+        "controller/integration/tests/read-binary-bff-manager-http.test.mjs",
+        "controller/packaging/tools/control-station-runtime.py",
+        "controller/utilities/install/control-station-wheelhouse.py",
         "render.yaml",
         "release/openocd-qualification/new-family-source-lock.json",
         "release/physical-compatibility/catalog-only.json",
@@ -361,23 +401,86 @@ def validate_component_build_boundaries() -> None:
                 if routes(paths, path):
                     raise SystemExit(f"{name}/{event}: non-payload input triggers release: {path}")
             if name != "ppu-bootstrap.yml":
-                for path in ("release/product.json", "software/python/plasma_server/mock_ppu.py",
+                for path in ("release/product.json", "software/mock/src/plasma_server/mock_ppu/__init__.py",
                              "software/python/plasma_interfaces/linux_mmio.py"):
                     if not routes(paths, path):
                         raise SystemExit(f"{name}/{event}: actual payload input not routed: {path}")
     for event in ("pull_request", "push"):
+        manager_example = "controller/manager/config/manager.example.yaml"
+        assert routes(paths_for(read("python-tests.yml"), event), manager_example)
+        for workflow in ("python-tests.yml", "mock-cd.yml", "mock-cd-browser.yml", "repository-contracts.yml", "python-icpn-sqlite.yml"):
+            for path in ("controller/storage/src/plasma_web/catalog_product_projection/__init__.py",
+                         "controller/storage/src/plasma_web/catalog_sqlite_selector/__init__.py",
+                         "controller/storage/src/plasma_web/catalog_sqlite_repository/__init__.py",
+                         "controller/storage/src/plasma_web/catalog_sqlite_repository/__main__.py"):
+                assert routes(paths_for(read(workflow), event), path), (workflow, event)
+        assert routes(paths_for(read("ppu-bootstrap.yml"), event),
+                      "software/python/tests/test_manager_bootstrap.py")
+        for name in ("test_manager_network_commissioning.py", "test_manager_network_commissioning_rest.py",
+                     "test_manager_ps_only_topology.py"):
+            assert routes(paths_for(read("z2-ps-release.yml"), event), "controller/manager/tests/" + name)
+        manager_source = "controller/manager/src/plasma_manager/asgi.py"
+        for workflow in ("python-tests.yml", "mock-cd.yml", "mock-cd-browser.yml", "repository-contracts.yml", "z2-ps-release.yml"):
+            assert routes(paths_for(read(workflow), event), manager_source), (workflow, event)
+        for workflow in ("python-tests.yml", "mock-cd.yml", "mock-cd-browser.yml", "repository-contracts.yml"):
+            assert routes(paths_for(read(workflow), event), "controller/manager/tests/test_manager_persistence_schema.py"), (workflow, event)
+        assert routes(paths_for(read("python-batch-stress.yml"), event),
+                      "controller/manager/src/plasma_manager/programming_batch.py")
         paths = paths_for(read("web-tests.yml"), event)
+        assert not routes(paths, manager_example)
         assert "**" not in paths, "branch globs are not path globs"
         assert routes(paths, "utilities/plasmactl/backends/plasmactl-integration")
         assert not routes(paths, "scripts/plasmactl"), (event, paths)
-        assert routes(paths, "software/web/app/devices/ic-selector.tsx")
+        assert routes(paths, "controller/web/app/devices/ic-selector.tsx")
+        assert routes(paths, "controller/bff/src/manager-bff.ts")
+        assert routes(paths, "controller/bff/tests/managed-bff-behavior.test.mjs")
+        assert routes(paths, "controller/integration/tests/read-binary-bff-manager-http.test.mjs")
+        assert routes(paths, "controller/integration/tests/fixtures/manager-read-output-server.py")
+        for mock_workflow in ("mock-cd.yml", "mock-cd-browser.yml"):
+            assert routes(paths_for(read(mock_workflow), event), "controller/bff/src/manager-bff.ts")
+            assert routes(paths_for(read(mock_workflow), event), "demo/tools/mock-cd.py")
+            assert not routes(paths, "demo/tools/mock-cd.py")
+            assert not routes(paths_for(read(mock_workflow), event), "controller/bff/tests/managed-bff-behavior.test.mjs")
+            assert not routes(paths_for(read(mock_workflow), event), "controller/integration/tests/read-binary-bff-manager-http.test.mjs")
+        assert routes(paths_for(read("mock-cd-browser.yml"), event), "demo/tools/mock-cd-browser-stack.py")
+        assert not routes(paths_for(read("mock-cd.yml"), event), "demo/tools/mock-cd-browser-stack.py")
+        demo_test = "demo/tests/render-deployment.test.mjs"
+        assert routes(paths_for(read("mock-cd.yml"), event), demo_test)
+        for workflow in ("web-tests.yml", "mock-cd-browser.yml", "python-tests.yml", "python-icpn-sqlite.yml"):
+            assert not routes(paths_for(read(workflow), event), demo_test), (workflow, event)
+        assert routes(paths, "controller/web/tests/render-deployment.test.mjs")
+        for render_path in ("scripts/render-build.sh", "scripts/render-start.sh",
+                            "demo/tools/render-build.sh", "demo/tools/render-start.sh", "render.yaml"):
+            assert routes(paths_for(read("mock-cd.yml"), event), render_path)
+            assert routes(paths_for(read("python-tests.yml"), event), render_path)
+        for path in ("demo/tools/mock-cd.py", "demo/tools/mock-cd-browser-stack.py",
+                     "controller/packaging/tools/control-station-runtime.py",
+                     "controller/utilities/install/control-station-wheelhouse.py"):
+            assert routes(paths_for(read("repository-contracts.yml"), event), path)
+        for mock_source in ("software/mock/src/plasma_core/mock_flash/__init__.py",
+                            "software/mock/src/plasma_core/mock_image_store/__init__.py",
+                            "software/mock/src/plasma_core/mock_profile/__init__.py",
+                            "software/mock/src/plasma_core/mock_profile_io/__init__.py",
+                            "software/mock/src/plasma_interfaces/mock/__init__.py",
+                            "software/mock/src/plasma_server/mock_resources/__init__.py",
+                            "software/mock/src/plasma_server/mock_ppu/__init__.py",
+                            "software/mock/src/plasma_server/mock_fleet_role/__init__.py",
+                            "software/mock/src/plasma_server/mock_ppu/__main__.py",
+                            "software/mock/src/plasma_server/mock_fleet_role/__main__.py",
+                            "software/mock/src/plasma_web/mock_runtime_settings/__init__.py",
+                            "software/mock/src/plasma_web/configured_mock_provider/__init__.py",
+                            "software/mock/src/plasma_web/shared_image_mock_provider/__init__.py"):
+            for workflow in ("z2-ps-release.yml", "python-tests.yml", "mock-cd.yml", "mock-cd-browser.yml"):
+                assert routes(paths_for(read(workflow), event), mock_source), (workflow, event, mock_source)
         catalog_paths = paths_for(read("python-icpn-sqlite.yml"), event)
         for path in catalog:
             assert routes(catalog_paths, path), f"{event}: excluded PS module lacks Catalog owner: {path}"
+    require(read("mock-cd.yml"), "node --test demo/tests/render-deployment.test.mjs",
+            owner="Demo deployment source contracts")
     require_count(read("python-tests.yml"),
                   "if: steps.wheelhouse-scope.outputs.required == 'true'", 6,
                   owner="Controller wheelhouse test scope")
-    require(read("web-tests.yml"), "node --test software/web/tests/source-integration.test.mjs",
+    require(read("web-tests.yml"), "node --test controller/web/tests/source-integration.test.mjs",
             owner="SWPC integration source-only Web contract")
 
     subprocess.run(["python3", str(ROOT / "scripts/ci/merged-validation-evidence.py"), "self-test"], check=True)
@@ -428,14 +531,32 @@ def validate_component_job_scope() -> None:
         output = root / "scope-output"
         cases = (
             ("scripts/codex-cloud-worker.sh", False, False),
-            ("scripts/mock-cd.py", False, False),
+            ("demo/tools/mock-cd.py", False, False),
+            ("demo/tests/render-deployment.test.mjs", False, False),
+            ("demo/tools/render-start.sh", False, False),
+            ("controller/web/tests/render-deployment.test.mjs", False, True),
             ("scripts/ci/component-artifact-cache.py", True, False),
+            ("controller/utilities/install/control-station-wheelhouse.py", True, False),
+            ("controller/packaging/tools/control-station-runtime.py", True, False),
+            ("controller/packaging/tools/control-station-release.py", False, False),
             ("software/python/tests/test_unrelated.py", False, False),
             ("utilities/plasmactl/backends/plasmactl-integration", False, False),
-            ("software/python/plasma_manager/asgi.py", True, False),
-            ("software/python/plasma_server/mock_ppu.py", True, False),
-            ("software/python/plasma_web/catalog_sqlite_repository.py", True, False),
-            ("software/web/app/devices/ic-selector.tsx", False, True),
+            ("controller/manager/src/plasma_manager/asgi.py", True, False),
+            ("controller/manager/tests/test_manager_asgi.py", True, False),
+            ("controller/manager/tests/test_manager_sse.py", False, False),
+            ("software/mock/src/plasma_server/mock_ppu/__init__.py", True, False),
+            ("software/mock/src/plasma_server/mock_ppu/__main__.py", True, False),
+            ("software/mock/src/plasma_server/mock_fleet_role/__main__.py", True, False),
+            ("software/mock/src/plasma_web/mock_runtime_settings/__init__.py", True, False),
+            ("software/mock/src/plasma_web/configured_mock_provider/__init__.py", True, False),
+            ("software/mock/src/plasma_web/shared_image_mock_provider/__init__.py", True, False),
+            ("controller/storage/src/plasma_web/catalog_sqlite_repository/__init__.py", True, False),
+            ("controller/storage/src/plasma_web/catalog_sqlite_repository/__main__.py", True, False),
+            ("controller/storage/src/plasma_web/catalog_product_projection/__init__.py", True, False),
+            ("controller/storage/src/plasma_web/catalog_sqlite_selector/__init__.py", True, False),
+            ("controller/web/app/devices/ic-selector.tsx", False, True),
+            ("controller/bff/tests/managed-bff-behavior.test.mjs", False, True),
+            ("controller/integration/tests/fixtures/manager-read-output-server.py", False, True),
         )
         wheel = shell("python-tests.yml", "Scope Controller wheelhouse acceptance")
         web = shell("web-tests.yml", "Scope Web build versus integration-source contract")
@@ -531,7 +652,7 @@ def main() -> int:
         require(icpn_tests, token, owner="ICPN SQLite path-filtered ownership")
     forbid(icpn_tests, '"software/python/**"', owner="ICPN SQLite no blanket PS trigger")
     require_count(
-        repository_contracts,
+        repository_contracts.split("\nconcurrency:", 1)[0],
         '".github/workflows/python-icpn-sqlite.yml"',
         2,
         owner="ICPN SQLite workflow governance",
@@ -543,8 +664,8 @@ def main() -> int:
     require(batch_stress, "--plasma-ci-suite=batch-stress", owner="Batch Stress suite")
     require(batch_stress, "  workflow_dispatch:", owner="Batch Stress manual entry")
     for source_path in (
-        "software/python/plasma_manager/programming_batch.py",
-        "software/python/plasma_manager/programming.py",
+        "controller/manager/src/plasma_manager/programming_batch.py",
+        "controller/manager/src/plasma_manager/programming.py",
         "software/python/tests/test_programming_batch_repeat.py",
         "software/python/tests/test_programming_batch_coordinator.py",
     ):

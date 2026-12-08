@@ -133,7 +133,7 @@ jobs:
           software/python/tests/test_persistent_integration_host_security.py
           software/python/tests/test_ppu_release.py
           software/python/tests/test_ppu_z2_installer.py
-          software/python/tests/test_manager_ps_only_topology.py
+          controller/manager/tests/test_manager_ps_only_topology.py
           software/python/tests/test_product_release.py
 
       - name: Install ARMv7 native Pin Router build dependency

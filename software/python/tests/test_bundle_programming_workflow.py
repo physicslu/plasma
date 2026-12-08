@@ -28,6 +28,10 @@ from plasma_manager.programming import (  # noqa: E402
 )
 from plasma_manager.server import PPUOperationGate  # noqa: E402
 from plasma_opf import bundle_v3, profile_v2  # noqa: E402
+try:  # imported as tests.<module> by pytest, and by name from sibling tests
+    from .test_manager_journal_serialization import store_journal, stored_journal
+except ImportError:
+    from test_manager_journal_serialization import store_journal, stored_journal  # noqa: E402
 
 ROUTES = ROOT / "data/opf/programming-routes"
 V01 = ROOT / "docs/evidence/bluepill-z2-flash-2026-10-27/firmware/plasma-blue-pill-cdc.bin"
@@ -139,7 +143,8 @@ class FakeGateway:
     the Binding it accepted, as the OFE-1B SiteManager does."""
 
     def __init__(self, *, image: bytes, safe_off=True, readback_ok=True,
-                 post_status=202, post_raises=False, busy=False, job_final="success",
+                 post_status=202, post_raises=False, post_rejection_pre_dispatch=False,
+                 busy=False, job_final="success",
                  status_target=ICPN, status_interface="openocd", coordinator=None, resource_for=None,
                  resources_state=None, status_raises=False, echo=True, ppu_id="z2-hil",
                  worker_refusal=None):
@@ -154,6 +159,7 @@ class FakeGateway:
         self.readback_ok = readback_ok
         self.post_status = post_status
         self.post_raises = post_raises
+        self.post_rejection_pre_dispatch = post_rejection_pre_dispatch
         self.busy = busy
         self.job_final = job_final
         self.status_target = status_target
@@ -193,6 +199,15 @@ class FakeGateway:
         return status, {"Content-Type": "application/json"}, json.dumps(payload).encode()
 
     def relay(self, method, path, *, headers, body, timeout_s, max_response_bytes):
+        if method == "GET" and path.endswith("/receipt"):
+            status, response_headers, raw = self.relay("GET", "/api/status?job=" + self._job_id(),
+                headers=headers, body=None, timeout_s=timeout_s, max_response_bytes=max_response_bytes)
+            payload = json.loads(raw)
+            payload["job"].update(stage_events=[], attempt_history=[],
+                                  original_job_binding=self.posts[-1]["job_binding"])
+            return self._resp(status, payload)
+        if method == "POST" and path.endswith("/evidence-ack"):
+            return self._resp(200, {"ok": True})
         if method == "POST" and path == "/api/resource-reservations":
             request = json.loads(body)
             if request["action"] == "acquire":
@@ -252,6 +267,10 @@ class FakeGateway:
                 self._job_id = lambda: self.posts[-1]["job_id"]
             if self.post_raises:
                 raise TimeoutError("job POST response lost")
+            if self.post_rejection_pre_dispatch:
+                return self._resp(self.post_status, {"ok": False,
+                    "submission_state": "not_dispatched",
+                    "error": {"message": "validation rejected before Runtime dispatch"}})
             return self._resp(self.post_status, {"ok": True, "admissions": [{
                 "site_id": self.posts[-1]["site_id"], "job_id": self._job_id(),
                 "accepted": True, "job": {"job_id": self._job_id(),
@@ -838,7 +857,7 @@ def test_readback_mismatch_fails(tmp_path):
 
 
 def test_job_rejected_by_ppu_is_definitive_fail(tmp_path):
-    gateway = FakeGateway(image=image(), post_status=409)
+    gateway = FakeGateway(image=image(), post_status=409, post_rejection_pre_dispatch=True)
     workflow, _c, _ = make(tmp_path, gateway=gateway)
     _planned, run = run_once(workflow)
     assert run["outcome"] == "FAIL" and run["reason"] == "JOB_SUBMISSION_REJECTED_HTTP_409"
@@ -881,6 +900,46 @@ def test_manager_restart_mid_run_is_outcome_unknown_and_latched(tmp_path):
     with pytest.raises(ProgrammingError) as caught:
         restarted.start(ALIAS, {"plan_id": planned["plan_id"], "confirm": CONFIRM_TOKEN})
     assert caught.value.code == "programming_outcome_unknown_unresolved"
+
+
+@pytest.mark.parametrize("boundary, expected_posts", [("before_send", 0),
+                                                      ("after_send_before_ack", 1)])
+def test_durable_intent_crash_boundaries_never_resubmit(tmp_path, boundary, expected_posts):
+    workflow, coord, gateway = make(tmp_path)
+    if boundary == "before_send":
+        relay = gateway.relay
+
+        def lost_before_send(method, path, **kwargs):
+            if method == "POST" and path == "/api/jobs":
+                journal = stored_journal((tmp_path / "runs.json"))
+                job_id = json.loads(kwargs["body"])["jobs"][0]["job_id"]
+                assert any(run["job"]["job_id"] == job_id for run in journal["runs"])
+                raise TimeoutError("Manager stopped before transport send")
+            return relay(method, path, **kwargs)
+
+        gateway.relay = lost_before_send
+    else:
+        persist = workflow._persist_locked
+        failed = False
+
+        def lost_ack():
+            nonlocal failed
+            if (not failed and any((item.job or {}).get("state") == "queued"
+                                   for item in workflow._runs.values())):
+                failed = True
+                assert len(gateway.posts) == 1
+                raise OSError("Manager stopped before ACK persistence")
+            return persist()
+
+        workflow._persist_locked = lost_ack
+    _planned, run = run_once(workflow)
+    assert run["outcome"] == "OUTCOME_UNKNOWN"
+    assert len(gateway.posts) == expected_posts
+    restarted, _, _ = make(tmp_path, coordinator=coord, gateway=gateway)
+    restored = restarted.run_status(ALIAS, run["run_id"])["run"]
+    assert restored["outcome"] == "OUTCOME_UNKNOWN"
+    assert restored["job"]["job_id"] == run["job"]["job_id"]
+    assert len(gateway.posts) == expected_posts
 
 
 def test_route_root_missing_is_explicit_unavailable(tmp_path):
@@ -1709,6 +1768,7 @@ def test_poll_job_keeps_nonterminal_progress_volatile(terminal_state):
     from plasma_manager.programming import _Run
 
     workflow = object.__new__(BundleProgrammingWorkflow)
+    workflow.status_observer = None
     workflow._lock = threading.RLock()
     workflow.monotonic = lambda: 0.0
     workflow.job_deadline_s = 10.0
@@ -1765,6 +1825,7 @@ def test_polling_gap_fetches_exact_persisted_terminal_receipt():
     from plasma_manager.programming import _Run
 
     workflow = object.__new__(BundleProgrammingWorkflow)
+    workflow.status_observer = None
     workflow._lock = threading.RLock()
     workflow.monotonic = lambda: 0.0
     workflow.job_deadline_s = 10.0
@@ -1786,3 +1847,100 @@ def test_polling_gap_fetches_exact_persisted_terminal_receipt():
     workflow._gateway_get = get
     assert workflow._poll_job(run, object(), "expected-job") == terminal
     assert seen == ["/api/status", "/api/jobs/expected-job/receipt"]
+
+
+@pytest.mark.parametrize("job_state", ["success", "failed"])
+@pytest.mark.parametrize("ack_loss", [False, True, "expired"])
+def test_terminal_evidence_ack_follows_durable_verification(tmp_path, ack_loss, job_state):
+    """``expired``: the ACK response is lost and, before the retry, the PPU replay
+    floor passed the ID and pruned it (PERF-04-03R CR02). The retry ends the
+    Lost-ACK loop but is recorded as EXPIRED, never as a PPU-verified ACK."""
+    gateway = FakeGateway(image=image(), job_final=job_state)
+    workflow, _, _ = make(tmp_path, gateway=gateway)
+    relay = gateway.relay
+    attempts = []
+    def transport(method, path, **kwargs):
+        if method == "POST" and path.endswith("/evidence-ack"):
+            stored = stored_journal(workflow.journal_path)
+            run = stored["runs"][0]
+            assert run["outcome"] == ("PASS" if job_state == "success" else "FAIL")
+            assert run["receipt"]["evidence_ack_pending"] is True
+            body = json.loads(kwargs["body"])
+            assert body["job_id"] == run["receipt"]["job_id"]
+            assert body["site_id"] == run["site_id"]
+            assert body["ppu_id"] == run["receipt"]["ppu_id"]
+            # Full evidence is durable in the production log BEFORE the ACK.
+            backed = [entry["data"] for entry in workflow.production_log.history(
+                lambda entry: entry["kind"] == "transaction")]
+            assert run["receipt"]["controller_debug_sha256"] == body["debug_evidence_sha256"]
+            proof = next(record for record in backed if record["record_id"] == body["debug_evidence_sha256"])
+            assert proof["original_job_binding"] == gateway.posts[-1]["job_binding"]
+            assert isinstance(proof["job"]["stage_events"], list)
+            assert isinstance(proof["job"]["attempt_history"], list)
+            assert "details" in proof["job"]["result"] and "error" in proof["job"]["result"]
+            attempts.append(body)
+            if ack_loss and len(attempts) == 1:
+                raise TimeoutError("ACK response lost")
+            if ack_loss == "expired":
+                return 200, {}, b'{"ok": true, "evidence_ack": "EXPIRED"}'
+            return 200, {}, b'{"ok": true, "evidence_ack": "ACKNOWLEDGED"}'
+        return relay(method, path, **kwargs)
+    gateway.relay = transport
+    _, result = run_once(workflow)
+    assert result["outcome"] == ("PASS" if job_state == "success" else "FAIL")
+    run = workflow._runs[result["run_id"]]
+    assert run.receipt["evidence_ack_pending"] is bool(ack_loss)
+    assert ("evidence_ack" in run.receipt) is not bool(ack_loss)
+    if ack_loss:
+        restarted, _, _ = make(tmp_path, gateway=gateway)
+        restarted.retry_terminal_evidence_acks(restarted._record(ALIAS).endpoint)
+        run = restarted._runs[result["run_id"]]
+        assert attempts[0] == attempts[1]
+    assert run.receipt["evidence_ack_pending"] is False
+    assert run.receipt["evidence_ack"] == ("EXPIRED" if ack_loss == "expired" else "ACKNOWLEDGED")
+    stored = stored_journal(workflow.journal_path)["runs"][0]["receipt"]
+    assert stored["evidence_ack"] == run.receipt["evidence_ack"]  # durable
+
+
+def test_untrusted_terminal_evidence_is_never_acknowledged(tmp_path):
+    gateway = FakeGateway(image=image(), echo=False)
+    workflow, _, _ = make(tmp_path, gateway=gateway)
+    relay = gateway.relay
+    acks = []
+    def transport(method, path, **kwargs):
+        if path.endswith("/evidence-ack"):
+            acks.append(path)
+        return relay(method, path, **kwargs)
+    gateway.relay = transport
+    _, result = run_once(workflow)
+    assert result["outcome"] != "PASS"
+    assert not result["receipt"]["evidence_ack_pending"]
+
+
+    assert acks == []
+
+def test_terminal_persistence_failure_prevents_evidence_ack(tmp_path):
+    gateway = FakeGateway(image=image())
+    workflow, _, _ = make(tmp_path, gateway=gateway)
+    persist = workflow._persist_locked
+    relay = gateway.relay
+    def durable():
+        if any(isinstance(run.receipt, dict) for run in workflow._runs.values()):
+            raise OSError("terminal journal unavailable")
+        return persist()
+    workflow._persist_locked = durable
+    acks = []
+    def transport(method, path, **kwargs):
+        if path.endswith("/evidence-ack"):
+            acks.append(path)
+        return relay(method, path, **kwargs)
+    gateway.relay = transport
+    try:
+        run_once(workflow)
+    except OSError:
+        pass
+    assert all(run.outcome != "OUTCOME_UNKNOWN" or
+               run.receipt.get("evidence_ack_pending") is True
+               for run in workflow._runs.values() if isinstance(run.receipt, dict))
+
+    assert acks == []

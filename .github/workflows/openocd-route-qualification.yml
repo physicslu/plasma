@@ -1,0 +1,210 @@
+name: ARMv7 OpenOCD route qualification
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "release/plasma-openocd-engine.json"
+      - "release/plasma-openocd-engine-artifacts.json"
+      - "scripts/openocd-runtime.py"
+      - "data/ic-support/unified_openocd_engine.py"
+      - "data/ic-support/target/plasma_stm32f103xl.cfg"
+      - "data/ic-support/validate_stm32f103_openocd_real_binary.py"
+      - "data/ic-support/manufacturer-baseline/stm32f103c8t6-manufacturer-only-v1.json"
+      - "data/ic-support/manufacturer-baseline/stm32f103c8t6-manufacturer-only-v1.lock.json"
+      - "data/ic-support/bindings/stm32f103c-pilot-v0.json"
+      - "release/openocd-qualification/stm32f103-xl-target-config-source-lock-v2.json"
+      - "data/ic-support/validate_nxp_kl25_runtime_readiness.py"
+      - "data/device-catalog/research/nxp-kl25-current-source-review-v2.json"
+      - "release/openocd-qualification/nxp-kl25-unified-target-config-source-lock-v1.json"
+      - "data/ic-support/validate_stm32g0_openocd_noinit.py"
+      - "release/openocd-qualification/plasma-openocd-stm32g0-5088-source-lock-v1.json"
+      - "data/ic-support/validate_stm32f4_openocd_noinit.py"
+      - "release/openocd-qualification/plasma-openocd-stm32f4-5088-source-lock-v1.json"
+      - "data/ic-support/validate_stm32f2_openocd_noinit.py"
+      - "release/openocd-qualification/plasma-openocd-stm32f2-5088-source-lock-v1.json"
+      - "data/ic-support/validate_stm32f3_openocd_noinit.py"
+      - "data/ic-support/validate_stm32f7_openocd_noinit.py"
+      - "data/ic-support/validate_stm32g4_openocd_noinit.py"
+      - "data/ic-support/validate_stm32l4_openocd_noinit.py"
+      - "data/ic-support/test_stm32l0_qualification_staging.py"
+      - "data/ic-support/validate_*_openocd_noinit.py"
+      - "data/ic-support/test_*_qualification_staging.py"
+      - "data/ic-support/target/**"
+      - "release/openocd-qualification/engine-evidence-v1.json"
+      - "scripts/ci/openocd-route-qualification.py"
+      - ".github/workflows/openocd-route-qualification.yml"
+  pull_request:
+    paths:
+      - "release/plasma-openocd-engine.json"
+      - "release/plasma-openocd-engine-artifacts.json"
+      - "scripts/openocd-runtime.py"
+      - "data/ic-support/unified_openocd_engine.py"
+      - "data/ic-support/target/plasma_stm32f103xl.cfg"
+      - "data/ic-support/validate_stm32f103_openocd_real_binary.py"
+      - "data/ic-support/manufacturer-baseline/stm32f103c8t6-manufacturer-only-v1.json"
+      - "data/ic-support/manufacturer-baseline/stm32f103c8t6-manufacturer-only-v1.lock.json"
+      - "data/ic-support/bindings/stm32f103c-pilot-v0.json"
+      - "release/openocd-qualification/stm32f103-xl-target-config-source-lock-v2.json"
+      - "data/ic-support/validate_nxp_kl25_runtime_readiness.py"
+      - "data/device-catalog/research/nxp-kl25-current-source-review-v2.json"
+      - "release/openocd-qualification/nxp-kl25-unified-target-config-source-lock-v1.json"
+      - "data/ic-support/validate_stm32g0_openocd_noinit.py"
+      - "release/openocd-qualification/plasma-openocd-stm32g0-5088-source-lock-v1.json"
+      - "data/ic-support/validate_stm32f4_openocd_noinit.py"
+      - "release/openocd-qualification/plasma-openocd-stm32f4-5088-source-lock-v1.json"
+      - "data/ic-support/validate_stm32f2_openocd_noinit.py"
+      - "release/openocd-qualification/plasma-openocd-stm32f2-5088-source-lock-v1.json"
+      - "data/ic-support/validate_stm32f3_openocd_noinit.py"
+      - "data/ic-support/validate_stm32f7_openocd_noinit.py"
+      - "data/ic-support/validate_stm32g4_openocd_noinit.py"
+      - "data/ic-support/validate_stm32l4_openocd_noinit.py"
+      - "data/ic-support/test_stm32l0_qualification_staging.py"
+      - "data/ic-support/validate_*_openocd_noinit.py"
+      - "data/ic-support/test_*_qualification_staging.py"
+      - "data/ic-support/target/**"
+      - "release/openocd-qualification/engine-evidence-v1.json"
+      - "scripts/ci/openocd-route-qualification.py"
+      - ".github/workflows/openocd-route-qualification.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  route-plan:
+    runs-on: ubuntu-latest
+    outputs:
+      required: ${{ steps.plan.outputs.required }}
+      routes: ${{ steps.plan.outputs.routes }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Select only missing or changed routes
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$BASE_SHA" ]]; then BASE_SHA="$(git rev-parse origin/main)"; fi
+          python scripts/ci/openocd-route-qualification.py --plan --verify-base "$BASE_SHA" | tee -a "$GITHUB_OUTPUT"
+
+  unified-engine-software-qualification:
+    # ADR-0011: Host-only software qualification runs on the formal, pinned
+    # Unified PLASMA OpenOCD Engine (Manifest v3) on production ARMv7. The
+    # engine is reused, never recompiled here: pinned artifact cache, else the
+    # sealed compile with the same build_inputs_sha256 is repackaged. Whatever
+    # the path, check-pin must pass. dummy/remote_bitbang + noinit only;
+    # --network none; no Site, FPGA, DUT or IC qualification.
+    needs: route-plan
+    if: needs.route-plan.outputs.required == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        architecture: [armv7l]
+    env:
+      ARCH: ${{ matrix.architecture }}
+      ROUTES: ${{ needs.route-plan.outputs.routes }}
+      BINFMT_IMAGE: docker.io/tonistiigi/binfmt@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Pinned engine identity
+        id: key
+        run: |
+          set -euo pipefail
+          read -r bi artifact < <(python -c '
+          import json, sys
+          pin = json.load(open("release/plasma-openocd-engine-artifacts.json"))["artifacts"][sys.argv[1]]
+          print(pin["build_inputs_sha256"], pin["artifact_sha256"])' "$ARCH")
+          echo "build_inputs_sha256=$bi" >> "$GITHUB_OUTPUT"
+          echo "artifact_sha256=$artifact" >> "$GITHUB_OUTPUT"
+      - name: Restore the pinned engine artifact
+        id: artifact-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/engine
+          key: plasma-openocd-engine-artifact-v1-${{ matrix.architecture }}-${{ steps.key.outputs.artifact_sha256 }}
+      - name: Restore qualified ARMv7 artifact by immutable pin
+        id: qualified-artifact
+        if: steps.artifact-cache.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/ci/validate-engine-qualification-evidence.py --restore-armv7-artifact "$RUNNER_TEMP/engine" >> "$GITHUB_OUTPUT"
+      - name: Restore the sealed compile for repackaging
+        id: compile-cache
+        if: steps.artifact-cache.outputs.cache-hit != 'true' && steps.qualified-artifact.outputs.restored != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/compile
+          key: plasma-openocd-compile-v1-${{ matrix.architecture }}-${{ steps.key.outputs.build_inputs_sha256 }}-${{ github.run_id }}
+          restore-keys: |
+            plasma-openocd-compile-v1-${{ matrix.architecture }}-${{ steps.key.outputs.build_inputs_sha256 }}-
+      - name: Repackage the sealed compile in the pinned image
+        if: steps.artifact-cache.outputs.cache-hit != 'true' && steps.qualified-artifact.outputs.restored != 'true'
+        run: |
+          set -euo pipefail
+          if [ "${{ steps.compile-cache.outputs.cache-matched-key }}" = "" ]; then
+            echo "::error::no pinned artifact or sealed compile cached for $ARCH; run the PLASMA Unified OpenOCD Engine workflow on main"
+            exit 1
+          fi
+          bash scripts/package-plasma-openocd.sh "$RUNNER_TEMP/compile" "$RUNNER_TEMP/pkg"
+          mkdir -p "$RUNNER_TEMP/engine"
+          cp "$RUNNER_TEMP"/pkg/engine/* "$RUNNER_TEMP/engine/"
+      - name: Require the exact pin
+        run: |
+          set -euo pipefail
+          artifact="$(ls "$RUNNER_TEMP"/engine/plasma-openocd-*-linux-"$ARCH".tar.gz)"
+          python scripts/openocd-runtime.py check-pin "$artifact" --sidecar "$artifact.sha256" \
+            --pins release/plasma-openocd-engine-artifacts.json
+      - name: Save the pinned engine artifact
+        if: steps.artifact-cache.outputs.cache-hit != 'true' && github.event_name == 'push'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/engine
+          key: plasma-openocd-engine-artifact-v1-${{ matrix.architecture }}-${{ steps.key.outputs.artifact_sha256 }}
+      - name: Set up QEMU for ARMv7
+        if: matrix.architecture == 'armv7l'
+        uses: docker/setup-qemu-action@v4
+        with:
+          image: ${{ env.BINFMT_IMAGE }}
+          platforms: arm
+      - name: Air-gapped install and pinned target software acceptance
+        run: |
+          set -euo pipefail
+          image="$(python -c 'import json,sys; print(json.load(open("release/plasma-openocd-engine.json"))["compile"]["images"][sys.argv[1]])' "$ARCH")"
+          if [[ "$ARCH" == "armv7l" ]]; then platform_name="linux/arm/v7"; else platform_name="linux/amd64"; fi
+          prep="plasma-openocd-swq-prep-$ARCH"
+          docker run --platform "$platform_name" --name "$prep" "$image" bash -c \
+            'apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 libgpiod2 libusb-1.0-0 libudev1'
+          docker commit "$prep" "plasma-openocd-swq:$ARCH" && docker rm -f "$prep" >/dev/null
+          artifact="$(basename "$(ls "$RUNNER_TEMP"/engine/plasma-openocd-*-linux-"$ARCH".tar.gz)")"
+          mkdir -p "$RUNNER_TEMP/evidence"
+          docker run --rm --network none --platform "$platform_name" \
+            --volume "$PWD:/repo:ro" --volume "$RUNNER_TEMP/engine:/engine:ro" \
+            --volume "$RUNNER_TEMP/evidence:/evidence" "plasma-openocd-swq:$ARCH" bash -euxo pipefail -c "
+              python3 /repo/scripts/openocd-runtime.py install /engine/$artifact \
+                --sidecar /engine/$artifact.sha256 --product-root /tmp/product
+              root=\$(ls -d /tmp/product/programming-engines/openocd/*)
+              python3 /repo/scripts/ci/openocd-route-qualification.py --engine-root \$root --output /evidence --routes $ROUTES
+              chown -R $(id -u):$(id -g) /evidence"
+          cat "$RUNNER_TEMP"/evidence/*.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unified-openocd-software-qualification-${{ matrix.architecture }}-${{ github.sha }}
+          path: ${{ runner.temp }}/evidence/
+          if-no-files-found: error

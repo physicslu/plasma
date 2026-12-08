@@ -28,7 +28,7 @@ per-user launchd LaunchAgents
 Console/BFF + Manager
 ```
 
-`scripts/macos-control-station-pkg.py` accepts `--release-artifact`; it does not accept a raw `--runtime-dir`. This preserves the Common Release Format as the single integrity and source-identity boundary between build output and installer construction.
+`controller/packaging/tools/macos-control-station-pkg.py` accepts `--release-artifact`; it does not accept a raw `--runtime-dir`. This preserves the Common Release Format as the single integrity and source-identity boundary between build output and installer construction.
 
 Release Identity v2 applies to both the package filename and installed immutable directory:
 
@@ -118,17 +118,17 @@ The service helper remains `/Library/Application Support/Plasma/current/bin/serv
 ## 5. Build
 
 ```bash
-cd software/web
+cd controller/web
 npm ci
 npm run build:product
 cd ../..
 
-python3 scripts/control-station-runtime.py build \
-  --standalone-console software/web/dist/standalone \
+python3 controller/packaging/tools/control-station-runtime.py build \
+  --standalone-console controller/web/dist/standalone \
   --output-dir /tmp/plasma-control-station-runtime
 
 ARCH="$(uname -m)"
-python3 scripts/control-station-release.py \
+python3 controller/packaging/tools/control-station-release.py \
   --runtime-dir /tmp/plasma-control-station-runtime \
   --output-dir /tmp/plasma-control-station-release \
   --platform macos \
@@ -136,7 +136,7 @@ python3 scripts/control-station-release.py \
   --git-sha "$(git rev-parse HEAD)"
 
 RELEASE="$(find /tmp/plasma-control-station-release -maxdepth 1 -name '*.tar.gz' -print -quit)"
-python3 scripts/macos-control-station-pkg.py \
+python3 controller/packaging/tools/macos-control-station-pkg.py \
   --release-artifact "$RELEASE" \
   --output-dir /tmp/plasma-macos-installer
 ```

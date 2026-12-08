@@ -74,7 +74,7 @@ def test_x25519_matches_rfc7748_vectors():
 
 
 def test_manager_protocol_module_is_byte_identical_to_the_ppu_module():
-    assert (ROOT / "software/python/plasma_manager/local_enrollment.py").read_bytes() == \
+    assert (ROOT / "controller/manager/src/plasma_manager/local_enrollment.py").read_bytes() == \
         (ROOT / "scripts/ppu_local_enrollment.py").read_bytes()
 
 

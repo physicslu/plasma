@@ -9,6 +9,9 @@ on:
       - ".github/validate-component-ownership.py"
       - "scripts/**"
       - "tools/engineering/**"
+      - "controller/packaging/tools/**"
+      - "controller/utilities/install/**"
+      - "demo/tools/**"
       - "release/plasma-openocd-engine.json"
       - ".github/ci-workstreams.json"
       - ".github/device-catalog-ci-trigger-debt.json"
@@ -29,7 +32,12 @@ on:
       - "scripts/ppu_runtime_local_readiness.py"
       - "scripts/bluepill-wordport-session.py"
       - "software/python/**"
-      - "software/web/**"
+      - "controller/manager/src/**"
+      - "controller/storage/src/**"
+      - "software/mock/src/**"
+      - "controller/manager/tests/**"
+      - "controller/web/**"
+      - "controller/bff/src/**"
       - ".github/workflows/python-tests.yml"
       - ".github/workflows/web-tests.yml"
       - ".github/workflows/ppu-bootstrap.yml"
@@ -44,6 +52,7 @@ on:
       - ".github/workflows/mock-cd.yml"
       - ".github/workflows/mock-cd-browser.yml"
       - ".github/workflows/control-station-runtime.yml"
+      - ".github/workflows/render-public-browser.yml"
       - ".github/workflows/product-release.yml"
       - ".github/workflows/kl25-installed-backend-lock-root-v1.yml"
       - ".github/workflows/plasma-armv7-barrier-hil-a-contract.yml"
@@ -70,6 +79,9 @@ on:
       - ".github/validate-component-ownership.py"
       - "scripts/**"
       - "tools/engineering/**"
+      - "controller/packaging/tools/**"
+      - "controller/utilities/install/**"
+      - "demo/tools/**"
       - "release/plasma-openocd-engine.json"
       - ".github/ci-workstreams.json"
       - ".github/device-catalog-ci-trigger-debt.json"
@@ -90,7 +102,12 @@ on:
       - "scripts/ppu_runtime_local_readiness.py"
       - "scripts/bluepill-wordport-session.py"
       - "software/python/**"
-      - "software/web/**"
+      - "controller/manager/src/**"
+      - "controller/storage/src/**"
+      - "software/mock/src/**"
+      - "controller/manager/tests/**"
+      - "controller/web/**"
+      - "controller/bff/src/**"
       - ".github/workflows/python-tests.yml"
       - ".github/workflows/web-tests.yml"
       - ".github/workflows/ppu-bootstrap.yml"
@@ -105,6 +122,7 @@ on:
       - ".github/workflows/mock-cd.yml"
       - ".github/workflows/mock-cd-browser.yml"
       - ".github/workflows/control-station-runtime.yml"
+      - ".github/workflows/render-public-browser.yml"
       - ".github/workflows/product-release.yml"
       - ".github/workflows/kl25-installed-backend-lock-root-v1.yml"
       - ".github/workflows/plasma-armv7-barrier-hil-a-contract.yml"
@@ -212,7 +230,11 @@ jobs:
               "scripts/ci/component-artifact-cache.py",
               "scripts/ci/merged-validation-evidence.py",
               ".github/workflows/control-station-runtime.yml",
+              ".github/workflows/render-public-browser.yml",
+              ".github/workflows/mock-cd.yml",
+              ".github/workflows/mock-cd-browser.yml",
               ".github/workflows/python-tests.yml",
+              ".github/workflows/python-icpn-sqlite.yml",
               ".github/workflows/web-tests.yml",
               ".github/workflows/ppu-bootstrap.yml",
               ".github/workflows/ic-support-validation.yml",
@@ -230,8 +252,11 @@ jobs:
               for path in changed
           )
           terminology = any(
-              path.startswith("software/python/")
-              or path.startswith("software/web/")
+              path.startswith(("software/python/", "controller/manager/src/", "controller/manager/tests/"))
+              or path.startswith("controller/storage/src/")
+              or path.startswith("software/mock/src/")
+              or path.startswith("controller/web/")
+              or path.startswith("controller/bff/src/")
               or path in terminology_exact
               for path in changed
           )
@@ -244,7 +269,8 @@ jobs:
           )
 
           component_ownership = any(
-              path.startswith(("scripts/", "tools/engineering/")) or path in {
+              path.startswith(("scripts/", "tools/engineering/", "controller/packaging/tools/",
+                               "controller/utilities/install/", "demo/tools/")) or path in {
                   ".github/component-ownership.json",
                   ".github/validate-component-ownership.py",
                   ".github/workflows/repository-contracts.yml",

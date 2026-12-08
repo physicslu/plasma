@@ -94,7 +94,7 @@ async def start(d):
     cocotb.start_soon(Clock(d.clk, 10, units="ns").start())
     for name in ("rst_n", "permit", "fault", "site_busy", "awaddr", "awvalid", "wdata", "wstrb",
                  "wvalid", "bready", "araddr", "arvalid", "rready", "engine_out", "engine_oe",
-                 "pad_in"):
+                 "pad_in", "clock_pending"):
         getattr(d, name).value = 0
     await tick(d)
     d.rst_n.value = 1
@@ -375,3 +375,82 @@ async def axi_phase_safety_races(dut):
     for _ in range(3):
         await tick(d)
     assert await read(d, 0x10) == 0 and int(d.pad_oe.value) == 0
+
+
+@cocotb.test()
+async def spi_clock_route_exclusion(d):
+    """Clock update blocks route/lease admission with existing OKAY/RESULT."""
+    await start(d)
+    assert int(d.clock_site_idle.value) == 1
+    await commit_route(d, 0)
+    assert int(d.clock_site_idle.value) == 1
+    d.clock_pending.value = 1
+    await tick(d)
+    for offset, value in ((0x100, 0xBA98), (0x104, 1), (0x48, 1),
+                          (0x50, 1), (0x10, 1)):
+        seq = receipt(await read(d, RESULT))["seq"]
+        await write(d, offset, value)
+        await check_receipt(d, seq, offset, False, R_INFLIGHT)
+    assert not int(d.native_lock.value) and await read(d, 0x140) == 0
+    d.clock_pending.value = 0
+    await tick(d)
+    await write(d, 0x100, 0xBA98)
+    assert not int(d.clock_site_idle.value)
+    await commit_route(d, 0xBA98)
+    await write(d, 0x50, 1)
+    assert int(d.native_lock.value) and not int(d.clock_site_idle.value)
+    await write(d, 0x50, 0)
+    await commit_route(d, 0)
+    assert int(d.clock_site_idle.value)
+    d.site_busy.value = 1
+    await tick(d)
+    assert not int(d.clock_site_idle.value)
+    d.site_busy.value = 0
+    d.fault.value = 1
+    await tick(d)
+    assert not int(d.clock_site_idle.value)
+
+
+@cocotb.test()
+async def programmable_spi_oe_status_is_sampled_not_actuated(d):
+    """Physical pad guard must react immediately; status is a sampled level."""
+    await start(d)
+    # Route pad0 to SPI SCK (endpoint6, selector8).
+    await commit_route(d, 8)
+    d.engine_oe.value = 1 << 6
+    await Timer(1, units="ns")
+    assert int(d.pad_oe.value) & 1
+    for _ in range(3):
+        await tick(d)
+    assert await read(d, 0x2c) & 1
+    d.fault.value = 1
+    await Timer(1, units="ns")
+    assert int(d.pad_oe.value) == 0
+    for _ in range(3):
+        await tick(d)
+    assert await read(d, 0x2c) == 0
+
+
+@cocotb.test()
+async def spi_oe_sample_before_dynamic_route(d):
+    """Arbitrary pad mapping and per-endpoint SPI OE; physical path stays direct."""
+    await start(d)
+    # SCK pad9, MOSI pad3, CS pad7, MISO pad4 (input only).
+    route = (8 << 36) | (9 << 12) | (11 << 28) | (10 << 16)
+    await commit_route(d, route)
+    d.engine_oe.value = (1 << 6) | (1 << 8) | (1 << 9)
+    await Timer(1, units="ns")
+    assert int(d.pad_oe.value) == (1 << 9) | (1 << 7)
+    for _ in range(3):
+        await tick(d)
+    assert await read(d, 0x2c) == (1 << 9) | (1 << 7)
+    d.engine_oe.value = 1 << 7
+    await Timer(1, units="ns")
+    assert int(d.pad_oe.value) == 1 << 3
+    for _ in range(3):
+        await tick(d)
+    assert await read(d, 0x2c) == 1 << 3
+    d.fault.value = 1
+    await Timer(1, units="ns")
+    assert int(d.pad_oe.value) == 0
+    assert await read(d, 0x2c) == 0

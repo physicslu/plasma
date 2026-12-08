@@ -58,27 +58,27 @@ The separate Mock CD baseline also retains its standalone Mock PPU scenarios. A 
 
 Primary v1.1 implementation files:
 
-- `software/python/plasma_core/mock_profile.py`
+- `software/mock/src/plasma_core/mock_profile/__init__.py`
   - immutable Mock profile model;
   - validation;
   - deterministic seed derivation;
   - failure draw;
   - size-aware duration calculation.
-- `software/python/plasma_core/mock_image_store.py`
+- `software/mock/src/plasma_core/mock_image_store/__init__.py`
   - content-addressed immutable shared Blob storage;
   - local read-only mmap access.
-- `software/python/plasma_core/mock_flash.py`
+- `software/mock/src/plasma_core/mock_flash/__init__.py`
   - sparse per-Site logical Flash state;
   - shared backing regions;
   - copy-on-write overlay;
   - bounded chunked Verify.
-- `software/python/plasma_web/mock_runtime_settings.py`
+- `software/mock/src/plasma_web/mock_runtime_settings/__init__.py`
   - authoritative mutable settings;
   - persistence;
   - revision handling;
   - auto/fixed seed resolution;
   - immutable execution snapshots.
-- `software/python/plasma_web/shared_image_mock_provider.py`
+- `software/mock/src/plasma_web/shared_image_mock_provider/__init__.py`
   - Mock-aware Engineering PPU adapter;
   - shared-image Programming Asset execution;
   - per-Batch Mock execution context.
@@ -89,9 +89,9 @@ Primary v1.1 implementation files:
 - `software/python/plasma_web/batch_runtime.py`
   - generic server-side Batch orchestration;
   - not Mock-specific.
-- `software/web/app/engineering/mock-runtime-settings.tsx`
+- `controller/web/app/engineering/mock-runtime-settings.tsx`
   - Engineering -> Mock operator settings UI.
-- `software/web/app/mock-runtime-api.ts`
+- `controller/web/app/mock-runtime-api.ts`
   - browser contract for server-owned Mock settings.
 
 Generic Batch Runtime must remain usable by future real PPU/Manager execution adapters without depending on MockProfile.

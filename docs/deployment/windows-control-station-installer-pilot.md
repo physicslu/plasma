@@ -88,7 +88,7 @@ SCM services are installed by Windows Installer; Task Scheduler is not used. Con
 
 Plasma currently pins `vinext` `0.0.50`. Its production `StaticFileCache` can otherwise retain Windows backslash-separated relative asset paths while browser URL paths use forward slashes, producing Windows-only packaged asset 404s.
 
-Until the pinned dependency contains the fix natively, `software/web/scripts/patch-vinext-windows-static-assets.mjs` applies the narrow normalization:
+Until the pinned dependency contains the fix natively, `controller/web/scripts/patch-vinext-windows-static-assets.mjs` applies the narrow normalization:
 
 ```text
 path.relative(base, file)
@@ -120,7 +120,7 @@ The service launchers bind only to bundled runtime paths under the immutable rel
 
 ## MSI build
 
-`scripts/windows-control-station-msi.py`:
+`controller/packaging/tools/windows-control-station-msi.py`:
 
 1. verifies the Common Release Format input as `control-station/windows/x86_64`;
 2. validates the packaged common runtime;

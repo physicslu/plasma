@@ -7,8 +7,8 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[3]
-RUNTIME_SCRIPT = ROOT / "scripts" / "control-station-runtime.py"
-RELEASE_SCRIPT = ROOT / "scripts" / "control-station-release.py"
+RUNTIME_SCRIPT = ROOT / "controller" / "packaging" / "tools" / "control-station-runtime.py"
+RELEASE_SCRIPT = ROOT / "controller" / "packaging" / "tools" / "control-station-release.py"
 
 
 def _load(path: Path, name: str):

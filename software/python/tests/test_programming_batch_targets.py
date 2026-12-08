@@ -23,7 +23,7 @@ import pytest
 from plasma_manager.programming import BundleProgrammingWorkflow, ProgrammingError
 from plasma_manager.client import PPUTransportError
 from plasma_manager.programming_batch import (
-    ProgrammingBatchCoordinator, aggregate_outcome, migrate_batch_record,
+    ProgrammingBatchCoordinator, aggregate_outcome,
     parse_policy, parse_targets,
 )
 from plasma_manager.server import PPUOperationGate
@@ -32,6 +32,7 @@ from plasma_opf import bundle_v3
 from .test_bundle_programming_workflow import (
     ICPN, ROUTES, FakeCoordinator, FakeGateway, image,
 )
+from .test_manager_journal_serialization import log_snapshot, store_journal, stored_journal
 
 FULL = ["erase", "program", "verify"]
 ACTIVE_SHA = "e" * 64
@@ -87,11 +88,17 @@ class MultiplexGateway(FakeGateway):
         self.job_lock = threading.RLock()
         self.job_kwargs = kwargs
         self.jobs = {}
+        self.reject_sites = set()
+        self.reject_error = {'error_code': 'E4002', 'error_type': 'SITE_DISABLED',
+                             'message': 'Site is disabled', 'recoverable': False}
         self.resource_reservation = None
         self.reservation_calls = []
         self.time_sync_calls = []
 
     def relay(self, method, path, **kwargs):
+        if method == "GET" and path.endswith("/receipt"):
+            child = self.jobs[path.split("/")[3]]
+            return child.relay(method, path, **kwargs)
         with self.job_lock:
             if method == 'POST' and path == '/api/pre-start-time-sync':
                 request = json.loads(kwargs['body'])
@@ -137,25 +144,42 @@ class MultiplexGateway(FakeGateway):
                 return self._resp(status, payload)
             if method == 'POST' and path == '/api/jobs':
                 command = json.loads(kwargs['body'])
-                assert len(command['jobs']) == 1
-                options = dict(self.job_kwargs)
-                if isinstance(self.job_final, list):
-                    options['job_final'] = self.job_final[min(len(self.posts), len(self.job_final) - 1)]
-                child = FakeGateway(**options)
-                job_id = command['jobs'][0]['job_id']
-                child._job_id = lambda: job_id
-                # Keep possibly-sent posts even when the answer is lost.
-                self.posts.append({**command['jobs'][0],
-                                   **{key: command[key] for key in ('image_asset', 'asset_base64')
-                                      if key in command}})
-                self.jobs[job_id] = child
-                return child.relay(method, path, **kwargs)
+                admissions = []
+                for job in command['jobs']:
+                    if job['site_id'] in self.reject_sites:
+                        admissions.append({'site_id': job['site_id'], 'job_id': job['job_id'],
+                                           'accepted': False, 'not_enqueued': True,
+                                           'error': {**self.reject_error,
+                                                     'site_id': job['site_id'],
+                                                     'job_id': job['job_id']}})
+                        continue
+                    options = self._job_options(job)
+                    if isinstance(self.job_final, list):
+                        options['job_final'] = self.job_final[min(len(self.posts), len(self.job_final) - 1)]
+                    child = FakeGateway(**options)
+                    job_id = job['job_id']
+                    child._job_id = lambda job_id=job_id: job_id
+                    # Keep possibly-sent posts even when the answer is lost.
+                    self.posts.append({**job,
+                                       **{key: command[key] for key in ('image_asset', 'asset_base64')
+                                          if key in command}})
+                    self.jobs[job_id] = child
+                    single = {**command, 'jobs': [job]}
+                    status, headers, raw = child.relay(
+                        method, path, **{**kwargs, 'body': json.dumps(single).encode()})
+                    if status != 202:
+                        return status, headers, raw
+                    admissions.extend(json.loads(raw)['admissions'])
+                return self._resp(202, {'ok': True, 'admissions': admissions})
             if method == 'GET' and path.startswith('/api/status?job='):
                 child = self.jobs[path.split('=', 1)[1]]
                 result = child.relay(method, path, **kwargs)
                 self.polls += 1
                 return result
             return super().relay(method, path, **kwargs)
+
+    def _job_options(self, job):
+        return dict(self.job_kwargs)
 
 
 def rig(tmp_path, *, aliases=("z2",), sites=(2, 3), spawn_batch=None, per_alias=None,
@@ -314,6 +338,193 @@ def test_two_ppus_each_run_their_own_sites(tmp_path):
                      "attempt": 1},
                     {"batch_id": batch["batch_id"], "ppu_alias": "z2b", "site_id": 2, "cycle": 1,
                      "attempt": 1}]
+
+
+def test_shared_command_rejects_one_site_before_worker_queue(tmp_path):
+    batches, workflow, gateways, _ = rig(tmp_path)
+    gateway = gateways["z2"]
+    gateway.reject_sites.add(3)
+    started = batches.start_batch(with_start(workflow, [one("z2", 2, 3)]))
+    batch = batches.status_batch(started["batch"]["batch_id"])["batch"]
+    assert units_of(batch) == [("z2", 2, "PASS", "FINISHED"),
+                               ("z2", 3, "FAIL", "FINISHED")]
+    assert len(gateway.jobs) == len(gateway.posts) == 1
+    assert list(gateway.jobs.values())[0].posts[0]["site_id"] == 2
+    assert batch["units"][1]["attempts"][0]["reason"] == "JOB_SUBMISSION_REJECTED_BY_PPU"
+
+
+def test_job_id_admission_window_rejection_is_blocked_not_resent(tmp_path):
+    batches, workflow, gateways, _ = rig(tmp_path)
+    gateway = gateways["z2"]
+    gateway.reject_sites.add(3)
+    gateway.reject_error = {"error_code": "E1001", "error_type": "INVALID_ARGUMENT",
+                            "message": "job_id is outside the PPU admission window: FUTURE",
+                            "recoverable": True, "context": {"job_id_admission": "FUTURE"}}
+    started = batches.start_batch(with_start(workflow, [one("z2", 2, 3)]))
+    batch = batches.status_batch(started["batch"]["batch_id"])["batch"]
+    assert units_of(batch)[1][2] == "BLOCKED"
+    assert batch["units"][1]["attempts"][0]["reason"] == "PPU_JOB_ID_ADMISSION_WINDOW"
+    assert len(gateway.posts) == 1  # one submission, never resent
+
+
+def test_contradictory_admission_is_unknown_without_harming_peer(tmp_path):
+    batches, workflow, gateways, _ = rig(tmp_path)
+    gateway = gateways["z2"]
+    relay = gateway.relay
+    commands = []
+
+    def reject_one(method, path, **kwargs):
+        status, headers, raw = relay(method, path, **kwargs)
+        if method == "POST" and path == "/api/jobs":
+            command = json.loads(kwargs["body"])
+            commands.append(command)
+            response = json.loads(raw)
+            for admission in response["admissions"]:
+                if admission["site_id"] == 3:
+                    admission.update(accepted=False, job=None)
+            return status, headers, json.dumps(response).encode()
+        return status, headers, raw
+
+    gateway.relay = reject_one
+    started = batches.start_batch(with_start(workflow, [one("z2", 2, 3)]))
+    batch = batches.status_batch(started["batch"]["batch_id"])["batch"]
+    assert len(commands) == 1 and len(commands[0]["jobs"]) == 2
+    assert units_of(batch) == [("z2", 2, "PASS", "FINISHED"),
+                               ("z2", 3, "OUTCOME_UNKNOWN", "FINISHED")]
+    assert len(gateway.jobs) == 2
+
+
+@pytest.mark.parametrize("fault", [
+    "wrong_site", "boolean_site", "wrong_job", "duplicate", "extra",
+    "missing", "invalid_accepted", "invalid_state", "contradictory_rejection",
+    "invalid_schema", "missing_ok", "ok_false", "non_dict_envelope",
+])
+def test_untrusted_admission_keeps_job_unknown_and_never_resubmits(tmp_path, fault):
+    batches, workflow, gateways, _ = rig(tmp_path, sites=(2,))
+    gateway = gateways["z2"]
+    relay = gateway.relay
+
+    def tamper(method, path, **kwargs):
+        status, headers, raw = relay(method, path, **kwargs)
+        if method != "POST" or path != "/api/jobs":
+            return status, headers, raw
+        response = json.loads(raw)
+        rows = response["admissions"]
+        if fault == "wrong_site":
+            rows[0]["site_id"] = 99
+        elif fault == "boolean_site":
+            rows[0]["site_id"] = True
+        elif fault == "wrong_job":
+            rows[0]["job_id"] = "alien-job"
+        elif fault == "duplicate":
+            rows.append(dict(rows[0]))
+        elif fault == "extra":
+            rows.append({"site_id": 99, "job_id": "alien-job", "accepted": False})
+        elif fault == "missing":
+            rows.clear()
+        elif fault == "invalid_accepted":
+            rows[0]["accepted"] = "true"
+        elif fault == "invalid_state":
+            rows[0]["job"]["state"] = "untrusted"
+        elif fault == "contradictory_rejection":
+            rows[0]["accepted"] = False
+        elif fault == "missing_ok":
+            response.pop("ok", None)
+        elif fault == "ok_false":
+            response["ok"] = False
+        elif fault == "non_dict_envelope":
+            return status, headers, json.dumps([response]).encode()
+        else:
+            response["admissions"] = {"site_id": 2}
+        return status, headers, json.dumps(response).encode()
+
+    gateway.relay = tamper
+    started = batches.start_batch(with_start(workflow, [one("z2", 2)]))
+    batch = batches.status_batch(started["batch"]["batch_id"])["batch"]
+    assert batch["outcome"] == "OUTCOME_UNKNOWN"
+    assert len(gateway.jobs) == len(gateway.posts) == 1
+    again = batches.start_batch(with_start(workflow, [one("z2", 2)]))["batch"]
+    assert again["outcome"] == "BLOCKED" and len(gateway.posts) == 1
+
+
+@pytest.mark.parametrize("fault, partial", [
+    ("http_400", True), ("http_500", True), ("response_loss", True),
+    ("response_loss", False), ("timeout", False)])
+def test_post_admission_response_fault_keeps_all_possible_jobs_unknown(tmp_path, fault, partial):
+    batches, workflow, gateways, _ = rig(tmp_path)
+    gateway = gateways["z2"]
+    if partial:
+        gateway.reject_sites.add(3)
+    relay = gateway.relay
+
+    def fail_after_admission(method, path, **kwargs):
+        result = relay(method, path, **kwargs)
+        if method == "POST" and path == "/api/jobs":
+            if fault == "timeout":
+                raise TimeoutError("response timed out after admission")
+            if fault == "response_loss":
+                raise ConnectionError("response lost after admission")
+            return int(fault[-3:]), result[1], json.dumps({"ok": False,
+                "error": {"message": "after partial admission"}}).encode()
+        return result
+
+    gateway.relay = fail_after_admission
+    started = batches.start_batch(with_start(workflow, [one("z2", 2, 3)]))
+    batch = batches.status_batch(started["batch"]["batch_id"])["batch"]
+    assert batch["outcome"] == "OUTCOME_UNKNOWN"
+    assert len(gateway.jobs) == len(gateway.posts) == (1 if partial else 2)
+    again = batches.start_batch(with_start(workflow, [one("z2", 2)]))["batch"]
+    assert again["outcome"] == "BLOCKED" and len(gateway.posts) == (1 if partial else 2)
+
+
+@pytest.mark.parametrize("fail_persist", [False, True])
+def test_grouped_intents_persist_once_before_any_network_send(tmp_path, fail_persist):
+    batches, workflow, gateways, _ = rig(tmp_path)
+    gateway = gateways["z2"]
+    dispatch = workflow._dispatch_job_command
+    persist = workflow._write_journal_locked
+    relay = gateway.relay
+    state = {"inside": False, "writes": 0, "before_send": None, "old_bytes": None}
+
+    def tracked_dispatch(entries):
+        state["inside"] = True
+        try:
+            return dispatch(entries)
+        finally:
+            state["inside"] = False
+
+    def tracked_persist():
+        if state["inside"]:
+            state["writes"] += 1
+            if fail_persist and state["writes"] == 1:
+                state["old_bytes"] = log_snapshot(tmp_path)
+                raise OSError("fault before atomic journal replacement")
+        return persist()
+
+    def tracked_relay(method, path, **kwargs):
+        if method == "POST" and path == "/api/jobs":
+            state["before_send"] = state["writes"]
+            journal = stored_journal((tmp_path / "runs.json"))
+            ids = {job["job_id"] for job in json.loads(kwargs["body"])["jobs"]}
+            assert ids <= {run["job"]["job_id"] for run in journal["runs"]
+                           if run["job_submission_count"] == 1}
+        return relay(method, path, **kwargs)
+
+    workflow._dispatch_job_command = tracked_dispatch
+    workflow._write_journal_locked = tracked_persist
+    gateway.relay = tracked_relay
+    started = batches.start_batch(with_start(workflow, [one("z2", 2, 3)]))
+    batch = batches.status_batch(started["batch"]["batch_id"])["batch"]
+    if fail_persist:
+        assert not gateway.posts and state["before_send"] is None
+        # The refused write appended nothing: the durable working set is intact.
+        assert state["old_bytes"] and stored_journal(tmp_path / "runs.json")["runs"] is not None
+        assert workflow._journal_failure == "RUN_JOURNAL_OSError"
+        assert batch["outcome"] != "PASS"
+    else:
+        assert state["before_send"] == 1
+        assert state["writes"] == 2  # one intent + one accepted-ACK replacement
+        assert batch["outcome"] == "PASS"
 
 
 def test_repeat_100_keeps_one_pre_start_sync(tmp_path):
@@ -560,179 +771,37 @@ def test_a_multi_target_batch_is_read_by_its_own_id_and_names_no_single_ppu(tmp_
 
 # --------------------------------------------------- journal and crash recovery
 
-LEGACY_SCHEMA = "plasma.manager.programming-batch-journal.v1"
-
-
-def legacy_batch(batch_id, *, outcome="PASS", attempts=None, state="finished"):
-    return {
-        "schema": "plasma.manager.programming-batch.v1",
-        "batch_id": batch_id, "ppu_alias": "z2", "site_id": 2, "start_id": None,
-        "operations": FULL, "source": "image", "icpn": ICPN,
-        "policy": {"repeat": 1, "retry_limit": 0, "stop_policy": {"kind": "never"}},
-        "state": state, "outcome": outcome, "reason": None, "stop_requested": False,
-        "attempts": attempts if attempts is not None else [
-            {"attempt": 1, "plan_id": "p", "run_id": "r", "job_id": "j",
-             "job_binding_sha256": "b", "state": "finished", "outcome": outcome,
-             "reason": None, "safe_off": True, "retry": None,
-             "started_at": "t", "finished_at": "t"}],
-        "created_at": "t", "updated_at": "t",
-    }
-
-
-def write_legacy(path, batches):
-    path.write_text(json.dumps({"schema": LEGACY_SCHEMA, "batches": batches}),
-                    encoding="utf-8")
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def test_a_v1_journal_is_read_and_never_written(tmp_path):
-    batches, workflow, gateways, _c = rig(tmp_path, aliases=("z2",), sites=(2,))
-    path = tmp_path / "legacy.json"
-    digest = write_legacy(path, [legacy_batch("a" * 32)])
-    reloaded = ProgrammingBatchCoordinator(workflow, journal_path=path,
-                                           spawn=lambda target: target())
-    batch = reloaded.status_batch("a" * 32)["batch"]
-    # Normalised into the one canonical model, in memory.
-    assert batch["targets"] == [{"ppu_alias": "z2", "site_ids": [2]}]
-    assert batch["outcome"] == "PASS" and batch["migrated_from"].endswith("batch.v1")
-    assert batch["units"][0]["attempts"][0]["job_key"] == {
-        "batch_id": "a" * 32, "ppu_alias": "z2", "site_id": 2, "attempt": 1}
-    # The original is untouched: same bytes, same digest, still v1, still there.
-    assert hashlib.sha256(path.read_bytes()).hexdigest() == digest
-    assert json.loads(path.read_text(encoding="utf-8"))["schema"] == LEGACY_SCHEMA
-    assert reloaded._legacy_path == path and reloaded._v2_path == path.with_name(
-        "legacy.json.v2")
-
-    # A new Batch writes v2 beside it, and still does not touch v1.
-    reloaded.start_batch(with_start(workflow, [one("z2", 2)]))
-    assert hashlib.sha256(path.read_bytes()).hexdigest() == digest
-    v2 = json.loads((tmp_path / "legacy.json.v2").read_text(encoding="utf-8"))
-    assert v2["schema"].endswith("journal.v2")
-    # The legacy Batch is not copied into v2: v1 stays its only record.
-    assert [b["batch_id"] for b in v2["batches"]] != ["a" * 32]
-    assert "a" * 32 not in {b["batch_id"] for b in v2["batches"]}
-
-
-def test_a_second_restart_reads_both_journals_once(tmp_path):
-    batches, workflow, _g, _c = rig(tmp_path, aliases=("z2",), sites=(2,))
-    path = tmp_path / "legacy.json"
-    digest = write_legacy(path, [legacy_batch("a" * 32)])
-    first = ProgrammingBatchCoordinator(workflow, journal_path=path,
-                                        spawn=lambda target: target())
-    new_id = first.start_batch(with_start(workflow, [one("z2", 2)]))["batch"]["batch_id"]
-    second = ProgrammingBatchCoordinator(workflow, journal_path=path,
-                                         spawn=lambda target: target())
-    assert set(second._batches) == {"a" * 32, new_id}      # each loaded once
-    assert second.status_batch("a" * 32)["batch"]["outcome"] == "PASS"
-    assert second.status_batch(new_id)["batch"]["outcome"] == "PASS"
-    assert hashlib.sha256(path.read_bytes()).hexdigest() == digest
-
-
-@pytest.mark.parametrize("attempts, outcome, reason", [
-    # Journalled and provably never submitted.
-    ([{"attempt": 1, "plan_id": "p", "run_id": None, "job_id": None,
-       "job_binding_sha256": "b", "state": "planned", "outcome": None, "reason": None,
-       "safe_off": None, "retry": None, "started_at": "t", "finished_at": None}],
-     "BLOCKED", "MANAGER_RESTARTED_BEFORE_SUBMISSION"),
-    # Submitted, result never seen: never reduced to BLOCKED.
-    ([{"attempt": 1, "plan_id": "p", "run_id": "r", "job_id": "j",
-       "job_binding_sha256": "b", "state": "running", "outcome": None, "reason": None,
-       "safe_off": None, "retry": None, "started_at": "t", "finished_at": None}],
-     "OUTCOME_UNKNOWN", "MANAGER_RESTARTED_DURING_ATTEMPT"),
+@pytest.mark.parametrize("name", [
+    "bundle-programming-runs.json", "programming-batches.json", "programming-batches.json.v2",
+    "programming-batches.json.v2.cycles", "programming-history",
+    "programming-batches.json.pre-production-log",
 ])
-def test_a_v1_interrupted_attempt_is_judged_not_guessed(tmp_path, attempts, outcome, reason):
-    _b, workflow, gateways, _c = rig(tmp_path, aliases=("z2",), sites=(2,))
-    path = tmp_path / "legacy.json"
-    digest = write_legacy(path, [legacy_batch("c" * 32, outcome=None, state="running",
-                                              attempts=attempts)])
-    reloaded = ProgrammingBatchCoordinator(workflow, journal_path=path)
-    batch = reloaded.status_batch("c" * 32)["batch"]
-    assert (batch["outcome"], batch["units"][0]["reason"]) == (outcome, reason)
-    assert gateways["z2"].posts == []            # nothing was resubmitted
-    assert hashlib.sha256(path.read_bytes()).hexdigest() == digest
-
-
-def write_v2(path, batches):
-    path.write_text(json.dumps({"schema": "plasma.manager.programming-batch-journal.v2",
-                                "batches": batches}), encoding="utf-8")
-
-
-def test_the_same_batch_in_both_journals_is_loaded_once(tmp_path):
+def test_legacy_controller_state_is_never_read_and_refuses_start_up(tmp_path, name):
+    """Only the production log is read. Legacy state is neither migrated,
+    rewritten nor deleted; starting beside it would show an empty production
+    state, so both the workflow and the Batch coordinator refuse."""
+    state = tmp_path / "state"
+    state.mkdir()
+    legacy = state / name
+    if name.endswith((".cycles", "history")):
+        legacy.mkdir()
+        (legacy / "a.jsonl").write_text('{"type": "cycle"}\n', encoding="utf-8")
+        before = {p.name: p.read_bytes() for p in legacy.iterdir()}
+    else:
+        legacy.write_text('{"schema": "plasma.manager.programming-batch-journal.v1", '
+                          '"batches": []}', encoding="utf-8")
+        before = legacy.read_bytes()
+    with pytest.raises(RuntimeError, match="PRODUCTION_LOG_LEGACY_STATE"):
+        BundleProgrammingWorkflow(coordinator=SimpleNamespace(), registry=SimpleNamespace(),
+                                  gateway_client_factory=None, gate=None, request_timeout_s=1.0,
+                                  journal_path=state / "bundle-programming-runs.json")
     _b, workflow, _g, _c = rig(tmp_path, aliases=("z2",), sites=(2,))
-    path = tmp_path / "legacy.json"
-    record = legacy_batch("d" * 32, outcome="PASS")
-    write_legacy(path, [record])
-    # The same transaction, told the same way by both files, is no conflict.
-    write_v2(path.with_name("legacy.json.v2"), [migrate_batch_record(record)])
-    reloaded = ProgrammingBatchCoordinator(workflow, journal_path=path)
-    assert reloaded.status_batch("d" * 32)["batch"]["outcome"] == "PASS"
-    assert "d" * 32 not in reloaded._legacy_ids   # the v2 writer owns it now
-
-
-@pytest.mark.parametrize("v2_outcome", ["FAIL", "PASS", None])
-def test_two_journals_that_disagree_about_a_batch_fail_closed(tmp_path, v2_outcome):
-    _b, workflow, _g, _c = rig(tmp_path, aliases=("z2",), sites=(2,))
-    path = tmp_path / "legacy.json"
-    write_legacy(path, [legacy_batch("d" * 32, outcome="OUTCOME_UNKNOWN")])
-    write_v2(path.with_name("legacy.json.v2"),
-             [migrate_batch_record(legacy_batch("d" * 32, outcome=v2_outcome))])
-    # There is no safe winner: taking the later writer can bury an
-    # OUTCOME_UNKNOWN an operator still has to reconcile, and taking the older
-    # one can lose a Job that really ran.
-    with pytest.raises(RuntimeError, match="disagree about a transaction identity"):
-        ProgrammingBatchCoordinator(workflow, journal_path=path)
-
-
-def test_a_start_id_claimed_by_two_batches_fails_closed(tmp_path):
-    _b, workflow, _g, _c = rig(tmp_path, aliases=("z2",), sites=(2,))
-    path = tmp_path / "legacy.json"
-    first_batch = legacy_batch("e" * 32)
-    second_batch = legacy_batch("f" * 32)
-    first_batch["start_id"] = second_batch["start_id"] = "0" * 32
-    write_legacy(path, [first_batch, second_batch])
-    # One start admits at most one Batch. Two is an identity that cannot be
-    # proven, whichever file each came from.
-    with pytest.raises(RuntimeError, match="is claimed by"):
-        ProgrammingBatchCoordinator(workflow, journal_path=path)
-
-
-def test_a_start_id_split_across_the_two_journals_fails_closed(tmp_path):
-    _b, workflow, _g, _c = rig(tmp_path, aliases=("z2",), sites=(2,))
-    path = tmp_path / "legacy.json"
-    legacy_one = legacy_batch("e" * 32)
-    legacy_one["start_id"] = "0" * 32
-    write_legacy(path, [legacy_one])
-    other = migrate_batch_record(legacy_batch("f" * 32))
-    other["start_id"] = "0" * 32
-    write_v2(path.with_name("legacy.json.v2"), [other])
-    with pytest.raises(RuntimeError, match="is claimed by"):
-        ProgrammingBatchCoordinator(workflow, journal_path=path)
-
-
-@pytest.mark.parametrize("raw", [
-    '{"schema": "plasma.manager.programming-batch-journal.v9", "batches": []}',
-    '{"schema": "plasma.manager.programming-batch-journal.v1"}',
-    '{"schema": "plasma.manager.programming-batch-journal.v1", "batches": {}}',
-    "{not json",
-])
-def test_a_journal_that_cannot_be_trusted_fails_closed(tmp_path, raw):
-    _b, workflow, _g, _c = rig(tmp_path, aliases=("z2",), sites=(2,))
-    path = tmp_path / "legacy.json"
-    path.write_text(raw, encoding="utf-8")
-    with pytest.raises(RuntimeError, match="journal is unreadable"):
-        ProgrammingBatchCoordinator(workflow, journal_path=path)
-
-
-def test_a_v1_stop_moves_from_the_outcome_to_the_execution_status():
-    migrated = migrate_batch_record({
-        "batch_id": "b" * 32, "ppu_alias": "z2", "site_id": 2, "state": "finished",
-        "outcome": "STOPPED", "reason": "STOP_REQUESTED_NOTHING_SUBMITTED",
-        "stop_requested": True, "attempts": [], "operations": FULL,
-        "created_at": "t", "updated_at": "t",
-    })
-    assert migrated["execution_status"] == "STOPPED"
-    assert migrated["outcome"] == "BLOCKED"          # nothing executed
-    assert migrated["units"][0]["outcome"] is None   # STOPPED was never a Target outcome
+    with pytest.raises(RuntimeError, match="PRODUCTION_LOG_LEGACY_STATE"):
+        ProgrammingBatchCoordinator(workflow, journal_path=state / "programming-batches.json")
+    after = ({p.name: p.read_bytes() for p in legacy.iterdir()} if legacy.is_dir()
+             else legacy.read_bytes())
+    assert after == before
+    assert not (state / "production-log").exists()
 
 
 def test_a_restart_judges_every_site_and_resubmits_nothing(tmp_path):
@@ -1117,7 +1186,7 @@ def test_terminal_batch_time_freezes_for_all_verdicts(tmp_path, monkeypatch, out
     assert not gateways["z2"].posts
 
 
-def test_batch_acceptance_reconciliation_recovery_and_untimed_history(tmp_path):
+def test_batch_acceptance_reconciliation_and_recovery_keep_timing(tmp_path):
     held = []
     batches, workflow, gateways, _ = rig(tmp_path, spawn_batch=held.append)
     request = with_start(workflow, [one("z2", 2)])
@@ -1133,15 +1202,6 @@ def test_batch_acceptance_reconciliation_recovery_and_untimed_history(tmp_path):
     assert terminal["started_at"] == accepted["started_at"]
     assert terminal["finished_at"] >= accepted["started_at"]
     assert not gateways["z2"].posts
-    data = json.loads(path.read_text())
-    for record in data["batches"]:
-        record.pop("started_at", None)
-        record.pop("finished_at", None)
-    path.write_text(json.dumps(data))
-    historical = ProgrammingBatchCoordinator(workflow, journal_path=path)
-    view = historical.status_batch(accepted["batch_id"])["batch"]
-    assert view["started_at"] is None
-    assert view["finished_at"] is None
 
 
 # --- U1: Resources made Active before the Batch Reservation ------------------------
@@ -1322,3 +1382,69 @@ def test_a_read_batch_never_activates(tmp_path):
     assert units_of(batch) == [("z2", 2, "BLOCKED", "BLOCKED")]
     assert batch["units"][0]["reason"] == "ADMISSION_RESOURCE_ACTIVATION_REQUIRES_IMAGE"
     assert "B1_create" not in coordinators["z2"].calls and gateways["z2"].posts == []
+
+
+def test_running_job_waits_for_shared_post_admission_sample_without_http(tmp_path):
+    from plasma_manager.fleet import FleetAggregator
+    from plasma_manager.config import ManagerConfig
+    batches, workflow, gateways, _ = rig(tmp_path)
+    observer = FleetAggregator(ManagerConfig())
+    endpoint = "http://shared-ppu"
+    observer.observe_status(endpoint, lambda: {"sites": [], "terminal_evidence": []})
+    workflow.status_observer = observer
+    reads = []
+    job = {"job_id": "accepted-job", "state": "success"}
+    def publish(_delay):
+        reads.append(1)
+        observer.observe_status(endpoint, lambda: {"terminal_evidence": [job]})
+    workflow.sleep = publish
+    workflow._update = lambda run, **changes: run.__dict__.update(changes)
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Job consumer issued HTTP")
+    client = SimpleNamespace(endpoint=endpoint, relay=forbidden)
+    run = SimpleNamespace(site=2)
+    assert workflow._poll_job(run, client, "accepted-job") == job
+    assert reads == [1]
+    assert run.job["job_id"] == "accepted-job"
+
+
+def test_eight_job_lanes_consume_one_periodic_ppu_producer(tmp_path):
+    import threading
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    from plasma_manager.config import ManagerConfig
+    from plasma_manager.fleet import FleetAggregator
+    from plasma_manager.poller import FleetPoller
+    _, workflow, _, _ = rig(tmp_path)
+    observer = FleetAggregator(ManagerConfig(poll_interval_s=0.02))
+    endpoint = "http://periodic-ppu"
+    jobs = [{"job_id": f"job-{site}", "state": "success"} for site in range(1, 9)]
+    calls = []
+    def read():
+        calls.append(threading.current_thread().name)
+        return {"terminal_evidence": jobs}
+    source = SimpleNamespace(fleet_snapshot=lambda: {
+        "ppus": [], "status": observer.observe_status(endpoint, read)})
+    poller = FleetPoller(source, 0.02)
+    observer.observe_status(endpoint, lambda: {"terminal_evidence": []})
+    workflow.status_observer = observer
+    workflow.sleep = time.sleep
+    workflow.job_poll_interval_s = 0.005
+    workflow._update = lambda run, **changes: run.__dict__.update(changes)
+    ready = threading.Barrier(9)
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Job lane issued HTTP")
+    client = SimpleNamespace(endpoint=endpoint, relay=forbidden)
+    def consume(site):
+        ready.wait(2)
+        return workflow._poll_job(SimpleNamespace(site=site), client, f"job-{site}")
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        futures = [pool.submit(consume, site) for site in range(1, 9)]
+        ready.wait(2)
+        poller.start(prime_cache=False)
+        try:
+            assert [future.result(timeout=2) for future in futures] == jobs
+        finally:
+            poller.stop(timeout_s=2)
+    assert calls
+    assert set(calls) == {"plasma-manager-fleet-poller"}

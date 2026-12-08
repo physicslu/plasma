@@ -1,11 +1,12 @@
 # Plasma Autonomous Development Contract
 
-This is PLASMA's **primary operating contract** and the **compact Codex instruction entrypoint**. Read it before any code, configuration, documentation, deployment or hardware change. Load detailed contracts **on demand** only for the scopes you actually touch.
+This is PLASMA's **primary operating contract** and the **compact instruction entrypoint for all engineering agents**. Read it before any code, configuration, documentation, deployment or hardware change. Load detailed contracts **on demand** only for the scopes you actually touch.
 
 - Shared detailed clauses: [plasma-development-common.md](docs/development/plasma-development-common.md)
 - Path 2 (SWPC CLI): [plasma-path2-cli.md](docs/development/plasma-path2-cli.md)
 - Path 3 (SWPC Codex): [plasma-path3-codex.md](docs/development/plasma-path3-codex.md)
 - Domain contracts: see routing table below
+- RAO planning reference: [Repository Target Architecture](docs/architecture/repository-target-architecture.md) (target paths and D01–D12; not migration authorization).
 
 An abbreviated instruction never grants permissions that the full contract or an executable guard denies. ChatGPT Direct is the unnumbered default; do not renumber historical Path 2/3 identifiers.
 
@@ -96,7 +97,13 @@ Select the smallest capable Path. Choosing a Path never grants additional author
 
 These rules apply to ChatGPT Direct, Path 2 and Path 3. They do not add approval gates, weaken safety/transaction guarantees, or override the exact owner-approved task scope.
 
-**Replace-by-Default.** New versions replace old versions directly across API, Schema, Protocol, Package, FPGA IP, Driver and tools. Migrate dependents (implementation, callers, tests, docs, CI) in the same change. Do not keep Compatibility Layers or dual-track architectures merely for old tests. Exceptions require explicit owner approval.
+**Replace-by-Default / No Backward Compatibility (normative; project-wide owner policy).** PLASMA is an owner-operated development prototype. Backward compatibility with superseded PLASMA versions is not a requirement unless the owner explicitly approves a bounded exception. This applies to Controller and PPU software, API, Schema, Protocol, persisted data formats, Package, FPGA IP, Driver, configuration, deployment and tools.
+
+- **Replace, do not accumulate.** When a new canonical implementation supersedes an old one, update all current producers, consumers, callers, tests, docs, configuration and CI in the same change, and remove the superseded runtime path and its unused code. Do not ship parallel old/new paths, dual reads/writes of retired formats, legacy fallbacks, deprecated aliases, compatibility adapters, or version switches solely to support an old PLASMA version.
+- **No migration machinery by default.** Do not implement or retain automatic legacy-data migration, old-format parsers/readers, upgrade bridges or downgrade compatibility unless explicitly required by the owner. Remove obsolete tests and fixtures for retired behavior; retain applicable current-contract and negative safety regressions. Historical evidence may remain as evidence, not as an active implementation dependency.
+- **Gate 1 and Gate 2.** Include removal of superseded code and migration of current dependents in the bounded replacement plan. At Gate 2, report what was removed and verify the affected canonical paths have no unapproved legacy alternative or duplicate persistence. Use focused evidence, not a new gate or unrelated repository-wide cleanup.
+- **Safety is not backward compatibility.** Preserve current end-to-end interface contracts, device admission, ownership, electrical safety, transaction durability, recovery, Evidence ACK and UNKNOWN/no-blind-resubmit guarantees. Reject incompatible versions or data safely rather than silently falling back, resetting unresolved state or deleting existing data. Code removal does not authorize deployment, physical operations or destructive data cleanup.
+- **Exceptions are explicit.** Only owner-approved, scoped exceptions may retain an obsolete compatibility path; record the specific need, affected scope and removal condition. Existing explicit owner-approved exceptions remain bounded by their original authorization. Do not infer compatibility requirements from old tests, historical documentation, hypothetical future customers or agent preference.
 
 **Anti-Resurrection (normative; enforce Replace-by-Default).** A deliberate deletion remains a constraint across new files, workflows and deployment paths: before restoring a removed component, compatibility branch, static version allowlist or build dependency, inspect the merged removal decision and current callers, and prove why the existing canonical route cannot serve the need. Renaming or relocating the retired behavior does not make it new. Do **not** silently restore `ppu-z2-installer-core.py` as a shipped/installed executable path (#1433), Bundle-side Engine/Admission SHA version pins (#1329), or Python Admission changes as an OpenOCD *binary compilation* trigger; preserve source-appropriate Host-only validation instead. Per-artifact SHA256 integrity, selected Engine/Root ownership, driver ABI, exact-source evidence and safety interlocks remain required and must **not** be mistaken for forbidden static update-version allowlists. A bounded one-shot maintenance tool is not a precedent for a generic deployment policy. Any genuine old-device migration exception needs explicit owner approval and a removal boundary; reject disguised permanent compatibility. Keep focused negative regression coverage in existing tests/CI; no new gate or duplicate policy system.
 
@@ -108,7 +115,11 @@ These rules apply to ChatGPT Direct, Path 2 and Path 3. They do not add approval
 
 **Process safety:** Identify precise service/PIDs before stopping. No broad `pkill`/`killall`. No unapproved deployment, destructive Git, privilege escalation or credential disclosure.
 
-## Codex token efficiency (advisory; no new Gate)
+## Cross-agent efficiency and session continuity (all executors; no new Gate)
+
+**Applicability:** ChatGPT Direct, Codex, Claude, AGY, other AI agents and future executors. These rules do not change Path selection, approved scope, permissions or the two-Gate policy.
+
+### Resource efficiency (advisory)
 
 - Minimize **model round-trips and context size** together. Follow the domain routing above; bound searches and file/CI output to relevant excerpts, and do not repeatedly read unchanged files without a new reason.
 - Batch independent read-only inspections when safe; keep dependent edits, failures and verification visible. Reuse evidence for unchanged HEAD, but run all required focused, regression, negative and safety checks for the approved scope.
@@ -116,6 +127,14 @@ These rules apply to ChatGPT Direct, Path 2 and Path 3. They do not add approval
 - For small/medium host-only tasks, review tool churn and remaining acceptance at about **20 top-level tool calls**; at about **35**, record a concise efficiency checkpoint and reduce redundant work. These are **advisory checkpoints**, not stop conditions, test limits, approval gates or permission to leave Gate 1 incomplete.
 - Continue the approved Build → Run → Observe → Fix → Retest loop to observed PASS or an actionable blocker. Safety, recovery, interface compatibility and Gate evidence take precedence over token savings; only a material scope change requires revised Gate 1.
 - When metrics are available, report model/effort, tool calls and cached/non-cached/output tokens as observed. Do not infer five-hour subscription allowance consumption from local token counters. Stop nonessential inspection after required Gate readiness evidence is complete.
+
+### Handover and resume contract (normative)
+
+- Record normal verification evidence at meaningful milestones. Start writing the handover when observed usage of the applicable agent resource allowance reaches **80% or more** (including owner-reported usage). Do not invent lower percentage checkpoints or guess unavailable quota; also hand over before a planned executor/session switch, context reset or suspension. At the trigger, avoid starting new work, reach the nearest safe handover boundary, and preserve resumable state. Never interrupt a critical transaction or treat the threshold as a new Gate or permission to abandon authorized acceptance.
+- Preserve the current branch/worktree, exact base and HEAD SHA, PR/work-order identity, and clean/dirty status. Commit coherent work on the approved branch when appropriate; explicitly identify uncommitted changes and how to recover them. Never label unfinished or untested work PASS, overwrite unrelated changes, merge without Gate 2, or discard unresolved Job/Receipt/recovery state.
+- Reuse the existing task progress/handover document, PR description and approved evidence storage. If needed, keep one concise task-scoped temporary handover document in an authorized workspace/evidence location, not a new shipped framework or permanent production artifact. Ensure the next authorized executor can actually retrieve the checkpoint and evidence (record accessible paths/links); do not rely only on a private chat or volatile context. Never include secrets, raw agent transcripts or private prompts.
+- The handover records: approved scope/Gates and restrictions; completed/in-progress/remaining WBS and review findings; decisions and relevant source locations; exact commits and unresolved diffs; observed test commands/results, evidence paths, CI run IDs and tested identities; blockers, active/unknown transactions or other safety constraints; and the next concrete edits/checks in dependency order. Clearly distinguish PASS, FAIL, NOT_RUN and NOT_VERIFIED. Keep raw evidence in its existing location rather than copying large logs.
+- A successor reads AGENTS.md, applicable contracts, checkpoint and actual Git/workspace/PR state, reconciles any drift or incomplete transaction, then resumes the next unfinished item under the same approved scope. Apply Delta Verification: reuse still-valid evidence, rerun affected/required checks, and avoid repeating repository-wide discovery. A checkpoint is not a new Gate, merge approval, or completion claim. Continue authorized work whenever resources and safety permit.
 
 ## Approval, Git and completion
 

@@ -248,6 +248,17 @@ def parse_image_manifest_bytes(raw: bytes) -> ImageManifest:
         # Site bitmap is implied by the Site-scoped policy entries: Sites
         # 1..N contiguous; a Manifest cannot claim a Site it does not map.
         bitmap = guard.resource_site_bitmap(policy)
+        clock_sites = {item[1] for item in policy if item[0] == "spi-clock"}
+        spi_sites = {item[1] for item in policy if item[0] == "native-spi"}
+        router_sites = {item[1] for item in policy if item[0] == "pin-router"}
+        v4 = data["image_id"].startswith("plasma-multi-v4-")
+        need(v4 == bool(clock_sites) and (not v4 or
+             (clock_sites == spi_sites and clock_sites <= router_sites and
+              clock_sites == {s for s in range(1, 5) if bitmap & (1 << (s-1))} and
+              "opp-common-v1" in resources)), "SPI_CLOCK_IMAGE_CONTRACT_DENIED")
+        if v4:
+            common = guard.MMIO_RESOURCES["opp-common-v1"][2] - low
+            required.add((common + 0x28, 0x10, 0x10))
         owner_end = data["owner_base"] + data["owner_bytes"]
         swd1 = guard.MMIO_RESOURCES["swd-v5-site1"]
         sitemap = None

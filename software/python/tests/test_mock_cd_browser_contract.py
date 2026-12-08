@@ -4,12 +4,12 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[3]
-STACK = ROOT / "scripts" / "mock-cd-browser-stack.py"
+STACK = ROOT / "demo" / "tools" / "mock-cd-browser-stack.py"
 WORKFLOW = ROOT / ".github" / "workflows" / "mock-cd-browser.yml"
-CONFIG = ROOT / "software" / "web" / "e2e" / "playwright.mock-cd.config.ts"
-DEFAULT_CONFIG = ROOT / "software" / "web" / "e2e" / "playwright.config.ts"
-SPEC = ROOT / "software" / "web" / "e2e" / "tests" / "mock-cd-runtime.spec.ts"
-TESTS = ROOT / "software" / "web" / "e2e" / "tests"
+CONFIG = ROOT / "controller" / "web" / "e2e" / "playwright.mock-cd.config.ts"
+DEFAULT_CONFIG = ROOT / "controller" / "web" / "e2e" / "playwright.config.ts"
+SPEC = ROOT / "controller" / "web" / "e2e" / "tests" / "mock-cd-runtime.spec.ts"
+TESTS = ROOT / "controller" / "web" / "e2e" / "tests"
 ASSET_CACHE_SPEC = TESTS / "engineering-programming-asset-cache-runtime.spec.ts"
 MULTI_PPU_SPEC = TESTS / "production-multi-ppu-runtime.spec.ts"
 SETTINGS_SPEC = TESTS / "mock-runtime-settings-runtime.spec.ts"
@@ -21,7 +21,7 @@ REAL_STACK_SPECS = (SPEC, ASSET_CACHE_SPEC, MULTI_PPU_SPEC, SETTINGS_SPEC, PARIT
 def test_browser_stack_reuses_canonical_mock_cd_harness() -> None:
     source = STACK.read_text(encoding="utf-8")
     compile(source, str(STACK), "exec")
-    assert 'BASELINE_HARNESS = ROOT / "scripts" / "mock-cd.py"' in source
+    assert 'BASELINE_HARNESS = ROOT / "demo" / "tools" / "mock-cd.py"' in source
     assert "load_baseline_harness()" in source
     assert "cd.PPUS" in source
     assert "cd.validate_web_fleet" in source
@@ -33,9 +33,9 @@ def test_browser_stack_reuses_canonical_mock_cd_harness() -> None:
     assert '"state": "ready"' in source
     # Read downloads are served from the Job output directory the Runtime writes.
     # Built-in Mock PPU: the product launcher provisions and starts each PPU.
-    harness = (ROOT / "scripts" / "mock-cd.py").read_text(encoding="utf-8")
+    harness = (ROOT / "demo" / "tools" / "mock-cd.py").read_text(encoding="utf-8")
     assert '"plasma_server.mock_ppu", "serve"' in harness
-    launcher = (ROOT / "software/python/plasma_server/mock_ppu.py").read_text(encoding="utf-8")
+    launcher = (ROOT / "software/mock/src/plasma_server/mock_ppu/__init__.py").read_text(encoding="utf-8")
     assert '"output": root / f"{self.device_id}-output"' in launcher
     assert '"--output-root", str(paths["output"])' in launcher
     # start_manager still validates the two-PPU Fleet before anything else.
@@ -45,7 +45,7 @@ def test_browser_stack_reuses_canonical_mock_cd_harness() -> None:
 def test_browser_workflow_is_mock_only_and_fail_closed() -> None:
     source = WORKFLOW.read_text(encoding="utf-8")
     assert "Mock CD Browser Runtime Acceptance" in source
-    assert "scripts/mock-cd-browser-stack.py" in source
+    assert "demo/tools/mock-cd-browser-stack.py" in source
     assert "playwright.mock-cd.config.ts" in source
     assert "runtime.json" in source
     # U10: the managed scenarios and the env the managed specs read.
@@ -66,7 +66,7 @@ def test_browser_workflow_is_mock_only_and_fail_closed() -> None:
                 "MOCK_CD_ROUTE_ICPN", "MOCK_CD_FLASH_BASE", "MOCK_CD_FLASH_SIZE"):
         assert f"{env}=" in source
     for spec in REAL_STACK_SPECS + (HELPERS,):
-        assert f"software/web/e2e/tests/{spec.name}" in source
+        assert f"controller/web/e2e/tests/{spec.name}" in source
     assert "continue-on-error: true" in source
     assert "Enforce browser acceptance result" in source
     assert "mock-cd-browser-acceptance" in source

@@ -80,6 +80,12 @@ class PPUExecutionLease:
 
 
 RESERVATION_FILE = "ppu-resource-reservation.json"
+# PERF-04-03R CR01: once the replay floor prunes a record, a Runtime without
+# replay-floor support (rollback) must not admit Jobs on this store. Every
+# such Runtime since WO-2 F2 M3 isolates itself on any record in this file
+# (RECOVERY_REQUIRED: no Job, Package Action or quiesce; Status/Receipt/ACK
+# and explicit local recovery unchanged). This Runtime reads it as no record.
+REPLAY_FLOOR_GUARD_REASON = "REPLAY_FLOOR_RUNTIME_REQUIRED"
 RESERVATION_TTL_S = 90
 #: U8: a Batch Reservation pins the loaded-image identity the root Site Worker
 #: reports from the Root journal (status, image, session, boot and image digest
@@ -98,7 +104,12 @@ class SiteManager:
     ) -> None:
         config.validate()
         self.config = config
-        self.output = OutputManager(config.server.output_root)
+        self.output = OutputManager(config.server.output_root,
+            pass_ttl_days=config.server.receipt_pass_ttl_days,
+            abnormal_ttl_days=config.server.receipt_abnormal_ttl_days,
+            max_receipts=config.server.receipt_max_count,
+            max_storage_bytes=config.server.receipt_max_storage_bytes,
+            replay_guard=self._ensure_replay_guard)
         self.server_log = ServerEventLogger(config.server.log_root)
         self.registry = JobRegistry()
         self._active_asset_set_reader = active_asset_set_reader
@@ -124,6 +135,7 @@ class SiteManager:
         # Production Stage C wiring supplies the root Site Worker status.
         self._site_worker_status_reader: Callable[[], dict[str, Any]] | None = None
         self._started = False
+        self._retention_task: asyncio.Task | None = None
 
         for site in config.sites:
             if not site.enabled:
@@ -167,9 +179,11 @@ class SiteManager:
         if self._started:
             return []
         recovered = self.output.recover_incomplete()
+        self.output.maintain_receipts()
         for worker in self.workers.values():
             worker.start()
         self._started = True
+        self._retention_task = asyncio.create_task(self._maintain_receipts(), name="ppu-receipt-retention")
         self.server_log.event(
             "INFO",
             "site_manager_started",
@@ -180,9 +194,21 @@ class SiteManager:
         )
         return recovered
 
+    async def _maintain_receipts(self) -> None:
+        while True:
+            await asyncio.sleep(self.config.server.receipt_maintenance_interval_s)
+            try:
+                self.output.maintain_receipts()
+            except (OSError, PlasmaError) as exc:
+                self.server_log.event("ERROR", "receipt_retention_failed", error=str(exc))
+
     async def shutdown(self) -> None:
         if not self._started:
             return
+        if self._retention_task is not None:
+            self._retention_task.cancel()
+            await asyncio.gather(self._retention_task, return_exceptions=True)
+            self._retention_task = None
         for runtime in self.registry.all():
             if not runtime.state.terminal:
                 worker = self.workers.get(runtime.request.site_id)
@@ -416,6 +442,9 @@ class SiteManager:
         try:
             raw = json.loads(self._reservation_path.read_text(encoding="utf-8"))
             reason = raw.get("reason") if raw.get("state") == "RECOVERY_REQUIRED" else None
+            if (reason == REPLAY_FLOOR_GUARD_REASON and raw.get("unproven_job_ids") == []
+                    and "owner_id" not in raw and not raw.get("job_ids")):
+                return None  # replay-floor guard only (also as an old Runtime rewrote it)
         except FileNotFoundError:
             return None
         except (OSError, ValueError, AttributeError):
@@ -443,7 +472,9 @@ class SiteManager:
     def _persist_reservation(self, record: dict[str, Any] | None) -> None:
         """Durable PPU state; a failed write is logged, the memory state still blocks."""
         try:
-            if record is None:
+            if record is None and self._replay_guard_required():
+                self._write_replay_guard()
+            elif record is None:
                 self._reservation_path.unlink(missing_ok=True)
             else:
                 atomic_write_json(self._reservation_path, {
@@ -455,6 +486,35 @@ class SiteManager:
             if record is not None and record["state"] == "ACTIVE":
                 raise PlasmaError(ErrorCode.PPU_BUSY,
                                   "PPU Resource Reservation could not be made durable") from None
+
+    def _replay_guard_required(self) -> bool:
+        try:
+            return self.output.replay_floor() > 0
+        except PlasmaError:
+            return True  # unreadable floor: keep isolating an older Runtime
+
+    def _write_replay_guard(self) -> None:
+        atomic_write_json(self._reservation_path, {
+            "state": "RECOVERY_REQUIRED", "reason": REPLAY_FLOOR_GUARD_REASON,
+            "unproven_job_ids": []})
+        fd = os.open(self._reservation_path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+    def _ensure_replay_guard(self) -> bool:
+        """Before any prune: a durable record must isolate an older Runtime."""
+        with self._execution_lock:
+            if self._reservation_path.is_file():
+                return True  # a Reservation record or the guard: both isolate
+            try:
+                self._write_replay_guard()
+            except OSError as exc:
+                self.server_log.event("ERROR", "ppu_replay_floor_guard_failed",
+                                      ppu_id=self.config.ppu.id, error=type(exc).__name__)
+                return False  # keep tombstones; never prune unguarded
+            return True
 
     def _guard_reserved_fpga_identity(self, job_id: str, identity: Any) -> None:
         """U8: one loaded FPGA image for the whole Batch Reservation.
@@ -1064,9 +1124,18 @@ class SiteManager:
 
         enqueue_started = (time.monotonic()
                            if os.environ.get("PLASMA_M0_TIMING") == "1" else None)
+        # PERF-04-03: bounded timestamp replay window before the exact-ID guard.
+        self.output.check_job_admission(request.job_id, legacy=trusted_provider is not None)
         if self.output.job_directory(request.job_id).exists():
             raise PlasmaError(ErrorCode.DUPLICATE_JOB,
                               f"persisted Job already exists: {request.job_id}")
+        pending = [runtime.request for runtime in self.registry.all() if not runtime.state.terminal]
+        # Reserve bounded state/result frames and read-output headroom for every
+        # already admitted lane before allowing another Job across admission.
+        reserve = sum(self.config.server.max_map_bytes * 2 + (
+            self.config.server.max_binary_bytes if item.operation is Operation.READ else 0)
+            for item in [*pending, request])
+        self.output.maintain_receipts(admission=True, required_bytes=reserve)
         # Reserve before reading Active identity or resolving a hardware route.
         # The same lease excludes activation/FPGA reload through every queued
         # Job, retry and cancellation cleanup, across the whole PPU.
@@ -1117,6 +1186,12 @@ class SiteManager:
             self.output.write_state(request.job_id, worker._state_payload(runtime))
             lap("write_state")
             runtime.admission_timing_ms = timing
+            self.server_log.event(
+                "INFO", "job_queued", ppu_id=self.config.ppu.id,
+                facility_id=self.config.ppu.facility_id, job_id=request.job_id,
+                site_id=request.site_id, operation=request.operation.value,
+                execution_owner_kind=owner_kind, execution_owner_id=owner_id,
+                admission_timing_ms=timing)
             worker.enqueue(runtime)
         except Exception:
             self.registry.discard(request.job_id)
@@ -1133,18 +1208,6 @@ class SiteManager:
                        site_id=request.site_id,
                        duration_ms=round((time.monotonic() - enqueue_started) * 1000, 3),
                        admission_timing_ms=timing)
-        self.server_log.event(
-            "INFO",
-            "job_queued",
-            ppu_id=self.config.ppu.id,
-            facility_id=self.config.ppu.facility_id,
-            job_id=request.job_id,
-            site_id=request.site_id,
-            operation=request.operation.value,
-            execution_owner_kind=owner_kind,
-            execution_owner_id=owner_id,
-            admission_timing_ms=timing,
-        )
         return runtime.future
 
     async def submit(self, request: JobRequest) -> JobResult:
@@ -1255,7 +1318,8 @@ class SiteManager:
         evidence_bytes = 0
         for runtime in reversed(self.registry.all()):
             current_id = runtime.request.site_id
-            if current_id in site_ids and runtime.state.terminal and runtime.result is not None:
+            if (current_id in site_ids and runtime.state.terminal and runtime.result is not None
+                    and not self.output.evidence_acknowledged(runtime.request.job_id)):
                 if terminal_count_by_site.get(current_id, 0) >= 16 or len(terminal_evidence) >= 32:
                     terminal_evidence_overflow += 1
                     continue
@@ -1267,6 +1331,28 @@ class SiteManager:
                     terminal_count_by_site[current_id] = terminal_count_by_site.get(current_id, 0) + 1
                 else:
                     terminal_evidence_overflow += 1
+        # The bounded RAM registry is not the owner of pending evidence.
+        # Persisted exact-ID receipts survive eviction/restart and remain pending
+        # until the Manager durably verifies them and writes an identity ACK.
+        resident = {runtime.request.job_id for runtime in self.registry.all()}
+        for job_id in self.output.pending_evidence_ids():
+            if job_id in resident:
+                continue
+            try:
+                evidence = self.output.terminal_receipt(job_id)
+            except (OSError, ValueError, KeyError, TypeError):
+                continue  # incomplete/corrupt receipt remains available for recovery
+            current_id = evidence["site_id"]
+            if current_id not in site_ids:
+                continue
+            size = len(json.dumps(evidence, separators=(",", ":")).encode("utf-8"))
+            if (terminal_count_by_site.get(current_id, 0) >= 16
+                    or len(terminal_evidence) >= 32 or evidence_bytes + size > 512 * 1024):
+                terminal_evidence_overflow += 1
+                continue
+            terminal_evidence.append(evidence)
+            evidence_bytes += size
+            terminal_count_by_site[current_id] = terminal_count_by_site.get(current_id, 0) + 1
         sites: list[dict[str, Any]] = []
         for current_id in site_ids:
             config = self._site_configs.get(current_id)

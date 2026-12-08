@@ -7,10 +7,10 @@ on:
       - 'software/python/plasma_web/microchip_upstream_openocd_evidence.py'
       - 'software/python/plasma_web/gateway.py'
       - 'software/python/tests/test_ic_selector_evidence_consistency_gate_a.py'
-      - 'software/web/app/device-catalog-api.ts'
-      - 'software/web/app/devices/ic-selector.tsx'
-      - 'software/web/tests/ic-selector-openocd-three-state-contract.test.mjs'
-      - 'software/web/tests/ic-selector-evidence-consistency-gate-a.test.mjs'
+      - 'controller/web/app/device-catalog-api.ts'
+      - 'controller/web/app/devices/ic-selector.tsx'
+      - 'controller/web/tests/ic-selector-openocd-three-state-contract.test.mjs'
+      - 'controller/web/tests/ic-selector-evidence-consistency-gate-a.test.mjs'
   workflow_dispatch:
 
 permissions:
@@ -40,11 +40,11 @@ jobs:
       - name: Validate IC Selector read-only UI contracts (no device access)
         run: |
           set -euo pipefail
-          node --test software/web/tests/ic-selector-openocd-three-state-contract.test.mjs
-          node --test software/web/tests/ic-selector-evidence-consistency-gate-a.test.mjs
-          node --test software/web/tests/ic-selector-contract.test.mjs
+          node --test controller/web/tests/ic-selector-openocd-three-state-contract.test.mjs
+          node --test controller/web/tests/ic-selector-evidence-consistency-gate-a.test.mjs
+          node --test controller/web/tests/ic-selector-contract.test.mjs
       - name: Type-check browser API and per-device evidence projection
-        working-directory: software/web
+        working-directory: controller/web
         run: |
           set -euo pipefail
           npm ci --ignore-scripts --no-audit --no-fund

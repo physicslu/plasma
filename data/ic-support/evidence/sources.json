@@ -2739,6 +2739,108 @@
         "stm32g4_host_only_programming_qualification"
       ],
       "qualification_packet": "data/ic-support/research/stm32g4-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_rm0394_rev5_l4",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "RM0394",
+      "revision": "5",
+      "title": "Indexed Rev5 Table 8, standard doubleword, PNB, protection, FLASH_SR EOP conditional on EOPIE p108 and FLASH_ECCR p110. Complete PDF retrieval unavailable.",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/reference_manual/dm00151940-stm32l4-series-advanced-arm-based-32bit-mcus-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32l4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32l4-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_an4555_l4_supply",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "AN4555",
+      "revision": "indexed",
+      "title": "Indexed p7 VDD range 1.71–3.6 V; exact package supply arrangement required.",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/application_note/an4555-getting-started-with-stm32l4-series-and-stm32l4-series-hardware-development-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32l4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32l4-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_l4_open_pin_data_45c04599",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "STM32 Open Pin Data",
+      "revision": "45c04599e2e0a788c5ed9b6218dc5a28a36041f7",
+      "title": "189 observed exact XML blobs; per-ICPN pin evidence in locked packet.",
+      "authority": "manufacturer_official",
+      "url": "https://github.com/STMicroelectronics/STM32_open_pin_data/tree/45c04599e2e0a788c5ed9b6218dc5a28a36041f7/mcu",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32l4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32l4-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_es0456_rev6_l4",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0456",
+      "revision": "6",
+      "title": "Visual applicability Table 1/2; operation-related errata 2.2.2–2.2.7, 2.2.10, 2.3.1; SRAM first-write and interrupted Flash ECC, restricted states.",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0456-stm32l412xx422xb-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32l4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32l4-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_es0318_rev11_l4",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0318",
+      "revision": "11",
+      "title": "Visual applicability Table 1/2; operation-related errata 2.2.1–2.2.7, 2.2.11, 2.2.14, 2.2.16, 2.3.1–2.3.2; SRAM first-write and interrupted Flash ECC, restricted states.",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0318-stm32l431xx432xx433xx442xx443xx-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32l4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32l4-qualification-candidates-v1.json"
+    },
+    {
+      "source_id": "st_es0387_rev11_l4",
+      "manufacturer": "STMicroelectronics",
+      "document_number": "ES0387",
+      "revision": "11",
+      "title": "Visual applicability Table 1/2; operation-related errata 2.2.1–2.2.4, 2.2.7, 2.2.10, 2.2.12–2.2.14, 2.3.1–2.3.2; SRAM first-write and interrupted Flash ECC, restricted states.",
+      "authority": "manufacturer_official",
+      "url": "https://www.st.com/resource/en/errata_sheet/es0387-stm32l451xx-device-errata-stmicroelectronics.pdf",
+      "integrity": {
+        "status": "not_content_pinned",
+        "sha256": null
+      },
+      "used_for": [
+        "stm32l4_host_only_programming_qualification"
+      ],
+      "qualification_packet": "data/ic-support/research/stm32l4-qualification-candidates-v1.json"
     }
   ]
 }

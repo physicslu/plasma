@@ -89,7 +89,7 @@ def test_disabled_admission_does_not_advance_fake_clock(monkeypatch, capsys):
     assert _records(capsys) == []
 
 
-def test_site_status_records_resource_duration_without_changing_payload(monkeypatch, capsys):
+def test_site_status_records_resource_duration_without_changing_payload(monkeypatch, capsys, tmp_path):
     from types import SimpleNamespace
     import pytest
     from plasma_core.errors import PlasmaError
@@ -100,6 +100,7 @@ def test_site_status_records_resource_duration_without_changing_payload(monkeypa
     manager._site_configs = {1: SimpleNamespace(enabled=True, interface="mock")}
     manager.registry = SimpleNamespace(all=lambda: [])
     manager.workers = {}
+    manager.output = SimpleNamespace(pending_evidence_ids=lambda: [])  # no persisted receipts
     manager.ppu_snapshot = lambda: {"ppu_id": "ppu"}
     manager._active_resource_resolver = None
     manager.active_resources_snapshot = lambda site_id=None, **kwargs: {"state": "UNSUPPORTED"}

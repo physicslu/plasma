@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .device_catalog import DeviceCatalog, DeviceCatalogIntegrityError, get_default_device_catalog
+from .device_catalog import verify_family_catalog_source
 from .runtime_evidence_root import default_runtime_evidence_root, source_files_available
 
 VENDOR = "STMicroelectronics"
@@ -82,8 +83,9 @@ class Stm32G0QualificationProvider:
                                               "installed_runtime_attested": False,
                                               "hardware_runtime_ready": False,
                                               "l3_promoted": False}, "source-only boundary drift")
-        _require(packet["baseline_manifest_sha256"] == _sha(root, MANIFEST)
-                 and packet["canonical_catalog_sha256"] == _sha(root, CATALOG)
+        verify_family_catalog_source(root, MANIFEST, CATALOG, VENDOR, "STM32G0",
+                                     packet["canonical_catalog_sha256"])
+        _require(packet["canonical_catalog_sha256"] == _sha(root, CATALOG)
                  and packet["device_basic_profile_sha256"] == _sha(root, DEVICE_BASIC),
                  "inventory or Device Basic drift")
         docs = packet["official_documents"]

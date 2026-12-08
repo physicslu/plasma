@@ -35,7 +35,7 @@ jobs:
         run: python3 scripts/ci/device-catalog-production-invariants.py
       - name: Verify provenance attribution, negative tests and content hashes
         env:
-          PYTHONPATH: software/python
+          PYTHONPATH: software/python:controller/storage/src
         run: |
           set -euo pipefail
           python3 -m unittest discover -s software/python/tests -p 'test_icpn_backend_provenance_v1.py' -v
@@ -54,12 +54,12 @@ jobs:
           root = Path(os.environ['RUNNER_TEMP']) / 'icpn-backend-provenance'
           summary = json.loads((root / 'icpn-backend-provenance-v1-summary.json').read_text())
           blob = (root / 'icpn-backend-provenance-v1.jsonl').read_bytes()
-          assert len(blob.splitlines()) == summary['total_exact_icpns'] == 5885
+          assert len(blob.splitlines()) == summary['total_exact_icpns'] == 6171
           assert summary['production_mapped'] == 4193
-          assert summary['production_no_mapping'] == 1692
+          assert summary['production_no_mapping'] == 1978
           assert summary['research_candidates_not_mapped'] == {'STM32C5': 172, 'STM32H5': 190}
           assert summary['production_mapped'] == 4193
-          assert summary['production_no_mapping'] == 1692
+          assert summary['production_no_mapping'] == 1978
           assert summary['research_candidates_not_mapped'] == {'STM32C5': 172, 'STM32H5': 190}
           assert hashlib.sha256(blob).hexdigest() == summary['records_jsonl_sha256']
           h5 = json.loads((root / 'h5-example.json').read_text())

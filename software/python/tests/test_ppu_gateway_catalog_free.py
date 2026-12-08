@@ -43,7 +43,8 @@ def _load_script(name: str, filename: str):
 
 
 packaging = _load_script("ppu_runtime_pr_c1", "ppu-runtime.py")
-CATALOG_ONLY = tuple(m[:-3].replace("/", ".") for m in packaging.CATALOG_ONLY_MODULES)
+CATALOG_ONLY = tuple(m.removesuffix("/__init__.py").removesuffix(".py").replace("/", ".")
+                     for m in packaging.CATALOG_ONLY_MODULES)
 GATEWAY_MODULES = (
     "plasma_web.gateway", "plasma_web.gateway_phase2", "plasma_web.gateway_phase3",
     "plasma_web.gateway_runner",
@@ -78,7 +79,7 @@ _PROBE = textwrap.dedent("""
 
 
 def _probe(blocked, modules):
-    roots = [str(ROOT / "software/python")]
+    roots = [str(ROOT / path) for path in ("software/python", "software/mock/src")]
     completed = subprocess.run(
         [sys.executable, "-I", "-c", _PROBE, json.dumps([list(blocked), list(modules), roots, False])],
         check=True, capture_output=True, text=True, timeout=120, cwd="/")
@@ -87,8 +88,8 @@ def _probe(blocked, modules):
 
 def test_sqlite_catalog_is_manager_only_and_excluded_from_ppu_zipapp():
     for module in (
-        "plasma_web/catalog_sqlite_repository.py",
-        "plasma_web/catalog_sqlite_selector.py",
+        "plasma_web/catalog_sqlite_repository/__init__.py",
+        "plasma_web/catalog_sqlite_selector/__init__.py",
     ):
         assert module in packaging.CATALOG_ONLY_MODULES, module
 
@@ -223,8 +224,8 @@ def test_packaged_runtime_gateway_health_passes_without_catalog(tmp_path: Path):
     # (e.g. editable) Plasma package must never shadow the packaged zipapp.
     origin = subprocess.run(
         [sys.executable, "-I", "-S", "-c",
-         f"import sys; sys.path.insert(0, {str(app)!r}); import plasma_web, importlib.util as u; "
-         "print(plasma_web.__file__); print(u.find_spec('plasma_web.legacy_device_selector'))"],
+         f"import sys; sys.path.insert(0, {str(app)!r}); import plasma_web.gateway_phase3 as gateway, importlib.util as u; "
+         "print(gateway.__file__); print(u.find_spec('plasma_web.legacy_device_selector'))"],
         cwd=tmp_path, env=env, capture_output=True, text=True, timeout=30, check=True)
     module_file, selector_spec = origin.stdout.split()[:2]
     assert module_file.startswith(str(app)), origin.stdout

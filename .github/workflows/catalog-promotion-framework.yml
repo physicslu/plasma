@@ -16,11 +16,15 @@ on:
       - "software/python/tests/test_nxp_kl25_source_review_v2.py"
       - "software/python/tests/test_nxp_lpc11u6x_l1_admission_v1.py"
       - "software/python/tests/test_nxp_lpc81x_lpc11u24_l1_admission_v1.py"
+      - "software/python/tests/test_nxp_s12xe_l1_admission.py"
+      - "software/python/plasma_web/nxp_s12xe_route_evidence.py"
       - "data/device-catalog/production/**"
       - "data/device-catalog/research/**"
       - "release/plasma-openocd-engine.json"
       - "release/openocd-qualification/**"
       - "docs/adr/0002-openocd-software-qualified-catalog-visibility.md"
+      - "scripts/ci/catalog-family-delta.py"
+      - "software/python/plasma_web/stm32*_qualification.py"
       - ".github/workflows/catalog-promotion-framework.yml"
   pull_request:
     paths:
@@ -35,11 +39,15 @@ on:
       - "software/python/tests/test_nxp_kl25_source_review_v2.py"
       - "software/python/tests/test_nxp_lpc11u6x_l1_admission_v1.py"
       - "software/python/tests/test_nxp_lpc81x_lpc11u24_l1_admission_v1.py"
+      - "software/python/tests/test_nxp_s12xe_l1_admission.py"
+      - "software/python/plasma_web/nxp_s12xe_route_evidence.py"
       - "data/device-catalog/production/**"
       - "data/device-catalog/research/**"
       - "release/plasma-openocd-engine.json"
       - "release/openocd-qualification/**"
       - "docs/adr/0002-openocd-software-qualified-catalog-visibility.md"
+      - "scripts/ci/catalog-family-delta.py"
+      - "software/python/plasma_web/stm32*_qualification.py"
       - ".github/workflows/catalog-promotion-framework.yml"
 
 concurrency:
@@ -56,7 +64,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -64,7 +72,7 @@ jobs:
         run: git diff --check HEAD^1 HEAD
       - name: Validate cross-manufacturer promotion framework
         env:
-          PYTHONPATH: software/python
+          PYTHONPATH: software/python:controller/storage/src:software/mock/src
         run: |
           python -m py_compile \
             software/python/plasma_web/catalog_promotion_framework.py \
@@ -75,9 +83,17 @@ jobs:
           python software/python/tests/test_nxp_kl25_source_review_v2.py
           python software/python/tests/test_nxp_lpc11u6x_l1_admission_v1.py
           python software/python/tests/test_nxp_lpc81x_lpc11u24_l1_admission_v1.py
+          python software/python/tests/test_nxp_s12xe_l1_admission.py
+      - name: Verify exact Catalog decoupling migration parity
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'agent/catalog-qualification-decoupling'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          python scripts/ci/catalog-family-delta.py self-test
+          python scripts/ci/catalog-family-delta.py parity --base "$BASE_SHA"
       - name: Emit deterministic coverage and blocker report
         env:
-          PYTHONPATH: software/python
+          PYTHONPATH: software/python:controller/storage/src:software/mock/src
         run: |
           python -m plasma_web.catalog_promotion_framework > catalog-promotion-report.json
           cat catalog-promotion-report.json

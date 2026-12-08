@@ -43,7 +43,7 @@ def test_gateway_activation_is_ppu_level_revision_bound_and_desired_write_guarde
 
 
 def test_manager_runtime_activation_relay_is_exact_allowlist_not_generic_proxy() -> None:
-    source = (ROOT / "software/python/plasma_manager/server.py").read_text(encoding="utf-8")
+    source = (ROOT / "controller/manager/src/plasma_manager/server.py").read_text(encoding="utf-8")
     assert 'r"^/api/settings/sites/activation$"' in source
     assert 'r"^/api/settings/sites/.*$"' not in source
     assert "_managed_route_allowed" in source
@@ -153,9 +153,9 @@ def test_release_workflows_ship_one_canonical_installer() -> None:
 
 
 def test_web_exposes_one_ppu_level_activation_action() -> None:
-    component = (ROOT / "software/web/app/engineering/ppu-runtime-activation.tsx").read_text(encoding="utf-8")
-    route = (ROOT / "software/web/app/api/manager/registry/[...path]/route.ts").read_text(encoding="utf-8")
-    api = (ROOT / "software/web/app/engineering/ppu-registry-api.ts").read_text(encoding="utf-8")
+    component = (ROOT / "controller/web/app/engineering/ppu-runtime-activation.tsx").read_text(encoding="utf-8")
+    route = (ROOT / "controller/web/app/api/manager/registry/[...path]/route.ts").read_text(encoding="utf-8")
+    api = (ROOT / "controller/web/app/engineering/ppu-registry-api.ts").read_text(encoding="utf-8")
     assert "Activate Desired Configuration" in component
     assert "All-Site impact" in component
     assert "Server-authoritative admission gate" in component

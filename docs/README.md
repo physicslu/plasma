@@ -23,6 +23,7 @@
 - **Plan** · `Gate 1` · `Draft PR #1618` — [STM32F3 L1 → L2 qualification](architecture/stm32f3-l1-l2-qualification-20261203.md)：192 顆 source-only L2 projection 已實作（F334 24 顆採同晶粒原廠證據限定 Rev Z 0x1001）；最終 CI／Gate 2 尚未完成，無實機或 L3 主張。
 - **Plan** · `Gate 1` · `Draft PR #1644` — [STM32F7 L1 → L2 qualification](architecture/stm32f7-l1-l2-qualification-20261204.md)：173 顆 source-only L2 已實作；1 MiB F76/F77 限定 Single Bank，待 exact-HEAD CI，無實機或 L3 主張。
 - **Plan** · `Gate 1` · `Draft PR #1651` — [STM32G4 L1 → L2 qualification](architecture/stm32g4-l1-l2-qualification-20261204.md)：273 顆 source-only L2，DBANK／Flash Gap 驗證，待 CI。
+- **Plan** · `Gate 1` · `Draft PR #1654` — [STM32L4 L1 → L2 qualification](architecture/stm32l4-l1-l2-qualification-20261204.md)：449 筆逐筆審查，187 筆 source-only L2、262 筆保留 L1；無實機或 L3 主張。
 - **Reference** · `Gate 1` · `Draft PR #1470` · `Host-only CI regression` — [Post-#1469 Python/Web CI Regression Repair Work Order](development/post1469-python-web-ci-gate1-20261117.md)：追蹤 #1469 合併後 Python PS 三項 FAIL 與 Web Playwright E2E 阻塞，要求真實回歸證據；不代表 Runtime 或 Z2/DUT HIL PASS。
 - **Plan** · `Gate 1` · `Draft PR #1472` · `Host-only` — [Root Site Admission parallelism and SHA dedup](development/root-site-admission-parallel-gate1-20261117.md)：在既有 PPU Reload Fence SH／EX 與 Site Lock EX 保護下，改為不同 Site 共享 supervisor SH；消除重複 Image SHA 並加入階段耗時計時。根據 2,234 LOC 基準回報淨增 +28 行（測量程式），尚未取得 Z2 HIL 或 Gate 2。
 - **Plan** · `Owner Gate 1 2026-11-15` · `Docs-only` — [Unified 8-Site Scheduler, Manual Repeat and Work Order Quantity v1](architecture/unified-8site-scheduler-repeat-work-order-v1.md)：EMode/PMode 共用 Scheduler／Site Lane；Manual 1～10000 Cycle 與換料確認；Automation 全域 PASS 工單配額、有限補量、每 Site 並行、UNKNOWN／SAFE_OFF 安全及 MES/PLC 交握。尚未實作或完成多 Site HIL。
@@ -46,6 +47,8 @@
 - **Current** — [Glossary — current terms and retired codes](glossary.md)
 
 - **Plan** · `Gate 1` · `Draft PR #1528` · `Host-only` — [OPP FPGA Register Map v1](architecture/opp-fpga-register-map-v1.md)：全新 Common ABI、四組獨立 SWD Site 位址預留；尚未完成 AXI/C Driver/RTL HIL，不能視為已部署硬體。
+
+- **Plan** · `Gate 1` · `Draft PR #1672` · `Host-only` — [Catalog / Qualification Decoupling](architecture/catalog-qualification-decoupling.md)：Family Source Lock、歷史資料隔離、Delta CI 與逐筆 Catalog Projection Parity；不變更燒錄 Runtime 或既有資格。
 
 ## Architecture Decision Records
 
@@ -95,6 +98,9 @@
 - **Current** · `Unified Programming Gate 1` · `Contract freeze` — [Unified Programming Architecture v1](architecture/unified-programming-architecture-v1.md)：EMode／PMode 共用一套 Programming Engine，差異僅在 Target Scope；凍結 owner 決策 D-1～D-6、統一 Target Set（ICPN 與 Image 為 Batch 層級）、Manager-owned 跨 PPU Batch、統一 Batch Policy、per-(PPU, Site, ICPN, operations) Route Admission、Device Personalization 的通用責任與擴充邊界；維持循序執行，八通道並行為 NOT_VERIFIED 且明文排除；尚未實作、無任何實機資格。
 - **Reference** · `PR #1428` · `Host-only` — [P-Mode Manager Batch Reload／Start Reconciliation 修復證據](evidence/pr1428-manager-batch-reload-2026-11-15/README.md)：記錄前端輪詢循環根因、重新載入與結果不明防重送回歸；Host-only 測試不代表並行實機驗收。
 - **Current** · `PERF-02` · `Draft PR #1648` · `Host-only` — [Manager Journal serialization A/B evidence](evidence/perf02-manager-journal/README.md)：兩個 Journal 寫入點的格式、故障處理與持久化微基準；不代表已部署的端到端效能改善。
+- **Current** · `PERF-04-01` · `Draft PR #1671` · `Host-only` — [Unified production log evidence](evidence/perf04-01-production-log/README.md)：B01–B05 A/B（B05 Serialized Bytes −99.42%）、PASS／FAIL／Retry／UNKNOWN 追溯與大小、64 MiB Rotation 與 Restart Recovery；B05 最終儲存量 +57.6% 為待 Owner 決定之未結項目；Host-only，未部署、HIL NOT_RUN。
+- **Current** · `PERF-04-03` · `Host-only` — [Bounded replay protection evidence](evidence/perf04-03-replay/README.md)：以既有 UTC Job ID 時間窗（−900 s／+300 s）與持久不倒退 Replay Floor 取代永久 Tombstone；30 天容量模擬儲存有界、B05 3/3 PASS；Host-only，未部署、HIL NOT_RUN。
+- **Current** · `PERF-03R` · `Draft PR #1658` · `Host-only` — [PPU communication optimization evidence](evidence/perf03r-dispatch/README.md)：B05 Run lifecycle protection、Terminal Evidence ACK／Receipt retention 與 A/B/C R06 基準（69 個 SHA 固定樣本）；Mock 時序，不代表硬體或部署效能。
 - **Reference** · `PR #1428` · `2026-11-15` · `Site 1/2 HIL sequential PASS` — [Site 1／Site 2 真實獨立燒錄證據](evidence/pr1428-site12-hil-2026-11-15/README.md)：兩 Site 分別依序完成 E/P/V、Readback SHA256 與 SAFE_OFF；並非同時執行，也未取得 8 Site 量產資格。
 - **Reference** · `WP-07` · `2026-11-15` · `2-Site concurrent HIL PASS` — [Z2 2-Site 並行燒錄 HIL 證據](evidence/wp07-two-site-concurrent-hil-2026-11-15/README.md)：Site 1＋2 同一 Batch 並行 E/P/V PASS，LA2016 證實 SWD 重疊 3.394 s，加速 1.58×；Site-local definite FAIL 不阻塞健康 Site；含 500 ms CPU／RAM／OpenOCD 基準。非 4/8 Site 或量產資格。
 - **Reference** · `WP-07` · `2026-11-16` · `Manager FAIL safe_off recheck PASS` — [Manager 確定失敗 SAFE_OFF 收據實機重測](evidence/manager-fail-safe-off-recheck-2026-11-16/README.md)：#1457 部署後，Site 1 `VERIFY_MISMATCH` 收據 `safe_off: true`（來源 Site Worker），retry_limit 1 重試一次後 `RETRY_LIMIT_EXHAUSTED`；同 Batch 的 Site 2 PASS。
@@ -109,6 +115,7 @@
 - **Reference** · `PR #1553` · `2026-11-28` · `U10 follow-up + U7: H1–H4 PASS` — [U10 follow-up + U7 Mandatory Reservation 部署與 Z2 Site 2 實機證據](evidence/u7-deploy-hil-2026-11-28/README.md)：SWPC CS `b0ac8403ff25` + Z2 Runtime `0.2.1-b0ac8403ff25`（Root／Active Set 不變）；E/P/V Repeat 3 PASS（U7 下 Manager Job 帶 Reservation token／owner 被接受）、Read 64 KiB SHA 相符、直接 Job／已移除 relay 一律拒絕（410／401／404）、Console BFF STOP_QUEUING ×3 PASS。已簽章但無 Reservation 的拒絕與 STOP 回應遺失處理僅主機／e2e 測試涵蓋。
 - **Reference** · `PR #1510` · `2026-11-20` · `Site-level Admission: FIXED / HIL VERIFIED` — [Site-level Programming Admission 部署與實機證據](evidence/site-admission-hil-2026-11-20/README.md)：SWPC CS 部署 `ba1a4b713`（Z2 不變）；2 Site × 100 Cycle × 2 輪 400/400 E/P/V + SAFE_OFF PASS，無 UNKNOWN／Root Guard 拒絕／`NEXT_CYCLE_EXECUTION_PPU_BUSY`，吞吐量相對 #1503 +7.9 %；雙向錯開 Continue 6/6 PASS，證明對方 Site 執行中時本 Site 可獨立開始下一 Cycle。同 IC、未換片；不同 Owner／維護衝突未在實機注入，非電氣或量產資格。分項：[400 Job 穩定性](evidence/site-admission-hil-2026-11-20/stability-400/README.md)、[雙向錯開 Continue](evidence/site-admission-hil-2026-11-20/staggered-6/README.md)。
 - **Reference** · `PR #1501 / #1503` · `2026-11-19` · `Manual Repeat 2-Site HIL: FAIL → fix → PASS` — [Manual Repeat v1 兩 Site 實機證據](evidence/manual-repeat-2site-hil-2026-11-19/README.md)：第一次（CS `e3fa6b3f5`）每個下一 Cycle 都被 Platform gate 以 `PPU_BUSY` 擋下，且部署前檢查不接受 `PARTIAL`，依規則停止（4 Job PASS、硬體安全）；#1503 修正並部署 CS `750fbb4cd` 後重跑：同 IC Debug repeat 3 共 6/6 PASS、兩 Site 每 Cycle 重疊約 9 s；換 IC 模式 repeat 2 共 4/4 PASS，只 Continue Site 1 時 Site 2 30 s 內無 Job。Blue Pill 未實際換片；無 FAIL 路徑、LA 或 Console UI 實機驗證，非電氣或量產資格。
+- **Current** · `PERF-04-01` · `Host-only` — [Unified Production Log v1](architecture/unified-production-log-v1.md)：Controller 單一 Append-only JSONL（UTC 檔名、預設 64 MiB、啟動／跨日／容量／手動 Rotation、Checkpoint Recovery）取代 Run／Batch Journal、Cycle Segment 與 Production History 重複保存；Receipt 只保存一次；ACTIVE／PROTECTED／CLOSED 檔案管理；Clear Console 不刪除檔案；舊 Manager 回退被隔離。
 - **Current** · `Start Outcome Reconciliation Gate 1` · `Host-only` — [Programming Start Outcome Reconciliation v1](architecture/programming-start-reconciliation-v1.md)：每個 Start 帶 Manager 發行的 `start_id`；發行與 Admission 先寫入 Journal；唯讀對帳端點回報 NOT_ACCEPTED／ACCEPTANCE_PENDING／ACCEPTED_RUNNING／TERMINAL_CONFIRMED／OUTCOME_UNKNOWN；Site Idle 或 Plan 已刪除不構成證據。
 - **Current** · `OPF-4A` · `merged Reference Provider` · `Site 2 HIL PASS` — [OpenOCD / ABI v5 Reference Provider](architecture/opf-4a-openocd-reference-provider-gate1.md)：已驗證 C-3 經 Bundle v3 選擇 OpenOCD Provider；Bundle A/B 各一次 Site 2 Flash／Readback／SAFE_OFF PASS，不涵蓋其他 Provider。
 - **Reference** · `Site 2` · `PR #1337 Merged` · `Host-only` — [OPF platform-provider Bundle v3 source alignment](development/site2-opf-platform-bundle-v3-gate1.md)：Gen7 舊 Engine reference 拒絕原因、原始 Builder 來源缺口、替代離線 Builder 與正負向測試；未部署 Z2、未操作 DUT。
@@ -138,6 +145,7 @@
 - **Current** — [Web REST API Contract](architecture/web-rest-api-contract.md)
 - **Current** — [Configuration Architecture](architecture/configuration-architecture.md)
 - **Current** — [PPU Site Configuration](architecture/ppu-site-configuration.md)：定義 Phase 1 `enabled`／`interface`／`target` desired state、PPU authoritative validation、canonical YAML atomic persistence、active-execution write gate、desired／actual reconciliation 與 Manager/BFF allowlist 邊界。
+- **Plan** · `RAO/CBO` · `Owner-confirmed 2026-12-07` — [Repository Target Architecture — RAO baseline](architecture/repository-target-architecture.md)：原始 Target Directory Tree、D01–D12 CI Domain 與 M1（Repository / CI Usable）／M2（Repository / CI Optimized）里程碑；規劃目錄不代表已存在，不授權遷移、CBO Policy 變更或 M2 實作。
 - **Current** — [CI/CD Validation Architecture](architecture/ci-cd-validation-architecture.md)：定義 risk-based validation topology、Fast／Browser／Runtime／Release gate、Device Catalog Historical／Current 邊界，以及 production Device Catalog → IC Support 的跨 domain dependency。
 - **Current** — [Batch Domain Model](architecture/batch-domain-model.md)
 - **Current** — [Server-side Batch Runtime](architecture/server-side-batch-runtime.md)
@@ -392,7 +400,7 @@ STM32F103 OpenOCD qualification: [v7](architecture/openocd-software-qualificatio
 - [Python architecture](../software/python/docs/architecture.md)
 - [Error model](../software/python/docs/errors.md)
 - [Python test guide](../software/python/docs/test-guide.md)
-- [Web Console](../software/web/README.md)
+- [Web Console](../controller/web/README.md)
 - [FPGA / PL](../pl/README.md)
 
 ## Validation

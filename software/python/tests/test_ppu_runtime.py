@@ -142,6 +142,48 @@ def test_zipapp_contains_no_catalog_only_module(tmp_path: Path) -> None:
     with zipfile.ZipFile(output / "ppu" / "ppu.pyz") as archive:
         names = set(archive.namelist())
     assert not names & set(runtime.CATALOG_ONLY_MODULES)
+    # Controller observation persistence, Profile editing and Manager recovery
+    # are not PPU product inputs. The PPU still owns its own local Job state.
+    assert not any(name.startswith("plasma_manager/") for name in names)
+    assert "plasma_web/catalog_sqlite_repository/__init__.py" not in names
+    assert "plasma_web/catalog_sqlite_selector.py" not in names
+    # Product Mock is not a Demo harness: preserve the current installed closure.
+    mock_members = {
+        "plasma_core/mock_flash/__init__.py",
+        "plasma_core/mock_image_store/__init__.py",
+        "plasma_core/mock_profile/__init__.py",
+        "plasma_core/mock_profile_io/__init__.py",
+        "plasma_interfaces/mock/__init__.py",
+        "plasma_server/mock_ppu/__init__.py",
+        "plasma_server/mock_fleet_role/__init__.py",
+        "plasma_server/mock_resources/__init__.py",
+        "plasma_web/configured_mock_provider/__init__.py",
+        "plasma_web/mock_runtime_settings/__init__.py",
+        "plasma_web/shared_image_mock_provider/__init__.py",
+    }
+    assert mock_members <= names, mock_members - names
+    with zipfile.ZipFile(output / "ppu/ppu.pyz") as archive:
+        for package in runtime.PPU_SHARED_PACKAGES:
+            logical = package.replace(".", "/")
+            relative = logical + "/__init__.py"
+            assert logical + ".py" not in names
+            assert not (ROOT / "software/python" / (logical + ".py")).exists()
+            assert archive.read(relative) == (ROOT / "software/mock/src" / relative).read_bytes()
+        for package in ("plasma_server/mock_ppu", "plasma_server/mock_fleet_role"):
+            relative = package + "/__main__.py"
+            assert archive.read(relative) == (ROOT / "software/mock/src" / relative).read_bytes()
+    probe = """import sys\nfrom plasma_core import ErrorCode, PlasmaError, JobRequest\nfrom plasma_core.errors import ErrorCode as ExpectedErrorCode\nfrom plasma_core import mock_flash, mock_image_store, mock_profile, mock_profile_io\nfrom plasma_interfaces import MockInterface\nfrom plasma_interfaces import mock\nfrom plasma_server import mock_ppu, mock_fleet_role, mock_resources\nassert MockInterface is mock.MockInterface\nassert all(m.__file__.startswith(sys.path[0]) for m in (mock, mock_ppu, mock_fleet_role, mock_resources))\nassert ErrorCode is ExpectedErrorCode\nassert all(m.__file__.startswith(sys.path[0]) for m in (mock_flash, mock_image_store, mock_profile, mock_profile_io))\n"""
+    subprocess.run([sys.executable, "-I", "-S", "-B", "-c",
+                    f"import sys; sys.path.insert(0, {str(output / 'ppu/ppu.pyz')!r}); exec({probe!r})"],
+                   cwd=tmp_path, check=True, timeout=30)
+    for module in ("plasma_server.mock_ppu", "plasma_server.mock_fleet_role"):
+        cli = subprocess.run([sys.executable, "-I", "-S", "-B", "-c",
+                              f"import sys, runpy; sys.path.insert(0, {str(output / 'ppu/ppu.pyz')!r}); sys.argv = [{module!r}, '--help']; runpy.run_module({module!r}, run_name='__main__')"],
+                             cwd=tmp_path, check=True, capture_output=True, text=True, timeout=30)
+        assert "usage:" in cli.stdout
+    assert not any(name.startswith("demo/") or Path(name).name in
+                   {"mock-cd.py", "mock-cd-browser-stack.py", "render-build.sh", "render-start.sh"}
+                   for name in names)
     # Independently discover the current source-only STM32 family modules.
     web_source = ROOT / "software/python/plasma_web"
     engineering = {"plasma_web/" + path.name for path in web_source.glob("stm32*_qualification.py")}
@@ -151,7 +193,14 @@ def test_zipapp_contains_no_catalog_only_module(tmp_path: Path) -> None:
     assert not [n for n in names if n.startswith("data/")]
     # Every excluded module really exists in source (the list cannot rot silently).
     for relative in runtime.CATALOG_ONLY_MODULES:
-        assert (ROOT / "software" / "python" / relative).is_file(), relative
+        if relative.endswith("/__init__.py"):
+            source_root = ROOT / "controller/storage/src"
+            prefix = relative.removesuffix("/__init__.py")
+            assert not (ROOT / "software/python" / (prefix + ".py")).exists()
+            assert not any(name == prefix + ".py" or name.startswith(prefix + "/") for name in names)
+        else:
+            source_root = ROOT / "software/python"
+        assert (source_root / relative).is_file(), relative
 
 
 _CATALOG_ENV = ("PLASMA_IC_SUPPORT_ROOT", "PLASMA_DEVICE_CATALOG_MANIFEST")
@@ -178,11 +227,11 @@ def test_enabled_openocd_site_starts_from_catalog_free_runtime(tmp_path: Path) -
         "import plasma_web.gateway_phase3, plasma_web.runtime_activation_helper\n"
         "manager = SiteManager(load_config(sys.argv[1]))\n"
         "catalog = sorted(m for m in sys.modules if m.split('.')[-1] in sys.argv[2].split(','))\n"
-        "import plasma_web\n"
-        "assert plasma_web.__file__.startswith(sys.path[0]), plasma_web.__file__\n"
+        "assert plasma_web.gateway_phase3.__file__.startswith(sys.path[0]), plasma_web.gateway_phase3.__file__\n"
         "print(json.dumps({'sites': sorted(manager.interfaces), 'catalog': catalog}))\n"
     )
-    names = ",".join(Path(m).stem for m in runtime.CATALOG_ONLY_MODULES)
+    names = ",".join(Path(m).parent.name if Path(m).name == "__init__.py" else Path(m).stem
+                     for m in runtime.CATALOG_ONLY_MODULES)
     environment = {"PATH": "/usr/bin:/bin"}
     assert not set(_CATALOG_ENV) & set(environment)
     completed = subprocess.run(
@@ -210,6 +259,10 @@ def test_component_cache_cold_warm_cross_commit_and_corruption(tmp_path: Path, m
     # Real producer bytes and canonical validator; test fixture does not
     # publish anything into GitHub Actions or formal product storage.
     inputs = cache.ppu_inputs(ROOT)
+    for package in runtime.PPU_SHARED_PACKAGES:
+        logical = package.replace(".", "/")
+        assert "software/mock/src/" + logical + "/__init__.py" in inputs["files"]
+        assert "software/python/" + logical + ".py" not in inputs["files"]
     cold = tmp_path / "cold"
     runtime.build_runtime(repo_root=ROOT, output_dir=cold)
     # Use real commits in an isolated Git repository populated with exactly
@@ -299,7 +352,13 @@ def test_component_cache_cold_warm_cross_commit_and_corruption(tmp_path: Path, m
     product.write_bytes(product.read_bytes() + b"\n# component input change\n")
     git("add", "-A")
     git("commit", "-qm", "changed runtime")
-    assert cache.key_for(cache.ppu_inputs(repo)) != cache.key_for(inputs)
+    changed_key = cache.key_for(cache.ppu_inputs(repo))
+    assert changed_key != cache.key_for(inputs)
+    shared = repo / "software/mock/src/plasma_web/mock_runtime_settings/__init__.py"
+    shared.write_bytes(shared.read_bytes() + b"\n# mapped shared Mock input change\n")
+    git("add", "-A")
+    git("commit", "-qm", "changed shared Mock runtime")
+    assert cache.key_for(cache.ppu_inputs(repo)) != changed_key
     assert cache.tree_records(warm) == cache.tree_records(cold)
     # A different release commit is not a different component input. The
     # actual full checkout SHA remains a distinct producer receipt field.

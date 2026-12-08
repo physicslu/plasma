@@ -5,33 +5,57 @@ on:
     paths:
       - ".github/workflows/mock-cd.yml"
       - "scripts/ci/merged-validation-evidence.py"
-      - "scripts/mock-cd.py"
+      - "demo/tools/mock-cd.py"
+      - "demo/tests/render-deployment.test.mjs"
+      - "scripts/render-start.sh"
+      - "demo/tools/render-start.sh"
+      - "scripts/render-build.sh"
+      - "demo/tools/render-build.sh"
+      - "render.yaml"
+      - "scripts/tests/test-render-runtime.py"
       # Built-in Mock PPU: its PPU control plane and the committed Mock Route.
       - "scripts/ppu*.py"
       - "data/opf/programming-routes/**"
       - "software/python/**"
+      - "controller/manager/src/**"
+      - "controller/storage/src/**"
+      - "software/mock/src/**"
+      - "controller/manager/tests/**"
       - "!software/python/plasma_web/nxp_mcxn236_blhost_compat_poc.py"
       - "!software/python/tests/**"
       - "!software/python/docs/**"
-      - "software/web/**"
-      - "!software/web/e2e/**"
-      - "!software/web/tests/**"
+      - "controller/web/**"
+      - "controller/bff/src/**"
+      - "!controller/web/e2e/**"
+      - "!controller/web/tests/**"
   push:
     branches: [main]
     paths:
       - ".github/workflows/mock-cd.yml"
       - "scripts/ci/merged-validation-evidence.py"
-      - "scripts/mock-cd.py"
+      - "demo/tools/mock-cd.py"
+      - "demo/tests/render-deployment.test.mjs"
+      - "scripts/render-start.sh"
+      - "demo/tools/render-start.sh"
+      - "scripts/render-build.sh"
+      - "demo/tools/render-build.sh"
+      - "render.yaml"
+      - "scripts/tests/test-render-runtime.py"
       # Built-in Mock PPU: its PPU control plane and the committed Mock Route.
       - "scripts/ppu*.py"
       - "data/opf/programming-routes/**"
       - "software/python/**"
+      - "controller/manager/src/**"
+      - "controller/storage/src/**"
+      - "software/mock/src/**"
+      - "controller/manager/tests/**"
       - "!software/python/plasma_web/nxp_mcxn236_blhost_compat_poc.py"
       - "!software/python/tests/**"
       - "!software/python/docs/**"
-      - "software/web/**"
-      - "!software/web/e2e/**"
-      - "!software/web/tests/**"
+      - "controller/web/**"
+      - "controller/bff/src/**"
+      - "!controller/web/e2e/**"
+      - "!controller/web/tests/**"
   workflow_dispatch:
 
 concurrency:
@@ -84,28 +108,31 @@ jobs:
         with:
           node-version: "22.13.0"
           cache: npm
-          cache-dependency-path: software/web/package-lock.json
+          cache-dependency-path: controller/web/package-lock.json
+
+      - name: Validate Demo deployment source contracts
+        run: node --test demo/tests/render-deployment.test.mjs
 
       - name: Install Python runtime
         run: python -m pip install -e 'software/python[dev]'
 
       - name: Install Web runtime
-        working-directory: software/web
+        working-directory: controller/web
         run: npm ci
 
       - name: Run ephemeral Plasma full-stack acceptance
         env:
           MOCK_CD_ARTIFACT_DIR: ${{ github.workspace }}/artifacts/mock-cd
           MOCK_CD_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: python scripts/mock-cd.py
+        run: python demo/tools/mock-cd.py
 
       - name: Run focused public Mock runtime acceptance when affected
         if: github.event_name == 'pull_request'
         shell: bash
         run: |
           changed="$(git diff --name-only HEAD^1 HEAD)"
-          if grep -Eq '^(software/web/(app/public-demo-session\.ts|proxy\.ts|app/api/manager/)|scripts/(render-start\.sh|tests/test-render-runtime\.py)|render\.yaml|\.github/workflows/mock-cd\.yml)' <<< "$changed"; then
-            (cd software/web && npm run build:product)
+          if grep -Eq '^(controller/bff/src/|controller/web/(proxy\.ts|app/api/manager/)|(scripts|demo/tools)/render-(start|build)\.sh|scripts/tests/test-render-runtime\.py|render\.yaml|\.github/workflows/mock-cd\.yml)' <<< "$changed"; then
+            (cd controller/web && npm run build:product)
             python scripts/tests/test-render-runtime.py
           else
             echo "Public Mock runtime delta not present"

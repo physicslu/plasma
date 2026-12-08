@@ -6,6 +6,7 @@ import csv
 import hashlib
 import json
 import unittest
+from unittest.mock import patch
 
 from publish_stm32l4_phase_l4_5 import (
     AUDIT_PATH,
@@ -23,9 +24,11 @@ from publish_stm32l4_phase_l4_5 import (
     EXPECTED_PUBLISHED_ROWS,
     FAMILY,
     PLAN_PATH,
+    PRESTATE_MANIFEST,
     PRODUCTION_MANIFEST,
     PROPOSAL_PATH,
     _git_blob_sha,
+    _production_snapshot,
     _set_sha,
     publish,
     verify_current_publication,
@@ -123,6 +126,28 @@ class STM32L4PhaseL45PublicationTests(unittest.TestCase):
         ):
             self.assertFalse(self.audit[flag], flag)
         self.assertEqual(set(self.baseline["claims"].values()), {False})
+
+    def test_historical_snapshot_uses_locked_original_sources(self) -> None:
+        exact, bases, families = _production_snapshot(PRESTATE_MANIFEST)
+        self.assertEqual((exact, len(bases), len(families)), EXPECTED_PRESTATE)
+        self.assertEqual(families["STM32F0"], 42)
+        self.assertEqual({family for family, _ in bases}, set(families))
+        self.assertEqual(sum(family == "STM32F0" for family, _ in bases), 13)
+        self.assertNotIn(FAMILY, families)
+        # Fail closed if a historic Git object is missing or substituted.
+        with patch("publish_stm32l4_phase_l4_5.subprocess.run",
+                   return_value=type("Result", (), {"stdout": b"manufacturer,icpn\\n"})()):
+            with self.assertRaises(RuntimeError):
+                _production_snapshot(PRESTATE_MANIFEST)
+
+    def test_live_snapshot_does_not_read_historical_blobs(self) -> None:
+        with patch("publish_stm32l4_phase_l4_5.subprocess.run",
+                   side_effect=AssertionError("live snapshot used historical source")):
+            exact, _, families = _production_snapshot(PRODUCTION_MANIFEST)
+        self.assertGreaterEqual(exact, EXPECTED_POSTSTATE[0])
+        # The live family may grow; the historical 446-row cohort stays locked.
+        self.assertGreaterEqual(families[FAMILY], EXPECTED_PUBLISHED_ROWS)
+        self.assertEqual(families[FAMILY], len(self.current_rows))
 
     def test_publisher_is_idempotent_after_expected_publication(self) -> None:
         result = publish()
