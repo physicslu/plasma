@@ -62,6 +62,7 @@ MONITOR_SENSITIVE = re.compile(
 NATIVE_PREFLIGHT = "codex-native-install-v1"
 EXPECTED_RUNNER = "SWPC-plasma-codex"
 LOCAL_CS_OWNER_REPO = Path("/storage/projects/plasma/repo")
+LOCAL_CS_DEPLOY_WORKTREE = Path("/storage/projects/plasma/worktrees/path2-deploy")
 TASK_ID = re.compile(r"[a-z][a-z0-9-]{2,63}\Z")
 SHA40 = re.compile(r"[a-f0-9]{40}\Z")
 SHA256 = re.compile(r"[a-f0-9]{64}\Z")
@@ -698,16 +699,20 @@ def reviewed_host_build_driver(*, workspace: Path, approval: dict):
     spec.loader.exec_module(build)
     return build
 
-def sync_local_cs_owner_source(owner_repo: Path, pinned_sha: str, *,
+def sync_local_cs_owner_source(owner_repo: Path, deploy_tree: Path, pinned_sha: str, *,
                                deploy: bool, workspace_root: Path, executor) -> None:
-    """Only authenticated main deploy may advance the owner's clean main."""
-    owner_git = ["sudo", "-n", "-u", "gordon", "git", "-C", str(owner_repo)]
+    """Prepare only the fixed owner deployment worktree at authenticated main.
+
+    The canonical owner repository is the Git object/ref source, not a
+    deployment checkout. Its branch, index and working files are not changed.
+    """
     require(SHA40.fullmatch(pinned_sha) is not None, "LOCAL_CS_OWNER_SOURCE_SHA_DENIED")
     pinned = pinned_sha.encode("ascii")
 
-    def git(args, reason, expected=None, timeout=15):
+    def git(root, args, reason, expected=None, timeout=15):
+        command = ["sudo", "-n", "-u", "gordon", "git", "-C", str(root), *args]
         try:
-            checked = executor([*owner_git, *args], cwd=workspace_root,
+            checked = executor(command, cwd=workspace_root,
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                timeout=timeout, check=False)
         except (OSError, subprocess.TimeoutExpired):
@@ -718,49 +723,73 @@ def sync_local_cs_owner_source(owner_repo: Path, pinned_sha: str, *,
         return value
 
     def clean():
-        git(["status", "--porcelain", "--untracked-files=normal"],
-            "LOCAL_CS_OWNER_SOURCE_DIRTY", b"")
+        git(deploy_tree, ["status", "--porcelain", "--untracked-files=normal"],
+            "LOCAL_CS_DEPLOY_SOURCE_DIRTY", b"")
 
-    def main_branch():
-        git(["symbolic-ref", "--quiet", "HEAD"],
-            "LOCAL_CS_OWNER_BRANCH_DENIED", b"refs/heads/main")
+    def identity():
+        # Only the fixed linked worktree of the canonical Git repository is
+        # eligible. Never execute an unrelated repository or a symlink.
+        require(deploy_tree.is_dir() and not deploy_tree.is_symlink()
+                and deploy_tree.resolve() == deploy_tree
+                and (deploy_tree / ".git").is_file()
+                and not (deploy_tree / ".git").is_symlink(),
+                "LOCAL_CS_DEPLOY_WORKTREE_DENIED")
+        common = git(owner_repo, ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+                     "LOCAL_CS_OWNER_REPO_DENIED")
+        git(deploy_tree, ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+            "LOCAL_CS_DEPLOY_WORKTREE_DENIED", common)
+        git(deploy_tree, ["rev-parse", "--show-toplevel"],
+            "LOCAL_CS_DEPLOY_WORKTREE_DENIED", str(deploy_tree).encode())
+        git(deploy_tree, ["rev-parse", "--abbrev-ref", "HEAD"],
+            "LOCAL_CS_DEPLOY_BRANCH_DENIED", b"HEAD")
 
     def head():
-        return git(["rev-parse", "HEAD"], "LOCAL_CS_OWNER_SOURCE_SHA_DENIED")
+        return git(deploy_tree, ["rev-parse", "HEAD"], "LOCAL_CS_OWNER_SOURCE_SHA_DENIED")
 
-    if not deploy:
-        require(head() == pinned, "LOCAL_CS_OWNER_SOURCE_SHA_DENIED")
+    require(deploy_tree.parent.is_dir() and
+            deploy_tree.parent.resolve() == deploy_tree.parent and
+            not deploy_tree.is_symlink(), "LOCAL_CS_DEPLOY_WORKTREE_DENIED")
+    present = deploy_tree.exists()
+    if present:
+        identity()
         clean()
+    if not deploy:
+        require(present and head() == pinned, "LOCAL_CS_OWNER_SOURCE_SHA_DENIED")
         return
 
-    main_branch()
-    clean()
-    previous = head()
-    require(re.fullmatch(rb"[a-f0-9]{40}", previous) is not None,
-            "LOCAL_CS_OWNER_SOURCE_SHA_DENIED")
-    if previous != pinned:
-        remote = git(["remote", "get-url", "origin"], "LOCAL_CS_OWNER_REMOTE_DENIED")
-        require(remote in {
-            b"https://github.com/physicslu/plasma",
-            b"https://github.com/physicslu/plasma.git",
-            b"git@github.com:physicslu/plasma",
-            b"git@github.com:physicslu/plasma.git",
-            b"ssh://git@github.com/physicslu/plasma",
-            b"ssh://git@github.com/physicslu/plasma.git",
-        }, "LOCAL_CS_OWNER_REMOTE_DENIED")
-        git(["fetch", "--no-tags", "--no-recurse-submodules", "origin",
-             "refs/heads/main:refs/remotes/origin/main"],
-            "LOCAL_CS_OWNER_FETCH_DENIED", timeout=120)
-        git(["merge-base", "--is-ancestor", pinned_sha, "refs/remotes/origin/main"],
-            "LOCAL_CS_OWNER_PIN_NOT_MAIN")
-        git(["merge-base", "--is-ancestor", previous.decode("ascii"), pinned_sha],
-            "LOCAL_CS_OWNER_NON_FAST_FORWARD")
-        main_branch()
-        clean()
-        require(head() == previous, "LOCAL_CS_OWNER_SOURCE_CHANGED")
-        git(["-c", "core.hooksPath=/dev/null", "merge", "--ff-only", "--no-edit",
-             "--no-autostash", pinned_sha], "LOCAL_CS_OWNER_FAST_FORWARD_DENIED", timeout=120)
-    main_branch()
+    remote = git(owner_repo, ["remote", "get-url", "origin"], "LOCAL_CS_OWNER_REMOTE_DENIED")
+    require(remote in {
+        b"https://github.com/physicslu/plasma",
+        b"https://github.com/physicslu/plasma.git",
+        b"git@github.com:physicslu/plasma",
+        b"git@github.com:physicslu/plasma.git",
+        b"ssh://git@github.com/physicslu/plasma",
+        b"ssh://git@github.com/physicslu/plasma.git",
+    }, "LOCAL_CS_OWNER_REMOTE_DENIED")
+    git(owner_repo, ["fetch", "--no-tags", "--no-recurse-submodules", "origin",
+                     "refs/heads/main:refs/remotes/origin/main"],
+        "LOCAL_CS_OWNER_FETCH_DENIED", timeout=120)
+    git(owner_repo, ["merge-base", "--is-ancestor", pinned_sha, "refs/remotes/origin/main"],
+        "LOCAL_CS_OWNER_PIN_NOT_MAIN")
+
+    if not present:
+        git(owner_repo, ["-c", "core.hooksPath=/dev/null", "worktree", "add",
+                         "--detach", str(deploy_tree), pinned_sha],
+            "LOCAL_CS_DEPLOY_WORKTREE_CREATE_DENIED", timeout=120)
+    else:
+        previous = head()
+        require(re.fullmatch(rb"[a-f0-9]{40}", previous) is not None,
+                "LOCAL_CS_OWNER_SOURCE_SHA_DENIED")
+        if previous != pinned:
+            git(deploy_tree, ["merge-base", "--is-ancestor", previous.decode("ascii"), pinned_sha],
+                "LOCAL_CS_OWNER_NON_FAST_FORWARD")
+            identity()
+            clean()
+            require(head() == previous, "LOCAL_CS_OWNER_SOURCE_CHANGED")
+            git(deploy_tree, ["-c", "core.hooksPath=/dev/null", "switch", "--detach",
+                              "--no-recurse-submodules", pinned_sha],
+                "LOCAL_CS_DEPLOY_CHECKOUT_DENIED", timeout=120)
+    identity()
     clean()
     require(head() == pinned, "LOCAL_CS_OWNER_SOURCE_SHA_DENIED")
 
@@ -888,10 +917,10 @@ def run_task(task: dict, *, workspace: Path = ROOT,
         if len(argv) >= 2 and argv[1] == "local-control-station":
             # The existing SWPC Control Station belongs to gordon, not the
             # plasma-codex Runner. Reuse only the installed non-root sudo
-            # delegation, the owner's user bus and the owner's CLEAN main tree.
-            # Never execute a PR candidate or the Runner's private checkout as
-            # gordon; neither arbitrary scripts nor general CLI commands inherit
-            # this identity.
+            # delegation, the owner's user bus and the fixed clean deployment
+            # worktree of authenticated main. Never execute a PR candidate or
+            # the Runner's private checkout as gordon; neither arbitrary scripts
+            # nor general CLI commands inherit this identity.
             require(argv[0] in ("status", "verify", "deploy", "logs", "restart"),
                     "LOCAL_CS_OWNER_OPERATION_DENIED")
             if "--dev-fresh-state" in argv[2:]:
@@ -900,8 +929,8 @@ def run_task(task: dict, *, workspace: Path = ROOT,
                 require(argv == ["deploy", "local-control-station", "--dev-fresh-state"],
                         "LOCAL_CS_OWNER_OPERATION_DENIED")
             require(approval["pr_number"] == 0, "LOCAL_CS_OWNER_MAIN_ONLY")
-            owner_repo = LOCAL_CS_OWNER_REPO
-            sync_local_cs_owner_source(owner_repo, approval["pinned_sha"],
+            owner_repo = LOCAL_CS_DEPLOY_WORKTREE
+            sync_local_cs_owner_source(LOCAL_CS_OWNER_REPO, owner_repo, approval["pinned_sha"],
                                        deploy=argv[0] == "deploy",
                                        workspace_root=workspace_root, executor=executor)
             command = ["sudo", "-n", "-u", "gordon",
