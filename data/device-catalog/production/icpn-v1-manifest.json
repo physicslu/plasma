@@ -452,6 +452,14 @@
       "row_count": 16,
       "git_blob_sha": "ecde268e1186c8128563356cc6da661782da356b",
       "sha256": "f34a2a02392679af1c406a1fc307db49f607ac6ddb4ddd05c34f5d5c18c3a1ca"
+    },
+    {
+      "manufacturer": "NXP",
+      "family": "MPC5747C",
+      "path": "../research/nxp-mpc5747c-15-commercial-l1-v1.csv",
+      "row_count": 15,
+      "git_blob_sha": "b4f6f7161b6ad26410c010a888efd9571d6468e6",
+      "sha256": "cb9bd25ac9eaeedac41c3396eaecd8a9be3f27e6d9d36a8c5c6e30ee76337b75"
     }
   ]
 }

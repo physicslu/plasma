@@ -50,6 +50,7 @@ from .nxp_mpc5605bk_route_evidence import admitted_nxp_mpc5605bk_programming_rou
 from .nxp_mpc5606bk_route_evidence import admitted_nxp_mpc5606bk_programming_routes
 from .nxp_mpc5602d_route_evidence import admitted_nxp_mpc5602d_programming_routes
 from .nxp_mpc5604c_route_evidence import admitted_nxp_mpc5604c_programming_routes
+from .nxp_mpc5747c_route_evidence import admitted_nxp_mpc5747c_programming_routes
 from .physical_compatibility import (
     PhysicalCompatibilityRegistry,
     get_default_physical_compatibility_registry,
@@ -587,6 +588,7 @@ def get_default_programming_qualification_registry() -> ProgrammingQualification
             admitted_nxp_mpc5606bk_programming_routes(catalog),
             admitted_nxp_mpc5602d_programming_routes(catalog),
             admitted_nxp_mpc5604c_programming_routes(catalog),
+            admitted_nxp_mpc5747c_programming_routes(catalog),
         ),
         physical_compatibility=get_default_physical_compatibility_registry(),
         family_ready=get_default_family_ready_registry(),
