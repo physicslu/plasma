@@ -5,6 +5,7 @@ import copy
 import hashlib
 import json
 import unittest
+from unittest.mock import patch
 from collections import Counter
 
 import validate_st_c5_exact_loader_matrix_v1 as m
@@ -27,6 +28,21 @@ class C5ExactLoaderMatrixTests(unittest.TestCase):
         self.assertEqual(self.summary["production_exact_st_icpns"], 4629)
         self.assertEqual(self.summary["production_exact_metadata_missing"], 0)
         self.assertEqual(self.summary["candidate_loader_group_count"], 3)
+
+    def test_unrelated_catalog_growth_does_not_change_c5_records(self) -> None:
+        manifest = json.loads(m.MANIFEST.read_text(encoding="utf-8"))
+        foreign = next(s for s in manifest["sources"] if s["manufacturer"] == "NXP")
+        foreign["row_count"] += 1
+        read_text = m.Path.read_text
+        def with_foreign_growth(path, *args, **kwargs):
+            if path == m.MANIFEST:
+                return json.dumps(manifest)
+            return read_text(path, *args, **kwargs)
+        with patch.object(m.Path, "read_text", with_foreign_growth):
+            records, summary, raw = m.audit()
+        self.assertEqual(records, self.records)
+        self.assertEqual(summary, self.summary)
+        self.assertEqual(raw, self.jsonl)
 
     def test_three_loader_groups_and_139_33_exact_dfp_partition(self) -> None:
         self.assertEqual(self.summary["candidate_group_counts"], {

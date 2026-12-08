@@ -162,65 +162,12 @@ def validate()->dict:
         req(sha(raw)==cfg["sha256"],f"{family}: inverse preimage SHA drift")
         req(len(rewound)==cfg["row_count"],f"{family}: inverse row-count drift")
 
-    # v6.31 is a *historical ST-only* postimage proof. The sole new
-    # vendor admission must be independently locked, then removed solely
-    # from the in-memory replay. Never rewrite the historical receipt.
+    # Preserve the exact ST-only pre/post manifest and all inverse proofs.
+    # The global validator owns unrelated manufacturer source admission.
     live_manifest=json.loads(MANIFEST.read_bytes())
-    # Replay the historical scope without the separately validated S12XE cohort.
-    live_manifest["sources"] = [entry for entry in live_manifest["sources"]
-                       if (entry.get("manufacturer"), entry.get("family"), entry.get("path")) !=
-                       ("NXP", "S12XE", "../research/nxp-s12xe-286-commercial-l1-v1.csv")]
-    live_sources=live_manifest["sources"]
-    req(len(live_sources)==36 and sum(int(s["row_count"]) for s in live_sources)==5885,
-        "current Production scope must remain ST 4629 + NXP 241 + Microchip 122 SAML1X + 893 PIC32MX")
-    req(live_sources[-2]=={
-        "manufacturer":"Microchip","family":"SAML1X",
-        "path":"../research/microchip-saml1x-122-commercial-icpn-v1.csv",
-        "row_count":122,
-        "git_blob_sha":"0eb9c765e78e93686629b17576b122a14dfa60ab",
-        "sha256":"2cc6aefd029edbb6438c300d485d4df8b639f41c099b168f216f31c31165593e",
-    }, "unreviewed Microchip admission changes historical ST replay scope")
-    req(live_sources[-1]=={
-        "manufacturer":"Microchip","family":"PIC32MX",
-        "path":"../research/microchip-pic32mx-893-commercial-l1-v1.csv",
-        "row_count":893,
-        "git_blob_sha":"9eba3e0898a42ef1129a572c5c3a6b0613e01166",
-        "sha256":"b40e11e46230b45f8f6d8a078b9c56666be79495908c200c4d22529ffe1043d8",
-    }, "PIC32MX 893 source pin absent or changed in historical ST replay")
-    req(live_sources[28:31]==[
-        {
-            "manufacturer":"NXP","family":"KL25",
-            "path":"../research/nxp-kl25-commercial-icpn.csv",
-            "row_count":12,
-            "git_blob_sha":"53087e9082445e7948f88e688ecd890b0454d788",
-            "sha256":"73876af1a6344c298dd98559f2ea824362b8ce4935308e7b598d842d537bab95",
-        },
-        {"manufacturer": "NXP","family": "MCX","path": "../research/nxp-mcx-196-commercial-v5.csv","row_count": 196,"git_blob_sha": "688ce427e2b7cf0189d7216884d897734aba49e0","sha256": "0a8986096b8c2c1db4b731c07d4ea4aee313505dd480f7fcda4a73dca8ba6639"},
-        {"manufacturer": "NXP","family": "K32L2","path": "../research/nxp-k32l2-16-commercial-v5.csv","row_count": 16,"git_blob_sha": "6413149e6be0e9af504b644ccceb030d4d851582","sha256": "0228c6a077ea02d868ca53c6f82a8df81cf96d6f6306724852c3614b0b9727e5"},
-    ],"unexpected new NXP source/identity scope in historical ST replay")
-    req(live_sources[31]=={
-        "manufacturer":"NXP","family":"LPC11U6X",
-        "path":"../research/nxp-lpc11u6x-8-commercial-l1-v1.csv",
-        "row_count":8,
-        "git_blob_sha":"7eb882262d6f907022d3aaa4e5bd8c656f641a54",
-        "sha256":"39cf41e7bf67ee076c19ad53c388c3d9b61b556767c1a7b8ec9420cc1542ad77",
-    }, "unreviewed LPC11U6X admission in historical ST replay")
-    new_nxp_admissions = [
-        {"manufacturer":"NXP","family":"LPC81X",
-         "path":"../research/nxp-lpc81x-8-commercial-l1-v1.csv",
-         "row_count":8,
-         "git_blob_sha":"37f4f86ddfd2d0c04555af8629977316e9d1572c",
-         "sha256":"6567f3e85758d1b7073d4d9f6f340849d0e95c20e9d618408e166056608cda87"},
-        {"manufacturer":"NXP","family":"LPC11U2X",
-         "path":"../research/nxp-lpc11u24-1-commercial-l1-v1.csv",
-         "row_count":1,
-         "git_blob_sha":"0298ee4f8dac009588069adfda932efa7960bcdc",
-         "sha256":"ef7dc9ab7f35c5998099ff3eb1245323f74ddabed3b4a574539cf09d36c65abb"},
-    ]
-    req(live_sources[32:34] == new_nxp_admissions,
-        "new NXP LPC81X/LPC11U2X source scope drift in historical ST replay")
     manifest=deepcopy(live_manifest)
-    manifest["sources"]=deepcopy(live_sources[:28])
+    manifest["sources"]=[s for s in live_manifest["sources"]
+                         if s.get("manufacturer")=="STMicroelectronics"]
     rewind_f1_source(manifest)
     rewind_g4_manifest_source(manifest)
     manifest_raw=(json.dumps(manifest,indent=2)+"\n").encode("utf-8")

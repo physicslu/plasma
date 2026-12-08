@@ -76,6 +76,76 @@ class VersionedProviderRegistryTests(unittest.TestCase):
         self.assertEqual(per_family[("STM32H5", "candidate")], 190)
         self.assertEqual(per_family[("STM32C5", "candidate")], 172)
 
+    def test_foreign_manifest_growth_preserves_openocd_projection(self):
+        import csv
+        import hashlib
+        import io
+        import shutil
+        from dataclasses import replace
+        from plasma_web.device_catalog import DeviceCatalog, PRODUCTION_MANIFEST_RELATIVE_PATH
+        from plasma_web import backend_candidate_registry as candidate
+
+        # Test-only identity: exercise the actual manifest/CSV loader.
+        # No production data or vendor qualification is changed.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest_path = root / PRODUCTION_MANIFEST_RELATIVE_PATH
+            original_path = ROOT / PRODUCTION_MANIFEST_RELATIVE_PATH
+            manifest = json.loads(original_path.read_text(encoding="utf-8"))
+            manifest_path.parent.mkdir(parents=True)
+            for entry in manifest["sources"]:
+                source = (original_path.parent / entry["path"]).resolve()
+                dest = (manifest_path.parent / entry["path"]).resolve()
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(source, dest)
+            for rel in ("release/plasma-openocd-engine.json",
+                        "data/device-catalog/research/st-h5-c5-runtime-gap-v1.json",
+                        candidate.H5_FACTS, candidate.C5_CROSSWALK, candidate.C5_DFP_REPORT,
+                        candidate.C5_STATIC_GATE,
+                        "data/device-catalog/research/st-h5-offline-runtime-evidence-v1.json"):
+                dest = root / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(ROOT / rel, dest)
+            sample = next(s for s in manifest["sources"] if s["family"] == "S12XE")
+            with (manifest_path.parent / sample["path"]).open(newline="", encoding="utf-8") as source:
+                reader = csv.DictReader(source)
+                row = next(reader)
+                fields = reader.fieldnames
+            row.update(icpn="SYNTHETIC-ONLY-CATALOG-DELTA", family="SYNTHETIC-ONLY")
+            stream = io.StringIO(newline="")
+            writer = csv.DictWriter(stream, fieldnames=fields, lineterminator=chr(10))
+            writer.writeheader()
+            writer.writerow(row)
+            raw = stream.getvalue().encode()
+            relative = "../research/synthetic-only-catalog-delta.csv"
+            (manifest_path.parent / relative).write_bytes(raw)
+            manifest["sources"].append({
+                "manufacturer": "NXP", "family": "SYNTHETIC-ONLY", "path": relative,
+                "row_count": 1, "sha256": hashlib.sha256(raw).hexdigest(),
+                "git_blob_sha": hashlib.sha1(f"blob {len(raw)}".encode() + bytes([0]) + raw,
+                                              usedforsecurity=False).hexdigest(),
+            })
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            grown = DeviceCatalog.from_manifest(manifest_path)
+            provider = OpenOCDProviderRegistry(grown, root)
+            self.assertEqual(grown.size, self.catalog.size + 1)
+            self.assertEqual(provider.inventory, self.provider.inventory)
+            self.assertEqual(provider.describe("NXP", row["icpn"]), [])
+            for record in self.catalog.records:
+                self.assertEqual(provider.describe(record.vendor, record.identifier),
+                                 self.provider.describe(record.vendor, record.identifier))
+            bad = list(grown.records)
+            bad[0] = replace(bad[0], flash_size="999999 KiB")
+            forged = DeviceCatalog(bad, catalog_id=grown.catalog_id,
+                                   catalog_version=grown.catalog_version,
+                                   status=grown.status, revision_sha256=grown.revision_sha256,
+                                   source_count=grown.source_count)
+            with self.assertRaisesRegex(DeviceCatalogIntegrityError, "matching canonical"):
+                OpenOCDProviderRegistry(forged, root)
+            (manifest_path.parent / relative).write_bytes(raw + bytes([10]))
+            with self.assertRaisesRegex(DeviceCatalogIntegrityError, "Git blob mismatch"):
+                OpenOCDProviderRegistry(grown, root)
+
     def test_upstream_mapped_source_version_not_real_flash_qualification(self):
         record = self.describe("STM32F103C8T6")[0]
         self.assertEqual(record["provider_id"], "plasma-openocd")

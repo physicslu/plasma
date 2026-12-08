@@ -10,7 +10,6 @@ from typing import Any
 
 from .backend_candidate_registry import BackendCandidateRegistry, EXPECTED_C5
 from .device_catalog import DeviceCatalog, DeviceCatalogIntegrityError
-from .microchip_phase1_admission_guard import admitted_microchip_phase1_count
 
 _ST_SOURCE_COMMIT = "c8d973bdad9a6fddb51459eda109b3b95d23b57a"
 _DFP_SOURCE_COMMIT = "a5f65bc64535cfa723e9d25f58d7ce23d0937aed"
@@ -29,33 +28,7 @@ class C5HostLoaderGuard:
     """Inspect an exact C5 research candidate, never generate a flash plan."""
 
     def __init__(self, catalog: DeviceCatalog, registry: BackendCandidateRegistry):
-        from .nxp_s12xe_route_evidence import admitted_nxp_s12xe_programming_routes
-
-        s12xe = sum((r.vendor, r.family) == ("NXP", "S12XE") for r in catalog.records)
-        if s12xe:
-            admitted_nxp_s12xe_programming_routes(catalog)
-        if (catalog.status != "production"
-                or catalog.size != 4870 + admitted_microchip_phase1_count(catalog) + s12xe or
-                sum(r.vendor == "STMicroelectronics" for r in catalog.records) != 4629 or
-                sum(r.vendor == "NXP" and r.family == "KL25" for r in catalog.records) != 12 or
-                sum(r.vendor == "NXP" and r.family == "MCX" and
-                    r.mapping_status == "no_mapping" for r in catalog.records) != 196 or
-                sum(r.vendor == "NXP" and r.family == "K32L2" and
-                    r.mapping_status == "no_mapping" for r in catalog.records) != 16 or
-                sum(r.vendor == "NXP" and r.family == "LPC11U6X" and
-                    r.mapping_status == "mapped" and r.target_config == "tcl/target/lpc11xx.cfg"
-                    for r in catalog.records) != 8 or
-                sum(r.vendor == "NXP" and r.family == "LPC81X" and
-                    r.mapping_status == "mapped" and r.target_config == "tcl/target/lpc8xx.cfg"
-                    for r in catalog.records) != 8 or
-                sum(r.vendor == "NXP" and r.family == "LPC11U2X" and
-                    r.mapping_status == "mapped" and r.target_config == "tcl/target/lpc11xx.cfg"
-                    for r in catalog.records) != 1 or
-                not registry.evidence_available or registry.size != 362 or
-                catalog.revision_sha256 != registry.catalog_revision_sha256):
-            raise DeviceCatalogIntegrityError(
-                "C5 loader guard requires source-locked matching Production registry"
-            )
+        registry.require_matching_family(catalog, "STM32C5")
         self._catalog = catalog
         self._registry = registry
 
