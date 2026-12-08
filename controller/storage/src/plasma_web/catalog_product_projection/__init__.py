@@ -12,7 +12,7 @@ import re
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
-from .device_catalog import DeviceCatalogIntegrityError, DeviceCatalogRecord
+from ..device_catalog import DeviceCatalogIntegrityError, DeviceCatalogRecord
 
 
 _LEVEL_STATES = ("DISCOVERED", "PROGRAMMING_CANDIDATE", "PROGRAMMABLE", "PLASMA_VERIFIED")

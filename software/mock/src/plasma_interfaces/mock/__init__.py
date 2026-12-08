@@ -17,8 +17,8 @@ from plasma_core.mock_profile_io import mock_profile_from_dict
 from plasma_core.models import ExecutionImageRef, JobRequest
 from plasma_opf.profile_v2 import DEFAULT_FINALIZATION, SINGLE_SESSION_PROCEDURES
 
-from .base import BaseInterface, ProgressCallback
-from .runtime_context import RuntimeJobContext
+from ..base import BaseInterface, ProgressCallback
+from ..runtime_context import RuntimeJobContext
 
 
 OPERATION_ERRORS = {

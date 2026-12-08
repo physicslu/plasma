@@ -4,7 +4,7 @@ import hashlib
 import random
 from dataclasses import dataclass
 
-from .errors import ErrorCode, PlasmaError
+from ..errors import ErrorCode, PlasmaError
 
 
 @dataclass(frozen=True, slots=True)

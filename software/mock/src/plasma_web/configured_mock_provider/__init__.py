@@ -10,7 +10,7 @@ from plasma_core.assets import ProgrammingAssetFormat, ProgrammingAssetType
 from plasma_core.config import PlasmaConfig, load_config
 from plasma_core.errors import ErrorCode, PlasmaError
 
-from .engineering_targets import MockEngineeringPPUProvider, MockPPUSpec
+from ..engineering_targets import MockEngineeringPPUProvider, MockPPUSpec
 
 
 DEFAULT_MOCK_FLASH_SIZE_BYTES = 256 * 1024

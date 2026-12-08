@@ -76,7 +76,7 @@ jobs:
         run: git diff --check HEAD^1 HEAD
       - name: Validate cross-manufacturer promotion framework
         env:
-          PYTHONPATH: software/python
+          PYTHONPATH: software/python:controller/storage/src:software/mock/src
         run: |
           python -m py_compile \
             software/python/plasma_web/catalog_promotion_framework.py \
@@ -98,7 +98,7 @@ jobs:
           python scripts/ci/catalog-family-delta.py parity --base "$BASE_SHA"
       - name: Emit deterministic coverage and blocker report
         env:
-          PYTHONPATH: software/python
+          PYTHONPATH: software/python:controller/storage/src:software/mock/src
         run: |
           python -m plasma_web.catalog_promotion_framework > catalog-promotion-report.json
           cat catalog-promotion-report.json

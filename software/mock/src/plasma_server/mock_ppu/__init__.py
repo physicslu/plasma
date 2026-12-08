@@ -34,7 +34,7 @@ from urllib.request import Request, urlopen
 
 import yaml
 
-from . import mock_resources
+from .. import mock_resources
 
 DEFAULT_ALIAS = "mock-ppu-01"
 DEFAULT_SITES = 8
@@ -611,7 +611,3 @@ def main(argv: list[str] | None = None) -> int:
         socket_dir=None if args.socket_dir is None else args.socket_dir.resolve())
     return serve(spec, args.manager_url, log_dir=args.log_dir,
                  register_timeout_s=args.register_timeout_s, fleet_size=args.fleet_size)
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

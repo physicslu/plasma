@@ -13,6 +13,14 @@ python -m pip install -e '.[dev]'
 python -m pytest -q
 ```
 
+上述命令從 `software/python/` 執行，pytest 會依 manifest 同時收集原 `tests/` 與 `../../controller/manager/tests/`。從 Repository 根目錄重跑既有 general CI 選擇：
+
+```bash
+python -m pytest -c software/python/pyproject.toml -q software/python/tests controller/manager/tests --plasma-ci-suite=general
+```
+
+僅指定舊 `software/python/tests/` 的 targeted 命令不包含已搬移的 Manager 測試；完整驗收必須使用兩個根目錄。
+
 判定基準是 exit code `0` 且沒有 failed/error；測試數量不是 contract。
 
 ## 2. 核心測試 contract

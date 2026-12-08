@@ -1,5 +1,10 @@
 """Async Plasma server and local Programming Site scheduler."""
 
+from pkgutil import extend_path
+
+# Preserve public exports while composing explicitly mapped shared Mock children.
+__path__ = extend_path(__path__, __name__)
+
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:

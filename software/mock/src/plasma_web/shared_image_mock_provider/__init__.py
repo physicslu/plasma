@@ -3,8 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from .engineering_targets import MockEngineeringPPUProvider
-from .mock_runtime_settings import MockRuntimeSettingsController
+from ..engineering_targets import MockEngineeringPPUProvider
+from ..mock_runtime_settings import MockRuntimeSettingsController
 
 
 class SharedImageMockEngineeringPPUProvider(MockEngineeringPPUProvider):
