@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from .device_catalog import DeviceCatalog, DeviceCatalogIntegrityError, get_default_device_catalog
+from .device_catalog import verify_family_catalog_source
 from .runtime_evidence_root import default_runtime_evidence_root, source_files_available
 
 VENDOR = "STMicroelectronics"
@@ -94,8 +95,9 @@ class Stm32F2QualificationProvider:
                  "Unified Engine identity drift")
         _require(lock["qualification_packet"] == {"path": PACKET, "sha256": _sha(root, PACKET)},
                  "qualification packet hash")
-        _require(packet["baseline_manifest_sha256"] == _sha(root, MANIFEST)
-                 and packet["canonical_catalog_sha256"] == _sha(root, CATALOG),
+        verify_family_catalog_source(root, MANIFEST, CATALOG, VENDOR, "STM32F2",
+                                     packet["canonical_catalog_sha256"])
+        _require(packet["canonical_catalog_sha256"] == _sha(root, CATALOG),
                  "canonical inventory hash")
         _require(packet["status"] == "reviewed_source_only"
                  and packet["reviewed_operation_scope"] == list(OPERATIONS)

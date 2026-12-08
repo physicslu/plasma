@@ -9,6 +9,7 @@ only, never a device result.
 from __future__ import annotations
 
 import json
+import shutil
 
 import pytest
 
@@ -20,6 +21,7 @@ from .test_bundle_programming_workflow import (
     ALIAS, FakeCoordinator, FakeGateway, OPS_RESOURCE_SHA, READ_BODY, image, make, ops_body,
     ops_workflow,
 )
+from .test_manager_journal_serialization import log_snapshot, store_journal, stored_journal
 
 FULL = ["erase", "program", "verify"]
 UNRECORDED = "0" * 32
@@ -195,7 +197,9 @@ def test_a_journal_write_failure_at_start_spawns_nothing_and_never_reads_as_runn
 def test_missing_journal_or_unrecorded_start_is_unknown_never_not_accepted(tmp_path):
     workflow, coord, gateway = ops_workflow(tmp_path)
     planned = lost_read_start(workflow)
-    (tmp_path / "runs.json").unlink()
+    # The whole production log is lost (no migration marker says it existed).
+    workflow.production_log.close()
+    shutil.rmtree(tmp_path / "production-log")
     restarted, _c, _g = make(tmp_path, coordinator=coord, gateway=gateway)
     for start_id in (planned["plan_id"], UNRECORDED):
         view = rec(restarted, start_id)
@@ -209,15 +213,17 @@ def test_corrupt_journal_refuses_to_start_the_manager_workflow(tmp_path, content
     workflow, coord, gateway = ops_workflow(tmp_path)
     lost_read_start(workflow)
     (tmp_path / "runs.json").write_text(content)
-    with pytest.raises(RuntimeError):
+    # A journal file is never read (production log only): it refuses start-up.
+    with pytest.raises(RuntimeError, match="PRODUCTION_LOG_LEGACY_STATE"):
         make(tmp_path, coordinator=coord, gateway=gateway)
+    assert (tmp_path / "runs.json").read_text() == content
 
 
 def edit_journal(tmp_path, mutate):
     path = tmp_path / "runs.json"
-    data = json.loads(path.read_text())
+    data = stored_journal(path)
     mutate(data)
-    path.write_text(json.dumps(data))
+    store_journal(path, data)
 
 
 @pytest.mark.parametrize("mutate, reason", [
@@ -279,7 +285,7 @@ def test_reconciliation_names_no_ppu_and_refuses_no_caller(tmp_path):
 def test_reconciliation_is_read_only_and_never_contacts_the_ppu(tmp_path):
     workflow, _c, gateway = ops_workflow(tmp_path, post_raises=True)
     planned = lost_read_start(workflow)
-    journal = (tmp_path / "runs.json").read_bytes()
+    journal = log_snapshot(tmp_path)
     posts = len(gateway.posts)
     calls: list = []
     real = gateway.relay
@@ -288,7 +294,7 @@ def test_reconciliation_is_read_only_and_never_contacts_the_ppu(tmp_path):
         for _ in range(20):
             rec(workflow, start_id)
     assert calls == [] and len(gateway.posts) == posts
-    assert (tmp_path / "runs.json").read_bytes() == journal
+    assert log_snapshot(tmp_path) == journal
     assert len(workflow._runs) == 1 and not next(iter(workflow._runs.values())).acknowledged
 
 
@@ -387,7 +393,7 @@ def test_batch_start_id_is_issued_by_the_manager_and_admits_exactly_one_batch(tm
             start_batch(batches, {**ops_body(FULL), "start_id": bad})
         assert caught.value.code == "programming_start_not_startable"
     assert len(gateway.posts) == 1
-    assert len(json.loads((tmp_path / "batches.json").read_text())["batches"]) == 1
+    assert len(stored_journal((tmp_path / "batches.json"))["batches"]) == 1
 
 
 def test_a_batch_without_a_start_id_is_refused_and_submits_nothing(tmp_path):
@@ -446,7 +452,7 @@ def test_batch_admitted_but_its_record_is_gone_is_unknown(tmp_path):
     batches, workflow, gateway = batch_rig(tmp_path)
     start_id = issue(workflow)
     start_batch(batches, {**ops_body(FULL), "start_id": start_id})
-    (tmp_path / "batches.json").unlink()
+    store_journal(tmp_path / "batches.json", {"batches": []})   # the Batch record is gone
     coord = FakeCoordinator(active_sha="e" * 64)
     workflow2, _c, _g = make(tmp_path, coordinator=coord, gateway=gateway)
     batches2 = ProgrammingBatchCoordinator(workflow2, journal_path=tmp_path / "batches.json")
@@ -500,6 +506,7 @@ def _rig_with_manager_file_names(tmp_path):
                           resource_for=lambda _a: OPS_RESOURCE_SHA)
     workflow, _c, _g = make(tmp_path, coordinator=coord, gateway=gateway, journal=False)
     workflow.journal_path = tmp_path / "bundle-programming-runs.json"
+    workflow._load_journal()
     batches = ProgrammingBatchCoordinator(
         workflow, journal_path=tmp_path / "programming-batches.json", sleep=lambda _s: None,
         spawn=lambda target: target(), poll_interval_s=0.0)
@@ -507,8 +514,8 @@ def _rig_with_manager_file_names(tmp_path):
 
 
 def _consumed_starts_have_their_records(tmp_path):
-    runs = json.loads((tmp_path / "bundle-programming-runs.json").read_text())
-    batches = json.loads((tmp_path / "programming-batches.json").read_text())["batches"]
+    runs = stored_journal((tmp_path / "bundle-programming-runs.json"))
+    batches = stored_journal((tmp_path / "programming-batches.json"))["batches"]
     batch_ids = {b["batch_id"] for b in batches}
     run_ids = {r["run_id"] for r in runs["runs"]}
     consumed = [s for s in runs["starts"] if s["state"] == "CONSUMED"]
@@ -566,8 +573,8 @@ def test_a_consumed_start_whose_record_vanished_unexpectedly_still_blocks_prefli
     record that is merely missing keeps its start and stays fail-closed."""
     batches, workflow, _coord, _gateway = _rig_with_manager_file_names(tmp_path)
     start_batch(batches, {**ops_body(FULL), "start_id": issue(workflow)})
-    (tmp_path / "programming-batches.json").write_text(
-        json.dumps({"schema": "plasma.manager.programming-batch-journal.v2", "batches": []}))
+    store_journal(tmp_path / "programming-batches.json",
+                  {"schema": "plasma.manager.programming-batch-journal.v2", "batches": []})
     preflight = _preflight()
     monkeypatch.setattr(preflight, "http_json", lambda url: batches.reconcile_start(
         url.rsplit("/", 1)[1]))

@@ -167,6 +167,7 @@
     {"source": "scripts/build-plasma-openocd.sh", "component": "tools.build.openocd"},
     {"source": "scripts/build-z2-python-runtime.sh", "component": "tools.build.cpython"},
     {"source": "scripts/ci-environment-fingerprint.py", "component": "tools.diagnostics"},
+    {"source": "scripts/ci/catalog-family-delta.py", "component": "catalog.tools"},
     {"source": "scripts/ci/component-artifact-cache.py", "component": "ci"},
     {"source": "scripts/ci/device-catalog-production-invariants.py", "component": "catalog.tools"},
     {"source": "scripts/ci/device-catalog-trigger-governance.py", "component": "catalog.tools"},

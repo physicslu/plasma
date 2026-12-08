@@ -172,8 +172,21 @@ export type Counters = {
   reconciles: string[];
   voids: string[];
   requests: string[];
+  /** Programming / Manager state writes. Operator-log appends are counted apart. */
   mutations: string[];
+  /** Browser-reported Console events the mock production log accepted. */
+  operatorEvents: Array<{ mode: string; event: string; ppu_alias: string; detail: string }>;
 };
+
+// The Manager's allowlist (production_log.operator_event): it, not the
+// browser, assigns category and severity.
+const OPERATOR_EVENTS: Record<string, [string, string]> = {
+  TARGET_SELECTED: ["USR", "INFO"], IC_SELECTED: ["USR", "INFO"], SOURCE_SELECTED: ["USR", "INFO"],
+  IMAGE_SELECTED: ["USR", "INFO"], OPERATIONS_SELECTED: ["USR", "INFO"], SITES_SELECTED: ["USR", "INFO"],
+  PRODUCTION_SET: ["USR", "INFO"], STATUS_LOST: ["NET", "WARN"], STATUS_RESTORED: ["NET", "INFO"],
+  READ_SAVED: ["DAT", "INFO"], READ_SAVE_FAILED: ["SYS", "WARN"],
+};
+const OPERATOR_EVENT_PATH = "/api/manager/programming/production-log/operator-events";
 
 const json = (body: unknown, status = 200) => ({ status, contentType: "application/json", body: JSON.stringify(body) });
 const hex32 = (n: number) => n.toString(16).padStart(32, "0");
@@ -214,7 +227,7 @@ export async function mockManager(page: Page, options: {
   profileConflict?: boolean;
 } = {}) {
   const ppus = options.ppus ?? [Z2];
-  const counters: Counters = { plans: [], starts: [], downloads: [], batches: [], stops: [], jobs: [], polls: 0, acks: 0, issued: [], reconciles: [], voids: [], requests: [], mutations: [] };
+  const counters: Counters = { plans: [], starts: [], downloads: [], batches: [], stops: [], jobs: [], polls: 0, acks: 0, issued: [], reconciles: [], voids: [], requests: [], mutations: [], operatorEvents: [] };
   // Journalled start admissions, as the Manager keeps them.
   // A Batch start is issued under no PPU: it gets one only when a Target Set
   // is admitted with it (PR-C, ADR 5.8).
@@ -231,7 +244,28 @@ export async function mockManager(page: Page, options: {
     const url = new URL(request.url());
     if (!url.pathname.startsWith("/api/")) return;
     counters.requests.push(`${request.method()} ${url.pathname}`);
-    if (request.method() !== "GET") counters.mutations.push(`${request.method()} ${url.pathname}`);
+    if (request.method() !== "GET" && url.pathname !== OPERATOR_EVENT_PATH) counters.mutations.push(`${request.method()} ${url.pathname}`);
+  });
+
+  // The Controller production log: the Console's persisted event feed.
+  const logEvents: Array<{ seq: number; at: string; category: string; severity: string; message: string }> = [];
+  await page.route(/\/api\/manager\/programming\/production-log\/events\?/, r => {
+    const after = Number(new URL(r.request().url()).searchParams.get("after") ?? 0);
+    const events = logEvents.filter(event => event.seq > after);
+    return r.fulfill(json({ events, last_seq: logEvents.length, next_after: logEvents.length,
+      active_file: "20261207_000000.jsonl", failure: null }));
+  });
+  await page.route(/\/api\/manager\/programming\/production-log\/operator-events\?/, r => {
+    const body = r.request().postDataJSON() as Counters["operatorEvents"][number];
+    const mapped = OPERATOR_EVENTS[body?.event];
+    const alias = new URL(r.request().url()).searchParams.get("ppu_alias");
+    if (!mapped || body.ppu_alias !== alias || !body.detail) {
+      return r.fulfill(json({ ok: false, error: { code: "invalid_operator_event", message: "invalid operator event" } }, 400));
+    }
+    counters.operatorEvents.push(body);
+    logEvents.push({ seq: logEvents.length + 1, at: new Date().toISOString(),
+      category: mapped[0], severity: mapped[1], message: body.detail });
+    return r.fulfill(json({ seq: logEvents.length }));
   });
 
   await page.route("**/api/manager/ppu", r => r.fulfill(json({ ok: true, managed: true, configured: true, ppu_alias: ppus[0]?.alias ?? "z2" })));

@@ -13,6 +13,8 @@ import csv
 import hashlib
 import io
 import json
+import re
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -69,27 +71,6 @@ def _production_snapshot(manifest_path: Path) -> tuple[int, set[tuple[str, str]]
     manifest = _read_json(manifest_path)
     family_counts: dict[str, int] = {}
     bases: set[tuple[str, str]] = set()
-
-    # PRESTATE_MANIFEST is an immutable historical transaction snapshot.
-    # Its relative source paths point at canonical files that legitimately grow
-    # later, so replay must use the frozen manifest declarations rather than
-    # dereferencing today's files.
-    if manifest_path.resolve() == PRESTATE_MANIFEST.resolve():
-        for source in manifest.get("sources", []):
-            if not isinstance(source, dict):
-                raise RuntimeError("historical Production source must be object")
-            family = source.get("family")
-            declared = source.get("row_count")
-            if not isinstance(family, str) or not isinstance(declared, int):
-                raise RuntimeError("historical Production source identity/count invalid")
-            if family in family_counts:
-                raise RuntimeError(f"{family}: duplicate historical Production source")
-            family_counts[family] = declared
-        exact = sum(family_counts.values())
-        if exact != EXPECTED_PRESTATE[0] or len(family_counts) != EXPECTED_PRESTATE[2]:
-            raise RuntimeError("L4.5 historical Production prestate aggregate drifted")
-        bases = {("__historical_prestate__", str(i)) for i in range(EXPECTED_PRESTATE[1])}
-        return exact, bases, family_counts
     for source in manifest.get("sources", []):
         if not isinstance(source, dict):
             raise RuntimeError("Production manifest source must be object")
@@ -97,10 +78,26 @@ def _production_snapshot(manifest_path: Path) -> tuple[int, set[tuple[str, str]]
         path_value = source.get("path")
         if not isinstance(family, str) or not isinstance(path_value, str):
             raise RuntimeError("Production manifest source identity is incomplete")
-        path = (manifest_path.parent / path_value).resolve()
-        data = path.read_bytes()
-        with path.open(newline="", encoding="utf-8") as handle:
-            rows = list(csv.DictReader(handle))
+        if manifest_path.resolve() == PRESTATE_MANIFEST.resolve():
+            # Replay the immutable historical transaction, not mutable live CSV paths.
+            # The frozen manifest is separately bound by its original SHA-256 and Git blob.
+            if (file_sha256(PRESTATE_MANIFEST) != EXPECTED_PRESTATE_MANIFEST_SHA256
+                    or _git_blob_sha(PRESTATE_MANIFEST.read_bytes()) != EXPECTED_PRESTATE_MANIFEST_BLOB):
+                raise RuntimeError("L4.5 frozen Production prestate drifted")
+            blob = source.get("git_blob_sha")
+            if not isinstance(blob, str) or not re.fullmatch(r"[0-9a-f]{40}", blob):
+                raise RuntimeError(f"{family}: invalid historical source Git blob")
+            try:
+                data = subprocess.run(
+                    ["git", "cat-file", "blob", blob], cwd=HERE,
+                    check=True, capture_output=True, timeout=30,
+                ).stdout
+            except (OSError, subprocess.SubprocessError) as exc:
+                raise RuntimeError(f"{family}: locked historical source unavailable; use full Git history") from exc
+        else:
+            path = (manifest_path.parent / path_value).resolve()
+            data = path.read_bytes()
+        rows = list(csv.DictReader(io.StringIO(data.decode("utf-8"), newline="")))
         if len(rows) != source.get("row_count"):
             raise RuntimeError(f"{family}: manifest row_count mismatch")
         if hashlib.sha256(data).hexdigest() != source.get("sha256"):

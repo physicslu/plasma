@@ -58,45 +58,18 @@ def get_catalog() -> tuple[list[dict[str, str]], dict]:
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
     ensure(manifest.get("schema_version") == 1 and manifest.get("status") == "production",
            "Production manifest must remain schema 1")
-    # Replay the historical scope without the separately validated S12XE and MPC5604C cohorts.
-    manifest["sources"] = [entry for entry in manifest["sources"]
-                       if (entry.get("manufacturer"), entry.get("family"), entry.get("path")) not in {
-                           ("NXP", "S12XE", "../research/nxp-s12xe-286-commercial-l1-v1.csv"),
-                           ("NXP", "MPC5604C", "../research/nxp-mpc5604c-16-commercial-l1-v1.csv"),
-                       }]
+    # Only the exact C5 cohort participates in the loader crosswalk.
+    # Full Catalog identity/digest checks are owned by global validation.
     sources = manifest["sources"]
-    # Historical ST C5 evidence remains bound to the original 28 ST
-    # sources. One separately vetted KL25 source may be appended without
-    # changing the ST C5 identity/loader matrix.
-    st_sources = [s for s in sources if s.get("manufacturer") == "STMicroelectronics"]
-    nxp_sources = [s for s in sources if s.get("manufacturer") == "NXP"]
-    microchip = [s for s in sources if s.get("manufacturer") == "Microchip"]
-    ensure(len(st_sources) == 28 and sum(s["row_count"] for s in st_sources) == 4629
-           and [(s["family"], s["row_count"]) for s in nxp_sources] ==
-               [("KL25",12),("MCX",196),("K32L2",16),("LPC11U6X",8),("LPC81X",8),("LPC11U2X",1)]
-           and len(sources)==36 and sum(s["row_count"] for s in sources)==5885
-           and microchip==[{
-               "manufacturer":"Microchip","family":"SAML1X",
-               "path":"../research/microchip-saml1x-122-commercial-icpn-v1.csv",
-               "row_count":122,
-               "git_blob_sha":"0eb9c765e78e93686629b17576b122a14dfa60ab",
-               "sha256":"2cc6aefd029edbb6438c300d485d4df8b639f41c099b168f216f31c31165593e",
-           },{
-               "manufacturer":"Microchip","family":"PIC32MX",
-               "path":"../research/microchip-pic32mx-893-commercial-l1-v1.csv",
-               "row_count":893,
-               "git_blob_sha":"9eba3e0898a42ef1129a572c5c3a6b0613e01166",
-               "sha256":"b40e11e46230b45f8f6d8a078b9c56666be79495908c200c4d22529ffe1043d8",
-           }]
-           and all(s["manufacturer"]=="STMicroelectronics" for s in sources[:28]),
-           "Production ST+C5 and bounded NXP six-source baseline drift")
     c5 = [s for s in sources if s.get("manufacturer") == "STMicroelectronics"
           and s.get("family") == "STM32C5"]
     ensure(len(c5) == 1 and c5[0]["path"] == CSV_REL and c5[0]["row_count"] == 172,
            "canonical C5 Production source mismatch")
     raw = (MANIFEST.parent / CSV_REL).read_bytes()
-    ensure(hashlib.sha256(raw).hexdigest() == c5[0]["sha256"] and
-           blob_sha(raw) == c5[0]["git_blob_sha"], "Production C5 catalog SHA/blob mismatch")
+    ensure(hashlib.sha256(raw).hexdigest() == c5[0]["sha256"] ==
+           "23ab7db39a1ebc8d1c4d4f90f042d695e77533f35206454a737d9dfd31579069" and
+           blob_sha(raw) == c5[0]["git_blob_sha"] ==
+           "1e0559ded8cde86a210097d9bcfce34708978e5c", "Production C5 catalog SHA/blob mismatch")
     rows = list(csv.DictReader(io.StringIO(raw.decode("utf-8"))))
     ensure(len(rows) == 172 and len({r["icpn"] for r in rows}) == 172,
            "current C5 exact identities invalid")
@@ -109,7 +82,7 @@ def source_authority() -> tuple[dict, dict, dict]:
     # v0.9 is a historical source ledger. Its validate() transitively asserts
     # the superseded ST Production 2683-exact/23-source state and CANNOT be
     # replayed as a current baseline. Reuse immutable source facts/row checks
-    # here while get_catalog() independently locks today's 4629/172 snapshot.
+    # here while get_catalog() independently locks the exact 172-row C5 snapshot.
     dfp = json.loads(DFP_REPORT.read_text(encoding="utf-8"))
     fork = json.loads(FORK_REPORT.read_text(encoding="utf-8"))
     ensure(dfp["record_state"] == "RESEARCH_ONLY_NOT_PRODUCTION_ADMISSION" and
@@ -257,7 +230,10 @@ def audit() -> tuple[list[dict], dict, bytes]:
         "schema_version": 1,
         "audit_id": "st-c5-exact-loader-readiness-matrix-v1",
         "status": "RESEARCH_ONLY_NOT_EXECUTABLE",
-        "production_exact_st_icpns": 4629,
+        # Informational current ST population; not a loader admission condition.
+        "production_exact_st_icpns": sum(s["row_count"] for s in
+            json.loads(MANIFEST.read_text(encoding="utf-8"))["sources"]
+            if s.get("manufacturer") == "STMicroelectronics"),
         "production_c5_exact_icpns": len(records),
         "dfp_exact_dvariant_present": 139,
         "dfp_exact_dvariant_missing": 33,

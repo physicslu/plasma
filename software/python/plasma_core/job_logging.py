@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import hashlib
 import os
 import shutil
 import threading
@@ -82,71 +81,6 @@ def replay_expired(root: Path, job_id: str) -> bool:
     stamp = job_id_timestamp(job_id)
     return (stamp is not None and not (root / job_id).exists()
             and stamp < read_replay_floor(root))
-
-
-_controller_archive_lock = threading.RLock()
-
-
-def append_controller_record(root: Path, record: dict[str, Any], *, at: str | None = None) -> str:
-    """Append one daily production record and text log using the shared durable path."""
-    with _controller_archive_lock:
-        return _append_controller_record_locked(root, record, at)
-
-
-def _append_controller_record_locked(root: Path, record: dict[str, Any], at: str | None) -> str:
-    timestamp = record.get("settled_at") or record.get("finished_at") or record.get("at") or at or iso_now()
-    day = datetime.fromisoformat(str(timestamp)).date().isoformat()
-    raw = json.dumps(record, sort_keys=True)
-    record_id = hashlib.sha256(raw.encode()).hexdigest()
-    entry = {**record, "record_id": record_id}
-    lines = {
-        root / "records" / f"{day}.jsonl": json.dumps(entry, sort_keys=True) + "\n",
-        root / "logs" / f"{day}.log": (
-            f"{iso_now()} {record_id} " + json.dumps({key: record.get(key) for key in (
-                "type", "batch_id", "ppu_alias", "site_id", "outcome", "reason")},
-                sort_keys=True) + "\n"),
-    }
-    for path, line in lines.items():
-        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        # Repair a crash between the record and log appends idempotently.
-        if path.exists():
-            with path.open("rb") as stream:
-                end = stream.seek(0, os.SEEK_END)
-                suffix = b""
-                position = end
-                while position:
-                    start = max(0, position - 65536)
-                    stream.seek(start)
-                    suffix = stream.read(position - start) + suffix
-                    position = start
-                    if not suffix.endswith(b"\n"):
-                        break  # torn append: write a complete replacement below
-                    boundary = suffix[:-1].rfind(b"\n")
-                    if boundary >= 0 or position == 0:
-                        if record_id.encode() in suffix[boundary + 1:]:
-                            suffix = b"duplicate"
-                        break
-                if suffix == b"duplicate":
-                    continue
-        created = not path.exists()
-        fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o600)
-        end = os.fstat(fd).st_size
-        if end and os.pread(fd, 1, end - 1) != b"\n":
-            line = "\n" + line
-        with os.fdopen(fd, "w") as stream:
-            stream.write(line)
-            stream.flush()
-            os.fsync(stream.fileno())
-        if created:
-            # Only a new day file adds a directory entry; an append to an
-            # existing file is durable with the file fsync alone.
-            directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
-            try:
-                os.fsync(directory)
-            finally:
-                os.close(directory)
-
-    return record_id
 
 
 class ServerEventLogger:
