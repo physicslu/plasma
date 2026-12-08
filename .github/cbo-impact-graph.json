@@ -110,15 +110,21 @@
     "CATALOG_RESEARCH": {
       "ic-support-validation.yml": [
         "validate-ai-ic-support-research",
-        "unified-engine-software-qualification",
         "verify-official-source-lock"
+      ],
+      "openocd-route-qualification.yml": [
+        "route-plan",
+        "unified-engine-software-qualification"
       ]
     },
     "PROGRAMMING_PROFILE": {
       "ic-support-validation.yml": [
         "validate-ai-ic-support-research",
-        "unified-engine-software-qualification",
         "verify-official-source-lock"
+      ],
+      "openocd-route-qualification.yml": [
+        "route-plan",
+        "unified-engine-software-qualification"
       ]
     },
     "ENGINE": {
