@@ -123,7 +123,7 @@ class Path2OperatorCLI(unittest.TestCase):
                 source = root / "scripts/plasmactl"
                 source.parent.mkdir(parents=True)
                 source.write_text("#!/usr/bin/env bash\nexit 0\n")
-                deploy_tree = root / "worktrees/path2-deploy"
+                deploy_tree = root / "worktrees/deploy"
                 owner_command = argv[1] == "local-control-station"
                 executor = Mock(return_value=subprocess.CompletedProcess(
                     args=[], returncode=0, stdout=b"mock\n", stderr=b""))
@@ -197,7 +197,7 @@ class Path2OperatorCLI(unittest.TestCase):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as td:
                 root = Path(td).resolve()
                 upstream, owner = root / "upstream", root / "owner"
-                worktree = root / "worktrees" / "path2-deploy"
+                worktree = root / "worktrees" / "deploy"
                 worktree.parent.mkdir()
                 def git(path, *args):
                     return subprocess.check_output(
