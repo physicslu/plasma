@@ -17236,5 +17236,134 @@
       "promoted_l2": 0,
       "runtime_execution_authorized": false
     }
+  },
+  "native_single_bank_direct_write_review": {
+    "status": "SOURCE_REVIEW_ONLY_L1_RETAINED",
+    "scope": "17 previously bound non-SMPS H723/H730/H733 exact ICPNs, DEV_ID 0x483; main Flash only",
+    "upstream_commit": "5088db4c9154ca833c6d558381074b33672e127a",
+    "sources": {
+      "cfg": {
+        "path": "tcl/target/stm32h7x.cfg",
+        "git_blob": "9da421f271d96cf665b27faa930df3306cdd8844",
+        "facts": "WORKAREASIZE override precedes target creation; default 0x10000; CPU0 work area 0x20000000; DUAL_BANK and DUAL_CORE default to 0. Default adapter speed 4000 is not a manufacturer limit."
+      },
+      "driver": {
+        "path": "src/flash/nor/stm32h7x.c",
+        "git_blob": "c91ab51602e192016d69a1ceff018dc1db481738",
+        "lines": [
+          [
+            77,
+            115
+          ],
+          [
+            273,
+            289
+          ],
+          [
+            382,
+            416
+          ],
+          [
+            419,
+            448
+          ],
+          [
+            485,
+            488
+          ],
+          [
+            583,
+            637
+          ],
+          [
+            692,
+            704
+          ],
+          [
+            778,
+            854
+          ]
+        ]
+      },
+      "allocator": {
+        "path": "src/target/target.c",
+        "git_blob": "b1e28f0087ff5c94b2c77faebb7607705338777f",
+        "lines": [
+          2018,
+          2126
+        ]
+      },
+      "manual": {
+        "document": "RM0468",
+        "revision": 3,
+        "url": "https://www.st.com/resource/en/reference_manual/rm0468-stm32h723733-stm32h725735-and-stm32h730-value-line-advanced-armbased-32bit-mcus-stmicroelectronics.pdf",
+        "pages": [
+          163,
+          166,
+          200
+        ],
+        "evidence": "Indexed text corroborates QW as queue-completion indication, WBNE as partial write buffer, sector erase sequence and SR bit positions. Screenshot requests failed; no new rendered-page claim. Reuse existing independently observed byte/cover receipt."
+      }
+    },
+    "candidate_configuration": {
+      "work_area_size": 0,
+      "dual_bank": 0,
+      "dual_core": 0,
+      "program_word_bytes": 32,
+      "program_psize": 3,
+      "program_parallelism_bits": 64,
+      "program_cr": 50,
+      "erase_psize": 3,
+      "sector_bytes": 131072,
+      "flash_size_register": "0x1FF1E880",
+      "max_flash_kib": 1024
+    },
+    "path_reasoning": {
+      "positive_loader_size_bytes": 108,
+      "zero_work_area_rejects_positive_allocation": true,
+      "allocation_precedes_target_code_write": true,
+      "resource_unavailable_selects_direct_fallback": true,
+      "other_block_failure_does_not_select_fallback": true,
+      "direct_write_polls_qw_after_word": true,
+      "initial_qw_read_before_first_cr_mutation_explicit": false,
+      "cleanup_lock_after_status_error_or_timeout": true,
+      "cleanup_lock_requires_observed_idle": false,
+      "physical_direct_path_observed": false,
+      "installed_runtime_enforcement_observed": false
+    },
+    "status_bits": {
+      "bsy": 0,
+      "wbne": 1,
+      "qw": 2
+    },
+    "remaining": [
+      "Bound initial controller idle and protection checks; a halted core is not proof of idle.",
+      "A zero work area avoids target SRAM loader allocation but not FLASH_CR cleanup after communication failure or QW timeout. Do not infer safe recovery or automatic replay.",
+      "Confirm actual direct-path configuration/operation boundary and electrical preconditions. No new runtime or Engine changes authorized."
+    ],
+    "disposition": {
+      "exact_icpns": [
+        "STM32H723VEH6",
+        "STM32H723VET6",
+        "STM32H723VET6TR",
+        "STM32H723VGH6",
+        "STM32H723VGT6",
+        "STM32H723ZEI6",
+        "STM32H723ZET6",
+        "STM32H723ZGI6",
+        "STM32H723ZGT6",
+        "STM32H730VBH6",
+        "STM32H730VBT6",
+        "STM32H730ZBI6",
+        "STM32H730ZBT6",
+        "STM32H733VGH6",
+        "STM32H733VGT6",
+        "STM32H733ZGI6",
+        "STM32H733ZGT6"
+      ],
+      "promoted_l2": 0,
+      "promoted_l3": 0,
+      "runtime_execution_authorized": false
+    }
   }
 }

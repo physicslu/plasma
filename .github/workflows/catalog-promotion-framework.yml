@@ -14,10 +14,9 @@ on:
       - "software/python/tests/test_catalog_promotion_framework.py"
       - "software/python/tests/test_nxp_kl25_current_provider_candidate_v1.py"
       - "software/python/tests/test_nxp_kl25_source_review_v2.py"
-      - "software/python/tests/test_nxp_lpc11u6x_l1_admission_v1.py"
-      - "software/python/tests/test_nxp_lpc81x_lpc11u24_l1_admission_v1.py"
-      - "software/python/tests/test_nxp_s12xe_l1_admission.py"
-      - "software/python/plasma_web/nxp_s12xe_route_evidence.py"
+      - "software/python/tests/test_nxp_*_l1_admission*.py"
+      - "software/python/tests/catalog_admission_expectations.py"
+      - "software/python/plasma_web/nxp_*_route_evidence.py"
       - "data/device-catalog/production/**"
       - "data/device-catalog/research/**"
       - "release/plasma-openocd-engine.json"
@@ -37,10 +36,9 @@ on:
       - "software/python/tests/test_catalog_promotion_framework.py"
       - "software/python/tests/test_nxp_kl25_current_provider_candidate_v1.py"
       - "software/python/tests/test_nxp_kl25_source_review_v2.py"
-      - "software/python/tests/test_nxp_lpc11u6x_l1_admission_v1.py"
-      - "software/python/tests/test_nxp_lpc81x_lpc11u24_l1_admission_v1.py"
-      - "software/python/tests/test_nxp_s12xe_l1_admission.py"
-      - "software/python/plasma_web/nxp_s12xe_route_evidence.py"
+      - "software/python/tests/test_nxp_*_l1_admission*.py"
+      - "software/python/tests/catalog_admission_expectations.py"
+      - "software/python/plasma_web/nxp_*_route_evidence.py"
       - "data/device-catalog/production/**"
       - "data/device-catalog/research/**"
       - "release/plasma-openocd-engine.json"
@@ -81,9 +79,9 @@ jobs:
           python software/python/tests/test_catalog_promotion_framework.py
           python software/python/tests/test_nxp_kl25_current_provider_candidate_v1.py
           python software/python/tests/test_nxp_kl25_source_review_v2.py
-          python software/python/tests/test_nxp_lpc11u6x_l1_admission_v1.py
-          python software/python/tests/test_nxp_lpc81x_lpc11u24_l1_admission_v1.py
-          python software/python/tests/test_nxp_s12xe_l1_admission.py
+          for test_file in software/python/tests/test_nxp_*_l1_admission*.py; do
+            python "$test_file" || exit 1
+          done
       - name: Verify exact Catalog decoupling migration parity
         if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'agent/catalog-qualification-decoupling'
         env:

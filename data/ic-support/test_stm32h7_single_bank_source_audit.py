@@ -212,3 +212,32 @@ for b in c["bindings"]:
     assert len(b["required_document_ids"]) == 4
 assert c["promoted_l2"] == 0 and not c["runtime_execution_authorized"]
 print("H7 six byte/revision receipts and 17 candidate geometry bindings replay PASS; no L2 registration")
+
+# Pinned zero-work-area direct-write review: static source facts, not execution.
+dw = q["native_single_bank_direct_write_review"]
+assert dw["status"] == "SOURCE_REVIEW_ONLY_L1_RETAINED"
+assert dw["upstream_commit"] == "5088db4c9154ca833c6d558381074b33672e127a"
+assert {x for x in dw["disposition"]["exact_icpns"]} == {b["icpn"] for b in c["bindings"]}
+assert len(dw["disposition"]["exact_icpns"]) == 17
+assert dw["sources"]["cfg"]["git_blob"] == "9da421f271d96cf665b27faa930df3306cdd8844"
+assert dw["sources"]["driver"]["git_blob"] == "c91ab51602e192016d69a1ceff018dc1db481738"
+assert dw["sources"]["allocator"]["git_blob"] == "b1e28f0087ff5c94b2c77faebb7607705338777f"
+assert dw["sources"]["manual"]["revision"] == 3
+assert dw["sources"]["manual"]["pages"] == [163, 166, 200]
+cfg = dw["candidate_configuration"]
+assert cfg["work_area_size"] == cfg["dual_bank"] == cfg["dual_core"] == 0
+assert cfg["program_word_bytes"] == 32 and cfg["sector_bytes"] == 131072
+assert cfg["program_cr"] == (1 << 1) | (cfg["program_psize"] << 4)
+assert cfg["program_parallelism_bits"] == 8 << cfg["program_psize"] == 64
+assert cfg["erase_psize"] == 3 and cfg["flash_size_register"] == "0x1FF1E880"
+r = dw["path_reasoning"]
+assert r["positive_loader_size_bytes"] == inc["byte_count"] == 108
+assert r["zero_work_area_rejects_positive_allocation"] and r["allocation_precedes_target_code_write"]
+assert r["resource_unavailable_selects_direct_fallback"] and r["other_block_failure_does_not_select_fallback"]
+assert r["direct_write_polls_qw_after_word"] and not r["initial_qw_read_before_first_cr_mutation_explicit"]
+assert r["cleanup_lock_after_status_error_or_timeout"] and not r["cleanup_lock_requires_observed_idle"]
+assert not r["physical_direct_path_observed"] and not r["installed_runtime_enforcement_observed"]
+assert dw["status_bits"] == {"bsy": 0, "wbne": 1, "qw": 2}
+assert dw["disposition"]["promoted_l2"] == dw["disposition"]["promoted_l3"] == 0
+assert not dw["disposition"]["runtime_execution_authorized"]
+print("H7 zero-work-area direct-path static replay PASS; initial idle/cleanup and execution remain unverified")
