@@ -5,6 +5,8 @@ The production default is separately authenticated against preserved receipts.
 """
 from __future__ import annotations
 
+from catalog_admission_expectations import manifest_count
+
 import hashlib
 import json
 from copy import deepcopy
@@ -242,7 +244,7 @@ def test_l3_exact_family_allowlist_77_once_and_separate_hil_from_inference():
     registry = get_default_programming_qualification_registry()
     families = get_default_family_ready_registry()
     assert len(families.exact_keys) == 76
-    assert registry.summary["catalog_level_counts"] == {"0": 204, "1": 3806, "2": 2084, "3": 77}
+    assert registry.summary["catalog_level_counts"] == {"0": 204, "1": manifest_count() - 204 - 2084 - 77, "2": 2084, "3": 77}
 
     blue_pill = registry.describe("STMicroelectronics", "STM32F103C8T6")
     assert blue_pill["ppu_readiness_source"] == "DIRECT_HIL"

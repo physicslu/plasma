@@ -6,6 +6,8 @@ remain explicitly unarchived.
 """
 from __future__ import annotations
 
+from catalog_admission_expectations import manifest_count, nxp_l1_count
+
 import csv
 import hashlib
 import io
@@ -129,7 +131,7 @@ class NxpLpc81xLpc11U24L1Tests(unittest.TestCase):
             self.assertFalse(wave["physical_hil_verified"])
 
     def test_only_l1_visible_no_job_or_execution(self) -> None:
-        self.assertEqual(sum(r.vendor == "NXP" for r in self.catalog.records), 527)
+        self.assertEqual(sum(r.vendor == "NXP" for r in self.catalog.records), manifest_count("NXP"))
         framework = CatalogPromotionFramework(self.catalog, self.registry)
         for icpn in EXPECTED:
             record = self.catalog.resolve("NXP", icpn)
@@ -148,8 +150,8 @@ class NxpLpc81xLpc11U24L1Tests(unittest.TestCase):
             self.assertEqual(observed["promotion_blocker"], MAPPED_ROUTE_NOT_PROVIDER_QUALIFIED)
             self.assertTrue(observed["selector_visible"])
         nxp = next(r for r in framework.report["manufacturers"] if r["manufacturer"] == "NXP")
-        self.assertEqual(nxp["catalog_level_counts"], {"0": 101, "1": 426, "2": 0, "3": 0})
-        self.assertEqual(nxp["selector_visible_exact_icpns"], 426)
+        self.assertEqual(nxp["catalog_level_counts"], {"0": 101, "1": nxp_l1_count(), "2": 0, "3": 0})
+        self.assertEqual(nxp["selector_visible_exact_icpns"], nxp_l1_count())
         self.assertEqual(nxp["job_selectable_exact_icpns"], 0)
 
     def test_slash_material_round_trip_and_negative_aliases(self) -> None:

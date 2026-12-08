@@ -272,10 +272,10 @@
     {
       "manufacturer": "NXP",
       "family": "LPC11U2X",
-      "path": "../research/nxp-lpc11u24-1-commercial-l1-v1.csv",
-      "row_count": 1,
-      "git_blob_sha": "0298ee4f8dac009588069adfda932efa7960bcdc",
-      "sha256": "ef7dc9ab7f35c5998099ff3eb1245323f74ddabed3b4a574539cf09d36c65abb"
+      "path": "../research/nxp-lpc11u2x-7-commercial-l1-v1.csv",
+      "row_count": 7,
+      "git_blob_sha": "90b8224c43165d1321495412b237665d428eea05",
+      "sha256": "24e1ae1f899d0f55650c1efe390f2ebf11ebab3443a998e5ed888f3a514a78b2"
     },
     {
       "manufacturer": "Microchip",
@@ -300,6 +300,158 @@
       "row_count": 286,
       "git_blob_sha": "8b78d5b94db7fff0ee319d61815c49b827d37eda",
       "sha256": "907eea3a559d1c3b916d54951c185a37a270de401709d2993915783cdaf84249"
+    },
+    {
+      "manufacturer": "NXP",
+      "family": "LPC111X",
+      "path": "../research/nxp-lpc111x-81-commercial-l1-v1.csv",
+      "row_count": 81,
+      "git_blob_sha": "6be376c04124d73a3f88a2c3a75c3672f078669b",
+      "sha256": "3937376259687fc8de8ddd9ea37fcd92223ee56e71d608cc77db9169fb54de42"
+    },
+    {
+      "manufacturer": "NXP",
+      "family": "S12G",
+      "path": "../research/nxp-s12g-159-commercial-l1-v1.csv",
+      "row_count": 159,
+      "git_blob_sha": "d2abca7d98a97b11df6286d626d401a40dd7b59d",
+      "sha256": "83ba4bc883e0000f1f0ee266a933d2d8e73bcadf9e45f4bcf08ab07eae3d41f8"
+    },
+    {
+      "manufacturer": "NXP",
+      "family": "MPC5604B",
+      "path": "../research/nxp-mpc5604b-56-commercial-l1-v1.csv",
+      "row_count": 56,
+      "git_blob_sha": "6b71524fcfaeb11b8647c39e59a0590456a46cdc",
+      "sha256": "93fe6e9834c583366aaa22b31a055d82aa32c64baa5935f7e1dc746bec4e1b40"
+    },
+    {
+      "manufacturer": "NXP",
+      "family": "S12P",
+      "path": "../research/nxp-s12p-54-commercial-l1-v1.csv",
+      "row_count": 54,
+      "git_blob_sha": "30f7eb44d830c574622fef2d212ece546cda47b4",
+      "sha256": "8114a55a90de8114ee58678987fb47085d9bfbf48b1b49d49d26dcf19749489a"
+    },
+    {
+      "manufacturer": "NXP",
+      "family": "S12XS",
+      "path": "../research/nxp-s12xs-50-commercial-l1-v1.csv",
+      "row_count": 50,
+      "git_blob_sha": "6b7e3ad81d349f0fb232317cf94c14f31f7bb50a",
+      "sha256": "55e2487ea3ebf0ad40929ae9bd24453e447778fc5bce2517001be3b489ca96c0"
+    },
+    {
+      "manufacturer": "NXP",
+      "family": "K10",
+      "path": "../research/nxp-k10-64-commercial-l1-v1.csv",
+      "row_count": 64,
+      "git_blob_sha": "a0078051007e750ca646b3e8acf5ece13747bb6f",
+      "sha256": "b55b8384681d9be30c1db8708057b9927ab86b55fed4ebd8ba1fbfb247354b39"
+    },
+    {
+      "manufacturer": "NXP",
+      "family": "MPC5602B",
+      "path": "../research/nxp-mpc5602b-36-commercial-l1-v1.csv",
+      "row_count": 36,
+      "git_blob_sha": "05860f9b0b0e47091b9c68b93b2dc71d8107b73f",
+      "sha256": "fa2782d8ceee8d387d5780e00ace624522f08cff76347802cf0ea7d3695b608f"
+    },
+    {
+      "manufacturer": "NXP",
+      "family": "MPC5603B",
+      "path": "../research/nxp-mpc5603b-34-commercial-l1-v1.csv",
+      "row_count": 34,
+      "git_blob_sha": "24f42f6d1af0f37699be59a673c18fcf83f41010",
+      "sha256": "dc867fb8ee19a8251449a7f8bfceca56c3d883062bf462e7c7511cb92af2ddf7"
+    },
+    {
+      "manufacturer": "NXP",
+      "family": "MPC5746C",
+      "path": "../research/nxp-mpc5746c-34-commercial-l1-v1.csv",
+      "row_count": 34,
+      "git_blob_sha": "c7ffb3c5d959a1e27c67627bcbff5920f6422c88",
+      "sha256": "a7e9e42aed3f994d200369a32f5875b8be7df4ded336ec50425214f9e00a932d"
+    },
+    {
+      "manufacturer": "NXP",
+      "family": "MPC5748G",
+      "path": "../research/nxp-mpc5748g-32-commercial-l1-v1.csv",
+      "row_count": 32,
+      "git_blob_sha": "2123591ee871689b10b9da79d28e633909e4ba8b",
+      "sha256": "c757fa907f523088009dd06a2c09ca87752671967010b50e25415bd91347e2e3"
+    },
+    {
+      "manufacturer": "NXP",
+      "family": "S32K144",
+      "path": "../research/nxp-s32k144-26-commercial-l1-v1.csv",
+      "row_count": 26,
+      "git_blob_sha": "7c5ffb6b5f2943c51c80fc2a4c5879bad14c8da1",
+      "sha256": "05d2e9767a35a02c029dc97c181d1642ae1719eaa489b5e24b685f38643015e2"
+    },
+    {
+      "manufacturer": "NXP",
+      "family": "MPC5607B",
+      "path": "../research/nxp-mpc5607b-23-commercial-l1-v1.csv",
+      "row_count": 23,
+      "git_blob_sha": "dd0c29ab77ecbcda01a89892f540587836a3b57d",
+      "sha256": "954980510718c189d77d6cf2cebc81ddf507502dfdd6e3507a55ae8cbe57c640"
+    },
+    {
+      "manufacturer": "NXP",
+      "family": "MPC5605BK",
+      "path": "../research/nxp-mpc5605bk-23-commercial-l1-v1.csv",
+      "row_count": 23,
+      "git_blob_sha": "4cf9e5be06477e6c83c0f5cc3b79f64c1aa6a67f",
+      "sha256": "4b7e3a879686796af46dbcc72d2ed30a58f1cfdf29a40036823536729bc8bf43"
+    },
+    {
+      "manufacturer": "NXP",
+      "family": "S32K146",
+      "path": "../research/nxp-s32k146-22-commercial-l1-v1.csv",
+      "row_count": 22,
+      "git_blob_sha": "238c4e6341c3a378b2f3c432d6e145eb5f6d6762",
+      "sha256": "ca945717f3d32fcea496cfea02d1b79b356d1a62bd8b79cffd891d0485d7b051"
+    },
+    {
+      "manufacturer": "NXP",
+      "family": "LPC11UXX",
+      "path": "../research/nxp-lpc11uxx-16-commercial-l1-v1.csv",
+      "row_count": 16,
+      "git_blob_sha": "691f6f647d3bcfa11881289051d8d39b7ad2bc65",
+      "sha256": "736c473d131f5c75fecb767db75f15ff4b2d3b08c1ef52d83ce9491637fc21b3"
+    },
+    {
+      "manufacturer": "NXP",
+      "family": "S32K148",
+      "path": "../research/nxp-s32k148-19-commercial-l1-v1.csv",
+      "row_count": 19,
+      "git_blob_sha": "17e19793d0a373873775ebb703461418b38d1d55",
+      "sha256": "4f733fd80c3caa496327d544dee67617c5028156355d7140a506f70512a7e0c1"
+    },
+    {
+      "manufacturer": "NXP",
+      "family": "MPC5606BK",
+      "path": "../research/nxp-mpc5606bk-18-commercial-l1-v1.csv",
+      "row_count": 18,
+      "git_blob_sha": "7d760576c410ce6e28e3d8065944e622e4eac2e2",
+      "sha256": "4173754b432bc34927f60f6d683d9adf4aa9a286c6c1347f3ea6fd9d3781a363"
+    },
+    {
+      "manufacturer": "NXP",
+      "family": "MPC5602D",
+      "path": "../research/nxp-mpc5602d-17-commercial-l1-v1.csv",
+      "row_count": 17,
+      "git_blob_sha": "54331b3af143c9ba0b1f806a43beef8ee81d2e78",
+      "sha256": "409e649b3e95f73cb243624cc31086688e6bf75e0b902bdade39400e3d7ad5dc"
+    },
+    {
+      "manufacturer": "NXP",
+      "family": "MPC5604C",
+      "path": "../research/nxp-mpc5604c-16-commercial-l1-v1.csv",
+      "row_count": 16,
+      "git_blob_sha": "ecde268e1186c8128563356cc6da661782da356b",
+      "sha256": "f34a2a02392679af1c406a1fc307db49f607ac6ddb4ddd05c34f5d5c18c3a1ca"
     }
   ]
 }
