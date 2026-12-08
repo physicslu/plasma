@@ -1,0 +1,345 @@
+{
+  "schema": "plasma.nxp-s32k148-l1-source-review.v1",
+  "programming_route": "OpenOCD SWD kinetis S32K mode",
+  "source_repository": "https://github.com/openocd-org/openocd",
+  "source_commit": "5088db4c9154ca833c6d558381074b33672e127a",
+  "target_cfg": "tcl/target/s32k.cfg",
+  "helper": "tcl/target/swj-dp.tcl",
+  "driver": "src/flash/nor/kinetis.c",
+  "nxp_reference_manual": {
+    "url": "https://community.nxp.com/pwmxy87654/attachments/pwmxy87654/S32K/13899/1/S32K-RM%2520%28Rev.%252013%2C%252004%25202020%29.pdf",
+    "published_revision": "13",
+    "sections": [
+      "11.3.1.8",
+      "36.1.2 / Table 36-1"
+    ]
+  },
+  "archive_sha256": {
+    "NXP S32K1 Package/Quality HTML": "ce3c8af8e7e9fc2a06b091d7b8f6388cb151fc17ed4ff14f35d4115bcc5c2de6",
+    "NXP S32K1xx datasheet PDF": "abc7b1a0e5ba9a6761bc261c5ba17ce80bb608bf2372debfedd8c73c02245cc0",
+    "NXP S32K1 RM Rev13 PDF": "4339261ebd1e69bc142eab0f905fc4f03bdee94df5066bf199056d3e6c518c85",
+    "NXP AN12323 PDF": "c76088a78b711e2124381f820aae2946056e23c05fe7eef291bf7eeff391ca84",
+    "tcl/target/s32k.cfg": "b0609e4e54d084bd164624a0a7ce4f8d4ba7bada21b224db82c848f982b55147",
+    "tcl/target/swj-dp.tcl": "aad132008735bbafea3d18a304632c638f0fb99bfc19530c9f577eda2b10410a",
+    "src/flash/nor/kinetis.c": "85a0cbb0be0b83992885b1fc8c5d1d6cb610dcc334e40349a30271d12f4e7a3b"
+  },
+  "rows": [
+    {
+      "icpn": "FS32K148HAT0MLLR",
+      "nxp_12nc": "935394696528",
+      "lifecycle": "Active",
+      "package": "LQFP100",
+      "pin_count": 100,
+      "base_device": "S32K148",
+      "flash_kib": 1536,
+      "sector_kib": 4,
+      "sim_sdid_match": "0x14800000",
+      "sim_sdid_mask": "0xFFF00000",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K148HAT0MLLR.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/kinetis.c#L2214"
+      ]
+    },
+    {
+      "icpn": "FS32K148HAT0MLLT",
+      "nxp_12nc": "935394696557",
+      "lifecycle": "Active",
+      "package": "LQFP100",
+      "pin_count": 100,
+      "base_device": "S32K148",
+      "flash_kib": 1536,
+      "sector_kib": 4,
+      "sim_sdid_match": "0x14800000",
+      "sim_sdid_mask": "0xFFF00000",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K148HAT0MLLT.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/kinetis.c#L2214"
+      ]
+    },
+    {
+      "icpn": "FS32K148HAT0MLQR",
+      "nxp_12nc": "935370337528",
+      "lifecycle": "Active",
+      "package": "LQFP144",
+      "pin_count": 144,
+      "base_device": "S32K148",
+      "flash_kib": 1536,
+      "sector_kib": 4,
+      "sim_sdid_match": "0x14800000",
+      "sim_sdid_mask": "0xFFF00000",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K148HAT0MLQR.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/kinetis.c#L2214"
+      ]
+    },
+    {
+      "icpn": "FS32K148HAT0MLQT",
+      "nxp_12nc": "935370337557",
+      "lifecycle": "Active",
+      "package": "LQFP144",
+      "pin_count": 144,
+      "base_device": "S32K148",
+      "flash_kib": 1536,
+      "sector_kib": 4,
+      "sim_sdid_match": "0x14800000",
+      "sim_sdid_mask": "0xFFF00000",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K148HAT0MLQT.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/kinetis.c#L2214"
+      ]
+    },
+    {
+      "icpn": "FS32K148HAT0MLUR",
+      "nxp_12nc": "935370338528",
+      "lifecycle": "Active",
+      "package": "LQFP176",
+      "pin_count": 176,
+      "base_device": "S32K148",
+      "flash_kib": 1536,
+      "sector_kib": 4,
+      "sim_sdid_match": "0x14800000",
+      "sim_sdid_mask": "0xFFF00000",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K148HAT0MLUR.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/kinetis.c#L2214"
+      ]
+    },
+    {
+      "icpn": "FS32K148HAT0MLUT",
+      "nxp_12nc": "935370338557",
+      "lifecycle": "Active",
+      "package": "LQFP176",
+      "pin_count": 176,
+      "base_device": "S32K148",
+      "flash_kib": 1536,
+      "sector_kib": 4,
+      "sim_sdid_match": "0x14800000",
+      "sim_sdid_mask": "0xFFF00000",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K148HAT0MLUT.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/kinetis.c#L2214"
+      ]
+    },
+    {
+      "icpn": "FS32K148HAT0MMHT",
+      "nxp_12nc": "935375057557",
+      "lifecycle": "Active",
+      "package": "LBGA100",
+      "pin_count": 100,
+      "base_device": "S32K148",
+      "flash_kib": 1536,
+      "sector_kib": 4,
+      "sim_sdid_match": "0x14800000",
+      "sim_sdid_mask": "0xFFF00000",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K148HAT0MMHT.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/kinetis.c#L2214"
+      ]
+    },
+    {
+      "icpn": "FS32K148UGT0VLQR",
+      "nxp_12nc": "935382864528",
+      "lifecycle": "Active",
+      "package": "LQFP144",
+      "pin_count": 144,
+      "base_device": "S32K148",
+      "flash_kib": 1536,
+      "sector_kib": 4,
+      "sim_sdid_match": "0x14800000",
+      "sim_sdid_mask": "0xFFF00000",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K148UGT0VLQR.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/kinetis.c#L2214"
+      ]
+    },
+    {
+      "icpn": "FS32K148UGT0VLQT",
+      "nxp_12nc": "935382864557",
+      "lifecycle": "Active",
+      "package": "LQFP144",
+      "pin_count": 144,
+      "base_device": "S32K148",
+      "flash_kib": 1536,
+      "sector_kib": 4,
+      "sim_sdid_match": "0x14800000",
+      "sim_sdid_mask": "0xFFF00000",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K148UGT0VLQT.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/kinetis.c#L2214"
+      ]
+    },
+    {
+      "icpn": "FS32K148UIT0VLQR",
+      "nxp_12nc": "935382865528",
+      "lifecycle": "Active",
+      "package": "LQFP144",
+      "pin_count": 144,
+      "base_device": "S32K148",
+      "flash_kib": 1536,
+      "sector_kib": 4,
+      "sim_sdid_match": "0x14800000",
+      "sim_sdid_mask": "0xFFF00000",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K148UIT0VLQR.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/kinetis.c#L2214"
+      ]
+    },
+    {
+      "icpn": "FS32K148UIT0VLQT",
+      "nxp_12nc": "935382865557",
+      "lifecycle": "Active",
+      "package": "LQFP144",
+      "pin_count": 144,
+      "base_device": "S32K148",
+      "flash_kib": 1536,
+      "sector_kib": 4,
+      "sim_sdid_match": "0x14800000",
+      "sim_sdid_mask": "0xFFF00000",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K148UIT0VLQT.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/kinetis.c#L2214"
+      ]
+    },
+    {
+      "icpn": "FS32K148UJT0VLLR",
+      "nxp_12nc": "935384668528",
+      "lifecycle": "Active",
+      "package": "LQFP100",
+      "pin_count": 100,
+      "base_device": "S32K148",
+      "flash_kib": 1536,
+      "sector_kib": 4,
+      "sim_sdid_match": "0x14800000",
+      "sim_sdid_mask": "0xFFF00000",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K148UJT0VLLR.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/kinetis.c#L2214"
+      ]
+    },
+    {
+      "icpn": "FS32K148UJT0VLLT",
+      "nxp_12nc": "935384668557",
+      "lifecycle": "Active",
+      "package": "LQFP100",
+      "pin_count": 100,
+      "base_device": "S32K148",
+      "flash_kib": 1536,
+      "sector_kib": 4,
+      "sim_sdid_match": "0x14800000",
+      "sim_sdid_mask": "0xFFF00000",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K148UJT0VLLT.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/kinetis.c#L2214"
+      ]
+    },
+    {
+      "icpn": "FS32K148UJT0VLQR",
+      "nxp_12nc": "935360135528",
+      "lifecycle": "Active",
+      "package": "LQFP144",
+      "pin_count": 144,
+      "base_device": "S32K148",
+      "flash_kib": 1536,
+      "sector_kib": 4,
+      "sim_sdid_match": "0x14800000",
+      "sim_sdid_mask": "0xFFF00000",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K148UJT0VLQR.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/kinetis.c#L2214"
+      ]
+    },
+    {
+      "icpn": "FS32K148UJT0VLQT",
+      "nxp_12nc": "935360135557",
+      "lifecycle": "Active",
+      "package": "LQFP144",
+      "pin_count": 144,
+      "base_device": "S32K148",
+      "flash_kib": 1536,
+      "sector_kib": 4,
+      "sim_sdid_match": "0x14800000",
+      "sim_sdid_mask": "0xFFF00000",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K148UJT0VLQT.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/kinetis.c#L2214"
+      ]
+    },
+    {
+      "icpn": "FS32K148UJT0VLUR",
+      "nxp_12nc": "935360136528",
+      "lifecycle": "Active",
+      "package": "LQFP176",
+      "pin_count": 176,
+      "base_device": "S32K148",
+      "flash_kib": 1536,
+      "sector_kib": 4,
+      "sim_sdid_match": "0x14800000",
+      "sim_sdid_mask": "0xFFF00000",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K148UJT0VLUR.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/kinetis.c#L2214"
+      ]
+    },
+    {
+      "icpn": "FS32K148UJT0VLUT",
+      "nxp_12nc": "935360136557",
+      "lifecycle": "Active",
+      "package": "LQFP176",
+      "pin_count": 176,
+      "base_device": "S32K148",
+      "flash_kib": 1536,
+      "sector_kib": 4,
+      "sim_sdid_match": "0x14800000",
+      "sim_sdid_mask": "0xFFF00000",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K148UJT0VLUT.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/kinetis.c#L2214"
+      ]
+    },
+    {
+      "icpn": "FS32K148UJT0VMHR",
+      "nxp_12nc": "935361067518",
+      "lifecycle": "Active",
+      "package": "LBGA100",
+      "pin_count": 100,
+      "base_device": "S32K148",
+      "flash_kib": 1536,
+      "sector_kib": 4,
+      "sim_sdid_match": "0x14800000",
+      "sim_sdid_mask": "0xFFF00000",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K148UJT0VMHR.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/kinetis.c#L2214"
+      ]
+    },
+    {
+      "icpn": "FS32K148UJT0VMHT",
+      "nxp_12nc": "935361067557",
+      "lifecycle": "Active",
+      "package": "LBGA100",
+      "pin_count": 100,
+      "base_device": "S32K148",
+      "flash_kib": 1536,
+      "sector_kib": 4,
+      "sim_sdid_match": "0x14800000",
+      "sim_sdid_mask": "0xFFF00000",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K148UJT0VMHT.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/kinetis.c#L2214"
+      ]
+    }
+  ],
+  "ordinary_pflash": {
+    "size_kib": 1536,
+    "erase_sector_kib": 4,
+    "blocks": 3,
+    "start": "0x00000000",
+    "end_inclusive": "0x0017FFFF"
+  },
+  "excluded_flexnvm_kib": 512,
+  "geometry_sources": [
+    "https://www.nxp.com/docs/en/application-note/AN12323.pdf#page=10",
+    "https://www.nxp.com/docs/en/application-note/AN12323.pdf#page=11",
+    "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/kinetis.c#L2213"
+  ]
+}

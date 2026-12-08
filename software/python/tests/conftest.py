@@ -6,6 +6,10 @@ tests outside these legacy modules remain unconfigured by design.
 from __future__ import annotations
 
 from pathlib import Path
+import sys
+
+# Standalone unittest and pytest importlib collection use the same test-only helpers.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import pytest
 

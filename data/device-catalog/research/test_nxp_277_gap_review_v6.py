@@ -4,6 +4,8 @@ import csv
 import hashlib
 import json
 import sys
+import io
+import subprocess
 import unittest
 from collections import Counter
 from pathlib import Path
@@ -13,7 +15,6 @@ ROOT = HERE.parents[2]
 sys.path.insert(0, str(ROOT / "software/python"))
 
 from plasma_web.device_catalog import DeviceCatalog
-from openocd_backend_evolution_v631 import rewind_g4_manifest_source
 
 QUEUE = HERE / "nxp-277-manufacturer-gap-review-v6.csv"
 SUMMARY = HERE / "nxp-277-gap-summary-v6.json"
@@ -33,6 +34,14 @@ def csvrows(path: Path) -> list[dict[str, str]]:
         return list(csv.DictReader(f))
 
 
+def historical_blob(sha: str) -> bytes:
+    raw = subprocess.check_output(["git", "cat-file", "blob", sha], cwd=ROOT)
+    actual = hashlib.sha1(f"blob {len(raw)}\0".encode() + raw).hexdigest()
+    if actual != sha:
+        raise AssertionError("historical Git blob hash mismatch")
+    return raw
+
+
 class Nxp277GapReviewTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -50,10 +59,24 @@ class Nxp277GapReviewTests(unittest.TestCase):
         extra = {r["icpn"] for r in csvrows(SOURCE_148)}
         self.assertEqual({r["icpn"] for r in self.queue}, original | extra)
         self.assertEqual(len(original & extra), 0)
-        self.assertEqual(self.catalog.size, 6171)
-        self.assertEqual(sum(x.vendor == "NXP" for x in self.catalog.records), 527)
-        self.assertTrue(all(self.catalog.resolve("NXP",r["icpn"]) is None
-                            for r in self.queue))
+        live_sources = json.loads(MANIFEST.read_text(encoding="utf-8"))["sources"]
+        self.assertEqual(self.catalog.size, sum(x["row_count"] for x in live_sources))
+        self.assertEqual(sum(x.vendor == "NXP" for x in self.catalog.records),
+                         sum(x["row_count"] for x in live_sources if x["manufacturer"] == "NXP"))
+        # Absence is a historical assertion, not a permanent prohibition on
+        # subsequently admitting a separately reviewed exact material.
+        historical = json.loads(historical_blob(self.summary["source_git_blobs"]["production_manifest"]))
+        historical_ids = set()
+        for source in historical["sources"]:
+            if source["manufacturer"] != "NXP":
+                continue
+            raw = historical_blob(source["git_blob_sha"])
+            self.assertEqual(hashlib.sha256(raw).hexdigest(), source["sha256"])
+            rows = list(csv.DictReader(io.StringIO(raw.decode("utf-8-sig"))))
+            self.assertEqual(len(rows), source["row_count"])
+            historical_ids.update(r["icpn"] for r in rows)
+        self.assertTrue(historical_ids)
+        self.assertFalse(historical_ids & {r["icpn"] for r in self.queue})
 
     def test_exact_source_lock_for_all_reviewed_sources(self):
         expected = {
@@ -64,79 +87,12 @@ class Nxp277GapReviewTests(unittest.TestCase):
         }
         for label, path in expected.items():
             if label == "production_manifest":
-                # Source-locked historical NXP proof must survive additive
-                # Microchip publication, not treat an amended manifest as
-                # the old immutable source.
-                current = json.loads(path.read_text(encoding="utf-8"))
-                current["sources"] = [entry for entry in current["sources"]
-                    if (entry["manufacturer"], entry["family"], entry["path"]) !=
-                    ("NXP", "S12XE", "../research/nxp-s12xe-286-commercial-l1-v1.csv")]
-                self.assertEqual(len(current["sources"]), 36)
-                self.assertEqual(current["sources"][-1], {
-                    "manufacturer":"Microchip","family":"PIC32MX",
-                    "path":"../research/microchip-pic32mx-893-commercial-l1-v1.csv",
-                    "row_count":893,
-                    "git_blob_sha":"9eba3e0898a42ef1129a572c5c3a6b0613e01166",
-                    "sha256":"b40e11e46230b45f8f6d8a078b9c56666be79495908c200c4d22529ffe1043d8",
-                })
-                current["sources"].pop()
-                self.assertEqual(current["sources"][-1], {
-                    "manufacturer":"Microchip","family":"SAML1X",
-                    "path":"../research/microchip-saml1x-122-commercial-icpn-v1.csv",
-                    "row_count":122,
-                    "git_blob_sha":"0eb9c765e78e93686629b17576b122a14dfa60ab",
-                    "sha256":"2cc6aefd029edbb6438c300d485d4df8b639f41c099b168f216f31c31165593e",
-                })
-                current["sources"].pop()
-                # Remove only the two newly admitted bounded LPC81X/LPC11U2X
-                # sources for exact historical manifest-byte replay.
-                new_sources = [
-                    {"manufacturer":"NXP","family":"LPC81X",
-                     "path":"../research/nxp-lpc81x-8-commercial-l1-v1.csv",
-                     "row_count":8,
-                     "git_blob_sha":"37f4f86ddfd2d0c04555af8629977316e9d1572c",
-                     "sha256":"6567f3e85758d1b7073d4d9f6f340849d0e95c20e9d618408e166056608cda87"},
-                    {"manufacturer":"NXP","family":"LPC11U2X",
-                     "path":"../research/nxp-lpc11u24-1-commercial-l1-v1.csv",
-                     "row_count":1,
-                     "git_blob_sha":"0298ee4f8dac009588069adfda932efa7960bcdc",
-                     "sha256":"ef7dc9ab7f35c5998099ff3eb1245323f74ddabed3b4a574539cf09d36c65abb"},
-                ]
-                self.assertEqual(current["sources"][-2:], new_sources)
-                del current["sources"][-2:]
-                # Replay the sealed historical manifest after removing ONLY
-                # the later exact LPC11U6X additive source and Microchip append.
-                nxp_lpc = [s for s in current["sources"]
-                           if s["manufacturer"] == "NXP" and s["family"] == "LPC11U6X"]
-                self.assertEqual(nxp_lpc, [{
-                    "manufacturer": "NXP", "family": "LPC11U6X",
-                    "path": "../research/nxp-lpc11u6x-8-commercial-l1-v1.csv",
-                    "row_count": 8,
-                    "git_blob_sha": "7eb882262d6f907022d3aaa4e5bd8c656f641a54",
-                    "sha256": "39cf41e7bf67ee076c19ad53c388c3d9b61b556767c1a7b8ec9420cc1542ad77",
-                }])
-                current["sources"].remove(nxp_lpc[0])
-                # STM32F1 v2 corrected package identity after this historical NXP
-                # review. Verify that exact successor before replaying its predecessor.
-                f1 = next(i for i, s in enumerate(current["sources"])
-                          if s["manufacturer"] == "STMicroelectronics" and s["family"] == "STM32F1")
-                self.assertEqual(current["sources"][f1], {
-                    "manufacturer": "STMicroelectronics", "family": "STM32F1",
-                    "path": "../research/stm32f1-commercial-icpn-v2.csv", "row_count": 280,
-                    "git_blob_sha": "5221891da96cee6927fea92cac33e2b7f73cea28",
-                    "sha256": "2836d878ee5401c68d0471fb9d16dabbd03573346894f53092dbbb8a17c5a001",
-                })
-                current["sources"][f1] = {
-                    "manufacturer": "STMicroelectronics", "family": "STM32F1",
-                    "path": "../research/stm32f1-commercial-icpn.csv", "row_count": 280,
-                    "git_blob_sha": "c3219788d61591a63aae8cd8df3d25ef15d5c8f3",
-                    "sha256": "a2b9463d58d434ff4792f1830b4e6d0fbe75ea3d084568801402aa799c91b0c4",
-                }
-                rewind_g4_manifest_source(current)
-                previous = (json.dumps(current, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
-                original = hashlib.sha1(
-                    f"blob {len(previous)}".encode() + bytes([0]) + previous).hexdigest()
-                self.assertEqual(original,self.summary["source_git_blobs"][label],label)
+                # Replay the original immutable Git object, not a reconstructed
+                # live manifest with a growing list of excluded families.
+                raw = historical_blob(self.summary["source_git_blobs"][label])
+                historical = json.loads(raw)
+                self.assertEqual(historical["status"], "production")
+                self.assertEqual(historical["schema_version"], 1)
                 continue
             self.assertEqual(blob(path),
                              self.summary["source_git_blobs"][label], label)
