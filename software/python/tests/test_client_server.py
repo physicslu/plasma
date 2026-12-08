@@ -483,7 +483,8 @@ class OutcomeRetentionTests(unittest.TestCase):
         from plasma_core.job_logging import OutputManager
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
-        self.output = OutputManager(Path(self.temporary.name) / "ppu")
+        # The Runtime's durable rollback guard (CR01) is wired by SiteManager.
+        self.output = OutputManager(Path(self.temporary.name) / "ppu", replay_guard=lambda: True)
         self.now = datetime.datetime(2026, 12, 6, tzinfo=datetime.timezone.utc).timestamp()
 
     def receipt(self, job_id, state="success", age=0, ack=True, safe=True, backed=True):
@@ -652,7 +653,7 @@ class OutcomeRetentionTests(unittest.TestCase):
 
     def test_floor_prunes_only_confirmed_records_across_rollback_and_restart(self):
         import json
-        from plasma_core.job_logging import OutputManager, REPLAY_FLOOR_FILE, replay_record_pruned
+        from plasma_core.job_logging import OutputManager, REPLAY_FLOOR_FILE, replay_expired
         old, unacked, pressured = self.cid(-8 * 86400, "00000001"), self.cid(-8 * 86400, "00000002"), self.cid(-100, "00000003")
         self.receipt(old, age=8)
         self.receipt(unacked, state="failed", age=60, ack=False)
@@ -661,7 +662,8 @@ class OutcomeRetentionTests(unittest.TestCase):
         self.output.max_receipts = 2
         self.output.maintain_receipts(admission=True, now=self.now)  # pressure: tombstone in window
         self.assertTrue((self.output.root / pressured / "retired-receipt.json").exists())
-        self.output.check_job_admission(self.cid(0, "00000004"), now=self.now)  # newest agreed ID
+        self.output.check_job_admission(self.cid(0, "00000004"), now=self.now)
+        self.receipt(self.cid(0, "00000004"), age=0, ack=False)  # newest durably admitted ID
         self.output.maintain_receipts(now=self.now)
         floor = json.loads((self.output.root / REPLAY_FLOOR_FILE).read_text())["replay_floor_utc"]
         self.assertEqual(floor, int(self.now) - 900)
@@ -671,22 +673,24 @@ class OutcomeRetentionTests(unittest.TestCase):
         self.assertTrue((self.output.root / "legacy-old" / "retired-receipt.json").exists())  # permanent
         # Historical replay, then PPU clock rollback and restart: never re-admitted.
         self.assertEqual(self.rejected(old, now=self.now), "BELOW_REPLAY_FLOOR")
-        restarted = OutputManager(self.output.root)
+        restarted = OutputManager(self.output.root, replay_guard=lambda: True)
         restarted.maintain_receipts(now=self.now - 8 * 86400)  # rollback never lowers the floor
         with self.assertRaises(PlasmaError) as caught:
             restarted.check_job_admission(old, now=self.now - 8 * 86400)
         self.assertEqual(caught.exception.context["job_id_admission"], "BELOW_REPLAY_FLOOR")
         self.assertEqual(restarted.replay_floor(), floor)
-        # Status/Receipt/ACK of the pruned ID stay coherent: 410 and idempotent ACK.
-        self.assertTrue(replay_record_pruned(restarted.root, old))
+        # Status/Receipt/ACK of the pruned ID stay coherent: 410, and a lost-ACK
+        # retry ends as EXPIRED (unverifiable), never as a verified ACK.
+        self.assertTrue(replay_expired(restarted.root, old))
         with self.assertRaisesRegex(ValueError, "expired"):
             restarted.terminal_receipt(old)
-        restarted.acknowledge_evidence("ppu", 1, old, verified_outcome="PASS",
-            safe_off_verified=True, debug_evidence_sha256="d" * 64)  # lost-ACK retry
+        self.assertEqual(restarted.acknowledge_evidence("ppu", 1, old, verified_outcome="PASS",
+            safe_off_verified=True, debug_evidence_sha256="d" * 64), "EXPIRED")
         self.assertFalse((restarted.root / old).exists())
-        self.assertFalse(replay_record_pruned(restarted.root, unacked))
+        self.assertFalse(replay_expired(restarted.root, unacked))
         # Window passes the pressured tombstone: it is pruned after its ACK.
         restarted.check_job_admission(self.cid(1000, "00000005"), now=self.now + 1000)
+        restarted.write_state(self.cid(1000, "00000005"), {"job_id": self.cid(1000, "00000005")})
         restarted.maintain_receipts(now=self.now + 1000)
         self.assertFalse((restarted.root / pressured).exists())
         self.assertTrue((restarted.root / unacked / "result.json").exists())
@@ -709,14 +713,15 @@ class OutcomeRetentionTests(unittest.TestCase):
         from plasma_core.job_logging import OutputManager
         old = self.cid(-8 * 86400)
         self.receipt(old, age=8)
-        self.output.check_job_admission(self.cid(0, "00000002"), now=self.now)
+        self.receipt(self.cid(0, "00000002"), age=0, ack=False)
         with patch.object(shutil, "rmtree", side_effect=OSError("power loss")):
             with self.assertRaises(OSError):
                 self.output.maintain_receipts(now=self.now)
         self.assertTrue((self.output.root / (".pruned-" + old)).exists())
-        restarted = OutputManager(self.output.root)
+        restarted = OutputManager(self.output.root, replay_guard=lambda: True)
         restarted.maintain_receipts(now=self.now)
-        self.assertEqual([p.name for p in restarted.root.iterdir()], ["replay-floor.json"])
+        self.assertEqual(sorted(p.name for p in restarted.root.iterdir()),
+                         [self.cid(0, "00000002"), "replay-floor.json"])
         with self.assertRaises(PlasmaError):
             restarted.check_job_admission(old, now=self.now)
 
@@ -744,3 +749,94 @@ class OutcomeRetentionTests(unittest.TestCase):
         for job_id in admitted[:-44]:  # every forgotten ID is still refused
             self.assertIn(self.rejected(job_id, now=base + 14 * 86400),
                           {"BELOW_REPLAY_FLOOR", "EXPIRED"})
+
+    # --- PERF-04-03R review findings ---------------------------------------
+
+    def test_cr04_only_durably_admitted_ids_move_the_floor(self):
+        """A window-passing ID that is then rejected, an unpersisted state and a
+        looked-up empty directory never advance the floor; restart and clock
+        rollback never lower it."""
+        from unittest.mock import patch
+        from plasma_core import job_logging
+        from plasma_core.job_logging import OutputManager, REPLAY_FLOOR_FILE
+        rejected = self.cid(0, "0000000a")
+        self.output.check_job_admission(rejected, now=self.now)  # later refused
+        self.output.maintain_receipts(now=self.now + 3600)
+        self.assertEqual(self.output.replay_floor(), 0)
+        with patch.object(job_logging, "atomic_write_json", side_effect=OSError("disk")):
+            with self.assertRaises(OSError):
+                self.output.write_state(self.cid(0, "0000000b"), {"job_id": "x"})
+        (self.output.root / self.cid(0, "0000000c")).mkdir(parents=True)  # crash leftover
+        self.output.maintain_receipts(now=self.now + 3600)
+        restarted = OutputManager(self.output.root, replay_guard=lambda: True)
+        restarted.maintain_receipts(now=self.now + 3600)
+        self.assertEqual(restarted.replay_floor(), 0)
+        self.assertFalse((self.output.root / REPLAY_FLOOR_FILE).exists())
+        self.receipt(self.cid(0, "0000000d"), age=0, ack=False)  # durably admitted
+        self.output.maintain_receipts(now=self.now + 3600)
+        self.assertEqual(self.output.replay_floor(), int(self.now) - 900)
+        rolled = OutputManager(self.output.root, replay_guard=lambda: True)
+        rolled.maintain_receipts(now=self.now - 86400)  # restart + clock rollback
+        self.assertEqual(rolled.replay_floor(), int(self.now) - 900)
+        self.output = rolled
+        self.assertEqual(self.rejected(self.cid(-901, "0000000e"), now=self.now),
+                         "BELOW_REPLAY_FLOOR")
+
+    def test_cr04_floor_persist_failure_prunes_nothing(self):
+        from unittest.mock import patch
+        from plasma_core import job_logging
+        old = self.cid(-8 * 86400, "00000001")
+        self.receipt(old, age=8)
+        self.receipt(self.cid(0, "00000002"), age=0, ack=False)
+        with patch.object(job_logging, "atomic_write_json", side_effect=OSError("disk")):
+            with self.assertRaises(OSError):
+                self.output.maintain_receipts(now=self.now)
+        self.assertEqual(self.output.replay_floor(), 0)
+        self.assertTrue((self.output.root / old / "result.json").exists())
+
+    def test_cr01_no_prune_without_durable_rollback_guard(self):
+        """Without the Runtime's durable guard the floor keeps tombstones
+        (pre-#1667 behaviour); the guard is requested only when a prune is due."""
+        calls = []
+        self.output.replay_guard = lambda: calls.append(1) or False
+        self.receipt(self.cid(0, "00000002"), age=0, ack=False)
+        self.output.maintain_receipts(now=self.now)
+        self.assertEqual(calls, [])  # nothing below the floor: no guard needed
+        old = self.cid(-8 * 86400, "00000001")
+        self.receipt(old, age=8)
+        self.output.maintain_receipts(now=self.now)
+        self.assertEqual(calls, [1])
+        self.assertTrue((self.output.root / old / "retired-receipt.json").exists())
+        self.output.replay_guard = None
+        self.output.maintain_receipts(now=self.now)
+        self.assertTrue((self.output.root / old / "retired-receipt.json").exists())
+        self.output.replay_guard = lambda: True
+        self.output.maintain_receipts(now=self.now)
+        self.assertFalse((self.output.root / old).exists())
+
+    def test_cr02_expired_ack_is_not_a_verified_ack(self):
+        from plasma_core.job_logging import replay_expired
+        ack = dict(verified_outcome="PASS", safe_off_verified=True, debug_evidence_sha256="d" * 64)
+        live = self.cid(0, "00000002")
+        self.receipt(live, age=0, ack=False)
+        self.output.maintain_receipts(now=self.now)
+        never = self.cid(-86400, "deadbeef")  # never submitted to this PPU
+        self.assertTrue(replay_expired(self.output.root, never))
+        self.assertEqual(self.output.acknowledge_evidence("ppu", 1, never, **ack), "EXPIRED")
+        self.assertFalse((self.output.root / never).exists())  # nothing recorded
+        self.assertEqual(self.output.acknowledge_evidence("ppu", 1, live, **ack), "ACKNOWLEDGED")
+        self.assertEqual(self.output.acknowledge_evidence("ppu", 1, live, **ack), "ACKNOWLEDGED")
+        with self.assertRaises(ValueError):  # a conflicting ACK is still refused
+            self.output.acknowledge_evidence("ppu", 1, live, **{**ack, "debug_evidence_sha256": "e" * 64})
+
+    def test_cr03_legacy_package_action_tombstone_is_never_pruned(self):
+        legacy = "0123456789abcdef0123456789abcdef"  # trusted root Package Action ID
+        self.receipt(legacy, age=400)
+        self.receipt(self.cid(0, "00000002"), age=0, ack=False)
+        for _ in range(2):
+            self.output.maintain_receipts(now=self.now)
+        self.assertGreater(self.output.replay_floor(), 0)
+        self.assertEqual([p.name for p in (self.output.root / legacy).iterdir()],
+                         ["retired-receipt.json"])
+        self.output.check_job_admission(legacy, legacy=True, now=self.now)  # window n/a
+        self.assertTrue(self.output.job_directory(legacy).exists())  # exact-ID DUPLICATE guard

@@ -327,15 +327,27 @@ including evicted/restarted Jobs. Overflow is explicit and stays pending.
 
 ### Controller production history storage boundary
 
-Controller Batch Cycle History events also persist to daily Controller-local
-`programming-history/records/YYYY-MM-DD.jsonl` structured records and
-`programming-history/logs/YYYY-MM-DD.log` text logs (UTC day). These files are
+Since PERF-04-01 (`unified-production-log-v1.md`), Controller Batch Cycle
+History, Production History, transaction evidence and the Run/Batch working
+set are one append-only, Controller-local production log:
+`production-log/YYYYMMDD_HHMMSS.jsonl` (UTC; 64 MiB default per file,
+configurable; new file at Manager start, UTC day change, size limit or user
+request). Pre-PERF-04-01 journals and the `programming-history/` archive
+are not read; their presence refuses Manager start-up. These files are
 independent of Batch working-set pruning and PPU Receipt retention. The Log
 Window can load historical dates from `GET /api/programming/history?date=YYYY-MM-DD&offset=0&limit=200`;
-existing per-Batch `/cycles` queries fall back to this archive after segment
-pruning. Restart, PPU replacement and PPU receipt cleanup never remove archived
-production records. Page limits bound responses; daily files legitimately
-accumulate production history and are not a PPU storage leak.
+existing per-Batch `/cycles` queries fall back to history after the Batch
+leaves the working set. Restart, PPU replacement and PPU receipt cleanup never
+remove production records. There is no total size cap and no automatic
+deletion: the user lists, downloads and deletes files through
+`/api/programming/production-log/files`, and the Manager refuses to delete
+the ACTIVE file or any file that Recovery, an UNKNOWN or unacknowledged Run, or
+an unfinished Batch still depends on (409 `production_log_file_protected`).
+Clear Console never deletes a file. Below `min_free_bytes` (256 MiB default),
+new Starts and Batches are refused with 507
+`production_log_storage_unavailable`, and in-flight evidence is still written.
+Page limits bound responses; log files legitimately accumulate production
+history and are not a PPU storage leak.
 
 ### Outcome-aware PPU receipt retention
 
@@ -381,7 +393,11 @@ BLOCKED (nothing ran; never UNKNOWN, never resubmitted).
 `replay-floor.json` in the PPU output root is the durable, never-decreasing
 admission floor. Periodic maintenance raises it to
 `min(PPU now, newest admitted Job-ID ts) − 900 s`, fsyncs it, and only then
-removes records below it. Using the newest ID that both clocks agreed on means
+removes records below it. "Admitted" means durably admitted: an ID counts only
+once its `job_state.json` is written (restart rebuilds it from persisted records
+only), so an ID that passed the window but was then refused (duplicate,
+backpressure, Reservation, route) or failed to persist never moves the floor
+(PERF-04-03R CR04). Using the newest ID that both clocks agreed on means
 a lone PPU clock jump cannot advance the floor; a clock rollback or restart
 cannot lower it, so a removed ID is never admissible again. An unreadable floor
 fails closed. Only ACK-confirmed receipts/tombstones are removed (atomic rename
@@ -392,7 +408,33 @@ window of Jobs instead of growing with lifetime production.
 
 Submission expiry does not change the historical query contract: PPU Status by
 Job ID reads the runtime registry; an exact-ID Receipt below the floor answers
-410 `receipt_expired` like any retired receipt; a repeated evidence ACK for such
-an ID is idempotent (it was removed only after this PPU recorded a verified
-ACK). Clock correction itself remains the best-effort PR #1525 pre-start sync
+410 `receipt_expired` like any retired receipt. The evidence ACK response carries
+`evidence_ack`: `ACKNOWLEDGED` (this PPU holds and verified the ACK, idempotent)
+or `EXPIRED` — the ID is below the floor with no PPU record, so it can never run
+again and nothing is left to release, but this proves neither that it ran here
+nor that an ACK was ever recorded (PERF-04-03R CR02). The Manager ends its
+Lost-ACK retry on either and keeps the value in the receipt (`evidence_ack`), so
+an EXPIRED ACK is never reported as a PPU-verified one; no per-ID history is kept.
+
+**Runtime rollback guard (PERF-04-03R CR01).** A Runtime without replay-floor
+support only knows the exact-ID directories, so once records are pruned it
+would re-admit their IDs. Before the first prune the Runtime durably writes
+`{"state":"RECOVERY_REQUIRED","reason":"REPLAY_FLOOR_RUNTIME_REQUIRED","unproven_job_ids":[]}`
+to the existing `ppu-resource-reservation.json` and prunes nothing if it cannot.
+Every Runtime since WO-2 F2 M3 isolates itself on that record (no Job, Package
+Action or quiesce; Status/Receipt/ACK and explicit local recovery unchanged); a
+floor-capable Runtime reads it as no Reservation and, once a floor exists,
+restores it after Reservation release or recovery instead of deleting the file. Recovery from a rollback is to reinstall a floor-capable release
+(root installer); clearing the record with `recover_resource_reservation` on an
+older Runtime is an explicit operator override that re-opens pruned IDs there.
+Runtimes older than WO-2 F2 M3 ignore the file and are not protected.
+
+**Legacy Package Action IDs (PERF-04-03R CR03).** The trusted root Package Action
+keeps its 32-hex ID and permanent tombstone. Its Owner Operation Authorization
+(`asset.execute`) binds the 32-hex `transaction_id` but carries no issue time or
+expiry (valid until the pairing credential rotates) and the C-2 launch journal
+is also a permanent per-ID record, so no bounded lifecycle exists to expire it;
+migrating to the timestamp ID would change the Owner Authorization wire
+contract. These root-operator actions are manual and rare, so their tombstones
+are not a capacity risk. Clock correction itself remains the best-effort PR #1525 pre-start sync
 ([pre-start time sync](pre-start-time-sync-v1.md)); no time service is added.

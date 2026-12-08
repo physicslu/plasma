@@ -7,6 +7,8 @@ import {
   type OperatorLogCategory,
   type OperatorLogEntry,
 } from "../operator-ui/operator-log-panel";
+import { ProductionLogFiles } from "../operator-ui/production-log-files";
+import { useProductionLogEvents } from "../operator-ui/use-production-log";
 import "./production-log-placement.css";
 
 export type ProductionLogEntry = {
@@ -18,11 +20,14 @@ export type ProductionLogEntry = {
 
 type ProductionLogPanelProps = {
   logs: ProductionLogEntry[];
+  historyEntries?: OperatorLogEntry[] | null;
   /** Section number in the Console chapter order (PMode: 4. FACTORY LOG). */
   number?: number;
   title: string;
   clearLabel: string;
   onClear: () => void;
+  /** The PPU this Console acts for: authorises log-file management. */
+  alias?: string | null;
 };
 
 type ProductionLogClassification = {
@@ -55,8 +60,12 @@ function productionLogClassification(message: string): ProductionLogClassificati
   return { category: "SYS", message };
 }
 
-export default function ProductionLogPanel({ logs, number, title, clearLabel, onClear }: ProductionLogPanelProps) {
+export default function ProductionLogPanel({ logs, historyEntries = null, number, title, clearLabel, onClear, alias = null }: ProductionLogPanelProps) {
+  // The Controller's persisted production events, merged with this Console's
+  // own lines. Clear hides both and deletes nothing.
+  const controller = useProductionLogEvents();
   const allLogs = useMemo<OperatorLogEntry[]>(() => {
+    if (historyEntries !== null) return historyEntries;
     const localLogs = logs.map(entry => {
       const classification = productionLogClassification(entry.text);
       return {
@@ -66,11 +75,11 @@ export default function ProductionLogPanel({ logs, number, title, clearLabel, on
         category: classification.category,
       };
     });
-    return localLogs.sort((left, right) => {
+    return [...localLogs, ...controller.entries].sort((left, right) => {
       const timeOrder = right.text.slice(0, 8).localeCompare(left.text.slice(0, 8));
       return timeOrder || right.id - left.id;
     });
-  }, [logs]);
+  }, [logs, controller.entries, historyEntries]);
 
 
   return (
@@ -79,12 +88,14 @@ export default function ProductionLogPanel({ logs, number, title, clearLabel, on
       number={number}
       title={title}
       clearLabel={clearLabel}
-      onClear={onClear}
+      onClear={() => { controller.clear(); onClear(); }}
       downloadFilenamePrefix="plasma-production"
       filterAriaLabel="Production log filters"
       filterItemAriaLabelPrefix="Production log filter"
       logAriaLabel="Production batch log"
       className="productionOperatorLog"
-    />
+    >
+      <ProductionLogFiles alias={alias} />
+    </OperatorLogPanel>
   );
 }

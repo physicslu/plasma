@@ -51,6 +51,9 @@ test("Engineering audit log reconstructs operator actions and filters without tr
     buffer: FIRMWARE,
   });
   await expect(log).toContainText("[USR] [IMG] SELECT IMAGE · operator-audit.bin · 4096 B");
+  // Persisted by the Manager production log, not a local [NOT SAVED] fallback.
+  expect(counters.operatorEvents.map(entry => entry.event)).toContain("IMAGE_SELECTED");
+  await expect(log).not.toContainText("[NOT SAVED]");
 
   await programmingJobOperation(job, "verify").uncheck();
   await expect(log).toContainText("[USR] [OPS] ERASE → PROGRAM");

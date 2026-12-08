@@ -18,10 +18,9 @@ from typing import Any
 
 from .backend_provenance import load_source_authorities
 from .runtime_evidence_root import default_runtime_evidence_root, source_files_available
-from .microchip_phase1_admission_guard import admitted_microchip_phase1_count
 from .device_catalog import (
     DeviceCatalog, DeviceCatalogIntegrityError, DeviceCatalogRecord,
-    get_default_device_catalog,
+    get_default_device_catalog, verify_family_catalog_source,
 )
 
 ROOT = default_runtime_evidence_root()
@@ -29,6 +28,13 @@ H5_FACTS = "data/device-catalog/research/st-h5-offline-flash-matrix-v1.json"
 C5_CROSSWALK = "data/device-catalog/research/st-c5-dfp-commercial-loader-crosswalk-v0.9.csv"
 C5_DFP_REPORT = "data/device-catalog/research/st-c5-dfp-commercial-loader-crosswalk-v0.9.json"
 C5_STATIC_GATE = "data/device-catalog/research/st-c5-ps-backend-static-gate-v1.1.json"
+MANIFEST = "data/device-catalog/production/icpn-v1-manifest.json"
+FAMILY_CATALOG_LOCKS = {
+    "STM32H5": (190, "data/device-catalog/research/stm32h5-commercial-icpn.csv",
+                "cdee4a1f765b3f345e89dc21d2b56d5344dd6345973a1013ec45feffebeec194"),
+    "STM32C5": (172, "data/device-catalog/research/stm32c5-commercial-icpn.csv",
+                "23ab7db39a1ebc8d1c4d4f90f042d695e77533f35206454a737d9dfd31579069"),
+}
 
 # Immutable Git blob identities of existing reviewed research artifacts.
 H5_FACTS_BLOB = "63481c91b587ea41d110b68d61023a9d38eebdc5"
@@ -99,37 +105,13 @@ class BackendCandidateRegistry:
                  allow_missing_sources: bool = False):
         self.catalog_revision_sha256 = catalog.revision_sha256
         self._by_icpn: dict[str, dict[str, Any]] = {}
+        self._family_rows: dict[str, tuple[DeviceCatalogRecord, ...]] = {}
         self.evidence_available = False
         if not any(r.family in {"STM32H5", "STM32C5"} for r in catalog.records):
             return  # Alternate catalog without the candidate cohorts: no candidates.
         _ensure(catalog.status == "production", "requires a Production Catalog")
-        # A new bounded vendor admission must not invalidate the independently
-        # frozen ST H5/C5 candidate inventory. The registry still exposes only
-        # the original 362 ST research candidates, never NXP programming routes.
-        st_count = sum(r.vendor == "STMicroelectronics" for r in catalog.records)
-        nxp = [r for r in catalog.records if r.vendor == "NXP"]
-        microchip = admitted_microchip_phase1_count(catalog)
-        _ensure(st_count == 4629, "historical ST Production Catalog count drift")
-        _ensure(
-            (not nxp and catalog.size == 4629) or
-            (catalog.size == 4641 and len(nxp) == 12 and
-             all(r.family == "KL25" and r.production_admitted for r in nxp)) or
-            (catalog.size == 4870 + microchip and len(nxp) == 241 and
-             Counter((r.family,r.mapping_status) for r in nxp) == {
-                 ("KL25","mapped"):12,
-                 ("MCX","no_mapping"):196,
-                 ("K32L2","no_mapping"):16,
-                 ("LPC11U6X","mapped"):8,
-                 ("LPC81X","mapped"):8,
-                 ("LPC11U2X","mapped"):1,
-             } and
-             all(r.production_admitted and
-                 (r.target_config == {"KL25": "tcl/target/kl25.cfg", "LPC11U6X": "tcl/target/lpc11xx.cfg",
-                                      "LPC81X": "tcl/target/lpc8xx.cfg", "LPC11U2X": "tcl/target/lpc11xx.cfg"}[r.family]
-                  if r.family in {"KL25","LPC11U6X","LPC81X","LPC11U2X"} else not r.target_config)
-                 for r in nxp)),
-            "unexpected Production Catalog size or unreviewed NXP family",
-        )
+        # Foreign vendor routes are verified by their own admission providers.
+        # This display-only registry owns only the two reviewed ST cohorts.
         # Packaged PPU runtimes may include the official Production Catalog but
         # exclude research-only source evidence. They must keep the device search
         # operational, and must not fabricate or partially expose candidates.
@@ -142,12 +124,17 @@ class BackendCandidateRegistry:
         if allow_missing_sources and not source_files_available(root, required):
             return
         _ensure(root is not None, "explicit OpenOCD evidence root is required")
+        for family, (count, path, digest) in FAMILY_CATALOG_LOCKS.items():
+            verify_family_catalog_source(root, MANIFEST, path, "STMicroelectronics",
+                                         family, digest, catalog=catalog)
+            self._family_rows[family] = tuple(sorted(
+                _catalog_family(catalog, family, count), key=lambda row: row.identifier))
         _upstream, gap = load_source_authorities(root)
         fork = gap["candidate_st_fork"]
         commit = fork["commit"]
 
-        self._add_h5(_catalog_family(catalog, "STM32H5", 190), root, fork, commit)
-        self._add_c5(_catalog_family(catalog, "STM32C5", 172), root, fork, commit)
+        self._add_h5(list(self._family_rows["STM32H5"]), root, fork, commit)
+        self._add_c5(list(self._family_rows["STM32C5"]), root, fork, commit)
         _ensure(len(self._by_icpn) == 362, "candidate coverage must be 362 exact identities")
         _ensure(Counter(x["family"] for x in self._by_icpn.values()) ==
                 {"STM32H5": 190, "STM32C5": 172}, "unexpected candidate family count")
@@ -331,6 +318,15 @@ class BackendCandidateRegistry:
                 {k: (counts[k], exact[k], counts[k] - exact[k]) for k in EXPECTED_C5} ==
                 {k: values[1:4] for k, values in EXPECTED_C5.items()},
                 "C5 172 / 139 exact / 33 base-only cohort drift")
+
+    def require_matching_family(self, catalog: DeviceCatalog, family: str) -> None:
+        """Keep a host guard bound to the exact reviewed family and Catalog revision."""
+        _ensure(self.evidence_available and self.size == 362 and catalog.status == "production"
+                and catalog.revision_sha256 == self.catalog_revision_sha256
+                and family in self._family_rows, "requires matching source-locked Production family")
+        rows = tuple(sorted(_catalog_family(catalog, family, FAMILY_CATALOG_LOCKS[family][0]),
+                            key=lambda row: row.identifier))
+        _ensure(rows == self._family_rows[family], "source-locked family records drift")
 
     @property
     def size(self) -> int:

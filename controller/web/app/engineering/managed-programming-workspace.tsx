@@ -10,6 +10,8 @@ import { BatchSummary } from "../operator-ui/batch-summary";
 import { OperatorPanelHeader } from "../operator-ui/operator-panel";
 import { ProgrammingJobPanel } from "../operator-ui/programming-job-panel";
 import { PROGRAMMING_SOURCE_ACCEPT } from "../operator-ui/programming-source-selector";
+import { getProductionLogHistory, productionLogEntry, recordConsoleEvent, type ConsoleEvent } from "../operator-ui/production-log-api";
+import type { OperatorLogEntry } from "../operator-ui/operator-log-panel";
 import { programmingRunLogLines, safeOffLogLabel, timeSyncLogLines } from "../programming/programming-run-log";
 import {
   batchStatistics, cycleHistoryLogLines, statisticsKpis, statisticsLogLine, statisticsMeta,
@@ -62,7 +64,6 @@ import {
 } from "../programming/managed-programming";
 import {
   acknowledgeProgrammingRun,
-  getControllerProgrammingHistoryWindow,
   getStartReconciliation,
   voidStart,
   MAX_REPEAT,
@@ -295,29 +296,34 @@ export default function ManagedProgrammingWorkspace() {
     ].slice(0, MAX_LOG_ENTRIES));
   }, []);
 
+  const [historyEntries, setHistoryEntries] = useState<OperatorLogEntry[] | null>(null);
+  const [historyBefore, setHistoryBefore] = useState<number | null>(null);
+  const [loadedHistoryDate, setLoadedHistoryDate] = useState<string | null>(null);
   const historyLoadVersion = useRef(0);
-  const loadControllerHistory = useCallback(async () => {
+  async function loadControllerHistory(before = 0, day = historyDate) {
     const version = ++historyLoadVersion.current;
-    if (!historyDate) return;
+    if (!day) return;
     try {
-      const restored: EngineeringLogEntry[] = [];
-      for (const record of await getControllerProgrammingHistoryWindow(historyDate)) {
-        for (const line of cycleHistoryLogLines(record, record.planned_cycles ?? record.cycle_index ?? 1, siteLabel(record.site_id))) {
-          restored.unshift({ id: ++logSequence.current, text: `[${historyDate}] ${line.text}`,
-            error: line.failed, category: "SYS" });
-        }
-      }
-      if (version === historyLoadVersion.current) setLogs(restored.slice(0, MAX_LOG_ENTRIES));
+      const page = await getProductionLogHistory(day, before);
+      if (version !== historyLoadVersion.current) return;
+      setHistoryEntries(page.events.map(productionLogEntry).reverse());
+      setHistoryBefore(page.next_before ?? null);
+      setLoadedHistoryDate(day);
     } catch {
+      if (version !== historyLoadVersion.current) return;
+      setHistoryEntries(null);
+      setHistoryBefore(null);
+      setLoadedHistoryDate(null);
       appendLog("Controller production history is unavailable", true, "SYS");
     }
-  }, [historyDate, appendLog]);
+  }
 
-  useEffect(() => {
-    // Deferred like the other initial loads: no setState inside the effect body.
-    const initial = window.setTimeout(() => { void loadControllerHistory(); }, 0);
-    return () => window.clearTimeout(initial);
-  }, [loadControllerHistory]);
+  function returnToLive() {
+    ++historyLoadVersion.current;
+    setHistoryEntries(null);
+    setHistoryBefore(null);
+    setLoadedHistoryDate(null);
+  }
 
   useEffect(() => {
     const timer = window.setInterval(() => setClock(Date.now()), 500);
@@ -639,13 +645,19 @@ export default function ManagedProgrammingWorkspace() {
     setStatusNote(null);
   }
 
+  function recordSelection(alias: string | null, event: ConsoleEvent, detail: string,
+    category: EngineeringLogCategory = "USR", error = false) {
+    recordConsoleEvent(alias, "EMode", event, detail,
+      () => appendLog(`${detail} · [NOT SAVED]`, error, category));
+  }
+
   function selectAlias(alias: string | null) {
     if (active || alias === selectedAlias) return;
     setSelectedAlias(alias);
     setChosenSiteIds([]);
     clearRunState();
     clearReadState();
-    if (alias) appendLog(`[TARGET] SELECT · PPU ${alias}`, false, "USR");
+    if (alias) recordSelection(alias, "TARGET_SELECTED", `[TARGET] SELECT · PPU ${alias}`);
   }
 
   function selectFacility(facilityId: string) {
@@ -658,7 +670,8 @@ export default function ManagedProgrammingWorkspace() {
     setTargetDevice(device);
     clearRunState();
     clearReadState();
-    if (device) appendLog(`[TARGET IC] SELECT · ${device.vendor} / ${device.icpn ?? device.identifier}`, false, "USR");
+    if (device) recordSelection(selectedAlias, "IC_SELECTED",
+      `[TARGET IC] SELECT · ${device.vendor} / ${device.icpn ?? device.identifier}`);
   }
 
   // Switching the Programming Source only clears local state. It never plans,
@@ -668,14 +681,16 @@ export default function ManagedProgrammingWorkspace() {
     setSource(next);
     setFile(null);
     clearRunState();
-    appendLog(`[SOURCE] ${next.toUpperCase()} · previous file and plan cleared`, false, "USR");
+    recordSelection(selectedAlias, "SOURCE_SELECTED",
+      `[SOURCE] ${next.toUpperCase()} · previous file and plan cleared`);
   }
 
   function selectFile(next: File | null) {
     if (active) return;
     setFile(next);
     clearRunState();
-    appendLog(next ? `[IMG] SELECT ${source.toUpperCase()} · ${next.name} · ${next.size} B` : "[IMG] CLEAR", false, "USR");
+    recordSelection(selectedAlias, "IMAGE_SELECTED",
+      next ? `[IMG] SELECT ${source.toUpperCase()} · ${next.name} · ${next.size} B` : "[IMG] CLEAR");
   }
 
   function toggleOperation(item: SequenceOperation) {
@@ -684,7 +699,8 @@ export default function ManagedProgrammingWorkspace() {
     setCheckedOperations(next);
     clearRunState();
     const list = SEQUENCE_OPERATIONS.filter(name => next[name] && declaredOperations.includes(name));
-    appendLog(`[OPS] ${list.length ? list.map(name => name.toUpperCase()).join(" → ") : "none"}`, false, "USR");
+    recordSelection(selectedAlias, "OPERATIONS_SELECTED",
+      `[OPS] ${list.length ? list.map(name => name.toUpperCase()).join(" → ") : "none"}`);
   }
 
   function updateSiteSelection(next: number[]) {
@@ -696,7 +712,8 @@ export default function ManagedProgrammingWorkspace() {
     setStopPolicy(current => (current.kind === "failed_sites" && current.threshold > next.length
       ? (next.length ? { kind: "failed_sites", threshold: next.length } : { kind: "never" })
       : current));
-    appendLog(`[SITE] SELECTION · ${next.length ? next.map(siteLabel).join(", ") : "none"}`, false, "USR");
+    recordSelection(selectedAlias, "SITES_SELECTED",
+      `[SITE] SELECTION · ${next.length ? next.map(siteLabel).join(", ") : "none"}`);
   }
 
   function toggleSite(id: number) {
@@ -1026,7 +1043,8 @@ export default function ManagedProgrammingWorkspace() {
         await writable.write(new Blob([result.data.slice().buffer], { type: "application/octet-stream" }));
         await writable.close();
         finish("PASS", `SHA256 verified; saved to ${handle.name}.`);
-        appendLog(`[READ] SAVED · ${label} · ${handle.name} · ${result.data.length} B · SHA256 ${output?.sha256 ?? "—"}`, false, "DAT");
+        recordSelection(alias, "READ_SAVED",
+          `[READ] SAVED · ${label} · ${handle.name} · ${result.data.length} B · SHA256 ${output?.sha256 ?? "—"}`, "DAT");
       } catch (reason) {
         const message = reason instanceof Error ? reason.message : "write failed";
         finish("SAVE FAILED", `The verified binary could not be written to ${handle.name}: ${message}. Use SAVE to download it.`,
@@ -1443,8 +1461,15 @@ export default function ManagedProgrammingWorkspace() {
           <label>Controller history (UTC) <input type="date" value={historyDate}
             onChange={event => setHistoryDate(event.target.value)} /></label>
           <button type="button" onClick={() => void loadControllerHistory()}>Load history</button>
+          {loadedHistoryDate && <>
+            <span>History: {loadedHistoryDate} UTC</span>
+            <button type="button" disabled={historyBefore === null}
+              onClick={() => { if (historyBefore !== null) void loadControllerHistory(historyBefore, loadedHistoryDate); }}>Older events</button>
+            <button type="button" onClick={returnToLive}>Return to live</button>
+          </>}
         </div>
-        <EngineeringLogPanel logs={logs} onClear={() => setLogs([])} />
+        <EngineeringLogPanel logs={logs} historyEntries={historyEntries}
+          onClear={() => { setLogs([]); if (historyEntries !== null) setHistoryEntries([]); }} alias={selectedAlias} />
       </main>
     </section>
   );

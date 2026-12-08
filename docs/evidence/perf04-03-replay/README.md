@@ -76,3 +76,37 @@ disagreement blocks admission explicitly and never runs a Job. If both clocks
 jump forward together and then return, admission stays blocked until real time
 passes the floor (safe, by design). Deleting `replay-floor.json` by hand is
 equivalent to deleting tombstones.
+
+## PERF-04-03R — review-finding hardening (Host-only)
+
+Follow-up to merged PR #1667 under its own Gate 1 (2026-12-07). Base `origin/main`
+`a7ae0dd657cbdd3e557841676e70e35325dafa6f`; implementation `4ee32f5bb`.
+Contract updated in place:
+[Bounded replay protection](../../architecture/web-rest-api-contract.md#bounded-replay-protection-perf-04-03).
+
+| Finding | Reproduction (before) | Fix |
+| --- | --- | --- |
+| CR01 Runtime rollback | Real cross-version run: the `a7ae0dd65` Runtime prunes an ACKed 8-day-old record at startup; the pre-#1667 Runtime source (`f71904b11`) restarted on the same store **re-executed** that historical Job ID (`replayed_job_executed: true`) | Before the first prune, the Runtime durably writes `RECOVERY_REQUIRED / REPLAY_FLOOR_RUNTIME_REQUIRED` to the existing `ppu-resource-reservation.json`. The same old Runtime then refuses (`PPU Resource Reservation is RECOVERY_REQUIRED`). Nothing is pruned without that durable guard; the floor-capable Runtime reads it as no Reservation |
+| CR02 Evidence ACK | `acknowledge_evidence` for any ID below the floor with no record (including one never submitted) returned success like a verified ACK | `replay_expired()`; the ACK answers `evidence_ack: EXPIRED` vs `ACKNOWLEDGED`; the Manager ends its Lost-ACK retry and records which one |
+| CR03 Legacy Job | Assessed: `asset.execute` authorization binds the 32-hex `transaction_id` with no issue time or expiry; the C-2 launch journal is permanent | Not migrated: no bounded authorization lifecycle exists. Tombstones are kept permanently; regression test proves no prune below the floor |
+| CR04 Replay floor | `_newest` advanced in `check_job_admission`, before duplicate/backpressure/Reservation/route checks and persistence | Advances only when `job_state.json` is written; restart rebuilds it from persisted records only |
+
+Rollback residuals: Runtimes older than WO-2 F2 M3 (no Reservation file) are not
+protected. On an older Runtime, explicit local `recover_resource_reservation`
+clears the guard (operator override); reinstall a floor-capable release instead.
+
+### Checks run (SWPC, Python 3.11 scratch venv)
+
+| Check | Result |
+| --- | --- |
+| New tests: `test_cr04_only_durably_admitted_ids_move_the_floor`, `test_cr04_floor_persist_failure_prunes_nothing`, `test_cr01_no_prune_without_durable_rollback_guard`, `test_cr02_expired_ack_is_not_a_verified_ack`, `test_cr03_legacy_package_action_tombstone_is_never_pruned`, `test_replay_floor_guard_isolates_a_runtime_without_floor_support`, Manager `ack_loss=expired` | PASS (rejected Job, clock rollback, restart, persistence failure, guard-write failure, guard rewritten by an old Runtime, real isolation record not mistaken, existing recovery) |
+| Focused suites (`test_client_server`, `test_runtime_activation`, `test_web_gateway`, `test_bundle_programming_workflow`, `test_programming_batch_lanes`, `test_programming_batch_targets` + #1667-touched tests) | PASS — 539 passed |
+| `pytest software/python/tests --plasma-ci-suite=general` @ `4ee32f5bb` | 4890 passed, 14 skipped, 1 failed: `test_eight_ppus_eight_ready_sites_each_send_one_shared_image`, a timing test run concurrently with the capacity run; that file passes 56/56 three times in isolation |
+| CR01 cross-version rollback repro (`repro/cr01_rollback.py`) | main: replay executed; candidate: refused |
+| B05 delta (1 sample, 8×8×40, real Manager, ACK path changed) | PASS — 2560/2560 executions and SAFE_OFF verified, no duplicate execution, no blind resubmit, 0 errors |
+| 30-day capacity (`capacity.py`, now wiring the Runtime guard; ext4, not tmpfs) | PASS — 43 200 admitted, 0 blocked, Job dirs flat at 1 440 (= live receipts), 0 tombstones, storage flat at 6 989 957 B on ext4 (#1667 measured 1 162 177 B on tmpfs; same shape) |
+
+Reused from PR #1667 (unchanged conditions): the baseline capacity measurement,
+the B05 3/3 samples, and the PR #1525 time-sync evidence. Raw:
+`<SWPC project root>/evidence/perf04-03r-replay/` (`MANIFEST.sha256` b2e681fc86985b02…). Physical PPU/Z2/DUT, real
+rollback on Z2, chrony correction and SAFE_OFF are **NOT_RUN**; nothing deployed.
