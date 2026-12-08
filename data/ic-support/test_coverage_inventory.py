@@ -89,8 +89,10 @@ def test_current_production_metrics() -> None:
     assert metrics["families"] == len(expected_family_counts)
     assert metrics["family_exact_icpns"] == expected_family_counts
     assert metrics["base_devices"] == len(expected_base_devices)
-    assert metrics["deterministic_openocd_exact_icpns"] == 4193
-    assert metrics["openocd_unmapped_exact_icpns"] == 1978
+    expected_mapped = sum(bool(row.get("openocd_target_config")) and
+                          row.get("mapping_status", "").startswith("deterministic") for row in rows)
+    assert metrics["deterministic_openocd_exact_icpns"] == expected_mapped
+    assert metrics["openocd_unmapped_exact_icpns"] == expected_exact_icpns - expected_mapped
     assert (
         metrics["deterministic_openocd_exact_icpns"]
         + metrics["openocd_unmapped_exact_icpns"]

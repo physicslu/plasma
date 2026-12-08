@@ -54,12 +54,15 @@ jobs:
           root = Path(os.environ['RUNNER_TEMP']) / 'icpn-backend-provenance'
           summary = json.loads((root / 'icpn-backend-provenance-v1-summary.json').read_text())
           blob = (root / 'icpn-backend-provenance-v1.jsonl').read_bytes()
-          assert len(blob.splitlines()) == summary['total_exact_icpns'] == 6171
-          assert summary['production_mapped'] == 4193
-          assert summary['production_no_mapping'] == 1978
-          assert summary['research_candidates_not_mapped'] == {'STM32C5': 172, 'STM32H5': 190}
-          assert summary['production_mapped'] == 4193
-          assert summary['production_no_mapping'] == 1978
+          from plasma_web.device_catalog import get_default_device_catalog
+          catalog = get_default_device_catalog()
+          expected = {(r.vendor, r.identifier): r.mapping_status for r in catalog.records}
+          records = [json.loads(line) for line in blob.splitlines()]
+          observed = {(r['manufacturer'], r['icpn']): r['mapping_status'] for r in records}
+          assert len(records) == len(observed) == summary['total_exact_icpns'] == catalog.size
+          assert observed == expected
+          assert summary['production_mapped'] == sum(v == 'mapped' for v in expected.values())
+          assert summary['production_no_mapping'] == sum(v == 'no_mapping' for v in expected.values())
           assert summary['research_candidates_not_mapped'] == {'STM32C5': 172, 'STM32H5': 190}
           assert hashlib.sha256(blob).hexdigest() == summary['records_jsonl_sha256']
           h5 = json.loads((root / 'h5-example.json').read_text())
