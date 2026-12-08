@@ -6,7 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "utilities" / "plasmactl" / "backends" / "plasmactl-swpc-z2like-programming"
 PHASE3 = ROOT / "software" / "python" / "plasma_web" / "gateway_phase3.py"
-PROVIDER = ROOT / "software" / "python" / "plasma_web" / "configured_mock_provider.py"
+PROVIDER = ROOT / "software/mock/src/plasma_web/configured_mock_provider/__init__.py"
 
 
 def test_z2like_programming_activation_is_explicit_and_single_ppu() -> None:
@@ -25,7 +25,9 @@ def test_z2like_programming_activation_is_explicit_and_single_ppu() -> None:
 def test_activation_requires_capable_runtime_and_rolls_back_failed_mutation() -> None:
     text = SCRIPT.read_text(encoding="utf-8")
 
-    assert 'provider = "plasma_web/configured_mock_provider.py"' in text
+    assert '"plasma_web/configured_mock_provider.py"' in text
+    assert '"plasma_web/configured_mock_provider/__init__.py"' in text
+    assert "providers & names" in text
     assert "installed PPU runtime does not contain configured Mock Programming support" in text
     assert "restore_dropin" in text
     assert "previous Programming activation restored" in text

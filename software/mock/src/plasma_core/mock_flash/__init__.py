@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from .errors import ErrorCode, PlasmaError
-from .mock_image_store import SharedImageStore
+from ..errors import ErrorCode, PlasmaError
+from ..mock_image_store import SharedImageStore
 
 
 @dataclass(frozen=True, slots=True)

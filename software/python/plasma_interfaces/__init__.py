@@ -1,5 +1,10 @@
 """Programming interfaces used by Plasma handlers."""
 
+from pkgutil import extend_path
+
+# Preserve public exports while composing explicitly mapped shared Mock children.
+__path__ = extend_path(__path__, __name__)
+
 from .base import BaseInterface
 from .fpga import FPGAInterface
 from .mock import MockActivityTracker, MockInterface

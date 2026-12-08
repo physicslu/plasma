@@ -43,7 +43,7 @@ def test_gateway_activation_is_ppu_level_revision_bound_and_desired_write_guarde
 
 
 def test_manager_runtime_activation_relay_is_exact_allowlist_not_generic_proxy() -> None:
-    source = (ROOT / "software/python/plasma_manager/server.py").read_text(encoding="utf-8")
+    source = (ROOT / "controller/manager/src/plasma_manager/server.py").read_text(encoding="utf-8")
     assert 'r"^/api/settings/sites/activation$"' in source
     assert 'r"^/api/settings/sites/.*$"' not in source
     assert "_managed_route_allowed" in source

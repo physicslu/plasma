@@ -145,7 +145,11 @@ def validate_shared_canonical_trigger_ownership() -> None:
         fail("IC Support must own coverage inventory tests on PR and main push")
     if (
         trigger_paths(python_tests).count("software/python/**") != 2
-        or "run: python -m pytest -q software/python/tests" not in python_tests
+        or trigger_paths(python_tests).count("controller/manager/tests/**") != 2
+        or (
+            "run: python -m pytest -c software/python/pyproject.toml "
+            "-q software/python/tests controller/manager/tests --plasma-ci-suite=general"
+        ) not in python_tests
     ):
         fail("Python Tests must own runtime Catalog tests on PR and push")
 

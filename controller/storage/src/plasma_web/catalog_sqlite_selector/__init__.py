@@ -4,8 +4,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from .catalog_sqlite_repository import CatalogSqliteShadowRepository
-from .device_catalog import DeviceCatalog, DeviceCatalogIntegrityError
+from ..catalog_sqlite_repository import CatalogSqliteShadowRepository
+from ..device_catalog import DeviceCatalog, DeviceCatalogIntegrityError
 
 
 def read_selector_view(

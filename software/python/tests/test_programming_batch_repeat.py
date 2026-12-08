@@ -984,6 +984,17 @@ def test_daily_controller_archive_survives_batch_and_ppu_history_loss(tmp_path, 
     stamp = {"now": "2026-12-06T08:00:00+00:00"}
     monkeypatch.setattr(module, "_now", lambda: stamp["now"])
     monkeypatch.setattr(workflow_module, "_now", lambda: stamp["now"])
+    from plasma_manager import production_log as pl
+
+    class FixedClockLog(pl.ProductionLog):
+        # Open the log file on the fixed date too: its file name selects the
+        # day query window, so a wall-clock-named file made this test depend
+        # on the date it ran (it failed from 2026-12-08 on).
+        def __init__(self, directory, **kwargs):
+            kwargs.setdefault("clock", lambda: datetime.fromisoformat(stamp["now"]))
+            super().__init__(directory, **kwargs)
+
+    monkeypatch.setattr(pl, "ProductionLog", FixedClockLog)
     s = Session(tmp_path, repeat=1)
     s.batches.production_log.clock = lambda: datetime.fromisoformat(stamp["now"])
     assert s.done()["outcome"] == "PASS"

@@ -32,6 +32,9 @@ def main() -> int:
     repo = _repo_root()
     python_root = repo / "software/python"
     sys.path.insert(0, str(python_root))
+    sys.path.insert(0, str(repo / "controller/manager/src"))
+    sys.path.insert(0, str(repo / "controller/storage/src"))
+    sys.path.insert(0, str(repo / "software/mock/src"))
 
     from plasma_manager.config import load_manager_config
     from plasma_manager.network_commissioning import NetworkCommissioningStore

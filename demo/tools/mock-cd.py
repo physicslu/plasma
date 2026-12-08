@@ -20,6 +20,9 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 PYTHON_DIR = ROOT / "software" / "python"
+MANAGER_SRC = ROOT / "controller" / "manager" / "src"
+STORAGE_SRC = ROOT / "controller" / "storage" / "src"
+MOCK_SRC = ROOT / "software" / "mock" / "src"
 WEB_DIR = ROOT / "controller" / "web"
 ARTIFACT_DIR = Path(os.environ.get("MOCK_CD_ARTIFACT_DIR", ROOT / "artifacts" / "mock-cd"))
 LOG_DIR = ARTIFACT_DIR / "logs"
@@ -39,7 +42,7 @@ MANAGER_PORT = 19880
 WEB_PORT = 15173
 BOOTSTRAP_PORT = 18081
 
-sys.path.insert(0, str(PYTHON_DIR))
+sys.path[:0] = [str(PYTHON_DIR), str(MANAGER_SRC), str(STORAGE_SRC), str(MOCK_SRC)]
 from plasma_server import mock_ppu  # noqa: E402  the product Mock PPU launcher
 
 # The built-in Mock Programming Route (data/opf/programming-routes).
@@ -373,7 +376,11 @@ def manager_command(manager_config: Path) -> list[str]:
 def manager_env() -> dict[str, str]:
     # The committed production Routes root: the Physical Route and the
     # built-in Mock Route side by side, resolved per Batch PPU class.
-    return {"PLASMA_PROGRAMMING_ROUTES_ROOT": str(PRODUCTION_ROUTES)}
+    roots = [str(PYTHON_DIR), str(MANAGER_SRC), str(STORAGE_SRC), str(MOCK_SRC)]
+    if os.environ.get("PYTHONPATH"):
+        roots.append(os.environ["PYTHONPATH"])
+    return {"PLASMA_PROGRAMMING_ROUTES_ROOT": str(PRODUCTION_ROUTES),
+            "PYTHONPATH": os.pathsep.join(roots)}
 
 
 def wait_enrolled(specs: dict[str, Any], processes: list[tuple[str, subprocess.Popen[str]]],

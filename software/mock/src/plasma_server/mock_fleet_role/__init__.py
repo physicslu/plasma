@@ -16,8 +16,8 @@ import threading
 from pathlib import Path
 from typing import Callable
 
-from .mock_ppu import MockPPUSpec, MockPPUError, fleet_specs, bootstrap_command, gateway_command
-from .mock_resources import MOCK_PLATFORM
+from ..mock_ppu import MockPPUSpec, MockPPUError, fleet_specs, bootstrap_command, gateway_command
+from ..mock_resources import MOCK_PLATFORM
 
 
 def parse_specs(raw: str, count: int) -> tuple[MockPPUSpec, ...]:
@@ -45,7 +45,7 @@ def validate_provisioned(specs: tuple[MockPPUSpec, ...]) -> None:
 
 
 async def run_runtimes(specs: tuple[MockPPUSpec, ...]) -> None:
-    from .runtime_server import _run
+    from ..runtime_server import _run
     # One asyncio loop, independent PlasmaServer/SiteManager instances. Shared
     # content-addressed image blobs are immutable; per-Site Flash is not shared.
     async with asyncio.TaskGroup() as tasks:
@@ -124,7 +124,3 @@ def main() -> None:
         run_bootstraps(specs)
     else:
         run_gateways(specs)
-
-
-if __name__ == "__main__":
-    main()
