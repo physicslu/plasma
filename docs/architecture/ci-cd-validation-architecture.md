@@ -410,10 +410,10 @@ acceptance; recheck if either snapshot changes.
 
 ### RAO-5A.2 — Controller test ownership and remaining storage boundary
 
-Twelve independent Manager regressions (configuration, read-only contract,
-observation persistence, schema safety, server persistence wiring, journal
-serialization, client, transport state, poller startup, invalidation broker,
-Cloudflare transport and Site configuration allowlist) are relocated to
+Eleven independent Manager regressions (configuration, read-only contract,
+observation persistence, schema safety, server persistence wiring, client,
+transport state, poller startup, invalidation broker, Cloudflare transport and
+Site configuration allowlist) are relocated to
 `controller/manager/tests/` without modifying their assertions. The canonical
 local pytest `testpaths` includes both roots; the existing general CI suite
 explicitly collects both, retaining the existing conftest suite classifier.
@@ -435,7 +435,11 @@ Manager Bootstrap test stays at its original shared test path because the
 PPU unified-deployment test imports its fixtures via a package-relative
 import. The Bootstrap REST and Batch cohorts similarly supply shared test
 fixtures across Manager, PPU, EEPROM, Mock, Profile and Site safety tests;
-retain that shared test package and its existing CI selection. The two
+retain that shared test package and its existing CI selection. Since the
+PERF-04-01 production log (#1671), the journal serialization test also
+supplies `store_journal`/`stored_journal`/`log_snapshot` to nine shared
+programming/Batch tests via package-relative imports, so it stays at
+`software/python/tests/` with main's exact blob. The two
 Catalog selector tests retain their ICPN/packaging split. No duplicate test
 implementation, fixture forwarding shim, or assertion change is required.
 The Fleet test relocation requires mapping the committed #1658 patch to
