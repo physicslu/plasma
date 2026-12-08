@@ -59,7 +59,7 @@ def test_vivado_2026_1_readonly_reset_parameter_is_verified_not_written():
 
 
 def test_pin_contract_has_exactly_four_unique_board_pads():
-    xdc = (PL / "constraints/pynq-z2/z2-swd-independent.xdc").read_text()
+    xdc = (PL / "7020/constraints/z2-swd-independent.xdc").read_text()
     actual = [x for x in xdc.splitlines() if x.startswith("set_property ")]
     assert actual == [
         "set_property -dict {PACKAGE_PIN Y18 IOSTANDARD LVCMOS33} [get_ports swclk_site1]",
@@ -114,7 +114,7 @@ def test_offchip_swd_timing_signoff_cannot_be_inferred_from_internal_wns():
     assert 'external_swd_io_timing' in wrapper
     assert "datasheet_io.rpt" in verifier
     assert "io_pad_configuration.rpt" in verifier
-    xdc = (PL / "constraints/pynq-z2/z2-swd-independent.xdc").read_text()
+    xdc = (PL / "7020/constraints/z2-swd-independent.xdc").read_text()
     assert "set_false_path" not in xdc
     assert "set_clock_groups -asynchronous" not in xdc
     assert "set_input_delay 0" not in xdc
@@ -132,4 +132,4 @@ def test_unqualified_fast_swd_frequency_is_denied_at_both_layers():
     assert "cmd_half_period < MIN_HALF_PERIOD" in engine
     assert "half_q <= 16'd500" in site  # 100 kHz reset default
     assert "12.5MHz" in site and "12.5MHz" in engine
-    assert "DATA/OE" not in (PL / "constraints/pynq-z2/z2-swd-independent.xdc").read_text()
+    assert "DATA/OE" not in (PL / "7020/constraints/z2-swd-independent.xdc").read_text()

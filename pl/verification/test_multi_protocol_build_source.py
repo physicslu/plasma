@@ -14,7 +14,7 @@ v=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(v)
 
 def test_board_profiles(tmp_path):
-    master=(PL/"constraints/pynq-z2/pynq-z2-base.xdc").read_text()
+    master=(PL/"7020/constraints/pynq-z2-base.xdc").read_text()
     allowed=set(re.findall(r"PACKAGE_PIN\s+([A-Z]+\d+)\s+IOSTANDARD LVCMOS33",master))
     for target in v.PARTS:
         xdc=tmp_path/f"{target}.xdc"

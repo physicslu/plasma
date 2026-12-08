@@ -693,7 +693,7 @@ def main() -> int:
     # PS ownership: python-tests listens to software/python/** only.
     # PL ownership: dedicated pl-*.yml (pl-z2-swd-gpio covers pl/** host tests).
     require(python_tests, '"software/python/**"', owner="SW/PPU Python/PS")
-    for pl_path in ('"pl/rtl/**"', '"pl/constraints/**"', '"pl/projects/**"', '"pl/tests/**"'):
+    for pl_path in ('"pl/rtl/**"', '"pl/7010/**"', '"pl/7020/**"', '"pl/projects/**"', '"pl/tests/**"'):
         forbid(python_tests, pl_path, owner="SW/PPU Python/PS")
     forbid(python_tests, "software/python/tests pl/tests", owner="SW/PPU Python/PS")
     require(python_tests, "python -m pytest -q software/python/tests", owner="SW/PPU Python/PS")
