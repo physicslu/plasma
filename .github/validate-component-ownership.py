@@ -385,7 +385,12 @@ def m2_moves(data, tracked):
                 "RAO M2 legacy path resurrected: " + old)
         require(new in rows and not rows[new].get("entrypoint_kind") and (ROOT / new).is_file(),
                 "RAO M2 canonical source not inventoried: " + new)
-    print(f"RAO M2 relocations: {len(legacy)} direct moves, no legacy entrypoints")
+    for old in m2.get("retired_dormant_sources", {}):
+        require(old not in tracked and not (ROOT / old).exists() and
+                not (ROOT / old.replace("scripts/ci/", "catalog/tools/")).exists(),
+                "RAO M2 retired dormant source resurrected: " + old)
+    print(f"RAO M2 relocations: {len(legacy)} direct moves, "
+          f"{len(m2.get('retired_dormant_sources', {}))} dormant sources retired, no legacy entrypoints")
 
 
 def cloud_regression(mappings):

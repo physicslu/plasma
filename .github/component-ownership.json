@@ -171,8 +171,6 @@
     {"source": "tools/ci/component-artifact-cache.py", "component": "ci"},
     {"source": "catalog/tools/device-catalog-production-invariants.py", "component": "catalog.tools"},
     {"source": "catalog/tools/device-catalog-trigger-governance.py", "component": "catalog.tools"},
-    {"source": "catalog/tools/icpn_stm32_governance_shadow.py", "component": "catalog.tools"},
-    {"source": "catalog/tools/icpn_stm32_metadata_replay_dispatch.py", "component": "catalog.tools"},
     {"source": "catalog/tools/icpn_stm32c0_stage_dispatch.py", "component": "catalog.tools"},
     {"source": "scripts/ci/inject-plasma-openocd5088-native.py", "component": "tools.build.openocd"},
     {"source": "tools/ci/merged-validation-evidence.py", "component": "ci"},
@@ -350,8 +348,6 @@
     {"source": "scripts/tests/test-ci-domain-boundaries.py", "component": "tests"},
     {"source": "scripts/tests/test-documentation-integrity.py", "component": "tests"},
     {"source": "scripts/tests/test-hil-a15-qemu.py", "component": "tests"},
-    {"source": "scripts/tests/test-icpn-stm32-governance-shadow.py", "component": "tests"},
-    {"source": "scripts/tests/test-icpn-stm32-metadata-replay-dispatch.py", "component": "tests"},
     {"source": "scripts/tests/test-icpn-stm32c0-stage-dispatch.py", "component": "tests"},
     {"source": "scripts/tests/test-local-ai-harness.sh", "component": "tests"},
     {"source": "scripts/tests/test-openocd-ps-architecture.py", "component": "tests"},
@@ -1884,14 +1880,6 @@
           "canonical": "catalog/tools/ic-support-kl25-live.sh"
         },
         {
-          "legacy": "scripts/ci/icpn_stm32_governance_shadow.py",
-          "canonical": "catalog/tools/icpn_stm32_governance_shadow.py"
-        },
-        {
-          "legacy": "scripts/ci/icpn_stm32_metadata_replay_dispatch.py",
-          "canonical": "catalog/tools/icpn_stm32_metadata_replay_dispatch.py"
-        },
-        {
           "legacy": "scripts/ci/icpn_stm32c0_stage_dispatch.py",
           "canonical": "catalog/tools/icpn_stm32c0_stage_dispatch.py"
         },
@@ -2040,6 +2028,12 @@
           "canonical": "tools/qualification/windows-control-station-installer-acceptance.py"
         }
       ],
+      "retired_dormant_sources": {
+        "scripts/ci/icpn_stm32_governance_shadow.py": "M2-06: only executor .github/workflows/device-catalog-stm32-governance-shadow.yml was archived by CBO-1E (#1653); the shadow compared three workflows that were archived with it.",
+        "scripts/ci/icpn_stm32_metadata_replay_dispatch.py": "M2-06: only executor .github/workflows/device-catalog-stm32-metadata-replay-dispatch.yml was archived by CBO-1E (#1653).",
+        "scripts/tests/test-icpn-stm32-governance-shadow.py": "M2-06: contract test of the retired dormant shadow dispatcher; executed only by the archived workflow.",
+        "scripts/tests/test-icpn-stm32-metadata-replay-dispatch.py": "M2-06: contract test of the retired dormant replay dispatcher; executed only by the archived workflow."
+      },
       "retained_in_scripts": {
         "path2-dispatcher": "plasma_development_dispatch.py admits only (scripts|pl|software)/ operator scripts and imports plasma_vivado_host_build/plasma_program from scripts/; moving them changes Path 2 execution authority (Decision Register M2-DR-03).",
         "engine-identity": "scripts/ci/inject-plasma-openocd5088-native.py path is hashed into Engine build_inputs_sha256; a move forces an Engine rebuild and re-pin (M2-DR-04).",

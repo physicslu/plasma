@@ -1,5 +1,7 @@
 # STM32 Historical Governance Shadow Dispatcher — Gate 1
 
+> **Status: RETIRED (RAO M2-06, 2026-12-08).** CBO-1E (#1653) archived this shadow workflow and the three workflows it compared to `docs/archive/ci-workflows/cbo-1e-2026-12-04/`. Their dedicated tools and contract tests (`scripts/ci/icpn_stm32_governance_shadow.py`, `scripts/ci/icpn_stm32_metadata_replay_dispatch.py` and their `scripts/tests/test-icpn-stm32-*.py`) had no other executor and were removed (Anti-Resurrection). This page is historical; paths below refer to the retired layout.
+
 Tracking: [CI architecture #622](https://github.com/physicslu/plasma/issues/622).
 
 ## Boundary
@@ -12,7 +14,7 @@ This is **shadow-only**. The following original workflows remain live, unmodifie
 
 New shadow files:
 - `.github/workflows/device-catalog-stm32-governance-shadow.yml`
-- `catalog/tools/icpn_stm32_governance_shadow.py`
+- `scripts/ci/icpn_stm32_governance_shadow.py`
 - `scripts/tests/test-icpn-stm32-governance-shadow.py`
 
 The original 18 trigger-path entries have **15 distinct patterns** and **three paths shared between two validators**. The shadow PR/main-push union adds its own three control paths; changes to control paths conservatively run all three validators. Its independent detection job is intentional Gate 1 overhead, **not** an optimization claim.
@@ -21,7 +23,7 @@ Runner: `ubuntu-24.04`; Python: `3.12`; each replay timeout: 10 minutes; `conten
 
 ## Gate 1 acceptance evidence
 
-1. Run `python catalog/tools/icpn_stm32_governance_shadow.py self-test`.
+1. Run `python scripts/ci/icpn_stm32_governance_shadow.py self-test`.
 2. Run `python scripts/tests/test-icpn-stm32-governance-shadow.py` for shared-path positive and unsafe source/trigger/runner/permissions mutation negative controls.
 3. Confirm hosted CI executes `detect` plus `shadow-validate (post_u5 / h7_scope / h7rs_evidence)` when the Shadow code changes.
 4. Record exact PR SHA, main SHA, CI run IDs, and Git diff; original source files must have **zero diff**.
