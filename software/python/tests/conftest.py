@@ -14,8 +14,11 @@ from .ppu_control_plane_fixture import staged_control_plane
 
 # RAO M2-01: PS control-plane sources live under ps/<root>/ and are installed flat.
 # Modules imported by name (ppu_site_worker, ppu_unified_deployment, ...) resolve
-# from the staged installed layout, exactly as on the PPU.
-sys.path.append(str(staged_control_plane()))
+# from the staged installed layout, exactly as on the PPU. It goes first so the
+# protected Root parser portion of the pl.hil namespace (fpga_image_root/guard/
+# admission) is the copy the Bootstrap trusts beside itself; other pl.hil modules
+# still resolve from the checkout portion.
+sys.path.insert(0, str(staged_control_plane()))
 
 
 @pytest.fixture(scope="session")
