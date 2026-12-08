@@ -131,10 +131,11 @@ def ppu_inputs(repo):
              "scripts/ppu-z2-installer.py", "software/python/pyproject.toml",
              "scripts/ci/component-artifact-cache.py"]
     layout = {}
-    for package in tool.PPU_PACKAGES:
-        prefix = "software/python/" + package
-        omitted = [name[len(package)+1:] for name in tool.CATALOG_ONLY_MODULES if name.startswith(package + "/")]
-        records = tree_records(repo / prefix, excluded=omitted, ignore_python_cache=True)
+    for package, directory in tool.ppu_package_sources(repo).items():
+        prefix = directory.relative_to(repo.resolve()).as_posix()
+        logical = package.replace(".", "/")
+        omitted = [name[len(logical)+1:] for name in tool.CATALOG_ONLY_MODULES if name.startswith(logical + "/")]
+        records = tree_records(directory, excluded=omitted, ignore_python_cache=True)
         for name, record in records.items():
             if record.get("directory"):
                 layout[prefix + "/" + name] = record
@@ -169,16 +170,14 @@ def catalog_inputs(repo):
     # Reuse the actual publisher export closure. Be conservative until the
     # publisher's transitive evidence/import closure has a narrower contract.
     import sqlite3
-    import tomllib
     publisher = load_script(repo / "controller/packaging/tools/control-station-runtime.py", "component_catalog_publisher")
-    package_root = repo / "software/python"
-    project = tomllib.loads((package_root / "pyproject.toml").read_text(encoding="utf-8"))
+    tool = load_script(repo / "controller/utilities/install/control-station-wheelhouse.py", "component_catalog_sources")
     paths = ["controller/packaging/tools/control-station-runtime.py", "scripts/ci/component-artifact-cache.py",
-             "software/python/pyproject.toml"]
-    for package in project["tool"]["setuptools"]["packages"]:
-        prefix = "software/python/" + package
+             "controller/utilities/install/control-station-wheelhouse.py", "software/python/pyproject.toml"]
+    for directory in tool.package_sources(repo / "software/python").values():
+        prefix = directory.relative_to(repo.resolve()).as_posix()
         paths.extend(prefix + "/" + name for name, record in
-                     tree_records(repo / prefix, ignore_python_cache=True).items()
+                     tree_records(directory, ignore_python_cache=True).items()
                      if not record.get("directory"))
     with tempfile.TemporaryDirectory(prefix="component-catalog-inputs-") as temporary:
         exported = Path(temporary)
@@ -227,12 +226,13 @@ def controller_inputs(repo, component, resolved=None):
         manifest = tool.validate_resolved_inputs(project, resolved)
         config = tomllib.loads((project / "pyproject.toml").read_text(encoding="utf-8"))
         paths.append("software/python/" + config["project"]["readme"])
-        for package in config["tool"]["setuptools"]["packages"]:
-            prefix = "software/python/" + package
-            omitted = [name[len(package)+1:] for name in tool.ENGINEERING_ONLY_MODULES
-                       if name.startswith(package + "/")]
+        for package, directory in tool.package_sources(project).items():
+            prefix = directory.relative_to(repo.resolve()).as_posix()
+            logical = package.replace(".", "/")
+            omitted = [name[len(logical)+1:] for name in tool.ENGINEERING_ONLY_MODULES
+                       if name.startswith(logical + "/")]
             paths.extend(prefix + "/" + name for name, record in
-                         tree_records(repo / prefix, excluded=omitted, ignore_python_cache=True).items()
+                         tree_records(directory, excluded=omitted, ignore_python_cache=True).items()
                          if not record.get("directory"))
         identity["resolved_inputs"] = manifest
     else:
@@ -332,11 +332,13 @@ def verify_component(payload, component, repo=ROOT, inputs=None, source_sha=None
                 "invalid Catalog revision identity")
         # Invoke the existing read-only product schema, integrity and revision
         # verifier. Never activate or replace an existing Manager database.
+        tool = load_script(repo / "controller/utilities/install/control-station-wheelhouse.py", "component_catalog_verify_sources")
+        roots = tool.package_source_roots(tool.package_sources(repo / "software/python"))
         subprocess.run([sys.executable, "-I", "-B", "-c",
-                        "import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); "
+                        "import json, sys; from pathlib import Path; sys.path[:0] = json.loads(sys.argv[1]); "
                         "from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository; "
                         "CatalogSqliteShadowRepository(Path(sys.argv[2])).read_product_snapshot(expected_revision=sys.argv[3])",
-                        str(repo / "software/python"), str(payload / "product.sqlite3"),
+                        json.dumps(roots), str(payload / "product.sqlite3"),
                         metadata["revision_sha256"]], check=True)
     elif component == CONSOLE:
         tool = load_script(repo / "controller/packaging/tools/control-station-runtime.py", "component_console_verify")

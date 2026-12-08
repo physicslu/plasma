@@ -57,7 +57,7 @@ The endpoint identifies the root of one autonomous PPU's **Plasma Gateway Endpoi
 
 Manager configuration rejects duplicate endpoints, embedded URL credentials, query strings, fragments, nested endpoint paths, invalid polling intervals, and relative observation database paths. The observation database is operational state, not a source-controlled artifact and not a credential store.
 
-For deployment, the real Manager config belongs outside the Git worktree, for example under `$XDG_CONFIG_HOME/plasma/manager.yaml`. Repository `software/python/config/manager.example.yaml` remains example/test material.
+For deployment, the real Manager config belongs outside the Git worktree, for example under `$XDG_CONFIG_HOME/plasma/manager.yaml`. Repository `controller/manager/config/manager.example.yaml` remains example/test material.
 
 ## Manager REST contract
 
@@ -280,7 +280,8 @@ Durable observation persistence must not be confused with those control-plane re
 Foreground development/testing:
 
 ```bash
-plasma-manager --config config/manager.example.yaml
+# Run from the repository root.
+plasma-manager --config controller/manager/config/manager.example.yaml
 ```
 
 For managed deployment, place the real registry and optional observation database outside the repository, set `PLASMA_MANAGER_ENABLED=1` and `PLASMA_MANAGER_CONFIG=<absolute path>` in operator-local configuration, then use the normal `plasmactl` reconciliation flow. Activating or restarting shared runtime remains an explicit deployment approval gate.

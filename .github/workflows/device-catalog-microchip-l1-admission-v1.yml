@@ -36,7 +36,7 @@ jobs:
           python-version: '3.12'
       - name: Validate canonical L1 admission boundaries
         env:
-          PYTHONPATH: software/python
+          PYTHONPATH: software/python:controller/storage/src
         run: |
           set -euo pipefail
           python -m unittest discover -s software/python/tests \
@@ -131,7 +131,7 @@ jobs:
           PY
       - name: Exercise real canonical Registry with 893 PIC32MX Exact-ICPN L1 dry-run fixtures
         env:
-          PYTHONPATH: software/python
+          PYTHONPATH: software/python:controller/storage/src
         run: |
           set -euo pipefail
           python data/device-catalog/research/microchip_pic32mx_l1_canonical_dryrun_v1.py \

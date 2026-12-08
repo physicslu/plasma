@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parents[3]
 # pytest, and the issuer module is dependency-free by design.
 _spec = importlib.util.spec_from_file_location(
     "plasma_manager_owner_authorization_cross",
-    ROOT / "software" / "python" / "plasma_manager" / "owner_authorization.py",
+    ROOT / "controller" / "manager" / "src" / "plasma_manager" / "owner_authorization.py",
 )
 manager_owner = importlib.util.module_from_spec(_spec)
 sys.modules[_spec.name] = manager_owner

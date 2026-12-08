@@ -6,6 +6,8 @@ on:
       - '.github/workflows/plasma-native-c-wordport-bridge.yml'
       - 'software/python/native/bluepill_wordport_bridge.c'
       - 'software/python/plasma_interfaces/native_bluepill_word_port.py'
+      - 'software/mock/src/plasma_core/**'
+      - 'software/mock/src/plasma_interfaces/**'
       - 'software/python/plasma_interfaces/wordport_stage_monitor.py'
       - 'software/python/tests/test_wordport_stage_monitor.py'
       - 'software/python/tests/test_native_bluepill_wordport_host.py'
@@ -49,7 +51,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends tcl
       - name: Host-only Protocol A/B positive and negative tests
         env:
-          PYTHONPATH: software/python
+          PYTHONPATH: software/python:software/mock/src
         run: |
           python -m unittest discover -s software/python/tests \
             -p 'test_native_bluepill_wordport_host.py' -v

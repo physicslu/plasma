@@ -55,7 +55,7 @@ def run_plasmactl_lib(
             "PLASMACTL_LIB_ONLY": "1",
             "PLASMACTL_CONFIG": str(deployment_config),
             "PLASMA_PYTHON": sys.executable,
-            "PYTHONPATH": str(PYTHON_ROOT),
+            "PYTHONPATH": os.pathsep.join((str(PYTHON_ROOT), str(REPO_ROOT / "controller/manager/src"))),
             "XDG_CONFIG_HOME": str(tmp_path / "xdg"),
             "XDG_STATE_HOME": str(tmp_path / "state"),
         }

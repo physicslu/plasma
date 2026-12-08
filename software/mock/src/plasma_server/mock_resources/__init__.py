@@ -229,7 +229,7 @@ def install_bootstrap_asset_set(manager: Any, *, product_root: Path,
     _need(getattr(manager, "_active_resource_resolver", None) is None
           and getattr(manager, "_active_asset_set_reader", None) is None,
           "MOCK_RESOURCES_ALREADY_WIRED")
-    from .package_actions import _load
+    from ..package_actions import _load
 
     helper = _load(Path(control_plane), "ppu_asset_set.py")
     root = Path(product_root)
