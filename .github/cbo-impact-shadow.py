@@ -556,6 +556,11 @@ def domain_regression():
     require(ci_domains("scripts/ppu_site_engine.py","ppu.ps.runtime")==["D04"],"retained PS source follows owner")
     require(ci_domains("controller/manager/tests/test_x.py",None)==["D02","D12"],"component-local tests")
     require(ci_domains("tools/build/pl/plasma_swd_host_build.py","tools.build.pl")==["D09"],"PL build is not D10")
+    # M2-DR-01 platform directories stay in D09 with the shared RTL; no platform is a separate domain.
+    for path in ("pl/7010/constraints/board_profile.tcl","pl/7020/constraints/board_profile.tcl",
+                 "pl/7020/constraints/z2-swd-independent.xdc"):
+        require(ci_domains(path,None)==["D09"],f"PL platform resource: {path}")
+        require({"PL","PS_PL_ABI"}<=direct(path,{},set())[0],f"PL platform labels: {path}")
     require(ci_domains("future/new.bin",None)==["UNMAPPED"],"unmapped domain")
     require(ci_domains("docs/README.md",None)==["UNMAPPED"],"docs are not a build domain")
     # Relocated packages keep their contract labels; no path falls to UNKNOWN by relocation alone.

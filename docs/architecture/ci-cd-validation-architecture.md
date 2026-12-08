@@ -793,5 +793,7 @@ M2-01 (#1699) moves PS-only control-plane sources to `ps/{bootstrap,runtime,root
 
 M2-04/05/06 (#1697) move build, CI, Catalog, qualification and diagnostic tools to `tools/` and `catalog/tools/`. Workflow triggers and route regexes follow them. Path-triggered host-only jobs that only set `PYTHONPATH=software/python` also need `software/mock/src` after the M1 Mock move; without it they fail on `main` 0b1101fd2 once triggered.
 
+M2-02 (#1701, M2-DR-01) moves PL platform configuration to `pl/7010/constraints/` and `pl/7020/constraints/`. `pl-site-pin-mux` triggers on both platform directories. `pl-swd-independent-v5` and `opp-common-host-only` trigger on `pl/7020/constraints/z2-swd-independent.xdc`. `pl-z2-swd-gpio` already covers `pl/**`. The `repository-contracts` component-ownership job also runs on platform changes and rejects the retired `pl/constraints/` root. All PL platform paths project to D09.
+
 M2-07 updates the CBO-1E shadow classifier to the M1+M2 layout and adds a per-path D01–D12 projection ([CBO-1E change ownership](../development/cbo-1e-e02-change-ownership.md#rao-m2-07-layout-update-and-d01d12-projection)). It remains Shadow Mode: no job is selected, skipped or suppressed by the projection, and savings remain NOT_VERIFIED.
 

@@ -145,7 +145,7 @@
 - **Current** — [Web REST API Contract](architecture/web-rest-api-contract.md)
 - **Current** — [Configuration Architecture](architecture/configuration-architecture.md)
 - **Current** — [PPU Site Configuration](architecture/ppu-site-configuration.md)：定義 Phase 1 `enabled`／`interface`／`target` desired state、PPU authoritative validation、canonical YAML atomic persistence、active-execution write gate、desired／actual reconciliation 與 Manager/BFF allowlist 邊界。
-- **Plan** · `RAO/CBO` · `Owner-confirmed 2026-12-07; M2 status 2026-12-08` — [Repository Target Architecture — RAO baseline](architecture/repository-target-architecture.md)：原始 Target Directory Tree、D01–D12 CI Domain、M1（已關閉）與 M2 實作狀態、差距矩陣及 Decision Register（M2-DR-01–07）；M2-02 PL 7010/7020 目錄命名待 Owner 決定。
+- **Plan** · `RAO/CBO` · `Owner-confirmed 2026-12-07; M2 status 2026-12-08` — [Repository Target Architecture — RAO baseline](architecture/repository-target-architecture.md)：原始 Target Directory Tree、D01–D12 CI Domain、M1（已關閉）與 M2 實作狀態、差距矩陣、最終目錄樹、D01–D12 對應及 Decision Register（M2-DR-01 Owner 已核准並實作於 #1701；M2-DR-02–08 為 Claude 提議，待 Owner 確認）。
 - **Current** — [CI/CD Validation Architecture](architecture/ci-cd-validation-architecture.md)：定義 risk-based validation topology、Fast／Browser／Runtime／Release gate、Device Catalog Historical／Current 邊界，以及 production Device Catalog → IC Support 的跨 domain dependency。
 - **Current** — [Batch Domain Model](architecture/batch-domain-model.md)
 - **Current** — [Server-side Batch Runtime](architecture/server-side-batch-runtime.md)
