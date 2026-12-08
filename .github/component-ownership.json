@@ -2166,6 +2166,16 @@
         "ppu_site_engine.py": "M2-DR-05: imported by name by the Path 2 tool scripts/plasma_site2_admission_diagnose.py (M2-DR-03).",
         "ppu_unified_deployment.py": "M2-DR-05: imported by name by the Path 2 tool scripts/plasma_program.py (M2-DR-03) and the Bundle v3 builders."
       },
+      "pl_platforms": {
+        "decision": "M2-DR-01 (Owner-approved 2026-12-08): only platform-specific board, device, clock and pin configuration lives in a platform directory; RTL/IP, parameterized Vivado projects, simulation and verification stay shared.",
+        "selector": "pl/projects/multi-protocol-native/board_profiles.tcl",
+        "platforms": {
+          "pl/7010": {"device": "XC7Z010", "part": "xc7z010clg400-1", "target": "z7-lite", "profile": "pl/7010/constraints/board_profile.tcl"},
+          "pl/7020": {"device": "XC7Z020", "part": "xc7z020clg400-1", "target": "pynq-z2", "profile": "pl/7020/constraints/board_profile.tcl"}
+        },
+        "shared": ["pl/rtl", "pl/projects", "pl/verification", "pl/tests", "tools/build/pl"],
+        "retired_paths": ["pl/constraints/"]
+      },
       "retained_in_scripts": {
         "path2-dispatcher": "plasma_development_dispatch.py admits only (scripts|pl|software)/ operator scripts and imports plasma_vivado_host_build/plasma_program from scripts/; moving them changes Path 2 execution authority (Decision Register M2-DR-03).",
         "engine-identity": "scripts/ci/inject-plasma-openocd5088-native.py path is hashed into Engine build_inputs_sha256, scripts/build-plasma-openocd.sh content (which calls scripts/openocd-runtime.py) is recipe_sha256, and the CPython cache key hashes scripts/build-z2-python-runtime.sh with scripts/z2-python-runtime.py; a move forces a rebuild and re-pin (M2-DR-04).",
