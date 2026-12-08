@@ -95,7 +95,7 @@ jobs:
             'PyYAML==6.0.3' 'cocotb==1.9.2' 'cocotb-test==0.2.6'
       - name: Verify exact Image, HWH, Manifest, Owner and native MMIO contracts
         env:
-          PYTHONPATH: software/python
+          PYTHONPATH: software/python:software/mock/src
         run: |
           python -m pytest -q \
             pl/tests/test_swd_independent_image_contract.py \

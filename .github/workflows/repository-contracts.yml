@@ -330,7 +330,7 @@ jobs:
           IMPACT_BRANCH: ${{ github.base_ref || github.ref_name }}
           IMPACT_ACTION: ${{ github.event.action }}
         run: |
-          python3 scripts/ci/merged-validation-evidence.py inventory "$RUNNER_TEMP/cbo-shadow-inventory.json"
+          python3 tools/ci/merged-validation-evidence.py inventory "$RUNNER_TEMP/cbo-shadow-inventory.json"
           args=()
           if [[ "$IMPACT_REGRESSION" == true ]]; then
             python3 .github/cbo-impact-shadow.py --self-test
