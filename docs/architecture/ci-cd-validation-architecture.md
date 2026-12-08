@@ -786,3 +786,12 @@ assembler. Only the designated component producers may publish trusted
 cache artifacts; the secondary packaging consumer and PR cannot do so.
 Manual macOS/Windows acceptance, Render/SWPC live deployment, actual
 trusted-main HIT and future CBO-1D publication promotion remain separate.
+
+### RAO M2 — PS source roots, relocated tools and D01–D12 shadow projection
+
+M2-01 (#1699) moves PS-only control-plane sources to `ps/{bootstrap,runtime,root,providers,utilities/install}`. The installed layout, the Z2 PS kit and the factory bundle keep their flat `$root/scripts/<name>` destinations. Every source consumer (packager, PPU component cache, ownership validator, CI domain contract) resolves an installed name through the one resolver, `ps/bootstrap/ppu-bootstrap-installer.py::control_plane_source()`. Because the component cache keys on committed paths, the first run after merge is a one-time MISS (correct invalidation). Workflows trigger on `ps/**`. Identity-bound and Host-shared sources stay in `scripts/` by Decision Register entries M2-DR-04 and M2-DR-05.
+
+M2-04/05/06 (#1697) move build, CI, Catalog, qualification and diagnostic tools to `tools/` and `catalog/tools/`. Workflow triggers and route regexes follow them. Path-triggered host-only jobs that only set `PYTHONPATH=software/python` also need `software/mock/src` after the M1 Mock move; without it they fail on `main` 0b1101fd2 once triggered.
+
+M2-07 updates the CBO-1E shadow classifier to the M1+M2 layout and adds a per-path D01–D12 projection ([CBO-1E change ownership](../development/cbo-1e-e02-change-ownership.md#rao-m2-07-layout-update-and-d01d12-projection)). It remains Shadow Mode: no job is selected, skipped or suppressed by the projection, and savings remain NOT_VERIFIED.
+

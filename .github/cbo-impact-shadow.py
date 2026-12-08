@@ -119,9 +119,59 @@ def catalog_delta(old, new, read_old, read_new, changes):
     except (ValueError,TypeError,KeyError,UnicodeError,csv.Error,OSError,subprocess.SubprocessError) as exc:
         return labels | {"CATALOG_SCHEMA","UNKNOWN"},False,["catalog semantic evidence unavailable: "+str(exc)]
 
+# RAO M1/M2 physical package roots. One classifier: a relocated Python package
+# is classified by its logical package path; ownership still uses the physical path.
+PACKAGE_ROOTS = (("controller/manager/src/","software/python/"),
+                 ("controller/storage/src/","software/python/"),
+                 ("software/mock/src/","software/python/"))
+
+# Original RAO D01-D12 CI domains (docs/architecture/repository-target-architecture.md).
+# Shadow projection only: it never selects, skips or suppresses a job.
+CI_DOMAIN_PATHS = (
+    ("D01",("controller/web/","controller/bff/")),
+    ("D02",("controller/manager/",)),
+    ("D03",("data/","catalog/tools/","controller/storage/")),
+    ("D04",("ps/runtime/","ps/providers/")),
+    ("D05",("ps/bootstrap/","ps/utilities/install/")),
+    ("D06",("ps/root/",)),
+    ("D07",("tools/build/cpython/",)),
+    ("D08",("tools/build/openocd/",)),
+    ("D09",("pl/","tools/build/pl/")),
+    ("D10",("tools/",)),
+    ("D11",("demo/","software/mock/")),
+    ("D12",("tests/","scripts/tests/","controller/integration/")),
+)
+# Retained sources outside the target roots follow their ownership component.
+CI_DOMAIN_OWNERS = {
+    "ppu.ps.runtime":"D04","ppu.ps.providers":"D04","ppu.ps.bootstrap":"D05","ppu.ps.install":"D05",
+    "ppu.ps.root":"D06","tools.build.cpython":"D07","tools.build.openocd":"D08","tools.build.pl":"D09",
+    "tools.build.native":"D10","tools.engineering":"D10","tools.diagnostics":"D10",
+    "tools.diagnostics.target":"D10","tools.qualification":"D10","tools.deployment":"D10",
+    "tools.packaging":"D10","ci":"D10","catalog.tools":"D03","demo.tools":"D11","tests":"D12",
+}
+
+
+def ci_domains(path, owner):
+    domains = set()
+    for domain, prefixes in CI_DOMAIN_PATHS:
+        if path.startswith(prefixes) and not (domain == "D10" and path.startswith(
+                ("tools/build/cpython/","tools/build/openocd/","tools/build/pl/"))):
+            domains.add(domain)
+    if owner in CI_DOMAIN_OWNERS:
+        domains.add(CI_DOMAIN_OWNERS[owner])
+    if "/tests/" in "/" + path:
+        domains.add("D12")
+    return sorted(domains) or ["UNMAPPED"]
+
+
 def direct(path, ownership, bound):
     labels = set()
     owner = ownership.get(path)
+    physical = path
+    for prefix, logical in PACKAGE_ROOTS:
+        if path.startswith(prefix):
+            path = logical + path[len(prefix):]
+            break
     if path == MANIFEST or path in bound:
         labels.add("CATALOG_DATA")
     elif path.startswith("data/device-catalog/"):
@@ -144,7 +194,8 @@ def direct(path, ownership, bound):
     if path.startswith(("software/python/plasma_manager/","software/python/plasma_client/","software/python/plasma_web/")):
         labels.add("CONTROLLER_API")
     if path.startswith("software/python/plasma_web/"):
-        name = path.rsplit("/",1)[-1]
+        # Flat module or package directory (controller/storage/src/plasma_web/<pkg>/...).
+        name = path[len("software/python/plasma_web/"):].split("/",1)[0]
         if name.startswith(("device_catalog","catalog_sqlite","catalog_product_projection","legacy_device_selector")):
             labels.add("CATALOG_SCHEMA")
         if name.startswith(("backend_","catalog_engineering","catalog_promotion","family_ready","programming_qualification","route_evidence","openocd_","stm32","nxp_","microchip_","physical_compatibility","h5_","c5_")):
@@ -155,15 +206,18 @@ def direct(path, ownership, bound):
         labels.add("SHARED")
         if path.endswith(("/ic_support.py","/manufacturer_device_basic.py")):
             labels.add("PROGRAMMING_PROFILE")
-    if path.startswith("software/web/"):
+    if physical.startswith(("controller/web/","controller/bff/","controller/integration/")):
         labels.add("WEB")
     if path.startswith("pl/"):
         labels.update(("PL","PS_PL_ABI"))
-    if path.startswith("packaging/") or path in ("release/product.json","render.yaml"):
+    if physical.startswith(("controller/packaging/","controller/utilities/")) or path in ("release/product.json","render.yaml"):
         labels.add("DEPLOYMENT")
-    if path.startswith(("utilities/plasmactl/","software/python/config/")) or path == "software/python/pyproject.toml":
+    if physical.startswith("ps/"):
+        # PS control plane (RAO M2-01): installed on the PPU by Bootstrap.
+        labels.update(("RUNTIME","DEPLOYMENT"))
+    if path.startswith(("utilities/plasmactl/","software/python/config/","controller/manager/config/")) or path == "software/python/pyproject.toml":
         labels.add("SHARED")
-    if path.startswith((".github/","scripts/ci/","docs/archive/ci-workflows/","docs/development/")) or path == "AGENTS.md":
+    if path.startswith((".github/","scripts/ci/","tools/ci/","docs/archive/ci-workflows/","docs/development/")) or path == "AGENTS.md":
         labels.add("CI_GOVERNANCE")
     if path == "docs/README.md":
         labels.add("DOCUMENTATION")
@@ -339,8 +393,11 @@ def analyze(base, head, graph, inventory, event="pull_request", branch=None, act
             if owner_a != owner_b:
                 a.add("UNKNOWN")
             labels.update(a|b)
+            domains = sorted(set(ci_domains(path,owner_a)) | set(ci_domains(path,owner_b)))
+            if len(domains) > 1 and "UNMAPPED" in domains:
+                domains.remove("UNMAPPED")
             result["paths"][index] = {"status":status,"path":path,"owners":sorted({x for x in (owner_a,owner_b) if x}),
-                                    "labels":sorted(a|b)}
+                                    "labels":sorted(a|b),"ci_domains":domains}
         if "CATALOG_DATA" in labels:
             extra,pure,reasons = catalog_delta(old,new,lambda p:blob(effective,p),lambda p:blob(head,p),changes)
             labels.update(extra)
@@ -353,6 +410,8 @@ def analyze(base, head, graph, inventory, event="pull_request", branch=None, act
         result["reasons"].append("diff or authority unavailable: "+str(exc))
     expanded = closure(labels,graph)
     result["direct"],result["closure"] = sorted(labels),sorted(expanded)
+    # D01-D12 projection is evidence only; routing stays on the contract graph.
+    result["ci_domains"] = sorted({d for row in result["paths"] for d in row.get("ci_domains",["UNMAPPED"])})
     full = bool(expanded.intersection(graph["full_validation"]))
     result["full_validation"] = full
     required = {}
@@ -377,7 +436,9 @@ def self_test():
     require(closure({"CATALOG_DATA"},graph)=={"CATALOG_DATA","CATALOG_CONSUMER","CONTROLLER_PACKAGE"},"data closure")
     require({"ENGINE","RUNTIME","PPU_PACKAGE","CONTROLLER_PACKAGE"}<=closure({"CATALOG_ADMISSION"},graph),"admission closure")
     require({"PL","PS_PL_ABI","RUNTIME"}<=closure({"PL"},graph),"ABI closure")
-    require(direct("software/web/app/page.tsx",{},set())[0]=={"WEB"},"web class")
+    require(direct("controller/web/app/page.tsx",{},set())[0]=={"WEB"},"web class")
+    require("UNKNOWN" in direct("software/web/app/page.tsx",{},set())[0],"retired web root fails closed")
+    domain_regression()
     require("UNKNOWN" in direct("future/new.bin",{},set())[0],"unknown class")
     require("CI_GOVERNANCE" in direct("docs/archive/ci-workflows/a.yml",{},set())[0],"archive class")
     path="data/device-catalog/research/a.csv"
@@ -458,7 +519,7 @@ def git_regression(graph):
             catalog("B",extra=True,route="new-target")
             added=commit()
             require("CATALOG_ADMISSION" in analyze(mapped,added,graph,inventory)["closure"],"new identity")
-            write("software/web/app/page.tsx",b"export default 1;\n")
+            write("controller/web/app/page.tsx",b"export default 1;\n")
             web=commit()
             require("WEB" in analyze(added,web,graph,inventory)["closure"],"web-only")
             require("ENGINE" in analyze(pure,web,graph,inventory)["closure"],"mixed domain")
@@ -473,6 +534,42 @@ def git_regression(graph):
             require(analyze(renamed,base,graph,inventory,event="push")["full_validation"],"non-fast-forward push")
         finally:
             ROOT=original
+
+
+def domain_regression():
+    """D01-D12: one positive path per domain, no cross-domain leakage, and relocated
+    packages keep their pre-relocation contract labels (RAO M2-07)."""
+    owners = {"scripts/z2-python-runtime.py":"ppu.ps.install","scripts/build-z2-python-runtime.sh":"tools.build.cpython",
+              "scripts/build-plasma-openocd.sh":"tools.build.openocd","scripts/ppu_site_engine.py":"ppu.ps.runtime",
+              "scripts/tests/test-ci-domain-boundaries.py":"tests"}
+    positive = {
+        "D01":"controller/web/app/page.tsx", "D02":"controller/manager/src/plasma_manager/server.py",
+        "D03":"catalog/tools/catalog-family-delta.py", "D04":"ps/runtime/ppu_site_worker.py",
+        "D05":"ps/bootstrap/ppu-bootstrap-service.py", "D06":"ps/root/ppu_privileged_source.py",
+        "D07":"scripts/build-z2-python-runtime.sh", "D08":"scripts/build-plasma-openocd.sh",
+        "D09":"pl/rtl/site/site_top.sv", "D10":"tools/qualification/armv7-barrier-hil-a1.py",
+        "D11":"software/mock/src/plasma_server/mock_ppu/__init__.py", "D12":"scripts/tests/test-ci-domain-boundaries.py",
+    }
+    for domain, path in positive.items():
+        got = ci_domains(path, owners.get(path))
+        require(got == [domain], f"{domain} positive: {path} -> {got}")
+    require(ci_domains("scripts/ppu_site_engine.py","ppu.ps.runtime")==["D04"],"retained PS source follows owner")
+    require(ci_domains("controller/manager/tests/test_x.py",None)==["D02","D12"],"component-local tests")
+    require(ci_domains("tools/build/pl/plasma_swd_host_build.py","tools.build.pl")==["D09"],"PL build is not D10")
+    require(ci_domains("future/new.bin",None)==["UNMAPPED"],"unmapped domain")
+    require(ci_domains("docs/README.md",None)==["UNMAPPED"],"docs are not a build domain")
+    # Relocated packages keep their contract labels; no path falls to UNKNOWN by relocation alone.
+    pairs = (("software/python/plasma_manager/server.py","controller/manager/src/plasma_manager/server.py"),
+             ("software/python/plasma_web/catalog_sqlite_repository.py","controller/storage/src/plasma_web/catalog_sqlite_repository/__init__.py"),
+             ("software/python/plasma_server/mock_ppu.py","software/mock/src/plasma_server/mock_ppu/__init__.py"))
+    for logical, physical in pairs:
+        require(direct(logical,{},set())[0]==direct(physical,{},set())[0] and
+                "UNKNOWN" not in direct(physical,{},set())[0],f"relocated labels: {physical}")
+    require({"RUNTIME","DEPLOYMENT"}<=direct("ps/runtime/ppu_site_worker.py",{},set())[0],"PS control plane")
+    require("CI_GOVERNANCE" in direct("tools/ci/component-artifact-cache.py",{},set())[0],"relocated CI tools")
+    require(direct("controller/packaging/tools/control-station-release.py",{},set())[0]=={"DEPLOYMENT"},"controller packaging")
+    require("WEB" not in direct("ps/bootstrap/ppu-bootstrap.py",{},set())[0],"PS is not Console")
+    require(direct("controller/manager/config/manager.example.yaml",{},set())[0]=={"SHARED"},"relocated Manager config")
 
 
 def route_regression():
