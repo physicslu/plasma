@@ -28,6 +28,10 @@ from plasma_manager.programming import (  # noqa: E402
 )
 from plasma_manager.server import PPUOperationGate  # noqa: E402
 from plasma_opf import bundle_v3, profile_v2  # noqa: E402
+try:  # imported as tests.<module> by pytest, and by name from sibling tests
+    from .test_manager_journal_serialization import store_journal, stored_journal
+except ImportError:
+    from test_manager_journal_serialization import store_journal, stored_journal  # noqa: E402
 
 ROUTES = ROOT / "data/opf/programming-routes"
 V01 = ROOT / "docs/evidence/bluepill-z2-flash-2026-10-27/firmware/plasma-blue-pill-cdc.bin"
@@ -907,7 +911,7 @@ def test_durable_intent_crash_boundaries_never_resubmit(tmp_path, boundary, expe
 
         def lost_before_send(method, path, **kwargs):
             if method == "POST" and path == "/api/jobs":
-                journal = json.loads((tmp_path / "runs.json").read_text())
+                journal = stored_journal((tmp_path / "runs.json"))
                 job_id = json.loads(kwargs["body"])["jobs"][0]["job_id"]
                 assert any(run["job"]["job_id"] == job_id for run in journal["runs"])
                 raise TimeoutError("Manager stopped before transport send")
@@ -1846,15 +1850,18 @@ def test_polling_gap_fetches_exact_persisted_terminal_receipt():
 
 
 @pytest.mark.parametrize("job_state", ["success", "failed"])
-@pytest.mark.parametrize("ack_loss", [False, True])
+@pytest.mark.parametrize("ack_loss", [False, True, "expired"])
 def test_terminal_evidence_ack_follows_durable_verification(tmp_path, ack_loss, job_state):
+    """``expired``: the ACK response is lost and, before the retry, the PPU replay
+    floor passed the ID and pruned it (PERF-04-03R CR02). The retry ends the
+    Lost-ACK loop but is recorded as EXPIRED, never as a PPU-verified ACK."""
     gateway = FakeGateway(image=image(), job_final=job_state)
     workflow, _, _ = make(tmp_path, gateway=gateway)
     relay = gateway.relay
     attempts = []
     def transport(method, path, **kwargs):
         if method == "POST" and path.endswith("/evidence-ack"):
-            stored = json.loads(workflow.journal_path.read_text())
+            stored = stored_journal(workflow.journal_path)
             run = stored["runs"][0]
             assert run["outcome"] == ("PASS" if job_state == "success" else "FAIL")
             assert run["receipt"]["evidence_ack_pending"] is True
@@ -1862,9 +1869,10 @@ def test_terminal_evidence_ack_follows_durable_verification(tmp_path, ack_loss, 
             assert body["job_id"] == run["receipt"]["job_id"]
             assert body["site_id"] == run["site_id"]
             assert body["ppu_id"] == run["receipt"]["ppu_id"]
-            archive_root = workflow.journal_path.parent / "programming-history" / "records"
-            backed = [json.loads(line) for file in archive_root.glob("*.jsonl")
-                      for line in file.read_text().splitlines()]
+            # Full evidence is durable in the production log BEFORE the ACK.
+            backed = [entry["data"] for entry in workflow.production_log.history(
+                lambda entry: entry["kind"] == "transaction")]
+            assert run["receipt"]["controller_debug_sha256"] == body["debug_evidence_sha256"]
             proof = next(record for record in backed if record["record_id"] == body["debug_evidence_sha256"])
             assert proof["original_job_binding"] == gateway.posts[-1]["job_binding"]
             assert isinstance(proof["job"]["stage_events"], list)
@@ -1873,19 +1881,25 @@ def test_terminal_evidence_ack_follows_durable_verification(tmp_path, ack_loss, 
             attempts.append(body)
             if ack_loss and len(attempts) == 1:
                 raise TimeoutError("ACK response lost")
-            return 200, {}, b'{"ok": true}'
+            if ack_loss == "expired":
+                return 200, {}, b'{"ok": true, "evidence_ack": "EXPIRED"}'
+            return 200, {}, b'{"ok": true, "evidence_ack": "ACKNOWLEDGED"}'
         return relay(method, path, **kwargs)
     gateway.relay = transport
     _, result = run_once(workflow)
     assert result["outcome"] == ("PASS" if job_state == "success" else "FAIL")
     run = workflow._runs[result["run_id"]]
-    assert run.receipt["evidence_ack_pending"] is ack_loss
+    assert run.receipt["evidence_ack_pending"] is bool(ack_loss)
+    assert ("evidence_ack" in run.receipt) is not bool(ack_loss)
     if ack_loss:
         restarted, _, _ = make(tmp_path, gateway=gateway)
         restarted.retry_terminal_evidence_acks(restarted._record(ALIAS).endpoint)
         run = restarted._runs[result["run_id"]]
         assert attempts[0] == attempts[1]
     assert run.receipt["evidence_ack_pending"] is False
+    assert run.receipt["evidence_ack"] == ("EXPIRED" if ack_loss == "expired" else "ACKNOWLEDGED")
+    stored = stored_journal(workflow.journal_path)["runs"][0]["receipt"]
+    assert stored["evidence_ack"] == run.receipt["evidence_ack"]  # durable
 
 
 def test_untrusted_terminal_evidence_is_never_acknowledged(tmp_path):

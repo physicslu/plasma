@@ -13,7 +13,7 @@ from plasma_interfaces.mock import MockInterface
 from plasma_server.server import PlasmaServer
 from plasma_server.site_manager import SiteManager
 
-from tests.helpers import make_config
+from tests.helpers import cid, make_config
 from tests.test_mock_programming_operations import reserved_request
 
 
@@ -50,7 +50,7 @@ class JobProgressAndCancelTests(unittest.IsolatedAsyncioTestCase):
             site_id=1,
             operation=Operation.PROGRAM,
             image=bytes(range(64)),
-            job_id="progress-stages",
+            job_id=cid("progress-stages"),
             timeout_s=10.0,
         )
         request = reserved_request(server.manager, request)
@@ -95,7 +95,7 @@ class JobProgressAndCancelTests(unittest.IsolatedAsyncioTestCase):
         request = JobRequest(
             site_id=1,
             operation=Operation.ERASE,
-            job_id="explicit-cancel",
+            job_id=cid("explicit-cancel"),
             timeout_s=10.0,
         )
         request = reserved_request(server.manager, request)

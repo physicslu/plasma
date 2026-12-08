@@ -15,6 +15,7 @@ from plasma_core.config import PlasmaConfig, PPUConfig, ServerConfig, SiteConfig
 from plasma_core.enums import Operation
 from plasma_core.errors import ErrorCode, PlasmaError
 from plasma_core.models import JobRequest
+from tests.helpers import cid
 from plasma_server.site_manager import SiteManager
 
 from .test_ppu_asset_execution_gate1 import (
@@ -163,7 +164,7 @@ def test_package_action_scope_is_ppu_exclusive_and_released(tmp_path):
                 snap = manager.execution_lease_snapshot()
                 assert snap["busy"] is True and snap["owner_kind"] == "package_action"
                 with pytest.raises(PlasmaError) as busy:
-                    manager.enqueue(JobRequest(site_id=1, operation=Operation.READ, job_id="other-job"))
+                    manager.enqueue(JobRequest(site_id=1, operation=Operation.READ, job_id=cid("other-job")))
                 assert busy.value.code is ErrorCode.PPU_BUSY
                 with pytest.raises(PlasmaError) as second:
                     with manager.package_action_scope("2" * 32):
@@ -234,7 +235,7 @@ def test_dispatch_through_real_site_manager_scope(tmp_path):
             # (Only the lease is held here; root_package_action skips the U7
             # Reservation so the fixture needs no Active Resource identity.)
             manager._reserve_execution_job(
-                JobRequest(site_id=1, operation=Operation.READ, job_id="prog-1", client_id="cli"),
+                JobRequest(site_id=1, operation=Operation.READ, job_id=cid("prog-1"), client_id="cli"),
                 root_package_action=True)
             with pytest.raises(PlasmaError) as busy:
                 execution.dispatch_asset_execution(
@@ -242,7 +243,7 @@ def test_dispatch_through_real_site_manager_scope(tmp_path):
                     execution_scope=lambda: manager.package_action_scope(request.job_id),
                     trusted_executors={"native-c": executor})
             assert busy.value.code is ErrorCode.PPU_BUSY and len(seen) == 1
-            manager._release_execution_job("prog-1")
+            manager._release_execution_job(cid("prog-1"))
 
             # The Job lease must be for the authorized Job.
             with pytest.raises(execution.AssetExecutionDenied, match="JOB_LEASE_MISMATCH"):

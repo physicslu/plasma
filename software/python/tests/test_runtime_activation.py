@@ -23,7 +23,7 @@ from plasma_server.time_sync import ChronyTimeSync
 from plasma_server.runtime_control import RuntimeControlServer
 from plasma_web.runtime_activation import RuntimeActivationError, SiteRuntimeActivationController, desired_runtime_revision
 from plasma_web.runtime_activation_helper import RuntimeActivationExecutor, RuntimeActivationHelperError
-from tests.helpers import make_config
+from tests.helpers import cid, make_config
 
 
 def config(tmp_path: Path) -> PlasmaConfig:
@@ -49,7 +49,7 @@ def test_quiesce_gate_and_job_reservation_share_authoritative_lock(tmp_path: Pat
         try:
             lease = manager.acquire_runtime_quiesce(2)
             assert lease["ppu_id"] == "ppu-a"
-            request = JobRequest(site_id=1, operation=Operation.READ, job_id="job-quiesce-test")
+            request = JobRequest(site_id=1, operation=Operation.READ, job_id=cid("job-quiesce-test"))
             with pytest.raises(PlasmaError) as exc_info:
                 manager.enqueue(request)
             assert exc_info.value.code is ErrorCode.PPU_BUSY
@@ -662,7 +662,7 @@ def test_eight_sites_share_one_batch_reservation_without_cycle_barrier(tmp_path:
                           "asset_set_sha256": "a" * 64, "generation": 1,
                           "resource_set_sha256": "b" * 64})
             futures = [manager.enqueue(JobRequest(
-                site_id=site, operation=Operation.READ, job_id=f"batch-site-{site}",
+                site_id=site, operation=Operation.READ, job_id=cid(f"batch-site-{site}"),
                 metadata={"execution_owner_kind": "rest_client",
                           "execution_owner_id": "batch-8",
                           "resource_reservation_token": reservation["token"]}))
@@ -710,7 +710,7 @@ def test_p4_job_pins_active_identity_inside_ppu_lease(tmp_path):
                 assert error.value.code is ErrorCode.PPU_BUSY
                 return original()
             manager._active_asset_set_reader = read
-            request = reserved_request(manager, JobRequest(site_id=1, operation=Operation.READ, job_id="p4-pinned"))
+            request = reserved_request(manager, JobRequest(site_id=1, operation=Operation.READ, job_id=cid("p4-pinned")))
             future = manager.enqueue(request)
             runtime = manager.registry.get(request.job_id)
             active["asset_set_sha256"] = "b" * 64
@@ -736,7 +736,7 @@ def test_p4_asset_read_failure_releases_job_reservation(tmp_path):
         await manager.start()
         try:
             with pytest.raises(RuntimeError, match="ASSET_SET_CORRUPT"):
-                manager.enqueue(reserved_request(manager, JobRequest(site_id=1, operation=Operation.READ, job_id="p4-denied")))
+                manager.enqueue(reserved_request(manager, JobRequest(site_id=1, operation=Operation.READ, job_id=cid("p4-denied"))))
             assert manager.execution_lease_snapshot()["busy"] is False
             assert manager.registry.all() == []
         finally:
@@ -753,7 +753,7 @@ def test_p4_ppu_fence_covers_other_site_queue_and_cancellation(tmp_path):
         # Occupy the concurrency slot: both admitted Jobs stay queued.
         await manager._semaphore.acquire()
         try:
-            requests = [JobRequest(site_id=site, operation=Operation.READ, job_id=f"p4-site-{site}",
+            requests = [JobRequest(site_id=site, operation=Operation.READ, job_id=cid(f"p4-site-{site}"),
                                    metadata={"execution_owner_kind": "batch", "execution_owner_id": "p4"})
                         for site in (1, 2)]
             requests = [reserved_request(manager, request, owner="p4") for request in requests]
@@ -934,7 +934,7 @@ def test_asset_set_cross_process_held_lease_blocks_new_jobs_until_socket_eof(tmp
                     break
                 await asyncio.sleep(0.01)
             assert acquired.is_set(), "Runtime must grant a held lease"
-            request = JobRequest(site_id=1, operation=Operation.READ, job_id="asset-lock-1")
+            request = JobRequest(site_id=1, operation=Operation.READ, job_id=cid("asset-lock-1"))
             with pytest.raises(PlasmaError) as error:
                 manager.enqueue(request)
             assert error.value.code is ErrorCode.PPU_BUSY
@@ -1144,7 +1144,7 @@ def test_runtime_restart_quiesce_blocks_jobs_without_holding_a_connection(tmp_pa
             assert granted["ttl_s"] == deployment.RUNTIME_RESTART_QUIESCE_TTL_S
             assert manager.runtime_quiesce_snapshot()["active"] is True
             with pytest.raises(PlasmaError) as error:
-                manager.enqueue(JobRequest(site_id=1, operation=Operation.READ, job_id="upgrade-1"))
+                manager.enqueue(JobRequest(site_id=1, operation=Operation.READ, job_id=cid("upgrade-1")))
             assert error.value.code is ErrorCode.PPU_BUSY
             # No connection is left open: graceful close completes promptly.
             await asyncio.wait_for(control.close(), timeout=2)
@@ -1196,3 +1196,61 @@ def test_an_unverifiable_identity_never_pins_and_a_job_outside_the_reservation_i
     # Not this Reservation's Job (or no Reservation at all): nothing to pin.
     manager._guard_reserved_fpga_identity("job-foreign", dict(FPGA))
     assert "fpga_identity" not in manager._reservation
+
+
+def test_replay_floor_guard_isolates_a_runtime_without_floor_support(tmp_path: Path) -> None:
+    """PERF-04-03R CR01: before the first prune the Runtime durably writes a
+    RECOVERY_REQUIRED record, which every Runtime since WO-2 F2 M3 obeys (no Job,
+    Package Action or quiesce until explicit local recovery). This Runtime
+    reads it as no Reservation; release and recovery restore it."""
+    import datetime
+    import json
+    from unittest.mock import patch
+    from plasma_server import site_manager as sm
+    manager, _identity, expected = _m3_manager(tmp_path)
+    out, ppu = tmp_path / "out", manager.config.ppu.id
+    guard = out / sm.RESERVATION_FILE
+    now = datetime.datetime.now(datetime.timezone.utc)
+
+    def record(job_id, finished, ack):
+        state = {"job_id": job_id, "site_id": 1, "operation": "programming", "state": "success",
+                 "finished_at": finished.isoformat(), "job_binding": {"ppu_id": ppu}}
+        manager.output.write_state(job_id, state)
+        sm.atomic_write_json(manager.output.job_directory(job_id) / "result.json",
+                             {**state, "details": {"safe_off": True}})
+        if ack:
+            manager.output.acknowledge_evidence(ppu, 1, job_id, verified_outcome="PASS",
+                                                safe_off_verified=True, debug_evidence_sha256="d" * 64)
+
+    record(now.strftime("job-%Y%m%d-%H%M%S-00000001"), now, ack=False)
+    manager.output.maintain_receipts()
+    assert manager.output.replay_floor() > 0 and not guard.exists()  # nothing pruned yet
+    old_at = now - datetime.timedelta(days=8)
+    old = old_at.strftime("job-%Y%m%d-%H%M%S-00000002")
+    record(old, old_at, ack=True)
+    with patch.object(sm, "atomic_write_json", side_effect=OSError("disk")):
+        manager.output.maintain_receipts()  # guard not durable: never prune
+    assert (out / old).exists() and not guard.exists()
+    manager.output.maintain_receipts()
+    assert not (out / old).exists()
+    on_disk = json.loads(guard.read_text())
+    assert on_disk == {"state": "RECOVERY_REQUIRED", "reason": "REPLAY_FLOOR_RUNTIME_REQUIRED",
+                       "unproven_job_ids": []}
+    assert manager.resource_reservation_snapshot()["state"] == "NONE"
+    token = manager.resource_reservation("acquire", owner_id="batch-1", expected=expected)["token"]
+    assert json.loads(guard.read_text())["state"] == "ACTIVE"
+    manager.resource_reservation("release", owner_id="batch-1", token=token)
+    assert json.loads(guard.read_text()) == on_disk  # restored, never removed
+    # A Runtime without floor support (WO-2 F2 M3 .. PR #1667) rewrites it as
+    # its own isolation record; this Runtime still reads it as no Reservation.
+    guard.write_text(json.dumps({**on_disk, "recovery_id": "a" * 32, "job_ids": []}))
+    restarted, _, _ = _m3_manager(tmp_path)
+    assert restarted.resource_reservation_snapshot()["state"] == "NONE"
+    assert not _m3_b3_refused(restarted)
+    # A real isolation record is never mistaken for the guard.
+    guard.write_text(json.dumps({**on_disk, "owner_id": "batch-1", "unproven_job_ids": [old]}))
+    isolated, _, _ = _m3_manager(tmp_path)
+    snap = isolated.resource_reservation_snapshot()
+    assert snap["state"] == "RECOVERY_REQUIRED" and _m3_b3_refused(isolated)
+    isolated.recover_resource_reservation(snap["recovery_id"])  # existing recovery
+    assert json.loads(guard.read_text()) == on_disk

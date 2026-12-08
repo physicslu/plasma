@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { OperatorPanelHeader } from "./operator-panel";
 import "./operator-log-panel.css";
 
@@ -44,6 +44,7 @@ export function OperatorLogPanel({
   logAriaLabel,
   emptyText = "No log entries for selected filters.",
   className = "",
+  children,
 }: {
   entries: OperatorLogEntry[];
   number?: number;
@@ -56,6 +57,8 @@ export function OperatorLogPanel({
   logAriaLabel: string;
   emptyText?: string;
   className?: string;
+  /** Below the log body: the Controller's log files (PERF-04-01). */
+  children?: ReactNode;
 }) {
   const [visibleCategories, setVisibleCategories] = useState<OperatorLogCategory[]>(OPERATOR_LOG_CATEGORIES);
   const visibleLogs = entries.filter(log => visibleCategories.includes(log.category));
@@ -125,6 +128,7 @@ export function OperatorLogPanel({
           ))
           : emptyText}
       </pre>
+      {children}
     </section>
   );
 }

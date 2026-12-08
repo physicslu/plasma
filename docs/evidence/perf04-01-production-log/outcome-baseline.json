@@ -1,0 +1,47 @@
+{
+ "source_sha": "c54b65483e2100b769e380b9e528aad7d2654a99",
+ "source_dirty": "",
+ "harness_sha256": "249e8afa2a406d756681cc0d93ede37fa7659ba1a8c90bfde8ff12cbba4ac49c",
+ "scenarios": {
+  "PASS": {
+   "batch_outcome": "PASS",
+   "reason": null,
+   "attempts": 1,
+   "journal_write_calls": 19,
+   "persistent_bytes": 27175,
+   "serialized_bytes": 80948
+  },
+  "FAIL": {
+   "batch_outcome": "FAIL",
+   "reason": "JOB_NOT_SUCCESS",
+   "attempts": 1,
+   "journal_write_calls": 20,
+   "persistent_bytes": 27639,
+   "serialized_bytes": 84002
+  },
+  "FAIL_RETRY_PASS": {
+   "batch_outcome": "PASS",
+   "reason": null,
+   "attempts": 2,
+   "journal_write_calls": 31,
+   "persistent_bytes": 48855,
+   "serialized_bytes": 226166
+  },
+  "RETRY_EXHAUSTED": {
+   "batch_outcome": "FAIL",
+   "reason": "RETRY_LIMIT_EXHAUSTED",
+   "attempts": 3,
+   "journal_write_calls": 44,
+   "persistent_bytes": 71035,
+   "serialized_bytes": 450626
+  },
+  "OUTCOME_UNKNOWN": {
+   "batch_outcome": "OUTCOME_UNKNOWN",
+   "reason": "JOB_SUBMISSION_OUTCOME_UNKNOWN_DO_NOT_RESUBMIT",
+   "attempts": 1,
+   "journal_write_calls": 14,
+   "persistent_bytes": 9404,
+   "serialized_bytes": 38150
+  }
+ }
+}

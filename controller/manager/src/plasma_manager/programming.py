@@ -66,6 +66,7 @@ from plasma_opf import bundle_v3, profile_v2
 from plasma_core.enums import JobState
 from plasma_core.errors import ErrorCode
 from plasma_core.models import new_job_id
+from . import production_log
 from .shared_control import SharedControlError, shared_boundary, shared_control_reason
 from .bootstrap import PPU_CLASS_MOCK, PPU_CLASS_UNKNOWN, BootstrapManagerError
 from .client import PPUHTTPError, PPUTransportError
@@ -457,6 +458,9 @@ class BundleProgrammingWorkflow:
         self.submission_follower_deadline_s = max(request_timeout_s, 18.0) + 15.0
         self._journal_failure: str | None = None
         self._control_failure: str | None = None
+        #: The unified Controller production log (PERF-04-01): the one durable
+        #: source of the Run/Start working set, history and console.
+        self.production_log: production_log.ProductionLog | None = None
         self.shared_control_gate = None
         self._plans: dict[str, _Plan] = {}
         self._bundle_cache: dict[tuple, tuple] = {}
@@ -486,10 +490,25 @@ class BundleProgrammingWorkflow:
 
     # ------------------------------------------------------------------ journal
     def _load_journal(self) -> None:
-        if self.journal_path is None or not self.journal_path.exists():
+        """Load the working set from the production log (PERF-04-01), the
+        only Controller persistence. Legacy journals are never read."""
+        if self.journal_path is None:
             return
         try:
-            data = json.loads(self.journal_path.read_text(encoding="utf-8"))
+            production_log.refuse_legacy_state(self.journal_path.parent, self.journal_path)
+        except production_log.ProductionLogError as exc:
+            raise RuntimeError(f"Refusing to start: {exc}") from exc
+        try:
+            log = production_log.ProductionLog(
+                self.journal_path.parent / production_log.DIRECTORY_NAME)
+        except production_log.ProductionLogError as exc:
+            raise RuntimeError(f"Production log is unrecoverable; refusing to start: {exc}") from exc
+        self.production_log = log
+        self._load_records({"runs": list(log.entities("run").values()),
+                            "starts": list(log.entities("start").values())})
+
+    def _load_records(self, data: Any) -> None:
+        try:
             runs = data.get("runs") if isinstance(data, dict) else None
             for item in runs or []:
                 run = _Run.from_dict(item)
@@ -522,14 +541,17 @@ class BundleProgrammingWorkflow:
         except (OSError, ValueError, KeyError, TypeError) as exc:
             raise RuntimeError("Bundle programming journal is unreadable; refusing to start") from exc
 
-    def _persist_locked(self) -> None:
+    def _persist_locked(self, *, evidence: Mapping[str, Any] | None = None) -> None:
         try:
-            self._write_journal_locked()
+            if evidence is not None:
+                self._write_journal_locked(evidence=evidence)
+            else:
+                self._write_journal_locked()
         except Exception as exc:
             self._journal_failure = f"RUN_JOURNAL_{type(exc).__name__}"
             raise
 
-    def _write_journal_locked(self) -> None:
+    def _write_journal_locked(self, *, evidence: Mapping[str, Any] | None = None) -> None:
         protected = [r for r in self._runs.values() if r.outcome is None
                      or r.outcome == "OUTCOME_UNKNOWN" or r.lane_held
                      or (isinstance(r.receipt, dict)
@@ -554,26 +576,20 @@ class BundleProgrammingWorkflow:
             # A dropped record is never read as "not accepted": an unrecorded
             # start_id reconciles to OUTCOME_UNKNOWN.
             del self._starts[stale["start_id"]]
-        if self.journal_path is None:
+        if self.production_log is None:
             self._forget_unretained_runs_locked(retained_runs)
             return
-        payload = {"schema": "plasma.manager.bundle-programming-journal.v1",
-                   "runs": [r.journal_dict() for r in runs],
-                   "starts": [_journal_start(s) for s in starts[-MAX_STARTS_RETAINED:]]}
-        parent = self.journal_path.parent
-        parent.mkdir(parents=True, exist_ok=True)
-        fd, name = tempfile.mkstemp(prefix=f".{self.journal_path.name}.", dir=parent)
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as stream:
-                stream.write(json.dumps(payload, sort_keys=True))
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.chmod(name, 0o600)
-            os.replace(name, self.journal_path)
-        except BaseException:
-            Path(name).unlink(missing_ok=True)
-            raise
+        # Only what changed since the last durable write is appended.
+        self.production_log.sync({
+            "run": {r.run_id: r.journal_dict() for r in runs},
+            "start": {s["start_id"]: _journal_start(s) for s in starts[-MAX_STARTS_RETAINED:]},
+        }, evidence=evidence)
         self._forget_unretained_runs_locked(retained_runs)
+
+    def storage_refusal(self) -> str | None:
+        """Capacity protection: why new work must not start, or None."""
+        log = self.production_log
+        return None if log is None else log.admission_refusal()
 
     def _forget_unretained_runs_locked(self, retained: set[str]) -> None:
         """Memory keeps what the journal keeps (Manual Repeat, WP-02).
@@ -1509,6 +1525,9 @@ class BundleProgrammingWorkflow:
         if self._journal_failure is not None or self._control_failure is not None:
             raise ProgrammingError(503, "manager_shared_control_failure",
                                    self._journal_failure or self._control_failure)
+        refusal = self.storage_refusal()
+        if refusal is not None:
+            raise ProgrammingError(507, "production_log_storage_unavailable", refusal)
 
     def start(self, alias: str, body: Mapping[str, Any], *,
               execution_owner_id: str | None = None,
@@ -2188,6 +2207,10 @@ class BundleProgrammingWorkflow:
                             and isinstance(error.get("context"), dict)
                             and error["context"].get("receipt_backpressure") is True):
                         results[run.run_id] = _StepFailure("PPU_RECEIPT_BACKPRESSURE", outcome="BLOCKED")
+                    elif (isinstance(error.get("context"), dict)
+                          and type(error["context"].get("job_id_admission")) is str):
+                        # Controller/PPU clock disagreement: nothing ran (PERF-04-03).
+                        results[run.run_id] = _StepFailure("PPU_JOB_ID_ADMISSION_WINDOW", outcome="BLOCKED")
                     else:
                         results[run.run_id] = _StepFailure("JOB_SUBMISSION_REJECTED_BY_PPU")
                 else:
@@ -2681,16 +2704,27 @@ class BundleProgrammingWorkflow:
                         or not isinstance(exact.get("attempt_history"), list)
                         or not isinstance(exact.get("result"), dict)):
                     return
-                from plasma_core.job_logging import append_controller_record
-                digest = append_controller_record(self.journal_path.parent / "programming-history", {
+                if self.production_log is None:
+                    return
+                evidence = {
                     "type": "transaction", "ppu_alias": run.alias, "ppu_id": receipt["ppu_id"],
                     "site_id": run.site, "job_id": receipt["job_id"], "run_id": run.run_id,
                     "outcome": run.outcome, "at": run.updated_at,
                     "job": exact, "original_job_binding": exact["original_job_binding"],
-                    "receipt": dict(receipt)})
+                    "receipt": dict(receipt)}
                 with self._lock:
-                    receipt["controller_debug_sha256"] = digest
-                    self._persist_locked()
+                    # Full evidence and its digest in the Run are one atomic
+                    # commit: never a digest without evidence, nor a re-append.
+                    receipt["controller_debug_sha256"] = production_log.record_digest(evidence)
+                    try:
+                        self._persist_locked(evidence=evidence)
+                    except Exception:
+                        receipt.pop("controller_debug_sha256", None)
+                        raise
+            # Also check on a lost-ACK retry with a previously saved digest.
+            if self.production_log is None:
+                return
+            self.production_log.verify_durable()
             body = {"ppu_id": receipt["ppu_id"], "site_id": run.site,
                     "job_id": receipt["job_id"], "verified_outcome": run.outcome,
                     "safe_off_verified": receipt["safe_off"] is True,
@@ -2699,10 +2733,15 @@ class BundleProgrammingWorkflow:
                 "POST", "/api/jobs/" + quote(body["job_id"], safe="") + "/evidence-ack",
                 headers={"Content-Type": "application/json"}, body=json.dumps(body).encode(),
                 timeout_s=self.request_timeout_s, max_response_bytes=65536)
-            if status != 200 or json.loads(raw).get("ok") is not True:
+            reply = json.loads(raw)
+            if status != 200 or reply.get("ok") is not True:
                 return
         except Exception:
             return  # durable result remains; lost ACK is safely repeatable
         with self._lock:
             receipt["evidence_ack_pending"] = False
+            # EXPIRED: below the PPU replay floor with no PPU record. Nothing is
+            # left to release there, but that is not a PPU-verified ACK.
+            receipt["evidence_ack"] = ("EXPIRED" if reply.get("evidence_ack") == "EXPIRED"
+                                       else "ACKNOWLEDGED")
             self._persist_locked()

@@ -12,6 +12,7 @@ from plasma_manager.programming import ProgrammingError
 from plasma_manager.shared_control import SharedControlError
 from .test_programming_batch_targets import rig, one, with_start
 from .test_programming_batch_lanes import Harness, WAIT
+from .test_manager_journal_serialization import stored_journal
 
 
 @pytest.fixture
@@ -53,7 +54,7 @@ def test_initial_global_failure_is_503_no_admission(authority, monkeypatch, tmp_
     workflow.shared_control_gate = handler.shared_control_gate
     assert handler.shared_control_gate() is None  # optional security absent is valid
     body = with_start(workflow, [one('z2', 2), one('peer', 2)])
-    before = (tmp_path / 'batches.json').read_bytes()
+    before = stored_journal(tmp_path / 'batches.json')
     if fault == 'registry':
         monkeypatch.setattr(handler.registry_store, 'records', fail)
     elif fault == 'poller':
@@ -79,7 +80,7 @@ def test_initial_global_failure_is_503_no_admission(authority, monkeypatch, tmp_
     assert workflow._starts[body['start_id']]['state'] == 'ISSUED'
     workflow.require_batch_start(body['start_id'])
     assert batches.reconcile_start(body['start_id'])['reconciliation']['state'] == 'ACCEPTANCE_PENDING'
-    assert (tmp_path / 'batches.json').read_bytes() == before
+    assert stored_journal(tmp_path / 'batches.json') == before
     assert not batches._batches and not workflow._runs
     assert all(not g.posts for g in gateways.values())
 

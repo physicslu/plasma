@@ -113,7 +113,7 @@ class ProgrammingQualificationRegistryTests(unittest.TestCase):
         self.assertEqual(registry.summary["catalog_level_3_verified_exact_icpns"], 77)
         self.assertEqual(registry.summary["catalog_level_3_direct_hil_exact_icpns"], 1)
         self.assertEqual(registry.summary["catalog_level_3_family_ready_exact_icpns"], 76)
-        self.assertEqual(registry.summary["catalog_level_counts"], {"0": 204, "1": 3520, "2": 2084, "3": 77})
+        self.assertEqual(registry.summary["catalog_level_counts"], {"0": 204, "1": 3806, "2": 2084, "3": 77})
 
         blue_pill = registry.describe("STMicroelectronics", "STM32F103C8T6")
         self.assertEqual(blue_pill["catalog_level"], 3)
@@ -313,7 +313,7 @@ def test_stm32g0_four_batches_exact_source_qualification_and_negative_admission(
         assert provider.lookup("STMicroelectronics", icpn) is None
     for icpn in ("STM32G0B1", "STM32G0B1CB", "STM32G0B1CBT6-NONEXISTENT"):
         assert registry.describe("STMicroelectronics", icpn)["catalog_level"] not in (2, 3)
-    assert registry.summary["catalog_level_counts"] == {"0": 204, "1": 3520,
+    assert registry.summary["catalog_level_counts"] == {"0": 204, "1": 3806,
                                                           "2": 2084, "3": 77}
 
 
@@ -632,3 +632,59 @@ def test_stm32l4_bounded_exact_dispositions_and_product_projection(tmp_path):
     prof.write_bytes(prof.read_bytes() + b" ")
     with pytest.raises(DeviceCatalogIntegrityError, match="source lock drift"):
         _Stm32L4QualificationProvider(catalog, tmp_path)
+
+
+def test_catalog_qualification_family_isolation(tmp_path: Path) -> None:
+    """An unrelated manifest update must not invalidate a reviewed provider."""
+    import pytest
+    from plasma_web.stm32f2_qualification import Stm32F2QualificationProvider
+    from plasma_web.stm32f4_qualification import Stm32F4QualificationProvider
+    from plasma_web.stm32g0_qualification import Stm32G0QualificationProvider
+    from plasma_web import stm32f2_qualification as f2, stm32f4_qualification as f4, stm32g0_qualification as g0
+    root = Path(__file__).resolve().parents[3]
+    catalog = get_default_device_catalog()
+    for mod, cls, family in ((f2, Stm32F2QualificationProvider, "STM32F2"),
+                             (f4, Stm32F4QualificationProvider, "STM32F4"),
+                             (g0, Stm32G0QualificationProvider, "STM32G0")):
+        target = tmp_path / family
+        lock = json.loads((root / mod.LOCK).read_text())
+        files = (mod.PACKET, mod.LOCK, mod.CATALOG, mod.MANIFEST,
+                 mod.ENGINE, mod.ARTIFACTS, *lock["profiles"])
+        if hasattr(mod, "DEVICE_BASIC"):
+            files += (mod.DEVICE_BASIC,)
+        for rel in files:
+            dest = target / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(root / rel, dest)
+        before = cls(catalog, target)
+        manifest_path = target / mod.MANIFEST
+        manifest = json.loads(manifest_path.read_text())
+        own = next(s for s in manifest["sources"] if s["family"] == family)
+        other = next(s for s in manifest["sources"] if s["manufacturer"] == "NXP")
+        # Simulate an unrelated admitted source changing. Global validation is
+        # exercised separately by DeviceCatalog.from_manifest, not bypassed.
+        other["row_count"] += 1
+        other["sha256"] = "a" * 64
+        other["git_blob_sha"] = "b" * 40
+        manifest_path.write_text(json.dumps(manifest))
+        after = cls(catalog, target)
+        assert before.reviewed_exact_keys == after.reviewed_exact_keys
+        for key in before.reviewed_exact_keys:
+            assert before.describe(*key) == after.describe(*key)
+        original = dict(own)
+        for field, value in (("sha256", "0" * 64), ("git_blob_sha", "0" * 40),
+                             ("row_count", own["row_count"] + 1), ("path", "../other.csv")):
+            own[field] = value
+            manifest_path.write_text(json.dumps(manifest))
+            with pytest.raises(DeviceCatalogIntegrityError, match="qualification family source drift"):
+                cls(catalog, target)
+            own.update(original)
+        manifest["sources"].append(dict(own))
+        manifest_path.write_text(json.dumps(manifest))
+        with pytest.raises(DeviceCatalogIntegrityError, match="ambiguous family source"):
+            cls(catalog, target)
+        manifest["sources"].pop()
+        manifest["sources"].remove(own)
+        manifest_path.write_text(json.dumps(manifest))
+        with pytest.raises(DeviceCatalogIntegrityError, match="missing or ambiguous family source"):
+            cls(catalog, target)
