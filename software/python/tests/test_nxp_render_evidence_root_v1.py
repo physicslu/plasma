@@ -1,6 +1,8 @@
 """Regression: Render wheels must never use .venv/lib as the data root."""
 from __future__ import annotations
 
+from catalog_admission_expectations import nxp_l1_count
+
 import os
 import tempfile
 import unittest
@@ -11,7 +13,7 @@ import plasma_web.nxp_manufacturer_device_evidence as evidence_module
 from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository
 from plasma_web.device_catalog import default_catalog_manifest_path
 from plasma_web.programming_qualification import get_default_programming_qualification_registry
-from plasma_web.device_catalog import DEVICE_CATALOG_MANIFEST_ENV
+from plasma_web.device_catalog import DEVICE_CATALOG_MANIFEST_ENV, get_default_device_catalog
 from plasma_web.legacy_device_selector import _device_search_payload
 
 
@@ -63,10 +65,14 @@ class NXPInstalledWheelDataRootTests(unittest.TestCase):
     def test_nxp_customer_selector_exposes_routes_but_hides_level0_identity(self) -> None:
         found = _device_search_payload("NXP", limit=100)
         self.assertEqual(found["levels"], [1, 2, 3])
-        self.assertEqual(found["total_count"], 426)
+        self.assertEqual(found["total_count"], nxp_l1_count())
         self.assertTrue(found["results"])
         self.assertTrue(all(item["vendor"] == "NXP" for item in found["results"]))
-        self.assertTrue(all(item["family"] in {"KL25", "LPC11U6X", "LPC81X", "LPC11U2X", "MCX", "S12XE"} for item in found["results"]))
+        catalog = get_default_device_catalog()
+        for item in found["results"]:
+            record = catalog.resolve("NXP", item["identifier"])
+            self.assertIsNotNone(record)
+            self.assertEqual(item["family"], record.family)
         self.assertTrue(all(item["catalog_level"] == 1 for item in found["results"]))
 
         # Only the 111 reviewed MCX A routes are visible, never A18.

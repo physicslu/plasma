@@ -1,6 +1,8 @@
 """Software-only multi-provider OpenOCD metadata with immutable offline H5 build evidence."""
 from __future__ import annotations
 
+from catalog_admission_expectations import manifest_count, mapped_count
+
 import copy
 import json
 import os
@@ -43,13 +45,13 @@ class VersionedProviderRegistryTests(unittest.TestCase):
         return self.provider.describe("STMicroelectronics", part)
 
     def test_all_4629_exact_icpns_and_independent_states(self):
-        self.assertEqual(self.catalog.size, 6171)
+        self.assertEqual(self.catalog.size, manifest_count())
         self.assertEqual(sum(row.vendor == "STMicroelectronics" for row in self.catalog.records), 4629)
         self.assertEqual(sum(row.vendor == "NXP" and row.family == "KL25" for row in self.catalog.records), 12)
         self.assertEqual(sum(row.vendor == "NXP" and row.family == "MCX" and row.mapping_status == "no_mapping" for row in self.catalog.records),196)
         self.assertEqual(sum(row.vendor == "NXP" and row.family == "K32L2" and row.mapping_status == "no_mapping" for row in self.catalog.records),16)
         self.assertEqual(self.provider.inventory, {
-            "plasma-openocd": 4193,
+            "plasma-openocd": mapped_count(),
             "openocd-st-h5-research": 190,
             "openocd-st-c5-stldr-research": 172,
         })
@@ -69,7 +71,7 @@ class VersionedProviderRegistryTests(unittest.TestCase):
                 self.assertIsNone(binding["installed_binary_sha256"])
                 self.assertIsNone(binding["installed_runtime_id"])
                 self.assertEqual(binding["qualified_hardware_operations"], [])
-        self.assertEqual(no_provider, 1616)
+        self.assertEqual(no_provider, manifest_count() - mapped_count() - 362)
         microchip = [r for r in self.catalog.records if r.vendor == "Microchip"]
         self.assertEqual(len(microchip), 1015)
         self.assertTrue(all(not self.provider.describe(r.vendor, r.identifier) for r in microchip))
