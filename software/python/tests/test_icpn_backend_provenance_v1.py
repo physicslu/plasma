@@ -41,7 +41,7 @@ class BackendProvenanceAuditV1Tests(unittest.TestCase):
         self.assertEqual(Counter((row["family"],row["mapping_status"]) for row in nxp
                                  if row["family"] in {"KL25","MCX","K32L2","LPC11U6X","LPC81X","LPC11U2X","S12XE"}), {
             ("KL25","mapped"):12, ("MCX","no_mapping"):196, ("K32L2","no_mapping"):16,
-            ("LPC11U6X","mapped"):8, ("LPC81X","mapped"):8, ("LPC11U2X","mapped"):1, ("S12XE","no_mapping"):286})
+            ("LPC11U6X","mapped"):8, ("LPC81X","mapped"):8, ("LPC11U2X","mapped"):7, ("S12XE","no_mapping"):286})
         self.assertTrue(all(row["production_binding"]["target_config"] ==
             "tcl/target/kl25.cfg" for row in nxp if row["family"]=="KL25"))
         self.assertTrue(all(row["production_binding"]["provider_id"] is None and

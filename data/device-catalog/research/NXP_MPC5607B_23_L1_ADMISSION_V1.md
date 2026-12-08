@@ -1,0 +1,9 @@
+# NXP MPC5607B: 23 exact L1 programming candidates
+
+Bounded ADR-0002 Catalog admission. On independent main `c26b325bebf705c17476c6cb1d9c4128d8c03a62`, all 23 Exact ICPNs and corresponding NXP 12NCs are distinct and not yet present in the Canonical catalog. Package counts: 4 LQFP100, 6 LQFP144, 13 LQFP176. The source-lock binds all exact identifiers, packages, 12NCs and applicability to MPC5607B.
+
+- [NXP Package/Quality](https://www.nxp.com/products/MPC560xB?tab=Package_Quality_Tab) lists the exact Active orderable codes and each material statement. Reviewed HTML SHA-256: `6ed00958066b1b9ae6f23e85b4498a172dacacd01301df909a701476601cb0a0`.
+- [NXP MPC5607B datasheet, Table 1](https://cache.nxp.com/docs/en/data-sheet/MPC5607B.pdf#page=3) lists 1536 KiB Code Flash for the exact base and distinguishes 64 KiB Data Flash. Reviewed PDF SHA-256: `d0b77e439f01dd6380e02944edf010b4a56b37cda022cb0f7bc70a0ff199db4d`.
+- [PEmicro QORIVVAP official algorithm list](https://www.pemicro.com/downloads/flash_algorithm/FlashAlgorithms_Internal_FREESCALE_QORIVVAP.cfm) lists `NXP_MPC5607B_1x32x384k_CFlash.pcp` v1.13, 1536 KiB Code Flash, for PROGPPCNEXUS / Qorivva JTAG. Reviewed HTML SHA-256: `599829de9798cf468f9e457e7a5a9e47e0b4c1dd6b5f5e6dcc935d8891bc28b2`. Normal Code Flash only; no Data Flash, EEPROM, external Flash, OTP, TestFlash, shadow or other protected areas. No PEmicro executable artifact is included or used.
+
+[Canonical CSV](nxp-mpc5607b-23-commercial-l1-v1.csv) is bound by source row count, Git blob and SHA-256 in the catalog manifest. This is independent PEmicro route evidence: no OpenOCD target mapping, no PLASMA executable backend, no L2/L3 or HIL. General Selector +23; Job Picker +0. NXP exclusive L0/L1/L2/L3 would move from 101/426/0/0 to 101/449/0/0 on merging this PR alone. Historical evidence remains unchanged.
