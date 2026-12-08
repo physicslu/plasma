@@ -1,0 +1,172 @@
+{
+ "workload": "B05 (8 PPU x 8 Site x 40 Cycles = 2,560 Jobs)",
+ "harness": "docs/evidence/perf04-01-production-log/benchmark.py",
+ "python": "3.11.15",
+ "raw_outputs": "/storage/projects/plasma/evidence/perf04-01-b05-delta (SWPC)",
+ "runs": [
+  {
+   "label": "final candidate, sample 1",
+   "file": "candidate2-B05-1.json",
+   "sha256": "60faacce586e6584b3954d76f944b829142505223a2ce2e54c2cfae27bb5f812",
+   "source_sha": "aa4b667f8fdbca626570eb5766eb240ffe5b93c5",
+   "source_dirty": "",
+   "harness_sha256": "af91ab38ff6ebecf3911f6f1d4a53abe8216411e1e3c9d370fa3869488ffe445",
+   "failure": "Manager GET or worker error",
+   "errors": [
+    {
+     "error": "timed out",
+     "sent_at_s": 49.573140144348145
+    },
+    {
+     "error": "timed out",
+     "sent_at_s": 53.86670654034242
+    }
+   ],
+   "safety": {
+    "outcome": "PASS",
+    "executions": 2560,
+    "verified_safe_off": 2560,
+    "expected": 2560,
+    "duplicate_execution": false,
+    "blind_resubmit": false
+   },
+   "metrics": {
+    "journal_serialized_bytes": 59329644,
+    "fsync_calls": 36083,
+    "journal_persistence_s": 192.44515118561685,
+    "batch_e2e_s": 217.54096299922094,
+    "rss_peak_kib": 232604,
+    "manager_persistent_bytes_end": 59331965,
+    "production_log_dir_bytes": 59330699,
+    "peak_actual_mock_job_concurrency": 23,
+    "journal_lock_wait_s": 15632.296499758959,
+    "manager_get_latency_median_s": 0.2999673900194466,
+    "manager_get_timeout_rate": 0.0036496350364963502
+   }
+  },
+  {
+   "label": "final candidate, sample 2",
+   "file": "candidate2-B05-2.json",
+   "sha256": "ae042128be584376343c3b572e249cf7d13d6178faa295a2d21cf1d9a8c0b0d8",
+   "source_sha": "aa4b667f8fdbca626570eb5766eb240ffe5b93c5",
+   "source_dirty": "",
+   "harness_sha256": "af91ab38ff6ebecf3911f6f1d4a53abe8216411e1e3c9d370fa3869488ffe445",
+   "failure": null,
+   "errors": [],
+   "safety": {
+    "outcome": "PASS",
+    "executions": 2560,
+    "verified_safe_off": 2560,
+    "expected": 2560,
+    "duplicate_execution": false,
+    "blind_resubmit": false
+   },
+   "metrics": {
+    "journal_serialized_bytes": 59337467,
+    "fsync_calls": 36353,
+    "journal_persistence_s": 191.64789603976533,
+    "batch_e2e_s": 216.72148556774482,
+    "rss_peak_kib": 230200,
+    "manager_persistent_bytes_end": 59339788,
+    "production_log_dir_bytes": 59338522,
+    "peak_actual_mock_job_concurrency": 23,
+    "journal_lock_wait_s": 15485.277510858607,
+    "manager_get_latency_median_s": 0.3432777172420174,
+    "manager_get_timeout_rate": 0.0
+   }
+  },
+  {
+   "label": "same-session control: previous candidate 4a90ceee8",
+   "file": "control-4a90ceee8-B05.json",
+   "sha256": "f9971fa05b2b05fef6fef02bc88a599807cf689fbe48f11b07ec7cb02c6a336f",
+   "source_sha": "4a90ceee869b0146e31a083f93007620fd9eaecf",
+   "source_dirty": "",
+   "harness_sha256": "af91ab38ff6ebecf3911f6f1d4a53abe8216411e1e3c9d370fa3869488ffe445",
+   "failure": null,
+   "errors": [],
+   "safety": {
+    "outcome": "PASS",
+    "executions": 2560,
+    "verified_safe_off": 2560,
+    "expected": 2560,
+    "duplicate_execution": false,
+    "blind_resubmit": false
+   },
+   "metrics": {
+    "journal_serialized_bytes": 59375817,
+    "fsync_calls": 35855,
+    "journal_persistence_s": 156.48509534960613,
+    "batch_e2e_s": 194.34198253788054,
+    "rss_peak_kib": 237320,
+    "manager_persistent_bytes_end": 59378138,
+    "production_log_dir_bytes": 59376872,
+    "peak_actual_mock_job_concurrency": 21,
+    "journal_lock_wait_s": 13548.702205704525,
+    "manager_get_latency_median_s": 0.19116450869478285,
+    "manager_get_timeout_rate": 0.0
+   }
+  },
+  {
+   "label": "pre-fix candidate 2fda7861d (CR01 checks x3 before write)",
+   "file": "candidate-B05-1.json",
+   "sha256": "324d8a643c4870913559236726ab32427489a82b00a503dfdfb6fe2c3da05497",
+   "source_sha": "2fda7861d59e389136789c0fa95dee0fee127959",
+   "source_dirty": "",
+   "harness_sha256": "af91ab38ff6ebecf3911f6f1d4a53abe8216411e1e3c9d370fa3869488ffe445",
+   "failure": null,
+   "errors": [],
+   "safety": {
+    "outcome": "PASS",
+    "executions": 2560,
+    "verified_safe_off": 2560,
+    "expected": 2560,
+    "duplicate_execution": false,
+    "blind_resubmit": false
+   },
+   "metrics": {
+    "journal_serialized_bytes": 59368728,
+    "fsync_calls": 36255,
+    "journal_persistence_s": 207.7756862505339,
+    "batch_e2e_s": 228.17164231697097,
+    "rss_peak_kib": 230916,
+    "manager_persistent_bytes_end": 59371049,
+    "production_log_dir_bytes": 59369783,
+    "peak_actual_mock_job_concurrency": 22,
+    "journal_lock_wait_s": 16617.489146428183,
+    "manager_get_latency_median_s": 0.3304521171376109,
+    "manager_get_timeout_rate": 0.0
+   }
+  },
+  {
+   "label": "DIAGNOSTIC ONLY: 2fda7861d with CR01 identity checks disabled (dirty)",
+   "file": "diag-no-cr01-B05.json",
+   "sha256": "00b3203fe99b65f5a351d51f364b80ce6885efe51fe68355b7d07a84822ea619",
+   "source_sha": "2fda7861d59e389136789c0fa95dee0fee127959",
+   "source_dirty": " M software/python/plasma_manager/production_log.py\n",
+   "harness_sha256": "af91ab38ff6ebecf3911f6f1d4a53abe8216411e1e3c9d370fa3869488ffe445",
+   "failure": null,
+   "errors": [],
+   "safety": {
+    "outcome": "PASS",
+    "executions": 2560,
+    "verified_safe_off": 2560,
+    "expected": 2560,
+    "duplicate_execution": false,
+    "blind_resubmit": false
+   },
+   "metrics": {
+    "journal_serialized_bytes": 59369333,
+    "fsync_calls": 35995,
+    "journal_persistence_s": 156.3693732302636,
+    "batch_e2e_s": 196.77430462976918,
+    "rss_peak_kib": 235912,
+    "manager_persistent_bytes_end": 59371654,
+    "production_log_dir_bytes": 59370388,
+    "peak_actual_mock_job_concurrency": 20,
+    "journal_lock_wait_s": 13731.136349434499,
+    "manager_get_latency_median_s": 0.22924641496501863,
+    "manager_get_timeout_rate": 0.0
+   }
+  }
+ ]
+}

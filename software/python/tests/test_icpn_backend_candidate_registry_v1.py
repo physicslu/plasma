@@ -45,7 +45,7 @@ class BackendCandidateRegistryTests(unittest.TestCase):
         return row
 
     def test_total_partition_no_duplicate_or_extra_icpn(self):
-        self.assertEqual(self.catalog.size, 6252)
+        self.assertEqual(self.catalog.size, 6171)
         self.assertEqual(sum(r.vendor == "STMicroelectronics" for r in self.catalog.records), 4629)
         self.assertEqual(sum(r.vendor == "NXP" and r.family == "KL25" for r in self.catalog.records), 12)
         self.assertEqual(sum(r.vendor == "NXP" and r.family == "MCX" and r.mapping_status == "no_mapping" for r in self.catalog.records), 196)
@@ -229,6 +229,42 @@ class BackendCandidateRegistryTests(unittest.TestCase):
         self.assertIsNone(self.registry.lookup(replace(row, vendor="OtherVendor")))
         self.assertIsNone(self.registry.lookup(replace(row, family="STM32C5")))
         self.assertIsNone(self.registry.lookup(replace(row, catalog_revision_sha256="0" * 64)))
+
+    def test_independent_family_registry_and_guards_ignore_foreign_growth(self):
+        from dataclasses import replace
+        from plasma_web.c5_host_loader_guard import C5HostLoaderGuard
+        from plasma_web.h5_host_readback_guard import H5HostReadbackGuard
+
+        # Isolated injected Catalog tests the provider boundary, not NXP admission.
+        revision = "a" * 64
+        rows = [replace(r, catalog_revision_sha256=revision) for r in self.catalog.records]
+        source = next(r for r in rows if r.vendor == "NXP")
+        rows.append(replace(source, identifier="SYNTHETIC-UNRELATED-CATALOG-DELTA"))
+        def scoped(records, rev=revision):
+            return DeviceCatalog(records, catalog_id=self.catalog.catalog_id,
+                                 catalog_version=self.catalog.catalog_version,
+                                 status="production", revision_sha256=rev)
+        grown = scoped(rows)
+        candidate = registry.BackendCandidateRegistry(grown)
+        self.assertEqual(candidate.size, 362)
+        C5HostLoaderGuard(grown, candidate)
+        H5HostReadbackGuard(grown, candidate)
+        for row in grown.records:
+            if row.family in {"STM32H5", "STM32C5"}:
+                self.assertEqual(candidate.lookup(row),
+                                 self.registry.lookup(self.exact(row.identifier)))
+        self.assertIsNone(candidate.lookup(rows[-1]))
+        with self.assertRaisesRegex(DeviceCatalogIntegrityError, "matching source-locked"):
+            C5HostLoaderGuard(self.catalog, candidate)
+        for family in ("STM32H5", "STM32C5"):
+            bad = list(rows)
+            index = next(i for i, row in enumerate(bad) if row.family == family)
+            bad[index] = replace(bad[index], flash_size="1 KiB")
+            with self.assertRaisesRegex(DeviceCatalogIntegrityError, "family Catalog records drift"):
+                registry.BackendCandidateRegistry(scoped(bad))
+            guard = H5HostReadbackGuard if family == "STM32H5" else C5HostLoaderGuard
+            with self.assertRaisesRegex(DeviceCatalogIntegrityError, "family records drift"):
+                guard(scoped(bad), candidate)
 
     def test_documented_source_commits_are_pinned(self):
         h5 = self.registry.lookup(self.exact("STM32H503CBT6"))

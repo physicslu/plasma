@@ -12,6 +12,7 @@ from plasma_manager.programming import ProgrammingError
 from plasma_manager.programming_batch import ProgrammingBatchCoordinator
 from .test_bundle_programming_workflow import FakeGateway, image
 from .test_programming_batch_targets import MultiplexGateway, rig, one, with_start
+from .test_manager_journal_serialization import store_journal, stored_journal
 
 WAIT = 10
 
@@ -161,10 +162,10 @@ def test_independent_sites_overlap_and_persist_terminal_updates(tmp_path, count)
     h = Harness(tmp_path, range(1, count + 1))
     gateway = h.gateways["z2"]
     def journal_before_post(post):
-        batch = json.loads((tmp_path / "batches.json").read_text())["batches"][0]
+        batch = stored_journal((tmp_path / "batches.json"))["batches"][0]
         unit = next(u for u in batch["units"] if u["site_id"] == post["site_id"])
         assert unit["attempts"][-1]["state"] in ("starting", "running")
-        runs = json.loads((tmp_path / "runs.json").read_text())["runs"]
+        runs = stored_journal((tmp_path / "runs.json"))["runs"]
         assert any(r["site_id"] == post["site_id"] and r["job_submission_count"] == 1 for r in runs)
     gateway.before_post = journal_before_post
     gateway.terminal_barrier = threading.Barrier(count)
@@ -189,7 +190,7 @@ def test_independent_sites_overlap_and_persist_terminal_updates(tmp_path, count)
     assert "asset_base64" in gateway.commands[0]
     assert all("asset_base64" not in job for job in gateway.commands[0]["jobs"])
     assert batch["counts"]["attempts"] == count
-    stored = json.loads((tmp_path / "batches.json").read_text())["batches"][0]
+    stored = stored_journal((tmp_path / "batches.json"))["batches"][0]
     assert [u["outcome"] for u in stored["units"]] == ["PASS"] * count
     reloaded = ProgrammingBatchCoordinator(h.workflow, journal_path=tmp_path / "batches.json")
     assert reloaded.status_batch(batch["batch_id"])["batch"]["outcome"] == "PASS"
@@ -268,7 +269,7 @@ def test_every_running_site_reports_its_own_progress(tmp_path, count):
                 "stage_states": {"erase": "completed", "program": "started"},
                 "job_attempt": 1, "stage_events": run.job["stage_events"]}
         assert len({u["progress"]["job_id"] for u in live["units"]}) == count
-        stored = json.loads((tmp_path / "batches.json").read_text())["batches"][0]
+        stored = stored_journal((tmp_path / "batches.json"))["batches"][0]
         assert all("progress" not in u for u in stored["units"]), "display projection is never journaled"
     finally:
         batch = h.finish()
@@ -460,7 +461,7 @@ def test_follower_deadline_is_unknown_and_cannot_trigger_late_send(tmp_path):
     try:
         deadline = time.monotonic() + WAIT
         while time.monotonic() < deadline:
-            runs = json.loads((tmp_path / "runs.json").read_text())["runs"]
+            runs = stored_journal((tmp_path / "runs.json"))["runs"]
             if any(run["outcome"] == "OUTCOME_UNKNOWN" for run in runs):
                 break
             time.sleep(0.005)
@@ -817,7 +818,7 @@ def test_batch_wall_clock_is_16_seconds_for_overlapping_sites(tmp_path, monkeypa
     try:
         assert all(event.wait(WAIT) for event in gateway.submitted.values())
         assert gateway.max_active == count
-        saved = json.loads((tmp_path / "batches.json").read_text())["batches"][0]
+        saved = stored_journal((tmp_path / "batches.json"))["batches"][0]
         assert saved["started_at"] == Clock.value.isoformat()
         assert saved["finished_at"] is None
         assert h.started["batch"]["started_at"] == saved["started_at"]
@@ -927,7 +928,7 @@ def test_acked_terminal_run_is_held_until_its_lane_consumes_it(tmp_path, monkeyp
         while len(set(acked)) < 8 and time.monotonic() < deadline:
             time.sleep(0.005)
         assert len(set(acked)) == 8, "every PPU ACK completed before any lane consumed"
-        held = json.loads((tmp_path / "runs.json").read_text())["runs"]
+        held = stored_journal((tmp_path / "runs.json"))["runs"]
         # ACK retired PPU Status evidence only; the Manager Run is still owned.
         assert {r["run_id"] for r in held} >= set(acked)
         if stop:
@@ -942,8 +943,8 @@ def test_acked_terminal_run_is_held_until_its_lane_consumes_it(tmp_path, monkeyp
     assert all(a["job_id"] and a["safe_off"] is True for u in batch["units"] for a in u["attempts"])
     # Protection ends once the Batch consumed and archived every Run.
     assert not any(r.lane_held for r in h.workflow._runs.values())
-    assert len(json.loads((tmp_path / "runs.json").read_text())["runs"]) <= 1
-    day = json.loads((tmp_path / "batches.json").read_text())["batches"][0]["finished_at"][:10]
+    assert len(stored_journal((tmp_path / "runs.json"))["runs"]) <= 1
+    day = stored_journal((tmp_path / "batches.json"))["batches"][0]["finished_at"][:10]
     history = h.batches.controller_history(day, limit=1000)["records"]
     archived = {r["job_id"] for rec in history for r in rec.get("transaction_receipts", [])}
     assert {a["job_id"] for u in batch["units"] for a in u["attempts"]} <= archived
@@ -985,7 +986,7 @@ def test_restart_after_ack_before_lane_consumption_settles_from_held_runs(tmp_pa
     assert [u["outcome"] for u in batch["units"]] == ["PASS"] * 4
     assert len(h.gateways["z2"].posts) == posts
     assert not any(r.lane_held for r in restarted._runs.values())
-    assert len(json.loads((crashed / "runs.json").read_text())["runs"]) <= 1
+    assert len(stored_journal((crashed / "runs.json"))["runs"]) <= 1
 
 
 def test_lane_hold_never_retires_unknown_or_unacknowledged_runs(tmp_path, monkeypatch):
@@ -1002,7 +1003,7 @@ def test_lane_hold_never_retires_unknown_or_unacknowledged_runs(tmp_path, monkey
     assert batch.get("failure_domain") is None
     assert len(h.gateways["z2"].posts) == 2 and len(h.gateways["peer"].posts) == 1
     runs = {(r["ppu_alias"], r["site_id"]): r
-            for r in json.loads((tmp_path / "runs.json").read_text())["runs"]}
+            for r in stored_journal((tmp_path / "runs.json"))["runs"]}
     # Lane release never makes ACK-pending or UNKNOWN evidence prunable.
     assert runs[("z2", 2)]["receipt"]["evidence_ack_pending"] is True
     assert runs[("peer", 1)]["outcome"] == "OUTCOME_UNKNOWN"
@@ -1028,7 +1029,7 @@ def test_multi_cycle_retention_boundary_keeps_every_transaction(tmp_path, monkey
         jobs += [r["job_id"] for r in h.batches.cycle_records(batch["batch_id"], limit=100)["records"]
                  for r in r.get("attempts", [])]
         assert not any(r.lane_held for r in h.workflow._runs.values())
-        assert len(json.loads((tmp_path / "runs.json").read_text())["runs"]) <= 1
+        assert len(stored_journal((tmp_path / "runs.json"))["runs"]) <= 1
     assert len(jobs) == len(set(jobs)) == 72 == len(h.gateways["z2"].posts)
 
 

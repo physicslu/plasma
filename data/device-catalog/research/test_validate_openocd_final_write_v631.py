@@ -125,6 +125,21 @@ class TestOpenOCDFinalWriteV631(unittest.TestCase):
         with self.assertRaises(BackendEvolutionError):
             rewind_g4_manifest_source(live)
 
+    def test_unrelated_vendor_growth_preserves_historical_replay(self):
+        import validate_openocd_production_write_v621 as v621
+        manifest = json.loads(v.MANIFEST.read_bytes())
+        foreign = next(s for s in manifest["sources"] if s["manufacturer"] == "NXP")
+        foreign["row_count"] += 1
+        read_bytes = v.Path.read_bytes
+        read_text = v.Path.read_text
+        def changed_bytes(path):
+            return json.dumps(manifest).encode() if path == v.MANIFEST else read_bytes(path)
+        def changed_text(path, *args, **kwargs):
+            return json.dumps(manifest) if path == v.MANIFEST else read_text(path, *args, **kwargs)
+        with patch.object(v.Path, "read_bytes", changed_bytes), patch.object(v.Path, "read_text", changed_text):
+            self.assertEqual(v.validate(), self.summary)
+            self.assertEqual(v621.main(), 0)
+
     def test_projection_and_blocked_boundary(self):
         self.assertEqual(self.summary["safe_exact_count"],103)
         self.assertEqual(self.summary["blocked_exact_count"],465)

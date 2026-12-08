@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from plasma_manager import production_log as pl
+
 
 ROOT = Path(__file__).resolve().parents[3]
 START_ID = "a" * 32
@@ -18,8 +20,31 @@ preflight = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(preflight)
 
 
-def write_journal(root: Path, name: str, schema: str, field: str, records: list) -> None:
-    (root / name).write_text(json.dumps({"schema": schema, field: records}))
+def store(root: Path, **lists: list) -> None:
+    """Replace the Manager's durable runs/starts/batches through the real
+    production-log writer. Entity keys are positional, so a fixture may hold
+    duplicate or invalid identities for the preflight to reject."""
+    log = pl.ProductionLog(root / pl.DIRECTORY_NAME)
+    try:
+        entities: dict[str, dict] = {}
+        for kind, field in (("run", "runs"), ("start", "starts")):
+            if field in lists:
+                entities[kind] = {f"{kind}{i}": dict(r) for i, r in enumerate(lists[field])}
+        if "batches" in lists:
+            heads, units = {}, {}
+            for i, batch in enumerate(lists["batches"]):
+                parts = batch.get("units") if isinstance(batch.get("units"), list) else []
+                heads[f"b{i}"] = {**{k: v for k, v in batch.items() if k != "units"},
+                                  "unit_count": len(parts)}
+                units.update({f"b{i}#{j}": dict(u) for j, u in enumerate(parts)})
+            entities.update(batch=heads, unit=units)
+        log.sync(entities)
+    finally:
+        log.close()
+
+
+def snapshot(root: Path) -> dict:
+    return {str(p.relative_to(root)): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
 
 
 def fake_http(url: str) -> dict:
@@ -41,7 +66,7 @@ def state(tmp_path: Path, monkeypatch) -> Path:
         if "/api/programming/starts/" not in url:
             return fake_http(url)
         sid = url.rsplit("/", 1)[1]
-        data = json.loads((tmp_path / "bundle-programming-runs.json").read_text())
+        data = pl.journal_view(tmp_path / "bundle-programming-runs.json")
         start = next(x for x in data["starts"] if x["start_id"] == sid)
         view = {"start_id": sid, "kind": start["kind"], "read_only": True, "state": "NOT_ACCEPTED"}
         if start["state"] == "CONSUMED":
@@ -49,22 +74,13 @@ def state(tmp_path: Path, monkeypatch) -> Path:
             if kind == "run":
                 row = next(r for r in data["runs"] if r["run_id"] == start["run_id"])
             else:
-                rows = []
-                for name in ["programming-batches.json", "programming-batches.json.v2"]:
-                    if (tmp_path / name).exists():
-                        rows += json.loads((tmp_path / name).read_text())["batches"]
+                rows = pl.journal_view(tmp_path / "programming-batches.json")["batches"]
                 row = next(r for r in rows if r["batch_id"] == start["batch_id"])
             view.update(state="OUTCOME_UNKNOWN" if row["outcome"] == "OUTCOME_UNKNOWN" else "TERMINAL_CONFIRMED", outcome=row["outcome"], acknowledged=row.get("acknowledged"))
             view[kind] = row
         return {"ok": True, "reconciliation": view}
     monkeypatch.setattr(preflight, "http_json", live_http)
-    write_journal(tmp_path, "programming-batches.json",
-                  "plasma.manager.programming-batch-journal.v1", "batches", [])
-    write_journal(tmp_path, "bundle-programming-runs.json",
-                  "plasma.manager.bundle-programming-journal.v1", "runs", [])
-    data = json.loads((tmp_path / "bundle-programming-runs.json").read_text())
-    data["starts"] = []
-    (tmp_path / "bundle-programming-runs.json").write_text(json.dumps(data))
+    store(tmp_path, runs=[], starts=[], batches=[])
     return tmp_path
 
 
@@ -73,20 +89,19 @@ def check(state: Path) -> dict:
 
 
 def test_idle_preflight_passes_with_no_journal_mutation(state: Path) -> None:
-    before = {x.name: x.read_bytes() for x in state.iterdir()}
+    before = snapshot(state)
     result = check(state)
     assert result["result"] == "PASS"
     assert result["ppu_execution"] == "IDLE"
     assert result["admission_quiesce"] == "NOT_IMPLEMENTED"
-    assert {x.name: x.read_bytes() for x in state.iterdir()} == before
+    assert snapshot(state) == before
 
 
 @pytest.mark.parametrize("outcome,execution", [
     (None, "RUNNING"), ("OUTCOME_UNKNOWN", "COMPLETED")
 ])
 def test_v2_batch_unresolved_blocks(state: Path, outcome, execution) -> None:
-    write_journal(state, "programming-batches.json.v2",
-                  "plasma.manager.programming-batch-journal.v2", "batches", [{
+    store(state, batches=[{
                       "batch_id": "abc", "state": "running" if outcome is None else "finished",
                       "execution_status": execution, "outcome": outcome,
                       "units": [{"outcome": outcome, "attempts": []}],
@@ -95,36 +110,12 @@ def test_v2_batch_unresolved_blocks(state: Path, outcome, execution) -> None:
         check(state)
 
 
-def test_legacy_completed_batch_passes(state: Path) -> None:
-    write_journal(state, "programming-batches.json",
-                  "plasma.manager.programming-batch-journal.v1", "batches", [{
-                      "batch_id": "old", "ppu_alias": "z2", "site_id": 2,
-                      "state": "finished", "outcome": "PASS",
-                      "attempts": [{"state": "finished", "outcome": "PASS"}],
-                  }])
-    assert check(state)["journal"]["batches"] == 1
-
-
-def test_legacy_stopped_batch_blocks(state: Path) -> None:
-    write_journal(state, "programming-batches.json",
-                  "plasma.manager.programming-batch-journal.v1", "batches", [{
-                      "batch_id": "old", "ppu_alias": "z2", "site_id": 2,
-                      "state": "finished", "outcome": "STOPPED", "attempts": [],
-                  }])
-    with pytest.raises(preflight.Blocked, match="requires reconciliation"):
-        check(state)
-
-
 @pytest.mark.parametrize("run", [
     {"run_id": "x", "plan": {"plan_id": START_ID}, "state": "finished", "acknowledged": False, "outcome": None},
     {"run_id": "x", "plan": {"plan_id": START_ID}, "state": "finished", "outcome": "OUTCOME_UNKNOWN", "acknowledged": False},
 ])
 def test_unresolved_run_blocks(state: Path, run: dict) -> None:
-    write_journal(state, "bundle-programming-runs.json",
-                  "plasma.manager.bundle-programming-journal.v1", "runs", [run])
-    data = json.loads((state / "bundle-programming-runs.json").read_text())
-    data["starts"] = []
-    (state / "bundle-programming-runs.json").write_text(json.dumps(data))
+    store(state, runs=[run], starts=[])
     with pytest.raises(preflight.Blocked, match="Run"):
         check(state)
 
@@ -148,10 +139,28 @@ def test_unobservable_ppu_blocks(state: Path, monkeypatch) -> None:
         check(state)
 
 
-def test_corrupted_journal_blocks(state: Path) -> None:
-    (state / "programming-batches.json").write_text("{invalid")
-    with pytest.raises(preflight.Blocked, match="unreadable journal"):
+def test_corrupted_production_log_blocks_without_mutation(state: Path) -> None:
+    (state / pl.DIRECTORY_NAME / pl.HEAD_NAME).write_text("{invalid")
+    before = snapshot(state)
+    with pytest.raises(preflight.Blocked, match="unreadable transaction evidence"):
         check(state)
+    assert snapshot(state) == before
+
+
+@pytest.mark.parametrize("name, payload", [
+    ("programming-batches.json", b'{"schema": "plasma.manager.programming-batch-journal.v1"}'),
+    ("programming-batches.json.v2", b"{invalid"),
+    ("bundle-programming-runs.json", b"\xff"),
+    ("programming-batches.json.pre-production-log", b"[]"),
+])
+def test_legacy_controller_state_blocks_without_mutation(state: Path, name, payload) -> None:
+    """Legacy journals are never read: like the Manager, the preflight
+    refuses until an operator has handled them."""
+    (state / name).write_bytes(payload)
+    before = snapshot(state)
+    with pytest.raises(preflight.Blocked, match="legacy Controller state"):
+        check(state)
+    assert snapshot(state) == before
 
 
 def test_deployment_hook_runs_preflight_twice_and_never_uses_z2_ssh() -> None:
@@ -164,12 +173,7 @@ def test_deployment_hook_runs_preflight_twice_and_never_uses_z2_ssh() -> None:
 
 
 def set_starts(state: Path, starts: list[dict], runs: list[dict] | None = None) -> None:
-    path = state / "bundle-programming-runs.json"
-    data = json.loads(path.read_text(encoding="utf-8"))
-    data["starts"] = starts
-    if runs is not None:
-        data["runs"] = runs
-    path.write_text(json.dumps(data), encoding="utf-8")
+    store(state, starts=starts, **({"runs": runs} if runs is not None else {}))
 
 
 def start_record(kind: str = "batch", status: str = "ISSUED", **extra) -> dict:
@@ -187,17 +191,13 @@ def test_consumed_start_requires_matching_batch(state: Path) -> None:
     set_starts(state, [start_record(status="CONSUMED", batch_id="batch-1")])
     with pytest.raises(preflight.Blocked, match="admitted Batch record missing"):
         check(state)
-    write_journal(state, "programming-batches.json.v2",
-                  "plasma.manager.programming-batch-journal.v2",
-                  "batches", [completed_v2_batch()])
+    store(state, batches=[completed_v2_batch()])
     assert check(state)["journal"]["starts"] == 1
 
 
 def test_consumed_batch_identity_mismatch_blocks(state: Path) -> None:
     set_starts(state, [start_record(status="CONSUMED", batch_id="batch-1")])
-    write_journal(state, "programming-batches.json.v2",
-                  "plasma.manager.programming-batch-journal.v2",
-                  "batches", [completed_v2_batch(OTHER_START_ID)])
+    store(state, batches=[completed_v2_batch(OTHER_START_ID)])
     with pytest.raises(preflight.Blocked, match="admitted Batch record missing"):
         check(state)
 
@@ -260,9 +260,7 @@ def test_issued_start_reconciliation_mismatch_fails_closed(state: Path, monkeypa
 def test_voided_start_has_no_admitted_transaction(state: Path) -> None:
     set_starts(state, [start_record(status="VOIDED")])
     assert check(state)["journal"]["starts"] == 1
-    write_journal(state, "programming-batches.json.v2",
-                  "plasma.manager.programming-batch-journal.v2",
-                  "batches", [completed_v2_batch()])
+    store(state, batches=[completed_v2_batch()])
     with pytest.raises(preflight.Blocked, match="voided Start has admitted"):
         check(state)
 
@@ -276,49 +274,10 @@ def test_duplicate_or_invalid_starts_block(state: Path) -> None:
         check(state)
 
 
-def test_migrated_v1_v2_same_transaction_is_not_a_conflict(state: Path) -> None:
-    attempt = {"attempt": 1, "plan_id": START_ID, "run_id": "run1",
-               "job_id": "job1", "job_binding_sha256": "b" * 64,
-               "state": "finished", "outcome": "PASS", "safe_off": True}
-    legacy = {"batch_id": "batch-1", "start_id": START_ID,
-              "ppu_alias": "z2", "site_id": 2,
-              "state": "finished", "outcome": "PASS",
-              "attempts": [attempt]}
-    current = {"batch_id": "batch-1", "start_id": START_ID,
-               "state": "finished", "execution_status": "COMPLETED",
-               "outcome": "PASS",
-               "targets": [{"ppu_alias": "z2", "site_ids": [2]}],
-               "units": [{"ppu_alias": "z2", "site_id": 2,
-                          "outcome": "PASS", "status": "FINISHED",
-                          "attempts": [{**attempt, "job_key": {"attempt": 1}}]}],
-               "updated_at": "2026-11-15T12:00:00Z"}
-    set_starts(state, [start_record(status="CONSUMED", batch_id="batch-1")])
-    write_journal(state, "programming-batches.json",
-                  "plasma.manager.programming-batch-journal.v1", "batches", [legacy])
-    write_journal(state, "programming-batches.json.v2",
-                  "plasma.manager.programming-batch-journal.v2", "batches", [current])
-    assert check(state)["journal"]["batches"] == 1
-
-    # A later v2 writer may change bookkeeping but never Job identity.
-    current["units"][0]["attempts"][0]["job_id"] = "different-job"
-    write_journal(state, "programming-batches.json.v2",
-                  "plasma.manager.programming-batch-journal.v2", "batches", [current])
-    with pytest.raises(preflight.Blocked, match="transaction identity"):
-        check(state)
-
-
-def test_missing_run_start_ledger_with_batches_blocks(state: Path) -> None:
-    (state / "bundle-programming-runs.json").unlink()
-    with pytest.raises(preflight.Blocked, match="Run/Start journal missing"):
-        # Even an empty Batch ledger demonstrates this is not an all-empty system.
-        check(state)
-
-
 def test_bogus_terminal_batch_outcome_blocks(state: Path) -> None:
     row = completed_v2_batch()
     row["outcome"] = "UNRECOGNIZED_PASS"
-    write_journal(state, "programming-batches.json.v2",
-                  "plasma.manager.programming-batch-journal.v2", "batches", [row])
+    store(state, batches=[row])
     with pytest.raises(preflight.Blocked, match="nonterminal or invalid outcome"):
         check(state)
 
@@ -326,14 +285,12 @@ def test_bogus_terminal_batch_outcome_blocks(state: Path) -> None:
 def test_bogus_site_and_attempt_outcomes_block(state: Path) -> None:
     row = completed_v2_batch()
     row["units"][0]["outcome"] = "ALMOST_PASS"
-    write_journal(state, "programming-batches.json.v2",
-                  "plasma.manager.programming-batch-journal.v2", "batches", [row])
+    store(state, batches=[row])
     with pytest.raises(preflight.Blocked, match="Site outcome"):
         check(state)
     row["units"][0]["outcome"] = "PASS"
     row["units"][0]["attempts"][0]["outcome"] = "UNDEFINED"
-    write_journal(state, "programming-batches.json.v2",
-                  "plasma.manager.programming-batch-journal.v2", "batches", [row])
+    store(state, batches=[row])
     with pytest.raises(preflight.Blocked, match="attempt"):
         check(state)
 
@@ -341,8 +298,7 @@ def test_bogus_site_and_attempt_outcomes_block(state: Path) -> None:
 def test_unknown_batch_execution_status_blocks(state: Path) -> None:
     row = completed_v2_batch()
     row["execution_status"] = "QUEUED"
-    write_journal(state, "programming-batches.json.v2",
-                  "plasma.manager.programming-batch-journal.v2", "batches", [row])
+    store(state, batches=[row])
     with pytest.raises(preflight.Blocked, match="execution status"):
         check(state)
 
@@ -350,9 +306,7 @@ def test_unknown_batch_execution_status_blocks(state: Path) -> None:
 def test_duplicate_start_claim_by_distinct_batches_blocks(state: Path) -> None:
     first = completed_v2_batch()
     second = {**first, "batch_id": "batch-2"}
-    write_journal(state, "programming-batches.json.v2",
-                  "plasma.manager.programming-batch-journal.v2",
-                  "batches", [first, second])
+    store(state, batches=[first, second])
     with pytest.raises(preflight.Blocked, match="claimed by multiple Batches"):
         check(state)
 
@@ -361,9 +315,7 @@ def test_batch_aggregate_disagrees_with_site_blocks(state: Path) -> None:
     row = completed_v2_batch()
     row["units"][0]["outcome"] = "BLOCKED"
     row["units"][0]["attempts"] = []
-    write_journal(state, "programming-batches.json.v2",
-                  "plasma.manager.programming-batch-journal.v2",
-                  "batches", [row])
+    store(state, batches=[row])
     with pytest.raises(preflight.Blocked, match="aggregate/Site outcomes disagree"):
         check(state)
 
@@ -379,14 +331,9 @@ def test_run_invalid_terminal_state_or_outcome_blocks(state: Path) -> None:
         check(state)
 
 
-@pytest.mark.parametrize('names', [
-    ['programming-batches.json'], ['bundle-programming-runs.json'],
-    ['programming-batches.json', 'bundle-programming-runs.json'],
-])
-def test_missing_evidence_is_not_new_install_idle(state, names):
-    for name in names:
-        (state / name).unlink()
-    with pytest.raises(preflight.Blocked):
+def test_missing_evidence_is_not_new_install_idle(state):
+    (state / pl.DIRECTORY_NAME / pl.HEAD_NAME).unlink()
+    with pytest.raises(preflight.Blocked, match="production log: missing"):
         check(state)
 
 
@@ -401,15 +348,6 @@ def test_config_must_prove_actual_journal_directory(state, config):
         path.write_text(config)
     with pytest.raises(preflight.Blocked, match='journal location'):
         check(state)
-
-
-@pytest.mark.parametrize('payload', [b'\xff', b'{"schema":1,"schema":2}', b'[]', b'{}'])
-def test_malformed_journal_fails_closed_without_mutation(state, payload):
-    (state / 'programming-batches.json').write_bytes(payload)
-    before = {p.name: p.read_bytes() for p in state.iterdir()}
-    with pytest.raises(preflight.Blocked):
-        check(state)
-    assert before == {p.name: p.read_bytes() for p in state.iterdir()}
 
 
 @pytest.mark.parametrize('outcome', ['PASS', 'FAIL', 'BLOCKED'])
@@ -440,8 +378,7 @@ def test_duplicate_run_and_batch_ids_block(state):
         check(state)
     set_starts(state, [], [])
     row = completed_v2_batch()
-    write_journal(state, 'programming-batches.json.v2',
-                  'plasma.manager.programming-batch-journal.v2', 'batches', [row, row])
+    store(state, batches=[row, row])
     with pytest.raises(preflight.Blocked, match='duplicate Batch'):
         check(state)
 
@@ -449,8 +386,7 @@ def test_duplicate_run_and_batch_ids_block(state):
 @pytest.mark.parametrize('status', ['CONSUMED', 'VOIDED', 'ISSUED'])
 def test_live_unknown_start_blocks_even_when_local_history_looks_terminal(state, monkeypatch, status):
     if status == 'CONSUMED':
-        write_journal(state, 'programming-batches.json.v2',
-                      'plasma.manager.programming-batch-journal.v2', 'batches', [completed_v2_batch()])
+        store(state, batches=[completed_v2_batch()])
     set_starts(state, [start_record(status=status, batch_id='batch-1')])
     def unknown(url):
         if '/api/programming/starts/' in url:
@@ -459,10 +395,10 @@ def test_live_unknown_start_blocks_even_when_local_history_looks_terminal(state,
                     'reason': 'JOURNAL_INCONSISTENT'}}
         return fake_http(url)
     monkeypatch.setattr(preflight, 'http_json', unknown)
-    before = {p.name: p.read_bytes() for p in state.iterdir()}
+    before = snapshot(state)
     with pytest.raises(preflight.Blocked, match='admission not proved inactive'):
         check(state)
-    assert before == {p.name: p.read_bytes() for p in state.iterdir()}
+    assert before == snapshot(state)
 
 
 @pytest.mark.parametrize('field', ['busy', 'active_job_count', 'owner_kind', 'owner_id'])
@@ -495,8 +431,7 @@ def test_v2_terminal_outcomes_and_stopped_skips(state, outcome):
         row['targets'][0]['site_ids'].append(3)
         row['units'].append({'ppu_alias': 'z2', 'site_id': 3, 'outcome': None,
                              'status': 'SKIPPED', 'attempts': []})
-    write_journal(state, 'programming-batches.json.v2',
-                  'plasma.manager.programming-batch-journal.v2', 'batches', [row])
+    store(state, batches=[row])
     assert check(state)['result'] == 'PASS'
 
 
@@ -544,15 +479,7 @@ readlink() { echo ACTIVATION_FORBIDDEN >> "$trace"; return 99; }
 ])
 def test_malformed_v2_terminal_routing_blocks(state, changes):
     row = {**completed_v2_batch(), **changes}
-    write_journal(state, 'programming-batches.json.v2',
-                  'plasma.manager.programming-batch-journal.v2', 'batches', [row])
-    with pytest.raises(preflight.Blocked):
-        check(state)
-
-
-@pytest.mark.parametrize('value', [None, [], {}, 1])
-def test_malformed_schema_type_is_blocked(state, value):
-    (state / 'programming-batches.json').write_text(json.dumps({'schema': value, 'batches': []}))
+    store(state, batches=[row])
     with pytest.raises(preflight.Blocked):
         check(state)
 
@@ -568,9 +495,7 @@ def partial_repeat_batch() -> dict:
 
 
 def test_stopped_repeat_partial_site_is_terminal(state: Path) -> None:
-    write_journal(state, "programming-batches.json.v2",
-                  "plasma.manager.programming-batch-journal.v2", "batches",
-                  [partial_repeat_batch()])
+    store(state, batches=[partial_repeat_batch()])
     assert check(state)["result"] == "PASS"
 
 
@@ -586,7 +511,6 @@ def test_stopped_repeat_partial_site_is_terminal(state: Path) -> None:
 def test_inconsistent_partial_site_blocks(state: Path, change) -> None:
     row = partial_repeat_batch()
     row["units"][0].update(change)
-    write_journal(state, "programming-batches.json.v2",
-                  "plasma.manager.programming-batch-journal.v2", "batches", [row])
+    store(state, batches=[row])
     with pytest.raises(preflight.Blocked, match="PARTIAL Site Cycle record"):
         check(state)

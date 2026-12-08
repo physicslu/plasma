@@ -19,10 +19,9 @@ from .backend_candidate_registry import BackendCandidateRegistry
 from .runtime_evidence_root import default_runtime_evidence_root, source_files_available
 from .backend_provenance import load_source_authorities
 from .backend_source_reference import PROVIDER_ID
-from .microchip_phase1_admission_guard import admitted_microchip_phase1_count
 from .device_catalog import (
     DeviceCatalog, DeviceCatalogIntegrityError, DeviceCatalogRecord,
-    get_default_device_catalog,
+    get_default_device_catalog, PRODUCTION_MANIFEST_RELATIVE_PATH,
 )
 
 ROOT = default_runtime_evidence_root()
@@ -147,33 +146,11 @@ class OpenOCDProviderRegistry:
     def __init__(self, catalog: DeviceCatalog, root: Path | None = ROOT) -> None:
         _require(root is not None, "explicit OpenOCD evidence root is required")
         self.catalog_revision_sha256 = catalog.revision_sha256
-        st = [r for r in catalog.records if r.vendor == "STMicroelectronics"]
-        from .nxp_s12xe_route_evidence import admitted_nxp_s12xe_programming_routes
-
-        s12xe = [r for r in catalog.records if (r.vendor, r.family) == ("NXP", "S12XE")]
-        if s12xe:
-            admitted_nxp_s12xe_programming_routes(catalog)
-        nxp = [r for r in catalog.records if r.vendor == "NXP" and r.family != "S12XE"]
-        microchip = admitted_microchip_phase1_count(catalog)
-        _require(catalog.status == "production" and catalog.size == 4629 + len(nxp) + microchip + len(s12xe) and
-                 len(st) == 4629 and len(nxp) in {241, 322} and
-                 Counter((r.family,r.mapping_status) for r in nxp) == {
-                     ("KL25","mapped"):12,
-                     ("MCX","no_mapping"):196,
-                     ("K32L2","no_mapping"):16,
-                     ("LPC11U6X","mapped"):8,
-                     ("LPC81X","mapped"):8,
-                     ("LPC11U2X","mapped"):1,
-                     **({("LPC111X","mapped"):81} if len(nxp) == 322 else {}),
-                 } and
-                 all(r.production_admitted and
-                     (r.target_config == {"KL25": "tcl/target/kl25.cfg",
-                                         "LPC11U6X": "tcl/target/lpc11xx.cfg",
-                                         "LPC81X": "tcl/target/lpc8xx.cfg",
-                                         "LPC11U2X": "tcl/target/lpc11xx.cfg", "LPC111X": "tcl/target/lpc11xx.cfg"}[r.family]
-                      if r.family in {"KL25","LPC11U6X","LPC81X","LPC11U2X","LPC111X"} else not r.target_config)
-                     for r in nxp),
-                 "canonical ST 4629 + NXP 241 with optional exact LPC111X 81 (KL25 12; MCX 196; K32L2 16; LPC11U6X 8; LPC81X 8; LPC11U2X 1) plus locked independent S12XE cohort required")
+        # Aggregate metadata projection, not a vendor admission authority.
+        canonical = DeviceCatalog.from_manifest(root / PRODUCTION_MANIFEST_RELATIVE_PATH)
+        _require(catalog.status == "production" and catalog.metadata == canonical.metadata
+                 and catalog.records == canonical.records,
+                 "requires matching canonical Production Catalog")
         upstream, gap = load_source_authorities(root)
         fork = gap["candidate_st_fork"]
         _require(fork["commit"] == ST_COMMIT, "ST research fork source authority changed")
@@ -221,10 +198,11 @@ class OpenOCDProviderRegistry:
                 else:
                     cnt["no_candidate"] += 1
             self._routes[key] = self._guard_distinct_providers(entries)
-        _require(cnt == {"mapped": 4193 + (len(nxp) - 241), "STM32H5": 190,
-                         "STM32C5": 172, "no_candidate": 315 + microchip + len(s12xe)},
-                 f"Unexpected catalog/backend baseline {dict(cnt)}")
-        _require(len(self._routes) == 4629 + len(nxp) + microchip + len(s12xe), "full exact-ICPN graph incomplete")
+        mapped = sum(row.mapping_status == "mapped" for row in catalog.records)
+        _require(cnt == {"mapped": mapped, "STM32H5": 190,
+                         "STM32C5": 172, "no_candidate": catalog.size - mapped - candidates.size},
+                 f"Unexpected catalog/backend partition {dict(cnt)}")
+        _require(len(self._routes) == catalog.size, "full exact-ICPN graph incomplete")
 
     @staticmethod
     def _guard_distinct_providers(values: list[dict[str, Any]]) -> tuple[dict[str, Any], ...]:
