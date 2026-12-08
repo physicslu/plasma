@@ -14,6 +14,7 @@ from fnmatch import fnmatchcase
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / ".github/component-ownership.json"
+INVENTORY_ROOTS = ("scripts", "tools", "catalog/tools", "controller/packaging/tools", "controller/utilities/install", "demo/tools")
 
 def require(condition, detail):
     if not condition:
@@ -126,9 +127,9 @@ def check(data, tracked, required):
 def main():
     data = json.loads(MANIFEST.read_text(encoding="utf-8"))
     tracked = {p for p in subprocess.check_output(
-        ["git", "ls-files", "-z", "--", "scripts", "tools/engineering", "controller/packaging/tools", "controller/utilities/install", "demo/tools"], cwd=ROOT
+        ["git", "ls-files", "-z", "--", *INVENTORY_ROOTS], cwd=ROOT
     ).decode().split("\0") if p}
-    require(data["inventory_roots"] == ["scripts", "tools/engineering", "controller/packaging/tools", "controller/utilities/install", "demo/tools"], "inventory roots changed")
+    require(data["inventory_roots"] == list(INVENTORY_ROOTS), "inventory roots changed")
     closure = bootstrap_sources()
     for p in closure:
         require((ROOT / p).is_file(), "missing canonical Bootstrap source: " + p)
@@ -207,8 +208,10 @@ def main():
         require((ROOT / new).is_file() and not (ROOT / new).is_symlink() and
                 (ROOT / new).stat().st_mode & 0o777 == int(mapping["mode"][-3:], 8),
                 "canonical source or mode mismatch: " + new)
-        for caller in mapping["callers"]:
-            require((ROOT / caller).is_file(), "recorded caller missing: " + caller)
+        if not mapping.get("retired", False):
+            # Retired entries keep their historical caller lists as evidence.
+            for caller in mapping["callers"]:
+                require((ROOT / caller).is_file(), "recorded caller missing: " + caller)
         if mapping.get("retired", False):
             require(mapping.get("retirement_reason") and old not in tracked and
                     not (ROOT / old).exists() and not (ROOT / old).is_symlink(),
@@ -243,6 +246,7 @@ def main():
     batch2_regression(data["migration"]["batch3"], run_cloud=False)
     batch3_dispositions(data)
     rao4a_dispositions(data, mappings, tracked)
+    m2_moves(data, tracked)
     unresolved = [row["source"] for row in data["inventory"] if row["component"] == "review"]
     print(f"RAO ownership: PASS ({len(tracked)} tracked source/entrypoint files; {len(closure)} Bootstrap inputs; "
           f"{len(required)} known product-capable scripts; {len(unresolved)} migration holds)")
@@ -348,7 +352,10 @@ def rao4a_dispositions(data, mappings, tracked):
     original = {item["source"] for item in data["migration"]["batch3"]["retained"]}
     all_wrappers = {item["legacy"] for item in mappings}
     retired = {item["legacy"] for item in mappings if item.get("retired", False)}
-    retained = review["retained"]
+    # RAO M2-06 supersedes some RAO-4A retentions; keep the record, exclude it from active coverage.
+    superseded = {item["source"] for item in review["retained"] if item.get("superseded")}
+    require(superseded <= retired, "superseded RAO-4A entry is not a retired wrapper")
+    retained = [item for item in review["retained"] if not item.get("superseded")]
     paths = {item["source"] for item in retained}
     require(len(all_wrappers) == 36 and len(original) == 15 and not all_wrappers & original,
             "RAO-4A baseline coverage mismatch")
@@ -363,6 +370,22 @@ def rao4a_dispositions(data, mappings, tracked):
     print(f"RAO-4A disposition coverage: {len(retired)} retired wrappers + "
           f"{len(paths - original)} retained entrypoints + {len(original)} original sources = "
           f"{len(all_wrappers | original)}")
+
+
+def m2_moves(data, tracked):
+    # RAO M2 relocations are direct git renames: no wrapper may stay behind and the
+    # canonical file must be inventoried under the same component (anti-resurrection).
+    m2 = data["migration"]["m2"]
+    rows = {row["source"]: row for row in data["inventory"]}
+    legacy = [move["legacy"] for move in m2["moves"]]
+    require(len(legacy) == len(set(legacy)), "duplicate RAO M2 move")
+    for move in m2["moves"]:
+        old, new = move["legacy"], move["canonical"]
+        require(old not in tracked and not (ROOT / old).exists() and not (ROOT / old).is_symlink(),
+                "RAO M2 legacy path resurrected: " + old)
+        require(new in rows and not rows[new].get("entrypoint_kind") and (ROOT / new).is_file(),
+                "RAO M2 canonical source not inventoried: " + new)
+    print(f"RAO M2 relocations: {len(legacy)} direct moves, no legacy entrypoints")
 
 
 def cloud_regression(mappings):
@@ -391,7 +414,7 @@ def cloud_regression(mappings):
         tests.mkdir(parents=True)
         for name in ("test-repository-secret-safety.sh", "test-plasmactl-config.sh"):
             (tests / name).write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-        cloud = [row for row in mappings if "/cloud/" in row["canonical"]]
+        cloud = [row for row in mappings if "/cloud/" in row["canonical"] and not row.get("retired", False)]
         for row in cloud:
             for relative in (row["legacy"], row["canonical"]):
                 path = root / relative
@@ -426,6 +449,11 @@ def pilot_regression():
     mappings = data["migration"]["pilot"]["mappings"]
     for mapping in mappings:
         old, new = mapping["legacy"], mapping["canonical"]
+        if mapping.get("retired", False):
+            if new.endswith("local-ai-harness"):
+                subprocess.run(["bash", "scripts/tests/test-local-ai-harness.sh", str(ROOT / new)],
+                               cwd=ROOT, check=True, timeout=60)
+            continue
         if old.endswith("local-ai-harness"):
             for path in (old, new):
                 subprocess.run(["bash", "scripts/tests/test-local-ai-harness.sh", str(ROOT / path)],

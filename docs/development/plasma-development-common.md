@@ -80,9 +80,9 @@ The isolated software-engineering environment may edit source, run non-hardware 
 Repository entry points:
 
 ```bash
-bash scripts/codex-cloud-setup.sh
-bash scripts/codex-cloud-test.sh
-bash scripts/codex-cloud-maintenance.sh
+bash tools/engineering/cloud/codex-cloud-setup.sh
+bash tools/engineering/cloud/codex-cloud-test.sh
+bash tools/engineering/cloud/codex-cloud-maintenance.sh
 ```
 
 Cloud/CI validation does not prove integration-host deployment, Vivado implementation, Z2 runtime, FPGA I/O, socket/electrical behavior, or real IC programming.

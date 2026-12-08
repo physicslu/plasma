@@ -48,8 +48,8 @@ def test_persistent_workflow_rejects_non_main_before_self_hosted_execution() -> 
 
 
 def test_persistent_preflight_is_fail_closed_and_does_not_install_host_privilege() -> None:
-    source = _text("scripts/persistent-integration-host-preflight.py")
-    compile(source, "scripts/persistent-integration-host-preflight.py", "exec")
+    source = _text("tools/qualification/persistent-integration-host-preflight.py")
+    compile(source, "tools/qualification/persistent-integration-host-preflight.py", "exec")
     for token in (
         'EXPECTED_EVENT = "workflow_dispatch"',
         'EXPECTED_REF = "refs/heads/main"',
@@ -87,8 +87,8 @@ def test_persistent_preflight_is_fail_closed_and_does_not_install_host_privilege
 
 
 def test_host_readiness_is_non_provisioning_and_github_independent() -> None:
-    source = _text("scripts/persistent-integration-host-readiness.py")
-    compile(source, "scripts/persistent-integration-host-readiness.py", "exec")
+    source = _text("tools/qualification/persistent-integration-host-readiness.py")
+    compile(source, "tools/qualification/persistent-integration-host-readiness.py", "exec")
     for token in (
         '"qualification_state": "UNPROVISIONED"',
         'report["qualification_state"] = "HOST_READY"',
@@ -138,7 +138,7 @@ def test_persistent_workflow_retains_exact_identity_and_preflight_evidence() -> 
     assert "plasma-persistent-environment-fingerprint.json" in workflow
     assert "plasma-static-ipv4-persistent-repeatability.json" in workflow
     assert "Record canonical persistent L4 qualification summary" in workflow
-    assert "scripts/persistent-integration-qualification-summary.py" in workflow
+    assert "tools/qualification/persistent-integration-qualification-summary.py" in workflow
     assert "plasma-persistent-l4-qualification.json" in workflow
     assert "name: plasma-persistent-integration-${{ github.sha }}" in workflow
     assert f"actions/upload-artifact@{UPLOAD_ARTIFACT_SHA}" in workflow
@@ -157,8 +157,8 @@ def test_persistent_workflow_retains_exact_identity_and_preflight_evidence() -> 
 
 
 def test_qualification_summary_fails_closed_and_emits_exact_l4_binding(tmp_path: Path) -> None:
-    source = _text("scripts/persistent-integration-qualification-summary.py")
-    compile(source, "scripts/persistent-integration-qualification-summary.py", "exec")
+    source = _text("tools/qualification/persistent-integration-qualification-summary.py")
+    compile(source, "tools/qualification/persistent-integration-qualification-summary.py", "exec")
     for token in (
         '"UNPROVISIONED"',
         '"HOST_READY"',
@@ -237,7 +237,7 @@ def test_qualification_summary_fails_closed_and_emits_exact_l4_binding(tmp_path:
     subprocess.run(
         [
             sys.executable,
-            str(REPO / "scripts/persistent-integration-qualification-summary.py"),
+            str(REPO / "tools/qualification/persistent-integration-qualification-summary.py"),
             "--preflight",
             str(paths["preflight"]),
             "--fingerprint",

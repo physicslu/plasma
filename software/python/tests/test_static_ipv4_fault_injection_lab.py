@@ -11,7 +11,7 @@ def _text(path: str) -> str:
 
 
 def test_fault_lab_covers_all_approved_scenarios() -> None:
-    source = _text("scripts/static-ipv4-fault-injection-lab.py")
+    source = _text("tools/qualification/static-ipv4-fault-injection-lab.py")
     for token in (
         "duplicate_candidate",
         "wrong_ppu_id",
@@ -26,7 +26,7 @@ def test_fault_lab_covers_all_approved_scenarios() -> None:
 
 
 def test_precommit_recovery_retry_is_blocked_by_recovery_required_itself() -> None:
-    source = _text("scripts/static-ipv4-fault-injection-lab.py")
+    source = _text("tools/qualification/static-ipv4-fault-injection-lab.py")
     assert '"network_commissioning_busy"' in source
     assert 'retry_record.get("state") != "recovery_required"' in source
     assert '"trusted_fleet_restored_before_retry": True' in source
@@ -34,7 +34,7 @@ def test_precommit_recovery_retry_is_blocked_by_recovery_required_itself() -> No
 
 
 def test_fault_lab_repairs_disposable_container_owned_workspace_without_sudo() -> None:
-    source = _text("scripts/static-ipv4-fault-injection-lab.py")
+    source = _text("tools/qualification/static-ipv4-fault-injection-lab.py")
     assert "_make_stale_work_host_removable" in source
     assert '"--network", "none"' in source
     assert '"--cap-drop", "ALL"' in source
@@ -46,13 +46,13 @@ def test_fault_lab_repairs_disposable_container_owned_workspace_without_sudo() -
 
 
 def test_postcommit_evidence_uses_canonical_activation_journal_path() -> None:
-    source = _text("scripts/static-ipv4-fault-injection-lab.py")
+    source = _text("tools/qualification/static-ipv4-fault-injection-lab.py")
     assert 'ppu_work / "gateway-output" / "ppu-network-activation.json"' in source
     assert 'ppu_work.rglob("ppu-network-activation.json")' not in source
 
 
 def test_private_activation_journal_is_hashed_through_locked_down_readonly_container() -> None:
-    source = _text("scripts/static-ipv4-fault-injection-lab.py")
+    source = _text("tools/qualification/static-ipv4-fault-injection-lab.py")
     sha_source = source.split("def _sha256(path: Path) -> str:", 1)[1].split(
         "def _make_stale_work_host_removable", 1
     )[0]
@@ -69,7 +69,7 @@ def test_private_activation_journal_is_hashed_through_locked_down_readonly_conta
 
 
 def test_independent_private_evidence_verifier_enforces_ownership_and_read_boundary() -> None:
-    source = _text("scripts/private-ppu-evidence-verifier.py")
+    source = _text("tools/qualification/private-ppu-evidence-verifier.py")
     assert 'CANONICAL_RELATIVE_PATH = Path("gateway-output/ppu-network-activation.json")' in source
     assert "host verifier must run as a non-root user" in source
     assert "info.st_uid != 0 or info.st_gid != 0 or mode != 0o600" in source
@@ -92,7 +92,7 @@ def test_independent_private_evidence_verifier_enforces_ownership_and_read_bound
 
 
 def test_repeatability_gate_injects_direct_dirty_state_then_runs_twice_without_own_cleanup() -> None:
-    source = _text("scripts/static-ipv4-fault-injection-repeatability.py")
+    source = _text("tools/qualification/static-ipv4-fault-injection-repeatability.py")
     assert "_seed_dirty_state(work)" in source
     assert source.index("_seed_dirty_state(work)") < source.index("for attempt in range(1, 3):")
     assert "original_mode = stat.S_IMODE(work.stat().st_mode)" in source
@@ -117,7 +117,7 @@ def test_repeatability_gate_injects_direct_dirty_state_then_runs_twice_without_o
     assert "for attempt in range(1, 3):" in source
     assert 'command.extend(["--work-dir", str(work), "--report", str(run_report)])' in source
     assert 'work / "manager-crash-after-commit" / "ppu-a"' in source
-    assert 'str(repo / "scripts/private-ppu-evidence-verifier.py")' in source
+    assert 'str(repo / "tools/qualification/private-ppu-evidence-verifier.py")' in source
     assert '"run_count": 2' in source
     assert '"dirty_state_injected_before_run1": True' in source
     assert '"dirty_state_contract": "direct root:root 0700 directory + root:root 0600 marker"' in source
@@ -131,7 +131,7 @@ def test_repeatability_gate_injects_direct_dirty_state_then_runs_twice_without_o
 
 
 def test_environment_fingerprint_captures_execution_parity_evidence() -> None:
-    source = _text("scripts/ci-environment-fingerprint.py")
+    source = _text("tools/diagnostics/ci-environment-fingerprint.py")
     for token in (
         '"uid": os.geteuid()',
         '"gid": os.getegid()',
@@ -153,14 +153,14 @@ def test_environment_fingerprint_captures_execution_parity_evidence() -> None:
 
 
 def test_fault_lab_streams_scenario_progress() -> None:
-    source = _text("scripts/static-ipv4-fault-injection-lab.py")
+    source = _text("tools/qualification/static-ipv4-fault-injection-lab.py")
     assert 'print(f"[RUN ] {index}/{total} {label}", flush=True)' in source
     assert 'print(f"[PASS] {index}/{total} {label} ({elapsed:.1f}s)", flush=True)' in source
     assert 'print(f"[FAIL] {index}/{total} {label} ({elapsed:.1f}s)", flush=True)' in source
 
 
 def test_crash_injector_crashes_only_after_real_durable_put() -> None:
-    source = _text("scripts/manager-network-commissioning-crash-injector.py")
+    source = _text("tools/qualification/manager-network-commissioning-crash-injector.py")
     assert 'choices=("identity_verified", "activation_committed")' in source
     assert "persisted = original_put(self, record)" in source
     assert "os.kill(os.getpid(), signal.SIGKILL)" in source
@@ -168,7 +168,7 @@ def test_crash_injector_crashes_only_after_real_durable_put() -> None:
 
 
 def test_fault_helper_is_test_only_and_preserves_gateway_contract() -> None:
-    source = _text("scripts/static-ipv4-fault-helper.py")
+    source = _text("tools/qualification/static-ipv4-fault-helper.py")
     for operation in ('operation == "snapshot"', 'operation == "apply"', 'operation == "restore"'):
         assert operation in source
     for mode in ("apply-error", "apply-noop", "apply-drop", "restore-error"):
@@ -191,9 +191,9 @@ def test_production_manager_and_gateway_have_no_fault_switches() -> None:
 
 def test_release_workflow_runs_repeatability_gate_after_happy_path_and_retains_evidence() -> None:
     workflow = _text(".github/workflows/ppu-release.yml")
-    router = _text("scripts/ci/ppu-network-trigger.py")
+    router = _text("tools/ci/ppu-network-trigger.py")
     assert ".github/workflows/persistent-integration-host.yml" in _text(".github/workflows/z2-ps-release.yml")
-    assert "scripts/ci/ppu-network-trigger.py" in workflow
+    assert "tools/ci/ppu-network-trigger.py" in workflow
     assert "route-ppu-network:" in workflow
     assert workflow.count("if: needs.route-ppu-network.outputs.network_changed == 'true'") == 4
     assert "release/openocd-qualification/openocd-0.12.0-stm32f103-v6.json" in router
@@ -201,10 +201,10 @@ def test_release_workflow_runs_repeatability_gate_after_happy_path_and_retains_e
     assert "software/python/plasma_web/ppu_network_activation.py" in router
     assert "controller/manager/src/plasma_manager/network_commissioning.py" in router
     assert "timeout-minutes: 90" in workflow
-    assert "scripts/static-ipv4-fault-injection-lab.py" in _text(".github/workflows/z2-ps-release.yml")
-    assert "scripts/static-ipv4-fault-injection-repeatability.py" in workflow
-    assert "scripts/private-ppu-evidence-verifier.py" in _text(".github/workflows/z2-ps-release.yml")
-    assert "scripts/ci-environment-fingerprint.py" in workflow
+    assert "tools/qualification/static-ipv4-fault-injection-lab.py" in _text(".github/workflows/z2-ps-release.yml")
+    assert "tools/qualification/static-ipv4-fault-injection-repeatability.py" in workflow
+    assert "tools/qualification/private-ppu-evidence-verifier.py" in _text(".github/workflows/z2-ps-release.yml")
+    assert "tools/diagnostics/ci-environment-fingerprint.py" in workflow
     assert "software/python/tests/test_static_ipv4_fault_injection_lab.py" in workflow
     assert "Capture integration environment fingerprint" in workflow
     assert "Upload PPU acceptance evidence" in workflow
@@ -235,10 +235,10 @@ def test_persistent_integration_workflow_is_manual_non_deploying_and_stateful() 
     assert "runs-on: [self-hosted, linux, x64, plasma-integration]" in workflow
     assert "cancel-in-progress: false" in workflow
     assert 'test "$(id -u)" -ne 0' in workflow
-    assert "scripts/codex-cloud-test.sh" in workflow
-    assert "scripts/ci-environment-fingerprint.py" in workflow
+    assert "tools/engineering/cloud/codex-cloud-test.sh" in workflow
+    assert "tools/diagnostics/ci-environment-fingerprint.py" in workflow
     assert "plasma-persistent-environment-fingerprint.json" in workflow
-    assert "scripts/static-ipv4-fault-injection-repeatability.py" in workflow
+    assert "tools/qualification/static-ipv4-fault-injection-repeatability.py" in workflow
     assert '$HOME/.local/state/plasma-ci' in workflow
     assert "plasma-static-ipv4-persistent-repeatability-run1.json" in workflow
     assert "plasma-static-ipv4-persistent-repeatability-run2.json" in workflow

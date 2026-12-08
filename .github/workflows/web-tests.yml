@@ -11,7 +11,7 @@ on:
       - "controller/integration/tests/**"
       - "utilities/plasmactl/backends/plasmactl-integration"
       - ".github/workflows/web-tests.yml"
-      - "scripts/ci/merged-validation-evidence.py"
+      - "tools/ci/merged-validation-evidence.py"
   pull_request:
     paths:
       - "controller/web/**"
@@ -20,7 +20,7 @@ on:
       - "controller/integration/tests/**"
       - "utilities/plasmactl/backends/plasmactl-integration"
       - ".github/workflows/web-tests.yml"
-      - "scripts/ci/merged-validation-evidence.py"
+      - "tools/ci/merged-validation-evidence.py"
   workflow_dispatch:
 
 concurrency:
@@ -79,9 +79,9 @@ jobs:
           WEB_SCOPE: ${{ steps.route.outputs.web }}
         run: |
           if [ "$WEB_SCOPE" = true ]; then
-            python3 scripts/ci/merged-validation-evidence.py check test e2e
+            python3 tools/ci/merged-validation-evidence.py check test e2e
           else
-            python3 scripts/ci/merged-validation-evidence.py check integration-source
+            python3 tools/ci/merged-validation-evidence.py check integration-source
           fi
   integration-source:
     needs: scope
@@ -99,7 +99,7 @@ jobs:
       - name: Record exact validation evidence
         if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
         working-directory: .
-        run: python3 scripts/ci/merged-validation-evidence.py record "$RUNNER_TEMP/validation.json"
+        run: python3 tools/ci/merged-validation-evidence.py record "$RUNNER_TEMP/validation.json"
       - name: Upload exact validation evidence
         if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
         uses: actions/upload-artifact@v4
@@ -140,12 +140,12 @@ jobs:
         working-directory: .
         run: |
           git fetch --no-tags --depth=1 origin "$BASELINE" "$CANDIDATE"
-          python scripts/controller-source-loc.py --baseline "$BASELINE" --candidate "$CANDIDATE"
+          python tools/diagnostics/controller-source-loc.py --baseline "$BASELINE" --candidate "$CANDIDATE"
 
       - name: Record exact validation evidence
         if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
         working-directory: .
-        run: python3 scripts/ci/merged-validation-evidence.py record "$RUNNER_TEMP/validation.json"
+        run: python3 tools/ci/merged-validation-evidence.py record "$RUNNER_TEMP/validation.json"
       - name: Upload exact validation evidence
         if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
         uses: actions/upload-artifact@v4
@@ -215,7 +215,7 @@ jobs:
       - name: Record exact validation evidence
         if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
         working-directory: .
-        run: python3 scripts/ci/merged-validation-evidence.py record "$RUNNER_TEMP/validation.json"
+        run: python3 tools/ci/merged-validation-evidence.py record "$RUNNER_TEMP/validation.json"
       - name: Upload exact validation evidence
         if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
         uses: actions/upload-artifact@v4

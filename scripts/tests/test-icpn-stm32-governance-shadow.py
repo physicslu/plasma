@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-runner = ROOT / "scripts/ci/icpn_stm32_governance_shadow.py"
+runner = ROOT / "catalog/tools/icpn_stm32_governance_shadow.py"
 spec = importlib.util.spec_from_file_location("governance_shadow", runner)
 shadow = importlib.util.module_from_spec(spec)
 assert spec.loader is not None

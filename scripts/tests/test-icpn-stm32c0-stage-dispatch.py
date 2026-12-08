@@ -3,7 +3,7 @@
 import importlib.util
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2]
-s=importlib.util.spec_from_file_location("c0stage",ROOT/"scripts/ci/icpn_stm32c0_stage_dispatch.py")
+s=importlib.util.spec_from_file_location("c0stage",ROOT/"catalog/tools/icpn_stm32c0_stage_dispatch.py")
 assert s and s.loader
 m=importlib.util.module_from_spec(s)
 s.loader.exec_module(m)

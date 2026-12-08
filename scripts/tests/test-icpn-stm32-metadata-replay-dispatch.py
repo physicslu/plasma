@@ -6,7 +6,7 @@ import importlib.util
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-path = ROOT / "scripts/ci/icpn_stm32_metadata_replay_dispatch.py"
+path = ROOT / "catalog/tools/icpn_stm32_metadata_replay_dispatch.py"
 spec = importlib.util.spec_from_file_location("icpn_stm32_metadata_replay_dispatch", path)
 assert spec is not None and spec.loader is not None
 module = importlib.util.module_from_spec(spec)

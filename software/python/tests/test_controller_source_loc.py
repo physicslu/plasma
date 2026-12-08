@@ -5,7 +5,7 @@ import importlib.util
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-SPEC = importlib.util.spec_from_file_location("controller_source_loc", ROOT / "scripts/controller-source-loc.py")
+SPEC = importlib.util.spec_from_file_location("controller_source_loc", ROOT / "tools/diagnostics/controller-source-loc.py")
 assert SPEC and SPEC.loader
 tool = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(tool)

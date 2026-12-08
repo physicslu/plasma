@@ -11,7 +11,7 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = REPO_ROOT / "controller" / "packaging" / "tools" / "windows-control-station-msi.py"
-ACCEPTANCE_SCRIPT = REPO_ROOT / "scripts" / "windows-control-station-installer-acceptance.py"
+ACCEPTANCE_SCRIPT = REPO_ROOT / "tools/qualification/windows-control-station-installer-acceptance.py"
 PRODUCT_BUILD_SCRIPT = REPO_ROOT / "controller" / "web" / "scripts" / "build-product.mjs"
 VINEXT_PATCH_SCRIPT = REPO_ROOT / "controller" / "web" / "scripts" / "patch-vinext-windows-static-assets.mjs"
 

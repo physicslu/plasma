@@ -140,7 +140,7 @@ jobs:
         run: |
           $msi = Get-ChildItem "${{ runner.temp }}\\plasma-windows-installer" -Filter *.msi | Select-Object -First 1
           if (-not $msi) { throw 'MSI was not created' }
-          python scripts/windows-control-station-installer-acceptance.py --msi $msi.FullName
+          python tools/qualification/windows-control-station-installer-acceptance.py --msi $msi.FullName
       - name: Build pinned pre-FastAPI legacy MSI for upgrade acceptance
         shell: pwsh
         run: |
@@ -200,7 +200,7 @@ jobs:
           $candidate = Get-ChildItem "$env:RUNNER_TEMP/plasma-windows-installer" -Filter *.msi | Select-Object -First 1
           $failure = Get-ChildItem "$env:RUNNER_TEMP/controller-rollback-fixture" -Filter *.msi | Select-Object -First 1
           if (-not $previous -or -not $candidate -or -not $failure) { throw 'upgrade artifacts missing' }
-          python scripts/windows-control-station-installer-acceptance.py --msi $candidate.FullName `
+          python tools/qualification/windows-control-station-installer-acceptance.py --msi $candidate.FullName `
             --previous-msi $previous.FullName --failure-msi $failure.FullName --candidate-sha "${{ github.sha }}"
       - name: Upload unsigned Windows installer pilot
         uses: actions/upload-artifact@v4

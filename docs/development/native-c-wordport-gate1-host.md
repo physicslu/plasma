@@ -60,8 +60,8 @@ PYTHONPATH=software/python python3 -m unittest discover -s software/python/tests
   -p 'test_native_bluepill_wordport_host.py' -v
 PYTHONPATH=software/python python3 -m unittest discover -s scripts/tests \
   -p 'test_bluepill_wordport_session.py' -v
-bash scripts/build-native-bluepill-wordport.sh host /tmp/libplasma_wordport_host.so
-bash scripts/build-native-bluepill-wordport.sh armv7 /tmp/libplasma_wordport_armv7.so
+bash tools/build/native/build-native-bluepill-wordport.sh host /tmp/libplasma_wordport_host.so
+bash tools/build/native/build-native-bluepill-wordport.sh armv7 /tmp/libplasma_wordport_armv7.so
 ```
 
 ARMv7 cross-build needs `gcc-arm-linux-gnueabihf`; CI also checks ELF32 ARM
