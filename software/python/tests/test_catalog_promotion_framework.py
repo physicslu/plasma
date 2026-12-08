@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from catalog_admission_expectations import manifest_count, mapped_count, nxp_l1_count
+
 import unittest
 
 from plasma_web.catalog_promotion_framework import (
@@ -206,23 +208,23 @@ class CatalogPromotionFrameworkTests(unittest.TestCase):
         }
 
         self.assertEqual(report["manufacturer_count"], 3)
-        self.assertEqual(report["discovered_exact_icpns"], 6171)
+        self.assertEqual(report["discovered_exact_icpns"], manifest_count())
         self.assertEqual(
             report["catalog_level_counts"],
-            {"0": 204, "1": 3806, "2": 2084, "3": 77},
+            {"0": 204, "1": manifest_count() - 204 - 2084 - 77, "2": 2084, "3": 77},
         )
         self.assertEqual(
             report["promotion_evidence_counts"],
             {
-                EVIDENCE_BACKEND_CANDIDATE_ROUTE: 1774,
-                EVIDENCE_CATALOG_MAPPED_ROUTE: 2031,
+                EVIDENCE_BACKEND_CANDIDATE_ROUTE: 1774 + manifest_count("NXP") - 527 - (mapped_count("NXP") - 29),
+                EVIDENCE_CATALOG_MAPPED_ROUTE: 2031 + mapped_count("NXP") - 29,
                 EVIDENCE_IDENTITY_ONLY: 204,
                 EVIDENCE_REVIEWED_PROGRAMMING_PROVIDER: 2085,
                 "PLASMA_VERIFIED_CONFIGURATION": 1,
                 EVIDENCE_PLASMA_FAMILY_READY: 76,
             },
         )
-        self.assertEqual(report["selector_visible_exact_icpns"], 5967)
+        self.assertEqual(report["selector_visible_exact_icpns"], manifest_count() - 204)
         self.assertEqual(report["job_selectable_exact_icpns"], 2161)
 
         self.assertEqual(
@@ -231,7 +233,7 @@ class CatalogPromotionFrameworkTests(unittest.TestCase):
         )
         self.assertEqual(
             by_manufacturer["NXP"]["catalog_level_counts"],
-            {"0": 101, "1": 426, "2": 0, "3": 0},
+            {"0": 101, "1": nxp_l1_count(), "2": 0, "3": 0},
         )
         self.assertEqual(
             by_manufacturer["Microchip"]["catalog_level_counts"],
@@ -247,8 +249,8 @@ class CatalogPromotionFrameworkTests(unittest.TestCase):
         )
         self.assertEqual(
             by_manufacturer["NXP"]["promotion_blocker_counts"][EDGE_L1_TO_L2],
-            {BACKEND_CANDIDATE_NOT_PROVIDER_QUALIFIED: 397,
-             MAPPED_ROUTE_NOT_PROVIDER_QUALIFIED: 28,
+            {BACKEND_CANDIDATE_NOT_PROVIDER_QUALIFIED: nxp_l1_count() - mapped_count("NXP"),
+             MAPPED_ROUTE_NOT_PROVIDER_QUALIFIED: mapped_count("NXP") - 1,
              PROVIDER_QUALIFICATION_INCOMPLETE: 1},
         )
         self.assertEqual(

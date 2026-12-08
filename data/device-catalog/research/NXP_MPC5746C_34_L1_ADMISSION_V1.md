@@ -1,0 +1,9 @@
+# NXP MPC5746C: 34 exact L1 programming candidates
+
+ADR-0002 Catalog-only admission on independent main `c26b325bebf705c17476c6cb1d9c4128d8c03a62`. 34 distinct Active NXP orderable codes with unique 12NCs and no overlap with the canonical catalog: HLQFP176 ×16, LBGA256 ×12, LBGA100 ×6.
+
+- [NXP Package/Quality](https://www.nxp.com/products/MPC574xB-C-G?tab=Package_Quality_Tab) links each exact material declaration. Reviewed HTML SHA-256: `fb09abdb190065d181ca0e7f6a9126debc2370fb6eadbf64941af4c2227fc1f4`.
+- [NXP MPC5746C datasheet](https://www.nxp.com/docs/en/data-sheet/MPC5746C.pdf), Rev. 6, Tables 2–4: count ten ordinary 256 KiB Code Flash blocks (2560 KiB) separately from Data Flash and HSM regions. The datasheet's nominal device Flash is 3072 KiB, not the amount of normal Code Flash. Reviewed PDF SHA-256: `0113e4b297b64208ff1d78976206840bd96186204072dfad595c8cfddef2559c`.
+- [PEmicro QORIVVAP algorithm list](https://www.pemicro.com/downloads/flash_algorithm/FlashAlgorithms_Internal_FREESCALE_QORIVVAP.cfm) lists the exact base and PEmicro PROGPPCNEXUS / Qorivva JTAG route `NXP_MPC5746C_1x32x736k_CFlash.pcp` v1.06. Reviewed HTML SHA-256: `599829de9798cf468f9e457e7a5a9e47e0b4c1dd6b5f5e6dcc935d8891bc28b2`. The algorithm's 2944 KiB aggregate is not the code-bank size. L1 claim is limited to route applicability to ordinary Code Flash, not Data Flash/EEPROM, external Flash, HSM, any protected area, or a guarantee of how a tool erases or preserves other areas. This PR neither packages nor invokes the algorithm.
+
+[Canonical CSV](nxp-mpc5746c-34-commercial-l1-v1.csv) records the conservative Code Flash size (2560 KiB) and original NXP exact evidence; the manifest binds its row count, Git blob and SHA-256. Independent L1, no OpenOCD mapping, executable PLASMA backend, L2/L3, or HIL. General Selector +34; Job Picker +0. NXP exclusive L0/L1/L2/L3 would move from 101/426/0/0 to 101/460/0/0 on merging this PR alone. Historical evidence is unchanged.
