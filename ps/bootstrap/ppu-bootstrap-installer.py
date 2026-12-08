@@ -97,6 +97,54 @@ class BootstrapInstallError(RuntimeError):
     pass
 
 
+# RAO M2-01: repository source roots of the control plane. The installed
+# layout above stays flat (names relative to install_root never change); only
+# the checkout location of each source differs. pl/ and software/ inputs are
+# repository-relative. Each installed name must resolve to exactly one root.
+CONTROL_PLANE_SOURCE_ROOTS = (
+    "ps/bootstrap",
+    "ps/runtime",
+    "ps/root",
+    "ps/providers",
+    "ps/utilities/install",
+)
+
+
+# Control-plane sources that stay under scripts/ by RAO M2 decision:
+# - M2-DR-04 Engine identity: release/plasma-openocd-engine.json packaging.admission
+#   pins the SWD Site Admission path and Catalog qualification source locks pin that file;
+#   the IIC/SPI Site Admissions import it as a sibling and stay beside it.
+# - M2-DR-05 Host-shared libraries: Host tools in scripts/ import these by module name
+#   (plasma_program and plasma_site2_admission_diagnose are Path 2 dispatcher tools,
+#   ppu_deploy_api loads its siblings, the OPF bundle builders import the contract).
+RETAINED_CONTROL_PLANE_SOURCES = {
+    "z2/plasma_swd_site_admission.py": "scripts/z2/plasma_swd_site_admission.py",
+    "z2/plasma_iic_site_admission.py": "scripts/z2/plasma_iic_site_admission.py",
+    "z2/plasma_spi_site_admission.py": "scripts/z2/plasma_spi_site_admission.py",
+    "ppu_asset_set.py": "scripts/ppu_asset_set.py",
+    "ppu_bootstrap_request_auth.py": "scripts/ppu_bootstrap_request_auth.py",
+    "ppu_owner_authorization.py": "scripts/ppu_owner_authorization.py",
+    "ppu_provider_contract.py": "scripts/ppu_provider_contract.py",
+    "ppu_provider_options.py": "scripts/ppu_provider_options.py",
+    "ppu_site_engine.py": "scripts/ppu_site_engine.py",
+    "ppu_unified_deployment.py": "scripts/ppu_unified_deployment.py",
+}
+
+
+def control_plane_source(repo_root: Path, relative: str) -> Path:
+    """Repository source of one installed control-plane file (checkout only)."""
+    if relative.startswith(("pl/", "software/")):
+        return repo_root / relative
+    if relative in RETAINED_CONTROL_PLANE_SOURCES:
+        return repo_root / RETAINED_CONTROL_PLANE_SOURCES[relative]
+    matches = [repo_root / root / relative for root in CONTROL_PLANE_SOURCE_ROOTS
+               if (repo_root / root / relative).is_file()]
+    if len(matches) != 1:
+        raise BootstrapInstallError(
+            f"control-plane source must resolve to exactly one PS root: {relative}")
+    return matches[0]
+
+
 def control_plane_files() -> tuple[str, ...]:
     """Every file the Bootstrap layer installs, relative to install_root.
 

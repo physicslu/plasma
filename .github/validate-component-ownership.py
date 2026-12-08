@@ -14,7 +14,8 @@ from fnmatch import fnmatchcase
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / ".github/component-ownership.json"
-INVENTORY_ROOTS = ("scripts", "tools", "catalog/tools", "controller/packaging/tools", "controller/utilities/install", "demo/tools")
+BOOTSTRAP_INSTALLER = "ps/bootstrap/ppu-bootstrap-installer.py"
+INVENTORY_ROOTS = ("scripts", "ps", "tools", "catalog/tools", "controller/packaging/tools", "controller/utilities/install", "demo/tools")
 
 def require(condition, detail):
     if not condition:
@@ -31,8 +32,12 @@ def literal(name, source):
             return ast.literal_eval(node.value)
     raise AssertionError("missing canonical inventory: " + name)
 
+def data_m2_retained():
+    return json.loads(text(".github/component-ownership.json"))["migration"]["m2"]["retained_control_plane_sources"]
+
+
 def bootstrap_sources():
-    source = text("scripts/ppu-bootstrap-installer.py")
+    source = text(BOOTSTRAP_INSTALLER)
     # Read the existing constants without importing target code. Keep the
     # projection bound to the actual control_plane_files() implementation.
     function = next(node for node in ast.parse(source).body
@@ -48,13 +53,35 @@ def bootstrap_sources():
                 *("pl/hil/" + name for name in literal("ROOT_PARSER_FILES", source)),
                 *literal("PRIVILEGED_SOURCE_INPUTS", source))
     require(len(relative) == len(set(relative)), "duplicate Bootstrap inventory")
-    return {p if p.startswith(("pl/", "software/")) else "scripts/" + p for p in relative}
+    # RAO M2-01: installed names stay flat; each resolves to exactly one PS source root.
+    roots = literal("CONTROL_PLANE_SOURCE_ROOTS", source)
+    require(roots and all(root.startswith("ps/") for root in roots), "PS control-plane source roots changed")
+    retained = literal("RETAINED_CONTROL_PLANE_SOURCES", source)
+    engine = json.loads(text("release/plasma-openocd-engine.json"))
+    require(retained.get("z2/plasma_swd_site_admission.py") == engine["packaging"]["admission"] and
+            all(path == "scripts/" + name for name, path in retained.items()),
+            "retained control-plane sources must stay at their scripts/ installed-name path")
+    retained_names = set(data_m2_retained())
+    require(set(retained) == retained_names,
+            f"retained control-plane sources differ from the RAO M2 register: {sorted(set(retained) ^ retained_names)}")
+    sources = set()
+    for name in relative:
+        if name.startswith(("pl/", "software/")):
+            sources.add(name)
+            continue
+        if name in retained:
+            sources.add(retained[name])
+            continue
+        matches = [f"{root}/{name}" for root in roots if (ROOT / root / name).is_file()]
+        require(len(matches) == 1, "control-plane source must resolve to exactly one PS root: " + name)
+        sources.add(matches[0])
+    return sources
 
 def ps_kit_sources():
     source = text(".github/workflows/z2-ps-release.yml")
     # Exact current kit copy convention; fail closed if the step is rewritten.
-    paths = set(re.findall(r'^\s+cp (scripts/[^\s]+) "\$root/scripts/[^"]+"$', source, re.M))
-    require("scripts/plasmactl" in paths and "scripts/ppu-z2-installer.py" in paths,
+    paths = set(re.findall(r'^\s+cp ((?:scripts|ps)/[^\s]+) "\$root/scripts/[^"]+"$', source, re.M))
+    require("scripts/plasmactl" in paths and "ps/utilities/install/ppu-z2-installer.py" in paths,
             "PS kit source projection missing mandatory entries")
     return paths
 
@@ -64,8 +91,8 @@ def factory_sources():
     end = workflow.index("python - \"$root/manifest.json\"", start)
     section = workflow[start:end]
     # The canonical factory step copies the same sources as the installer.
-    return set(re.findall(r"(?<![\w/])(?:scripts|pl/hil|software/python|software/native/pin_router)/[\w./-]+\.(?:py|json|c|h)\b", section)) | (
-        {"scripts/z2/plasma-path2-root-entry"} if "cp scripts/z2/plasma-path2-root-entry " in section else set()
+    return set(re.findall(r"(?<![\w/])(?:scripts|ps|pl/hil|software/python|software/native/pin_router)/[\w./-]+\.(?:py|json|c|h)\b", section)) | (
+        {"ps/root/z2/plasma-path2-root-entry"} if "cp ps/root/z2/plasma-path2-root-entry " in section else set()
     )
 
 def controller_sources():
@@ -138,7 +165,7 @@ def main():
     require("installer.control_plane_files()" in runtime, "PPU packager stopped using Bootstrap inventory")
     engine = json.loads(text("release/plasma-openocd-engine.json"))
     admission = engine["packaging"]["admission"]
-    required = {p for p in closure if p.startswith("scripts/")} | ps_kit_sources() | controller_sources() | {admission}
+    required = {p for p in closure if p.startswith(("scripts/", "ps/"))} | ps_kit_sources() | controller_sources() | {admission}
     check(data, tracked, required)
     catalog = data["catalog_python_boundary"]
     require(data["components"][catalog["component"]]["shipment_policy"] == "not-product",

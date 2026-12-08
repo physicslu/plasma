@@ -11,9 +11,10 @@ from pathlib import Path
 import pytest
 
 from .test_ppu_bundle_v3_packages_contract import ROOT
+from .ppu_control_plane_fixture import staged_control_plane
 
 spec = importlib.util.spec_from_file_location(
-    "ppu_privileged_source_test", ROOT / "scripts/ppu_privileged_source.py")
+    "ppu_privileged_source_test", staged_control_plane() / "ppu_privileged_source.py")
 assert spec and spec.loader
 source = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(source)
@@ -112,7 +113,7 @@ def _installer_fixture(tmp_path, monkeypatch):
     factory.mkdir(mode=0o700)
     files = list(source.CODE_FILES) + ["ppu_privileged_source.py"]
     for rel in files:
-        src = ROOT / (("scripts/" + rel) if rel == "ppu_privileged_source.py" else rel)
+        src = ROOT / (("ps/root/" + rel) if rel == "ppu_privileged_source.py" else rel)
         dst = factory / rel
         directory = factory
         for part in Path(rel).parts[:-1]:
@@ -122,7 +123,7 @@ def _installer_fixture(tmp_path, monkeypatch):
         dst.chmod(0o644)
     spec = importlib.util.spec_from_file_location(
         "ppu_privileged_source_install_test",
-        ROOT / "scripts/ppu-privileged-source-install.py",
+        staged_control_plane() / "ppu-privileged-source-install.py",
     )
     assert spec and spec.loader
     installer = importlib.util.module_from_spec(spec)
@@ -248,7 +249,7 @@ def test_root_upgrade_requires_quiescence(tmp_path, monkeypatch):
     monkeypatch.undo()  # prove the production checker, not the injected no-op
     # Load a distinct module for isolated direct quiescence test.
     spec = importlib.util.spec_from_file_location(
-        "ppu_privileged_quiescence_test", ROOT / "scripts/ppu-privileged-source-install.py")
+        "ppu_privileged_quiescence_test", staged_control_plane() / "ppu-privileged-source-install.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     def running(argv, **kwargs):
@@ -264,7 +265,7 @@ def test_root_upgrade_requires_quiescence(tmp_path, monkeypatch):
 def test_root_upgrade_requires_no_admission_or_openocd(tmp_path, monkeypatch):
     from types import SimpleNamespace
     spec = importlib.util.spec_from_file_location(
-        "ppu_privileged_owners_test", ROOT / "scripts/ppu-privileged-source-install.py")
+        "ppu_privileged_owners_test", staged_control_plane() / "ppu-privileged-source-install.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     records = tmp_path / "admissions"
@@ -388,7 +389,7 @@ def test_root_upgrade_lock_is_exclusive_and_fail_closed(tmp_path, monkeypatch):
     monkeypatch.setattr(installer, "RELOAD_FENCE", tmp_path / "reload.lock")
     # Test the real _maintenance_locks() while keeping host-only paths.
     spec = importlib.util.spec_from_file_location(
-        "ppu_privileged_lock_test", ROOT / "scripts/ppu-privileged-source-install.py")
+        "ppu_privileged_lock_test", staged_control_plane() / "ppu-privileged-source-install.py")
     lock_mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(lock_mod)
     monkeypatch.setattr(lock_mod, "GLOBAL_LOCK", owner / "supervisor.lock")
@@ -575,7 +576,7 @@ def test_factory_provisions_complete_root_target_and_entry_without_fpga(tmp_path
     installer, factory, destination = _installer_fixture(tmp_path, monkeypatch)
     entry_source = factory / "z2/plasma-path2-root-entry"
     entry_source.parent.mkdir()
-    shutil.copyfile(ROOT / "scripts/z2/plasma-path2-root-entry", entry_source)
+    shutil.copyfile(staged_control_plane() / "z2/plasma-path2-root-entry", entry_source)
     entry_source.chmod(0o755)
     kwargs = dict(factory_root=factory, destination=destination,
                   state_dir=tmp_path / "state",
@@ -669,7 +670,7 @@ ALL_UNITS = ("plasma-bootstrap.service", "plasma-package-control.service",
 
 def _maintenance(monkeypatch, systemd, *, root_error=None, ready_error=None):
     spec = importlib.util.spec_from_file_location(
-        "ppu_privileged_source_install_maint", ROOT / "scripts/ppu-privileged-source-install.py")
+        "ppu_privileged_source_install_maint", staged_control_plane() / "ppu-privileged-source-install.py")
     installer = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(installer)
     seen = {}
@@ -761,7 +762,7 @@ def test_maintenance_gateway_not_ready_is_failure(monkeypatch):
 
 def test_maintenance_cli_is_root_only_fixed_shape(monkeypatch, capsys):
     spec = importlib.util.spec_from_file_location(
-        "ppu_privileged_source_install_cli", ROOT / "scripts/ppu-privileged-source-install.py")
+        "ppu_privileged_source_install_cli", staged_control_plane() / "ppu-privileged-source-install.py")
     installer = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(installer)
     monkeypatch.setattr(installer, "maintain", lambda *a, **k: pytest.fail("must not run"))

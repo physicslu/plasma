@@ -13,12 +13,13 @@ import json
 import sys
 from pathlib import Path
 from typing import Any, Callable, Mapping
+from .ppu_control_plane_fixture import control_plane_or_script
 
 REPO = Path(__file__).resolve().parents[3]
 
 
 def _load(name: str, file_name: str):
-    spec = importlib.util.spec_from_file_location(name, REPO / "scripts" / file_name)
+    spec = importlib.util.spec_from_file_location(name, control_plane_or_script(file_name))
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module

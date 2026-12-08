@@ -49,7 +49,7 @@ plasmactl  (utilities/plasmactl/src/plasma_cli/operations.py)
 └── z2-ps
     └── utilities/plasmactl/backends/plasmactl-z2-ps
         ├── scripts/z2-python-runtime.py
-        ├── scripts/ppu-z2-installer.py
+        ├── ps/utilities/install/ppu-z2-installer.py
 ```
 
 All nine backend/verification implementations live in `utilities/plasmactl/backends/`.

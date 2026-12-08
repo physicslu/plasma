@@ -87,7 +87,7 @@ A PL bitstream (BIN) is delivered together with its companion Manifest (`plasma.
 See [Embedded contract](development/plasma-embedded.md).
 
 ### Protected Root Entry
-`scripts/z2/plasma-path2-root-entry`, the guarded entry for privileged Z2 FPGA Manager image lifecycle/recovery operations, validating operation and source SHA.
+`ps/root/z2/plasma-path2-root-entry`, the guarded entry for privileged Z2 FPGA Manager image lifecycle/recovery operations, validating operation and source SHA.
 
 ### WordPort / RemoteBitbang (RBB)
 OpenOCD's `remote_bitbang` SWD commands, served on a PS-local UNIX socket and translated into fixed 32-bit MMIO reads/writes of the PL SWD image (`scripts/bluepill-wordport-session.py`, `software/python/plasma_interfaces/bluepill_remote_bitbang.py`).

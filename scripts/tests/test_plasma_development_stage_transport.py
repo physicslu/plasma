@@ -236,7 +236,7 @@ class Contracts(unittest.TestCase):
 
 
     def test_generic_root_entry_validates_privileged_code_not_commit_pin(self):
-        path = Path(__file__).resolve().parents[1] / 'z2/plasma-path2-root-entry'
+        path = Path(__file__).resolve().parents[2] / 'ps/root/z2/plasma-path2-root-entry'
         code = path.read_text()
         self.assertIn('module=pl.hil.fpga_image_root', code)
         self.assertIn('root=/opt/plasma/privileged/fpga-root', code)

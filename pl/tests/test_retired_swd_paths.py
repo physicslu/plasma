@@ -98,7 +98,7 @@ def test_f1b_legacy_runtime_is_retired_and_root_chain_is_independent():
         assert not (ROOT / name).exists(), name
     for name in ("pl/hil/fpga_image_root.py", "pl/hil/fpga_image_guard.py",
                  "pl/hil/fpga_image_admission.py",
-                 "scripts/z2/plasma-path2-root-entry"):
+                 "ps/root/z2/plasma-path2-root-entry"):
         source = (ROOT / name).read_text()
         for retired in ("pl.hil.f1b", "import f1b", "path2_f1b_",
                         "path2_z2_target_guard", "approved-fpga-image.json"):

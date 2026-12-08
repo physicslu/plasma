@@ -93,10 +93,10 @@ class GenericImageRootTests(unittest.TestCase):
             self.folder.joinpath("plasma-image-manifest.json").write_text(json.dumps(source))
 
     def test_root_entry_does_not_name_any_single_image_handler(self):
-        shell = (ROOT / "scripts/z2/plasma-path2-root-entry").read_text()
+        shell = (ROOT / "ps/root/z2/plasma-path2-root-entry").read_text()
         self.assertIn('module=pl.hil.fpga_image_root', shell)
         self.assertNotIn('verifier=/opt/plasma/bootstrap/ppu_privileged_source.py', shell)
-        validator = (ROOT / "scripts/ppu_privileged_source.py").read_text()
+        validator = (ROOT / "ps/root/ppu_privileged_source.py").read_text()
         self.assertIn('pl/hil/fpga_image_guard.py', validator)
         self.assertIn('pl/hil/fpga_image_admission.py', validator)
         self.assertNotIn('pl/hil/approved-fpga-image.json', shell)
@@ -116,7 +116,7 @@ class GenericImageRootTests(unittest.TestCase):
         for relative in ("pl/hil/fpga_image_root.py",
                          "pl/hil/fpga_image_guard.py",
                          "pl/hil/fpga_image_admission.py",
-                         "scripts/z2/plasma-path2-root-entry"):
+                         "ps/root/z2/plasma-path2-root-entry"):
             with self.subTest(relative=relative):
                 content = (ROOT / relative).read_text()
                 self.assertNotIn("pl.hil.swd04", content)

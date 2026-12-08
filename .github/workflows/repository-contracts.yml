@@ -8,6 +8,7 @@ on:
       - ".github/component-ownership.json"
       - ".github/validate-component-ownership.py"
       - "scripts/**"
+      - "ps/**"
       - "tools/**"
       - "catalog/tools/**"
       - "controller/packaging/tools/**"
@@ -30,7 +31,7 @@ on:
       - "scripts/plasmactl"
       - "utilities/plasmactl/backends/plasmactl-z2-ps"
       - "utilities/plasmactl/backends/**"
-      - "scripts/ppu_runtime_local_readiness.py"
+      - "ps/utilities/install/ppu_runtime_local_readiness.py"
       - "scripts/bluepill-wordport-session.py"
       - "software/python/**"
       - "controller/manager/src/**"
@@ -79,6 +80,7 @@ on:
       - ".github/component-ownership.json"
       - ".github/validate-component-ownership.py"
       - "scripts/**"
+      - "ps/**"
       - "tools/**"
       - "catalog/tools/**"
       - "controller/packaging/tools/**"
@@ -101,7 +103,7 @@ on:
       - "scripts/plasmactl"
       - "utilities/plasmactl/backends/plasmactl-z2-ps"
       - "utilities/plasmactl/backends/**"
-      - "scripts/ppu_runtime_local_readiness.py"
+      - "ps/utilities/install/ppu_runtime_local_readiness.py"
       - "scripts/bluepill-wordport-session.py"
       - "software/python/**"
       - "controller/manager/src/**"
@@ -271,7 +273,7 @@ jobs:
           )
 
           component_ownership = any(
-              path.startswith(("scripts/", "tools/", "catalog/tools/", "controller/packaging/tools/",
+              path.startswith(("scripts/", "ps/", "tools/", "catalog/tools/", "controller/packaging/tools/",
                                "controller/utilities/install/", "demo/tools/")) or path in {
                   ".github/component-ownership.json",
                   ".github/validate-component-ownership.py",

@@ -2,7 +2,7 @@
 """Wire protocol of PLASMA PPU local enrollment (``plasma.ppu.local-enrollment.v1``).
 
 Shared, stdlib-only (PYNQ Python 3.10) definitions used by the PPU enrollment
-engine (``scripts/ppu_controller.py``) and the Manager enrollment client. The
+engine (``ps/bootstrap/ppu_controller.py``) and the Manager enrollment client. The
 Manager copy ``software/python/plasma_manager/local_enrollment.py`` is
 byte-identical (enforced by a Host test).
 

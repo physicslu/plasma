@@ -3,7 +3,7 @@
   "baseline_source_sha": "e520c13b0e0347ae284172c216eda871400c88aa",
   "status": "active source ownership; bounded engineering migration dispositions recorded",
   "authority": {
-    "bootstrap": "scripts/ppu-bootstrap-installer.py:control_plane_files",
+    "bootstrap": "ps/bootstrap/ppu-bootstrap-installer.py:control_plane_files",
     "runtime": "scripts/ppu-runtime.py:_control_plane_source/_build_control_plane",
     "factory": ".github/workflows/ppu-bootstrap.yml",
     "ps_kit": ".github/workflows/z2-ps-release.yml",
@@ -278,53 +278,53 @@
     {"source": "scripts/plasmactl", "component": "shared.cli"},
     {"source": "tools/qualification/ppu-armv7-runtime-acceptance.py", "component": "tools.qualification"},
     {"source": "scripts/ppu-armv7-runtime-lab.py", "component": "tests"},
-    {"source": "scripts/ppu-board-profiles/pynq-z2-enrollment-button.json", "component": "ppu.ps.bootstrap"},
-    {"source": "scripts/ppu-bootstrap-deployment.py", "component": "ppu.ps.bootstrap"},
-    {"source": "scripts/ppu-bootstrap-installer.py", "component": "ppu.ps.bootstrap"},
-    {"source": "scripts/ppu-bootstrap-kit.py", "component": "ppu.ps.bootstrap"},
+    {"source": "ps/bootstrap/ppu-board-profiles/pynq-z2-enrollment-button.json", "component": "ppu.ps.bootstrap"},
+    {"source": "ps/bootstrap/ppu-bootstrap-deployment.py", "component": "ppu.ps.bootstrap"},
+    {"source": "ps/bootstrap/ppu-bootstrap-installer.py", "component": "ppu.ps.bootstrap"},
+    {"source": "ps/bootstrap/ppu-bootstrap-kit.py", "component": "ppu.ps.bootstrap"},
     {"source": "tools/diagnostics/target/ppu-bootstrap-preinstall-recovery.py", "component": "tools.diagnostics.target"},
-    {"source": "scripts/ppu-bootstrap-service.py", "component": "ppu.ps.bootstrap"},
-    {"source": "scripts/ppu-bootstrap.py", "component": "ppu.ps.bootstrap"},
-    {"source": "scripts/ppu-bundle-install-policy.json", "component": "ppu.ps.bootstrap"},
+    {"source": "ps/bootstrap/ppu-bootstrap-service.py", "component": "ppu.ps.bootstrap"},
+    {"source": "ps/bootstrap/ppu-bootstrap.py", "component": "ppu.ps.bootstrap"},
+    {"source": "ps/bootstrap/ppu-bundle-install-policy.json", "component": "ppu.ps.bootstrap"},
     {"source": "scripts/ppu-bundle-v3-smoke.py", "component": "tests"},
     {"source": "scripts/ppu-deploy", "component": "tools.deployment"},
-    {"source": "scripts/ppu-enroll.py", "component": "ppu.ps.bootstrap"},
+    {"source": "ps/bootstrap/ppu-enroll.py", "component": "ppu.ps.bootstrap"},
     {"source": "tools/qualification/ppu-network-phase1-acceptance.py", "component": "tools.qualification"},
     {"source": "tools/qualification/ppu-network-phase2-acceptance.py", "component": "tools.qualification"},
-    {"source": "scripts/ppu-privileged-source-install.py", "component": "ppu.ps.root"},
+    {"source": "ps/root/ppu-privileged-source-install.py", "component": "ppu.ps.root"},
     {"source": "scripts/ppu-release.py", "component": "tools.packaging"},
     {"source": "scripts/ppu-runtime.py", "component": "tools.packaging"},
-    {"source": "scripts/ppu-z2-installer.py", "component": "ppu.ps.install"},
-    {"source": "scripts/ppu_asset_execution.py", "component": "ppu.ps.runtime"},
+    {"source": "ps/utilities/install/ppu-z2-installer.py", "component": "ppu.ps.install"},
+    {"source": "ps/runtime/ppu_asset_execution.py", "component": "ppu.ps.runtime"},
     {"source": "scripts/ppu_asset_set.py", "component": "ppu.ps.runtime"},
     {"source": "scripts/ppu_bootstrap_request_auth.py", "component": "ppu.ps.bootstrap"},
     {"source": "scripts/ppu_bootstrap_transport.py", "component": "tools.deployment"},
-    {"source": "scripts/ppu_controller.py", "component": "ppu.ps.bootstrap"},
+    {"source": "ps/bootstrap/ppu_controller.py", "component": "ppu.ps.bootstrap"},
     {"source": "scripts/ppu_deploy.py", "component": "tools.deployment"},
     {"source": "scripts/ppu_deploy_api.py", "component": "tools.deployment"},
     {"source": "scripts/ppu_deploy_target.py", "component": "tools.deployment"},
-    {"source": "scripts/ppu_fpga_qualification.py", "component": "ppu.ps.bootstrap"},
-    {"source": "scripts/ppu_local_enrollment.py", "component": "ppu.ps.bootstrap"},
-    {"source": "scripts/ppu_opf_reference_openocd.py", "component": "ppu.ps.providers"},
-    {"source": "scripts/ppu_opf_site_session.py", "component": "ppu.ps.providers"},
+    {"source": "ps/bootstrap/ppu_fpga_qualification.py", "component": "ppu.ps.bootstrap"},
+    {"source": "ps/bootstrap/ppu_local_enrollment.py", "component": "ppu.ps.bootstrap"},
+    {"source": "ps/providers/ppu_opf_reference_openocd.py", "component": "ppu.ps.providers"},
+    {"source": "ps/providers/ppu_opf_site_session.py", "component": "ppu.ps.providers"},
     {"source": "scripts/ppu_owner_authorization.py", "component": "ppu.ps.bootstrap"},
-    {"source": "scripts/ppu_package_action.py", "component": "ppu.ps.runtime"},
-    {"source": "scripts/ppu_package_entry.py", "component": "ppu.ps.runtime"},
-    {"source": "scripts/ppu_package_launcher.py", "component": "ppu.ps.runtime"},
-    {"source": "scripts/ppu_package_unit_helper.py", "component": "ppu.ps.runtime"},
-    {"source": "scripts/ppu_package_units.py", "component": "ppu.ps.runtime"},
+    {"source": "ps/runtime/ppu_package_action.py", "component": "ppu.ps.runtime"},
+    {"source": "ps/runtime/ppu_package_entry.py", "component": "ppu.ps.runtime"},
+    {"source": "ps/runtime/ppu_package_launcher.py", "component": "ppu.ps.runtime"},
+    {"source": "ps/runtime/ppu_package_unit_helper.py", "component": "ppu.ps.runtime"},
+    {"source": "ps/runtime/ppu_package_units.py", "component": "ppu.ps.runtime"},
     {"source": "scripts/ppu_path2_hardware_baseline.py", "component": "tools.qualification"},
-    {"source": "scripts/ppu_privileged_source.py", "component": "ppu.ps.root"},
+    {"source": "ps/root/ppu_privileged_source.py", "component": "ppu.ps.root"},
     {"source": "scripts/ppu_provider_contract.py", "component": "ppu.ps.providers"},
     {"source": "scripts/ppu_provider_options.py", "component": "ppu.ps.providers"},
-    {"source": "scripts/ppu_runtime_local_readiness.py", "component": "ppu.ps.install"},
-    {"source": "scripts/ppu_site_adapter_abi5.py", "component": "ppu.ps.runtime"},
-    {"source": "scripts/ppu_site_adapter_iic.py", "component": "ppu.ps.runtime"},
-    {"source": "scripts/ppu_site_adapter_spi.py", "component": "ppu.ps.runtime"},
+    {"source": "ps/utilities/install/ppu_runtime_local_readiness.py", "component": "ppu.ps.install"},
+    {"source": "ps/runtime/ppu_site_adapter_abi5.py", "component": "ppu.ps.runtime"},
+    {"source": "ps/runtime/ppu_site_adapter_iic.py", "component": "ppu.ps.runtime"},
+    {"source": "ps/runtime/ppu_site_adapter_spi.py", "component": "ppu.ps.runtime"},
     {"source": "scripts/ppu_site_engine.py", "component": "ppu.ps.runtime"},
-    {"source": "scripts/ppu_site_recovery.py", "component": "ppu.ps.runtime"},
-    {"source": "scripts/ppu_site_worker.py", "component": "ppu.ps.runtime"},
-    {"source": "scripts/ppu_site_worker_service.py", "component": "ppu.ps.runtime"},
+    {"source": "ps/runtime/ppu_site_recovery.py", "component": "ppu.ps.runtime"},
+    {"source": "ps/runtime/ppu_site_worker.py", "component": "ppu.ps.runtime"},
+    {"source": "ps/runtime/ppu_site_worker_service.py", "component": "ppu.ps.runtime"},
     {"source": "scripts/ppu_unified_deployment.py", "component": "ppu.ps.bootstrap"},
     {"source": "tools/qualification/private-ppu-evidence-verifier.py", "component": "tools.qualification"},
     {"source": "scripts/product-deploy.py", "component": "tools.deployment"},
@@ -408,7 +408,7 @@
     {"source": "scripts/z2/hil/abi5_openocd_flash/flow_tpl.py", "component": "tests"},
     {"source": "scripts/z2/hil/abi5_openocd_flash/la_action.py", "component": "tests"},
     {"source": "scripts/z2/hil/abi5_openocd_flash/la_full.py", "component": "tests"},
-    {"source": "scripts/z2/plasma-path2-root-entry", "component": "ppu.ps.root"},
+    {"source": "ps/root/z2/plasma-path2-root-entry", "component": "ppu.ps.root"},
     {"source": "scripts/z2/plasma_iic_site_admission.py", "component": "ppu.ps.providers"},
     {"source": "scripts/z2/plasma_spi_site_admission.py", "component": "ppu.ps.providers"},
     {"source": "scripts/z2/plasma_opp_common_diag.py", "component": "tools.diagnostics"},
@@ -1853,8 +1853,128 @@
     "m2": {
       "id": "RAO-M2",
       "baseline_main": "0b1101fd2488d8a507e4f5c497cc3b1209b5aa55",
-      "scope": "Direct canonical moves (git rename, no compatibility wrapper) of non-shipping build, CI, Catalog, qualification and diagnostic tools; retirement of operator-entry wrappers. Path 2 dispatcher-admitted, kit-shipped, Engine-identity and pinned Work Order sources are retained by explicit decision.",
+      "scope": "Direct canonical moves (git rename, no compatibility wrapper) of non-shipping build, CI, Catalog, qualification and diagnostic tools, and of the PS control-plane sources into ps/{bootstrap,runtime,root,providers,utilities/install} (installed names stay flat; the Bootstrap installer resolves each to exactly one PS root); retirement of operator-entry wrappers. Path 2 dispatcher-admitted, kit-shipped, Engine-identity (including the Engine-pinned SWD Site Admission) and pinned Work Order sources are retained by explicit decision.",
       "moves": [
+        {
+          "legacy": "scripts/ppu-board-profiles/pynq-z2-enrollment-button.json",
+          "canonical": "ps/bootstrap/ppu-board-profiles/pynq-z2-enrollment-button.json"
+        },
+        {
+          "legacy": "scripts/ppu-bootstrap-deployment.py",
+          "canonical": "ps/bootstrap/ppu-bootstrap-deployment.py"
+        },
+        {
+          "legacy": "scripts/ppu-bootstrap-installer.py",
+          "canonical": "ps/bootstrap/ppu-bootstrap-installer.py"
+        },
+        {
+          "legacy": "scripts/ppu-bootstrap-kit.py",
+          "canonical": "ps/bootstrap/ppu-bootstrap-kit.py"
+        },
+        {
+          "legacy": "scripts/ppu-bootstrap-service.py",
+          "canonical": "ps/bootstrap/ppu-bootstrap-service.py"
+        },
+        {
+          "legacy": "scripts/ppu-bootstrap.py",
+          "canonical": "ps/bootstrap/ppu-bootstrap.py"
+        },
+        {
+          "legacy": "scripts/ppu-bundle-install-policy.json",
+          "canonical": "ps/bootstrap/ppu-bundle-install-policy.json"
+        },
+        {
+          "legacy": "scripts/ppu-enroll.py",
+          "canonical": "ps/bootstrap/ppu-enroll.py"
+        },
+        {
+          "legacy": "scripts/ppu_controller.py",
+          "canonical": "ps/bootstrap/ppu_controller.py"
+        },
+        {
+          "legacy": "scripts/ppu_fpga_qualification.py",
+          "canonical": "ps/bootstrap/ppu_fpga_qualification.py"
+        },
+        {
+          "legacy": "scripts/ppu_local_enrollment.py",
+          "canonical": "ps/bootstrap/ppu_local_enrollment.py"
+        },
+        {
+          "legacy": "scripts/ppu_opf_reference_openocd.py",
+          "canonical": "ps/providers/ppu_opf_reference_openocd.py"
+        },
+        {
+          "legacy": "scripts/ppu_opf_site_session.py",
+          "canonical": "ps/providers/ppu_opf_site_session.py"
+        },
+        {
+          "legacy": "scripts/ppu-privileged-source-install.py",
+          "canonical": "ps/root/ppu-privileged-source-install.py"
+        },
+        {
+          "legacy": "scripts/ppu_privileged_source.py",
+          "canonical": "ps/root/ppu_privileged_source.py"
+        },
+        {
+          "legacy": "scripts/z2/plasma-path2-root-entry",
+          "canonical": "ps/root/z2/plasma-path2-root-entry"
+        },
+        {
+          "legacy": "scripts/ppu_asset_execution.py",
+          "canonical": "ps/runtime/ppu_asset_execution.py"
+        },
+        {
+          "legacy": "scripts/ppu_package_action.py",
+          "canonical": "ps/runtime/ppu_package_action.py"
+        },
+        {
+          "legacy": "scripts/ppu_package_entry.py",
+          "canonical": "ps/runtime/ppu_package_entry.py"
+        },
+        {
+          "legacy": "scripts/ppu_package_launcher.py",
+          "canonical": "ps/runtime/ppu_package_launcher.py"
+        },
+        {
+          "legacy": "scripts/ppu_package_unit_helper.py",
+          "canonical": "ps/runtime/ppu_package_unit_helper.py"
+        },
+        {
+          "legacy": "scripts/ppu_package_units.py",
+          "canonical": "ps/runtime/ppu_package_units.py"
+        },
+        {
+          "legacy": "scripts/ppu_site_adapter_abi5.py",
+          "canonical": "ps/runtime/ppu_site_adapter_abi5.py"
+        },
+        {
+          "legacy": "scripts/ppu_site_adapter_iic.py",
+          "canonical": "ps/runtime/ppu_site_adapter_iic.py"
+        },
+        {
+          "legacy": "scripts/ppu_site_adapter_spi.py",
+          "canonical": "ps/runtime/ppu_site_adapter_spi.py"
+        },
+        {
+          "legacy": "scripts/ppu_site_recovery.py",
+          "canonical": "ps/runtime/ppu_site_recovery.py"
+        },
+        {
+          "legacy": "scripts/ppu_site_worker.py",
+          "canonical": "ps/runtime/ppu_site_worker.py"
+        },
+        {
+          "legacy": "scripts/ppu_site_worker_service.py",
+          "canonical": "ps/runtime/ppu_site_worker_service.py"
+        },
+        {
+          "legacy": "scripts/ppu-z2-installer.py",
+          "canonical": "ps/utilities/install/ppu-z2-installer.py"
+        },
+        {
+          "legacy": "scripts/ppu_runtime_local_readiness.py",
+          "canonical": "ps/utilities/install/ppu_runtime_local_readiness.py"
+        },
         {
           "legacy": "scripts/ci/catalog-family-delta.py",
           "canonical": "catalog/tools/catalog-family-delta.py"
@@ -2034,9 +2154,21 @@
         "scripts/tests/test-icpn-stm32-governance-shadow.py": "M2-06: contract test of the retired dormant shadow dispatcher; executed only by the archived workflow.",
         "scripts/tests/test-icpn-stm32-metadata-replay-dispatch.py": "M2-06: contract test of the retired dormant replay dispatcher; executed only by the archived workflow."
       },
+      "retained_control_plane_sources": {
+        "z2/plasma_swd_site_admission.py": "M2-DR-04: Engine inputs packaging.admission pins this path; Catalog qualification source locks pin the Engine inputs file.",
+        "z2/plasma_iic_site_admission.py": "M2-DR-04 closure: imports plasma_swd_site_admission as a sibling module.",
+        "z2/plasma_spi_site_admission.py": "M2-DR-04 closure: imports plasma_swd_site_admission as a sibling module.",
+        "ppu_asset_set.py": "M2-DR-05: imported by name by scripts/ppu_site_engine.py.",
+        "ppu_bootstrap_request_auth.py": "M2-DR-05: loaded as a sibling by the Host client scripts/ppu_deploy_api.py.",
+        "ppu_owner_authorization.py": "M2-DR-05: loaded as a sibling by the Host client scripts/ppu_deploy_api.py.",
+        "ppu_provider_contract.py": "M2-DR-05: imported by name by scripts/opf_platform_bundle_v3_build.py.",
+        "ppu_provider_options.py": "M2-DR-05: imported by name by scripts/opf_platform_bundle_v3_build.py.",
+        "ppu_site_engine.py": "M2-DR-05: imported by name by the Path 2 tool scripts/plasma_site2_admission_diagnose.py (M2-DR-03).",
+        "ppu_unified_deployment.py": "M2-DR-05: imported by name by the Path 2 tool scripts/plasma_program.py (M2-DR-03) and the Bundle v3 builders."
+      },
       "retained_in_scripts": {
         "path2-dispatcher": "plasma_development_dispatch.py admits only (scripts|pl|software)/ operator scripts and imports plasma_vivado_host_build/plasma_program from scripts/; moving them changes Path 2 execution authority (Decision Register M2-DR-03).",
-        "engine-identity": "scripts/ci/inject-plasma-openocd5088-native.py path is hashed into Engine build_inputs_sha256; a move forces an Engine rebuild and re-pin (M2-DR-04).",
+        "engine-identity": "scripts/ci/inject-plasma-openocd5088-native.py path is hashed into Engine build_inputs_sha256, scripts/build-plasma-openocd.sh content (which calls scripts/openocd-runtime.py) is recipe_sha256, and the CPython cache key hashes scripts/build-z2-python-runtime.sh with scripts/z2-python-runtime.py; a move forces a rebuild and re-pin (M2-DR-04).",
         "engineering-module-format": "plasma_wordport_program.py, plasma_ab_burn_in.py, bluepill-wordport-session.py and the OPP diagnostic kit pin scripts/ paths inside their deployed manifest formats.",
         "immutable-work-order": "hil-a15-*, plasma_hil_a2_cpu_only.py and the Z2 login group are named by hil-a2-cpu-only-r1."
       }
@@ -2063,6 +2195,7 @@
   },
   "inventory_roots": [
     "scripts",
+    "ps",
     "tools",
     "catalog/tools",
     "controller/packaging/tools",
