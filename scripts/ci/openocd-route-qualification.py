@@ -58,6 +58,9 @@ ROUTES = {
     ],
     "stm32l0": [
         "test_stm32l0_qualification_staging.py"
+    ],
+    "stm32u0": [
+        "validate_stm32u0_openocd_noinit.py"
     ]
 }
 ENGINE_PIN = "release/plasma-openocd-engine-artifacts.json"

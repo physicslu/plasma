@@ -89,6 +89,37 @@ jobs:
       - name: Validate STM32L0 exact inventory and source review boundary
         if: contains(fromJSON(steps.catalog-delta.outputs.staging), 'STM32L0')
         run: python data/ic-support/test_stm32l0_qualification_staging.py
+      - name: Validate STM32U0 exact inventory and bounded admission
+        if: contains(fromJSON(steps.catalog-delta.outputs.staging), 'STM32U0')
+        run: python data/ic-support/test_stm32u0_qualification_staging.py
+      - name: Temporary STM32U0 official PDF receipt acquisition
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'agent/stm32u0-l2-qualification' }}
+        run: |
+          set -euo pipefail
+          if ! command -v pdftotext >/dev/null; then sudo apt-get update && sudo apt-get install -y poppler-utils; fi
+          python - <<'PY'
+          import hashlib, json, pathlib, re, subprocess, tempfile, urllib.parse
+          packet = json.load(open("data/ic-support/research/stm32u0-qualification-candidates-v1.json"))
+          with tempfile.TemporaryDirectory() as td:
+              for d in packet["documents"]:
+                  p = pathlib.Path(td) / (d["id"] + ".pdf")
+                  proc = subprocess.run(["curl", "--fail", "--silent", "--show-error", "--location",
+                                         "--proto", "=https", "--proto-redir", "=https", "--retry", "1",
+                                         "--connect-timeout", "15", "--max-time", "100", "-o", str(p),
+                                         "-w", "%{url_effective}", d["url"]], capture_output=True, text=True)
+                  if proc.returncode or not p.exists() or urllib.parse.urlparse(proc.stdout).hostname not in ("www.st.com", "st.com"):
+                      print("U0_PDF_NOT_VERIFIED", json.dumps({"id": d["id"], "curl": proc.returncode, "error": proc.stderr[-240:]}))
+                      continue
+                  raw = p.read_bytes()
+                  if not raw.startswith(b"%PDF-"):
+                      print("U0_PDF_NOT_VERIFIED", d["id"], "not a PDF")
+                      continue
+                  cover = subprocess.run(["pdftotext", "-f", "1", "-l", "1", "-layout", str(p), "-"], capture_output=True, text=True)
+                  match = re.search(r"\b" + d["id"] + r"\s*[-–]?\s*Rev\s*(\d+)", cover.stdout, re.I)
+                  print("U0_PDF_RECEIPT", json.dumps({"id": d["id"], "revision": int(match.group(1)) if match else None,
+                        "expected_revision": d["revision"], "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+                        "final_url": proc.stdout, "cover_match": bool(match and int(match.group(1)) == d["revision"] and not cover.returncode)}))
+          PY
       - name: Validate reusable ARMv7 Engine and route evidence
         env:
           GH_TOKEN: ${{ github.token }}

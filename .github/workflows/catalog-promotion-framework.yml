@@ -85,7 +85,7 @@ jobs:
           python software/python/tests/test_nxp_lpc81x_lpc11u24_l1_admission_v1.py
           python software/python/tests/test_nxp_s12xe_l1_admission.py
       - name: Verify exact Catalog decoupling migration parity
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'agent/catalog-qualification-decoupling'
+        if: github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'agent/catalog-qualification-decoupling' || github.event.pull_request.head.ref == 'agent/stm32u0-l2-qualification')
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
