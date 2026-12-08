@@ -99,9 +99,11 @@ import zipfile
 path = sys.argv[1]
 with zipfile.ZipFile(path) as archive:
     names = set(archive.namelist())
-    provider = "plasma_web/configured_mock_provider.py"
+    # Existing installed releases may still carry the original flat module.
+    providers = {"plasma_web/configured_mock_provider.py",
+                 "plasma_web/configured_mock_provider/__init__.py"}
     phase3 = "plasma_web/gateway_phase3.py"
-    if provider not in names or phase3 not in names:
+    if not providers & names or phase3 not in names:
         raise SystemExit("installed PPU runtime does not contain configured Mock Programming support")
     source = archive.read(phase3).decode("utf-8")
     if "--engineering-configured-mock" not in source:

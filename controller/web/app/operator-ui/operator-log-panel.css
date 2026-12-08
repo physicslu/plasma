@@ -85,6 +85,39 @@
   font-weight: 700;
 }
 
+.operatorLogFiles {
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+.operatorLogFiles summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.operatorLogFileActions {
+  display: flex;
+  gap: 6px;
+  margin: 6px 0;
+}
+
+.operatorLogFiles table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-mono), monospace;
+}
+
+.operatorLogFiles td,
+.operatorLogFiles th {
+  padding: 2px 6px;
+  text-align: left;
+}
+
+.operatorLogFiles tr[data-state="PROTECTED"] td:nth-child(3),
+.operatorLogFiles tr[data-state="ACTIVE"] td:nth-child(3) {
+  color: var(--amber);
+}
+
 @media (max-width: 760px) {
   .operatorLogFilters {
     align-items: stretch;

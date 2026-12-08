@@ -21,6 +21,7 @@ on:
       - "scripts/ci/validate-engine-qualification-evidence.py"
       - "scripts/ci/openocd-route-qualification.py"
       - "scripts/ci/test-openocd-route-qualification.py"
+      - "scripts/ci/catalog-family-delta.py"
       - ".github/workflows/ic-support-validation.yml"
   pull_request:
     paths:
@@ -40,6 +41,7 @@ on:
       - "scripts/ci/validate-engine-qualification-evidence.py"
       - "scripts/ci/openocd-route-qualification.py"
       - "scripts/ci/test-openocd-route-qualification.py"
+      - "scripts/ci/catalog-family-delta.py"
       - ".github/workflows/ic-support-validation.yml"
   workflow_dispatch:
 
@@ -64,15 +66,28 @@ jobs:
           python-version: "3.12"
       - name: Check AI IC Support research diff whitespace
         run: git diff --check origin/main...HEAD
+      - name: Plan affected Catalog family staging checks
+        id: catalog-delta
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          python scripts/ci/catalog-family-delta.py self-test
+          python scripts/ci/catalog-family-delta.py plan --base "$BASE_SHA" --head "$HEAD_SHA" >> "$GITHUB_OUTPUT"
       - name: Validate STM32F3 exact qualification and negative admission
+        if: contains(fromJSON(steps.catalog-delta.outputs.staging), 'STM32F3')
         run: python data/ic-support/test_stm32f3_qualification_staging.py
       - name: Validate STM32F7 exact candidate inventory
-        run: |
-          python data/ic-support/test_stm32f7_qualification_staging.py
-          python data/ic-support/test_stm32g4_qualification_staging.py
+        if: contains(fromJSON(steps.catalog-delta.outputs.staging), 'STM32F7')
+        run: python data/ic-support/test_stm32f7_qualification_staging.py
+      - name: Validate STM32G4 exact candidate inventory
+        if: contains(fromJSON(steps.catalog-delta.outputs.staging), 'STM32G4')
+        run: python data/ic-support/test_stm32g4_qualification_staging.py
       - name: Validate STM32L4 exact inventory
+        if: contains(fromJSON(steps.catalog-delta.outputs.staging), 'STM32L4')
         run: python data/ic-support/test_stm32l4_qualification_staging.py
       - name: Validate STM32L0 exact inventory and source review boundary
+        if: contains(fromJSON(steps.catalog-delta.outputs.staging), 'STM32L0')
         run: python data/ic-support/test_stm32l0_qualification_staging.py
       - name: Validate STM32H7 Classic exact inventory and pending review boundary
         run: python data/ic-support/test_stm32h7_classic_qualification_staging.py
@@ -206,7 +221,7 @@ jobs:
         run: python data/ic-support/test_ic_support.py
       - name: Validate manufacturer device basic profile
         env:
-          PYTHONPATH: software/python
+          PYTHONPATH: software/python:software/mock/src
         run: |
           python -m py_compile software/python/plasma_core/manufacturer_device_basic.py
           python software/python/tests/test_manufacturer_device_basic.py

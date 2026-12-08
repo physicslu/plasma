@@ -29,15 +29,46 @@ plasma-manager = "plasma_manager.asgi:main"
 [tool.setuptools]
 packages = [
   "plasma_core",
+  "plasma_core.mock_flash",
+  "plasma_core.mock_image_store",
+  "plasma_core.mock_profile",
+  "plasma_core.mock_profile_io",
+  "plasma_interfaces.mock",
+  "plasma_server.mock_ppu",
+  "plasma_server.mock_fleet_role",
+  "plasma_server.mock_resources",
   "plasma_interfaces",
   "plasma_opf",
   "plasma_handlers",
   "plasma_server",
   "plasma_client",
   "plasma_web",
+  "plasma_web.catalog_product_projection",
+  "plasma_web.catalog_sqlite_selector",
+  "plasma_web.catalog_sqlite_repository",
+  "plasma_web.mock_runtime_settings",
+  "plasma_web.configured_mock_provider",
+  "plasma_web.shared_image_mock_provider",
   "plasma_manager",
 ]
 
+[tool.setuptools.package-dir]
+"plasma_interfaces.mock" = "../../software/mock/src/plasma_interfaces/mock"
+"plasma_server.mock_ppu" = "../../software/mock/src/plasma_server/mock_ppu"
+"plasma_server.mock_fleet_role" = "../../software/mock/src/plasma_server/mock_fleet_role"
+"plasma_server.mock_resources" = "../../software/mock/src/plasma_server/mock_resources"
+"plasma_core.mock_flash" = "../../software/mock/src/plasma_core/mock_flash"
+"plasma_core.mock_image_store" = "../../software/mock/src/plasma_core/mock_image_store"
+"plasma_core.mock_profile" = "../../software/mock/src/plasma_core/mock_profile"
+"plasma_core.mock_profile_io" = "../../software/mock/src/plasma_core/mock_profile_io"
+"plasma_web.configured_mock_provider" = "../../software/mock/src/plasma_web/configured_mock_provider"
+"plasma_web.shared_image_mock_provider" = "../../software/mock/src/plasma_web/shared_image_mock_provider"
+"plasma_web.mock_runtime_settings" = "../../software/mock/src/plasma_web/mock_runtime_settings"
+"plasma_web.catalog_sqlite_repository" = "../../controller/storage/src/plasma_web/catalog_sqlite_repository"
+"plasma_web.catalog_sqlite_selector" = "../../controller/storage/src/plasma_web/catalog_sqlite_selector"
+"plasma_web.catalog_product_projection" = "../../controller/storage/src/plasma_web/catalog_product_projection"
+plasma_manager = "../../controller/manager/src/plasma_manager"
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
-testpaths = ["tests"]
+testpaths = ["tests", "../../controller/manager/tests"]

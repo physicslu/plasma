@@ -16,7 +16,7 @@ const managerBff = await readFile(new URL("../../../controller/bff/src/manager-b
 const managedSelectionRoute = await readFile(new URL("../app/api/manager/ppu/route.ts", import.meta.url), "utf8");
 const registryRoute = await readFile(new URL("../app/api/manager/registry/route.ts", import.meta.url), "utf8");
 const registryEntryRoute = await readFile(new URL("../app/api/manager/registry/[...path]/route.ts", import.meta.url), "utf8");
-const managerServer = await readFile(new URL("../../../software/python/plasma_manager/server.py", import.meta.url), "utf8");
+const managerServer = await readFile(new URL("../../../controller/manager/src/plasma_manager/server.py", import.meta.url), "utf8");
 
 test("PPU is a first-class EMode object with four functional subpages", () => {
   assert.match(engineering, /\["ppu-sites", "engineering\.ppuSites", "▤"\]/);

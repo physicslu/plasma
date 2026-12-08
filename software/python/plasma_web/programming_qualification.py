@@ -35,6 +35,7 @@ from .stm32g4_qualification import get_default_stm32g4_qualification_provider
 from .microchip_saml1x_route_evidence import admitted_saml1x_official_programming_routes
 from .microchip_pic32mx_route_evidence import admitted_pic32mx_openocd_devid_routes
 from .nxp_mcxa_route_evidence import admitted_nxp_mcxa_official_programming_routes
+from .nxp_s12xe_route_evidence import admitted_nxp_s12xe_programming_routes
 from .physical_compatibility import (
     PhysicalCompatibilityRegistry,
     get_default_physical_compatibility_registry,
@@ -557,6 +558,7 @@ def get_default_programming_qualification_registry() -> ProgrammingQualification
             admitted_saml1x_official_programming_routes(catalog),
             admitted_pic32mx_openocd_devid_routes(catalog),
             admitted_nxp_mcxa_official_programming_routes(catalog),
+            admitted_nxp_s12xe_programming_routes(catalog),
         ),
         physical_compatibility=get_default_physical_compatibility_registry(),
         family_ready=get_default_family_ready_registry(),

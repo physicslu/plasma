@@ -134,7 +134,6 @@ software/python/
 │   └── protocol.py           # Protocol v3.3 / PLASMA33
 ├── plasma_handlers/
 ├── plasma_interfaces/
-├── plasma_manager/           # fleet observation + explicit Managed PPU routing
 ├── plasma_server/
 │   ├── site_manager.py
 │   ├── site_worker.py
@@ -143,6 +142,8 @@ software/python/
 ├── tests/
 └── pyproject.toml
 ```
+
+Manager 原始碼位於 `controller/manager/src/plasma_manager/`（相對 Repository 根目錄），透過此處的 `pyproject.toml` Package Mapping 安裝；`import plasma_manager` 與 `plasma-manager` CLI 維持不變。
 
 ## 安裝與測試
 
@@ -206,7 +207,8 @@ docs/architecture/engineering-programming-workspace.md
 Manager 是 optional fleet control plane。PPU 本身仍可 Standalone 運作；中央 Control Console 在 **Managed Mode** 則由 Manager 擁有 PPU routing ownership：
 
 ```bash
-plasma-manager --config config/manager.example.yaml
+# Run from the repository root.
+plasma-manager --config controller/manager/config/manager.example.yaml
 ```
 
 Manager 自身的 fleet surfaces：

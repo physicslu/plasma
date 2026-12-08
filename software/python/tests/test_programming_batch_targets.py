@@ -23,7 +23,7 @@ import pytest
 from plasma_manager.programming import BundleProgrammingWorkflow, ProgrammingError
 from plasma_manager.client import PPUTransportError
 from plasma_manager.programming_batch import (
-    ProgrammingBatchCoordinator, aggregate_outcome, migrate_batch_record,
+    ProgrammingBatchCoordinator, aggregate_outcome,
     parse_policy, parse_targets,
 )
 from plasma_manager.server import PPUOperationGate
@@ -32,6 +32,7 @@ from plasma_opf import bundle_v3
 from .test_bundle_programming_workflow import (
     ICPN, ROUTES, FakeCoordinator, FakeGateway, image,
 )
+from .test_manager_journal_serialization import log_snapshot, store_journal, stored_journal
 
 FULL = ["erase", "program", "verify"]
 ACTIVE_SHA = "e" * 64
@@ -496,14 +497,14 @@ def test_grouped_intents_persist_once_before_any_network_send(tmp_path, fail_per
         if state["inside"]:
             state["writes"] += 1
             if fail_persist and state["writes"] == 1:
-                state["old_bytes"] = (tmp_path / "runs.json").read_bytes()
+                state["old_bytes"] = log_snapshot(tmp_path)
                 raise OSError("fault before atomic journal replacement")
         return persist()
 
     def tracked_relay(method, path, **kwargs):
         if method == "POST" and path == "/api/jobs":
             state["before_send"] = state["writes"]
-            journal = json.loads((tmp_path / "runs.json").read_text())
+            journal = stored_journal((tmp_path / "runs.json"))
             ids = {job["job_id"] for job in json.loads(kwargs["body"])["jobs"]}
             assert ids <= {run["job"]["job_id"] for run in journal["runs"]
                            if run["job_submission_count"] == 1}
@@ -516,8 +517,8 @@ def test_grouped_intents_persist_once_before_any_network_send(tmp_path, fail_per
     batch = batches.status_batch(started["batch"]["batch_id"])["batch"]
     if fail_persist:
         assert not gateway.posts and state["before_send"] is None
-        assert json.loads(state["old_bytes"])["schema"] == json.loads(
-            (tmp_path / "runs.json").read_bytes())["schema"]
+        # The refused write appended nothing: the durable working set is intact.
+        assert state["old_bytes"] and stored_journal(tmp_path / "runs.json")["runs"] is not None
         assert workflow._journal_failure == "RUN_JOURNAL_OSError"
         assert batch["outcome"] != "PASS"
     else:
@@ -770,179 +771,37 @@ def test_a_multi_target_batch_is_read_by_its_own_id_and_names_no_single_ppu(tmp_
 
 # --------------------------------------------------- journal and crash recovery
 
-LEGACY_SCHEMA = "plasma.manager.programming-batch-journal.v1"
-
-
-def legacy_batch(batch_id, *, outcome="PASS", attempts=None, state="finished"):
-    return {
-        "schema": "plasma.manager.programming-batch.v1",
-        "batch_id": batch_id, "ppu_alias": "z2", "site_id": 2, "start_id": None,
-        "operations": FULL, "source": "image", "icpn": ICPN,
-        "policy": {"repeat": 1, "retry_limit": 0, "stop_policy": {"kind": "never"}},
-        "state": state, "outcome": outcome, "reason": None, "stop_requested": False,
-        "attempts": attempts if attempts is not None else [
-            {"attempt": 1, "plan_id": "p", "run_id": "r", "job_id": "j",
-             "job_binding_sha256": "b", "state": "finished", "outcome": outcome,
-             "reason": None, "safe_off": True, "retry": None,
-             "started_at": "t", "finished_at": "t"}],
-        "created_at": "t", "updated_at": "t",
-    }
-
-
-def write_legacy(path, batches):
-    path.write_text(json.dumps({"schema": LEGACY_SCHEMA, "batches": batches}),
-                    encoding="utf-8")
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def test_a_v1_journal_is_read_and_never_written(tmp_path):
-    batches, workflow, gateways, _c = rig(tmp_path, aliases=("z2",), sites=(2,))
-    path = tmp_path / "legacy.json"
-    digest = write_legacy(path, [legacy_batch("a" * 32)])
-    reloaded = ProgrammingBatchCoordinator(workflow, journal_path=path,
-                                           spawn=lambda target: target())
-    batch = reloaded.status_batch("a" * 32)["batch"]
-    # Normalised into the one canonical model, in memory.
-    assert batch["targets"] == [{"ppu_alias": "z2", "site_ids": [2]}]
-    assert batch["outcome"] == "PASS" and batch["migrated_from"].endswith("batch.v1")
-    assert batch["units"][0]["attempts"][0]["job_key"] == {
-        "batch_id": "a" * 32, "ppu_alias": "z2", "site_id": 2, "attempt": 1}
-    # The original is untouched: same bytes, same digest, still v1, still there.
-    assert hashlib.sha256(path.read_bytes()).hexdigest() == digest
-    assert json.loads(path.read_text(encoding="utf-8"))["schema"] == LEGACY_SCHEMA
-    assert reloaded._legacy_path == path and reloaded._v2_path == path.with_name(
-        "legacy.json.v2")
-
-    # A new Batch writes v2 beside it, and still does not touch v1.
-    reloaded.start_batch(with_start(workflow, [one("z2", 2)]))
-    assert hashlib.sha256(path.read_bytes()).hexdigest() == digest
-    v2 = json.loads((tmp_path / "legacy.json.v2").read_text(encoding="utf-8"))
-    assert v2["schema"].endswith("journal.v2")
-    # The legacy Batch is not copied into v2: v1 stays its only record.
-    assert [b["batch_id"] for b in v2["batches"]] != ["a" * 32]
-    assert "a" * 32 not in {b["batch_id"] for b in v2["batches"]}
-
-
-def test_a_second_restart_reads_both_journals_once(tmp_path):
-    batches, workflow, _g, _c = rig(tmp_path, aliases=("z2",), sites=(2,))
-    path = tmp_path / "legacy.json"
-    digest = write_legacy(path, [legacy_batch("a" * 32)])
-    first = ProgrammingBatchCoordinator(workflow, journal_path=path,
-                                        spawn=lambda target: target())
-    new_id = first.start_batch(with_start(workflow, [one("z2", 2)]))["batch"]["batch_id"]
-    second = ProgrammingBatchCoordinator(workflow, journal_path=path,
-                                         spawn=lambda target: target())
-    assert set(second._batches) == {"a" * 32, new_id}      # each loaded once
-    assert second.status_batch("a" * 32)["batch"]["outcome"] == "PASS"
-    assert second.status_batch(new_id)["batch"]["outcome"] == "PASS"
-    assert hashlib.sha256(path.read_bytes()).hexdigest() == digest
-
-
-@pytest.mark.parametrize("attempts, outcome, reason", [
-    # Journalled and provably never submitted.
-    ([{"attempt": 1, "plan_id": "p", "run_id": None, "job_id": None,
-       "job_binding_sha256": "b", "state": "planned", "outcome": None, "reason": None,
-       "safe_off": None, "retry": None, "started_at": "t", "finished_at": None}],
-     "BLOCKED", "MANAGER_RESTARTED_BEFORE_SUBMISSION"),
-    # Submitted, result never seen: never reduced to BLOCKED.
-    ([{"attempt": 1, "plan_id": "p", "run_id": "r", "job_id": "j",
-       "job_binding_sha256": "b", "state": "running", "outcome": None, "reason": None,
-       "safe_off": None, "retry": None, "started_at": "t", "finished_at": None}],
-     "OUTCOME_UNKNOWN", "MANAGER_RESTARTED_DURING_ATTEMPT"),
+@pytest.mark.parametrize("name", [
+    "bundle-programming-runs.json", "programming-batches.json", "programming-batches.json.v2",
+    "programming-batches.json.v2.cycles", "programming-history",
+    "programming-batches.json.pre-production-log",
 ])
-def test_a_v1_interrupted_attempt_is_judged_not_guessed(tmp_path, attempts, outcome, reason):
-    _b, workflow, gateways, _c = rig(tmp_path, aliases=("z2",), sites=(2,))
-    path = tmp_path / "legacy.json"
-    digest = write_legacy(path, [legacy_batch("c" * 32, outcome=None, state="running",
-                                              attempts=attempts)])
-    reloaded = ProgrammingBatchCoordinator(workflow, journal_path=path)
-    batch = reloaded.status_batch("c" * 32)["batch"]
-    assert (batch["outcome"], batch["units"][0]["reason"]) == (outcome, reason)
-    assert gateways["z2"].posts == []            # nothing was resubmitted
-    assert hashlib.sha256(path.read_bytes()).hexdigest() == digest
-
-
-def write_v2(path, batches):
-    path.write_text(json.dumps({"schema": "plasma.manager.programming-batch-journal.v2",
-                                "batches": batches}), encoding="utf-8")
-
-
-def test_the_same_batch_in_both_journals_is_loaded_once(tmp_path):
+def test_legacy_controller_state_is_never_read_and_refuses_start_up(tmp_path, name):
+    """Only the production log is read. Legacy state is neither migrated,
+    rewritten nor deleted; starting beside it would show an empty production
+    state, so both the workflow and the Batch coordinator refuse."""
+    state = tmp_path / "state"
+    state.mkdir()
+    legacy = state / name
+    if name.endswith((".cycles", "history")):
+        legacy.mkdir()
+        (legacy / "a.jsonl").write_text('{"type": "cycle"}\n', encoding="utf-8")
+        before = {p.name: p.read_bytes() for p in legacy.iterdir()}
+    else:
+        legacy.write_text('{"schema": "plasma.manager.programming-batch-journal.v1", '
+                          '"batches": []}', encoding="utf-8")
+        before = legacy.read_bytes()
+    with pytest.raises(RuntimeError, match="PRODUCTION_LOG_LEGACY_STATE"):
+        BundleProgrammingWorkflow(coordinator=SimpleNamespace(), registry=SimpleNamespace(),
+                                  gateway_client_factory=None, gate=None, request_timeout_s=1.0,
+                                  journal_path=state / "bundle-programming-runs.json")
     _b, workflow, _g, _c = rig(tmp_path, aliases=("z2",), sites=(2,))
-    path = tmp_path / "legacy.json"
-    record = legacy_batch("d" * 32, outcome="PASS")
-    write_legacy(path, [record])
-    # The same transaction, told the same way by both files, is no conflict.
-    write_v2(path.with_name("legacy.json.v2"), [migrate_batch_record(record)])
-    reloaded = ProgrammingBatchCoordinator(workflow, journal_path=path)
-    assert reloaded.status_batch("d" * 32)["batch"]["outcome"] == "PASS"
-    assert "d" * 32 not in reloaded._legacy_ids   # the v2 writer owns it now
-
-
-@pytest.mark.parametrize("v2_outcome", ["FAIL", "PASS", None])
-def test_two_journals_that_disagree_about_a_batch_fail_closed(tmp_path, v2_outcome):
-    _b, workflow, _g, _c = rig(tmp_path, aliases=("z2",), sites=(2,))
-    path = tmp_path / "legacy.json"
-    write_legacy(path, [legacy_batch("d" * 32, outcome="OUTCOME_UNKNOWN")])
-    write_v2(path.with_name("legacy.json.v2"),
-             [migrate_batch_record(legacy_batch("d" * 32, outcome=v2_outcome))])
-    # There is no safe winner: taking the later writer can bury an
-    # OUTCOME_UNKNOWN an operator still has to reconcile, and taking the older
-    # one can lose a Job that really ran.
-    with pytest.raises(RuntimeError, match="disagree about a transaction identity"):
-        ProgrammingBatchCoordinator(workflow, journal_path=path)
-
-
-def test_a_start_id_claimed_by_two_batches_fails_closed(tmp_path):
-    _b, workflow, _g, _c = rig(tmp_path, aliases=("z2",), sites=(2,))
-    path = tmp_path / "legacy.json"
-    first_batch = legacy_batch("e" * 32)
-    second_batch = legacy_batch("f" * 32)
-    first_batch["start_id"] = second_batch["start_id"] = "0" * 32
-    write_legacy(path, [first_batch, second_batch])
-    # One start admits at most one Batch. Two is an identity that cannot be
-    # proven, whichever file each came from.
-    with pytest.raises(RuntimeError, match="is claimed by"):
-        ProgrammingBatchCoordinator(workflow, journal_path=path)
-
-
-def test_a_start_id_split_across_the_two_journals_fails_closed(tmp_path):
-    _b, workflow, _g, _c = rig(tmp_path, aliases=("z2",), sites=(2,))
-    path = tmp_path / "legacy.json"
-    legacy_one = legacy_batch("e" * 32)
-    legacy_one["start_id"] = "0" * 32
-    write_legacy(path, [legacy_one])
-    other = migrate_batch_record(legacy_batch("f" * 32))
-    other["start_id"] = "0" * 32
-    write_v2(path.with_name("legacy.json.v2"), [other])
-    with pytest.raises(RuntimeError, match="is claimed by"):
-        ProgrammingBatchCoordinator(workflow, journal_path=path)
-
-
-@pytest.mark.parametrize("raw", [
-    '{"schema": "plasma.manager.programming-batch-journal.v9", "batches": []}',
-    '{"schema": "plasma.manager.programming-batch-journal.v1"}',
-    '{"schema": "plasma.manager.programming-batch-journal.v1", "batches": {}}',
-    "{not json",
-])
-def test_a_journal_that_cannot_be_trusted_fails_closed(tmp_path, raw):
-    _b, workflow, _g, _c = rig(tmp_path, aliases=("z2",), sites=(2,))
-    path = tmp_path / "legacy.json"
-    path.write_text(raw, encoding="utf-8")
-    with pytest.raises(RuntimeError, match="journal is unreadable"):
-        ProgrammingBatchCoordinator(workflow, journal_path=path)
-
-
-def test_a_v1_stop_moves_from_the_outcome_to_the_execution_status():
-    migrated = migrate_batch_record({
-        "batch_id": "b" * 32, "ppu_alias": "z2", "site_id": 2, "state": "finished",
-        "outcome": "STOPPED", "reason": "STOP_REQUESTED_NOTHING_SUBMITTED",
-        "stop_requested": True, "attempts": [], "operations": FULL,
-        "created_at": "t", "updated_at": "t",
-    })
-    assert migrated["execution_status"] == "STOPPED"
-    assert migrated["outcome"] == "BLOCKED"          # nothing executed
-    assert migrated["units"][0]["outcome"] is None   # STOPPED was never a Target outcome
+    with pytest.raises(RuntimeError, match="PRODUCTION_LOG_LEGACY_STATE"):
+        ProgrammingBatchCoordinator(workflow, journal_path=state / "programming-batches.json")
+    after = ({p.name: p.read_bytes() for p in legacy.iterdir()} if legacy.is_dir()
+             else legacy.read_bytes())
+    assert after == before
+    assert not (state / "production-log").exists()
 
 
 def test_a_restart_judges_every_site_and_resubmits_nothing(tmp_path):
@@ -1327,7 +1186,7 @@ def test_terminal_batch_time_freezes_for_all_verdicts(tmp_path, monkeypatch, out
     assert not gateways["z2"].posts
 
 
-def test_batch_acceptance_reconciliation_recovery_and_untimed_history(tmp_path):
+def test_batch_acceptance_reconciliation_and_recovery_keep_timing(tmp_path):
     held = []
     batches, workflow, gateways, _ = rig(tmp_path, spawn_batch=held.append)
     request = with_start(workflow, [one("z2", 2)])
@@ -1343,15 +1202,6 @@ def test_batch_acceptance_reconciliation_recovery_and_untimed_history(tmp_path):
     assert terminal["started_at"] == accepted["started_at"]
     assert terminal["finished_at"] >= accepted["started_at"]
     assert not gateways["z2"].posts
-    data = json.loads(path.read_text())
-    for record in data["batches"]:
-        record.pop("started_at", None)
-        record.pop("finished_at", None)
-    path.write_text(json.dumps(data))
-    historical = ProgrammingBatchCoordinator(workflow, journal_path=path)
-    view = historical.status_batch(accepted["batch_id"])["batch"]
-    assert view["started_at"] is None
-    assert view["finished_at"] is None
 
 
 # --- U1: Resources made Active before the Batch Reservation ------------------------

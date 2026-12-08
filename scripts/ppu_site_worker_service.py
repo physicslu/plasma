@@ -197,7 +197,7 @@ def installed_iic_adapters(product_root: Path = Path("/opt/plasma"),
 
         def owner_sites():
             records = Path("/run/plasma-z2-swd05")
-            return {site for site in (1, 2) for protocol in ("swd", "iic", "spi")
+            return {site for site in (1, 2) for protocol in ("swd", "iic", "spi", "uart")
                     if os.path.lexists(records / f"{protocol}-site{site}-admission")}
 
         adapters = [IicEepromAdapter(

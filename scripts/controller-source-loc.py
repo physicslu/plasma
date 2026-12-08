@@ -22,6 +22,9 @@ import sys
 import tokenize
 
 PY = "software/python/"
+MANAGER_SRC = "controller/manager/src/"
+STORAGE_SRC = "controller/storage/src/"
+MOCK_SRC = "software/mock/src/"
 WEB = "controller/web/"
 LEGACY_WEB = "software/web/"
 BFF = "controller/bff/src/"
@@ -76,7 +79,8 @@ def loc(path, source):
 
 
 def module_name(path):
-    name = path[len(PY):-3].replace("/", ".")
+    prefix = next(p for p in (MANAGER_SRC, STORAGE_SRC, MOCK_SRC, PY) if path.startswith(p))
+    name = path[len(prefix):-3].replace("/", ".")
     return name.removesuffix(".__init__")
 
 
@@ -150,8 +154,11 @@ def inventory(ref):
     paths = git("ls-tree", "-r", "--name-only", sha).splitlines()
     modules, sources = {}, {}
     for path in paths:
-        if re.fullmatch(r"software/python/plasma_[^/]+/(?:[^/]+/)*[^/]+\.py", path):
-            modules[module_name(path)] = path
+        if re.fullmatch(r"(?:software/python/plasma_[^/]+|controller/manager/src/plasma_manager|controller/storage/src/plasma_web|software/mock/src/plasma_[^/]+)/(?:[^/]+/)*[^/]+\.py", path):
+            name = module_name(path)
+            if name in modules:
+                raise ValueError(f"duplicate Python source for {name}: {modules[name]}, {path}")
+            modules[name] = path
             sources[path] = git("show", sha + ":" + path)
     manager = {name for name in modules if name == "plasma_manager" or name.startswith("plasma_manager.")}
     ppu_roots = {name for name in modules if name.startswith("plasma_server.")}
@@ -172,7 +179,7 @@ def inventory(ref):
         if logical.startswith((WEB + "app/", WEB + "db/", WEB + "worker/", BFF)):
             layer = web_layer(logical)
         elif logical.startswith((WEB + "tests/", WEB + "e2e/", "controller/bff/tests/",
-                                 "controller/integration/tests/", "demo/tests/")):
+                                 "controller/integration/tests/", "demo/tests/", "controller/manager/tests/")):
             layer = "Tests"
         elif path.startswith(PY + "tests/"):
             source = git("show", sha + ":" + path)
@@ -209,7 +216,7 @@ def main():
     args = parser.parse_args()
     before, after = inventory(args.baseline), inventory(args.candidate)
     print("CONTROLLER_LOC_METHOD " + json.dumps({
-        "version": 2, "python": sys.version.split()[0],
+        "version": 4, "python": sys.version.split()[0],
         "python_scope": "static first-party import closure of all plasma_manager modules; dual-use intersection with PPU/client roots",
         "web_scope": "historical/current tracked app/db/worker and BFF source; moved tests/build/packaging separately; original paths retained",
         "counting": "physical nonblank noncomment lines; Python tokenize; conservative JS/TS/CSS lexical comment rule; docstrings count",

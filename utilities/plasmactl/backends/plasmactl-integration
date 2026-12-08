@@ -621,7 +621,7 @@ run_tests() {
   bash "$repo/scripts/tests/test-plasmactl-config.sh" || return 1
   bash "$repo/scripts/tests/test-plasmactl-engineering-mock.sh" || return 1
   say "執行 Python 與 PL source-layout pytest"
-  (cd "$python_dir" && "$python_bin" -m pytest -q tests "$repo/pl/tests") || return 1
+  (cd "$python_dir" && "$python_bin" -m pytest -q tests "$repo/controller/manager/tests" "$repo/pl/tests") || return 1
   say "執行 Web lint、test 與 artifact validation"
   (cd "$web_dir" && "$npm_bin" run lint) || return 1
   (cd "$web_dir" && "$npm_bin" test) || return 1
