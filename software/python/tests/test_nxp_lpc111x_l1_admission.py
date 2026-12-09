@@ -57,6 +57,39 @@ class TestNxpLpc111xL1Admission(unittest.TestCase):
         for unknown in ("LPC1114", "LPC1112FBD48/101,UNVERIFIED"):
             self.assertEqual(registry.describe("NXP", unknown)["identity_state"], "NOT_IDENTIFIED")
 
+    def test_l2_review_retains_exact_cohorts_fail_closed(self):
+        review = json.loads((RESEARCH / "nxp-lpc111x-47-l2-review-v1.json").read_bytes())
+        original = (RESEARCH / "nxp-lpc111x-81-l1-source-review-v1.json").read_bytes()
+        self.assertEqual(hashlib.sha1(f"blob {len(original)}\0".encode() + original).hexdigest(), review["l1_packet_blob"])
+        source_rows = {r["icpn"]: r for r in json.loads(original)["rows"]}
+        self.assertEqual(review["engine_source"], PIN)
+        self.assertEqual(len(review["rows"]), 81)
+        self.assertEqual({r["icpn"] for r in review["rows"]}, set(source_rows))
+        self.assertEqual(review["promoted"], 0)
+        self.assertFalse(review["execution_authorized"])
+        self.assertFalse(review["physical_programming_qualified"])
+        self.assertEqual(set(review["blockers"]), {f"B{i:02}" for i in range(1, 8)})
+        self.assertTrue(review["blockers"]["B05"].startswith("BLOCKED:"))
+        registry = get_default_programming_qualification_registry()
+        counts = {}
+        for row in review["rows"]:
+            expected = source_rows[row["icpn"]]
+            for field in ("nxp_12nc", "base_device", "package", "pin_count", "flash_kib", "part_ids"):
+                self.assertEqual(row[field], expected[field])
+            xl = any(part_id.startswith("0x000") for part_id in expected["part_ids"])
+            self.assertEqual(row["scope"], "XL_EXCLUDED" if xl else "NON_XL_REVIEW")
+            if not xl:
+                counts[row["flash_kib"]] = counts.get(row["flash_kib"], 0) + 1
+                self.assertIn("B05", row["blockers"])
+            self.assertEqual(row["disposition"], "RETAIN_L1")
+            q = registry.describe("NXP", row["icpn"])
+            self.assertEqual(q["catalog_level"], 1)
+            self.assertFalse(q["job_selectable"])
+            self.assertFalse(q["execution_authorized"])
+        self.assertEqual(counts, {4: 2, 8: 7, 16: 15, 24: 10, 32: 13})
+        self.assertEqual(sum(counts.values()), 47)
+        self.assertEqual({g["flash_kib"]: g["sectors"] for g in review["geometry"]}, {4: 1, 8: 2, 16: 4, 24: 6, 32: 8})
+
     def test_manifest_hashes_the_published_exact_source(self):
         source = RESEARCH / "nxp-lpc111x-81-commercial-l1-v1.csv"
         raw = source.read_bytes()
