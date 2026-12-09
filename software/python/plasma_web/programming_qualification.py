@@ -377,7 +377,7 @@ class _NxpLpc111xQualificationProvider:
 
 _S32K146_PACKET = "data/device-catalog/research/nxp-s32k146-22-l2-source-only-v1.json"
 _S32K146_PRIOR = "data/device-catalog/research/nxp-s32k146-22-l1-source-review-v1.json"
-_S32K146_BLOB = "cf75f420dacc77a095f91e1be2c7537234dcf3d6"
+_S32K146_BLOB = "21387843485f281bd1fdc426b249793c54f5c95e"
 _S32K146_LOCK = "plasma-openocd-nxp-s32k146-5088-v1"
 _S32K146_CFG = "tcl/target/s32k.cfg"
 
@@ -422,7 +422,7 @@ class _NxpS32k146SourceOnlyProvider:
         parents = {p["icpn"]: p for p in prior["rows"]}
         _require(len(parents) == len(q["rows"]) == len({p["icpn"] for p in q["rows"]}) == 22
                  and len({p["nxp_12nc"] for p in q["rows"]}) == 22, "S32K146 exact cohort size")
-        package_ids = {"LQFP64": 3, "LQFP100": 4, "LQFP144": 5, "LBGA100": 8}
+        package_ids = {"LQFP64": 3, "LQFP100": 4, "LQFP144": 6, "LBGA100": 8}
         for p in q["rows"]:
             key = p["icpn"]
             b = parents[key]

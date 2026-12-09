@@ -492,7 +492,7 @@
       "revision": {
         "revid_expected": 0,
         "mask_marking": "0N73V",
-        "package_field": 5
+        "package_field": 6
       },
       "exact_pin_map": {
         "SWD_CLK": {
@@ -599,7 +599,7 @@
       "revision": {
         "revid_expected": 0,
         "mask_marking": "0N73V",
-        "package_field": 5
+        "package_field": 6
       },
       "exact_pin_map": {
         "SWD_CLK": {
@@ -1354,7 +1354,7 @@
       "revision": {
         "revid_expected": 0,
         "mask_marking": "0N73V",
-        "package_field": 5
+        "package_field": 6
       },
       "exact_pin_map": {
         "SWD_CLK": {
@@ -1461,7 +1461,7 @@
       "revision": {
         "revid_expected": 0,
         "mask_marking": "0N73V",
-        "package_field": 5
+        "package_field": 6
       },
       "exact_pin_map": {
         "SWD_CLK": {

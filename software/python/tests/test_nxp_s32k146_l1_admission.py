@@ -73,6 +73,14 @@ class TestNxpS32k146L1Admission(unittest.TestCase):
         for unknown in ("S32K146", "FS32K146HAT0MLHT_UNVERIFIED"):
             self.assertEqual(registry.describe("NXP", unknown)["identity_state"], "NOT_IDENTIFIED")
 
+    def test_sim_sdid_package_field_matches_nxp_register_table(self):
+        packet = json.loads((RESEARCH / "nxp-s32k146-22-l2-source-only-v1.json").read_bytes())
+        expected = {"LQFP64": 0b0011, "LQFP100": 0b0100, "LQFP144": 0b0110, "LBGA100": 0b1000}
+        for row in packet["rows"]:
+            with self.subTest(icpn=row["icpn"]):
+                self.assertEqual(row["revision"]["package_field"], expected[row["package"]])
+                self.assertNotEqual(row["revision"]["package_field"], 0b0101)
+
     def test_source_lock_and_next_family_fail_closed(self):
         from unittest.mock import patch
         from plasma_web import programming_qualification as mod
