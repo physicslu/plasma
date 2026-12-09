@@ -1185,6 +1185,87 @@ class DeploymentCoordinator:
                 "generation": active["generation"],
                 "already_active": active["already_active"]}
 
+    def plan_job_fpga(self, requirement: Mapping[str, Any], *,
+                      target: Mapping[str, Any] | None,
+                      root_state: Path = FPGA_ROOT_STATE,
+                      boot_id_path: Path = Path("/proc/sys/kernel/random/boot_id")) -> dict[str, Any]:
+        """Read-only ADR-0004 resolution: Library, Root journal, engine ABI, Active Set."""
+        helper = self._asset_helper()
+        product = self.paths.product_root
+        try:
+            library = helper.fpga_library(product)
+        except Exception as exc:  # noqa: BLE001 - an unreadable Library resolves nothing
+            return {"decision": "refuse", "code": "FPGA_LIBRARY_UNREADABLE:" + type(exc).__name__,
+                    "asset_set_sha256": None, "image_id": None}
+        try:
+            state = json.loads(root_state.read_text(encoding="utf-8"))
+            loaded = {key: state.get(key) for key in ("status", "image_id", "firmware_sha256", "boot_id")}
+        except (OSError, ValueError, AttributeError):
+            loaded = None
+        try:
+            boot_id = boot_id_path.read_text(encoding="utf-8").strip()
+        except OSError:
+            boot_id = None
+        try:
+            engine = self._site_engine().selected_identity(
+                record=self.paths.config_root / ENGINE_SELECTION_NAME,
+                base=product / "programming-engines" / "openocd", require_root=self.engine_require_root)
+            engine_abi = engine.get("driver_abi") if engine.get("selection") == "READY" else None
+        except Exception:  # noqa: BLE001
+            engine_abi = None
+        active_image = None
+        try:
+            assets = self.asset_status()
+            if assets.get("state") == "ACTIVE" and helper.bundle_has_fpga_image(
+                    product, assets["asset_set_sha256"]):
+                active_image = helper.resolve_staged_fpga_handoff(
+                    product, assets["asset_set_sha256"])["fpga_image"]
+        except Exception:  # noqa: BLE001
+            return {"decision": "refuse", "code": "FPGA_ACTIVE_SET_UNTRUSTED",
+                    "asset_set_sha256": None, "image_id": None}
+        decision = helper.resolve_job_fpga(
+            library=library, loaded=loaded, boot_id=boot_id, requirement=requirement,
+            target=target, engine_abi=engine_abi if type(engine_abi) is int else None,
+            active_image=active_image)
+        return {**decision, "schema": "plasma.ppu.job-fpga-resolution.v1",
+                "loaded_image_id": (loaded or {}).get("image_id"),
+                "library": [{"asset_set_sha256": e["asset_set_sha256"], "image_id": e["image_id"],
+                             "qualified_for": (e.get("catalog") or {}).get("programming")}
+                            for e in library]}
+
+    def switch_job_fpga(self, asset_set_sha256: str, requirement: Mapping[str, Any], *,
+                        api_transaction_id: str, target: Mapping[str, Any] | None,
+                        **plan_inputs: Any) -> dict[str, Any]:
+        """Authorized Job-driven switch: re-plan under deployment.lock, then the
+        same quiesce lease -> Root bundle-load path as B3, without Active publish."""
+        if (not _HEX64.fullmatch(asset_set_sha256)
+                or not _API_TRANSACTION_ID.fullmatch(api_transaction_id)):
+            raise DeploymentError("FPGA_SWITCH_REQUEST_INVALID")
+        with self._deployment_lock(recover_assets=False):
+            plan = self.plan_job_fpga(requirement, target=target, **plan_inputs)
+            if plan["decision"] == "reuse":
+                # Already compatible (e.g. a concurrent switch finished): no reload.
+                return {"result": "PASS", "decision": "reuse", "fpga_load": {"requested": False},
+                        "image_id": plan["image_id"], "runtime_site_readmission": "NOT_REQUIRED"}
+            if plan["decision"] != "switch" or plan["asset_set_sha256"] != asset_set_sha256:
+                raise DeploymentError("FPGA_RESOLUTION_CHANGED:" + plan["code"])
+            now = self.clock()
+            record = DeploymentRecord(
+                schema_version=SCHEMA_VERSION, transaction_id=self.transaction_id_factory(),
+                state="received", sequence=0, started_at_epoch_s=now, updated_at_epoch_s=now,
+                release_artifact=str(self.paths.product_root / "assets/staged" / asset_set_sha256),
+                api_transaction_id=api_transaction_id, artifact_sha256=asset_set_sha256,
+                kind="fpga-resolve", package_kind="fpga-image")
+            self.journal.write(record, "received")
+            fpga_load, _active = self._b3_fpga_load_locked(
+                record, asset_set_sha256,
+                self.paths.product_root / "assets/staged" / asset_set_sha256,
+                publish_active=False)
+            return {"result": "PASS", "decision": "switch", "fpga_load": fpga_load,
+                    "image_id": plan["image_id"], "transaction": asdict(record),
+                    # Every Site session re-proves PL identity under Root admission.
+                    "runtime_site_readmission": "REQUIRED", "dut": "NOT_RUN"}
+
     def _runtime_asset_lease(self, helper: ModuleType) -> Callable[[], Any]:
         """The connection-held Runtime Job-admission lease for an Active Set switch.
 
@@ -1209,7 +1290,8 @@ class DeploymentCoordinator:
 
     def _b3_fpga_load_locked(
         self, record: DeploymentRecord, asset_set_sha256: str, install_path: Path,
-    ) -> tuple[dict[str, Any], Mapping[str, Any]]:
+        *, publish_active: bool = True,
+    ) -> tuple[dict[str, Any], Mapping[str, Any] | None]:
         """B3 v2: Quiesce -> Root bundle-load -> publish active.json.
 
         Runs under the caller's deployment.lock. Journal outcomes:
@@ -1273,6 +1355,16 @@ class DeploymentCoordinator:
                                    error_code="b3_fpga_download_outcome_uncertain",
                                    error_message=code[:200])
                 raise DeploymentError("B3_FPGA_LOAD_REQUIRES_RECOVERY:" + code[:200])
+            if not publish_active:
+                # Job-driven switch (ADR-0004): the Library Set is loaded, the
+                # Programming Set stays the Active Set.
+                self.journal.write(record, "fpga_loaded")
+                return ({"requested": True, "result": "fpga_loaded",
+                         "fpga_image_id": outcome["fpga_image_id"],
+                         "fpga_bin_sha256": outcome["fpga_bin_sha256"],
+                         "fpga_manifest_sha256": outcome.get("fpga_manifest_sha256"),
+                         "identity": outcome["identity"], "boot_id": outcome.get("boot_id"),
+                         "auto_restore": False}, None)
             self.journal.write(record, "activating")
             try:
                 active = helper.activate_verified(
@@ -2779,6 +2871,16 @@ def _parser() -> argparse.ArgumentParser:
     b3.add_argument("--fpga-load", action="store_true",
                     help="also load the Bundle's FPGA Image via the protected Root Entry")
 
+    fpga = sub.add_parser(
+        "resolve-fpga",
+        help="ADR-0004 Job FPGA resolution: plan (read-only), or the authorized switch")
+    fpga.add_argument("--site", type=int, action="append", required=True)
+    fpga.add_argument("--operation", action="append", required=True)
+    fpga.add_argument("--board", required=True)
+    fpga.add_argument("--fpga-part", required=True)
+    fpga.add_argument("--switch-to", help="Library Set SHA-256 of the authorized plan")
+    fpga.add_argument("--api-transaction-id")
+
     restart = sub.add_parser(
         "restart-bootstrap",
         help="guarded plasma-bootstrap restart for one successful Runtime deployment")
@@ -2816,6 +2918,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps(receipt, indent=2, sort_keys=True))
         return 1 if receipt.get("state") == "failed" else 0
     installer = _load_installer(args.installer)
+    if args.command == "resolve-fpga":
+        coordinator = DeploymentCoordinator(paths=paths, installer=installer,
+                                            runtime_control_socket=args.runtime_control_socket)
+        requirement = {"site_ids": args.site, "operations": args.operation}
+        target = {"board": args.board, "fpga_part": args.fpga_part}
+        try:
+            result = (coordinator.plan_job_fpga(requirement, target=target)
+                      if args.switch_to is None else
+                      coordinator.switch_job_fpga(args.switch_to, requirement, target=target,
+                                                  api_transaction_id=args.api_transaction_id or ""))
+        except DeploymentError as exc:
+            print("ppu-bootstrap-deployment: FPGA resolution denied: " + str(exc), file=sys.stderr)
+            return 2
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return 0
     if args.command == "install-bundle":
         request = BundleV3InstallRequest(
             archive=args.release_artifact,
