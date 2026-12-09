@@ -1,5 +1,6 @@
-"""Exact source-backed Catalog L1 only; not an OpenOCD execution test."""
+"""Exact identity and bounded source-only L2; not an OpenOCD execution test."""
 import csv
+from catalog_admission_expectations import nxp_lpc111x_l2_keys
 import hashlib
 import json
 import unittest
@@ -50,9 +51,10 @@ class TestNxpLpc111xL1Admission(unittest.TestCase):
                 self.assertEqual(route[0]["source_commit"], PIN)
                 self.assertFalse(route[0]["executable"])
                 q = registry.describe("NXP", key)
-                self.assertEqual(q["catalog_level"], 1)
+                expected_level = 2 if key in nxp_lpc111x_l2_keys() else 1
+                self.assertEqual(q["catalog_level"], expected_level)
                 self.assertTrue(q["selector_visible"])
-                self.assertFalse(q["job_selectable"])
+                self.assertIs(q["job_selectable"], expected_level == 2)
                 self.assertFalse(q["execution_authorized"])
         for unknown in ("LPC1114", "LPC1112FBD48/101,UNVERIFIED"):
             self.assertEqual(registry.describe("NXP", unknown)["identity_state"], "NOT_IDENTIFIED")
@@ -83,8 +85,9 @@ class TestNxpLpc111xL1Admission(unittest.TestCase):
                 self.assertIn("B05", row["blockers"])
             self.assertEqual(row["disposition"], "RETAIN_L1")
             q = registry.describe("NXP", row["icpn"])
-            self.assertEqual(q["catalog_level"], 1)
-            self.assertFalse(q["job_selectable"])
+            promoted = row["icpn"] in nxp_lpc111x_l2_keys()
+            self.assertEqual(q["catalog_level"], 2 if promoted else 1)
+            self.assertIs(q["job_selectable"], promoted)
             self.assertFalse(q["execution_authorized"])
         self.assertEqual(counts, {4: 2, 8: 7, 16: 15, 24: 10, 32: 13})
         self.assertEqual(sum(counts.values()), 47)
@@ -104,15 +107,33 @@ class TestNxpLpc111xL1Admission(unittest.TestCase):
         self.assertEqual(iap_only["official_iap_part_id_source"]["page"], 432)
         self.assertIn("DIRECT_DEVICE_ID_REGISTER_MAPPING_NOT_LISTED_IAP_ID_CONFIRMED", iap_only["l2_gaps"])
         self.assertIn("PIN_OVERVIEW_EXACT_BASE_NOT_LISTED", iap_only["l2_gaps"])
-        self.assertEqual(review["promoted"], 0)
+        self.assertEqual(review["promoted"], 44)
+        self.assertEqual(set(review["reviewed_exact_keys"]), nxp_lpc111x_l2_keys())
         self.assertFalse(review["execution_authorized"])
         self.assertFalse(review["physical_programming_qualified"])
         registry = get_default_programming_qualification_registry()
         for row in review["rows"]:
             self.assertEqual(row["part_ids"], expected[row["icpn"]]["part_ids"])
             self.assertEqual(row["official_id_match"], row["official_register_part_ids"] == row["part_ids"])
-            self.assertTrue(row["l2_gaps"])
-            self.assertEqual(registry.describe("NXP", row["icpn"])["catalog_level"], 1)
+            promoted = row["icpn"] in nxp_lpc111x_l2_keys()
+            self.assertEqual(row["disposition"], "SUPPORTED_SOURCE_ONLY" if promoted else "RETAIN_L1")
+            self.assertIs(bool(row["l2_gaps"]), not promoted)
+            q = registry.describe("NXP", row["icpn"])
+            self.assertEqual(q["catalog_level"], 2 if promoted else 1)
+            self.assertIs(q["job_selectable"], promoted)
+            self.assertFalse(q["execution_authorized"])
+            self.assertFalse(q["physical_programming_qualified"])
+            self.assertFalse(q["installed_runtime_attested"])
+            if promoted:
+                self.assertEqual(q["provider"]["source_commit"], PIN)
+                self.assertEqual(q["provider"]["flash_driver"], "lpc2000")
+                self.assertEqual(set(q["operations"]), {"probe", "erase", "program", "read", "verify"})
+                self.assertTrue(all(op["state"] == "SUPPORTED" for op in q["operations"].values()))
+                geometry = q["programming"]["flash_geometry"]
+                self.assertEqual(geometry["main_flash_size_bytes"], row["flash_kib"] * 1024)
+                self.assertEqual(geometry["erase_unit_bytes"], 4096)
+                self.assertEqual(geometry["program_unit_bytes"], 256)
+                self.assertEqual(len(geometry["variants"][0]["sectors"]), row["flash_kib"] // 4)
 
     def test_manifest_hashes_the_published_exact_source(self):
         source = RESEARCH / "nxp-lpc111x-81-commercial-l1-v1.csv"
