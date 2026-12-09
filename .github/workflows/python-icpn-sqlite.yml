@@ -137,16 +137,6 @@ jobs:
             echo "key=$key" >> "$GITHUB_OUTPUT"
           fi
           echo "Catalog exact PR promotion: $mode" >> "$GITHUB_STEP_SUMMARY"
-      - name: Run ICPN SQLite pytest suite
-        if: steps.promotion.outputs.mode != 'PROMOTED'
-        run: python -m pytest -q software/python/tests --plasma-ci-suite=icpn-sqlite --durations=30
-      - name: Verify Research runtime data-root protections
-        if: steps.promotion.outputs.mode != 'PROMOTED'
-        run: python tools/ci/runtime-data-root-contract.py
-      - name: Run Research and Qualification tests
-        if: steps.promotion.outputs.mode != 'PROMOTED'
-        run: python -m pytest -q catalog/tests --durations=30
-
       - name: Restore exact-input qualified Catalog snapshot
         if: steps.promotion.outputs.mode != 'PROMOTED'
         id: catalog-cache
@@ -175,6 +165,18 @@ jobs:
             --sealed "$RUNNER_TEMP/catalog-component-sealed"
           key="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["build_inputs_sha256"])' "$RUNNER_TEMP/catalog-component-receipt.json")"
           echo "key=$key" >> "$GITHUB_OUTPUT"
+
+      - name: Run ICPN SQLite pytest suite
+        if: steps.promotion.outputs.mode != 'PROMOTED'
+        env:
+          PLASMA_PRODUCT_CATALOG_DIR: ${{ runner.temp }}/catalog-component
+        run: python -m pytest -q software/python/tests --plasma-ci-suite=icpn-sqlite --durations=30
+      - name: Verify Research runtime data-root protections
+        if: steps.promotion.outputs.mode != 'PROMOTED'
+        run: python tools/ci/runtime-data-root-contract.py
+      - name: Run Research and Qualification tests
+        if: steps.promotion.outputs.mode != 'PROMOTED'
+        run: python -m pytest -q catalog/tests --durations=30
 
       - name: Verify Catalog revision parity across Research/Product separation
         if: github.event_name == 'pull_request'
