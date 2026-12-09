@@ -15,14 +15,14 @@ import json
 from pathlib import Path
 
 from microchip_pic32mx_devid_route_review_v1 import build as replay_pic32mx_devid
-from plasma_web.catalog_promotion_framework import (
+from catalog.qualification.catalog_promotion_framework import (
     BACKEND_CANDIDATE_NOT_PROVIDER_QUALIFIED,
     EVIDENCE_BACKEND_CANDIDATE_ROUTE,
     CatalogPromotionFramework,
 )
 from plasma_web.device_catalog import DeviceCatalog, DeviceCatalogRecord
-from plasma_web.programming_qualification import ProgrammingQualificationRegistry
-from plasma_web.route_evidence_admission import AdmittedRouteCandidateRegistry, RouteEvidence
+from catalog.qualification.programming_qualification import ProgrammingQualificationRegistry
+from catalog.qualification.route_evidence_admission import AdmittedRouteCandidateRegistry, RouteEvidence
 
 
 def require(valid: bool, reason: str) -> None:

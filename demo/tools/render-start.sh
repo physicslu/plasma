@@ -58,7 +58,6 @@ if [[ ! -f "${catalog_dir}/product.sqlite3" || ! -f "${catalog_dir}/product-revi
 fi
 # Build-time source qualification is independent of runtime.
 unset PLASMA_DEVICE_CATALOG_MANIFEST PLASMA_IC_SUPPORT_ROOT PLASMA_RUNTIME_EVIDENCE_ROOT
-export PLASMA_CATALOG_PRODUCT_ONLY=1
 export PLASMA_PROGRAMMING_ROUTES_ROOT="${repo_root}/data/opf/programming-routes"
 mock_host_last="${mock_host##*.}"
 if (( mock_host_last > 247 )); then

@@ -49,6 +49,7 @@
 - **Plan** · `Gate 1` · `Draft PR #1528` · `Host-only` — [OPP FPGA Register Map v1](architecture/opp-fpga-register-map-v1.md)：全新 Common ABI、四組獨立 SWD Site 位址預留；尚未完成 AXI/C Driver/RTL HIL，不能視為已部署硬體。
 
 - **Plan** · `Gate 1` · `Draft PR #1672` · `Host-only` — [Catalog / Qualification Decoupling](architecture/catalog-qualification-decoupling.md)：Family Source Lock、歷史資料隔離、Delta CI 與逐筆 Catalog Projection Parity；不變更燒錄 Runtime 或既有資格。
+- **Plan** · `Gate 1` · `Draft PR` · `Host-only` — [Research–Product Decoupling (CIDA-B)](architecture/research-product-decoupling.md)：Research／Qualification 實體移至 `catalog/`，Product 只消費驗證過的 Product Catalog Artifact；不變更 Runtime、Schema、Catalog Level 或 Qualification Policy。
 
 ## Architecture Decision Records
 

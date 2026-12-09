@@ -166,19 +166,82 @@ def ppu_inputs(repo):
                                          "license_sha256": digest(license_text.encode("utf-8"))}}}
 
 
+# Entry modules executed by the Engineering Publisher (control-station-runtime
+# _PUBLISH_CATALOG). Their import closure is the Python input of the artifact.
+CATALOG_PUBLISHER_ENTRY_MODULES = (
+    "catalog.catalog_engineering_repository",
+    "catalog.qualification.programming_qualification",
+    "plasma_web.catalog_sqlite_repository",
+)
+
+
+def catalog_import_closure(repo):
+    """Static Python import closure of the Engineering Publisher.
+
+    Every import statement counts, including function-level (lazy) imports,
+    relative imports, parent package initializers and literal importlib
+    names. Research sources resolve from the repository root (catalog/),
+    Product sources from the setuptools package mapping. Product modules the
+    Publisher never reaches do not invalidate the Catalog artifact.
+    """
+    import ast
+    repo = repo.resolve()
+    tool = load_script(repo / "controller/utilities/install/control-station-wheelhouse.py", "component_catalog_sources")
+    roots = {name: path for name, path in tool.package_sources(repo / "software/python").items()}
+
+    def module_file(name):
+        parts = name.split(".")
+        for size in range(len(parts), 0, -1):
+            package = ".".join(parts[:size])
+            if package in roots:
+                base = roots[package].joinpath(*parts[size:])
+                break
+        else:
+            base = repo.joinpath(*parts)
+        for candidate in (base.with_suffix(".py"), base / "__init__.py"):
+            if candidate.is_file() and candidate.resolve().is_relative_to(repo):
+                return candidate
+        return None
+
+    seen, files, pending = set(), set(), list(CATALOG_PUBLISHER_ENTRY_MODULES)
+    while pending:
+        name = pending.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        parents = name.split(".")
+        pending.extend(".".join(parents[:size]) for size in range(1, len(parents)))
+        path = module_file(name)
+        if path is None:
+            continue
+        files.add(path.relative_to(repo).as_posix())
+        package = name if path.name == "__init__.py" else name.rpartition(".")[0]
+        tree = ast.parse(path.read_bytes(), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                pending.extend(alias.name for alias in node.names)
+            elif isinstance(node, ast.ImportFrom):
+                base = node.module or ""
+                if node.level:
+                    anchor = package.split(".")[:len(package.split(".")) - node.level + 1]
+                    base = ".".join(anchor + ([base] if base else []))
+                pending.append(base)
+                pending.extend(f"{base}.{alias.name}" for alias in node.names)
+            elif (isinstance(node, ast.Constant) and isinstance(node.value, str)
+                  and re.fullmatch(r"(?:plasma_[a-z]+|catalog)(?:\.[A-Za-z_][A-Za-z0-9_]*)+", node.value)):
+                pending.append(node.value)
+    return sorted(files)
+
+
 def catalog_inputs(repo):
-    # Reuse the actual publisher export closure. Be conservative until the
-    # publisher's transitive evidence/import closure has a narrower contract.
+    # The Publisher tool/export code, its actual Python import closure and
+    # the committed data export it reads. Data stays the whole conservative
+    # export; only Python inputs are bounded to the proven closure.
     import sqlite3
     publisher = load_script(repo / "controller/packaging/tools/control-station-runtime.py", "component_catalog_publisher")
-    tool = load_script(repo / "controller/utilities/install/control-station-wheelhouse.py", "component_catalog_sources")
     paths = ["controller/packaging/tools/control-station-runtime.py", "tools/ci/component-artifact-cache.py",
-             "controller/utilities/install/control-station-wheelhouse.py", "software/python/pyproject.toml"]
-    for directory in tool.package_sources(repo / "software/python").values():
-        prefix = directory.relative_to(repo.resolve()).as_posix()
-        paths.extend(prefix + "/" + name for name, record in
-                     tree_records(directory, ignore_python_cache=True).items()
-                     if not record.get("directory"))
+             "controller/utilities/install/control-station-wheelhouse.py", "software/python/pyproject.toml",
+             *catalog_import_closure(repo)]
     with tempfile.TemporaryDirectory(prefix="component-catalog-inputs-") as temporary:
         exported = Path(temporary)
         publisher._export_canonical_catalog(repo, exported)
@@ -226,13 +289,10 @@ def controller_inputs(repo, component, resolved=None):
         manifest = tool.validate_resolved_inputs(project, resolved)
         config = tomllib.loads((project / "pyproject.toml").read_text(encoding="utf-8"))
         paths.append("software/python/" + config["project"]["readme"])
-        for package, directory in tool.package_sources(project).items():
+        for directory in tool.package_sources(project).values():
             prefix = directory.relative_to(repo.resolve()).as_posix()
-            logical = package.replace(".", "/")
-            omitted = [name[len(logical)+1:] for name in tool.ENGINEERING_ONLY_MODULES
-                       if name.startswith(logical + "/")]
             paths.extend(prefix + "/" + name for name, record in
-                         tree_records(directory, excluded=omitted, ignore_python_cache=True).items()
+                         tree_records(directory, ignore_python_cache=True).items()
                          if not record.get("directory"))
         identity["resolved_inputs"] = manifest
     else:

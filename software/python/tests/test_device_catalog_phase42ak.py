@@ -8,10 +8,9 @@ from http.client import HTTPConnection
 from pathlib import Path
 from unittest.mock import patch
 
-from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository
-from plasma_web.device_catalog import default_catalog_manifest_path, get_default_device_catalog
+from product_catalog_fixture import seed_product_catalog
+from plasma_web.device_catalog import get_default_device_catalog
 from plasma_manager.server import PlasmaManagerHandler, PlasmaManagerHTTPServer
-from plasma_web.programming_qualification import get_default_programming_qualification_registry
 
 LIFECYCLE_ONLY_ICPNS = {
     "STM32F429BET6",
@@ -42,10 +41,7 @@ def test_phase42ak_all_bt_lifecycle_icpns_remain_absent_from_runtime_catalog() -
 def test_phase42ak_all_bt_lifecycle_icpns_remain_absent_from_rest_catalog() -> None:
     with tempfile.TemporaryDirectory(prefix="plasma-catalog-rest-") as directory:
         database = Path(directory) / "catalog.sqlite3"
-        CatalogSqliteShadowRepository(database).import_verified_manifest(
-            default_catalog_manifest_path(),
-            qualification_registry=get_default_programming_qualification_registry(),
-        )
+        seed_product_catalog(database)
         with patch.dict(os.environ, {"PLASMA_CATALOG_SQLITE_DB": str(database)}):
             server = PlasmaManagerHTTPServer(("127.0.0.1", 0), PlasmaManagerHandler)
             thread = threading.Thread(target=server.serve_forever, daemon=True)

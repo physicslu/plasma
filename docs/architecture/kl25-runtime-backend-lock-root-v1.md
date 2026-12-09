@@ -10,7 +10,7 @@
 
 ## 實作契約
 
-1. **重用已上線的 `PLASMA_IC_SUPPORT_ROOT`**（#827），不用新增 KL25-specific 路徑環境變數。`load_backend_lock()` 透過 `plasma_core.ic_support.default_ic_support_root()` 取得原始碼 checkout 或部署明確指向的 IC Support 根。
+1. **重用已上線的 `PLASMA_IC_SUPPORT_ROOT`**（#827），不用新增 KL25-specific 路徑環境變數。`load_backend_lock()` 透過 `catalog.research.ic_support.default_ic_support_root()` 取得原始碼 checkout 或部署明確指向的 IC Support 根。
 2. 將相對路徑固定為 `benchmarks/nxp-kl25/backend-implementation-lock.json`；不存在、不可讀、JSON 壞檔時，以 **`PlasmaError(CONFIG_INVALID)`** fail-closed，不從 CWD、wheel 安裝目錄或任何其他位置 fallback。
 3. 驗證完整 canonical JSON SHA-256 與**事先核准的 implementation content lock digest** `877b3fd9c0b9f8dc3191eb53393e5670efb93b9952ac1747bded155ebcaef4d1`，避免修改後重新計算 JSON 自含 `lock_digest` 就可通過。維持 `trust_boundary.production_admission=false`、`hardware_behavior_validated=false`、`destructive_security_operation_admission=false` 及原設定 target。
 4. **不要混同兩個獨立的雜湊**：上述 `877b...` 是 `backend-implementation-lock.json` 的原始證據內容鎖；Compiler Registry 的 `KL25_BACKEND_LOCK_DIGEST=7628554b...` 是另一個 Operation Admission/Compiler Binding 參照。兩者不同且原始設定**沒有被修改**。

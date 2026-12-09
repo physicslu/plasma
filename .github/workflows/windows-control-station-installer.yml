@@ -67,12 +67,25 @@ jobs:
         run: >-
           python controller/utilities/install/control-station-wheelhouse.py build
           --project software/python --wheelhouse "${{ runner.temp }}/controller-wheelhouse"
+      - name: Publish Product Catalog artifact (explicit Engineering Publisher step)
+        shell: bash
+        run: |
+          set -euo pipefail
+          catalog="$RUNNER_TEMP/product-catalog"
+          mkdir "$catalog"
+          python controller/packaging/tools/control-station-runtime.py publish-catalog \
+            --output "$catalog/product.sqlite3" > "$catalog/product-revision.json"
+          revision="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["revision_sha256"])' "$catalog/product-revision.json")"
+          echo "PRODUCT_CATALOG_ARTIFACT=$catalog/product.sqlite3" >> "$GITHUB_ENV"
+          echo "PRODUCT_CATALOG_REVISION=$revision" >> "$GITHUB_ENV"
       - name: Build Control Station runtime
         run: >-
           python controller/packaging/tools/control-station-runtime.py build
           --standalone-console controller/web/dist/standalone
           --wheelhouse "${{ runner.temp }}/controller-wheelhouse"
           --output-dir "${{ runner.temp }}\\plasma-control-station-runtime"
+          --catalog-artifact "${{ env.PRODUCT_CATALOG_ARTIFACT }}"
+          --catalog-revision "${{ env.PRODUCT_CATALOG_REVISION }}"
       - name: Run Windows installer packaging regression tests
         run: >-
           python -m pytest -q
