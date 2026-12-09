@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from .test_ppu_bundle_v3_packages_contract import ROOT, load
+from .test_ppu_bundle_v3_packages_contract import ROOT, engine, load
 from .test_ppu_b3_z2_install_gate1 import (
     b3_request, build_generic_assets, make_coordinator,
 )
@@ -111,3 +111,202 @@ def test_p2_tampered_fpga_manifest_prevents_handoff(tmp_path: Path):
     metadata.write_text(json.dumps(data))
     with pytest.raises(assets.AssetSetError, match="ASSET_SET_FILE_MISMATCH"):
         resolve(co, sha, bin_sha, profile_sha)
+
+
+# --- DEP-B B04-01 / B04-03: Default FPGA Image Library, Job-driven resolution --
+from types import SimpleNamespace
+
+ARCHIVE = Path("/storage/projects/plasma/deploy/releases")
+APPROVED = {entry["image_id"]: entry for entry in assets.FPGA_LIBRARY}
+SWD_OPP = "z2-swd-opp-v1-cd216fca3509"
+UNIVERSAL = "plasma-multi-v3-pynq-z2-4s-m15-b7b35543600d"
+PYNQ = {"board": "pynq-z2", "fpga_part": "xc7z020clg400-1"}
+EPV = ["erase", "program", "verify"]
+
+
+def _entry(image_id, *, resources, qualified=None, abi=327681, target=PYNQ, sha=None):
+    catalog = None if qualified is False else {
+        "programming": qualified if qualified is not None else None}
+    return {"asset_set_sha256": sha or hashlib.sha256(image_id.encode()).hexdigest(),
+            "image_id": image_id, "bin_sha256": hashlib.sha256(b"bin" + image_id.encode()).hexdigest(),
+            "manifest_sha256": "0" * 64, "board_id": target["board"], "fpga_part": target["fpga_part"],
+            "abi_version": abi, "mmio_resources": resources, "catalog": catalog}
+
+
+SWD2 = _entry("swd2", resources=["swd-v5-site1", "swd-v5-site2"],
+              qualified={"protocol": "swd", "sites": [1, 2], "operations": EPV})
+UNI4 = _entry("uni4", resources=[f"swd-v5-site{n}" for n in range(1, 5)])  # cataloged, not qualified
+
+
+def _loaded(entry, boot="boot-1"):
+    return {"status": "IMAGE", "image_id": entry["image_id"],
+            "firmware_sha256": entry["bin_sha256"], "boot_id": boot}
+
+
+def _resolve(library, loaded, sites=(1,), operations=EPV, *, abi=5, active=None, boot="boot-1"):
+    return assets.resolve_job_fpga(
+        library=library, loaded=loaded, boot_id=boot,
+        requirement={"site_ids": list(sites), "operations": list(operations)},
+        target=PYNQ, engine_abi=abi, active_image=active)
+
+
+@pytest.mark.parametrize(("library", "loaded", "kwargs", "decision", "code"), [
+    # Compatible, qualified active Image is reused: no reload.
+    ([SWD2, UNI4], _loaded(SWD2), {}, "reuse", "FPGA_ACTIVE_IMAGE_COMPATIBLE"),
+    # Loaded Image provides the resources but is not qualified: switch to the qualified one.
+    ([SWD2, UNI4], _loaded(UNI4), {"sites": (2,)}, "switch", "FPGA_SWITCH_REQUIRED"),
+    # Owner approval to install is not programming qualification.
+    ([UNI4], _loaded(UNI4), {}, "refuse", "FPGA_IMAGE_NOT_QUALIFIED"),
+    ([SWD2, UNI4], _loaded(SWD2), {"sites": (3,)}, "refuse", "FPGA_IMAGE_NOT_QUALIFIED"),
+    ([SWD2], _loaded(SWD2), {"operations": ["read"]}, "refuse", "FPGA_IMAGE_NOT_QUALIFIED"),
+    # Incompatible ABI / resources / target.
+    ([SWD2], _loaded(UNI4), {"abi": 4}, "refuse", "FPGA_IMAGE_INCOMPATIBLE"),
+    ([SWD2], _loaded(UNI4), {"sites": (5,)}, "refuse", "FPGA_IMAGE_INCOMPATIBLE"),
+    ([_entry("other-board", resources=["swd-v5-site1"], target={"board": "z7-lite", "fpga_part": "x"},
+             qualified={"protocol": "swd", "sites": [1], "operations": EPV})],
+     _loaded(UNI4), {}, "refuse", "FPGA_IMAGE_INCOMPATIBLE"),
+    # Unknown PL state (no journal, other boot, recovery) never switches.
+    ([SWD2], None, {}, "refuse", "FPGA_STATE_UNKNOWN"),
+    ([SWD2], _loaded(SWD2, boot="old-boot"), {}, "refuse", "FPGA_STATE_UNKNOWN"),
+    ([SWD2], {**_loaded(SWD2), "status": "RECOVERY"}, {}, "refuse", "FPGA_STATE_UNKNOWN"),
+    ([SWD2], _loaded(SWD2), {"abi": None}, "refuse", "FPGA_PLATFORM_UNKNOWN"),
+    ([], _loaded(SWD2), {}, "refuse", "FPGA_IMAGE_NOT_IN_LIBRARY"),
+    # Two different qualified Images for one requirement: no silent choice.
+    ([SWD2, _entry("swd2-b", resources=["swd-v5-site1"],
+                   qualified={"protocol": "swd", "sites": [1], "operations": EPV})],
+     _loaded(UNI4), {}, "refuse", "FPGA_RESOLUTION_AMBIGUOUS"),
+    ([SWD2], _loaded(SWD2), {"operations": ["flash"]}, "refuse", "FPGA_REQUIREMENT_INVALID"),
+])
+def test_job_fpga_resolution_reuses_switches_or_refuses(library, loaded, kwargs, decision, code):
+    result = _resolve(library, loaded, **kwargs)
+    assert (result["decision"], result["code"]) == (decision, code)
+    if decision == "switch":
+        assert (result["image_id"], result["asset_set_sha256"]) == ("swd2", SWD2["asset_set_sha256"])
+
+
+def test_active_set_bound_image_is_never_substituted():
+    other = _entry("swd2-copy", resources=SWD2["mmio_resources"], qualified=SWD2["catalog"]["programming"])
+    bound = {"image_id": SWD2["image_id"], "bin_sha256": SWD2["bin_sha256"]}
+    assert _resolve([SWD2, other], _loaded(other), active=bound)["decision"] == "switch"
+    assert _resolve([other], _loaded(other), active=bound)["code"] == "FPGA_IMAGE_NOT_IN_LIBRARY"
+
+
+@pytest.mark.skipif(not ARCHIVE.is_dir(), reason="SWPC Release Archive is not on this host")
+def test_default_library_installs_both_approved_images_from_the_release_archive(tmp_path: Path):
+    """Real archived bytes -> existing B3 installer -> Library -> resolution (no load)."""
+    co = make_coordinator(tmp_path)
+    for image_id, entry in APPROVED.items():
+        release = "1.0.0-" + entry["source_commit"][:12]
+        archived = next((ARCHIVE / release / "pynq-z2/fpga" / entry["asset_set_sha256"]).glob("*.zip"))
+        assert hashlib.sha256(archived.read_bytes()).hexdigest() == entry["asset_set_sha256"]
+        receipt = co.execute_bundle_v3_install(b3_request(archived, entry["asset_set_sha256"]))
+        assert receipt["stage"] == "bundle_staged_only" and receipt["fpga"] == "NOT_RUN"
+    library = {e["image_id"]: e for e in assets.fpga_library(co.paths.product_root)}
+    assert set(library) == {SWD_OPP, UNIVERSAL}
+    assert all(library[i]["catalog"] is APPROVED[i] for i in library)
+    assert library[UNIVERSAL]["catalog"]["programming"] is None
+    assert library[SWD_OPP]["catalog"]["programming"]["sites"] == [1, 2]
+    assert assets.read_active(co.paths.product_root)["state"] == "EMPTY"  # installed, not active
+    lib = list(library.values())
+    assert _resolve(lib, _loaded(library[UNIVERSAL]), sites=(1, 2))["image_id"] == SWD_OPP
+    assert _resolve(lib, _loaded(library[SWD_OPP]))["decision"] == "reuse"
+    assert _resolve(lib, _loaded(library[UNIVERSAL]), sites=(3,))["code"] == "FPGA_IMAGE_NOT_QUALIFIED"
+
+
+def _switch_fixture(tmp_path: Path, monkeypatch, *, loaded_image="other-image"):
+    co, digest, bin_sha, _profile, _root = fixture(tmp_path)
+    # The synthetic Set is the qualified catalog Image for Sites 1-2.
+    handoff = assets.resolve_staged_fpga_handoff(co.paths.product_root, digest)["fpga_image"]
+    paired = co.paths.product_root / "assets/staged" / digest / handoff["manifest_relative_path"]
+    monkeypatch.setattr(assets, "FPGA_LIBRARY", ({
+        "image_id": IMAGE_ID, "asset_set_sha256": digest, "bin_sha256": bin_sha,
+        "manifest_sha256": handoff["manifest_sha256"],
+        "programming": {"protocol": "swd", "sites": [1, 2], "operations": EPV}},))
+    monkeypatch.setattr(assets, "fpga_library", lambda product: [{
+        **_entry(IMAGE_ID, resources=["swd-v5-site1", "swd-v5-site2"], abi=327681, sha=digest),
+        "bin_sha256": bin_sha, "catalog": assets.FPGA_LIBRARY[0]}])
+    assert paired.is_file()
+    co._asset_helper = lambda: assets
+    co._site_engine = lambda: SimpleNamespace(
+        selected_identity=lambda **_k: {"selection": "READY", "driver_abi": 5})
+    state, boot = tmp_path / "fpga-state.json", tmp_path / "boot_id"
+    boot.write_text("boot-1\n")
+    image = IMAGE_ID if loaded_image == "same" else loaded_image
+    state.write_text(json.dumps({"status": "IMAGE", "image_id": image, "boot_id": "boot-1",
+                                 "firmware_sha256": bin_sha if loaded_image == "same" else "1" * 64}))
+    loads = []
+
+    def loader(sha):
+        loads.append(sha)
+        return {"result": "fpga_loaded", "asset_set_sha256": sha, "fpga_image_id": IMAGE_ID,
+                "fpga_bin_sha256": bin_sha, "identity": "IDENTITY_PASS", "boot_id": "boot-1"}
+    co.root_bundle_loader = loader
+    co.quiescence_lease = nullcontext
+    kwargs = {"target": PYNQ, "root_state": state, "boot_id_path": boot}
+    return co, digest, loads, kwargs
+
+
+REQ = {"site_ids": [1], "operations": EPV}
+
+
+def test_job_driven_switch_loads_once_through_root_and_keeps_the_active_set(tmp_path, monkeypatch):
+    co, digest, loads, kwargs = _switch_fixture(tmp_path, monkeypatch)
+    active_before = assets.read_active(co.paths.product_root)
+    plan = co.plan_job_fpga(REQ, **kwargs)
+    assert (plan["decision"], plan["asset_set_sha256"]) == ("switch", digest)
+    result = co.switch_job_fpga(digest, REQ, api_transaction_id="c" * 32, **kwargs)
+    assert loads == [digest] and result["decision"] == "switch"
+    assert result["fpga_load"]["identity"] == "IDENTITY_PASS"
+    assert result["runtime_site_readmission"] == "REQUIRED" and result["dut"] == "NOT_RUN"
+    record = json.loads(co.journal.path.read_text())
+    assert (record["kind"], record["state"]) == ("fpga-resolve", "fpga_loaded")
+    assert assets.read_active(co.paths.product_root) == active_before
+
+
+def test_compatible_active_image_is_reused_without_any_load(tmp_path, monkeypatch):
+    co, digest, loads, kwargs = _switch_fixture(tmp_path, monkeypatch, loaded_image="same")
+    assert co.plan_job_fpga(REQ, **kwargs)["decision"] == "reuse"
+    assert co.switch_job_fpga(digest, REQ, api_transaction_id="c" * 32, **kwargs)["decision"] == "reuse"
+    assert loads == []
+
+
+def test_busy_ppu_refuses_the_switch_before_any_pl_write(tmp_path, monkeypatch):
+    co, digest, loads, kwargs = _switch_fixture(tmp_path, monkeypatch)
+
+    def busy():
+        raise RuntimeError("PPU_BUSY: Site active")
+    co.quiescence_lease = busy
+    with pytest.raises(engine.DeploymentError, match="b3_runtime_quiesce_denied"):
+        co.switch_job_fpga(digest, REQ, api_transaction_id="c" * 32, **kwargs)
+    assert loads == []
+    assert json.loads(co.journal.path.read_text())["state"] == "fpga_load_denied"
+
+
+@pytest.mark.parametrize(("outcome", "state"), [
+    ({"result": "fpga_load_denied", "code": "SAFE_OFF_NOT_PROVEN"}, "fpga_load_denied"),
+    ({"result": "fpga_identity_failed", "code": "IDENTITY_MISMATCH"}, "fpga_identity_failed"),
+    ({"result": "recovery_required", "code": "DOWNLOAD_UNKNOWN"}, "recovery_required"),
+    ({"result": "fpga_loaded", "asset_set_sha256": "f" * 64, "fpga_image_id": IMAGE_ID,
+      "fpga_bin_sha256": "0" * 64, "identity": "IDENTITY_PASS"}, "recovery_required"),
+])
+def test_root_refusal_identity_failure_and_unknown_outcome_are_never_success(
+        tmp_path, monkeypatch, outcome, state):
+    co, digest, loads, kwargs = _switch_fixture(tmp_path, monkeypatch)
+    co.root_bundle_loader = lambda sha: (loads.append(sha), outcome)[1]
+    with pytest.raises(engine.DeploymentError):
+        co.switch_job_fpga(digest, REQ, api_transaction_id="c" * 32, **kwargs)
+    assert loads == [digest]  # never retried
+    assert json.loads(co.journal.path.read_text())["state"] == state
+
+
+def test_a_switch_whose_plan_changed_is_refused_without_loading(tmp_path, monkeypatch):
+    co, _digest, loads, kwargs = _switch_fixture(tmp_path, monkeypatch)
+    with pytest.raises(engine.DeploymentError, match="FPGA_RESOLUTION_CHANGED"):
+        co.switch_job_fpga("e" * 64, REQ, api_transaction_id="c" * 32, **kwargs)
+    with pytest.raises(engine.DeploymentError, match="FPGA_RESOLUTION_CHANGED:FPGA_IMAGE_INCOMPATIBLE"):
+        co.switch_job_fpga(_digest, {"site_ids": [3], "operations": EPV},
+                           api_transaction_id="c" * 32, **kwargs)
+    assert loads == []
+    record = json.loads(co.journal.path.read_text())
+    assert (record["kind"], record["state"], record["error_code"]) == (
+        "fpga-resolve", "fpga_load_denied", "fpga_resolution_changed")
