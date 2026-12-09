@@ -749,6 +749,28 @@ class DeploymentCoordinator:
         fpga = _fpga_inventory(self._asset_helper(), product, assets, target)
         components.append(fpga["component"])
         checks.extend(fpga["checks"])
+        # Default FPGA Image Library: installed + re-hashed here; loaded only
+        # from the Root journal; qualified only as the catalog grants.
+        loaded = fpga["component"].get("loaded_image") or {}
+        try:
+            library = self._asset_helper().fpga_library(product)
+        except Exception as exc:  # noqa: BLE001 - shown as unavailable, never as empty
+            library = []
+            check("fpga_library", "UNKNOWN", {"error": type(exc).__name__})
+        for entry in library:
+            grant = (entry.get("catalog") or {}).get("programming")
+            component("fpga-library:" + entry["image_id"], version=entry["bin_sha256"], installed=True,
+                      integrity="VERIFIED", running="NOT_APPLICABLE",
+                      active=(loaded.get("status") == "IMAGE" and loaded.get("image_id") == entry["image_id"]
+                              and loaded.get("firmware_sha256") == entry["bin_sha256"]),
+                      qualification=("QUALIFIED" if grant else "NOT_VERIFIED"),
+                      detail={"asset_set_sha256": entry["asset_set_sha256"],
+                              "approved_default": entry.get("catalog") is not None,
+                              "programming": grant, "mmio_resources": entry["mmio_resources"]})
+            if isinstance(target, Mapping):
+                check("fpga_library_target:" + entry["image_id"],
+                      "PASS" if (entry["board_id"], entry["fpga_part"])
+                      == (target.get("board"), target.get("fpga_part")) else "FAIL", None)
         if asset["installed"]:
             try:
                 staged = json.loads((product / "assets" / "staged" / str(assets["asset_set_sha256"])

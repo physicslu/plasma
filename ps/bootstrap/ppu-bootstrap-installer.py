@@ -469,11 +469,19 @@ def _sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _device_state_in_image(image_root: Path) -> list[str]:
+def _device_state_in_image(image_root: Path, library: frozenset[str] = frozenset()) -> list[str]:
+    """``library``: the approved default FPGA Library Set SHAs this image may carry
+    under opt/plasma/assets/staged; nothing else there (no Active Set) is allowed."""
     def holds_state(path: Path) -> bool:
         # An empty directory (e.g. the factory Root's 0700 state dir) holds none.
         if path.is_symlink() or path.is_file():
             return True
+        if path == image_root / "opt/plasma/assets" and path.is_dir():
+            if {p.name for p in path.iterdir()} - {"staged"}:
+                return True
+            staged = path / "staged"
+            return staged.is_symlink() or (staged.exists() and (not staged.is_dir() or any(
+                p.is_symlink() or not p.is_dir() or p.name not in library for p in staged.iterdir())))
         return path.is_dir() and any(path.iterdir())
 
     found = [rel for rel in FACTORY_IMAGE_FORBIDDEN if holds_state(image_root / rel)]
@@ -516,7 +524,7 @@ def render_first_boot_unit(*, python_executable: str, script_path: str) -> str:
 def build_factory_image(
     *, image_root: Path, source_root: Path, kit: Path, kit_sidecar: Path, host: str,
     board: str = "pynq-z2", port: int = 18081, python_executable: str = "/usr/bin/python3",
-    _test_uid: int | None = None,
+    fpga_bundles: tuple[Path, ...] = (), _test_uid: int | None = None,
 ) -> dict[str, object]:
     """Host-only: write the factory layer into an image staging root.
 
@@ -531,7 +539,8 @@ def build_factory_image(
     try:
         return _build_factory_image(image_root=image_root, source_root=source_root, kit=kit,
                                     kit_sidecar=kit_sidecar, host=host, board=board, port=port,
-                                    python_executable=python_executable, _test_uid=_test_uid)
+                                    python_executable=python_executable, fpga_bundles=fpga_bundles,
+                                    _test_uid=_test_uid)
     finally:
         os.umask(previous_umask)
         sys.dont_write_bytecode = previous_bytecode
@@ -539,7 +548,8 @@ def build_factory_image(
 
 def _build_factory_image(
     *, image_root: Path, source_root: Path, kit: Path, kit_sidecar: Path, host: str,
-    board: str, port: int, python_executable: str, _test_uid: int | None,
+    board: str, port: int, python_executable: str, fpga_bundles: tuple[Path, ...],
+    _test_uid: int | None,
 ) -> dict[str, object]:
     if image_root.is_symlink() or not image_root.is_dir() or image_root.resolve() == Path("/"):
         raise BootstrapInstallError("FACTORY_IMAGE_ROOT_INVALID")
@@ -566,6 +576,7 @@ def _build_factory_image(
                                                 **rooted)
     except (OSError, RuntimeError) as exc:
         raise BootstrapInstallError(f"factory Root provisioning failed: {exc}") from exc
+    library = _stage_fpga_library(image_root, install_root, fpga_bundles)
     base = _load_base(install_root / "ppu-bootstrap.py")
     systemd = image_root / "etc/systemd/system"
     units = {
@@ -597,6 +608,8 @@ def _build_factory_image(
         "kit_release_id": verified.release_id, "first_boot_unit": FIRST_BOOT_UNIT,
         "identity": "generated on first boot (empty /etc/machine-id)",
         "credentials": "none (Local Owner Mode enrollment after first boot)",
+        # Installed, not loaded and not Active: PL keeps the device's Golden image.
+        "fpga_library": library,
     }
     _write_image_file(staged / "factory-image.json",
                       (json.dumps(record, indent=2, sort_keys=True) + "\n").encode(), 0o444)
@@ -613,16 +626,69 @@ def _build_factory_image(
             "factory_root": factory, "content": content}
 
 
+def _stage_fpga_library(image_root: Path, install_root: Path,
+                        bundles: tuple[Path, ...]) -> list[dict[str, object]]:
+    """Stage owner-approved default FPGA Library Bundles into the image.
+
+    Only Bundles pinned by the shipped catalog (ppu_asset_set.FPGA_LIBRARY) are
+    accepted, through the existing B3 verifier/installer in ``stage_only``
+    mode: never Active, never loaded. Inputs come from the SWPC Release Archive.
+    """
+    if not bundles:
+        return []
+    import tempfile
+    assets = _load_base(install_root / "ppu_asset_set.py")
+    deployment = _load_base(install_root / "ppu-bootstrap-deployment.py")
+    pinned = {entry["asset_set_sha256"]: entry for entry in assets.FPGA_LIBRARY}
+    target = json.loads((image_root / "etc/plasma/ppu-package-target.json").read_text(encoding="utf-8"))
+    digests = []
+    with tempfile.TemporaryDirectory(prefix="plasma-factory-fpga-") as scratch:
+        work = Path(scratch)
+        coordinator = deployment.DeploymentCoordinator(
+            paths=deployment.DeploymentPaths(
+                bootstrap_state_root=work / "state", product_root=image_root / "opt/plasma",
+                config_root=work / "config", runtime_state_root=work / "runtime",
+                log_root=work / "log", systemd_root=work / "systemd"),
+            installer=deployment._load_installer(install_root / "ppu-z2-installer.py"),
+            clock=lambda: 0.0)
+        for bundle in bundles:
+            digest = _sha256_file(bundle)
+            if digest not in pinned:
+                raise BootstrapInstallError(f"FACTORY_IMAGE_FPGA_IMAGE_NOT_APPROVED:{bundle.name}")
+            try:
+                coordinator.execute_bundle_v3_install(deployment.BundleV3InstallRequest(
+                    archive=bundle, artifact_sha256=digest, target_profile=target,
+                    api_transaction_id="0" * 32, mode="stage_only"))
+            except Exception as exc:
+                raise BootstrapInstallError(f"FACTORY_IMAGE_FPGA_IMAGE_UNVERIFIED:{exc}") from exc
+            digests.append(digest)
+    library = [entry for entry in assets.fpga_library(image_root / "opt/plasma")
+               if entry["asset_set_sha256"] in digests]
+    if sorted(e["asset_set_sha256"] for e in library) != sorted(set(digests)) or any(
+            e["catalog"] is None for e in library):
+        raise BootstrapInstallError("FACTORY_IMAGE_FPGA_LIBRARY_INCOMPLETE")
+    return [{"asset_set_sha256": e["asset_set_sha256"], "image_id": e["image_id"],
+             "bin_sha256": e["bin_sha256"], "programming": e["catalog"]["programming"]}
+            for e in library]
+
+
 def verify_factory_image(image_root: Path) -> dict[str, object]:
     """Seal check: no inherited identity, credential, transaction or state."""
-    present = _device_state_in_image(image_root)
+    staged = image_root / FACTORY_DIR.relative_to("/")
+    record = json.loads((staged / "factory-image.json").read_text(encoding="utf-8"))
+    library = record.get("fpga_library") or []
+    present = _device_state_in_image(image_root, frozenset(e["asset_set_sha256"] for e in library))
     if present:
         raise BootstrapInstallError(f"FACTORY_IMAGE_DEVICE_STATE_PRESENT:{','.join(present)}")
+    if library:
+        assets = _load_base(image_root / InstallPaths().install_root.relative_to("/") / "ppu_asset_set.py")
+        found = {(e["asset_set_sha256"], e["image_id"], e["bin_sha256"])
+                 for e in assets.fpga_library(image_root / "opt/plasma") if e["catalog"] is not None}
+        if found != {(e["asset_set_sha256"], e["image_id"], e["bin_sha256"]) for e in library}:
+            raise BootstrapInstallError("FACTORY_IMAGE_FPGA_LIBRARY_CHANGED")
     machine_id = image_root / "etc/machine-id"
     if machine_id.is_symlink() or not machine_id.is_file() or machine_id.read_bytes().strip():
         raise BootstrapInstallError("FACTORY_IMAGE_MACHINE_ID_NOT_SEALED")
-    staged = image_root / FACTORY_DIR.relative_to("/")
-    record = json.loads((staged / "factory-image.json").read_text(encoding="utf-8"))
     if record.get("schema") != FACTORY_IMAGE_SCHEMA or _sha256_file(staged / record["kit"]) != record["kit_sha256"]:
         raise BootstrapInstallError("FACTORY_IMAGE_KIT_CHANGED")
     if not (image_root / "etc/systemd/system/multi-user.target.wants" / FIRST_BOOT_UNIT).is_symlink():
@@ -710,6 +776,8 @@ def _parser() -> argparse.ArgumentParser:
     image.add_argument("--image-root", type=Path, help="Write the factory layer into this image staging root")
     image.add_argument("--kit", type=Path, help="Verified plasma-z2-ps-kit-*.tar.gz staged for first boot")
     image.add_argument("--kit-sidecar", type=Path)
+    image.add_argument("--fpga-bundle", type=Path, action="append", default=[],
+                       help="Owner-approved default FPGA Library Bundle v3 (from the SWPC Release Archive)")
     image.add_argument("--verify-image", type=Path, help="Check an image staging root is sealed")
     parser.add_argument("--first-boot", action="store_true",
                         help="Device-local first boot of a factory image (run by its oneshot unit)")
@@ -734,7 +802,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             result = build_factory_image(
                 image_root=args.image_root, source_root=args.source_root, kit=args.kit,
                 kit_sidecar=args.kit_sidecar, host=args.host, board=args.factory_board,
-                port=args.port, python_executable=args.python_executable)
+                port=args.port, python_executable=args.python_executable,
+                fpga_bundles=tuple(args.fpga_bundle))
         else:
             if not args.host:
                 parser.error("--host is required")

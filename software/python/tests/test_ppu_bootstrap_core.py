@@ -371,7 +371,10 @@ def _factory_kit(base: Path) -> tuple[Path, Path]:
             for p in sorted(root.rglob("*")) if p.is_file()]
     (root / "SHA256SUMS").write_text("\n".join(sums) + "\n")
     kit = base / f"{name}.tar.gz"
-    with tarfile.open(kit, "w:gz", format=tarfile.PAX_FORMAT) as tar:
+    import gzip
+    # Fixed gzip header time: identical inputs give identical Kit bytes.
+    with gzip.GzipFile(kit, "wb", mtime=0) as packed, \
+            tarfile.open(fileobj=packed, mode="w", format=tarfile.PAX_FORMAT) as tar:
         for path in [root, *sorted(root.rglob("*"))]:
             info = tar.gettarinfo(str(path), arcname=str(Path(name) / path.relative_to(root)))
             info.mtime = 0
@@ -504,6 +507,69 @@ def test_factory_image_is_built_from_the_kit_retrieved_from_a_release_archive(tm
     staged = json.loads((image / "opt/plasma/factory/factory-image.json").read_text())
     assert staged["kit_sha256"] == member["sha256"]
     assert installer.verify_factory_image(image)["result"] == "PASS"
+
+
+SWPC_RELEASES = Path("/storage/projects/plasma/deploy/releases")
+APPROVED_FPGA = {"z2-swd-opp-v1-cd216fca3509": ("1.0.0-cd216fca3509",
+                 "071985a37632809ae675425074b8c3ad72e255f9d2380c66b2f64695612618c4"),
+                 "plasma-multi-v3-pynq-z2-4s-m15-b7b35543600d": ("1.0.0-b7b35543600d",
+                 "a87e40a02c5261730f45ef6192906382453c65d5cdddfcfa3f28d37c35618e53")}
+
+
+def _image_with_library(tmp_path: Path, name: str, bundles):
+    image = tmp_path / name
+    (image / "etc").mkdir(parents=True)
+    (image / "etc/machine-id").write_text("0123456789abcdef0123456789abcdef\n")
+    kit, sidecar = _factory_kit(tmp_path / f"{name}-inputs")
+    return image, installer.build_factory_image(
+        image_root=image, source_root=staged_control_plane(), kit=kit, kit_sidecar=sidecar,
+        host="192.168.2.99", fpga_bundles=tuple(bundles), _test_uid=__import__("os").getuid())
+
+
+@pytest.mark.skipif(not SWPC_RELEASES.is_dir(), reason="SWPC Release Archive is not on this host")
+def test_factory_image_carries_the_approved_default_fpga_library_from_the_archive(tmp_path: Path, host_root_chain):
+    bundles = [next((SWPC_RELEASES / release / "pynq-z2/fpga" / sha).glob("*.zip"))
+               for release, sha in APPROVED_FPGA.values()]
+    image, result = _image_with_library(tmp_path, "image", bundles)
+    library = {e["image_id"]: e for e in result["factory"]["fpga_library"]}
+    assert {i: e["asset_set_sha256"] for i, e in library.items()} == {
+        i: sha for i, (_r, sha) in APPROVED_FPGA.items()}
+    assert library["z2-swd-opp-v1-cd216fca3509"]["programming"]["sites"] == [1, 2]
+    assert library["plasma-multi-v3-pynq-z2-4s-m15-b7b35543600d"]["programming"] is None
+    for _release, sha in APPROVED_FPGA.values():
+        assert (image / "opt/plasma/assets/staged" / sha / "b3-install.json").is_file()
+    # Installed only: no Active Set, no load, no device state.
+    assert not (image / "opt/plasma/assets/active.json").exists()
+    assert installer.verify_factory_image(image)["result"] == "PASS"
+    _again, second = _image_with_library(tmp_path, "image-2", bundles)
+    assert second["content"] == result["content"]
+    # A tampered Library file breaks the seal.
+    staged = image / "opt/plasma/assets/staged" / APPROVED_FPGA["z2-swd-opp-v1-cd216fca3509"][1]
+    target = next(staged.rglob("*.bin"))
+    target.chmod(0o644)
+    target.write_bytes(b"tampered")
+    with pytest.raises(installer.BootstrapInstallError, match="FACTORY_IMAGE_FPGA_LIBRARY_CHANGED"):
+        installer.verify_factory_image(image)
+
+
+def test_factory_image_refuses_an_fpga_bundle_that_is_not_an_approved_default(tmp_path: Path, host_root_chain):
+    unapproved = tmp_path / "unapproved.zip"
+    with zipfile.ZipFile(unapproved, "w") as archive:
+        archive.writestr("manifest.json", "{}")
+    with pytest.raises(installer.BootstrapInstallError, match="FACTORY_IMAGE_FPGA_IMAGE_NOT_APPROVED"):
+        _image_with_library(tmp_path, "image", [unapproved])
+
+
+def test_factory_image_seal_refuses_an_active_set_or_unlisted_staged_set(tmp_path: Path, host_root_chain):
+    image, _result = _build_image(tmp_path)
+    staged = image / "opt/plasma/assets/staged" / ("f" * 64)
+    staged.mkdir(parents=True)
+    with pytest.raises(installer.BootstrapInstallError, match="opt/plasma/assets"):
+        installer.verify_factory_image(image)
+    staged.rmdir()
+    (image / "opt/plasma/assets/active.json").write_text("{}")
+    with pytest.raises(installer.BootstrapInstallError, match="opt/plasma/assets"):
+        installer.verify_factory_image(image)
 
 
 def _first_boot_device(tmp_path: Path, machine_id: str):

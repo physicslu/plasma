@@ -762,3 +762,33 @@ def test_component_plan_reports_the_release_tree_decision(action, expected):
     plan = deployment._component_plan({"release_tree": {"action": action}}, [], None)
     assert plan[0] == {"component": "runtime-release", "action": expected}
     assert plan[2] == {"component": "openocd-engine", "action": "not_managed"}
+
+
+def test_platform_inventory_lists_the_fpga_library_with_its_own_qualification(tmp_path, monkeypatch):
+    """B04-01: Library Images are installed + verified; Active only if loaded; Qualified only by grant."""
+    monkeypatch.setattr(deployment.platform, "machine", lambda: "armv7l")
+    *_ignored, coordinator = _inventory_device(tmp_path)
+    helper = coordinator._asset_helper()
+    swd, uni = (entry for entry in helper.FPGA_LIBRARY)
+
+    def library(_product):
+        return [{"asset_set_sha256": e["asset_set_sha256"], "image_id": e["image_id"],
+                 "bin_sha256": e["bin_sha256"], "board_id": "pynq-z2", "fpga_part": "xc7z020clg400-1",
+                 "mmio_resources": ["swd-v5-site1"], "catalog": e} for e in (swd, uni)]
+    monkeypatch.setattr(helper, "fpga_library", library)
+    coordinator._asset_helper = lambda: helper
+    state = tmp_path / "fpga-state.json"
+    state.write_text(json.dumps({"status": "IMAGE", "image_id": uni["image_id"],
+                                 "firmware_sha256": uni["bin_sha256"], "boot_id": "b"}))
+    monkeypatch.setattr(deployment, "FPGA_ROOT_STATE", state)
+    monkeypatch.setattr(deployment._fpga_inventory, "__kwdefaults__", {"root_state": state})
+    inventory = _inventory(coordinator)
+    by_id = {item["id"]: item for item in inventory["components"]}
+    s, u = by_id["fpga-library:" + swd["image_id"]], by_id["fpga-library:" + uni["image_id"]]
+    assert (s["installed"], s["integrity"], s["active"], s["qualification"]) == (True, "VERIFIED", False, "QUALIFIED")
+    assert s["detail"]["programming"] == {"protocol": "swd", "sites": [1, 2],
+                                          "operations": ["erase", "program", "verify"]}
+    # Loaded and approved, but not qualified for programming.
+    assert (u["active"], u["qualification"], u["detail"]["approved_default"]) == (True, "NOT_VERIFIED", True)
+    checks = {item["check"]: item["result"] for item in inventory["compatibility"]}
+    assert checks["fpga_library_target:" + swd["image_id"]] == "PASS"
