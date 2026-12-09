@@ -23,3 +23,54 @@ The aggregate OpenOCD metadata registry now reconciles its input with DeviceCata
 - Migration instruction for #1662: merge only its H7 route receipt and associated source provenance into current engine-evidence-v1.json, not the older full file. Initial run 47772785998 demonstrated stale F2/F4/G0 receipt rollback and four legitimate planner failures. Corrected run preserved the accepted main receipts, added H7 only and passed without weakening tests. Retain H7 route variants check and staging/source audit steps. H7 source run 47648501715, job 146078922921 and unexpired artifact 15987018325 were checked for successful ARMv7 NoInit step and matching digest. Combined acceptance did not redownload its artifact or execute the H7 target.
 - Migration instruction for #1657: keep offline C0 evidence steps; the legacy NoInit script cannot enter the current route planner unregistered. Combined negative control explicitly rejected it. If C0 NoInit is later admitted, register it and obtain real pinned ARMv7 route evidence under existing producer policy; do not resurrect the retired workflow job or bypass the guard. C0 technical qualification stays deferred. Neither active PR branch modified. This was a deliberately scoped detached overlay, not a full merge or a physical E/P/V test.
 - Temporary acceptance step removed after observed PASS. Final cleanup HEAD requires exact-head CI and Gate 2 Preflight; no automatic merge authorization.
+
+## CIDA-A — bounded CI dependency routing (2026-12-09, PR #1709)
+
+CIDA-A reuses the existing pytest suite ownership, IC Support staging planner
+and Repository Contracts; no Qualification Registry, Engine, Runtime, CBO
+or Catalog admission data change. The PS workflow excludes only dedicated
+ICPN/SQLite test-file patterns from `_CI_ICPN_SQLITE_PATTERNS`; the mixed
+packaging/ICPN selector test and shared fixtures/source retain existing
+routing. Mock CD and Mock Browser already exclude these test-only paths;
+their shared executable source triggers remain in force. The governance test
+checks positive/negative paths against the actual suite declarations for
+push and PR. A pure Catalog/Family evidence delta must not fan out into
+generic PS/Mock jobs; a mixed delta that changes shared implementation must.
+
+The Microchip L1 workflow always runs offline canonical boundary tests when
+triggered. Its original-source replay runs on any actual evidence,
+Registry/route code, workflow, manual, unknown, empty or unresolved delta.
+Only an explicitly enumerated set of Microchip/route admission test-only
+files may omit the replay. This is not a bypass of source integrity,
+admission, or an accepted receipt for an untested source change.
+
+The existing family planner maps exact reviewed packet/lock/test paths to
+their owner, retaining global validation and all-family fallback for
+shared, ambiguous or unknown inputs. No filename-prefix inference or
+parallel registry. H7's four reviewed input paths are prepared but the
+active family list and workflow steps are extended only by the H7 admission
+PR. Engine receipt/route checks and QEMU fallback are unchanged.
+
+Observed hosted acceptance at `45d8074d01b98a2bbb616e79a13e587f44d4c83a`:
+[Repository Contracts](https://github.com/physicslu/plasma/actions/runs/48245838319)
+and [IC Support](https://github.com/physicslu/plasma/actions/runs/48245838413)
+passed; Git-backed evidence selection F7-only 1/5, F3+F7 2/5, deleted
+F7 packet 1/5 and shared 5/5. [Pinned active-PR scoped overlay](https://github.com/physicslu/plasma/actions/runs/48245838374),
+job 148104043604, ported only the two additive planner changes from H7
+#1662 `45641097b121`, checked both H7 staging steps, and replayed exact
+H7/C0 research bytes from that head and #1657 `3f4d9ae57acd` in a detached
+current-CIDA worktree. H7 205 inventory, five negative controls, 17 proposed
+L2/188 retained L1; C0 226 retained L1/11 PDF receipts. With H7 activated
+the exact four H7 packet/test paths select H7 only; its actual mixed
+16-file PR selects all six staging families. The actual path-filter
+fixture selected 0/3 generic PS/Mock workflows for H7 test-only and
+C0 five-file deltas; mixed H7 selects 3/3 and still triggers Microchip
+because of shared Registry source. C0's stale NoInit job is not restored
+or executed. The temporary integration step is removed after observed PASS.
+
+This is a scoped offline replay and actual Git/path-rule fixture, not a
+full merge of active PRs, full combined runtime regression, live HIL,
+source-only admission of additional ICs or a measured runner-minute
+comparison. Phase B must resolve remaining shared Registry code/data
+coupling before generic L2 source changes can safely avoid product CI.
+No Gate 2 merge or execution authorization is implied.
