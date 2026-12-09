@@ -63,6 +63,8 @@ plasma/
 
 The owner supplied an overlay of intended destinations and existing directories, not a final filesystem audit. Preserve the distinction between existing/merged, in progress/unmerged, original planned destinations, and other existing directories. Do not create empty folders or move code solely to match this tree. In particular, software/ is the existing shared distribution, not a confirmed retirement decision; cli/ is a planning destination and does not supersede the canonical utilities/plasmactl/ implementation. No new CLI or duplicate distribution.
 
+The tree above is the **Original Target** and stays as the planning record. The **Final Owner-approved Architecture** is this tree as amended by M2-DR-01–M2-DR-08; its approved retained paths and the actual repository tree are recorded under [M2 implementation status](#m2-implementation-status-gate-2-approved-2026-12-09).
+
 ## Original 12 CI domains
 
 | ID | Domain | Original target paths |
@@ -104,9 +106,9 @@ No hardware qualification is implied.
 | RAO-5A.1 | Controller Web/BFF, packaging and Demo isolation | #1656 merged |
 | RAO-5A.2 | Manager, Storage, Python Distribution and Product Mock isolation | #1660 merged (M1 closed) |
 | CBO-1A–1D | Component build trigger isolation, canonical PPU release producer, artifact cache/provenance, merged-PR CI evidence reuse | #1629, #1632, #1634, #1641 merged |
-| CBO-1E | Change Impact-Based CI Routing | #1653 Shadow Mode; reused for M2-08 (re-verified against main 0b1101fd2); not merged |
+| CBO-1E | Change Impact-Based CI Routing | #1653 Shadow Mode, delivered as M2-08; Gate 2 approved 2026-12-09 |
 | Catalog CI decoupling | Family qualification and aggregate admission CI decoupling | #1672 merged |
-| M2 | Remaining PS/PL/shared/CLI/native/build/tools and test organization | Gate 1 approved 2026-12-08; M2-01–09 implemented as stacked draft PRs #1653 → #1697 → #1699 → #1701 → #1700; not merged; status below |
+| M2 | Remaining PS/PL/shared/CLI/native/build/tools and test organization | Gate 1 approved 2026-12-08; technical acceptance PASS; Gate 2 approved 2026-12-09 for #1653 → #1697 → #1699 → #1701 → #1700; status below |
 
 References: [RAO-3A-3](https://github.com/physicslu/plasma/pull/1639), [RAO-4A](https://github.com/physicslu/plasma/pull/1640), [RAO-4B](https://github.com/physicslu/plasma/pull/1643), [RAO-5A.1](https://github.com/physicslu/plasma/pull/1656), [RAO-5A.2](https://github.com/physicslu/plasma/pull/1660), [CBO-1E](https://github.com/physicslu/plasma/pull/1653), [Catalog CI decoupling](https://github.com/physicslu/plasma/pull/1672), [CI/CD Validation Architecture](ci-cd-validation-architecture.md), [FPGA Development Guide](../development/fpga-development-guide.md).
 
@@ -133,35 +135,47 @@ References: [RAO-3A-3](https://github.com/physicslu/plasma/pull/1639), [RAO-4A](
 | M2-08 | CBO Finalization |
 | M2-09 | Final Architecture Audit |
 
-M2 Gate 1 was approved on 2026-12-08, and M2-DR-01 (PL platform directories) was Owner-approved the same day. CBO-1E #1653 is integrated into M2 as M2-08, and the #1647 backlog entry is superseded by it. After the M2 PRs are merged and accepted (Gate 2), the RAO/CBO project closes and moves to routine maintenance.
+M2 Gate 1 was approved on 2026-12-08. M2 Gate 2 and M2-DR-01–M2-DR-08 were Owner-approved on 2026-12-09. CBO-1E #1653 is integrated into M2 as M2-08, and the #1647 backlog entry is closed as superseded by it. RAO/CBO closes when all five M2 PRs are merged into `main`; the project then moves to routine maintenance. No M3 is planned.
 
 ## Resume and governance
 
 Before further RAO work, compare Original Target → current main → active approved PR → remaining gap. Record actual path, ownership, planned destination, migration status, dependencies, and acceptance evidence. Reuse existing Gate approvals and immutable evidence; obtain revised Gate 1 only for material scope changes. Do not expand #1660 to implement future destinations. Preserve APIs, installed namespaces, artifact and safety contracts, catalog independence, and the existing CBO policy. This planning record does not authorize merge, deployment or hardware operation.
 
-## M2 implementation status (2026-12-08)
+## M2 implementation status (Gate 2 approved 2026-12-09)
 
-Baseline: `main` 0b1101fd2 (M1 closed). Stacked draft PRs, merge order **#1653 → #1697 → #1699 → #1701 → #1700** (each PR is based on the previous branch; #1701 sits after #1699 because it edits the `ps/`-aware CI domain contract and before #1700 because the D09 projection and audit cover it). Each PR is a direct move (git rename, no compatibility wrapper); installed namespaces, artifact identities and safety contracts are unchanged. Nothing is merged, deployed or run on hardware.
+Baseline: `main` 0b1101fd2 (M1 closed). Stacked PRs, merge order **#1653 → #1697 → #1699 → #1701 → #1700** (each PR is based on the previous branch; #1701 sits after #1699 because it edits the `ps/`-aware CI domain contract and before #1700 because the D09 projection and audit cover it). Each PR is a direct move (git rename, no compatibility wrapper); installed namespaces, artifact identities and safety contracts are unchanged. The stack was synchronized with `main` bc2ad7cc7 (#1676) before acceptance; accepted combined candidate tree `f8cfa704f0c6fa18762838bbadf12012324521a3` (exact-HEAD CI: 75/75 workflow runs success; 180 check runs: 147 pass, 33 skip, 0 fail). Nothing is deployed or run on hardware.
+
+| Owner record (2026-12-09) | Status |
+| --- | --- |
+| M2 Gate 1 | APPROVED (2026-12-08) |
+| M2 technical acceptance | PASS |
+| M2 Gate 2 | APPROVED |
+| M2-DR-01–M2-DR-08 | OWNER APPROVED |
+| Vivado full build | NOT_RUN — Owner accepted (Vivado unavailable; generated XDC byte-identical, RTL simulation PASS) |
+| FPGA HIL | NOT_RUN — Owner accepted |
+| CBO-1E actual CI savings | NOT_VERIFIED — Owner accepted |
+| CBO-1E Shadow Mode | RETAINED; no active suppression |
+| RAO/CBO closure condition | All five M2 PRs merged into `main` |
 
 | ID | Status | Delivered by | Result / remaining gap |
 | --- | --- | --- | --- |
-| M2-01 PS Architecture Isolation | DONE (draft) | #1699 | 30 PS-only control-plane sources in `ps/{bootstrap,runtime,root,providers,utilities/install}`; installed flat layout unchanged; one resolver `control_plane_source()`; 10 sources retained in `scripts/` (M2-DR-04, M2-DR-05). |
-| M2-02 PL 7010/7020 Platform Isolation | DONE (draft) | #1701 | M2-DR-01 (Owner-approved). `pl/7010/constraints/` and `pl/7020/constraints/` hold the platform board profiles and the PYNQ-Z2 XDC files; shared RTL and parameterized projects unchanged. Generated XDC is byte-identical. Vivado build NOT_RUN locally (Vivado unavailable); no HIL. |
-| M2-03 Shared / Native / CLI | DONE by decision (no move) | this record | CLI: `utilities/plasmactl/` stays canonical (no `cli/`). Shared: `software/python/` stays the shared distribution. Native: `software/native/` is Engine identity input (M2-DR-04); a move needs an Engine rebuild, re-pin and Catalog re-lock outside M2. |
-| M2-04 Build Tools Consolidation | DONE (draft) | #1697 | `tools/build/{native,pl}`; CPython/OpenOCD recipes retained (M2-DR-04); Vivado host build retained for Path 2 (M2-DR-03). |
-| M2-05 Catalog / Test Infrastructure | DONE (draft) | #1697, this record | 15 Catalog tools in `catalog/tools/`; test infrastructure stays component-local (M2-DR-06). |
-| M2-06 Remaining Legacy Cleanup | DONE (draft) | #1697 | 9 compatibility wrappers and 4 dormant ICPN tools/tests whose only workflows CBO-1E archived are retired with resurrection guards; PERF-03R disposition M2-DR-07. |
-| M2-07 CI Domain Isolation | DONE (draft, shadow) | #1697, M2-07/09 PR | CBO-1E classifier follows the M1+M2 layout; D01–D12 projection per path (evidence only); stale CI routes fixed; three host-only jobs restored after the M1 Mock move. |
-| M2-08 CBO Finalization | DONE (draft, shadow) | #1653 | Archive list re-verified (218 archived, 0 executable references, 105 live); Shadow Mode only; no active suppression. Savings **NOT_VERIFIED** (5/5 historical replays full validation, measured saved 0 s). |
-| M2-09 Final Architecture Audit | DONE (draft) | #1700 | Gap matrix, final tree, D01–D12 mapping, retained paths and Decision Register below. |
+| M2-01 PS Architecture Isolation | PASS | #1699 | 30 PS-only control-plane sources in `ps/{bootstrap,runtime,root,providers,utilities/install}`; installed flat layout unchanged; one resolver `control_plane_source()`; 10 sources retained in `scripts/` (M2-DR-04, M2-DR-05). |
+| M2-02 PL 7010/7020 Platform Isolation | PASS | #1701 | M2-DR-01 (Owner-approved). `pl/7010/constraints/` and `pl/7020/constraints/` hold the platform board profiles and the PYNQ-Z2 XDC files; shared RTL and parameterized projects unchanged. Generated XDC is byte-identical. Vivado build NOT_RUN locally (Vivado unavailable); no HIL. |
+| M2-03 Shared / Native / CLI | PASS (by M2-DR-02/04; no move) | this record | CLI: `utilities/plasmactl/` stays canonical (no `cli/`). Shared: `software/python/` stays the shared distribution. Native: `software/native/` is Engine identity input (M2-DR-04); a move needs an Engine rebuild, re-pin and Catalog re-lock outside M2. |
+| M2-04 Build Tools Consolidation | PASS | #1697 | `tools/build/{native,pl}`; CPython/OpenOCD recipes retained (M2-DR-04); Vivado host build retained for Path 2 (M2-DR-03). |
+| M2-05 Catalog / Test Infrastructure | PASS | #1697, this record | 15 Catalog tools in `catalog/tools/`; test infrastructure stays component-local (M2-DR-06). |
+| M2-06 Remaining Legacy Cleanup | PASS | #1697 | 9 compatibility wrappers and 4 dormant ICPN tools/tests whose only workflows CBO-1E archived are retired with resurrection guards; PERF-03R disposition M2-DR-07. |
+| M2-07 CI Domain Isolation | PASS (shadow) | #1697, M2-07/09 PR | CBO-1E classifier follows the M1+M2 layout; D01–D12 projection per path (evidence only); stale CI routes fixed; three host-only jobs restored after the M1 Mock move. |
+| M2-08 CBO Finalization | PASS (shadow) | #1653 | Archive list re-verified (218 archived, 0 executable references, 105 live); Shadow Mode only; no active suppression. Savings **NOT_VERIFIED** (5/5 historical replays full validation, measured saved 0 s). |
+| M2-09 Final Architecture Audit | PASS | #1700 | Gap matrix, final tree, D01–D12 mapping, retained paths and Decision Register below. |
 
-### Gap matrix — original target vs. state after the M2 PRs
+### Gap matrix — Original Target vs. Final Owner-approved Architecture
 
 | Target | State | Disposition |
 | --- | --- | --- |
 | `controller/{web,bff,manager,storage,integration,packaging,utilities/install}` | Present (M1) | Complete |
 | `ps/{bootstrap,runtime,root,providers,utilities/install}` | Present (#1699) | Complete with retained sources (M2-DR-04/05) |
-| `pl/` shared + 7010/7020 platform directories | `pl/rtl`, `pl/projects`, `pl/sim`, `pl/verification`, `pl/tests` shared; `pl/7010/constraints`, `pl/7020/constraints` present (#1701) | Complete (M2-DR-01); Z2-only Vivado projects stay in `pl/projects/` (M2-DR-08, proposed) |
+| `pl/` shared + 7010/7020 platform directories | `pl/rtl`, `pl/projects`, `pl/sim`, `pl/verification`, `pl/tests` shared; `pl/7010/constraints`, `pl/7020/constraints` present (#1701) | Complete (M2-DR-01); Z2-only Vivado projects stay in `pl/projects/` (M2-DR-08) |
 | `shared/`, `cli/`, `native/` | Not created | By decision: `software/python`, `utilities/plasmactl`, `software/native` remain canonical (M2-03, M2-DR-02/04); no empty folders |
 | `firmware/` | Present (pre-M2, Blue Pill CDC) | Complete; unchanged by M2 |
 | `catalog/tools/` | Present (#1697) | Complete |
@@ -172,21 +186,20 @@ Baseline: `main` 0b1101fd2 (M1 closed). Stacked draft PRs, merge order **#1653 �
 
 ### Decision Register
 
-Only M2-DR-01 is an Owner decision. M2-DR-02 to M2-DR-08 are **Claude-proposed** dispositions with repository evidence. They are implemented as drafts and need Owner confirmation at Gate 2.
+All entries are **OWNER APPROVED** (M2-DR-01 on 2026-12-08, M2-DR-01–M2-DR-08 at M2 Gate 2 on 2026-12-09). Original-target paths that differ from these decisions are closed gaps, not outstanding RAO work.
 
 | ID | Decision | Evidence / consequence |
 | --- | --- | --- |
-| M2-DR-01 | **Owner-APPROVED 2026-12-08; IMPLEMENTED (#1701); VERIFIED (byte-identical XDC, PL tests, ownership guard).** `pl/7010/` (XC7Z010) and `pl/7020/` (XC7Z020) hold platform configuration only. Original analysis: | `pl/projects/multi-protocol-native/board_profiles.tcl` selects `z7-lite` (xc7z010clg400-1, 33.333333 MHz) and `pynq-z2` (xc7z020clg400-1, 50 MHz); RTL is shared in `pl/rtl/`; only `pl/constraints/pynq-z2/` exists. Options for the Owner: (A) per-platform directories holding constraints and board definitions under a name the Owner chooses, shared RTL unchanged; (B) keep the single parameterized project and record that as the platform isolation. Recommended: (A) with names taken from the Owner's original plan, because the original plan named platform-specific directories. |
+| M2-DR-01 | **OWNER APPROVED; IMPLEMENTED (#1701); VERIFIED (byte-identical XDC, PL tests, ownership guard).** `pl/7010/` (XC7Z010) and `pl/7020/` (XC7Z020) hold platform configuration only. Original analysis: | `pl/projects/multi-protocol-native/board_profiles.tcl` selects `z7-lite` (xc7z010clg400-1, 33.333333 MHz) and `pynq-z2` (xc7z020clg400-1, 50 MHz); RTL is shared in `pl/rtl/`; only `pl/constraints/pynq-z2/` exists. Options for the Owner: (A) per-platform directories holding constraints and board definitions under a name the Owner chooses, shared RTL unchanged; (B) keep the single parameterized project and record that as the platform isolation. Recommended: (A) with names taken from the Owner's original plan, because the original plan named platform-specific directories. |
 | M2-DR-02 | `utilities/plasmactl/` remains the one CLI; `software/python/` remains the shared distribution. | This document: `cli/` does not supersede the canonical CLI and `software/` is not a retirement decision; creating `cli/` or `shared/` would duplicate them. |
 | M2-DR-03 | Path 2 dispatcher-admitted or imported scripts stay in `scripts/`. | `plasma_development_dispatch.py` admits only `(scripts|pl|software)/` operator scripts, imports `plasma_vivado_host_build` and names `plasma_program.py`; #1694 owns that file. |
 | M2-DR-04 | Identity-bound inputs stay at their paths. | Engine `build_inputs_sha256` hashes the inject-script path, `software/native` and the recipe content; the CPython cache key hashes its recipe and helper; Engine inputs pin `scripts/z2/plasma_swd_site_admission.py`, and Catalog qualification source locks pin the Engine inputs file. IIC/SPI admissions import it as a sibling. |
 | M2-DR-05 | PS modules imported by name by Host tools stay in `scripts/`. | `ppu_unified_deployment`, `ppu_site_engine`, `ppu_asset_set`, `ppu_provider_contract`, `ppu_provider_options`, `ppu_owner_authorization`, `ppu_bootstrap_request_auth` (callers: `plasma_program`, `plasma_site2_admission_diagnose`, `ppu_deploy_api`, OPF bundle builders). Registered in `RETAINED_CONTROL_PLANE_SOURCES` and `migration.m2.retained_control_plane_sources`. |
 | M2-DR-06 | No top-level `tests/`. | Tests stay with their component (`controller/*/tests`, `software/python/tests`, `pl/tests`, `scripts/tests`); D12 covers all of them in the shadow projection. |
 | M2-DR-07 | PERF-03R benchmark is immutable evidence. | `docs/evidence/perf03r-dispatch/benchmark.py` (#1658, merged) measures a `--root` checkout of its pinned versions and predates the M1 layout; PERF-04-01 (#1671, merged) is the current delta. Re-measurement on current `main`: NOT_VERIFIED. |
+| M2-DR-08 | Z2-only Vivado projects stay in `pl/projects/`. | `pl/projects/z2-*` and `btled` are XC7Z020 projects, not board configuration. Their paths are cited by immutable HIL evidence (`docs/evidence/hil-pspl-0*`, `opp-common-hil-2026-11-29`, `pl/hil/releases/*`). M2-DR-01 limits platform directories to platform configuration. Moving them would also break those citations. |
 
-| M2-DR-08 | Z2-only Vivado projects stay in `pl/projects/` (proposed). | `pl/projects/z2-*` and `btled` are XC7Z020 projects, not board configuration. Their paths are cited by immutable HIL evidence (`docs/evidence/hil-pspl-0*`, `opp-common-hil-2026-11-29`, `pl/hil/releases/*`). M2-DR-01 limits platform directories to platform configuration. Moving them would also break those citations. |
-
-### Final directory tree (combined candidate #1700)
+### Actual repository tree (accepted combined candidate)
 
 ```text
 plasma/
@@ -225,7 +238,7 @@ plasma/
 
 Paths outside these (docs, workflows, root files) project to `UNMAPPED`. The projection is evidence only: Shadow Mode, no job is skipped, savings NOT_VERIFIED.
 
-### Retained paths
+### Approved retained paths (M2-DR-02–M2-DR-08)
 
 | Path | Reason |
 | --- | --- |
@@ -234,15 +247,15 @@ Paths outside these (docs, workflows, root files) project to `UNMAPPED`. The pro
 | `scripts/plasma_development_dispatch.py`, `plasma_program.py`, `plasma_vivado_host_build.py` and other Path 2 operator scripts | M2-DR-03: dispatcher admits `(scripts|pl|software)/`; #1694 owns the dispatcher |
 | `scripts/ci/inject-plasma-openocd5088-native.py`, `scripts/build-plasma-openocd.sh`, `scripts/openocd-runtime.py`, `scripts/build-z2-python-runtime.sh`, `scripts/z2-python-runtime.py`, `software/native/` | M2-DR-04: hashed into Engine/CPython identities |
 | Engineering-module-format and immutable Work Order scripts | `retained_in_scripts` in `.github/component-ownership.json` |
-| `pl/projects/z2-*`, `pl/projects/btled` | M2-DR-08 (proposed) |
+| `pl/projects/z2-*`, `pl/projects/btled` | M2-DR-08 |
 | `docs/evidence/perf03r-dispatch/` | M2-DR-07: immutable evidence |
 
 ### Related PR disposition
 
 | PR | Disposition |
 | --- | --- |
-| #1653 CBO-1E | Integrated as M2-08 (Shadow Mode). First PR in the M2 stack; open, draft, not merged by this task. |
-| #1647 CBO-1E backlog entry | Superseded by #1653/M2-08. Left open for the Owner to close; not modified. |
+| #1653 CBO-1E | Integrated as M2-08 (Shadow Mode). First PR of the M2 stack; Gate 2 approved. |
+| #1647 CBO-1E backlog entry | SUPERSEDED by #1653/M2-08; closed without merge after #1653 merges (Owner-approved). |
 | #1694 Deployment Architecture | Not modified. Its deployment decisions and dispatcher ownership are preserved (M2-DR-03). It is not in the M2 stack. |
 
 Follow-ups outside this record: after #1694 merges, AGENTS.md (SWPC-01) still names `scripts/plasma_*_host_build.py`; two of those builds now live in `tools/build/pl/`. #1647 (CBO-1E backlog entry, PLANNED) is superseded by #1653 and M2-08.
