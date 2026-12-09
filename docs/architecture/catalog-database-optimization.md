@@ -1,6 +1,6 @@
 # CDO-01: Catalog Database Optimization
 
-**Status:** Gate 1 proposal; baseline investigation started. No Product Runtime or schema change in this checkpoint.  
+**Status:** Gate 1 approved (2026-12-09); SQLite query cutover implemented in Draft #1721. Hosted acceptance pending.  
 **Baseline:** `29f0c97041f8e9a843c305ac12eef79fcff4dcf6` (`main`, 2026-12-09). Recheck main before implementation.  
 **Scope:** Controller Storage and the Manager-owned Product SQLite ICPN Selector. Independent of [CIDA-C #1720](https://github.com/physicslu/plasma/pull/1720); no dependency on an unmerged change. Preserve [Catalog Database v1](catalog-database-v1-data-only-publication.md), [CIDA-B](research-product-decoupling.md), and [ADR-0002](../adr/0002-openocd-software-qualified-catalog-visibility.md).
 
@@ -8,7 +8,7 @@
 
 The Console delegates search to Manager. The customer search endpoint calls `legacy_device_selector.search_response` → `read_selector_view` → `CatalogSqliteShadowRepository.read_active` → `_read_revision`. The repository fetches every row of the current revision, verifies digest and count, decodes Product record and qualification JSON, and builds a Python Catalog. Python then filters, ranks, limits and offsets the results. The official Profile-link lookup also derives a key set from the whole Catalog. This repeated work is on the request path, including for an exact-looking query. Catalog management has a separate official search handler that must be inventoried so a migrated UI does not retain a second full-load search path. Full export, publication, and recovery legitimately require full snapshots and are not this hot-path optimization.
 
-The current `catalog_records` schema already declares `UNIQUE (revision_sha256, vendor_key, icpn_key)`. D01 will verify whether the deployed SQLite schema uses that index for an explicit exact key lookup. A free-text `q=STM32F103C8T6` is a different contract: an exact hit is ranked first but longer matches must remain in the response and count. Do not silently replace free-text search with exact-only matching.
+The current `catalog_records` schema already declares `UNIQUE (revision_sha256, vendor_key, icpn_key)`. D01 confirmed the Product SQLite schema uses that index for an explicit exact key lookup. A free-text `q=STM32F103C8T6` is a different contract: an exact hit is ranked first but longer matches must remain in the response and count. Do not silently replace free-text search with exact-only matching.
 
 The 378.82 s documented in [CIDA-C CI](https://github.com/physicslu/plasma/actions/runs/48305599756/job/148309101401) is one full projection and multi-page parity test, not single-request time. Measure the old and new paths separately on the same fixture and machine before claiming an improvement. Do not restore the withdrawn Python Snapshot Cache experiment.
 
@@ -45,3 +45,35 @@ The existing Engineering Publisher created an isolated, verified Product artifac
 Use matched principal workloads and request limits; report explicit-key SQL separately from free-text API and HTTP end-to-end. Distinguish fresh-process/first request from warm runs and disclose OS cache handling. Take enough repeated samples for P50/P95/P99; report process Peak RSS and CPU with the measurement boundary. Initial proposed targets: warm explicit exact P95 ≤10 ms, representative general/page P95 ≤100 ms, no Python memory proportional to all records, no data or authority drift. Measure real inputs on the same machine and record target misses rather than adjusting requirements to manufacture PASS.
 
 **Outside this scope:** changes to #1720, manufacturer qualification/admission policy, OpenOCD Engine, PPU, FPGA, CBO, deployment, hardware and live database operations. No merge without Owner Gate 2. Follow the project Gate 1 process before edits to Product Runtime/schema.
+
+## Implementation and local evidence
+
+Implementation base: `bf7f6c57ff6e6c47820698b78483b864d4446b1f`. #1722 changed deployment/bootstrap only; the test Product artifact and CDO baseline data are unchanged. No #1720, schema, Catalog data, Engine, CBO, deployment or live database changes.
+
+- Customer Selector uses SQL ranking, token/substring matching, level filtering, counts and paging; only returned Product rows and relevant Customer Profiles are decoded. Management official exact uses the existing three-key index; its distinct management search preserves ordinal order. Full export, publication and recovery retain their complete snapshots.
+- A single Product read connection holds no Python row cache. Pin one read transaction, and retain only proof of the verified file/WAL generation, revision and level counts. First access, unrecognized change, and replacement invoke existing digest, schema and qualification checks. Compare file/WAL identity and connection-local `data_version` again before releasing results; reopen on a changed state. A concurrent valid WAL activation was tested. Outside-page tampering and atomic file replacement still return 503, and restoring verified data recovers service.
+- Local acceptance: all 23 Selector parity/availability/Profile tests (including new SQL and WAL/replacement cases), one additional concurrent activation test, and CI domain-boundary contract passed. Hosted exact-HEAD checks remain pending.
+
+### HTTP loopback, same verified 6,957-row artifact
+
+20 sequential warm HTTP requests per workload, per implementation; same cloud environment, Python 3.12, same test database and three unchanged full JSON responses. New process per implementation; first-request samples do not flush the OS filesystem cache.
+
+| Workload | P50 before → after | P95 before → after | P99 before → after |
+| --- | ---: | ---: | ---: |
+| Free-text exact-looking ICPN, 2 results | 674.08 → 56.63 ms | 753.17 → 59.94 ms | 799.74 → 60.73 ms |
+| Family page (121 matches, offset 7) | 654.99 → 57.53 ms | 699.40 → 62.33 ms | 702.67 → 62.57 ms |
+| Level-1 general search (122 matches) | 648.45 → 44.80 ms | 687.69 → 52.15 ms | 690.94 → 63.90 ms |
+
+First exact-looking request: 768.98 → 782.40 ms. That path still runs verification; no cold improvement claimed. First-through-warm process peak RSS: 152,732 → 147,388 KiB. CPU medians for the three workloads: 673.97 → 56.44 ms, 654.84 → 57.42 ms, 647.64 → 44.15 ms. No DB size change.
+
+### Synthetic query-engine scale (not a qualified Product artifact)
+
+Rows use synthetic names and minimal projections; no Registry, authority, Product trust validation or HTTP. Identical production query functions on the same SQLite schema; 50 exact and 3 general samples per size. General query used a low-selectivity substring scan (one match per thousand) and a 7-row page.
+
+| Rows | Explicit key median | Substring/page median | DB bytes |
+| --- | ---: | ---: | ---: |
+| 10,000 | 0.008 ms | 31.71 ms | 7,217,152 |
+| 100,000 | 0.008 ms | 305.56 ms | 72,163,328 |
+| 1,000,000 | 0.009 ms | 3,079.21 ms | 722,907,136 |
+
+Exact and page/total correctness passed at all scales. Arbitrary substring still scans the active revision; the 100 ms warm general target was met on the current real workload, not at 100K/1M. This query-only probe does not establish production activation at that scale. Keep the existing schema until a measured index design can preserve literal substring and ranking parity; do not mark this limitation as a performance pass.

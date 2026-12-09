@@ -55,6 +55,9 @@ export type ManagerBootstrapStatus = {
     device_id: string | null;
     device_match: boolean;
     device_authenticated: boolean;
+    /** Why the credential is (not) proven; UNAVAILABLE is a status read failure, never a rejection. */
+    authentication?: "NOT_PAIRED" | "PROVEN" | "REJECTED" | "UNAVAILABLE";
+    authentication_detail?: string;
     credential_persistence: string;
     updated_at: string | null;
     controller_generation?: number | null;

@@ -737,6 +737,7 @@ class ManagerRequest:
     def _handle_catalog_management(self, path: str, raw_query: str = "") -> None:
         from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository
         from plasma_web.device_catalog import DeviceCatalogIntegrityError
+        from plasma_web.catalog_sqlite_selector import resolve_catalog_icpn, search_official_management
         from urllib.parse import parse_qs
 
         configured = os.environ.get("PLASMA_CATALOG_SQLITE_DB", "")
@@ -767,18 +768,16 @@ class ManagerRequest:
             elif self.command == "GET" and action == "official":
                 params = parse_qs(raw_query)
                 vendor, icpn = params.get("vendor", [""])[0], params.get("icpn", [""])[0]
-                snapshot = repo.read_active()
-                record = snapshot.catalog.resolve(vendor, icpn)
-                if record is None:
+                match = resolve_catalog_icpn(configured, vendor, icpn)
+                if match is None:
                     raise DeviceCatalogIntegrityError("official exact ICPN not found")
-                result = {"record": asdict(record), "qualification": snapshot.qualifications[(vendor.casefold(), icpn.casefold())], "revision": snapshot.revision_sha256}
+                revision, record, qualification = match
+                result = {"record": asdict(record), "qualification": qualification, "revision": revision}
             elif self.command == "GET" and action == "search":
                 query = parse_qs(raw_query).get("q", [""])[0].strip().casefold()
                 if len(query) < 2 or len(query) > 128:
                     raise DeviceCatalogIntegrityError("search requires 2-128 characters")
-                snapshot = repo.read_active()
-                matches = [record for record in snapshot.catalog.records if query in (record.vendor + " " + record.identifier + " " + record.family).casefold()]
-                result = {"revision": snapshot.revision_sha256, "total_count": len(matches), "official": [{"vendor": record.vendor, "identifier": record.identifier, "family": record.family, "source": record.source_authority, "level": snapshot.qualifications.get((record.vendor.casefold(), record.identifier.casefold()), {}).get("catalog_level")} for record in matches[:100]]}
+                result = search_official_management(configured, query)
             elif self.command == "GET" and action == "export":
                 snapshot = repo.read_active()
                 result = {"local": repo.local_records(), "official": [{"record": asdict(record), "qualification": snapshot.qualifications.get((record.vendor.casefold(), record.identifier.casefold()))} for record in snapshot.catalog.records]}

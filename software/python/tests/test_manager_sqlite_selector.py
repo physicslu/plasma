@@ -455,3 +455,161 @@ def test_product_management_separates_local_and_engineering_authority(
     assert product.read_active().revision_sha256 == revision
     with sqlite3.connect(db) as conn:
         assert not conn.execute("SELECT 1 FROM sqlite_master WHERE name IN ('catalog_evidence','catalog_staging')").fetchall()
+
+
+def test_warm_sql_selector_only_decodes_returned_page(
+    source_qualified_database: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from plasma_web import catalog_sqlite_selector as storage
+
+    monkeypatch.setattr(storage, "_reads", storage._VerifiedProductReads())
+    monkeypatch.setenv(selector.SQLITE_SELECTOR_DB_ENV, str(source_qualified_database))
+    assert selector.warm()["3"] > 0
+
+    def cannot_load(*args, **kwargs):
+        raise AssertionError("warm SQL query must not load an entire revision")
+
+    monkeypatch.setattr(CatalogSqliteShadowRepository, "_read_revision", cannot_load)
+    original = storage._row
+    decoded = []
+
+    def track(*args):
+        row = original(*args)
+        decoded.append(row[0].identifier)
+        return row
+
+    monkeypatch.setattr(storage, "_row", track)
+    status, payload = selector.search_response("q=StM32F103C8T6&limit=1")
+    assert status == 200
+    assert payload["total_count"] >= 2
+    assert decoded == [entry["identifier"] for entry in payload["results"]]
+    assert decoded == ["STM32F103C8T6"]
+    exact = storage.resolve_catalog_icpn(str(source_qualified_database), "STMicroelectronics", decoded[0])
+    assert exact is not None
+    revision, part, qualification = exact
+    assert revision == payload["results"][0]["catalog"]["active_revision_sha256"]
+    assert part.identifier == "STM32F103C8T6"
+    assert qualification["execution_authorized"] is False
+    # Offsets outside SQLite's signed 64-bit integer range still return an
+    # empty page with the correct count, as the original Python slicing did.
+    status, far = selector.search_response(f"q=STM32F103C8T6&offset={2**80}")
+    assert status == 200
+    assert far["total_count"] == payload["total_count"] and far["results"] == []
+
+
+@pytest.mark.parametrize("query", ["sTm32\tF103", "QFN  32", "STM32%F103", "SAML_",
+                                   "NXP cortex", "STM32F103C8T6", "Kinetis", "", "ß"])
+def test_sql_ranked_tokens_and_literal_search_parity(
+    source_qualified_database: Path, monkeypatch: pytest.MonkeyPatch, query: str,
+) -> None:
+    from urllib.parse import urlencode
+
+    monkeypatch.setenv(selector.SQLITE_SELECTOR_DB_ENV, str(source_qualified_database))
+    source = product_snapshot()
+    levels = (1, 2, 3)
+    records, total = source.catalog.search_with_total(
+        query, limit=7, offset=3,
+        predicate=lambda r: source.qualifications[(r.vendor.casefold(), r.identifier.casefold())]["catalog_level"] in levels,
+    )
+    status, payload = selector.search_response(urlencode(dict(q=query, limit=7, offset=3)))
+    assert status == 200
+    assert payload["total_count"] == total
+    assert [(r["vendor"], r["identifier"]) for r in payload["results"]] == [
+        (r.vendor, r.identifier) for r in records
+    ]
+
+
+def test_warm_sql_selector_detects_unreturned_change_in_wal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextlib import closing
+
+    path = tmp_path / "warm-wal.sqlite3"
+    seed_product_catalog(path)
+    monkeypatch.setenv(selector.SQLITE_SELECTOR_DB_ENV, str(path))
+    with closing(sqlite3.connect(path)) as writer:
+        assert writer.execute("PRAGMA journal_mode=WAL").fetchone() == ("wal",)
+        assert selector.search_response("q=STM32F103C8T6")[0] == 200
+        inode = path.stat().st_ino
+        row = writer.execute(
+            "SELECT qualification_json FROM catalog_records WHERE ordinal=0"
+        ).fetchone()[0]
+        writer.execute("UPDATE catalog_records SET qualification_json='{}' WHERE ordinal=0")
+        writer.commit()
+        assert path.stat().st_ino == inode
+        code, payload = selector.search_response("q=STM32F103C8T6")
+        assert code == 503 and "results" not in payload
+        writer.execute("UPDATE catalog_records SET qualification_json=? WHERE ordinal=0", (row,))
+        writer.commit()
+        assert selector.search_response("q=STM32F103C8T6")[0] == 200
+
+
+def test_warm_sql_selector_revalidates_atomic_file_replacement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from shutil import copyfile
+
+    path = tmp_path / "live.sqlite3"
+    backup = tmp_path / "backup.sqlite3"
+    replacement = tmp_path / "replacement.sqlite3"
+    seed_product_catalog(path)
+    copyfile(path, backup)
+    monkeypatch.setenv(selector.SQLITE_SELECTOR_DB_ENV, str(path))
+    assert selector.search_response("q=STM32F103C8T6")[0] == 200
+    copyfile(path, replacement)
+    with sqlite3.connect(replacement) as writer:
+        writer.execute("UPDATE catalog_records SET qualification_json='{}' WHERE ordinal=0")
+    original_inode = path.stat().st_ino
+    replacement.replace(path)
+    assert path.stat().st_ino != original_inode
+    code, payload = selector.search_response("q=STM32F103C8T6")
+    assert code == 503 and "results" not in payload
+    backup.replace(path)
+    assert selector.search_response("q=STM32F103C8T6")[0] == 200
+
+
+def test_sql_selector_one_revision_when_a_wal_publication_commits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextlib import closing
+
+    from plasma_web import catalog_sqlite_selector as storage
+    from plasma_web.catalog_sqlite_repository import _encoded, _identity
+
+    path = tmp_path / "publish-wal.sqlite3"
+    old = seed_product_catalog(path)
+    source = product_snapshot()
+    token = "ATSAML"
+    removed = next(r for r in source.catalog.records
+                   if token.casefold() in r.identifier.casefold()
+                   and source.qualifications[_identity(r)]["catalog_level"] in (1, 2))
+    rows = [(*_identity(r), _encoded(asdict(r)), _encoded(source.qualifications[_identity(r)]))
+            for r in source.catalog.records if r != removed]
+    artifact = tmp_path / "approved-update.sqlite3"
+    repo = CatalogSqliteShadowRepository(path)
+    new = repo._write_product_artifact(artifact, repo._metadata(source.catalog), rows,
+                                       actor="selector-test", action="PRODUCT_SEED")
+    assert new != old
+    monkeypatch.setenv(selector.SQLITE_SELECTOR_DB_ENV, str(path))
+    with closing(sqlite3.connect(path)) as writer:
+        assert writer.execute("PRAGMA journal_mode=WAL").fetchone() == ("wal",)
+        status, before = selector.search_response("q=" + token)
+        assert status == 200 and before["total_count"] > 1
+        actual = storage._customer_results
+        installed = False
+
+        def publish_at_end(conn, revision, query):
+            nonlocal installed
+            if not installed:
+                assert revision == old
+                assert repo.install_product_revision(artifact, expected_revision=new,
+                                                     expected_parent=old, actor="selector-test") == new
+                installed = True
+            return actual(conn, revision, query)
+
+        monkeypatch.setattr(storage, "_customer_results", publish_at_end)
+        status, after = selector.search_response("q=" + token)
+        assert status == 200 and installed
+        assert after["total_count"] == before["total_count"] - 1
+        assert {row["catalog"]["active_revision_sha256"] for row in after["results"]} == {new}
+        assert after["catalog_size"] == before["catalog_size"] - 1
