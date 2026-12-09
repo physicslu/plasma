@@ -24,7 +24,9 @@ from .device_catalog import (
     get_default_device_catalog,
 )
 from .openocd_software_qualification import get_default_openocd_software_qualification_registry
-from .nxp_kl25_qualification import get_default_nxp_kl25_qualification_provider
+from .nxp_kl25_qualification import (
+    get_default_nxp_kl25_qualification_provider, get_default_nxp_kl25_source_only_provider,
+)
 from .stm32f0_qualification import get_default_stm32f0_qualification_provider
 from .stm32g0_qualification import get_default_stm32g0_qualification_provider
 from .stm32f4_qualification import get_default_stm32f4_qualification_provider
@@ -664,7 +666,7 @@ def get_default_programming_qualification_registry() -> ProgrammingQualification
     openocd = get_default_openocd_software_qualification_registry()
     if openocd is not None:
         providers.append(openocd)
-    nxp_kl25 = get_default_nxp_kl25_qualification_provider()
+    nxp_kl25 = get_default_nxp_kl25_source_only_provider() or get_default_nxp_kl25_qualification_provider()
     if nxp_kl25 is not None:
         providers.append(nxp_kl25)
     stm32f0 = get_default_stm32f0_qualification_provider()
