@@ -69,7 +69,7 @@ test("Platform Release update is registration-independent while preserving idle,
   assert.match(deployment, /parseSha256Sidecar/);
   assert.match(deployment, /sha256Hex/);
   assert.match(deployment, /Update PPU Platform Release/);
-  assert.match(deployment, /Bootstrap remains independently versioned and is not silently rewritten by this path/);
+  assert.match(deployment, /including its release-owned control plane/);
   assert.match(deployment, /Programming Logic, including FPGA bitstreams and ICPN-selected Python logic, is a separate lifecycle/);
   assert.doesNotMatch(deployment, /gateway_host/);
 });
@@ -157,4 +157,15 @@ test("Platform continuously observes Fleet and invalidates stale idle on failed 
   assert.match(page, /if \(readInFlight\.current\) return readInFlight\.current/);
   assert.match(page, /setFleet\(fleetResult\.status === "fulfilled" && registryResult\.status === "fulfilled" \? fleetResult\.value : null\)/);
   assert.match(page, /controller\.abort\(\)/);
+});
+
+
+test("Platform inventory projects authenticated target declaration without inferring hardware readiness", async () => {
+  const [deployment, api] = await Promise.all([source(files.deployment), source(files.api)]);
+  assert.match(api, /device_authenticated: boolean/);
+  assert.match(api, /target: \{ platform: string; board: string; fpga_part: string \} \| null/);
+  assert.match(deployment, /pairing\?\.paired === true && pairing\.device_match === true && pairing\.device_authenticated === true/);
+  assert.match(deployment, /const hardwareTarget = authenticatedIdentity \? bootstrap\?\.target \?\? null : null/);
+  assert.match(deployment, /not a measurement of fitted Site hardware/);
+  assert.match(deployment, /does not by itself prove running-service readiness or FPGA qualification/);
 });

@@ -124,6 +124,8 @@ export default function PpuRuntimeDeployment({
 
   const bootstrap = status?.bootstrap ?? null;
   const pairing = status?.pairing ?? null;
+  const authenticatedIdentity = pairing?.paired === true && pairing.device_match === true && pairing.device_authenticated === true;
+  const hardwareTarget = authenticatedIdentity ? bootstrap?.target ?? null : null;
   const runtime = bootstrap?.runtime ?? null;
   const deployment = bootstrap?.deployment ?? null;
   const observedDeployment = status ? deployment : lastDeployment;
@@ -359,7 +361,7 @@ export default function PpuRuntimeDeployment({
         </div>
       )}
       {notice && (
-        <div className="ppuPlatformAlert" data-tone="success" role="status">
+        <div className="ppuPlatformAlert" data-tone="neutral" role="status">
           <strong>Platform workflow updated</strong>
           <span>{notice}</span>
         </div>
@@ -414,10 +416,35 @@ export default function PpuRuntimeDeployment({
             <dd className="ppuPlatformMonoValue">{bootstrap?.identity.device_id ?? "Unavailable"}</dd>
           </div>
           <div className="ppuPlatformMetric">
+            <dt>Hardware Profile</dt>
+            <dd>{hardwareTarget ? "Authenticated device declaration" : "Not verified"}</dd>
+          </div>
+          <div className="ppuPlatformMetric">
+            <dt>Board</dt>
+            <dd>{hardwareTarget?.board ?? "Unknown"}</dd>
+          </div>
+          <div className="ppuPlatformMetric">
+            <dt>FPGA Part</dt>
+            <dd>{hardwareTarget?.fpga_part ?? "Unknown"}</dd>
+          </div>
+          <div className="ppuPlatformMetric">
+            <dt>Package Target</dt>
+            <dd>{hardwareTarget?.platform ?? "Unknown"}</dd>
+          </div>
+          <div className="ppuPlatformMetric">
+            <dt>Hardware Revision</dt>
+            <dd>{authenticatedIdentity ? bootstrap?.identity.hardware_revision ?? "Unknown" : "Unknown"}</dd>
+          </div>
+          <div className="ppuPlatformMetric">
+            <dt>Installed Runtime Target</dt>
+            <dd>{runtime?.target ?? "Unknown"}</dd>
+          </div>
+          <div className="ppuPlatformMetric">
             <dt>Maintenance Authorization</dt>
             <dd>{pairing?.paired && pairing.device_match ? "Paired" : "Required"}</dd>
           </div>
         </dl>
+        <p className="ppuPlatformSectionNote">Hardware Profile is the authenticated device-local target declaration, not a measurement of fitted Site hardware. Installed Runtime identity comes from the release manifest; it does not by itself prove running-service readiness or FPGA qualification.</p>
       </section>
 
       <div className="ppuPlatformActionGrid">
@@ -532,7 +559,7 @@ export default function PpuRuntimeDeployment({
           </button>
         </div>
         <p className="ppuPlatformSectionNote">
-          The current qualified update authority deploys the Runtime component through the installed Bootstrap and preserves existing rollback/recovery gates. Bootstrap remains independently versioned and is not silently rewritten by this path. Programming Logic, including FPGA bitstreams and ICPN-selected Python logic, is a separate lifecycle.
+          The current update authority deploys the verified PS Kit through the installed Bootstrap, including its release-owned control plane, and preserves existing rollback/recovery gates. Programming Logic, including FPGA bitstreams and ICPN-selected Python logic, is a separate lifecycle.
         </p>
       </section>
 

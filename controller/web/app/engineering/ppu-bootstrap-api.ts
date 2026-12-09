@@ -26,6 +26,7 @@ export type ManagerBootstrapStatus = {
     paired: boolean;
     device_id: string | null;
     device_match: boolean;
+    device_authenticated: boolean;
     credential_persistence: string;
     updated_at: string | null;
     controller_generation?: number | null;
@@ -46,6 +47,9 @@ export type ManagerBootstrapStatus = {
       hardware_revision: string | null;
     };
     runtime: BootstrapRuntimeStatus;
+    // The PPU's private root-provisioned declaration, not Linux uname or an
+    // uploaded package's target. Only a MAC-proven status authenticates it.
+    target: { platform: string; board: string; fpga_part: string } | null;
     fpga: {
       pl_version: string | null;
       pl_compatibility: string;
