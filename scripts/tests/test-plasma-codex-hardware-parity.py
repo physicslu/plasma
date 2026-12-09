@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-PATH = Path(__file__).resolve().parents[2] / "scripts/plasma-codex-hardware-parity.py"
+PATH = Path(__file__).resolve().parents[2] / "tools/engineering/provisioning/plasma-codex-hardware-parity.py"
 spec = importlib.util.spec_from_file_location("plasma_codex_hardware_parity", PATH)
 assert spec and spec.loader
 p = importlib.util.module_from_spec(spec)

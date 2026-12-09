@@ -8,7 +8,8 @@ on:
       - ".github/component-ownership.json"
       - ".github/validate-component-ownership.py"
       - "scripts/**"
-      - "tools/engineering/**"
+      - "tools/**"
+      - "catalog/tools/**"
       - "controller/packaging/tools/**"
       - "controller/utilities/install/**"
       - "demo/tools/**"
@@ -21,11 +22,11 @@ on:
       - "scripts/tests/test-adr0002-cross-vendor-discovery.py"
       - "scripts/tests/test-canonical-terminology-guard.py"
       - "scripts/tests/test-ci-domain-boundaries.py"
-      - "scripts/ci/validate-engine-qualification-evidence.py"
-      - "scripts/ci/device-catalog-trigger-governance.py"
-      - "scripts/ci/ppu-network-trigger.py"
-      - "scripts/ci/component-artifact-cache.py"
-      - "scripts/ci/merged-validation-evidence.py"
+      - "catalog/tools/validate-engine-qualification-evidence.py"
+      - "catalog/tools/device-catalog-trigger-governance.py"
+      - "tools/ci/ppu-network-trigger.py"
+      - "tools/ci/component-artifact-cache.py"
+      - "tools/ci/merged-validation-evidence.py"
       - "scripts/plasmactl"
       - "utilities/plasmactl/backends/plasmactl-z2-ps"
       - "utilities/plasmactl/backends/**"
@@ -78,7 +79,8 @@ on:
       - ".github/component-ownership.json"
       - ".github/validate-component-ownership.py"
       - "scripts/**"
-      - "tools/engineering/**"
+      - "tools/**"
+      - "catalog/tools/**"
       - "controller/packaging/tools/**"
       - "controller/utilities/install/**"
       - "demo/tools/**"
@@ -91,11 +93,11 @@ on:
       - "scripts/tests/test-adr0002-cross-vendor-discovery.py"
       - "scripts/tests/test-canonical-terminology-guard.py"
       - "scripts/tests/test-ci-domain-boundaries.py"
-      - "scripts/ci/validate-engine-qualification-evidence.py"
-      - "scripts/ci/device-catalog-trigger-governance.py"
-      - "scripts/ci/ppu-network-trigger.py"
-      - "scripts/ci/component-artifact-cache.py"
-      - "scripts/ci/merged-validation-evidence.py"
+      - "catalog/tools/validate-engine-qualification-evidence.py"
+      - "catalog/tools/device-catalog-trigger-governance.py"
+      - "tools/ci/ppu-network-trigger.py"
+      - "tools/ci/component-artifact-cache.py"
+      - "tools/ci/merged-validation-evidence.py"
       - "scripts/plasmactl"
       - "utilities/plasmactl/backends/plasmactl-z2-ps"
       - "utilities/plasmactl/backends/**"
@@ -224,11 +226,11 @@ jobs:
               ".github/ci-workstreams.json",
               ".github/device-catalog-ci-trigger-debt.json",
               "scripts/tests/test-ci-domain-boundaries.py",
-              "scripts/ci/validate-engine-qualification-evidence.py",
-              "scripts/ci/device-catalog-trigger-governance.py",
-              "scripts/ci/ppu-network-trigger.py",
-              "scripts/ci/component-artifact-cache.py",
-              "scripts/ci/merged-validation-evidence.py",
+              "catalog/tools/validate-engine-qualification-evidence.py",
+              "catalog/tools/device-catalog-trigger-governance.py",
+              "tools/ci/ppu-network-trigger.py",
+              "tools/ci/component-artifact-cache.py",
+              "tools/ci/merged-validation-evidence.py",
               ".github/workflows/control-station-runtime.yml",
               ".github/workflows/render-public-browser.yml",
               ".github/workflows/mock-cd.yml",
@@ -269,7 +271,7 @@ jobs:
           )
 
           component_ownership = any(
-              path.startswith(("scripts/", "tools/engineering/", "controller/packaging/tools/",
+              path.startswith(("scripts/", "tools/", "catalog/tools/", "controller/packaging/tools/",
                                "controller/utilities/install/", "demo/tools/")) or path in {
                   ".github/component-ownership.json",
                   ".github/validate-component-ownership.py",
@@ -287,7 +289,6 @@ jobs:
               "scripts/tests/test-local-ai-harness.sh",
               "specs/engineering-dispatch/development-tasks-v1.json",
               "scripts/tests/test_plasma_development_dispatch.py",
-              "scripts/local-ai-harness",
               "tools/engineering/local-ai/local-ai-harness",
               "scripts/plasma_path3_session_resume_probe.py",
               "tools/engineering/experiments/plasma_path3_session_resume_probe.py",
@@ -329,7 +330,7 @@ jobs:
           IMPACT_BRANCH: ${{ github.base_ref || github.ref_name }}
           IMPACT_ACTION: ${{ github.event.action }}
         run: |
-          python3 scripts/ci/merged-validation-evidence.py inventory "$RUNNER_TEMP/cbo-shadow-inventory.json"
+          python3 tools/ci/merged-validation-evidence.py inventory "$RUNNER_TEMP/cbo-shadow-inventory.json"
           args=()
           if [[ "$IMPACT_REGRESSION" == true ]]; then
             python3 .github/cbo-impact-shadow.py --self-test
@@ -400,7 +401,7 @@ jobs:
       - name: Lock Device Catalog / AI research / software CI boundaries
         run: python scripts/tests/test-ci-domain-boundaries.py
       - name: Record complete CBO workflow routing inventory
-        run: python3 scripts/ci/merged-validation-evidence.py inventory "$RUNNER_TEMP/cbo-ci-inventory.json"
+        run: python3 tools/ci/merged-validation-evidence.py inventory "$RUNNER_TEMP/cbo-ci-inventory.json"
       - name: Upload CBO workflow routing inventory
         uses: actions/upload-artifact@v4
         with:
@@ -409,11 +410,11 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Self-test PPU network heavy-gate routing
-        run: python scripts/ci/ppu-network-trigger.py --self-test
+        run: python tools/ci/ppu-network-trigger.py --self-test
       - name: Enforce Device Catalog CI trigger governance
         env:
           PLASMA_CI_GOVERNANCE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: python scripts/ci/device-catalog-trigger-governance.py
+        run: python catalog/tools/device-catalog-trigger-governance.py
 
   component-ownership:
     needs: route-contracts

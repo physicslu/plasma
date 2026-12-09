@@ -8,13 +8,13 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[3]
-SCRIPT = ROOT / "scripts" / "ppu-network-phase1-acceptance.py"
+SCRIPT = ROOT / "tools/qualification/ppu-network-phase1-acceptance.py"
 SPEC = importlib.util.spec_from_file_location("ppu_network_phase1_acceptance", SCRIPT)
 assert SPEC and SPEC.loader
 acceptance = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(acceptance)
 
-PHASE2_SCRIPT = ROOT / "scripts" / "ppu-network-phase2-acceptance.py"
+PHASE2_SCRIPT = ROOT / "tools/qualification/ppu-network-phase2-acceptance.py"
 PHASE2_SPEC = importlib.util.spec_from_file_location("ppu_network_phase2_acceptance", PHASE2_SCRIPT)
 assert PHASE2_SPEC and PHASE2_SPEC.loader
 phase2_acceptance = importlib.util.module_from_spec(PHASE2_SPEC)

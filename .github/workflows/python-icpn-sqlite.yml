@@ -28,9 +28,9 @@ on:
       - "software/python/plasma_web/stm32f103_low_density_candidate.py"
       - "release/plasma-openocd-engine.json"
       - "release/plasma-openocd-engine-artifacts.json"
-      - "scripts/ci/validate-engine-qualification-evidence.py"
-      - "scripts/ci/component-artifact-cache.py"
-      - "scripts/ci/merged-validation-evidence.py"
+      - "catalog/tools/validate-engine-qualification-evidence.py"
+      - "tools/ci/component-artifact-cache.py"
+      - "tools/ci/merged-validation-evidence.py"
       - "controller/packaging/tools/control-station-runtime.py"
       - "release/openocd-qualification/**"
       - "release/physical-compatibility/**"
@@ -86,9 +86,9 @@ on:
       - "software/python/plasma_web/stm32f103_low_density_candidate.py"
       - "release/plasma-openocd-engine.json"
       - "release/plasma-openocd-engine-artifacts.json"
-      - "scripts/ci/validate-engine-qualification-evidence.py"
-      - "scripts/ci/component-artifact-cache.py"
-      - "scripts/ci/merged-validation-evidence.py"
+      - "catalog/tools/validate-engine-qualification-evidence.py"
+      - "tools/ci/component-artifact-cache.py"
+      - "tools/ci/merged-validation-evidence.py"
       - "controller/packaging/tools/control-station-runtime.py"
       - "release/openocd-qualification/**"
       - "release/physical-compatibility/**"
@@ -146,7 +146,7 @@ jobs:
       - name: Install Python tests
         run: python -m pip install -e "./software/python[dev]"
       - name: Validate reusable SHA-pinned Engine evidence
-        run: python scripts/ci/validate-engine-qualification-evidence.py
+        run: python catalog/tools/validate-engine-qualification-evidence.py
       - name: Verify merged PR validation evidence and promote exact Catalog payload
         id: promotion
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == 1
@@ -155,7 +155,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mode="$(python scripts/ci/component-artifact-cache.py promote-component --component icpn-catalog \
+          mode="$(python tools/ci/component-artifact-cache.py promote-component --component icpn-catalog \
             --payload "$RUNNER_TEMP/catalog-component" --receipt "$RUNNER_TEMP/catalog-component-receipt.json" \
             --sealed "$RUNNER_TEMP/catalog-component-sealed")"
           [[ "$mode" == PROMOTED || "$mode" == MISS ]]
@@ -177,7 +177,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mode="$(python scripts/ci/component-artifact-cache.py restore --component icpn-catalog \
+          mode="$(python tools/ci/component-artifact-cache.py restore --component icpn-catalog \
             --payload "$RUNNER_TEMP/catalog-component" --receipt "$RUNNER_TEMP/catalog-component-receipt.json")"
           [[ "$mode" == HIT || "$mode" == MISS ]]
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
@@ -192,7 +192,7 @@ jobs:
           payload="$RUNNER_TEMP/catalog-component"
           mkdir "$payload"
           python controller/packaging/tools/control-station-runtime.py publish-catalog --output "$payload/product.sqlite3" > "$payload/product-revision.json"
-          python scripts/ci/component-artifact-cache.py seal --component icpn-catalog \
+          python tools/ci/component-artifact-cache.py seal --component icpn-catalog \
             --payload "$payload" --receipt "$RUNNER_TEMP/catalog-component-receipt.json" \
             --sealed "$RUNNER_TEMP/catalog-component-sealed"
           key="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["build_inputs_sha256"])' "$RUNNER_TEMP/catalog-component-receipt.json")"
@@ -252,7 +252,7 @@ jobs:
           python - <<'PY'
           import importlib.util, json, os, sys
           from pathlib import Path
-          spec = importlib.util.spec_from_file_location("catalog_cache_fixture", "scripts/ci/component-artifact-cache.py")
+          spec = importlib.util.spec_from_file_location("catalog_cache_fixture", "tools/ci/component-artifact-cache.py")
           cache = importlib.util.module_from_spec(spec)
           sys.modules[spec.name] = cache
           spec.loader.exec_module(cache)
@@ -287,7 +287,7 @@ jobs:
           python - <<'PY'
           import importlib.util, json, os, subprocess, sys, tempfile
           from pathlib import Path
-          spec = importlib.util.spec_from_file_location("catalog_key_regression", "scripts/ci/component-artifact-cache.py")
+          spec = importlib.util.spec_from_file_location("catalog_key_regression", "tools/ci/component-artifact-cache.py")
           cache = importlib.util.module_from_spec(spec)
           sys.modules[spec.name] = cache
           spec.loader.exec_module(cache)
@@ -324,7 +324,7 @@ jobs:
           PY
 
       - name: Verify product Catalog snapshot and retain original provenance
-        run: python scripts/ci/component-artifact-cache.py verify --component icpn-catalog --payload "$RUNNER_TEMP/catalog-component"
+        run: python tools/ci/component-artifact-cache.py verify --component icpn-catalog --payload "$RUNNER_TEMP/catalog-component"
 
       - name: Upload Catalog component evidence
         uses: actions/upload-artifact@v4
@@ -362,7 +362,7 @@ jobs:
           retention-days: 14
       - name: Record exact validation evidence
         if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
-        run: python3 scripts/ci/merged-validation-evidence.py record "$RUNNER_TEMP/validation.json"
+        run: python3 tools/ci/merged-validation-evidence.py record "$RUNNER_TEMP/validation.json"
       - name: Upload exact validation evidence
         if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
         uses: actions/upload-artifact@v4

@@ -28,7 +28,7 @@ from plasma_interfaces.linux_mmio import LinuxMMIO, MMIOError, MMIOClosed
 from plasma_interfaces.native_bluepill_word_port import NativeBluepillWordPort
 
 REPO = Path(__file__).resolve().parents[3]
-BUILDER = REPO / "scripts/build-native-bluepill-wordport.sh"
+BUILDER = REPO / "tools/build/native/build-native-bluepill-wordport.sh"
 
 
 class NativeBridgeHost(unittest.TestCase):

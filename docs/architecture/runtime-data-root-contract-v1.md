@@ -20,7 +20,7 @@
 
 ## 二、CI 的客觀涵蓋範圍
 
-`scripts/ci/runtime-data-root-contract.py` 使用 Python AST（不是 grep 字串）掃描所有 `software/python/plasma_*` 目錄下的 `*.py`：
+`tools/ci/runtime-data-root-contract.py` 使用 Python AST（不是 grep 字串）掃描所有 `software/python/plasma_*` 目錄下的 `*.py`：
 
 1. **新模組直接引用 `__file__` 一律拒絕**（包括 `Path(__file__).resolve().parents[3]`、`Path(__file__).parent`、`os.path.dirname(__file__)`）。若要定位 package-local assets，改用 `importlib.resources`。
 2. **兩個歷史開發環境例外被精確鎖定**：`plasma_core/ic_support.py::_repository_root` 與 `plasma_web/device_catalog.py::_repository_root`。各最多一次直接引用 `__file__`，且只能回傳既有 `Path(__file__).resolve().parents[3]`。這是需日後縮減的技術債，不允許再增加第三個例外。
@@ -33,8 +33,8 @@
 ## 三、CI / 手動重現
 
 ```bash
-python scripts/ci/runtime-data-root-contract.py --self-test
-python scripts/ci/runtime-data-root-contract.py
+python tools/ci/runtime-data-root-contract.py --self-test
+python tools/ci/runtime-data-root-contract.py
 ```
 
 使用 CI 假資料把新的 `Path(__file__).resolve().parents[3]` 寫入 `software/python/plasma_web/my_new_loader.py` 應回傳非零狀態，且錯誤訊息含檔案與行號；使用 `default_runtime_evidence_root()`、`default_ic_support_root()` 與 `importlib.resources` 則不觸發本類型檢查。

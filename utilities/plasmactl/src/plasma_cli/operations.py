@@ -112,13 +112,17 @@ def bootstrap_sites(profile: str, args: list[str]) -> int:
     return _run(["bash", str(backend("swpc-z2like-bootstrap"))])
 
 
+HIL_HARNESS = "tools/engineering/diagnostics/plasma_engineering_hil.py"
+
+
 def hil_programming(args: list[str]) -> int:
     """SWPC engineering Blue Pill A/B + USB CDC harness (retained, separate)."""
-    # The harness is a checkout tool in scripts/, next to the launcher (not a backend).
+    # The harness is a checkout engineering tool resolved from the launcher's
+    # repository root (scripts/plasmactl), not a backend and not shipped in kits.
     launcher = os.environ.get("PLASMACTL_WRAPPER")
     if not launcher:
         raise OperationError("hil programming requires a PLASMA checkout launcher")
-    script = Path(launcher).parent / "plasma_engineering_hil.py"
+    script = Path(launcher).parent.parent / HIL_HARNESS
     if not script.is_file():
         raise OperationError(f"hil programming harness is missing: {script}")
     os.execvp("python3", ["python3", str(script), *args])

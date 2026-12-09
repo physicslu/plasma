@@ -35,7 +35,7 @@ SELECTOR_MODULE = "plasma_web.legacy_device_selector"
 
 
 def _load_script(name: str, filename: str):
-    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / filename)
+    spec = importlib.util.spec_from_file_location(name, ROOT / (filename if "/" in filename else "scripts/" + filename))
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -210,7 +210,7 @@ def _free_port() -> int:
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux process runtime")
 def test_packaged_runtime_gateway_health_passes_without_catalog(tmp_path: Path):
-    acceptance = _load_script("ppu_armv7_acceptance_pr_c1", "ppu-armv7-runtime-acceptance.py")
+    acceptance = _load_script("ppu_armv7_acceptance_pr_c1", "tools/qualification/ppu-armv7-runtime-acceptance.py")
     runtime_dir = tmp_path / "runtime"
     packaging.build_runtime(repo_root=ROOT, output_dir=runtime_dir)
     assert not (runtime_dir / "data").exists()

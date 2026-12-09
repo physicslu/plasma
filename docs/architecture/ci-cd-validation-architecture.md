@@ -182,7 +182,7 @@ PPU and Z2 gates own risks such as:
 - PPU networking acceptance;
 - release artifact integrity.
 
-Within the PPU release gate, **packaging/runtime qualification and heavy network qualification are separate risk surfaces**. A change can legitimately alter the packaged PPU payload without changing network commissioning semantics. The PPU release workflow therefore keeps package construction and ARMv7 runtime acceptance active for real packaged-runtime changes, while Network Phase 1/2, Virtual PPU Network Lab and Static IPv4 fault/repeatability gates are additionally routed by `scripts/ci/ppu-network-trigger.py`.
+Within the PPU release gate, **packaging/runtime qualification and heavy network qualification are separate risk surfaces**. A change can legitimately alter the packaged PPU payload without changing network commissioning semantics. The PPU release workflow therefore keeps package construction and ARMv7 runtime acceptance active for real packaged-runtime changes, while Network Phase 1/2, Virtual PPU Network Lab and Static IPv4 fault/repeatability gates are additionally routed by `tools/ci/ppu-network-trigger.py`.
 
 The routing contract is deliberately fail-closed for foundational PPU/network code and fail-open only for reviewed non-network surfaces. For example, `software/python/plasma_web/openocd_software_qualification.py` and `release/openocd-qualification/**` can change the packaged OpenOCD qualification projection and therefore still require the normal PPU package/runtime gate, but they do **not** by themselves justify Static IPv4 or privilege-parity acceptance.
 
@@ -527,7 +527,7 @@ implementations are physically relocated; actual acceptance remains required.
 
 ### RAO-5A — Controller LOC measurement across source moves
 
-The existing `scripts/controller-source-loc.py` inventory now reports method
+The existing `tools/diagnostics/controller-source-loc.py` inventory now reports method
 version 2: classify historical `software/web` and current `controller/web`
 paths equivalently, count relocated BFF, integration and Demo deployment tests,
 and recognize old/new packaging and installer roots. Read each original Git

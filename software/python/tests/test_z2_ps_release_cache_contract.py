@@ -5,7 +5,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "z2-ps-release.yml"
-BUILD_RECIPE = REPO_ROOT / "scripts" / "build-z2-python-runtime.sh"
+BUILD_RECIPE = REPO_ROOT / "scripts/build-z2-python-runtime.sh"
 
 
 def workflow_text() -> str:

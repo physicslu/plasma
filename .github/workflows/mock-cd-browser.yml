@@ -4,7 +4,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/mock-cd-browser.yml"
-      - "scripts/ci/merged-validation-evidence.py"
+      - "tools/ci/merged-validation-evidence.py"
       - "demo/tools/mock-cd.py"
       - "demo/tools/mock-cd-browser-stack.py"
       # Built-in Mock PPU: its PPU control plane and the committed Mock Route.
@@ -36,7 +36,7 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/mock-cd-browser.yml"
-      - "scripts/ci/merged-validation-evidence.py"
+      - "tools/ci/merged-validation-evidence.py"
       - "demo/tools/mock-cd.py"
       - "demo/tools/mock-cd-browser-stack.py"
       # Built-in Mock PPU: its PPU control plane and the committed Mock Route.

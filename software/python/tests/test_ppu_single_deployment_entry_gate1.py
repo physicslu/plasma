@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[3]
 
 
 def _load(name: str, filename: str):
-    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / filename)
+    spec = importlib.util.spec_from_file_location(name, ROOT / (filename if "/" in filename else "scripts/" + filename))
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
@@ -436,7 +436,7 @@ def test_api_worker_requires_recovery_on_unreconciled_result(tmp_path: Path, fai
 # --- #1433 transition: verified pre-install refusal and old-Bootstrap kit compat ---
 
 kit_tool = _load("ppu_bootstrap_kit_preinstall_gate1", "ppu-bootstrap-kit.py")
-recovery = _load("ppu_bootstrap_preinstall_recovery_gate1", "ppu-bootstrap-preinstall-recovery.py")
+recovery = _load("ppu_bootstrap_preinstall_recovery_gate1", "tools/diagnostics/target/ppu-bootstrap-preinstall-recovery.py")
 LEGACY_CORE_COMMIT = "783102b9e5521bbced4be4fb1f3f494bdcab299c"
 LEGACY_CORE_SHA256 = "8613b3a14c0854f08c9dc69f4cd68b098deb75f2eda36f159356bddf8a18e515"
 

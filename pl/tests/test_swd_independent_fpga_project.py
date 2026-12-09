@@ -108,7 +108,7 @@ def test_only_off_normal_modes_and_no_debug_registers_or_pin_drivers():
 
 def test_offchip_swd_timing_signoff_cannot_be_inferred_from_internal_wns():
     verifier = (PROJECT / "verify_hwh.py").read_text()
-    wrapper = (PL.parent / "scripts/plasma_swd_host_build.py").read_text()
+    wrapper = (PL.parent / "tools/build/pl/plasma_swd_host_build.py").read_text()
     assert 'external_swd_io_timing' in verifier
     assert 'external_io_timing_qualified": False' in verifier
     assert 'external_swd_io_timing' in wrapper
