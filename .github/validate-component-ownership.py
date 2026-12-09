@@ -168,23 +168,33 @@ def main():
     required = {p for p in closure if p.startswith(("scripts/", "ps/"))} | ps_kit_sources() | controller_sources() | {admission}
     check(data, tracked, required)
     catalog = data["catalog_python_boundary"]
-    require(data["components"][catalog["component"]]["shipment_policy"] == "not-product",
-            "Catalog engineering sources must not ship")
+    # Research/Qualification is a separate physical source root, never a
+    # Product package: every Research component is not-product and lives
+    # under the root; Product Catalog storage stays a product component.
+    root = catalog["research_root"]
+    for component in catalog["research_components"]:
+        group = data["components"][component]
+        require(group["shipment_policy"] == "not-product" and group["owner"] == "catalog" and
+                (group["destination"] == root or group["destination"].startswith(root + "/")),
+                "Research component must be a not-product catalog/ source: " + component)
+    require(catalog["component"] in catalog["research_components"], "Catalog boundary component unknown")
+    storage = data["components"][catalog["product_storage_component"]]
+    require(storage["shipment_policy"] == "product-capable" and storage["destination"] == "controller/storage/src",
+            "Product Catalog storage must remain a Controller product component")
     wheel_path, wheel_name = catalog["authority"].split(":")
     ppu_path, ppu_name = catalog["ppu_authority"].split(":")
-    wheel = literal(wheel_name, text(wheel_path))
+    require(literal(wheel_name, text(wheel_path)) == root,
+            "Controller wheel Research exclusion must name the Research root package")
+    require(not (ROOT / root / "__init__.py").exists() and (ROOT / root / "qualification").is_dir()
+            and (ROOT / root / "research").is_dir(), "Research root layout changed")
     ppu = literal(ppu_name, text(ppu_path))
-    require(len(wheel) == len(set(wheel)) and set(wheel) <= set(ppu),
-            "Catalog engineering ownership must exclude both product artifacts")
-    for name in wheel:
-        require((ROOT / catalog["source_root"] / name).is_file(), "missing engineering source: " + name)
-    require({"plasma_web/catalog_engineering_repository.py", "plasma_web/catalog_engineering_display.py",
-             "plasma_web/stm32g4_qualification.py"} <= set(wheel),
-            "Catalog engineering implementations lack ownership")
+    require(len(ppu) == len(set(ppu)) and all((ROOT / "software/python" / name).is_file() or
+                                               (ROOT / "controller/storage/src" / name).is_file() for name in ppu),
+            "PPU Controller-only Catalog exclusions must name existing Product modules")
+    require(not any(name.split("/", 1)[0] == root for name in ppu), "PPU exclusions must not list Research")
     for child in ("catalog_product_projection", "catalog_sqlite_selector", "catalog_sqlite_repository"):
         module = "plasma_web/" + child
-        require(module + "/__init__.py" not in wheel and
-                module + "/__init__.py" in ppu and
+        require(module + "/__init__.py" in ppu and
                 (ROOT / "controller/storage/src" / module / "__init__.py").is_file() and
                 not (ROOT / "software/python" / (module + ".py")).exists(),
                 "product Catalog validation must remain in Controller: " + module)

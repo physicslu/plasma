@@ -151,7 +151,7 @@ def self_test():
     for family in FAMILIES:
         for evidence_path in FAMILY_EVIDENCE[family]:
             assert select(m, m, [evidence_path])["staging"] == [family]
-            assert select(m, m, [evidence_path, "software/python/plasma_web/programming_qualification.py"])["staging"] == list(FAMILIES)
+            assert select(m, m, [evidence_path, "catalog/qualification/programming_qualification.py"])["staging"] == list(FAMILIES)
     assert select(m, m, [*FAMILY_EVIDENCE["STM32F3"], *FAMILY_EVIDENCE["STM32G4"]])["staging"] == ["STM32F3", "STM32G4"]
     # An H7-only delta cannot silently disappear before H7 is activated.
     if "STM32H7" not in FAMILIES:
@@ -229,7 +229,7 @@ def self_test():
 PROJECTION = r"""
 import json
 from plasma_web.device_catalog import get_default_device_catalog
-from plasma_web.programming_qualification import get_default_programming_qualification_registry
+from catalog.qualification.programming_qualification import get_default_programming_qualification_registry
 catalog = get_default_device_catalog()
 registry = get_default_programming_qualification_registry()
 rows = []

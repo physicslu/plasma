@@ -4,8 +4,8 @@ on:
   pull_request:
     paths:
       - '.github/workflows/device-catalog-backend-provenance-v1.yml'
-      - 'software/python/plasma_web/backend_provenance.py'
-      - 'software/python/tests/test_icpn_backend_provenance_v1.py'
+      - 'catalog/qualification/backend_provenance.py'
+      - 'catalog/tests/test_icpn_backend_provenance_v1.py'
       - 'catalog/tools/device-catalog-backend-provenance.py'
       - 'release/plasma-openocd-engine.json'
       - 'data/device-catalog/research/st-h5-c5-runtime-gap-v1.json'
@@ -14,8 +14,8 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/device-catalog-backend-provenance-v1.yml'
-      - 'software/python/plasma_web/backend_provenance.py'
-      - 'software/python/tests/test_icpn_backend_provenance_v1.py'
+      - 'catalog/qualification/backend_provenance.py'
+      - 'catalog/tests/test_icpn_backend_provenance_v1.py'
       - 'catalog/tools/device-catalog-backend-provenance.py'
       - 'release/plasma-openocd-engine.json'
       - 'data/device-catalog/research/st-h5-c5-runtime-gap-v1.json'
@@ -35,10 +35,10 @@ jobs:
         run: python3 catalog/tools/device-catalog-production-invariants.py
       - name: Verify provenance attribution, negative tests and content hashes
         env:
-          PYTHONPATH: software/python:controller/storage/src
+          PYTHONPATH: .:software/python:controller/storage/src
         run: |
           set -euo pipefail
-          python3 -m unittest discover -s software/python/tests -p 'test_icpn_backend_provenance_v1.py' -v
+          python3 -m unittest discover -s catalog/tests -p 'test_icpn_backend_provenance_v1.py' -v
           python3 catalog/tools/device-catalog-backend-provenance.py \
             --out-dir "$RUNNER_TEMP/icpn-backend-provenance"
           python3 catalog/tools/device-catalog-backend-provenance.py \

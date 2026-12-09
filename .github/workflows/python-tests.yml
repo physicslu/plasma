@@ -42,17 +42,8 @@ on:
       - "!software/python/docs/**"
       # Match the dedicated ICPN suite in conftest.py; retain the mixed
       # packaging/ICPN test_manager_device_selector.py and all shared source.
-      - "!software/python/tests/test_catalog_*.py"
       - "!software/python/tests/test_device_catalog*.py"
-      - "!software/python/tests/test_ic_selector_*.py"
-      - "!software/python/tests/test_icpn_*.py"
       - "!software/python/tests/test_manager_sqlite_selector.py"
-      - "!software/python/tests/test_manufacturer_device_basic.py"
-      - "!software/python/tests/test_microchip_*.py"
-      - "!software/python/tests/test_nxp_*.py"
-      - "!software/python/tests/test_programming_qualification.py"
-      - "!software/python/tests/test_route_evidence_admission.py"
-      - "!software/python/tests/test_physical_compatibility_l3.py"
       - "scripts/plasmactl"
       - "utilities/plasmactl/backends/plasmactl-local-control-station"
       - "scripts/plasma_cs_deploy_preflight.py"
@@ -114,17 +105,8 @@ on:
       - "!software/python/docs/**"
       # Match the dedicated ICPN suite in conftest.py; retain the mixed
       # packaging/ICPN test_manager_device_selector.py and all shared source.
-      - "!software/python/tests/test_catalog_*.py"
       - "!software/python/tests/test_device_catalog*.py"
-      - "!software/python/tests/test_ic_selector_*.py"
-      - "!software/python/tests/test_icpn_*.py"
       - "!software/python/tests/test_manager_sqlite_selector.py"
-      - "!software/python/tests/test_manufacturer_device_basic.py"
-      - "!software/python/tests/test_microchip_*.py"
-      - "!software/python/tests/test_nxp_*.py"
-      - "!software/python/tests/test_programming_qualification.py"
-      - "!software/python/tests/test_route_evidence_admission.py"
-      - "!software/python/tests/test_physical_compatibility_l3.py"
       - "scripts/plasmactl"
       - "utilities/plasmactl/backends/plasmactl-local-control-station"
       - "scripts/plasma_cs_deploy_preflight.py"
@@ -362,6 +344,26 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 tools/ci/merged-validation-evidence.py check test
+      # Product tests consume the verified Product Catalog artifact: trusted
+      # main Component Artifact Cache on HIT, the explicit Engineering
+      # Publisher on MISS. Product tests never import Research code.
+      - name: Resolve verified Product Catalog artifact
+        if: steps.source-evidence.outputs.reuse != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          catalog="$RUNNER_TEMP/product-catalog"
+          mode="$(python tools/ci/component-artifact-cache.py restore --component icpn-catalog \
+            --payload "$catalog" --receipt "$RUNNER_TEMP/product-catalog-receipt.json")"
+          [[ "$mode" == HIT || "$mode" == MISS ]]
+          if [[ "$mode" == MISS ]]; then
+            mkdir "$catalog"
+            python controller/packaging/tools/control-station-runtime.py publish-catalog \
+              --output "$catalog/product.sqlite3" > "$catalog/product-revision.json"
+          fi
+          echo "PLASMA_PRODUCT_CATALOG_DIR=$catalog" >> "$GITHUB_ENV"
+          echo "Product Catalog artifact: $mode" >> "$GITHUB_STEP_SUMMARY"
       - name: Run pytest (PS / Python only; PL covered by pl-*.yml)
         if: steps.source-evidence.outputs.reuse != 'true'
         # CI suite routing is owned by software/python/tests/conftest.py.

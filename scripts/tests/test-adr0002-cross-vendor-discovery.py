@@ -62,7 +62,7 @@ def main() -> int:
 
     active_contract_files = (
         ROOT / "software/python/plasma_web/device_catalog.py",
-        ROOT / "software/python/plasma_web/programming_qualification.py",
+        ROOT / "catalog/qualification/programming_qualification.py",
         ROOT / "software/python/plasma_web/gateway.py",
         ROOT / "software/python/plasma_web/legacy_device_selector.py",
         ROOT / "controller/web/app/device-catalog-api.ts",
