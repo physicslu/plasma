@@ -23,9 +23,16 @@ def nxp_l1_count():
 
 
 # Independent expected set from frozen L1 identity/driver inventory.
-def nxp_lpc111x_l2_keys():
+def nxp_lpc111x_initial_l2_keys():
     root = default_catalog_manifest_path().resolve().parents[3]
     packet = json.loads((root / 'data/device-catalog/research/nxp-lpc111x-81-l1-source-review-v1.json').read_text())
     held = {'LPC1110FD20,529', 'LPC1110FD20Y', 'LPC1112FHI33/102,5'}
     return {r['icpn'] for r in packet['rows'] if r['icpn'] not in held
             and not any(i.startswith('0x000') for i in r['part_ids'])}
+
+
+
+def nxp_lpc111x_l2_keys():
+    return nxp_lpc111x_initial_l2_keys() | {
+        "LPC1110FD20,529", "LPC1110FD20Y", "LPC1112FHI33/102,5",
+    }
