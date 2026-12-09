@@ -154,3 +154,42 @@ Registry 10–15 min, full Catalog regression 15–20 min. Compare with
 from workflow wall time, queue and cache overhead. If shared dependencies
 or retained checks prevent a target, report the measured shortfall and
 why rather than weakening validation. No new approval gate.
+
+
+### CIDA-C implementation checkpoint — Research fixture and test ownership
+
+- Reuse the existing verified Product test artifact for 15 read-only NXP
+  cohort test classes; each receives its own validated SQLite file copy.
+  Publication transaction tests retain independent publishing.
+- Research test selection reuses the existing Family planner. The first
+  bounded subset covers in-place, manifest-bound CSV changes with unchanged
+  family inventory and reviewed NXP cohort test owners. Shared, unknown,
+  new/deleted/renamed source, unresolved base and manual cases run all tests.
+  Overlapping public-query tokens retain the corresponding cohort tests.
+  Synthetic Git fixtures exercise isolated and overlapping query ownership,
+  mixed shared input, missing base and deleted sources. This is not yet a
+  general selector for evidence/Registry/L1/L2 admission changes.
+- Product parity retains exact full-record and qualification equality, all
+  ordered matching identities at 100-row pages and representative small-page
+  boundaries (first/next, unaligned, middle, final, empty). For the 893-row
+  PIC32MX example, requests fall from 299 to at most 17; actual runtime
+  measurements are pending.
+- Remove duplicate standalone Research unit-test executions and the obsolete
+  one-time CD migration branch replay from the promotion-report workflow.
+  Preserve its cross-manufacturer report and compilation checks. Canonical
+  promotion source paths and ADR/workflow edits route the ICPN test owner.
+  Add a trigger-ownership regression; the original parity tool remains
+  available for AC03 evidence.
+- Repository Contracts failure on b503ac3f5859 was the old literal direct
+  pytest invocation requirement. Replace it with checks for the real planner
+  invocation, pytest execution, full fallback and Git-fixture regression.
+  Corrected exact-HEAD CI is not yet observed.
+- Main 29f0c97041f8 advanced 46 commits from the original base, including
+  H7 staging activation and H7 single-bank evidence trigger. Both overlapping
+  paths must retain these additive changes on synchronization. No upstream
+  integration or final gate acceptance is claimed at this checkpoint.
+
+AC01/02/05/06/07: partial implementation; AC03/04/08/09: final validation
+pending. Repository-wide historical script reference cleanup is not yet
+complete. Product Runtime, database query architecture, schema, evidence,
+qualification policy and deployment remain outside this PR.
