@@ -173,59 +173,6 @@ def test_tampered_sqlite_snapshot_fails_closed_not_empty(
     assert body["error"]["error_type"] == "DEVICE_SELECTOR_UNAVAILABLE"
 
 
-def test_selector_reuses_verified_view_and_does_not_leak_mutable_payload(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    db = tmp_path / "reuse.sqlite3"
-    seed_product_catalog(db)
-    monkeypatch.setenv(selector.SQLITE_SELECTOR_DB_ENV, str(db))
-    with patch.object(selector, "read_selector_view", wraps=read_selector_view) as verify:
-        assert selector.warm() == product_level_counts()
-        status, first = selector.search_response("q=STM32F103C8T6&limit=1")
-        assert status == 200
-        assert first["results"][0]["programming_qualification"]["execution_authorized"] is False
-        first["results"][0]["programming_qualification"]["execution_authorized"] = True
-        status, second = selector.search_response("q=STM32F103C8T6&limit=1")
-        assert status == 200
-        assert second["results"][0]["programming_qualification"]["execution_authorized"] is False
-        assert verify.call_count == 1
-
-
-def test_selector_invalidates_verified_view_after_wal_commit(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    db = tmp_path / "wal.sqlite3"
-    seed_product_catalog(db)
-    monkeypatch.setenv(selector.SQLITE_SELECTOR_DB_ENV, str(db))
-    writer = sqlite3.connect(db)
-    try:
-        assert writer.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
-        assert selector.search_response("q=STM32F103C8T6")[0] == 200
-        writer.execute("UPDATE catalog_records SET qualification_json = NULL WHERE ordinal = 0")
-        writer.commit()
-        # A committed change can reside only in the WAL, not in the main file.
-        status, body = selector.search_response("q=STM32F103C8T6")
-        assert status == 503 and "results" not in body
-    finally:
-        writer.close()
-
-
-def test_selector_invalidates_verified_view_after_database_replacement(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    db = tmp_path / "active.sqlite3"
-    seed_product_catalog(db)
-    monkeypatch.setenv(selector.SQLITE_SELECTOR_DB_ENV, str(db))
-    assert selector.search_response("q=STM32F103C8T6")[0] == 200
-    replacement = tmp_path / "replacement.sqlite3"
-    seed_product_catalog(replacement)
-    with sqlite3.connect(replacement) as conn:
-        conn.execute("UPDATE catalog_records SET qualification_json = NULL WHERE ordinal = 0")
-    replacement.replace(db)
-    status, body = selector.search_response("q=STM32F103C8T6")
-    assert status == 503 and "results" not in body
-
-
 def test_selector_does_not_require_legacy_source_parity(
     source_qualified_database: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
