@@ -1,0 +1,2082 @@
+{
+  "schema_version": "1.0.0",
+  "status": "REVIEWED_SOURCE_ONLY",
+  "source_commit": "5088db4c9154ca833c6d558381074b33672e127a",
+  "registry_id": "plasma-openocd-nxp-s32k146-5088-v1",
+  "route": {
+    "target_config": "tcl/target/s32k.cfg",
+    "helper": "tcl/target/swj-dp.tcl",
+    "driver": "src/flash/nor/kinetis.c",
+    "transport": "SWD",
+    "adapter_khz": 1000,
+    "expected_dap_id": "0x0995001d"
+  },
+  "repo_locks": {
+    "data/device-catalog/research/nxp-s32k146-22-l1-source-review-v1.json": "79f8141cdade2ad4813a7d3acfa41d094bbe6b76",
+    "release/plasma-openocd-engine.json": "5803cdf387895ff520cd916a98339cf579745cde",
+    "release/plasma-openocd-engine-artifacts.json": "502f10b292d04d996e104da66d08a2514e68fdb7"
+  },
+  "silicon": {
+    "sdid_match": "0x14600000",
+    "sdid_mask": "0xFFF00000",
+    "revid": 0,
+    "mask_marking": "0N73V"
+  },
+  "flash": {
+    "physical_base": 0,
+    "physical_end_exclusive": 1048576,
+    "sector_bytes": 4096,
+    "program_unit_bytes": 16,
+    "staging_max_bytes": 512,
+    "qualified_start": 4096,
+    "qualified_end_exclusive": 1048576,
+    "banks": 2,
+    "regions": [
+      {
+        "bank": 1,
+        "physical_start": 0,
+        "qualified_start": 4096,
+        "end_exclusive": 524288
+      },
+      {
+        "bank": 2,
+        "physical_start": 524288,
+        "qualified_start": 524288,
+        "end_exclusive": 1048576
+      }
+    ]
+  },
+  "electrical": {
+    "working_vdd_v": [
+      3.0,
+      3.6
+    ],
+    "nominal_vdd_v": 3.3,
+    "temperature_scope_c": [
+      0,
+      85
+    ],
+    "flash_clock_min_mhz": 25,
+    "flash_clock_max_mhz": 26.67,
+    "requires_documented_normal_run_clock": true
+  },
+  "ops": {
+    "probe": "Exact SIM_SDID package/revision and fixed -s32k derivative probe. DAP ID is separate.",
+    "erase": "Normal, unprotected, bank-local aligned sectors; NXP Table 35 130 ms at qualified clock vs pinned 250 ms.",
+    "program": "Ordinary bank-local Program Section, 16-byte units; pre-erased; RAMRDY, no EEPROM emulation; verify independently.",
+    "read": "Pinned default_flash_read and target_read_buffer for valid programmed data.",
+    "verify": "Compare exact ordinary programmed bytes from independent target SWD read; not blank-check/status."
+  },
+  "constraints": [
+    "Only S32K146 mask 0N73V and expected SIM_SDID REVID 0, matching exact package. Do not use the DAP ID as silicon identification.",
+    "Halted, unsecure normal RUN and existing valid SPLL configuration at nominal Flash clock 26.67 MHz (DS Table 26/35 / RM Table 27-3). Not reset-default FIRC 24 MHz. Fixed CFG does not configure the target Flash clock.",
+    "Stable clock before attaching; no live system clock switch in scope (ERR010777) and no low-power/VLPS transitions or P/D concurrency (ERR011063/ERR011114).",
+    "No concurrent Flash access; FlexRAM RAMRDY, not EEPROM mode; 16-byte aligned previously erased ordinary flash, then independent readback and comparison.",
+    "Qualifies only addresses 0x00001000–0x0007FFFF and 0x00080000–0x000FFFFF as separate banks; no bank-spanning FTFC command, vector/FCF sector 0, whole-image provisioning or installed route.",
+    "Separate reliability backlog: Program Section return propagation and MGSTAT failure reporting are not qualified. The driver return alone is not write evidence.",
+    "Scope is source-only, not a physical receipt. Public 0N73V errata bytes are the archived 2020 revision; current account-required revision is not claimed reviewed."
+  ],
+  "excluded": [
+    "sector 0 incl. FCF and boot vectors",
+    "secured/protected targets",
+    "mass erase",
+    "unlock or protection changes",
+    "FlexNVM/Data Flash",
+    "CSEc/keys and security operations",
+    "EEPROM emulation",
+    "VLPR/VLP/HSRUN",
+    "reset-default 24 MHz",
+    "other derivatives or unidentified masks",
+    "bank-spanning single FTFC erase/program command",
+    "unverified return-only programming",
+    "physical or installed-runtime qualification"
+  ],
+  "execution_authorized": false,
+  "installed_runtime_attested": false,
+  "physical_programming_qualified": false,
+  "source_artifacts": {
+    "S32K1xx.pdf": {
+      "url": "https://www.nxp.com/docs/en/data-sheet/S32K1xx.pdf",
+      "locator": "Rev.15 Tables 26, 35 and ordering appendix",
+      "sha256": "abc7b1a0e5ba9a6761bc261c5ba17ce80bb608bf2372debfedd8c73c02245cc0"
+    },
+    "RM13.pdf": {
+      "url": "https://community.nxp.com/pwmxy87654/attachments/pwmxy87654/S32K/13899/1/S32K-RM%20%28Rev.%2013%2C%2004%202020%29.pdf",
+      "locator": "Rev.13 §11.3.1.8, Tables 27-2/27-3, §36.1.2 / §36.5 and embedded pin workbook",
+      "sha256": "4339261ebd1e69bc142eab0f905fc4f03bdee94df5066bf199056d3e6c518c85"
+    },
+    "nxp-package-quality.html": {
+      "url": "https://www.nxp.com/products/S32K1?tab=Package_Quality_Tab",
+      "locator": "Active exact identity",
+      "sha256": "7015b52dfd1ed2bd8f455ecc502afd1999d43a5c5a5b8939d2619c78f8d5e8a2"
+    },
+    "pcn202511019I.html": {
+      "url": "https://www.nxp.com/pcn/202511019I",
+      "locator": "0N73V errata notice; exact part and 12NC displayed together",
+      "sha256": "71243a2aa941c3ffd53cca51ee12a60d32bef976dc86348a079e74e09ca22be3"
+    },
+    "0N73V.pdf": {
+      "url": "https://www.nxp.com/docs/en/errata/S32K146_0N73V.pdf",
+      "locator": "Public archived Rev.20/APR/2020; current Rev.7 is not claimed reviewed",
+      "sha256": "b7295cae81ae4a5a22c0527ff231c9dd4c31a60bd7c1cbcf269cd319f0a3dd3d"
+    },
+    "rm13-attachments/S32K146_IO_Signal_Description_Input_Multiplexing.xlsx": {
+      "url": "https://community.nxp.com/pwmxy87654/attachments/pwmxy87654/S32K/13899/1/S32K-RM%20%28Rev.%2013%2C%2004%202020%29.pdf",
+      "locator": "S32K146-specific official pinout/power workbook; exact cells in rows",
+      "sha256": "6aff2e4a72ffbf0ce0d543c05b61edbbb556876477481e7a94e11dc354f8c2fc"
+    },
+    "AN12130.pdf": {
+      "url": "https://www.nxp.com/docs/en/application-note/AN12130.pdf",
+      "locator": "Rev.1 SWD / ordinary FTFC commands",
+      "sha256": "c024f2f2dd5d4e99d5c6ea419798457649ecf584e8fadef5e802ad458c69cdba"
+    },
+    "AN12323.pdf": {
+      "url": "https://www.nxp.com/docs/en/application-note/AN12323.pdf",
+      "locator": "Rev.0 Table 1 geometry",
+      "sha256": "c76088a78b711e2124381f820aae2946056e23c05fe7eef291bf7eeff391ca84"
+    }
+  },
+  "pinned_sources": {
+    "tcl/target/s32k.cfg": {
+      "url": "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/tcl/target/s32k.cfg",
+      "git_blob_sha1": "5d934606ebeeede86802ac580b527189987e8a1d",
+      "sha256": "b0609e4e54d084bd164624a0a7ce4f8d4ba7bada21b224db82c848f982b55147"
+    },
+    "tcl/target/swj-dp.tcl": {
+      "url": "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/tcl/target/swj-dp.tcl",
+      "git_blob_sha1": "f2b233fb78133fd5e45395fd307674c16a65ed70",
+      "sha256": "aad132008735bbafea3d18a304632c638f0fb99bfc19530c9f577eda2b10410a"
+    },
+    "src/flash/nor/kinetis.c": {
+      "url": "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/kinetis.c",
+      "git_blob_sha1": "c18f16646c30cfa99c41d7290a03d627d286e770",
+      "sha256": "85a0cbb0be0b83992885b1fc8c5d1d6cb610dcc334e40349a30271d12f4e7a3b"
+    },
+    "src/flash/nor/core.c": {
+      "url": "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/core.c",
+      "git_blob_sha1": "d8c7d5c15133bad6224c0fb6ed71e10af21d7d85",
+      "sha256": "f6061513e87a638dc7b9b49275b8712f0c90700a5f83317061577e4dadc1efa5"
+    },
+    "src/target/target.c": {
+      "url": "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/target/target.c",
+      "git_blob_sha1": "b1e28f0087ff5c94b2c77faebb7607705338777f",
+      "sha256": "ec5c69fa8ff309d7402f1f0a2bff007571ff0cc7510c39b709c2c53de52e13cb"
+    }
+  },
+  "rows": [
+    {
+      "icpn": "FS32K146HAT0MLHR",
+      "nxp_12nc": "935369868528",
+      "base_device": "S32K146",
+      "package": "LQFP64",
+      "pin_count": 64,
+      "lifecycle": "Active",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K146HAT0MLHR.html",
+      "pcn_0n73v_row": 182,
+      "revision": {
+        "revid_expected": 0,
+        "mask_marking": "0N73V",
+        "package_field": 3
+      },
+      "exact_pin_map": {
+        "SWD_CLK": {
+          "pin": "62",
+          "source_cell": "A141",
+          "mcu_pad": "PTC4"
+        },
+        "RESET_b": {
+          "pin": "63",
+          "source_cell": "A142",
+          "mcu_pad": "PTA5"
+        },
+        "SWD_DIO": {
+          "pin": "64",
+          "source_cell": "A143",
+          "mcu_pad": "PTA4"
+        },
+        "VDD": [
+          {
+            "pin": "7",
+            "source_cell": "F2"
+          },
+          {
+            "pin": "41",
+            "source_cell": "F3"
+          }
+        ],
+        "VDDA": [
+          {
+            "pin": "8",
+            "source_cell": "F8"
+          }
+        ],
+        "VREFH": [
+          {
+            "pin": "9",
+            "source_cell": "F9"
+          }
+        ],
+        "VREFL": [
+          {
+            "pin": "10",
+            "source_cell": "F10"
+          }
+        ],
+        "VSS": [
+          {
+            "pin": "10",
+            "source_cell": "F11"
+          },
+          {
+            "pin": "40",
+            "source_cell": "F12"
+          }
+        ]
+      },
+      "source_only": true
+    },
+    {
+      "icpn": "FS32K146HAT0MLHT",
+      "nxp_12nc": "935369868557",
+      "base_device": "S32K146",
+      "package": "LQFP64",
+      "pin_count": 64,
+      "lifecycle": "Active",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K146HAT0MLHT.html",
+      "pcn_0n73v_row": 183,
+      "revision": {
+        "revid_expected": 0,
+        "mask_marking": "0N73V",
+        "package_field": 3
+      },
+      "exact_pin_map": {
+        "SWD_CLK": {
+          "pin": "62",
+          "source_cell": "A141",
+          "mcu_pad": "PTC4"
+        },
+        "RESET_b": {
+          "pin": "63",
+          "source_cell": "A142",
+          "mcu_pad": "PTA5"
+        },
+        "SWD_DIO": {
+          "pin": "64",
+          "source_cell": "A143",
+          "mcu_pad": "PTA4"
+        },
+        "VDD": [
+          {
+            "pin": "7",
+            "source_cell": "F2"
+          },
+          {
+            "pin": "41",
+            "source_cell": "F3"
+          }
+        ],
+        "VDDA": [
+          {
+            "pin": "8",
+            "source_cell": "F8"
+          }
+        ],
+        "VREFH": [
+          {
+            "pin": "9",
+            "source_cell": "F9"
+          }
+        ],
+        "VREFL": [
+          {
+            "pin": "10",
+            "source_cell": "F10"
+          }
+        ],
+        "VSS": [
+          {
+            "pin": "10",
+            "source_cell": "F11"
+          },
+          {
+            "pin": "40",
+            "source_cell": "F12"
+          }
+        ]
+      },
+      "source_only": true
+    },
+    {
+      "icpn": "FS32K146HAT0MLLR",
+      "nxp_12nc": "935369869528",
+      "base_device": "S32K146",
+      "package": "LQFP100",
+      "pin_count": 100,
+      "lifecycle": "Active",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K146HAT0MLLR.html",
+      "pcn_0n73v_row": 184,
+      "revision": {
+        "revid_expected": 0,
+        "mask_marking": "0N73V",
+        "package_field": 4
+      },
+      "exact_pin_map": {
+        "SWD_CLK": {
+          "pin": "96",
+          "source_cell": "B141",
+          "mcu_pad": "PTC4"
+        },
+        "RESET_b": {
+          "pin": "97",
+          "source_cell": "B142",
+          "mcu_pad": "PTA5"
+        },
+        "SWD_DIO": {
+          "pin": "98",
+          "source_cell": "B143",
+          "mcu_pad": "PTA4"
+        },
+        "VDD": [
+          {
+            "pin": "10",
+            "source_cell": "E2"
+          },
+          {
+            "pin": "38",
+            "source_cell": "E3"
+          },
+          {
+            "pin": "61",
+            "source_cell": "E4"
+          },
+          {
+            "pin": "87",
+            "source_cell": "E5"
+          }
+        ],
+        "VDDA": [
+          {
+            "pin": "11",
+            "source_cell": "E8"
+          }
+        ],
+        "VREFH": [
+          {
+            "pin": "12",
+            "source_cell": "E9"
+          }
+        ],
+        "VREFL": [
+          {
+            "pin": "13",
+            "source_cell": "E10"
+          }
+        ],
+        "VSS": [
+          {
+            "pin": "14",
+            "source_cell": "E11"
+          },
+          {
+            "pin": "37",
+            "source_cell": "E12"
+          },
+          {
+            "pin": "60",
+            "source_cell": "E13"
+          },
+          {
+            "pin": "86",
+            "source_cell": "E14"
+          }
+        ]
+      },
+      "source_only": true
+    },
+    {
+      "icpn": "FS32K146HAT0MLLT",
+      "nxp_12nc": "935369869557",
+      "base_device": "S32K146",
+      "package": "LQFP100",
+      "pin_count": 100,
+      "lifecycle": "Active",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K146HAT0MLLT.html",
+      "pcn_0n73v_row": 185,
+      "revision": {
+        "revid_expected": 0,
+        "mask_marking": "0N73V",
+        "package_field": 4
+      },
+      "exact_pin_map": {
+        "SWD_CLK": {
+          "pin": "96",
+          "source_cell": "B141",
+          "mcu_pad": "PTC4"
+        },
+        "RESET_b": {
+          "pin": "97",
+          "source_cell": "B142",
+          "mcu_pad": "PTA5"
+        },
+        "SWD_DIO": {
+          "pin": "98",
+          "source_cell": "B143",
+          "mcu_pad": "PTA4"
+        },
+        "VDD": [
+          {
+            "pin": "10",
+            "source_cell": "E2"
+          },
+          {
+            "pin": "38",
+            "source_cell": "E3"
+          },
+          {
+            "pin": "61",
+            "source_cell": "E4"
+          },
+          {
+            "pin": "87",
+            "source_cell": "E5"
+          }
+        ],
+        "VDDA": [
+          {
+            "pin": "11",
+            "source_cell": "E8"
+          }
+        ],
+        "VREFH": [
+          {
+            "pin": "12",
+            "source_cell": "E9"
+          }
+        ],
+        "VREFL": [
+          {
+            "pin": "13",
+            "source_cell": "E10"
+          }
+        ],
+        "VSS": [
+          {
+            "pin": "14",
+            "source_cell": "E11"
+          },
+          {
+            "pin": "37",
+            "source_cell": "E12"
+          },
+          {
+            "pin": "60",
+            "source_cell": "E13"
+          },
+          {
+            "pin": "86",
+            "source_cell": "E14"
+          }
+        ]
+      },
+      "source_only": true
+    },
+    {
+      "icpn": "FS32K146HAT0MLQR",
+      "nxp_12nc": "935369871528",
+      "base_device": "S32K146",
+      "package": "LQFP144",
+      "pin_count": 144,
+      "lifecycle": "Active",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K146HAT0MLQR.html",
+      "pcn_0n73v_row": 186,
+      "revision": {
+        "revid_expected": 0,
+        "mask_marking": "0N73V",
+        "package_field": 5
+      },
+      "exact_pin_map": {
+        "SWD_CLK": {
+          "pin": "140",
+          "source_cell": "C141",
+          "mcu_pad": "PTC4"
+        },
+        "RESET_b": {
+          "pin": "141",
+          "source_cell": "C142",
+          "mcu_pad": "PTA5"
+        },
+        "SWD_DIO": {
+          "pin": "142",
+          "source_cell": "C143",
+          "mcu_pad": "PTA4"
+        },
+        "VDD": [
+          {
+            "pin": "11",
+            "source_cell": "D2"
+          },
+          {
+            "pin": "32",
+            "source_cell": "D3"
+          },
+          {
+            "pin": "51",
+            "source_cell": "D4"
+          },
+          {
+            "pin": "67",
+            "source_cell": "D5"
+          },
+          {
+            "pin": "91",
+            "source_cell": "D6"
+          },
+          {
+            "pin": "124",
+            "source_cell": "D7"
+          }
+        ],
+        "VDDA": [
+          {
+            "pin": "13",
+            "source_cell": "D8"
+          }
+        ],
+        "VREFH": [
+          {
+            "pin": "14",
+            "source_cell": "D9"
+          }
+        ],
+        "VREFL": [
+          {
+            "pin": "15",
+            "source_cell": "D10"
+          }
+        ],
+        "VSS": [
+          {
+            "pin": "31",
+            "source_cell": "D11"
+          },
+          {
+            "pin": "50",
+            "source_cell": "D12"
+          },
+          {
+            "pin": "66",
+            "source_cell": "D13"
+          },
+          {
+            "pin": "90",
+            "source_cell": "D14"
+          },
+          {
+            "pin": "123",
+            "source_cell": "D15"
+          },
+          {
+            "pin": "16",
+            "source_cell": "D16"
+          },
+          {
+            "pin": "12",
+            "source_cell": "D17"
+          }
+        ]
+      },
+      "source_only": true
+    },
+    {
+      "icpn": "FS32K146HAT0MLQT",
+      "nxp_12nc": "935369871557",
+      "base_device": "S32K146",
+      "package": "LQFP144",
+      "pin_count": 144,
+      "lifecycle": "Active",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K146HAT0MLQT.html",
+      "pcn_0n73v_row": 187,
+      "revision": {
+        "revid_expected": 0,
+        "mask_marking": "0N73V",
+        "package_field": 5
+      },
+      "exact_pin_map": {
+        "SWD_CLK": {
+          "pin": "140",
+          "source_cell": "C141",
+          "mcu_pad": "PTC4"
+        },
+        "RESET_b": {
+          "pin": "141",
+          "source_cell": "C142",
+          "mcu_pad": "PTA5"
+        },
+        "SWD_DIO": {
+          "pin": "142",
+          "source_cell": "C143",
+          "mcu_pad": "PTA4"
+        },
+        "VDD": [
+          {
+            "pin": "11",
+            "source_cell": "D2"
+          },
+          {
+            "pin": "32",
+            "source_cell": "D3"
+          },
+          {
+            "pin": "51",
+            "source_cell": "D4"
+          },
+          {
+            "pin": "67",
+            "source_cell": "D5"
+          },
+          {
+            "pin": "91",
+            "source_cell": "D6"
+          },
+          {
+            "pin": "124",
+            "source_cell": "D7"
+          }
+        ],
+        "VDDA": [
+          {
+            "pin": "13",
+            "source_cell": "D8"
+          }
+        ],
+        "VREFH": [
+          {
+            "pin": "14",
+            "source_cell": "D9"
+          }
+        ],
+        "VREFL": [
+          {
+            "pin": "15",
+            "source_cell": "D10"
+          }
+        ],
+        "VSS": [
+          {
+            "pin": "31",
+            "source_cell": "D11"
+          },
+          {
+            "pin": "50",
+            "source_cell": "D12"
+          },
+          {
+            "pin": "66",
+            "source_cell": "D13"
+          },
+          {
+            "pin": "90",
+            "source_cell": "D14"
+          },
+          {
+            "pin": "123",
+            "source_cell": "D15"
+          },
+          {
+            "pin": "16",
+            "source_cell": "D16"
+          },
+          {
+            "pin": "12",
+            "source_cell": "D17"
+          }
+        ]
+      },
+      "source_only": true
+    },
+    {
+      "icpn": "FS32K146HAT0MMHR",
+      "nxp_12nc": "935374768518",
+      "base_device": "S32K146",
+      "package": "LBGA100",
+      "pin_count": 100,
+      "lifecycle": "Active",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K146HAT0MMHR.html",
+      "pcn_0n73v_row": 188,
+      "revision": {
+        "revid_expected": 0,
+        "mask_marking": "0N73V",
+        "package_field": 8
+      },
+      "exact_pin_map": {
+        "SWD_CLK": {
+          "pin": "D5",
+          "source_cell": "D141",
+          "mcu_pad": "PTC4"
+        },
+        "RESET_b": {
+          "pin": "C4",
+          "source_cell": "D142",
+          "mcu_pad": "PTA5"
+        },
+        "SWD_DIO": {
+          "pin": "C3",
+          "source_cell": "D143",
+          "mcu_pad": "PTA4"
+        },
+        "VDD": [
+          {
+            "pin": "E5",
+            "source_cell": "C2"
+          },
+          {
+            "pin": "E6",
+            "source_cell": "C3"
+          },
+          {
+            "pin": "F5",
+            "source_cell": "C4"
+          },
+          {
+            "pin": "F6",
+            "source_cell": "C5"
+          }
+        ],
+        "VDDA": [
+          {
+            "pin": "E4",
+            "source_cell": "C8"
+          }
+        ],
+        "VREFH": [
+          {
+            "pin": "E3",
+            "source_cell": "C9"
+          }
+        ],
+        "VREFL": [
+          {
+            "pin": "E2",
+            "source_cell": "C10"
+          }
+        ],
+        "VSS": [
+          {
+            "pin": "D4",
+            "source_cell": "C11"
+          },
+          {
+            "pin": "D7",
+            "source_cell": "C12"
+          },
+          {
+            "pin": "G4",
+            "source_cell": "C13"
+          },
+          {
+            "pin": "G7",
+            "source_cell": "C14"
+          }
+        ]
+      },
+      "source_only": true
+    },
+    {
+      "icpn": "FS32K146HAT0MMHT",
+      "nxp_12nc": "935374768557",
+      "base_device": "S32K146",
+      "package": "LBGA100",
+      "pin_count": 100,
+      "lifecycle": "Active",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K146HAT0MMHT.html",
+      "pcn_0n73v_row": 189,
+      "revision": {
+        "revid_expected": 0,
+        "mask_marking": "0N73V",
+        "package_field": 8
+      },
+      "exact_pin_map": {
+        "SWD_CLK": {
+          "pin": "D5",
+          "source_cell": "D141",
+          "mcu_pad": "PTC4"
+        },
+        "RESET_b": {
+          "pin": "C4",
+          "source_cell": "D142",
+          "mcu_pad": "PTA5"
+        },
+        "SWD_DIO": {
+          "pin": "C3",
+          "source_cell": "D143",
+          "mcu_pad": "PTA4"
+        },
+        "VDD": [
+          {
+            "pin": "E5",
+            "source_cell": "C2"
+          },
+          {
+            "pin": "E6",
+            "source_cell": "C3"
+          },
+          {
+            "pin": "F5",
+            "source_cell": "C4"
+          },
+          {
+            "pin": "F6",
+            "source_cell": "C5"
+          }
+        ],
+        "VDDA": [
+          {
+            "pin": "E4",
+            "source_cell": "C8"
+          }
+        ],
+        "VREFH": [
+          {
+            "pin": "E3",
+            "source_cell": "C9"
+          }
+        ],
+        "VREFL": [
+          {
+            "pin": "E2",
+            "source_cell": "C10"
+          }
+        ],
+        "VSS": [
+          {
+            "pin": "D4",
+            "source_cell": "C11"
+          },
+          {
+            "pin": "D7",
+            "source_cell": "C12"
+          },
+          {
+            "pin": "G4",
+            "source_cell": "C13"
+          },
+          {
+            "pin": "G7",
+            "source_cell": "C14"
+          }
+        ]
+      },
+      "source_only": true
+    },
+    {
+      "icpn": "FS32K146HVT0VLHT",
+      "nxp_12nc": "935384605557",
+      "base_device": "S32K146",
+      "package": "LQFP64",
+      "pin_count": 64,
+      "lifecycle": "Active",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K146HVT0VLHT.html",
+      "pcn_0n73v_row": 232,
+      "revision": {
+        "revid_expected": 0,
+        "mask_marking": "0N73V",
+        "package_field": 3
+      },
+      "exact_pin_map": {
+        "SWD_CLK": {
+          "pin": "62",
+          "source_cell": "A141",
+          "mcu_pad": "PTC4"
+        },
+        "RESET_b": {
+          "pin": "63",
+          "source_cell": "A142",
+          "mcu_pad": "PTA5"
+        },
+        "SWD_DIO": {
+          "pin": "64",
+          "source_cell": "A143",
+          "mcu_pad": "PTA4"
+        },
+        "VDD": [
+          {
+            "pin": "7",
+            "source_cell": "F2"
+          },
+          {
+            "pin": "41",
+            "source_cell": "F3"
+          }
+        ],
+        "VDDA": [
+          {
+            "pin": "8",
+            "source_cell": "F8"
+          }
+        ],
+        "VREFH": [
+          {
+            "pin": "9",
+            "source_cell": "F9"
+          }
+        ],
+        "VREFL": [
+          {
+            "pin": "10",
+            "source_cell": "F10"
+          }
+        ],
+        "VSS": [
+          {
+            "pin": "10",
+            "source_cell": "F11"
+          },
+          {
+            "pin": "40",
+            "source_cell": "F12"
+          }
+        ]
+      },
+      "source_only": true
+    },
+    {
+      "icpn": "FS32K146HXT0VLLT",
+      "nxp_12nc": "935384607557",
+      "base_device": "S32K146",
+      "package": "LQFP100",
+      "pin_count": 100,
+      "lifecycle": "Active",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K146HXT0VLLT.html",
+      "pcn_0n73v_row": 233,
+      "revision": {
+        "revid_expected": 0,
+        "mask_marking": "0N73V",
+        "package_field": 4
+      },
+      "exact_pin_map": {
+        "SWD_CLK": {
+          "pin": "96",
+          "source_cell": "B141",
+          "mcu_pad": "PTC4"
+        },
+        "RESET_b": {
+          "pin": "97",
+          "source_cell": "B142",
+          "mcu_pad": "PTA5"
+        },
+        "SWD_DIO": {
+          "pin": "98",
+          "source_cell": "B143",
+          "mcu_pad": "PTA4"
+        },
+        "VDD": [
+          {
+            "pin": "10",
+            "source_cell": "E2"
+          },
+          {
+            "pin": "38",
+            "source_cell": "E3"
+          },
+          {
+            "pin": "61",
+            "source_cell": "E4"
+          },
+          {
+            "pin": "87",
+            "source_cell": "E5"
+          }
+        ],
+        "VDDA": [
+          {
+            "pin": "11",
+            "source_cell": "E8"
+          }
+        ],
+        "VREFH": [
+          {
+            "pin": "12",
+            "source_cell": "E9"
+          }
+        ],
+        "VREFL": [
+          {
+            "pin": "13",
+            "source_cell": "E10"
+          }
+        ],
+        "VSS": [
+          {
+            "pin": "14",
+            "source_cell": "E11"
+          },
+          {
+            "pin": "37",
+            "source_cell": "E12"
+          },
+          {
+            "pin": "60",
+            "source_cell": "E13"
+          },
+          {
+            "pin": "86",
+            "source_cell": "E14"
+          }
+        ]
+      },
+      "source_only": true
+    },
+    {
+      "icpn": "FS32K146UAT0VLHR",
+      "nxp_12nc": "935369874528",
+      "base_device": "S32K146",
+      "package": "LQFP64",
+      "pin_count": 64,
+      "lifecycle": "Active",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K146UAT0VLHR.html",
+      "pcn_0n73v_row": 234,
+      "revision": {
+        "revid_expected": 0,
+        "mask_marking": "0N73V",
+        "package_field": 3
+      },
+      "exact_pin_map": {
+        "SWD_CLK": {
+          "pin": "62",
+          "source_cell": "A141",
+          "mcu_pad": "PTC4"
+        },
+        "RESET_b": {
+          "pin": "63",
+          "source_cell": "A142",
+          "mcu_pad": "PTA5"
+        },
+        "SWD_DIO": {
+          "pin": "64",
+          "source_cell": "A143",
+          "mcu_pad": "PTA4"
+        },
+        "VDD": [
+          {
+            "pin": "7",
+            "source_cell": "F2"
+          },
+          {
+            "pin": "41",
+            "source_cell": "F3"
+          }
+        ],
+        "VDDA": [
+          {
+            "pin": "8",
+            "source_cell": "F8"
+          }
+        ],
+        "VREFH": [
+          {
+            "pin": "9",
+            "source_cell": "F9"
+          }
+        ],
+        "VREFL": [
+          {
+            "pin": "10",
+            "source_cell": "F10"
+          }
+        ],
+        "VSS": [
+          {
+            "pin": "10",
+            "source_cell": "F11"
+          },
+          {
+            "pin": "40",
+            "source_cell": "F12"
+          }
+        ]
+      },
+      "source_only": true
+    },
+    {
+      "icpn": "FS32K146UAT0VLHT",
+      "nxp_12nc": "935369874557",
+      "base_device": "S32K146",
+      "package": "LQFP64",
+      "pin_count": 64,
+      "lifecycle": "Active",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K146UAT0VLHT.html",
+      "pcn_0n73v_row": 235,
+      "revision": {
+        "revid_expected": 0,
+        "mask_marking": "0N73V",
+        "package_field": 3
+      },
+      "exact_pin_map": {
+        "SWD_CLK": {
+          "pin": "62",
+          "source_cell": "A141",
+          "mcu_pad": "PTC4"
+        },
+        "RESET_b": {
+          "pin": "63",
+          "source_cell": "A142",
+          "mcu_pad": "PTA5"
+        },
+        "SWD_DIO": {
+          "pin": "64",
+          "source_cell": "A143",
+          "mcu_pad": "PTA4"
+        },
+        "VDD": [
+          {
+            "pin": "7",
+            "source_cell": "F2"
+          },
+          {
+            "pin": "41",
+            "source_cell": "F3"
+          }
+        ],
+        "VDDA": [
+          {
+            "pin": "8",
+            "source_cell": "F8"
+          }
+        ],
+        "VREFH": [
+          {
+            "pin": "9",
+            "source_cell": "F9"
+          }
+        ],
+        "VREFL": [
+          {
+            "pin": "10",
+            "source_cell": "F10"
+          }
+        ],
+        "VSS": [
+          {
+            "pin": "10",
+            "source_cell": "F11"
+          },
+          {
+            "pin": "40",
+            "source_cell": "F12"
+          }
+        ]
+      },
+      "source_only": true
+    },
+    {
+      "icpn": "FS32K146UAT0VLLR",
+      "nxp_12nc": "935369875528",
+      "base_device": "S32K146",
+      "package": "LQFP100",
+      "pin_count": 100,
+      "lifecycle": "Active",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K146UAT0VLLR.html",
+      "pcn_0n73v_row": 236,
+      "revision": {
+        "revid_expected": 0,
+        "mask_marking": "0N73V",
+        "package_field": 4
+      },
+      "exact_pin_map": {
+        "SWD_CLK": {
+          "pin": "96",
+          "source_cell": "B141",
+          "mcu_pad": "PTC4"
+        },
+        "RESET_b": {
+          "pin": "97",
+          "source_cell": "B142",
+          "mcu_pad": "PTA5"
+        },
+        "SWD_DIO": {
+          "pin": "98",
+          "source_cell": "B143",
+          "mcu_pad": "PTA4"
+        },
+        "VDD": [
+          {
+            "pin": "10",
+            "source_cell": "E2"
+          },
+          {
+            "pin": "38",
+            "source_cell": "E3"
+          },
+          {
+            "pin": "61",
+            "source_cell": "E4"
+          },
+          {
+            "pin": "87",
+            "source_cell": "E5"
+          }
+        ],
+        "VDDA": [
+          {
+            "pin": "11",
+            "source_cell": "E8"
+          }
+        ],
+        "VREFH": [
+          {
+            "pin": "12",
+            "source_cell": "E9"
+          }
+        ],
+        "VREFL": [
+          {
+            "pin": "13",
+            "source_cell": "E10"
+          }
+        ],
+        "VSS": [
+          {
+            "pin": "14",
+            "source_cell": "E11"
+          },
+          {
+            "pin": "37",
+            "source_cell": "E12"
+          },
+          {
+            "pin": "60",
+            "source_cell": "E13"
+          },
+          {
+            "pin": "86",
+            "source_cell": "E14"
+          }
+        ]
+      },
+      "source_only": true
+    },
+    {
+      "icpn": "FS32K146UAT0VLLT",
+      "nxp_12nc": "935369875557",
+      "base_device": "S32K146",
+      "package": "LQFP100",
+      "pin_count": 100,
+      "lifecycle": "Active",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K146UAT0VLLT.html",
+      "pcn_0n73v_row": 237,
+      "revision": {
+        "revid_expected": 0,
+        "mask_marking": "0N73V",
+        "package_field": 4
+      },
+      "exact_pin_map": {
+        "SWD_CLK": {
+          "pin": "96",
+          "source_cell": "B141",
+          "mcu_pad": "PTC4"
+        },
+        "RESET_b": {
+          "pin": "97",
+          "source_cell": "B142",
+          "mcu_pad": "PTA5"
+        },
+        "SWD_DIO": {
+          "pin": "98",
+          "source_cell": "B143",
+          "mcu_pad": "PTA4"
+        },
+        "VDD": [
+          {
+            "pin": "10",
+            "source_cell": "E2"
+          },
+          {
+            "pin": "38",
+            "source_cell": "E3"
+          },
+          {
+            "pin": "61",
+            "source_cell": "E4"
+          },
+          {
+            "pin": "87",
+            "source_cell": "E5"
+          }
+        ],
+        "VDDA": [
+          {
+            "pin": "11",
+            "source_cell": "E8"
+          }
+        ],
+        "VREFH": [
+          {
+            "pin": "12",
+            "source_cell": "E9"
+          }
+        ],
+        "VREFL": [
+          {
+            "pin": "13",
+            "source_cell": "E10"
+          }
+        ],
+        "VSS": [
+          {
+            "pin": "14",
+            "source_cell": "E11"
+          },
+          {
+            "pin": "37",
+            "source_cell": "E12"
+          },
+          {
+            "pin": "60",
+            "source_cell": "E13"
+          },
+          {
+            "pin": "86",
+            "source_cell": "E14"
+          }
+        ]
+      },
+      "source_only": true
+    },
+    {
+      "icpn": "FS32K146UAT0VLQR",
+      "nxp_12nc": "935369876528",
+      "base_device": "S32K146",
+      "package": "LQFP144",
+      "pin_count": 144,
+      "lifecycle": "Active",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K146UAT0VLQR.html",
+      "pcn_0n73v_row": 238,
+      "revision": {
+        "revid_expected": 0,
+        "mask_marking": "0N73V",
+        "package_field": 5
+      },
+      "exact_pin_map": {
+        "SWD_CLK": {
+          "pin": "140",
+          "source_cell": "C141",
+          "mcu_pad": "PTC4"
+        },
+        "RESET_b": {
+          "pin": "141",
+          "source_cell": "C142",
+          "mcu_pad": "PTA5"
+        },
+        "SWD_DIO": {
+          "pin": "142",
+          "source_cell": "C143",
+          "mcu_pad": "PTA4"
+        },
+        "VDD": [
+          {
+            "pin": "11",
+            "source_cell": "D2"
+          },
+          {
+            "pin": "32",
+            "source_cell": "D3"
+          },
+          {
+            "pin": "51",
+            "source_cell": "D4"
+          },
+          {
+            "pin": "67",
+            "source_cell": "D5"
+          },
+          {
+            "pin": "91",
+            "source_cell": "D6"
+          },
+          {
+            "pin": "124",
+            "source_cell": "D7"
+          }
+        ],
+        "VDDA": [
+          {
+            "pin": "13",
+            "source_cell": "D8"
+          }
+        ],
+        "VREFH": [
+          {
+            "pin": "14",
+            "source_cell": "D9"
+          }
+        ],
+        "VREFL": [
+          {
+            "pin": "15",
+            "source_cell": "D10"
+          }
+        ],
+        "VSS": [
+          {
+            "pin": "31",
+            "source_cell": "D11"
+          },
+          {
+            "pin": "50",
+            "source_cell": "D12"
+          },
+          {
+            "pin": "66",
+            "source_cell": "D13"
+          },
+          {
+            "pin": "90",
+            "source_cell": "D14"
+          },
+          {
+            "pin": "123",
+            "source_cell": "D15"
+          },
+          {
+            "pin": "16",
+            "source_cell": "D16"
+          },
+          {
+            "pin": "12",
+            "source_cell": "D17"
+          }
+        ]
+      },
+      "source_only": true
+    },
+    {
+      "icpn": "FS32K146UAT0VLQT",
+      "nxp_12nc": "935369876557",
+      "base_device": "S32K146",
+      "package": "LQFP144",
+      "pin_count": 144,
+      "lifecycle": "Active",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K146UAT0VLQT.html",
+      "pcn_0n73v_row": 239,
+      "revision": {
+        "revid_expected": 0,
+        "mask_marking": "0N73V",
+        "package_field": 5
+      },
+      "exact_pin_map": {
+        "SWD_CLK": {
+          "pin": "140",
+          "source_cell": "C141",
+          "mcu_pad": "PTC4"
+        },
+        "RESET_b": {
+          "pin": "141",
+          "source_cell": "C142",
+          "mcu_pad": "PTA5"
+        },
+        "SWD_DIO": {
+          "pin": "142",
+          "source_cell": "C143",
+          "mcu_pad": "PTA4"
+        },
+        "VDD": [
+          {
+            "pin": "11",
+            "source_cell": "D2"
+          },
+          {
+            "pin": "32",
+            "source_cell": "D3"
+          },
+          {
+            "pin": "51",
+            "source_cell": "D4"
+          },
+          {
+            "pin": "67",
+            "source_cell": "D5"
+          },
+          {
+            "pin": "91",
+            "source_cell": "D6"
+          },
+          {
+            "pin": "124",
+            "source_cell": "D7"
+          }
+        ],
+        "VDDA": [
+          {
+            "pin": "13",
+            "source_cell": "D8"
+          }
+        ],
+        "VREFH": [
+          {
+            "pin": "14",
+            "source_cell": "D9"
+          }
+        ],
+        "VREFL": [
+          {
+            "pin": "15",
+            "source_cell": "D10"
+          }
+        ],
+        "VSS": [
+          {
+            "pin": "31",
+            "source_cell": "D11"
+          },
+          {
+            "pin": "50",
+            "source_cell": "D12"
+          },
+          {
+            "pin": "66",
+            "source_cell": "D13"
+          },
+          {
+            "pin": "90",
+            "source_cell": "D14"
+          },
+          {
+            "pin": "123",
+            "source_cell": "D15"
+          },
+          {
+            "pin": "16",
+            "source_cell": "D16"
+          },
+          {
+            "pin": "12",
+            "source_cell": "D17"
+          }
+        ]
+      },
+      "source_only": true
+    },
+    {
+      "icpn": "FS32K146UAT0VMHR",
+      "nxp_12nc": "935374769518",
+      "base_device": "S32K146",
+      "package": "LBGA100",
+      "pin_count": 100,
+      "lifecycle": "Active",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K146UAT0VMHR.html",
+      "pcn_0n73v_row": 240,
+      "revision": {
+        "revid_expected": 0,
+        "mask_marking": "0N73V",
+        "package_field": 8
+      },
+      "exact_pin_map": {
+        "SWD_CLK": {
+          "pin": "D5",
+          "source_cell": "D141",
+          "mcu_pad": "PTC4"
+        },
+        "RESET_b": {
+          "pin": "C4",
+          "source_cell": "D142",
+          "mcu_pad": "PTA5"
+        },
+        "SWD_DIO": {
+          "pin": "C3",
+          "source_cell": "D143",
+          "mcu_pad": "PTA4"
+        },
+        "VDD": [
+          {
+            "pin": "E5",
+            "source_cell": "C2"
+          },
+          {
+            "pin": "E6",
+            "source_cell": "C3"
+          },
+          {
+            "pin": "F5",
+            "source_cell": "C4"
+          },
+          {
+            "pin": "F6",
+            "source_cell": "C5"
+          }
+        ],
+        "VDDA": [
+          {
+            "pin": "E4",
+            "source_cell": "C8"
+          }
+        ],
+        "VREFH": [
+          {
+            "pin": "E3",
+            "source_cell": "C9"
+          }
+        ],
+        "VREFL": [
+          {
+            "pin": "E2",
+            "source_cell": "C10"
+          }
+        ],
+        "VSS": [
+          {
+            "pin": "D4",
+            "source_cell": "C11"
+          },
+          {
+            "pin": "D7",
+            "source_cell": "C12"
+          },
+          {
+            "pin": "G4",
+            "source_cell": "C13"
+          },
+          {
+            "pin": "G7",
+            "source_cell": "C14"
+          }
+        ]
+      },
+      "source_only": true
+    },
+    {
+      "icpn": "FS32K146UAT0VMHT",
+      "nxp_12nc": "935374769557",
+      "base_device": "S32K146",
+      "package": "LBGA100",
+      "pin_count": 100,
+      "lifecycle": "Active",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K146UAT0VMHT.html",
+      "pcn_0n73v_row": 241,
+      "revision": {
+        "revid_expected": 0,
+        "mask_marking": "0N73V",
+        "package_field": 8
+      },
+      "exact_pin_map": {
+        "SWD_CLK": {
+          "pin": "D5",
+          "source_cell": "D141",
+          "mcu_pad": "PTC4"
+        },
+        "RESET_b": {
+          "pin": "C4",
+          "source_cell": "D142",
+          "mcu_pad": "PTA5"
+        },
+        "SWD_DIO": {
+          "pin": "C3",
+          "source_cell": "D143",
+          "mcu_pad": "PTA4"
+        },
+        "VDD": [
+          {
+            "pin": "E5",
+            "source_cell": "C2"
+          },
+          {
+            "pin": "E6",
+            "source_cell": "C3"
+          },
+          {
+            "pin": "F5",
+            "source_cell": "C4"
+          },
+          {
+            "pin": "F6",
+            "source_cell": "C5"
+          }
+        ],
+        "VDDA": [
+          {
+            "pin": "E4",
+            "source_cell": "C8"
+          }
+        ],
+        "VREFH": [
+          {
+            "pin": "E3",
+            "source_cell": "C9"
+          }
+        ],
+        "VREFL": [
+          {
+            "pin": "E2",
+            "source_cell": "C10"
+          }
+        ],
+        "VSS": [
+          {
+            "pin": "D4",
+            "source_cell": "C11"
+          },
+          {
+            "pin": "D7",
+            "source_cell": "C12"
+          },
+          {
+            "pin": "G4",
+            "source_cell": "C13"
+          },
+          {
+            "pin": "G7",
+            "source_cell": "C14"
+          }
+        ]
+      },
+      "source_only": true
+    },
+    {
+      "icpn": "FS32K146UIT0VLLR",
+      "nxp_12nc": "935383542528",
+      "base_device": "S32K146",
+      "package": "LQFP100",
+      "pin_count": 100,
+      "lifecycle": "Active",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K146UIT0VLLR.html",
+      "pcn_0n73v_row": 242,
+      "revision": {
+        "revid_expected": 0,
+        "mask_marking": "0N73V",
+        "package_field": 4
+      },
+      "exact_pin_map": {
+        "SWD_CLK": {
+          "pin": "96",
+          "source_cell": "B141",
+          "mcu_pad": "PTC4"
+        },
+        "RESET_b": {
+          "pin": "97",
+          "source_cell": "B142",
+          "mcu_pad": "PTA5"
+        },
+        "SWD_DIO": {
+          "pin": "98",
+          "source_cell": "B143",
+          "mcu_pad": "PTA4"
+        },
+        "VDD": [
+          {
+            "pin": "10",
+            "source_cell": "E2"
+          },
+          {
+            "pin": "38",
+            "source_cell": "E3"
+          },
+          {
+            "pin": "61",
+            "source_cell": "E4"
+          },
+          {
+            "pin": "87",
+            "source_cell": "E5"
+          }
+        ],
+        "VDDA": [
+          {
+            "pin": "11",
+            "source_cell": "E8"
+          }
+        ],
+        "VREFH": [
+          {
+            "pin": "12",
+            "source_cell": "E9"
+          }
+        ],
+        "VREFL": [
+          {
+            "pin": "13",
+            "source_cell": "E10"
+          }
+        ],
+        "VSS": [
+          {
+            "pin": "14",
+            "source_cell": "E11"
+          },
+          {
+            "pin": "37",
+            "source_cell": "E12"
+          },
+          {
+            "pin": "60",
+            "source_cell": "E13"
+          },
+          {
+            "pin": "86",
+            "source_cell": "E14"
+          }
+        ]
+      },
+      "source_only": true
+    },
+    {
+      "icpn": "FS32K146UIT0VLLT",
+      "nxp_12nc": "935383542557",
+      "base_device": "S32K146",
+      "package": "LQFP100",
+      "pin_count": 100,
+      "lifecycle": "Active",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K146UIT0VLLT.html",
+      "pcn_0n73v_row": 243,
+      "revision": {
+        "revid_expected": 0,
+        "mask_marking": "0N73V",
+        "package_field": 4
+      },
+      "exact_pin_map": {
+        "SWD_CLK": {
+          "pin": "96",
+          "source_cell": "B141",
+          "mcu_pad": "PTC4"
+        },
+        "RESET_b": {
+          "pin": "97",
+          "source_cell": "B142",
+          "mcu_pad": "PTA5"
+        },
+        "SWD_DIO": {
+          "pin": "98",
+          "source_cell": "B143",
+          "mcu_pad": "PTA4"
+        },
+        "VDD": [
+          {
+            "pin": "10",
+            "source_cell": "E2"
+          },
+          {
+            "pin": "38",
+            "source_cell": "E3"
+          },
+          {
+            "pin": "61",
+            "source_cell": "E4"
+          },
+          {
+            "pin": "87",
+            "source_cell": "E5"
+          }
+        ],
+        "VDDA": [
+          {
+            "pin": "11",
+            "source_cell": "E8"
+          }
+        ],
+        "VREFH": [
+          {
+            "pin": "12",
+            "source_cell": "E9"
+          }
+        ],
+        "VREFL": [
+          {
+            "pin": "13",
+            "source_cell": "E10"
+          }
+        ],
+        "VSS": [
+          {
+            "pin": "14",
+            "source_cell": "E11"
+          },
+          {
+            "pin": "37",
+            "source_cell": "E12"
+          },
+          {
+            "pin": "60",
+            "source_cell": "E13"
+          },
+          {
+            "pin": "86",
+            "source_cell": "E14"
+          }
+        ]
+      },
+      "source_only": true
+    },
+    {
+      "icpn": "FS32K146ULT0VLLR",
+      "nxp_12nc": "935383544528",
+      "base_device": "S32K146",
+      "package": "LQFP100",
+      "pin_count": 100,
+      "lifecycle": "Active",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K146ULT0VLLR.html",
+      "pcn_0n73v_row": 244,
+      "revision": {
+        "revid_expected": 0,
+        "mask_marking": "0N73V",
+        "package_field": 4
+      },
+      "exact_pin_map": {
+        "SWD_CLK": {
+          "pin": "96",
+          "source_cell": "B141",
+          "mcu_pad": "PTC4"
+        },
+        "RESET_b": {
+          "pin": "97",
+          "source_cell": "B142",
+          "mcu_pad": "PTA5"
+        },
+        "SWD_DIO": {
+          "pin": "98",
+          "source_cell": "B143",
+          "mcu_pad": "PTA4"
+        },
+        "VDD": [
+          {
+            "pin": "10",
+            "source_cell": "E2"
+          },
+          {
+            "pin": "38",
+            "source_cell": "E3"
+          },
+          {
+            "pin": "61",
+            "source_cell": "E4"
+          },
+          {
+            "pin": "87",
+            "source_cell": "E5"
+          }
+        ],
+        "VDDA": [
+          {
+            "pin": "11",
+            "source_cell": "E8"
+          }
+        ],
+        "VREFH": [
+          {
+            "pin": "12",
+            "source_cell": "E9"
+          }
+        ],
+        "VREFL": [
+          {
+            "pin": "13",
+            "source_cell": "E10"
+          }
+        ],
+        "VSS": [
+          {
+            "pin": "14",
+            "source_cell": "E11"
+          },
+          {
+            "pin": "37",
+            "source_cell": "E12"
+          },
+          {
+            "pin": "60",
+            "source_cell": "E13"
+          },
+          {
+            "pin": "86",
+            "source_cell": "E14"
+          }
+        ]
+      },
+      "source_only": true
+    },
+    {
+      "icpn": "FS32K146ULT0VLLT",
+      "nxp_12nc": "935383544557",
+      "base_device": "S32K146",
+      "package": "LQFP100",
+      "pin_count": 100,
+      "lifecycle": "Active",
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/FS32K146ULT0VLLT.html",
+      "pcn_0n73v_row": 245,
+      "revision": {
+        "revid_expected": 0,
+        "mask_marking": "0N73V",
+        "package_field": 4
+      },
+      "exact_pin_map": {
+        "SWD_CLK": {
+          "pin": "96",
+          "source_cell": "B141",
+          "mcu_pad": "PTC4"
+        },
+        "RESET_b": {
+          "pin": "97",
+          "source_cell": "B142",
+          "mcu_pad": "PTA5"
+        },
+        "SWD_DIO": {
+          "pin": "98",
+          "source_cell": "B143",
+          "mcu_pad": "PTA4"
+        },
+        "VDD": [
+          {
+            "pin": "10",
+            "source_cell": "E2"
+          },
+          {
+            "pin": "38",
+            "source_cell": "E3"
+          },
+          {
+            "pin": "61",
+            "source_cell": "E4"
+          },
+          {
+            "pin": "87",
+            "source_cell": "E5"
+          }
+        ],
+        "VDDA": [
+          {
+            "pin": "11",
+            "source_cell": "E8"
+          }
+        ],
+        "VREFH": [
+          {
+            "pin": "12",
+            "source_cell": "E9"
+          }
+        ],
+        "VREFL": [
+          {
+            "pin": "13",
+            "source_cell": "E10"
+          }
+        ],
+        "VSS": [
+          {
+            "pin": "14",
+            "source_cell": "E11"
+          },
+          {
+            "pin": "37",
+            "source_cell": "E12"
+          },
+          {
+            "pin": "60",
+            "source_cell": "E13"
+          },
+          {
+            "pin": "86",
+            "source_cell": "E14"
+          }
+        ]
+      },
+      "source_only": true
+    }
+  ]
+}
