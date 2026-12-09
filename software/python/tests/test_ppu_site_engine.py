@@ -166,7 +166,7 @@ def test_restart_happens_only_while_holding_the_runtime_gate(tmp_path, fake_engi
 
 
 def test_engine_tool_names_no_engine_version_and_installs_nothing():
-    source = (ROOT / "scripts" / "ppu_site_engine.py").read_text()
+    source = (ROOT / "scripts/ppu_site_engine.py").read_text()
     assert "plasma-swd-" not in source and "5088db4c" not in source
     assert "/opt/plasma/python/" not in source
     # ADR-0011 / U2: openocd-runtime.py is the single engine installer.

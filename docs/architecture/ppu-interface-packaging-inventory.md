@@ -32,7 +32,7 @@ Every file below is **`EXPECTED_BY_BUILD_RULE`** for a build from the pinned sou
 | `fixed_abi_mmio_port.py` | Engineering/HIL adapter | Fixed ABI port with explicit LinuxMMIO/barrier prerequisites | `software/python/plasma_interfaces/fixed_abi_mmio_port.py:L1-L9` |
 | `fixed_abi_swd.py` | Engineering/HIL control contract | Transport-neutral SWD logic, no autonomous hardware access | `software/python/plasma_interfaces/fixed_abi_swd.py:L1-L9` |
 | `fpga.py` | Reserved Runtime stub | `interface: fpga` is selectable, but operations reject as not ready; **not** proven retired | `software/python/plasma_server/site_manager.py:L112-L122`; `software/python/plasma_interfaces/fpga.py:L9-L52` |
-| `linux_mmio.py` | Privileged/HIL-capable backend | Explicit `/dev/mem` mapping; also copied as Bootstrap privileged source, not confirmed directly reachable from Production SiteManager | `software/python/plasma_interfaces/linux_mmio.py:L155-L175`, `L235-L258`; `scripts/ppu-bootstrap-installer.py:L125-L135` |
+| `linux_mmio.py` | Privileged/HIL-capable backend | Explicit `/dev/mem` mapping; also copied as Bootstrap privileged source, not confirmed directly reachable from Production SiteManager | `software/python/plasma_interfaces/linux_mmio.py:L155-L175`, `L235-L258`; `ps/bootstrap/ppu-bootstrap-installer.py:L125-L135` |
 | `mmio_loop_test.py` | Engineering/HIL test | Injected MMIO scratchpad experiment; no implicit device open | `software/python/plasma_interfaces/mmio_loop_test.py:L1-L8` |
 | `mock.py` | Mock (Runtime-selectable) | SiteManager officially permits `interface: mock`; not dead code | `software/python/plasma_server/site_manager.py:L18-L22`, `L112-L122` |
 | `mpe_swd.py` | Engineering/Host-only candidate | MPE transaction model with injected port; no automatic device open | `software/python/plasma_interfaces/mpe_swd.py:L1-L8` |
@@ -54,7 +54,7 @@ Every file below is **`EXPECTED_BY_BUILD_RULE`** for a build from the pinned sou
 
 ## Release and reachability caveats
 
-1. **Packaging is not activation.** Presence in a build tree says nothing about whether a module executes or carries root authority. The Bootstrap installer separately ships privileged `linux_mmio.py` source (`scripts/ppu-bootstrap-installer.py:L125-L135`); this is not an extra Runtime process.
+1. **Packaging is not activation.** Presence in a build tree says nothing about whether a module executes or carries root authority. The Bootstrap installer separately ships privileged `linux_mmio.py` source (`ps/bootstrap/ppu-bootstrap-installer.py:L125-L135`); this is not an extra Runtime process.
 2. **No actual Release member evidence.** The source builder uses `shutil.copytree` followed by `zipapp.create_archive` (`scripts/ppu-runtime.py:L147-L175`), but the CI/Release Artifact ZIP Central Directory and hash remain **`NOT_VERIFIED`**. Do not label any row `CONFIRMED_IN_ARTIFACT` yet.
 3. **No fully proven global hardware-path negative.** Standard SiteManager selects Mock, OpenOCD and a reserved FPGA stub (`software/python/plasma_server/site_manager.py:L112-L122`). An absence of direct UIO/LinuxMMIO imports in this factory is not a complete proof against dynamic imports elsewhere. It does not justify removing those modules.
 4. **No confirmed retired module in this inventory.** Compare each proposed legacy deletion with [SWD retirement](../development/swd-legacy-path-retirement.md), active build/consumer links, and HIL requirements first. A module name or host-only test docstring is insufficient to retire it.

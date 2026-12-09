@@ -28,6 +28,7 @@ from .test_ppu_b3_z2_install_gate1 import (
     b3_request, build_generic_assets, make_coordinator,
 )
 from .test_ppu_bundle_v3_smoke_execution_gate1 import build_smoke
+from .ppu_control_plane_fixture import staged_control_plane
 
 assets = load("ppu_b3_fpga_load_asset_set_gate1", "ppu_asset_set.py")
 IMAGE_ID = "z2-custom-swd-v2"
@@ -351,7 +352,7 @@ def test_root_loader_runs_entry_outside_bootstrap_sandbox_with_set_sha_only():
 
 # --- Root Entry shell allowlist ------------------------------------------
 
-ENTRY = ROOT / "scripts/z2/plasma-path2-root-entry"
+ENTRY = staged_control_plane() / "z2/plasma-path2-root-entry"
 PIN = "a" * 40  # explicitly retired; no longer a Root Entry argument
 SET = "b" * 64
 

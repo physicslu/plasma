@@ -10,10 +10,11 @@ import stat
 import tempfile
 import unittest
 from pathlib import Path
+from .ppu_control_plane_fixture import staged_control_plane
 
 
 ROOT = Path(__file__).resolve().parents[3]
-ENGINE = ROOT / "scripts" / "ppu-bootstrap-deployment.py"
+ENGINE = staged_control_plane() / "ppu-bootstrap-deployment.py"
 
 
 def load_engine():

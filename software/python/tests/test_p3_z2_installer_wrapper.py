@@ -8,9 +8,11 @@ from types import SimpleNamespace
 
 import pytest
 
+from .ppu_control_plane_fixture import staged_control_plane
+
 
 ROOT = Path(__file__).resolve().parents[3]
-SCRIPT = ROOT / "scripts" / "ppu-z2-installer.py"
+SCRIPT = staged_control_plane() / "ppu-z2-installer.py"
 spec = importlib.util.spec_from_file_location("p3_z2_installer_wrapper", SCRIPT)
 assert spec is not None and spec.loader is not None
 installer = importlib.util.module_from_spec(spec)

@@ -25,6 +25,7 @@ from .ppu_control_plane_fixture import (
 )
 from .test_ppu_bootstrap_deployment import FakeInstaller, _paths, _request, deployment
 from .test_ppu_z2_installer import _fake_release, installer as z2_installer
+from .ppu_control_plane_fixture import control_plane_or_script, staged_control_plane
 
 ROOT = Path(__file__).resolve().parents[3]
 CORE, _RUNTIME, _MANIFEST = real_control_plane()
@@ -44,7 +45,7 @@ def _bootstrap_installer():
     import importlib.util
     import sys
     spec = importlib.util.spec_from_file_location(
-        "ppu_full_copy_test_bootstrap_installer", ROOT / "scripts" / "ppu-bootstrap-installer.py")
+        "ppu_full_copy_test_bootstrap_installer", staged_control_plane() / "ppu-bootstrap-installer.py")
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
@@ -140,7 +141,7 @@ def test_real_control_plane_is_the_bootstrap_installer_file_set_and_one_protocol
     assert plane.manifest["site_adapter"] == {"module": "ppu_site_adapter_abi5.py",
                                               "driver_abi": {"plasma_swd": [5]}}
     for name, digest in plane.files.items():
-        source = ROOT / name if name.startswith(("pl/", "software/")) else ROOT / "scripts" / name
+        source = ROOT / name if name.startswith(("pl/", "software/")) else control_plane_or_script(name)
         assert _sha(source) == digest, name
 
 
@@ -208,10 +209,11 @@ def test_factory_bundle_ci_ships_every_bootstrap_script():
     workflow = (ROOT / ".github" / "workflows" / "ppu-bootstrap.yml").read_text()
     module = _bootstrap_installer()
     for name in (*module.REQUIRED_SCRIPTS, *module.B3_FILES):
+        source = module.control_plane_source(ROOT, name).relative_to(ROOT).as_posix()
         if name.endswith(".json"):
-            assert f"cp scripts/{name}" in workflow, name
+            assert f"cp {source}" in workflow, name
         else:
-            assert f"scripts/{name} \\" in workflow, name
+            assert f"{source} \\" in workflow, name
 
 
 # --------------------------------------------------------------- coordinator: success
@@ -616,6 +618,6 @@ def test_bootstrap_installer_refuses_to_split_a_full_copy_tree(tmp_path: Path, r
 
 
 def test_coordinator_reuses_the_bootstrap_installer_copy_routine():
-    source = (ROOT / "scripts" / "ppu-bootstrap-deployment.py").read_text()
+    source = (ROOT / "ps/bootstrap/ppu-bootstrap-deployment.py").read_text()
     assert "bootstrap_installer._copy_scripts(plane.root, install_root)" in source
     assert "shutil.copytree" not in source

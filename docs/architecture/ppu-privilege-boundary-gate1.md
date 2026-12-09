@@ -54,7 +54,7 @@ A successful file hash is evidence of integrity, not evidence that source bytes 
 
 ## 4. Scope, acceptance and deferred wiring
 
-**This Gate 1 changes only source-level classification, documents and Host-only negative/positive tests**. It never touches executable Root Guard, privileged entry `scripts/z2/plasma-path2-root-entry`, `pl/hil/fpga_image_root.py`, Linux accounts/sudoers, installed Z2 or hardware resources.
+**This Gate 1 changes only source-level classification, documents and Host-only negative/positive tests**. It never touches executable Root Guard, privileged entry `ps/root/z2/plasma-path2-root-entry`, `pl/hil/fpga_image_root.py`, Linux accounts/sudoers, installed Z2 or hardware resources.
 
 Minimum Host-only evidence:
 1. Monitor can view public data but cannot invoke target READ, Erase/Program/Verify, install/update, FPGA reload or privileged repair.

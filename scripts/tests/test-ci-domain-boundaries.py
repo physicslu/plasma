@@ -5,6 +5,7 @@ import ast
 import json
 import os
 import subprocess
+import sys
 import textwrap
 import importlib.util
 import shutil
@@ -346,14 +347,16 @@ def validate_component_build_boundaries() -> None:
                 selected = not pattern.startswith("!")
         return selected
 
-    installer = "scripts/ppu-bootstrap-installer.py"
-    control = (
-        ["scripts/" + name for name in declared_tuple(installer, "REQUIRED_SCRIPTS")]
-        + ["scripts/" + name for name in declared_tuple(installer, "B3_FILES")]
-        + ["pl/hil/" + name for name in declared_tuple(installer, "ROOT_PARSER_FILES")]
-        + [name if name.startswith("software/") else "scripts/" + name
-           for name in declared_tuple(installer, "PRIVILEGED_SOURCE_INPUTS")]
-    )
+    installer = "ps/bootstrap/ppu-bootstrap-installer.py"
+    # RAO M2-01: installed names resolve to PS source roots through the installer's
+    # own control_plane_source(); this check never re-derives that mapping.
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("ci_domain_bootstrap_installer", ROOT / installer)
+    bootstrap_installer = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = bootstrap_installer
+    spec.loader.exec_module(bootstrap_installer)
+    control = [bootstrap_installer.control_plane_source(ROOT, name).relative_to(ROOT).as_posix()
+               for name in bootstrap_installer.control_plane_files()]
     # The archive exclusion inventory is logical; CI routes physical source paths.
     catalog = [("controller/storage/src/" if name.endswith("/__init__.py")
                 else "software/python/") + name

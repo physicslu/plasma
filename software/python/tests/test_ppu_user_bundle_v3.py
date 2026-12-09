@@ -25,13 +25,14 @@ from .ppu_owner_authorization_fixture import (
     provision_owner,
 )
 from .ppu_fpga_qualification_fixture import synthetic_image
+from .ppu_control_plane_fixture import control_plane_or_script, staged_control_plane
 
 ROOT = Path(__file__).resolve().parents[3]
 TARGET = {"platform": "linux-armv7", "board": "pynq-z2", "fpga_part": "xc7z020clg400-1"}
 
 
 def load(name, filename):
-    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / filename)
+    spec = importlib.util.spec_from_file_location(name, control_plane_or_script(filename))
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
     spec.loader.exec_module(module)
@@ -58,12 +59,12 @@ class UserBundleTests(unittest.TestCase):
             package_target_file=self.root / "target.json",
             bundle_install_policy=self.root / "policy.json",
             machine_id_path=machine_id_file(self.root),
-            deployment_engine_script=ROOT / "scripts/ppu-bootstrap-deployment.py",
-            z2_installer_script=ROOT / "scripts/ppu-z2-installer.py",
+            deployment_engine_script=staged_control_plane() / "ppu-bootstrap-deployment.py",
+            z2_installer_script=staged_control_plane() / "ppu-z2-installer.py",
         )
         self.paths.package_target_file.write_text(json.dumps(TARGET))
         self.paths.package_target_file.chmod(0o600)
-        self.paths.bundle_install_policy.write_bytes((ROOT / "scripts/ppu-bundle-install-policy.json").read_bytes())
+        self.paths.bundle_install_policy.write_bytes((ROOT / "ps/bootstrap/ppu-bundle-install-policy.json").read_bytes())
         self.paths.bundle_install_policy.chmod(0o600)
         provision_owner(self.paths)  # synthetic credential only
         self.server = object.__new__(bootstrap.BootstrapHTTPServer)

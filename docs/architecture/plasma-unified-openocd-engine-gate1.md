@@ -13,7 +13,7 @@ PLASMA OpenOCD = OpenOCD Upstream + PLASMA Native Adapter Driver（`plasma_swd`�
 
 | 類別 | 實際查核內容 |
 |---|---|
-| Executable code | `scripts/build-openocd-runtime.sh`、`scripts/openocd-runtime.py`、`scripts/ppu_site_engine.py`、`scripts/ppu_site_adapter_abi5.py`、`scripts/ppu_site_worker_service.py`、`scripts/ppu-bootstrap-kit.py`、`scripts/ppu-bootstrap-deployment.py`、`tools/diagnostics/target/ppu-bootstrap-preinstall-recovery.py`、`utilities/plasmactl/backends/plasmactl-z2-ps`、`scripts/ci/{build,verify}-openocd5088-armv7.sh`、`scripts/ci/inject-plasma-openocd5088-native.py`、`software/native/swd/*`、`software/python/plasma_web/openocd_*.py` |
+| Executable code | `scripts/build-openocd-runtime.sh`、`scripts/openocd-runtime.py`、`scripts/ppu_site_engine.py`、`ps/runtime/ppu_site_adapter_abi5.py`、`ps/runtime/ppu_site_worker_service.py`、`ps/bootstrap/ppu-bootstrap-kit.py`、`ps/bootstrap/ppu-bootstrap-deployment.py`、`tools/diagnostics/target/ppu-bootstrap-preinstall-recovery.py`、`utilities/plasmactl/backends/plasmactl-z2-ps`、`scripts/ci/{build,verify}-openocd5088-armv7.sh`、`scripts/ci/inject-plasma-openocd5088-native.py`、`software/native/swd/*`、`software/python/plasma_web/openocd_*.py` |
 | Configuration | `release/openocd.json`、`release/openocd-engine-build.json`、`release/openocd-artifacts.json`、`release/openocd-qualification/*`、`data/ic-support/target/plasma_stm32f103xl.cfg` |
 | CI | `z2-ps-release.yml`、`openocd-engine-reproducibility.yml`、`swd-openocd5088-armv7-candidate.yml`、`python-tests.yml`（native OpenOCD job）、`openocd-software-qualification.yml`、Catalog／device-catalog workflows |
 | Upstream source | 在 scratchpad 唯讀淺層 fetch `openocd-org/openocd` 的 `9ea7f3d6` 與 `5088db4c`，比較 `configure.ac`、`tcl/`、`src/flash/nor/stm32f1x.c`、`src/jtag/drivers/linuxgpiod.c`（未建置） |

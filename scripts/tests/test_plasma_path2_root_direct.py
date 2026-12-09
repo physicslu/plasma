@@ -81,7 +81,7 @@ class RetiredRootRouteTests(unittest.TestCase):
     def test_root_recovery_implementation_is_separately_retained(self):
         # Do not remove a still-important recovery program just to retire the
         # fixed Dispatcher command list; image restoration remains independent.
-        source = (ROOT / "scripts/z2/plasma-path2-root-entry").read_text()
+        source = (ROOT / "ps/root/z2/plasma-path2-root-entry").read_text()
         self.assertIn("pl.hil.fpga_image_root", source)
         self.assertIn("PPU_FPGA_ROOT_REQUIRED", source)
         self.assertNotIn("scripts/plasma_development_dispatch.py", source)

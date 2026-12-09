@@ -126,9 +126,9 @@ def committed_files(repo, paths):
 
 def ppu_inputs(repo):
     tool = load_script(repo / "scripts/ppu-runtime.py", "component_ppu_packager")
-    installer = tool._load_script(repo / "scripts/ppu-bootstrap-installer.py", "component_bootstrap_inventory")
-    paths = ["scripts/ppu-runtime.py", "scripts/ppu-bootstrap-installer.py",
-             "scripts/ppu-z2-installer.py", "software/python/pyproject.toml",
+    installer = tool._load_script(repo / "ps/bootstrap/ppu-bootstrap-installer.py", "component_bootstrap_inventory")
+    paths = ["scripts/ppu-runtime.py", "ps/bootstrap/ppu-bootstrap-installer.py",
+             "ps/utilities/install/ppu-z2-installer.py", "software/python/pyproject.toml",
              "tools/ci/component-artifact-cache.py"]
     layout = {}
     for package, directory in tool.ppu_package_sources(repo).items():
@@ -141,7 +141,7 @@ def ppu_inputs(repo):
                 layout[prefix + "/" + name] = record
             else:
                 paths.append(prefix + "/" + name)
-    paths.extend(name if name.startswith(("pl/", "software/")) else "scripts/" + name
+    paths.extend(installer.control_plane_source(repo, name).relative_to(repo).as_posix()
                  for name in installer.control_plane_files())
     cc = shutil.which("arm-linux-gnueabihf-gcc")
     native_toolchain = None

@@ -8,6 +8,7 @@ import shutil
 import subprocess
 
 import pytest
+from .ppu_control_plane_fixture import staged_control_plane
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -1212,7 +1213,7 @@ def test_site_admission_record_fields_are_complete_and_validated():
     import sys
     sys.modules["plasma_swd_site_admission"] = adm
     spec = importlib.util.spec_from_file_location(
-        "plasma_iic_site_admission", ROOT / "scripts/z2/plasma_iic_site_admission.py")
+        "plasma_iic_site_admission", staged_control_plane() / "z2/plasma_iic_site_admission.py")
     iic_adm = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(iic_adm)
     iic_fields = {k: v for k, v in fields.items() if k != "swd_route"}

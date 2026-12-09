@@ -23,9 +23,9 @@ Same lifecycle and receipts does NOT imply same Linux UID, Linux capabilities, m
 
 ## Existing implementation facts to preserve
 
-- scripts/ppu-bootstrap.py currently runs Bootstrap as root with ProtectHome=true and PrivateTmp=true.
-- scripts/ppu-bootstrap-deployment.py in #1261 uses systemd-run to invoke a protected Root Entry outside the Bootstrap mount namespace. It is part of the existing deploy implementation, not an authorization to build a new generic Root launcher.
-- scripts/z2/plasma-path2-root-entry currently sources code from /root/plasma-path2-approved and enforces UID 0; direct compatibility migration belongs to a separately reviewed change, not an implicit #1261 refactor.
+- ps/bootstrap/ppu-bootstrap.py currently runs Bootstrap as root with ProtectHome=true and PrivateTmp=true.
+- ps/bootstrap/ppu-bootstrap-deployment.py in #1261 uses systemd-run to invoke a protected Root Entry outside the Bootstrap mount namespace. It is part of the existing deploy implementation, not an authorization to build a new generic Root launcher.
+- ps/root/z2/plasma-path2-root-entry currently sources code from /root/plasma-path2-approved and enforces UID 0; direct compatibility migration belongs to a separately reviewed change, not an implicit #1261 refactor.
 - pl/hil/fpga_image_guard.py:read_live_z2_facts and RootZ2TargetPort.exclusive require effective UID 0; FPGA image write uses /sys/class/fpga_manager/fpga0/firmware, real readback uses dmesg /proc and MMIO. The current implementation is **not** rootless.
 - The Linux FPGA Manager firmware sysfs permission, /lib/firmware install/write, FPGA readback and MMIO access constraints must be measured on the actual Z2. Root is NOT a theoretical FPGA hardware requirement, but non-root support is not established by Host-only tests.
 - Existing controls remain: runtime hold_asset_activation lease, FPGA reload owner lock, exact firmware SHA256/ABI and device identity, programmed image/Golden recovery, fail-closed journals, and no unrequested DUT operation. TIMING-18 remains OPEN/NON_BLOCKING for engineering testing, not external-clock qualification.

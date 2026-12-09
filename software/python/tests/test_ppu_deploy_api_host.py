@@ -15,12 +15,13 @@ from pathlib import Path
 import pytest
 
 from .bootstrap_request_auth_fixture import AuthenticatedFakePPU
+from .ppu_control_plane_fixture import control_plane_or_script
 
 REPO = Path(__file__).resolve().parents[3]
 
 
 def load(name: str, file_name: str):
-    spec = importlib.util.spec_from_file_location(name, REPO / "scripts" / file_name)
+    spec = importlib.util.spec_from_file_location(name, control_plane_or_script(file_name))
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
@@ -264,7 +265,7 @@ def test_no_production_ssh_cutover_or_hidden_root_calls():
     assert "sudo " not in code and "os.geteuid" not in code
     existing = (REPO / "scripts" / "ppu_deploy.py").read_text()
     assert "password_ssh_z2" in existing  # remains until separately qualified migration
-    server_source = (REPO / "scripts" / "ppu-bootstrap-service.py").read_text()
+    server_source = (REPO / "ps/bootstrap/ppu-bootstrap-service.py").read_text()
     assert "ENGINEERING_INSTALL_NOT_QUALIFIED" in server_source
 
 def test_swpc_cli_requires_private_local_token_file(tmp_path: Path):

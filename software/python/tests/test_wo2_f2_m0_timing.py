@@ -50,7 +50,7 @@ def test_m0_stderr_failure_never_blocks(monkeypatch):
 
 def test_sha256_observation_preserves_digest(monkeypatch, capsys, tmp_path):
     monkeypatch.setenv("PLASMA_M0_TIMING", "1")
-    script = Path(__file__).resolve().parents[3] / "scripts" / "ppu_asset_set.py"
+    script = Path(__file__).resolve().parents[3] / "scripts/ppu_asset_set.py"
     spec = importlib.util.spec_from_file_location("m0_asset_set", script)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

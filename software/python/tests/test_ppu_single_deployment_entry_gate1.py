@@ -10,12 +10,13 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from .ppu_control_plane_fixture import control_plane_or_script
 
 ROOT = Path(__file__).resolve().parents[3]
 
 
 def _load(name: str, filename: str):
-    spec = importlib.util.spec_from_file_location(name, ROOT / (filename if "/" in filename else "scripts/" + filename))
+    spec = importlib.util.spec_from_file_location(name, ROOT / filename if "/" in filename else control_plane_or_script(filename))
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
@@ -144,7 +145,7 @@ def test_shared_transaction_artifacts_and_recovery_contract_preserved() -> None:
     assert bootstrap.COORDINATOR_SAFE_RESTART_STATES == coordinator.SAFE_RESTART_STATES
     assert "recovery_required" not in coordinator.SAFE_RESTART_STATES
     assert "runtime_active" in coordinator.SAFE_RESTART_STATES
-    source = (ROOT / "scripts" / "ppu-bootstrap-deployment.py").read_text()
+    source = (ROOT / "ps/bootstrap/ppu-bootstrap-deployment.py").read_text()
     assert "fcntl.flock" in source and "LOCK_EX | fcntl.LOCK_NB" in source
     assert 'self.installer.verify_release(' in source
     assert 'self.installer.install_release(' in source
@@ -155,8 +156,8 @@ def test_existing_engineering_and_factory_paths_are_retained_for_migration() -> 
     # Do not delete current engineering deploy or the independent factory
     # recovery mechanism before true Z2 integration/qualifying acceptance.
     legacy = (ROOT / "scripts" / "ppu_deploy_target.py").read_text()
-    factory = (ROOT / "scripts" / "ppu-bootstrap-installer.py").read_text()
-    root = (ROOT / "scripts" / "z2" / "plasma-path2-root-entry").read_text()
+    factory = (ROOT / "ps/bootstrap/ppu-bootstrap-installer.py").read_text()
+    root = (ROOT / "ps" / "root" / "z2" / "plasma-path2-root-entry").read_text()
     assert "Z2_ROOT_REQUIRED" in legacy and "HARDWARE_OWNER_BUSY_OR_UNKNOWN" in legacy
     assert "wordport" in legacy and "abtest" in legacy
     assert "plasma-bootstrap.service" in factory
@@ -534,10 +535,10 @@ def test_kit_ships_pinned_legacy_core_that_new_tooling_never_loads():
     # The kit's own tooling (what the old Bootstrap executes) never references it.
     for name in ("plasmactl", "plasmactl-z2-ps", "ppu-z2-installer.py", "ppu_package_units.py",
                  "z2-python-runtime.py", "openocd-runtime.py", "ppu_runtime_local_readiness.py"):
-        source_path = (ROOT / "utilities/plasmactl/backends" / name) if name == "plasmactl-z2-ps" else (ROOT / "scripts" / name)
+        source_path = (ROOT / "utilities/plasmactl/backends" / name) if name == "plasmactl-z2-ps" else (control_plane_or_script(name))
         assert "installer-core" not in source_path.read_text(encoding="utf-8"), name
     # The coordinator only names it to snapshot-then-retire it.
-    deployment_source = (ROOT / "scripts/ppu-bootstrap-deployment.py").read_text(encoding="utf-8")
+    deployment_source = (ROOT / "ps/bootstrap/ppu-bootstrap-deployment.py").read_text(encoding="utf-8")
     assert deployment_source.count("ppu-z2-installer-core.py") == 1
     legacy = _legacy("scripts/ppu-z2-installer-core.py")
     if legacy is not None:  # full-history checkouts: the pin is the real file
@@ -565,7 +566,7 @@ def test_old_bootstrap_kit_verifier_accepts_a_kit_with_the_legacy_core(tmp_path:
         for script in ("plasmactl", "plasmactl-z2-ps", "ppu-bootstrap-deployment.py",
                        "ppu-z2-installer.py", "ppu_package_units.py", "z2-python-runtime.py",
                        "openocd-runtime.py", "ppu_runtime_local_readiness.py"):
-            source_path = (ROOT / "utilities/plasmactl/backends" / script) if script == "plasmactl-z2-ps" else (ROOT / "scripts" / script)
+            source_path = (ROOT / "utilities/plasmactl/backends" / script) if script == "plasmactl-z2-ps" else (control_plane_or_script(script))
             (root / "scripts" / script).write_bytes(source_path.read_bytes())
         cli = root / "utilities/plasmactl/src/plasma_cli"
         cli.mkdir(parents=True)
@@ -631,7 +632,7 @@ def test_kit_launcher_routes_bootstrap_install_argv_unchanged_to_z2_backend(tmp_
     workflow = (ROOT / ".github/workflows/z2-ps-release.yml").read_text(encoding="utf-8")
     assert 'cp utilities/plasmactl/src/plasma_cli/*.py "$root/utilities/plasmactl/src/plasma_cli/"' in workflow
     assert "find scripts utilities artifacts docs -type f" in workflow
-    kit_source = (ROOT / "scripts/ppu-bootstrap-kit.py").read_text(encoding="utf-8")
+    kit_source = (ROOT / "ps/bootstrap/ppu-bootstrap-kit.py").read_text(encoding="utf-8")
     assert 'root / "utilities/plasmactl/src/plasma_cli/main.py"' in kit_source
 
 

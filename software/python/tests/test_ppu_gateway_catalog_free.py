@@ -29,13 +29,14 @@ from plasma_web import gateway
 
 from .test_ppu_bundle_v3_packages_contract import ROOT
 from .test_ppu_runtime_catalog_free import CatalogTripwire, _scenario
+from .ppu_control_plane_fixture import control_plane_or_script
 
 CATALOG_ENV = ("PLASMA_DEVICE_CATALOG_MANIFEST", "PLASMA_IC_SUPPORT_ROOT")
 SELECTOR_MODULE = "plasma_web.legacy_device_selector"
 
 
 def _load_script(name: str, filename: str):
-    spec = importlib.util.spec_from_file_location(name, ROOT / (filename if "/" in filename else "scripts/" + filename))
+    spec = importlib.util.spec_from_file_location(name, ROOT / filename if "/" in filename else control_plane_or_script(filename))
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
