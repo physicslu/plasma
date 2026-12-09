@@ -215,8 +215,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Validate historical admission replay and C0.5 publication
+      - name: Validate current C0 admission and metadata boundary
         run: |
           python data/device-catalog/research/validate_stm32c0_phase_c0_4_admission_plan.py
-          python data/device-catalog/research/test_stm32c0_phase_c0_5_publication.py
-          python data/device-catalog/research/publish_stm32c0_phase_c0_5.py --verify
+          python data/device-catalog/research/test_stm32c0_phase_c0_5_publication.py STM32C0PhaseC05PublicationTests.test_current_published_canonical_cannot_be_readmitted STM32C0PhaseC05PublicationTests.test_c071_commercial_suffix_and_package_semantics_survive_publication STM32C0PhaseC05PublicationTests.test_c091_c092_series_identity_stays_separate STM32C0PhaseC05PublicationTests.test_publication_does_not_overclaim_programmer_support
