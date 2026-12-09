@@ -55,7 +55,7 @@ def _standalone(root: Path) -> Path:
 
 def _canonical_release(root: Path, architecture: str = "arm64") -> Path:
     runtime = root / "control-runtime"
-    runtime_tool.build_legacy_fixture(**product_catalog_inputs(), 
+    runtime_tool.build_legacy_fixture(**product_catalog_inputs(),
         repo_root=REPO_ROOT,
         standalone_console=_standalone(root),
         output_dir=runtime,

@@ -293,4 +293,3 @@ in the Controller wheelhouse or the PPU zipapp, and never imported by Product
 code. The Product consumes the verified Product Catalog artifact
 (`product.sqlite3`, `product-revision.json`). Details, the migration mapping and
 the dependency matrix: [research-product-decoupling.md](research-product-decoupling.md).
-

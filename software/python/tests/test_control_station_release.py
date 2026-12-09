@@ -36,7 +36,7 @@ def _standalone(tmp_path: Path) -> Path:
 
 def test_control_station_release_accepts_validated_console_runtime_node_modules(tmp_path: Path) -> None:
     runtime_dir = tmp_path / "runtime"
-    runtime.build_legacy_fixture(**product_catalog_inputs(), 
+    runtime.build_legacy_fixture(**product_catalog_inputs(),
         repo_root=ROOT,
         standalone_console=_standalone(tmp_path),
         output_dir=runtime_dir,
@@ -59,7 +59,7 @@ def test_control_station_release_accepts_validated_console_runtime_node_modules(
 
 def test_control_station_release_rejects_node_modules_outside_console(tmp_path: Path) -> None:
     runtime_dir = tmp_path / "runtime"
-    runtime.build_legacy_fixture(**product_catalog_inputs(), 
+    runtime.build_legacy_fixture(**product_catalog_inputs(),
         repo_root=ROOT,
         standalone_console=_standalone(tmp_path),
         output_dir=runtime_dir,

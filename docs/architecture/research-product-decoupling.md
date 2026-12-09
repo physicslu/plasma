@@ -199,4 +199,3 @@ provenance and is not rewritten.
 | `software/python/tests/catalog_admission_expectations.py` | `catalog/tests/catalog_admission_expectations.py` |
 | `software/python/tests/test_catalog_sqlite_repository.py` | `catalog/tests/test_catalog_sqlite_repository.py` |
 | `software/python/tests/test_catalog_product_projection.py` | `catalog/tests/test_catalog_product_projection.py` |
-

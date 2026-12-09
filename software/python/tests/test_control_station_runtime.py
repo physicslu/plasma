@@ -34,7 +34,7 @@ def test_build_runtime_creates_console_manager_manifest_and_license(tmp_path: Pa
     standalone = _standalone(tmp_path)
     output = tmp_path / "runtime"
 
-    result = runtime.build_legacy_fixture(**product_catalog_inputs(), 
+    result = runtime.build_legacy_fixture(**product_catalog_inputs(),
         repo_root=ROOT,
         standalone_console=standalone,
         output_dir=output,
@@ -96,7 +96,7 @@ def test_runtime_builder_rejects_secret_or_source_files(tmp_path: Path) -> None:
     (standalone / ".env").write_text("SECRET=value\n", encoding="utf-8")
 
     with pytest.raises(runtime.RuntimePackagingError, match="prohibited"):
-        runtime.build_legacy_fixture(**product_catalog_inputs(), 
+        runtime.build_legacy_fixture(**product_catalog_inputs(),
             repo_root=ROOT,
             standalone_console=standalone,
             output_dir=tmp_path / "runtime",

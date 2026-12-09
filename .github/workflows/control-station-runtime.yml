@@ -112,7 +112,7 @@ jobs:
           python -m venv "$RUNNER_TEMP/render-product-venv"
           py="$RUNNER_TEMP/render-product-venv/bin/python"
           "$py" -m pip install "$RUNNER_TEMP/render-product-source[controller]"
-          "$py" -I -c 'import importlib.util; assert importlib.util.find_spec("catalog.catalog_engineering_repository") is None; assert importlib.util.find_spec("catalog.catalog_engineering_display") is None'
+          "$py" -I -c 'import importlib.util; assert importlib.util.find_spec("catalog") is None'
           "$py" scripts/tests/test-render-runtime.py
       - name: Run runtime packaging regression tests
         run: >-

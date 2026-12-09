@@ -21,12 +21,12 @@ PYTHON_ROOT = ROOT / "software/python"
 # Ratcheted migration debt, not an exemption for new loaders.
 # Existing implementations consult their explicit runtime configuration before
 # invoking these source-tree-only convenience fallbacks.
-EXISTING_SOURCE_TREE_FALLBACKS = frozenset({
-    "catalog/research/ic_support.py",
-    "software/python/plasma_web/device_catalog.py",
-})
+# Each entry pins the exact repository-root expression for its file depth.
+EXISTING_SOURCE_TREE_FALLBACKS = {
+    "catalog/research/ic_support.py": "Path(__file__).resolve().parents[2]",
+    "software/python/plasma_web/device_catalog.py": "Path(__file__).resolve().parents[3]",
+}
 LEGACY_FUNCTION = "_repository_root"
-LEGACY_EXPRESSION = "Path(__file__).resolve().parents[3]"
 
 # Ensure repaired source-only and executor loaders keep the shared root API
 # even when a future refactor no longer uses __file__ directly.
@@ -122,7 +122,7 @@ def examine_source(path: str, source: str, *, guard_legacy: bool = True) -> list
                 if isinstance(stmt, ast.Return)
             ]
             valid = (len(returns) == 1 and
-                     ast.unparse(returns[0].value) == LEGACY_EXPRESSION and
+                     ast.unparse(returns[0].value) == EXISTING_SOURCE_TREE_FALLBACKS[path] and
                      len(visitor.references) == 1)
         if not valid:
             issues.append(Issue(
@@ -162,6 +162,13 @@ def package_sources(root: Path) -> dict[str, str]:
         for path in sorted(folder.rglob("*.py")):
             relative = path.relative_to(root).as_posix()
             sources[relative] = path.read_text(encoding="utf-8")
+    # Research/Qualification sources (CIDA-B) are not installed, but they load the
+    # same runtime evidence and keep the same root-resolution protections.
+    for path in sorted((root / "catalog").rglob("*.py")):
+        relative = path.relative_to(root).as_posix()
+        if relative.startswith(("catalog/tests/", "catalog/tools/")):
+            continue
+        sources[relative] = path.read_text(encoding="utf-8")
     if not sources:
         raise ValueError(f"no installable Plasma Python modules found beneath {package}")
     return sources
@@ -170,7 +177,7 @@ def package_sources(root: Path) -> dict[str, str]:
 def audit_repository(root: Path) -> tuple[int, list[Issue]]:
     sources = package_sources(root)
     issues = [issue for path, src in sources.items() for issue in examine_source(path, src)]
-    missing_debt = EXISTING_SOURCE_TREE_FALLBACKS - sources.keys()
+    missing_debt = EXISTING_SOURCE_TREE_FALLBACKS.keys() - sources.keys()
     for path in sorted(missing_debt):
         issues.append(Issue(path, 1, "grandfathered fallback file missing; ratchet debt ledger"))
     issues.extend(check_required_resolvers(sources))
@@ -200,13 +207,13 @@ def self_test() -> None:
     legacy = (
         "from pathlib import Path\n"
         "def _repository_root() -> Path:\n"
-        "    return Path(__file__).resolve().parents[3]\n"
+        "    return Path(__file__).resolve().parents[2]\n"
     )
     oldpath = "catalog/research/ic_support.py"
     assert not examine_source(oldpath, legacy)
     assert examine_source(oldpath, legacy + "LEAK = __file__\n")
     assert examine_source(
-        oldpath, legacy.replace("parents[3]", "parents[2]")
+        oldpath, legacy.replace("parents[2]", "parents[3]")
     )
     assert examine_source(
         oldpath, legacy.replace("def _repository_root()", "def new_loader()")

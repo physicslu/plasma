@@ -33,6 +33,7 @@ on:
       - "catalog/tools/validate-engine-qualification-evidence.py"
       - "controller/packaging/tools/control-station-runtime.py"
       - "tools/ci/component-artifact-cache.py"
+      - "tools/ci/runtime-data-root-contract.py"
       - "tools/ci/merged-validation-evidence.py"
       # Shared Product Data Model, Projection and SQLite reader
       - "software/python/plasma_web/device_catalog*.py"
@@ -76,6 +77,7 @@ on:
       - "catalog/tools/validate-engine-qualification-evidence.py"
       - "controller/packaging/tools/control-station-runtime.py"
       - "tools/ci/component-artifact-cache.py"
+      - "tools/ci/runtime-data-root-contract.py"
       - "tools/ci/merged-validation-evidence.py"
       # Shared Product Data Model, Projection and SQLite reader
       - "software/python/plasma_web/device_catalog*.py"
@@ -138,6 +140,9 @@ jobs:
       - name: Run ICPN SQLite pytest suite
         if: steps.promotion.outputs.mode != 'PROMOTED'
         run: python -m pytest -q software/python/tests --plasma-ci-suite=icpn-sqlite --durations=30
+      - name: Verify Research runtime data-root protections
+        if: steps.promotion.outputs.mode != 'PROMOTED'
+        run: python tools/ci/runtime-data-root-contract.py
       - name: Run Research and Qualification tests
         if: steps.promotion.outputs.mode != 'PROMOTED'
         run: python -m pytest -q catalog/tests --durations=30
