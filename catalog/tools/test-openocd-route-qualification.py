@@ -16,15 +16,16 @@ class DeltaTests(unittest.TestCase):
         self.table = m.load(m.EVIDENCE)
         self.pin = m.load(m.ENGINE_PIN)
         self.original_inputs = {r: m.inputs(r) for r in m.ROUTES}
+        self.pending_u0 = [] if "stm32u0" in self.table["route_acceptance"]["routes"] else ["stm32u0"]
     def plan(self, overrides=None):
         overrides = overrides or {}
         with patch.object(m, "load", side_effect=lambda p: self.table if p == m.EVIDENCE else self.pin), \
              patch.object(m, "inputs", side_effect=lambda r: overrides.get(r, self.original_inputs[r])):
             return m.plan()
     def test_unchanged(self):
-        self.assertEqual(self.plan(), [])
+        self.assertEqual(self.plan(), self.pending_u0)
     def test_one_route_changed(self):
-        self.assertEqual(self.plan({"stm32g4": {"changed": "digest"}}), ["stm32g4"])
+        self.assertEqual(self.plan({"stm32g4": {"changed": "digest"}}), ["stm32g4"] + self.pending_u0)
     def test_missing_route(self):
         del self.table["route_acceptance"]["routes"]["stm32g4"]
         self.assertEqual(self.plan(), ["stm32g4"])

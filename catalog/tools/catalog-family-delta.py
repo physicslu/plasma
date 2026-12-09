@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = "data/device-catalog/production/icpn-v1-manifest.json"
-FAMILIES = ("STM32F3", "STM32F7", "STM32G4", "STM32L4", "STM32L0")
+FAMILIES = ("STM32F3", "STM32F7", "STM32G4", "STM32L4", "STM32L0", "STM32U0")
 
 
 def descriptors(manifest):
@@ -90,6 +90,8 @@ def self_test():
     next(x for x in other["sources"] if (x["manufacturer"], x["family"]) == nxp)["row_count"] += 1
     assert select(m, other, [MANIFEST, src[nxp][0]])["staging"] == []
     assert select(m, m, [src[st][0]])["staging"] == ["STM32F3"]
+    u0 = ("STMicroelectronics", "STM32U0")
+    assert select(m, m, [src[u0][0]])["staging"] == ["STM32U0"]
     other_st = copy.deepcopy(m)
     next(x for x in other_st["sources"] if (x["manufacturer"], x["family"]) == st)["sha256"] = "a" * 64
     assert select(m, other_st, [MANIFEST])["staging"] == ["STM32F3"]

@@ -49,6 +49,7 @@
 - **Plan** · `Gate 1` · `Draft PR #1528` · `Host-only` — [OPP FPGA Register Map v1](architecture/opp-fpga-register-map-v1.md)：全新 Common ABI、四組獨立 SWD Site 位址預留；尚未完成 AXI/C Driver/RTL HIL，不能視為已部署硬體。
 
 - **Plan** · `Gate 1` · `Draft PR #1672` · `Host-only` — [Catalog / Qualification Decoupling](architecture/catalog-qualification-decoupling.md)：Family Source Lock、歷史資料隔離、Delta CI 與逐筆 Catalog Projection Parity；不變更燒錄 Runtime 或既有資格。
+- **Plan** · `Gate 1` · `Host-only` — [STM32U0 L1 → L2 qualification](architecture/stm32u0-l1-l2-qualification-20261208.md)：68 Exact ICPNs；逐筆證據與 CFGBSY 安全缺口審查，不主張實機。
 
 ## Architecture Decision Records
 

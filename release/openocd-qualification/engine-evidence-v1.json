@@ -119,6 +119,13 @@
         "artifact_id": 16030451773,
         "artifact_name": "unified-openocd-software-qualification-armv7l-80107833b571076c31598594cbf62cae8690bd9d",
         "artifact_digest": "sha256:ac92d989129a93c3513bcffc72b508d55fe86d9fc26c81f5db5e306190fe2384"
+      },
+      "stm32u0-1695": {
+        "run_id": 48000813585,
+        "head": "818cb94f692c7310abe9dbcb2be778f983c29dab",
+        "artifact_id": 16141900580,
+        "artifact_name": "unified-openocd-software-qualification-armv7l-c2789199ce0427012057ce5c6c21c18e397445b3",
+        "artifact_digest": "sha256:8759478ecbf9b93305a3727fdaf39b3a78c69939c33fd368cc2250418e014bf6"
       }
     },
     "routes": {
@@ -437,6 +444,27 @@
           "target_config_git_blob_sha1": "249698fb10ac926e4633a45cac322d71d4eea580",
           "negative_dummy_transport": "PASS",
           "configured_work_area_bytes": 0,
+          "operations_executed": [],
+          "physical_programming_qualified": false
+        }
+      },
+      "stm32u0": {
+        "source": "stm32u0-1695",
+        "inputs": {
+          "release/plasma-openocd-engine.json": "5803cdf387895ff520cd916a98339cf579745cde",
+          "release/plasma-openocd-engine-artifacts.json": "502f10b292d04d996e104da66d08a2514e68fdb7",
+          "scripts/openocd-runtime.py": "794b531e188a52326550016e13bbbe6717813545",
+          "data/ic-support/unified_openocd_engine.py": "5a47c184f47e60788a3d716bed4353e16d613eb1",
+          "data/ic-support/target/plasma_stm32f103xl.cfg": "d082f3e444b36aba89f8c6a10fc0beb483fb2aa6",
+          "data/ic-support/validate_stm32u0_openocd_noinit.py": "6592fa48e048b866e548e360aec13ecc61f4ae68"
+        },
+        "report": {
+          "result": "PASS",
+          "scope": "pinned_unified_engine_config_only_noinit",
+          "engine_id": "0.12.0+dev-5088db4c9154-a6f5c8d07442abea",
+          "target_config_git_blob_sha1": "11470501e8b545b2e7b9faf262282004fd632c5c",
+          "target_config_sha256": "d42001ad451c45330f1cf8faf681331d8285272bfc0bafe9604115b75642796e",
+          "negative_dummy_transport": "PASS",
           "operations_executed": [],
           "physical_programming_qualified": false
         }
