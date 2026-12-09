@@ -657,6 +657,15 @@ def test_stm32h7_normal_operation_exact_boundary():
             g = q["programming"]["flash_geometry"]
             assert g["erase_unit_bytes"] == 131072 and g["program_unit_bytes"] == 32
             assert g["main_flash_size_bytes"] == int(row["flash_size"].split()[0]) * 1024
+            variants = g["variants"]
+            assert len(variants) == 1 and variants[0]["bank_mode"] == "single"
+            sectors = variants[0]["sectors"]
+            assert len(sectors) == g["main_flash_size_bytes"] // 131072
+            for i, sector in enumerate(sectors):
+                assert sector == {"address": f"0x{0x08000000 + i * 131072:08X}",
+                                  "size_bytes": 131072, "bank": 1, "logical_index": i,
+                                  "hardware_sector_encoding": i, "flash_cr_snb_bits": i << 8,
+                                  "protection_bit": i}
             assert "target_sram_loader" in q["programming"]["blocked_operations"]
 
 

@@ -343,8 +343,15 @@ class _Stm32H7QualificationProvider:
                     "electrical": deepcopy(q["electrical"]),
                     "flash_geometry": {"main_flash_start": "0x08000000",
                         "main_flash_size_bytes": g["flash_kib"] * 1024, "erase_unit": "sector",
-                        "erase_unit_bytes": 131072, "sector_count": g["sector_count"],
-                        "program_unit": "flash_word", "program_unit_bytes": 32},
+                        "erase_unit_bytes": 131072,
+                        "program_unit": "flash_word", "program_unit_bytes": 32,
+                        "variants": [{"bank_mode": "single", "sectors": [
+                            {"address": f'0x{s["base"]:08X}', "size_bytes": s["size"],
+                             "bank": 1, "logical_index": s["index"],
+                             "hardware_sector_encoding": s["snb"],
+                             "flash_cr_snb_bits": s["snb"] << 8,
+                             "protection_bit": s["index"]}
+                            for s in g["sector_ranges"]]}]},
                     "blocked_operations": list(q["blocked_operations"]),
                     "backend_constraints": list(q["constraints"])},
                 "installed_runtime_attested": False, "hardware_runtime_ready": False,
