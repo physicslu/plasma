@@ -258,7 +258,7 @@ Paths outside these (docs, workflows, root files) project to `UNMAPPED`. The pro
 | #1647 CBO-1E backlog entry | CLOSED — SUPERSEDED by #1653/M2-08, without merge (Owner-approved). The PLANNED TODO entry is not restored. |
 | #1694 Unified Deployment Worktree | INDEPENDENT — not modified, not merged; outside M2. Deployment decisions and dispatcher ownership preserved (M2-DR-03). Read-only check after M2: no textual conflict with `main` c37cc1dd4 and no reference to any M2-moved path. |
 
-Follow-up for #1694 (outside RAO/CBO; #1694 owns AGENTS.md SWPC-01): `scripts/plasma_*_host_build.py` now matches only `scripts/plasma_vivado_host_build.py` (M2-DR-03). `plasma_swd_host_build.py` and `plasma_multi_protocol_host_build.py` live in `tools/build/pl/` and use the same Git-ignored `pl/build/` output. Issue #1646 (CBO-1E) is fully delivered by #1653; recommended disposition: close as completed (not closed by this record).
+Follow-up for #1694 (resolved after #1694 merged): AGENTS.md SWPC-01 names the host builds by their actual paths — `scripts/plasma_vivado_host_build.py` (M2-DR-03) and `tools/build/pl/plasma_{swd,multi_protocol}_host_build.py` (M2-04) — all using the Git-ignored `pl/build/` output. Issue #1646 (CBO-1E) is fully delivered by #1653; recommended disposition: close as completed (not closed by this record).
 
 ### RAO/CBO closure record (2026-12-09)
 
