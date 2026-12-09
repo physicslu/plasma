@@ -41,7 +41,7 @@ jobs:
         run: python catalog/tools/device-catalog-production-invariants.py
       - name: Audit pinned OpenOCD source provenance for every exact Production ICPN
         env:
-          PYTHONPATH: software/python:controller/storage/src
+          PYTHONPATH: .:software/python:controller/storage/src
         run: |
           set -euo pipefail
           python -m unittest discover -s catalog/tests -p 'test_icpn_backend_provenance_v1.py' -v

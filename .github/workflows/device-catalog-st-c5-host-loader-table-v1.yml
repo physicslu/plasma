@@ -44,6 +44,8 @@ jobs:
       - name: Ensure immutable Production baseline
         run: python catalog/tools/device-catalog-production-invariants.py
       - name: Check 172 exact C5 source-only candidates and 139/33 DFP split
+        env:
+          PYTHONPATH: .
         run: python -m unittest discover -s catalog/tests -p 'test_c5_host_loader_guard_v1.py' -v
       - name: Test three isolated Tcl array lookups without OpenOCD
         run: tclsh catalog/tests/fixtures/c5_stldr_array_lookup_v1.tcl

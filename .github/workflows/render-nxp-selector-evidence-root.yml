@@ -27,6 +27,10 @@ jobs:
       - name: Check Render startup script syntax
         run: bash -n scripts/render-start.sh && bash -n demo/tools/render-start.sh
       - name: Simulate relocated installed Python and assert NXP selector
+        env:
+          PYTHONPATH: .
         run: python -m unittest discover -s catalog/tests -p 'test_nxp_render_evidence_root_v1.py' -v
       - name: Preserve existing NXP source SHA/admission behavior
+        env:
+          PYTHONPATH: .
         run: python -m unittest discover -s catalog/tests -p 'test_nxp_manufacturer_device_evidence_v6.py' -v

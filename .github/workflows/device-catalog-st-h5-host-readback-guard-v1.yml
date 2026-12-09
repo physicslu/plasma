@@ -43,6 +43,8 @@ jobs:
       - name: Preserve exact Production catalog baseline
         run: python catalog/tools/device-catalog-production-invariants.py
       - name: Verify 190 synthetic H5 records and fail-closed regressions
+        env:
+          PYTHONPATH: .
         run: |
           python -m unittest discover -s catalog/tests \
             -p 'test_h5_host_readback_guard_v1.py' -v

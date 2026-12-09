@@ -64,7 +64,7 @@ jobs:
           python-version: '3.12'
       - name: Validate canonical L1 admission boundaries
         env:
-          PYTHONPATH: software/python:controller/storage/src
+          PYTHONPATH: .:software/python:controller/storage/src
         run: |
           set -euo pipefail
           python -m unittest discover -s catalog/tests \

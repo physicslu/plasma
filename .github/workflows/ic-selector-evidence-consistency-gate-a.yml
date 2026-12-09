@@ -29,7 +29,7 @@ jobs:
         run: python3 -m pip install -e software/python
       - name: Verify frozen Catalog exact ICPNs and source-only Microchip projections
         env:
-          PYTHONPATH: software/python
+          PYTHONPATH: .:software/python
         run: |
           set -euo pipefail
           python3 -m unittest discover -s catalog/tests -p 'test_ic_selector_evidence_consistency_gate_a.py' -v

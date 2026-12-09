@@ -38,6 +38,10 @@ jobs:
           print("Installed Runtime package:", module)
           PY
       - name: Retired compiler/registry absence and data-root regression
+        env:
+          PYTHONPATH: .
         run: python -m unittest discover -s catalog/tests -p 'test_kl25_runtime_root_contract_v1.py' -v
       - name: Preserve IC Support path contract
+        env:
+          PYTHONPATH: .
         run: python -m unittest discover -s catalog/tests -p 'test_ic_support_resolver.py' -v

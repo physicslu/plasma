@@ -112,7 +112,7 @@ jobs:
         run: git diff --check HEAD^1 HEAD
       - name: Validate ADR-0002 Phase 2 software qualification registry
         env:
-          PYTHONPATH: software/python:controller/storage/src:software/mock/src
+          PYTHONPATH: .:software/python:controller/storage/src:software/mock/src
         run: |
           python -m py_compile \
             catalog/qualification/openocd_software_qualification.py \

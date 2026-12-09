@@ -217,7 +217,7 @@ jobs:
         run: python data/ic-support/test_ic_support.py
       - name: Validate manufacturer device basic profile
         env:
-          PYTHONPATH: software/python:software/mock/src
+          PYTHONPATH: .:software/python:software/mock/src
         run: |
           python -m py_compile catalog/research/manufacturer_device_basic.py
           python catalog/tests/test_manufacturer_device_basic.py

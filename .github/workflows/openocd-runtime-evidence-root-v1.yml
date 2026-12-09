@@ -43,12 +43,20 @@ jobs:
       - name: Verify bash startup syntax
         run: bash -n scripts/render-start.sh && bash -n demo/tools/render-start.sh
       - name: Full-root/partial/slim/source-only vendor regression
+        env:
+          PYTHONPATH: .
         run: python -m unittest discover -s catalog/tests -p 'test_runtime_openocd_evidence_root_v1.py' -v
       - name: H5/C5 source-locked candidate registry replay
+        env:
+          PYTHONPATH: .
         run: python -m unittest discover -s catalog/tests -p 'test_icpn_backend_candidate_registry_v1.py' -v
       - name: OpenOCD upstream provider and source provenance replay
+        env:
+          PYTHONPATH: .
         run: |
           python -m unittest discover -s catalog/tests -p 'test_openocd_versioned_provider_registry_v1.py' -v
           python -m unittest discover -s catalog/tests -p 'test_icpn_backend_source_reference_v1.py' -v
       - name: Reconfirm 224 NXP search is not regressed
+        env:
+          PYTHONPATH: .
         run: python -m unittest discover -s catalog/tests -p 'test_nxp_render_evidence_root_v1.py' -v

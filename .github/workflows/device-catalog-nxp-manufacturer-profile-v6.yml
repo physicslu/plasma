@@ -32,6 +32,8 @@ jobs:
       - name: Install Control Station dependencies
         run: python -m pip install -e software/python
       - name: Run 212 Source-integrity/Catalog/API negative and positive tests
+        env:
+          PYTHONPATH: .
         run: |
           python -m unittest discover \
             -s catalog/tests \
