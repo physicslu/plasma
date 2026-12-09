@@ -340,6 +340,15 @@ def _read_object(path: Path, label: str) -> dict[str, object]:
 
 def _verify_internal_hashes(root: Path) -> None:
     sums = root / "SHA256SUMS"
+    if root.is_symlink() or not root.is_dir():
+        raise Z2InstallerError("release root must be a regular directory")
+    if sums.is_symlink() or not sums.is_file():
+        raise Z2InstallerError("SHA256SUMS must be a regular file")
+    # The verified archive contains regular files and directories only. Do
+    # not accept installed symlinks or special nodes as inventory evidence.
+    for path in root.rglob("*"):
+        if path.is_symlink() or not (path.is_dir() or path.is_file()):
+            raise Z2InstallerError(f"non-regular installed release member: {path.relative_to(root)}")
     try:
         lines = sums.read_text(encoding="utf-8").splitlines()
     except OSError as exc:
@@ -1010,13 +1019,18 @@ def _restore_directory(snapshot: DirectorySnapshot) -> None:
 
 
 def _copy_release(verified: VerifiedRelease, target: Path) -> None:
-    if target.exists():
+    if target.exists() or target.is_symlink():
         if not target.is_dir() or target.is_symlink():
             raise Z2InstallerError(f"release target is not a regular directory: {target}")
-        existing = _read_object(target / "release.json", "installed release.json")
-        if existing.get("git_sha") != verified.git_sha:
-            raise Z2InstallerError(f"release directory collision at {target}")
         _verify_internal_hashes(target)
+        existing = _verify_release_manifest(target)
+        if existing.get("git_sha") != verified.git_sha or existing.get("product_version") != verified.product_version:
+            raise Z2InstallerError(f"release directory collision at {target}")
+        # An installed tree that verifies against its own checksums can still
+        # be a different build of the same source/version. Reuse only the
+        # exact verified payload, never silently change release identity.
+        if _sha256(target / "SHA256SUMS") != _sha256(verified.root / "SHA256SUMS"):
+            raise Z2InstallerError(f"installed release checksum manifest differs from verified input: {target}")
         _verify_runtime(target)
         return
 

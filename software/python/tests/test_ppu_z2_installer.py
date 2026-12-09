@@ -725,3 +725,58 @@ def test_install_resource_readiness_distinguishes_missing_resolver_from_no_activ
     else:
         with pytest.raises(installer.Z2InstallerError, match="INSTALL_RESOURCE_RESOLVER_NOT_WIRED"):
             installer._resource_readiness("192.168.2.99", opener)
+
+
+def test_reuse_requires_exact_verified_payload_not_only_source_sha(tmp_path: Path) -> None:
+    first = installer.verify_release(_fake_release(tmp_path / "first"),
+                                     extract_to=tmp_path / "first-x")
+    target = tmp_path / "installed" / first.release_id
+    target.parent.mkdir()
+    installer._copy_release(first, target)
+    sums = target / "SHA256SUMS"
+    original = sums.read_bytes()
+    original_inode = sums.stat().st_ino
+    installer._copy_release(first, target)
+    assert sums.read_bytes() == original
+    assert sums.stat().st_ino == original_inode
+
+    # Same version/SHA, self-consistent but different payload. Neither the
+    # installed release nor its checksums may be rewritten by reuse.
+    second = installer.verify_release(_fake_release(tmp_path / "second", legacy_catalog_data=True),
+                                      extract_to=tmp_path / "second-x")
+    assert second.release_id == first.release_id
+    with pytest.raises(installer.Z2InstallerError, match="checksum manifest differs"):
+        installer._copy_release(second, target)
+    assert sums.read_bytes() == original
+    assert sums.stat().st_ino == original_inode
+    assert not (target / "runtime" / "data").exists()
+
+
+def test_reuse_refuses_corrupt_release_without_mutation(tmp_path: Path) -> None:
+    verified = installer.verify_release(_fake_release(tmp_path / "source"),
+                                        extract_to=tmp_path / "source-x")
+    target = tmp_path / "installed" / verified.release_id
+    target.parent.mkdir()
+    installer._copy_release(verified, target)
+    app = target / "runtime" / "ppu" / "ppu.pyz"
+    app.chmod(0o644)
+    app.write_bytes(b"corrupt installed payload")
+    with pytest.raises(installer.Z2InstallerError, match="internal SHA-256 mismatch"):
+        installer._copy_release(verified, target)
+    assert app.read_bytes() == b"corrupt installed payload"
+
+
+def test_reuse_refuses_symlink_even_if_bytes_match(tmp_path: Path) -> None:
+    verified = installer.verify_release(_fake_release(tmp_path / "source"),
+                                        extract_to=tmp_path / "source-x")
+    target = tmp_path / "installed" / verified.release_id
+    target.parent.mkdir()
+    installer._copy_release(verified, target)
+    app = target / "runtime" / "ppu" / "ppu.pyz"
+    external = tmp_path / "same-bytes.pyz"
+    external.write_bytes(app.read_bytes())
+    app.unlink()
+    app.symlink_to(external)
+    with pytest.raises(installer.Z2InstallerError, match="non-regular installed release member"):
+        installer._copy_release(verified, target)
+    assert app.is_symlink()
