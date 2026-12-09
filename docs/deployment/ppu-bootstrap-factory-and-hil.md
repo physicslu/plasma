@@ -99,7 +99,7 @@ The build verifies the Kit with the existing kit verifier, writes the Bootstrap 
 
 On a device's first boot the oneshot requires the machine ID that systemd generated for **this** device, regenerates SSH host keys, enables `plasma-bootstrap.service` and the enrollment unit, and installs the Runtime from the staged Kit through the existing kit/Coordinator path with `ppu_id = device_id`, without a Controller. It records `/var/lib/plasma-bootstrap/factory-first-boot.json` once and is never retried automatically; a failed install is resolved through Update, which honours the Coordinator journal. No credential exists until Local Owner Mode enrollment. Host-only evidence covers image content and a first-boot model only; booting a real image is **NOT_RUN**.
 
-The Kit given to `--kit` is taken from the SWPC Release Archive (`/storage/projects/plasma/deploy/releases/<release-id>/pynq-z2/runtime/<sha256>/`, written only by `scripts/product-release.py archive` in `z2-ps-release.yml`) together with its archived sidecar; the immutable set manifest under `manifests/` names the digest. A host-only test builds a sealed image from a temp archive the same way; it does not read or write the canonical root.
+The Kit given to `--kit` is taken from the SWPC Release Archive (`<swpc-archive-root>/releases/<release-id>/pynq-z2/runtime/<sha256>/`, written only by `scripts/product-release.py archive` in `z2-ps-release.yml`) together with its archived sidecar; the immutable set manifest under `manifests/` names the digest. A host-only test builds a sealed image from a temp archive the same way; it does not read or write the canonical root.
 
 ## Register and Update (Console, DEP-B)
 
