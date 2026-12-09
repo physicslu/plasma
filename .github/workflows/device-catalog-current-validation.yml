@@ -62,13 +62,13 @@ jobs:
         run: python data/device-catalog/research/test_stm32f4_phase4_2f_f412re_rg_post_admission.py STM32F4Phase42FPostAdmissionTests.test_retained_evidence_is_still_scale_ready STM32F4Phase42FPostAdmissionTests.test_production_contains_exact_bounded_admission STM32F4Phase42FPostAdmissionTests.test_gap_lifecycle_closes_admitted_bases_without_freezing_future_policy
 
       - name: Validate Phase 4.2H O/Y WLCSP90 policy
-        run: python data/device-catalog/research/test_stm32f4_phase4_2h_oy_wlcsp90_policy.py
+        run: python data/device-catalog/research/test_stm32f4_phase4_2h_oy_wlcsp90_policy.py STM32F4Phase42HOYWLCSP90PolicyTests.test_oy_maps_to_wlcsp90 STM32F4Phase42HOYWLCSP90PolicyTests.test_current_production_contains_the_later_phase42i_admission
 
       - name: Validate Phase 4.2I STM32F405O/415OG post-admission replay
         run: python data/device-catalog/research/test_stm32f4_phase4_2i_f405o_f415og_post_admission.py STM32F4Phase42IPostAdmissionTests.test_retained_evidence_remains_scale_ready_and_lifecycle_locked STM32F4Phase42IPostAdmissionTests.test_production_contains_only_active_bounded_admission STM32F4Phase42IPostAdmissionTests.test_gap_lifecycle_keeps_all_three_admitted_bases_closed STM32F4Phase42IPostAdmissionTests.test_current_replan_is_three_already_present
 
       - name: Validate Phase 4.2J I/HT176 policy
-        run: python data/device-catalog/research/test_stm32f4_phase4_2j_i_ht_176_policy.py
+        run: python data/device-catalog/research/test_stm32f4_phase4_2j_i_ht_176_policy.py STM32F4Phase42JIHT176PolicyTests.test_i_h_and_i_t_map_to_176_pin_packages STM32F4Phase42JIHT176PolicyTests.test_policy_keeps_all_eighteen_i_pin_bases_ready STM32F4Phase42JIHT176PolicyTests.test_ready_bases_require_both_h_and_t_and_have_no_residual_blocker
 
       - name: Validate Phase 4.2K STM32F407/417 I-pin post-admission closure
         run: python data/device-catalog/research/test_stm32f4_phase4_2k_f407_f417_i_post_admission.py
