@@ -44,7 +44,7 @@ jobs:
           PYTHONPATH: software/python:controller/storage/src
         run: |
           set -euo pipefail
-          python -m unittest discover -s software/python/tests -p 'test_icpn_backend_provenance_v1.py' -v
+          python -m unittest discover -s catalog/tests -p 'test_icpn_backend_provenance_v1.py' -v
           python catalog/tools/device-catalog-backend-provenance.py
       - name: Prevent silent STM32H5 backend or Flash-geometry admission drift
         run: |

@@ -5,17 +5,17 @@ on:
     branches:
       - main
     paths:
-      - "software/python/plasma_web/catalog_promotion_framework.py"
-      - "software/python/plasma_web/programming_qualification.py"
-      - "software/python/plasma_web/nxp_kl25_qualification.py"
-      - "software/python/plasma_web/backend_candidate_registry.py"
-      - "software/python/plasma_web/openocd_software_qualification.py"
+      - "catalog/qualification/catalog_promotion_framework.py"
+      - "catalog/qualification/programming_qualification.py"
+      - "catalog/qualification/nxp_kl25_qualification.py"
+      - "catalog/qualification/backend_candidate_registry.py"
+      - "catalog/qualification/openocd_software_qualification.py"
       - "software/python/plasma_web/device_catalog.py"
-      - "software/python/tests/test_catalog_promotion_framework.py"
-      - "software/python/tests/test_nxp_kl25_current_provider_candidate_v1.py"
-      - "software/python/tests/test_nxp_kl25_source_review_v2.py"
+      - "catalog/tests/test_catalog_promotion_framework.py"
+      - "catalog/tests/test_nxp_kl25_current_provider_candidate_v1.py"
+      - "catalog/tests/test_nxp_kl25_source_review_v2.py"
       - "software/python/tests/test_nxp_*_l1_admission*.py"
-      - "software/python/tests/catalog_admission_expectations.py"
+      - "catalog/tests/catalog_admission_expectations.py"
       - "software/python/plasma_web/nxp_*_route_evidence.py"
       - "data/device-catalog/production/**"
       - "data/device-catalog/research/**"
@@ -27,17 +27,17 @@ on:
       - ".github/workflows/catalog-promotion-framework.yml"
   pull_request:
     paths:
-      - "software/python/plasma_web/catalog_promotion_framework.py"
-      - "software/python/plasma_web/programming_qualification.py"
-      - "software/python/plasma_web/nxp_kl25_qualification.py"
-      - "software/python/plasma_web/backend_candidate_registry.py"
-      - "software/python/plasma_web/openocd_software_qualification.py"
+      - "catalog/qualification/catalog_promotion_framework.py"
+      - "catalog/qualification/programming_qualification.py"
+      - "catalog/qualification/nxp_kl25_qualification.py"
+      - "catalog/qualification/backend_candidate_registry.py"
+      - "catalog/qualification/openocd_software_qualification.py"
       - "software/python/plasma_web/device_catalog.py"
-      - "software/python/tests/test_catalog_promotion_framework.py"
-      - "software/python/tests/test_nxp_kl25_current_provider_candidate_v1.py"
-      - "software/python/tests/test_nxp_kl25_source_review_v2.py"
+      - "catalog/tests/test_catalog_promotion_framework.py"
+      - "catalog/tests/test_nxp_kl25_current_provider_candidate_v1.py"
+      - "catalog/tests/test_nxp_kl25_source_review_v2.py"
       - "software/python/tests/test_nxp_*_l1_admission*.py"
-      - "software/python/tests/catalog_admission_expectations.py"
+      - "catalog/tests/catalog_admission_expectations.py"
       - "software/python/plasma_web/nxp_*_route_evidence.py"
       - "data/device-catalog/production/**"
       - "data/device-catalog/research/**"
@@ -73,12 +73,12 @@ jobs:
           PYTHONPATH: software/python:controller/storage/src:software/mock/src
         run: |
           python -m py_compile \
-            software/python/plasma_web/catalog_promotion_framework.py \
-            software/python/plasma_web/programming_qualification.py \
-            software/python/plasma_web/nxp_kl25_qualification.py
-          python software/python/tests/test_catalog_promotion_framework.py
-          python software/python/tests/test_nxp_kl25_current_provider_candidate_v1.py
-          python software/python/tests/test_nxp_kl25_source_review_v2.py
+            catalog/qualification/catalog_promotion_framework.py \
+            catalog/qualification/programming_qualification.py \
+            catalog/qualification/nxp_kl25_qualification.py
+          python catalog/tests/test_catalog_promotion_framework.py
+          python catalog/tests/test_nxp_kl25_current_provider_candidate_v1.py
+          python catalog/tests/test_nxp_kl25_source_review_v2.py
           for test_file in software/python/tests/test_nxp_*_l1_admission*.py; do
             python "$test_file" || exit 1
           done
@@ -93,7 +93,7 @@ jobs:
         env:
           PYTHONPATH: software/python:controller/storage/src:software/mock/src
         run: |
-          python -m plasma_web.catalog_promotion_framework > catalog-promotion-report.json
+          python -m catalog.qualification.catalog_promotion_framework > catalog-promotion-report.json
           cat catalog-promotion-report.json
           python - <<'PY'
           import json

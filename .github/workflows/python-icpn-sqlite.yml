@@ -6,119 +6,89 @@ on:
   push:
     branches: [main]
     paths:
+      # Product Catalog data the Engineering Publisher actually reads
+      # (enforced by catalog/tests/test_publisher_input_routing.py).
       - "data/device-catalog/**"
-      - "data/ic-support/profiles/programming/**"
-      - "data/ic-support/profiles/memory-geometry/**"
+      - "data/ic-support/profiles/**"
       - "data/ic-support/target/**"
-      - "software/python/plasma_web/device_catalog*.py"
-      - "software/python/plasma_web/catalog_sqlite*.py"
-      - "software/python/plasma_web/legacy_device_selector.py"
-      - "software/python/plasma_web/programming_qualification.py"
-      - "software/python/plasma_web/runtime_evidence_root.py"
-      - "software/python/plasma_web/physical_compatibility.py"
-      - "software/python/plasma_web/family_ready.py"
-      - "controller/storage/src/**"
-      - "software/python/plasma_web/catalog_engineering_display.py"
-      - "software/python/plasma_web/catalog_engineering_repository.py"
-      - "software/python/plasma_web/backend_*.py"
-      - "software/python/plasma_web/openocd_*registry.py"
-      - "software/python/plasma_web/openocd_software_qualification.py"
-      - "software/python/plasma_web/nxp_kl25_qualification.py"
-      - "software/python/plasma_web/stm32*_qualification.py"
-      - "software/python/plasma_web/stm32f103_low_density_candidate.py"
+      - "data/ic-support/benchmarks/**"
+      - "data/ic-support/bindings/**"
+      - "data/ic-support/device-basic/**"
+      - "data/ic-support/execution-ir/**"
+      - "data/ic-support/manufacturer-baseline/**"
+      - "data/ic-support/openocd-comparison/**"
+      - "data/ic-support/research/*-qualification-candidates-v*.json"
+      - "data/ic-support/research/*-review-lock-v*.json"
+      - "docs/architecture/stm32f103-high-xl-l2-data-only-gap-audit-20261127.md"
+      - "docs/evidence/unified-openocd-u2-2026-11-30/l3/**"
       - "release/plasma-openocd-engine.json"
       - "release/plasma-openocd-engine-artifacts.json"
-      - "catalog/tools/validate-engine-qualification-evidence.py"
-      - "tools/ci/component-artifact-cache.py"
-      - "tools/ci/merged-validation-evidence.py"
-      - "controller/packaging/tools/control-station-runtime.py"
       - "release/openocd-qualification/**"
       - "release/physical-compatibility/**"
-      - "software/python/plasma_core/manufacturer_device_basic.py"
+      # Research, Qualification and the Engineering Publisher
+      - "catalog/*.py"
+      - "catalog/qualification/**"
+      - "catalog/research/**"
+      - "catalog/tests/**"
+      - "catalog/tools/validate-engine-qualification-evidence.py"
+      - "controller/packaging/tools/control-station-runtime.py"
+      - "tools/ci/component-artifact-cache.py"
+      - "tools/ci/merged-validation-evidence.py"
+      # Shared Product Data Model, Projection and SQLite reader
+      - "software/python/plasma_web/device_catalog*.py"
+      - "software/python/plasma_web/legacy_device_selector.py"
+      - "software/python/plasma_web/runtime_evidence_root.py"
+      - "controller/storage/src/**"
+      # Product consumers of the Catalog artifact
       - "software/python/tests/conftest.py"
-      - "software/python/tests/test_catalog_*.py"
+      - "software/python/tests/product_catalog_fixture.py"
       - "software/python/tests/test_device_catalog*.py"
-      - "software/python/tests/test_ic_selector_*.py"
-      - "software/python/tests/test_icpn_*.py"
       - "software/python/tests/test_manager_sqlite_selector.py"
       - "software/python/tests/test_manager_device_selector.py"
-      - "software/python/tests/test_manufacturer_device_basic.py"
-      - "software/python/tests/test_microchip_*.py"
-      - "software/python/tests/test_nxp_*.py"
-      - "software/python/tests/test_programming_qualification.py"
-      - "software/python/tests/test_route_evidence_admission.py"
-      - "software/python/tests/test_physical_compatibility_l3.py"
       - ".github/workflows/python-icpn-sqlite.yml"
-      - "software/python/plasma_core/ic_support.py"
-      - "software/python/plasma_web/route_evidence_admission.py"
-      - "software/python/plasma_web/catalog_promotion_framework.py"
-      - "software/python/plasma_web/nxp_manufacturer_device_evidence.py"
-      - "software/python/plasma_web/nxp_mcxa_route_evidence.py"
-      - "software/python/plasma_web/nxp_*_route_evidence.py"
-      - "software/python/plasma_web/microchip_phase1_admission_guard.py"
-      - "software/python/plasma_web/microchip_pic32mx_route_evidence.py"
-      - "software/python/plasma_web/microchip_saml1x_route_evidence.py"
-      - "software/python/plasma_web/microchip_upstream_openocd_evidence.py"
-      - "software/python/plasma_web/c5_host_loader_guard.py"
-      - "software/python/plasma_web/h5_host_readback_guard.py"
 
   pull_request:
     paths:
+      # Product Catalog data the Engineering Publisher actually reads
+      # (enforced by catalog/tests/test_publisher_input_routing.py).
       - "data/device-catalog/**"
-      - "data/ic-support/profiles/programming/**"
-      - "data/ic-support/profiles/memory-geometry/**"
+      - "data/ic-support/profiles/**"
       - "data/ic-support/target/**"
-      - "software/python/plasma_web/device_catalog*.py"
-      - "software/python/plasma_web/catalog_sqlite*.py"
-      - "software/python/plasma_web/legacy_device_selector.py"
-      - "software/python/plasma_web/programming_qualification.py"
-      - "software/python/plasma_web/runtime_evidence_root.py"
-      - "software/python/plasma_web/physical_compatibility.py"
-      - "software/python/plasma_web/family_ready.py"
-      - "controller/storage/src/**"
-      - "software/python/plasma_web/catalog_engineering_display.py"
-      - "software/python/plasma_web/catalog_engineering_repository.py"
-      - "software/python/plasma_web/backend_*.py"
-      - "software/python/plasma_web/openocd_*registry.py"
-      - "software/python/plasma_web/openocd_software_qualification.py"
-      - "software/python/plasma_web/nxp_kl25_qualification.py"
-      - "software/python/plasma_web/stm32*_qualification.py"
-      - "software/python/plasma_web/stm32f103_low_density_candidate.py"
+      - "data/ic-support/benchmarks/**"
+      - "data/ic-support/bindings/**"
+      - "data/ic-support/device-basic/**"
+      - "data/ic-support/execution-ir/**"
+      - "data/ic-support/manufacturer-baseline/**"
+      - "data/ic-support/openocd-comparison/**"
+      - "data/ic-support/research/*-qualification-candidates-v*.json"
+      - "data/ic-support/research/*-review-lock-v*.json"
+      - "docs/architecture/stm32f103-high-xl-l2-data-only-gap-audit-20261127.md"
+      - "docs/evidence/unified-openocd-u2-2026-11-30/l3/**"
       - "release/plasma-openocd-engine.json"
       - "release/plasma-openocd-engine-artifacts.json"
-      - "catalog/tools/validate-engine-qualification-evidence.py"
-      - "tools/ci/component-artifact-cache.py"
-      - "tools/ci/merged-validation-evidence.py"
-      - "controller/packaging/tools/control-station-runtime.py"
       - "release/openocd-qualification/**"
       - "release/physical-compatibility/**"
-      - "software/python/plasma_core/manufacturer_device_basic.py"
+      # Research, Qualification and the Engineering Publisher
+      - "catalog/*.py"
+      - "catalog/qualification/**"
+      - "catalog/research/**"
+      - "catalog/tests/**"
+      - "catalog/tools/validate-engine-qualification-evidence.py"
+      - "controller/packaging/tools/control-station-runtime.py"
+      - "tools/ci/component-artifact-cache.py"
+      - "tools/ci/merged-validation-evidence.py"
+      # Shared Product Data Model, Projection and SQLite reader
+      - "software/python/plasma_web/device_catalog*.py"
+      - "software/python/plasma_web/legacy_device_selector.py"
+      - "software/python/plasma_web/runtime_evidence_root.py"
+      - "controller/storage/src/**"
+      # Product consumers of the Catalog artifact
       - "software/python/tests/conftest.py"
-      - "software/python/tests/test_catalog_*.py"
+      - "software/python/tests/product_catalog_fixture.py"
       - "software/python/tests/test_device_catalog*.py"
-      - "software/python/tests/test_ic_selector_*.py"
-      - "software/python/tests/test_icpn_*.py"
       - "software/python/tests/test_manager_sqlite_selector.py"
       - "software/python/tests/test_manager_device_selector.py"
-      - "software/python/tests/test_manufacturer_device_basic.py"
-      - "software/python/tests/test_microchip_*.py"
-      - "software/python/tests/test_nxp_*.py"
-      - "software/python/tests/test_programming_qualification.py"
-      - "software/python/tests/test_route_evidence_admission.py"
-      - "software/python/tests/test_physical_compatibility_l3.py"
       - ".github/workflows/python-icpn-sqlite.yml"
-      - "software/python/plasma_core/ic_support.py"
-      - "software/python/plasma_web/route_evidence_admission.py"
-      - "software/python/plasma_web/catalog_promotion_framework.py"
-      - "software/python/plasma_web/nxp_manufacturer_device_evidence.py"
-      - "software/python/plasma_web/nxp_mcxa_route_evidence.py"
-      - "software/python/plasma_web/nxp_*_route_evidence.py"
-      - "software/python/plasma_web/microchip_phase1_admission_guard.py"
-      - "software/python/plasma_web/microchip_pic32mx_route_evidence.py"
-      - "software/python/plasma_web/microchip_saml1x_route_evidence.py"
-      - "software/python/plasma_web/microchip_upstream_openocd_evidence.py"
-      - "software/python/plasma_web/c5_host_loader_guard.py"
-      - "software/python/plasma_web/h5_host_readback_guard.py"
 
   workflow_dispatch:
 
@@ -168,6 +138,9 @@ jobs:
       - name: Run ICPN SQLite pytest suite
         if: steps.promotion.outputs.mode != 'PROMOTED'
         run: python -m pytest -q software/python/tests --plasma-ci-suite=icpn-sqlite --durations=30
+      - name: Run Research and Qualification tests
+        if: steps.promotion.outputs.mode != 'PROMOTED'
+        run: python -m pytest -q catalog/tests --durations=30
 
       - name: Restore exact-input qualified Catalog snapshot
         if: steps.promotion.outputs.mode != 'PROMOTED'
@@ -198,51 +171,25 @@ jobs:
           key="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["build_inputs_sha256"])' "$RUNNER_TEMP/catalog-component-receipt.json")"
           echo "key=$key" >> "$GITHUB_OUTPUT"
 
-      - name: Verify Catalog revision parity across engineering separation
+      - name: Verify Catalog revision parity across Research/Product separation
         if: github.event_name == 'pull_request'
         shell: bash
         run: |
           set -euo pipefail
-          # Use the actual first parent of the tested PR integration commit.
-          # Only exercise the publisher delta while introducing the split.
+          # Only while introducing the physical catalog/ split: compare the
+          # actual first parent's own Publisher with this tree's Publisher.
           base_sha="$(git rev-parse HEAD^1)"
-          if git cat-file -e "$base_sha:software/python/plasma_web/catalog_engineering_repository.py" 2>/dev/null; then exit 0; fi
-          test -f software/python/plasma_web/catalog_engineering_repository.py || exit 0
+          if git cat-file -e "$base_sha:catalog/qualification" 2>/dev/null; then exit 0; fi
           echo "Catalog parity baseline main: $base_sha"
-          baseline="$RUNNER_TEMP/icpn-sep-baseline"
-          mkdir -p "$baseline"
-          baseline_publisher="controller/packaging/tools/control-station-runtime.py"
-          if ! git cat-file -e "$base_sha:$baseline_publisher" 2>/dev/null; then
-            baseline_publisher="scripts/control-station-runtime.py"
-          fi
-          git archive "$base_sha" -- software/python "$baseline_publisher" | tar -x -C "$baseline"
-          python - "$baseline" "$baseline_publisher" <<'PY'
-          import importlib.util, json, os, subprocess, sys, tempfile
-          from pathlib import Path
-          def load(path, name):
-              spec = importlib.util.spec_from_file_location(name, path)
-              mod = importlib.util.module_from_spec(spec)
-              sys.modules[name] = mod
-              spec.loader.exec_module(mod)
-              return mod
-          root = Path.cwd()
-          previous = Path(sys.argv[1])
-          publisher = load(root / "controller/packaging/tools/control-station-runtime.py", "new_catalog_publisher")
-          old = load(previous / sys.argv[2], "old_catalog_publisher")
-          with tempfile.TemporaryDirectory(prefix="icpn-sep-parity-") as directory:
-              canonical = Path(directory)
-              publisher._export_canonical_catalog(root, canonical)
-              target = canonical / "baseline.sqlite3"
-              result = subprocess.run([sys.executable, "-I", "-B", "-c", old._PUBLISH_CATALOG,
-                                       str(canonical), str(previous / "software/python"), str(target)],
-                                      cwd=canonical, check=True, capture_output=True, text=True, timeout=900)
-              before = json.loads(result.stdout.strip().splitlines()[-1])["revision_sha256"]
-              after = json.loads((Path(os.environ["RUNNER_TEMP"]) / "catalog-component/product-revision.json").read_text())["revision_sha256"]
-              assert before == after, (before, after)
-              print("Catalog Revision parity: PASS", before, after)
-              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
-                  print("Catalog Revision parity: PASS", before, after, file=summary)
-          PY
+          baseline="$RUNNER_TEMP/catalog-separation-baseline"
+          git worktree add --detach "$baseline" "$base_sha"
+          (cd "$baseline" && python controller/packaging/tools/control-station-runtime.py publish-catalog \
+            --output "$RUNNER_TEMP/catalog-separation-baseline.sqlite3" > "$RUNNER_TEMP/catalog-separation-baseline.json")
+          before="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["revision_sha256"])' "$RUNNER_TEMP/catalog-separation-baseline.json")"
+          after="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["revision_sha256"])' "$RUNNER_TEMP/catalog-component/product-revision.json")"
+          test "$before" = "$after"
+          echo "Catalog Revision parity: PASS $before $after" | tee -a "$GITHUB_STEP_SUMMARY"
+          git worktree remove --force "$baseline"
 
       - name: Exercise real cold-to-warm Catalog payload (isolated fixture)
         if: steps.catalog-cache.outputs.mode == 'MISS'
@@ -291,7 +238,7 @@ jobs:
           cache = importlib.util.module_from_spec(spec)
           sys.modules[spec.name] = cache
           spec.loader.exec_module(cache)
-          relative = "software/python/plasma_web/stm32g4_qualification.py"
+          relative = "catalog/qualification/stm32g4_qualification.py"
           if not (cache.ROOT / relative).is_file():
               raise AssertionError("G4 qualification source missing")
           receipt = json.loads((Path(os.environ["RUNNER_TEMP"]) / "catalog-component-receipt.json").read_bytes())
@@ -321,6 +268,17 @@ jobs:
               print("Catalog G4 source-only key invalidation: PASS", old_key, new_key)
               with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
                   print("Catalog G4 source-only key invalidation: PASS", old_key, new_key, file=summary)
+              # A Product Runtime-only change does not re-key the Catalog artifact.
+              runtime = "controller/manager/src/plasma_manager/asgi.py"
+              (fixture / runtime).write_bytes((fixture / runtime).read_bytes() + b"\n# isolated Runtime key probe\n")
+              git("add", "--", runtime)
+              git("-c", "user.name=Catalog key fixture", "-c", "user.email=fixture@example.invalid",
+                  "commit", "--quiet", "-m", "isolated Runtime delta")
+              assert runtime not in cache.catalog_inputs(fixture)["files"]
+              assert cache.key_for(cache.catalog_inputs(fixture)) == new_key, "Runtime delta re-keyed the Catalog"
+              print("Catalog key independent of Product Runtime delta: PASS", new_key)
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+                  print("Catalog key independent of Product Runtime delta: PASS", new_key, file=summary)
           PY
 
       - name: Verify product Catalog snapshot and retain original provenance

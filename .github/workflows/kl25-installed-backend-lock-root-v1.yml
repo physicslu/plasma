@@ -6,7 +6,7 @@ on:
       - 'software/python/pyproject.toml'
       - 'data/device-catalog/research/NXP_KL25_FCF_SECTOR_SAFETY_V1.md'
       - 'data/device-catalog/research/nxp-kl25-fcf-sector-safety-v1.json'
-      - 'software/python/tests/test_kl25_runtime_root_contract_v1.py'
+      - 'catalog/tests/test_kl25_runtime_root_contract_v1.py'
       - '.github/workflows/kl25-installed-backend-lock-root-v1.yml'
       - 'docs/architecture/kl25-runtime-backend-lock-root-v1.md'
   workflow_dispatch:
@@ -38,6 +38,6 @@ jobs:
           print("Installed Runtime package:", module)
           PY
       - name: Retired compiler/registry absence and data-root regression
-        run: python -m unittest discover -s software/python/tests -p 'test_kl25_runtime_root_contract_v1.py' -v
+        run: python -m unittest discover -s catalog/tests -p 'test_kl25_runtime_root_contract_v1.py' -v
       - name: Preserve IC Support path contract
-        run: python -m unittest discover -s software/python/tests -p 'test_ic_support_resolver.py' -v
+        run: python -m unittest discover -s catalog/tests -p 'test_ic_support_resolver.py' -v

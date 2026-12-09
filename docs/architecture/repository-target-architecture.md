@@ -212,7 +212,11 @@ plasma/
 ├── software/{python,mock,native}      # shared distribution, Product Mock, Engine native input
 ├── utilities/plasmactl/               # canonical CLI
 ├── firmware/  data/  release/  specs/  docs/  examples/  handover/
-├── catalog/tools/                     # M2-05
+├── catalog/                           # Research / Qualification (not Product; CIDA-B)
+│   ├── catalog_engineering_*.py       # Engineering Publisher + engineering display
+│   ├── research/  qualification/      # manufacturer research, Qualification registries
+│   ├── tools/                         # M2-05
+│   └── tests/                         # Research / Qualification / Publisher tests
 ├── demo/{tools,tests}                 # M1
 ├── tools/{build/{native,pl},ci,diagnostics,engineering,qualification}            # M2-04
 ├── scripts/                           # retained entrypoints / identity-bound sources only
@@ -278,3 +282,15 @@ Follow-up for #1694 (resolved after #1694 merged): AGENTS.md SWPC-01 names the h
 | Accepted verification limitations | Vivado full build NOT_RUN; FPGA HIL NOT_RUN; CBO-1E actual CI savings NOT_VERIFIED; Shadow Mode retained, no active CI suppression; baseline-identical local environment test failures |
 
 This closure record lands through a documentation-only PR after the M2 merges, so `main` advances past `c37cc1dd4` by that PR alone. RAO/CBO moves to routine maintenance; no M3 is created.
+
+## CIDA-B Research–Product decoupling
+
+Research Software (`catalog/research/`, `catalog/qualification/`, the
+Engineering Publisher `catalog/catalog_engineering_repository.py`) is a
+separate physical source root imported as the `catalog` namespace from the
+repository root. It is never mapped into a Product distribution, never shipped
+in the Controller wheelhouse or the PPU zipapp, and never imported by Product
+code. The Product consumes the verified Product Catalog artifact
+(`product.sqlite3`, `product-revision.json`). Details, the migration mapping and
+the dependency matrix: [research-product-decoupling.md](research-product-decoupling.md).
+

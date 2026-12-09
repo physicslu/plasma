@@ -1,4 +1,5 @@
 from __future__ import annotations
+from product_catalog_fixture import product_catalog_inputs
 
 import importlib.util
 import json
@@ -33,7 +34,7 @@ def test_build_runtime_creates_console_manager_manifest_and_license(tmp_path: Pa
     standalone = _standalone(tmp_path)
     output = tmp_path / "runtime"
 
-    result = runtime.build_legacy_fixture(
+    result = runtime.build_legacy_fixture(**product_catalog_inputs(), 
         repo_root=ROOT,
         standalone_console=standalone,
         output_dir=output,
@@ -50,7 +51,7 @@ def test_build_runtime_creates_console_manager_manifest_and_license(tmp_path: Pa
         entrypoint = archive.read("__main__.py").decode("utf-8")
     assert "from plasma_manager.bootstrap_server import legacy_fixture_main as main" in entrypoint
     assert "from plasma_manager.server import main" not in entrypoint
-    assert "PLASMA_CATALOG_PRODUCT_ONLY" in entrypoint
+    assert "PLASMA_CATALOG_PRODUCT_ONLY" not in entrypoint
     assert "PLASMA_RUNTIME_EVIDENCE_ROOT" not in entrypoint
     catalog = output / "manager" / "catalog"
     assert (catalog / "product.sqlite3").is_file()
@@ -87,7 +88,7 @@ def test_runtime_builder_refuses_to_overwrite_output(tmp_path: Path) -> None:
     output.mkdir()
 
     with pytest.raises(runtime.RuntimePackagingError, match="refusing to overwrite"):
-        runtime.build_legacy_fixture(repo_root=ROOT, standalone_console=standalone, output_dir=output)
+        runtime.build_legacy_fixture(**product_catalog_inputs(), repo_root=ROOT, standalone_console=standalone, output_dir=output)
 
 
 def test_runtime_builder_rejects_secret_or_source_files(tmp_path: Path) -> None:
@@ -95,7 +96,7 @@ def test_runtime_builder_rejects_secret_or_source_files(tmp_path: Path) -> None:
     (standalone / ".env").write_text("SECRET=value\n", encoding="utf-8")
 
     with pytest.raises(runtime.RuntimePackagingError, match="prohibited"):
-        runtime.build_legacy_fixture(
+        runtime.build_legacy_fixture(**product_catalog_inputs(), 
             repo_root=ROOT,
             standalone_console=standalone,
             output_dir=tmp_path / "runtime",
@@ -105,7 +106,7 @@ def test_runtime_builder_rejects_secret_or_source_files(tmp_path: Path) -> None:
 def test_validate_runtime_rejects_missing_manager(tmp_path: Path) -> None:
     standalone = _standalone(tmp_path)
     output = tmp_path / "runtime"
-    runtime.build_legacy_fixture(repo_root=ROOT, standalone_console=standalone, output_dir=output)
+    runtime.build_legacy_fixture(**product_catalog_inputs(), repo_root=ROOT, standalone_console=standalone, output_dir=output)
     (output / "manager" / "manager.pyz").unlink()
 
     with pytest.raises(runtime.RuntimePackagingError, match="manager.pyz"):
@@ -421,9 +422,16 @@ def test_controller_product_staging_excludes_source_qualification(tmp_path: Path
     tool.stage_product_source(ROOT / "software/python", source)
     original = ROOT / "software/python"
     sources = tool.package_sources(original)
-    for relative in tool.ENGINEERING_ONLY_MODULES:
-        assert (original / relative).is_file(), relative
-        assert not (source / relative).exists(), relative
+    # Research is a separate source root: nothing of it is a Product module,
+    # under any package, and no research module name reappears in Product.
+    research = {path.stem for path in (ROOT / "catalog").rglob("*.py")
+                if "tests" not in path.relative_to(ROOT / "catalog").parts}
+    assert {"programming_qualification", "catalog_engineering_repository", "ic_support"} <= research
+    staged = {path.stem for path in source.rglob("*.py")}
+    assert not research & staged, sorted(research & staged)
+    assert not (source / tool.RESEARCH_PACKAGE).exists()
+    for package, directory in sources.items():
+        assert package.split(".", 1)[0] != tool.RESEARCH_PACKAGE, package
     for child in ("catalog_product_projection", "catalog_sqlite_selector", "catalog_sqlite_repository"):
         package = "plasma_web." + child
         relative = "plasma_web/" + child + "/__init__.py"
@@ -496,8 +504,8 @@ def test_product_wheel_rejects_engineering_member(tmp_path: Path):
     with zipfile.ZipFile(wheel, "w") as archive:
         archive.writestr("plasma_multichannel-1.0.dist-info/METADATA",
                          "Metadata-Version: 2.1\nName: plasma-multichannel\nVersion: 1.0\n")
-        archive.writestr("plasma_web/stm32f7_qualification.py", "# source-only")
-    with pytest.raises(ValueError, match="engineering modules in product Wheel"):
+        archive.writestr("catalog/qualification/stm32f7_qualification.py", "# research-only")
+    with pytest.raises(ValueError, match="research modules in product Wheel"):
         tool.lock_bytes(tmp_path, required={"plasma-multichannel"})
 
 
@@ -537,6 +545,9 @@ def test_controller_wheel_cache_key_ignores_source_qualification(tmp_path: Path,
         path = repo / name
         path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / name, path)
+    # The Research source root sits beside the Product sources in the same Git tree.
+    shutil.copytree(ROOT / "catalog", repo / "catalog",
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo", "tests"))
     def git(*args):
         return subprocess.check_output(["git", "-C", str(repo), *args], text=True).strip()
     git("init", "-q")
@@ -553,11 +564,13 @@ def test_controller_wheel_cache_key_ignores_source_qualification(tmp_path: Path,
     def key():
         return cache.key_for(cache.controller_inputs(repo, cache.CONTROLLER_WHEELHOUSE, tmp_path))
     baseline = key()
-    for name in ("stm32f7_qualification.py", "stm32g4_qualification.py",
-                 "catalog_engineering_repository.py"):
-        engineering = project / "plasma_web" / name
-        engineering.write_bytes(engineering.read_bytes() + b"\n# engineering-only change\n")
-        commit("engineering delta " + name)
+    for name in ("catalog/qualification/stm32f7_qualification.py",
+                 "catalog/qualification/programming_qualification.py",
+                 "catalog/research/ic_support.py",
+                 "catalog/catalog_engineering_repository.py"):
+        engineering = repo / name
+        engineering.write_bytes(engineering.read_bytes() + b"\n# research-only change\n")
+        commit("research delta " + name)
         assert key() == baseline, name
     product = tool.package_sources(project)["plasma_web.catalog_product_projection"] / "__init__.py"
     product.write_bytes(product.read_bytes() + b"\n# product validation change\n")
@@ -622,7 +635,7 @@ def test_source_only_catalog_repository_is_absent_from_staged_product(tmp_path: 
     tool = runtime._wheelhouse_tool()
     source = tmp_path / "source"
     tool.stage_product_source(ROOT / "software/python", source)
-    probe = """import importlib.util, sys\nfrom plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository\nfrom plasma_web.catalog_product_projection import validate_product_qualification\nimport plasma_web.legacy_device_selector\nassert importlib.util.find_spec("plasma_web.catalog_engineering_repository") is None\nassert importlib.util.find_spec("plasma_web.catalog_engineering_display") is None\nassert not any("catalog_engineering" in name for name in sys.modules)\n"""
+    probe = """import importlib.util, sys\nfrom plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository\nfrom plasma_web.catalog_product_projection import validate_product_qualification\nimport plasma_web.legacy_device_selector\nassert importlib.util.find_spec("catalog") is None\nassert not any("catalog_engineering" in name for name in sys.modules)\n"""
     # A native namespace can merge installed site-packages into a staged tree.
     # Disable site discovery so this checks only the staged product and stdlib.
     subprocess.run([sys.executable, "-I", "-S", "-B", "-c",
@@ -647,7 +660,6 @@ def test_split_namespace_package_source_and_artifacts(tmp_path: Path, monkeypatc
         '[tool.setuptools]\npackages = ["plasma_web", "plasma_web.catalog_probe"]\n'
         '[tool.setuptools.package-dir]\n'
         '"plasma_web.catalog_probe" = "../../controller/storage/src/plasma_web/catalog_probe"\n')
-    monkeypatch.setattr(tool, "ENGINEERING_ONLY_MODULES", ())
     sources = tool.package_sources(project)
     roots = tool.package_source_roots(sources)
     assert set(roots) == {str(project), str(catalog.parents[1])}

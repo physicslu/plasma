@@ -50,9 +50,9 @@ def lock_bytes(directory: Path, *, required: set[str] | None = None) -> bytes:
         with zipfile.ZipFile(wheel) as archive:
             _, metadata = _distribution_metadata(archive, wheel)
             if wheel.name.startswith("plasma_multichannel-"):
-                leaked = set(archive.namelist()) & set(ENGINEERING_ONLY_MODULES)
+                leaked = sorted(name for name in archive.namelist() if name.split("/", 1)[0] == RESEARCH_PACKAGE)
                 if leaked:
-                    raise ValueError(f"engineering modules in product Wheel: {sorted(leaked)}")
+                    raise ValueError(f"research modules in product Wheel: {leaked}")
         name = re.sub(r"[-_.]+", "-", metadata["Name"]).lower()
         version = metadata["Version"]
         if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", name):
@@ -200,57 +200,11 @@ def validate_resolved_inputs(project: Path, inputs: Path) -> dict:
     return manifest
 
 
-# Source-only qualification is consumed by the existing Catalog Publisher,
-# never by the installed Controller. Keep shared product projection and data
-# validation in the Wheel. Source/editable engineering installs are unchanged.
-ENGINEERING_ONLY_MODULES = (
-    "plasma_core/ic_support.py",
-    "plasma_core/manufacturer_device_basic.py",
-    "plasma_web/backend_candidate_registry.py",
-    "plasma_web/backend_provenance.py",
-    "plasma_web/backend_source_reference.py",
-    "plasma_web/c5_host_loader_guard.py",
-    "plasma_web/catalog_engineering_display.py",
-    "plasma_web/catalog_engineering_repository.py",
-    "plasma_web/family_ready.py",
-    "plasma_web/h5_host_readback_guard.py",
-    "plasma_web/microchip_phase1_admission_guard.py",
-    "plasma_web/microchip_pic32mx_route_evidence.py",
-    "plasma_web/microchip_saml1x_route_evidence.py",
-    "plasma_web/microchip_upstream_openocd_evidence.py",
-    "plasma_web/nxp_manufacturer_device_evidence.py",
-    "plasma_web/nxp_mcxa_route_evidence.py",
-    "plasma_web/nxp_s12xe_route_evidence.py",
-    "plasma_web/nxp_s12g_route_evidence.py",
-    "plasma_web/nxp_mpc5604b_route_evidence.py",
-    "plasma_web/nxp_s12p_route_evidence.py",
-    "plasma_web/nxp_s12xs_route_evidence.py",
-    "plasma_web/nxp_k10_route_evidence.py",
-    "plasma_web/nxp_mpc5602b_route_evidence.py",
-    "plasma_web/nxp_mpc5603b_route_evidence.py",
-    "plasma_web/nxp_mpc5746c_route_evidence.py",
-    "plasma_web/nxp_mpc5748g_route_evidence.py",
-    "plasma_web/nxp_mpc5607b_route_evidence.py",
-    "plasma_web/nxp_mpc5605bk_route_evidence.py",
-    "plasma_web/nxp_mpc5606bk_route_evidence.py",
-    "plasma_web/nxp_mpc5602d_route_evidence.py",
-    "plasma_web/nxp_mpc5604c_route_evidence.py",
-    "plasma_web/openocd_provider_registry.py",
-    "plasma_web/physical_compatibility.py",
-    "plasma_web/route_evidence_admission.py",
-    "plasma_web/catalog_promotion_framework.py",
-    "plasma_web/nxp_kl25_qualification.py",
-    "plasma_web/openocd_software_qualification.py",
-    "plasma_web/programming_qualification.py",
-    "plasma_web/stm32f0_qualification.py",
-    "plasma_web/stm32f103_low_density_candidate.py",
-    "plasma_web/stm32f2_qualification.py",
-    "plasma_web/stm32f3_qualification.py",
-    "plasma_web/stm32f4_qualification.py",
-    "plasma_web/stm32f7_qualification.py",
-    "plasma_web/stm32g0_qualification.py",
-    "plasma_web/stm32g4_qualification.py",
-)
+# Research Software (IC research and qualification) lives in the separate
+# catalog/ source root and is consumed only by the Engineering Publisher.
+# It is never a member of the Product distribution; the guards below reject
+# any research package in a built Wheel or in the clean install environment.
+RESEARCH_PACKAGE = "catalog"
 
 
 def package_sources(project: Path) -> dict[str, Path]:
@@ -335,8 +289,6 @@ def stage_product_source(project: Path, source: Path) -> None:
     for package, directory in sorted(sources.items(), key=lambda item: item[0].count(".")):
         shutil.copytree(directory, source.joinpath(*package.split(".")),
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"))
-    for relative in ENGINEERING_ONLY_MODULES:
-        (source / relative).unlink()
 
 
 def build_locked(project: Path, directory: Path, inputs: Path) -> None:
@@ -514,9 +466,9 @@ def smoke(target: Path, launcher: Path | None = None) -> None:
         }, "ppus": []}), encoding="utf-8")
         env = {key: value for key, value in os.environ.items()
                if not key.upper().startswith("PLASMA_") and key.upper() not in {"PYTHONPATH", "PYTHONHOME"}}
-        # The candidate interpreter must not see source-only modules, even via
+        # The candidate interpreter must not see Research packages, even via
         # an accidental editable installation or external PYTHONPATH.
-        modules = [path[:-3].replace("/", ".") for path in ENGINEERING_ONLY_MODULES]
+        modules = [RESEARCH_PACKAGE]
         probe = ("import importlib.util, sys; "
                  "leaks = [m for m in sys.argv[1:] if importlib.util.find_spec(m) is not None]; "
                  "assert not leaks, leaks")

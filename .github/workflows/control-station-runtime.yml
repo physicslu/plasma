@@ -112,7 +112,7 @@ jobs:
           python -m venv "$RUNNER_TEMP/render-product-venv"
           py="$RUNNER_TEMP/render-product-venv/bin/python"
           "$py" -m pip install "$RUNNER_TEMP/render-product-source[controller]"
-          "$py" -I -c 'import importlib.util; assert importlib.util.find_spec("plasma_web.catalog_engineering_repository") is None; assert importlib.util.find_spec("plasma_web.catalog_engineering_display") is None'
+          "$py" -I -c 'import importlib.util; assert importlib.util.find_spec("catalog.catalog_engineering_repository") is None; assert importlib.util.find_spec("catalog.catalog_engineering_display") is None'
           "$py" scripts/tests/test-render-runtime.py
       - name: Run runtime packaging regression tests
         run: >-
@@ -220,12 +220,26 @@ jobs:
             "$(command -v python)" tools/qualification/control-station-runtime-acceptance.py \
             --work-dir "$RUNNER_TEMP/controller-wheel-candidate" \
             --wheelhouse "$RUNNER_TEMP/controller-wheelhouse" "${catalog_args[@]}"
+      - name: Publish Product Catalog artifact (platform smoke only; explicit Engineering Publisher step)
+        if: runner.os != 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          catalog="$RUNNER_TEMP/product-catalog"
+          mkdir "$catalog"
+          python controller/packaging/tools/control-station-runtime.py publish-catalog \
+            --output "$catalog/product.sqlite3" > "$catalog/product-revision.json"
+          revision="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["revision_sha256"])' "$catalog/product-revision.json")"
+          echo "PRODUCT_CATALOG_ARTIFACT=$catalog/product.sqlite3" >> "$GITHUB_ENV"
+          echo "PRODUCT_CATALOG_REVISION=$revision" >> "$GITHUB_ENV"
       - name: Build and clean-extract Controller wheel release (platform smoke only)
         if: runner.os != 'Linux'
         run: >-
           python tools/qualification/control-station-runtime-acceptance.py
           --work-dir "${{ runner.temp }}/controller-wheel-candidate"
           --wheelhouse "${{ runner.temp }}/controller-wheelhouse"
+          --catalog-artifact "${{ env.PRODUCT_CATALOG_ARTIFACT }}"
+          --catalog-revision "${{ env.PRODUCT_CATALOG_REVISION }}"
 
       - name: Upload Console component evidence
         if: runner.os == 'Linux'

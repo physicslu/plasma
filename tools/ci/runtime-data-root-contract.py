@@ -22,7 +22,7 @@ PYTHON_ROOT = ROOT / "software/python"
 # Existing implementations consult their explicit runtime configuration before
 # invoking these source-tree-only convenience fallbacks.
 EXISTING_SOURCE_TREE_FALLBACKS = frozenset({
-    "software/python/plasma_core/ic_support.py",
+    "catalog/research/ic_support.py",
     "software/python/plasma_web/device_catalog.py",
 })
 LEGACY_FUNCTION = "_repository_root"
@@ -31,19 +31,19 @@ LEGACY_EXPRESSION = "Path(__file__).resolve().parents[3]"
 # Ensure repaired source-only and executor loaders keep the shared root API
 # even when a future refactor no longer uses __file__ directly.
 REQUIRED_RESOLVER_CALLS = {
-    "software/python/plasma_web/nxp_manufacturer_device_evidence.py": (
+    "catalog/qualification/nxp_manufacturer_device_evidence.py": (
         "default_catalog_manifest_path",
     ),
     "software/python/plasma_web/runtime_evidence_root.py": (
         "default_catalog_manifest_path",
     ),
-    "software/python/plasma_web/backend_candidate_registry.py": (
+    "catalog/qualification/backend_candidate_registry.py": (
         "default_runtime_evidence_root", "source_files_available",
     ),
-    "software/python/plasma_web/backend_source_reference.py": (
+    "catalog/qualification/backend_source_reference.py": (
         "default_runtime_evidence_root", "source_files_available",
     ),
-    "software/python/plasma_web/openocd_provider_registry.py": (
+    "catalog/qualification/openocd_provider_registry.py": (
         "default_runtime_evidence_root", "source_files_available",
     ),
 }
@@ -202,7 +202,7 @@ def self_test() -> None:
         "def _repository_root() -> Path:\n"
         "    return Path(__file__).resolve().parents[3]\n"
     )
-    oldpath = "software/python/plasma_core/ic_support.py"
+    oldpath = "catalog/research/ic_support.py"
     assert not examine_source(oldpath, legacy)
     assert examine_source(oldpath, legacy + "LEAK = __file__\n")
     assert examine_source(

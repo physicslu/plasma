@@ -72,5 +72,5 @@ DS5319 Rev 20 Section 7 and cannot be inherited as ordinary TR packaging.
 - No SWPC, Z2, DUT, physical flash, installed runtime, deployment or
   other PR merge is authorized by this Gate 1.
 
-Testing: `python -m pytest -q software/python/tests/test_openocd_software_qualification_v1.py software/python/tests/test_catalog_promotion_framework.py`,
+Testing: `python -m pytest -q catalog/tests/test_openocd_software_qualification_v1.py catalog/tests/test_catalog_promotion_framework.py`,
 plus all required GitHub-hosted CI on the Draft PR fixed HEAD.
