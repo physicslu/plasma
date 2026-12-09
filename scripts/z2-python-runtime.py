@@ -22,6 +22,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 from pathlib import Path, PurePosixPath
 from typing import Mapping, Sequence
 
@@ -275,6 +276,16 @@ def _read_json(path: Path) -> dict[str, object]:
 
 def _verify_hashes(root: Path) -> None:
     sums = root / "SHA256SUMS"
+    if root.is_symlink() or not root.is_dir():
+        raise PythonRuntimeArtifactError("Python runtime root must be a regular directory")
+    for path in root.rglob("*"):
+        # A verified artifact holds regular files and directories only; an
+        # installed tree with a symlink or special node is never trusted.
+        if path.is_symlink() or not (path.is_dir() or path.is_file()):
+            raise PythonRuntimeArtifactError(
+                f"non-regular Python runtime member: {path.relative_to(root).as_posix()}")
+    if sums.is_symlink() or not sums.is_file():
+        raise PythonRuntimeArtifactError("SHA256SUMS must be a regular file")
     try:
         lines = sums.read_text(encoding="utf-8").splitlines()
     except OSError as exc:
@@ -364,6 +375,92 @@ def verify_artifact(
     }
 
 
+def _tree_sums(verified_root: Path) -> bytes:
+    """SHA256SUMS for the installed ``python/`` tree, from the verified input only.
+
+    The artifact's own SHA256SUMS (already proven by ``_verify_hashes``) lists
+    every payload file below ``python/``; the installed tree keeps exactly
+    those entries, relative to itself, as its own ``SHA256SUMS``.
+    """
+    entries = []
+    for line in (verified_root / "SHA256SUMS").read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        digest, name = line.split(maxsplit=1)
+        name = name.lstrip("*").strip()
+        if name.startswith("python/"):
+            entries.append((name[len("python/"):], digest.lower()))
+    if not entries:
+        raise PythonRuntimeArtifactError("verified Python runtime lists no payload files")
+    return "".join(f"{digest}  {name}\n" for name, digest in sorted(entries)).encode("utf-8")
+
+
+def _staging_path(target: Path) -> Path:
+    return target.with_name(f".{target.name}.staging")
+
+
+def _tree_in_use(product_root: Path, target: Path) -> bool:
+    """True when the installed Runtime's services run this Python tree."""
+    try:
+        record = json.loads((product_root / "install" / "last-install.json").read_text(encoding="utf-8"))
+        path = Path(str(record["plasma_python"]["path"]))
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    return path.is_absolute() and target in path.parents
+
+
+def _stage_tree(source_root: Path, tree_sums: bytes, target: Path) -> Path:
+    staging = _staging_path(target)
+    if staging.exists() or staging.is_symlink():
+        if staging.is_symlink() or not staging.is_dir():
+            raise PythonRuntimeArtifactError(f"unsafe stale Python runtime staging path: {staging}")
+        shutil.rmtree(staging)
+    shutil.copytree(source_root, staging, symlinks=False)
+    (staging / "SHA256SUMS").write_bytes(tree_sums)
+    _verify_hashes(staging)
+    return staging
+
+
+def _install_tree(source_root: Path, tree_sums: bytes, target: Path, *, in_use: bool) -> dict[str, object]:
+    """Install, reuse or repair ``python/<version>`` (DEP-B B06-04).
+
+    Same rules as the release tree: a tree that verifies against its own
+    SHA256SUMS is reused only when those digests are the verified input's,
+    otherwise refused as a different payload. A tree that fails its own
+    verification (missing, corrupt, extra, symlink or special member, missing
+    or invalid SHA256SUMS) is rebuilt from the verified input and the damaged
+    tree is renamed aside, never deleted. While the installed Runtime runs on
+    it (``in_use``) the fresh copy is only staged: ``repair_deferred`` is
+    completed by the deployment Coordinator after its Runtime quiesce.
+    """
+    if target.exists() or target.is_symlink():
+        if target.is_symlink() or not target.is_dir():
+            raise PythonRuntimeArtifactError(f"Python runtime target is not a regular directory: {target}")
+        try:
+            _verify_hashes(target)
+        except PythonRuntimeArtifactError as exc:
+            damage = str(exc)
+        else:
+            if (target / "SHA256SUMS").read_bytes() != tree_sums:
+                raise PythonRuntimeArtifactError(
+                    f"installed Python runtime payload differs from verified input: {target}")
+            return {"action": "reused"}
+        staging = _stage_tree(source_root, tree_sums, target)
+        if in_use:
+            return {"action": "repair_deferred", "damage": damage[:300], "staged": str(staging)}
+        preserved = target.with_name(f"{target.name}.damaged-{time.time_ns()}")
+        os.replace(target, preserved)
+        try:
+            os.replace(staging, target)
+        except OSError:
+            os.replace(preserved, target)
+            raise
+        return {"action": "repaired", "damage": damage[:300], "preserved_damaged_tree": str(preserved)}
+    staging = _stage_tree(source_root, tree_sums, target)
+    os.replace(staging, target)
+    return {"action": "installed"}
+
+
 def _require_target() -> None:
     if platform.system() != "Linux":
         raise PythonRuntimeArtifactError("Plasma Python runtime installer requires Linux")
@@ -379,6 +476,7 @@ def install_artifact(
     *,
     sidecar: Path | None = None,
     product_root: Path = Path("/opt/plasma"),
+    in_use: bool | None = None,
 ) -> dict[str, object]:
     _require_target()
     product_root = product_root.resolve()
@@ -393,26 +491,19 @@ def install_artifact(
         python_root = product_root / "python"
         target = python_root / version
         python_root.mkdir(parents=True, exist_ok=True)
-        if target.exists():
-            installed = _find_python(target)
-            installed_version, _ = _validated_probe(_probe_python(installed))
-            if installed_version != version:
-                raise PythonRuntimeArtifactError(
-                    f"existing Plasma Python target is incompatible: {target}"
-                )
-        else:
-            staging = python_root / f".{version}.tmp-{os.getpid()}"
-            if staging.exists():
-                shutil.rmtree(staging)
-            shutil.copytree(source_root, staging, symlinks=False)
-            os.replace(staging, target)
-        installed = _find_python(target)
+        if in_use is None:
+            in_use = _tree_in_use(product_root, target)
+        tree_sums = _tree_sums(Path(str(verified["root"])))
+        tree = _install_tree(source_root, tree_sums, target, in_use=in_use)
+        probed_root = target if tree["action"] != "repair_deferred" else _staging_path(target)
+        installed = _find_python(probed_root)
         installed_probe = _probe_python(installed)
         installed_version, machine = _validated_probe(installed_probe)
         if installed_version != version:
             raise PythonRuntimeArtifactError(
                 f"installed runtime version mismatch: expected {version}, got {installed_version}"
             )
+        installed = target / installed.relative_to(probed_root)
         install_root = product_root / "install"
         install_root.mkdir(parents=True, exist_ok=True)
         evidence = {
@@ -426,6 +517,11 @@ def install_artifact(
             "artifact_sha256": verified["archive_sha256"],
             "source_ref": manifest.get("source_ref"),
             "ownership_boundary": manifest.get("ownership_boundary"),
+            # DEP-B B06-04: the installed tree carries the verified input's own
+            # per-file digests; this binds them to this artifact.
+            "tree_sha256sums": hashlib.sha256(tree_sums).hexdigest(),
+            "tree": tree,
+            "integrity": "REPAIR_DEFERRED" if tree["action"] == "repair_deferred" else "VERIFIED",
         }
         evidence_path = install_root / "python-runtime.json"
         temporary_evidence = evidence_path.with_name(f".{evidence_path.name}.tmp-{os.getpid()}")
