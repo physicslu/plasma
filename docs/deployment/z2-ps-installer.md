@@ -310,6 +310,8 @@ verify everything
   -> direct/no-proxy readiness
 ```
 
+**Same-release reuse and repair (DEP-B).** An installed `releases/<release-id>` is reused only when it verifies against its own `SHA256SUMS` and that file equals the verified input's byte for byte; a self-consistent tree with a different identity or payload is refused (`release_staging_refused`, `verify_failed`, nothing active changed). A tree that fails its own `SHA256SUMS` (corrupt, missing, extra or non-regular member) is repaired by the same Update: the verified input is staged, the damaged tree is renamed to `<release-id>.damaged-<ns>` as evidence (never deleted or overwritten in place) and the verified copy takes its place. When that release is the one the Runtime is running, the swap waits for the Runtime quiesce inside activation and the normal restart/readiness/rollback follow. `last-install.json` records `release_tree.action` (`installed`, `reused`, `repaired`). There is no separate Repair operation.
+
 If activation fails, the previous release, canonical configuration, Server/Gateway units, helper unit and config-root metadata are restored within the owned boundary. On first-install failure, candidate managed files are removed rather than promoted as an installation.
 
 The installer also records explicit evidence that an upgrade preserved existing canonical configuration and that runtime activation uses the bounded helper contract.

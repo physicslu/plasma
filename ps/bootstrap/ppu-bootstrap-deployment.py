@@ -270,6 +270,10 @@ class _RuntimeQuiesceDenied(DeploymentError):
     """The running Runtime refused (or could not grant) its upgrade quiesce gate."""
 
 
+class _ReleaseStagingRefused(DeploymentError):
+    """The immutable release tree could not be staged; nothing active changed."""
+
+
 class _ControlPlaneNotMutated(DeploymentError):
     """Control-plane snapshot could not be taken; nothing was replaced."""
 
@@ -1826,7 +1830,14 @@ class DeploymentCoordinator:
                 )
                 target = installer_paths.releases_root / verified.release_id
                 installer_paths.releases_root.mkdir(parents=True, exist_ok=True)
-                self.installer._copy_release(verified, target)
+                try:
+                    # A damaged copy of the release the Runtime runs now is
+                    # repaired only after the quiesce (install_release).
+                    self.installer._copy_release(
+                        verified, target,
+                        in_use=previous is not None and previous.resolve() == target.resolve())
+                except Exception as exc:
+                    raise _ReleaseStagingRefused(str(exc)) from exc
                 self.journal.write(record, "staged")
 
                 def health_check(host: str):
@@ -1881,6 +1892,14 @@ class DeploymentCoordinator:
                     record, "verify_failed", error_code="runtime_quiesce_denied", error_message=str(exc),
                 )
                 raise DeploymentError(f"runtime upgrade quiesce denied: {exc}") from exc
+            except _ReleaseStagingRefused as exc:
+                # Before the quiesce: current release, control plane, engine
+                # selection and Runtime are untouched, so this is a refusal,
+                # not an uncertain state that fences every later deployment.
+                self.journal.write(
+                    record, "verify_failed", error_code="release_staging_refused", error_message=str(exc),
+                )
+                raise DeploymentError(f"release staging refused: {exc}") from exc
             except _ControlPlaneNotMutated as exc:
                 self.journal.write(
                     record, "verify_failed", error_code="control_plane_snapshot_failed", error_message=str(exc),

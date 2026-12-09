@@ -381,6 +381,36 @@ def _reconcile_runtime_result(
     }
 
 
+COORDINATOR_SAFE_FAILURE_STATES = frozenset({"verify_failed", "rolled_back"})
+
+
+def _coordinator_safe_failure(
+    paths: ServicePaths, api_transaction_id: str, previous_coordinator_id: str | None,
+) -> dict[str, str] | None:
+    """A failed runner is a terminal failure only when the Coordinator journal,
+    written under its flock, binds this API transaction to a terminal state that
+    left the previous Runtime consistent. Anything else stays unreconciled."""
+    try:
+        journal = _read_coordinator_journal(paths)
+    except BootstrapServiceError:
+        return None
+    if (
+        journal is None
+        or journal.get("kind") != "ppu-runtime"
+        or journal.get("api_transaction_id") != api_transaction_id
+        or journal.get("transaction_id") == previous_coordinator_id
+        or journal.get("state") not in COORDINATOR_SAFE_FAILURE_STATES
+        or not isinstance(journal.get("error_code"), str)
+    ):
+        return None
+    return {
+        "api_transaction_id": api_transaction_id,
+        "coordinator_transaction_id": journal["transaction_id"],
+        "coordinator_state": journal["state"],
+        "error_code": journal["error_code"],
+    }
+
+
 def _recover_interrupted_api_deployment(paths: ServicePaths) -> dict[str, Any] | None:
     record = _deployment_api_record(paths)
     if record is not None and record.get("state") in DEPLOYMENT_API_IN_FLIGHT_STATES | {"recovery_required"}:
@@ -1409,10 +1439,14 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
                     # A failed/ambiguous runner may already have activated a
                     # release. Do not make this transaction retryable without
                     # an authoritative matching Coordinator receipt.
-                    record["state"] = "recovery_required"
-                    record["error_code"] = "coordinator_result_unreconciled"
+                    terminal = _coordinator_safe_failure(
+                        self.bootstrap_paths, transaction_id,
+                        previous_coordinator["transaction_id"] if previous_coordinator else None)
+                    record["state"] = "failed" if terminal else "recovery_required"
+                    record["error_code"] = (terminal["error_code"] if terminal
+                                            else "coordinator_result_unreconciled")
                     record["error"] = str(exc)
-                    record["result"] = None
+                    record["result"] = ({"coordinator_receipt": terminal} if terminal else None)
                 else:
                     record["state"] = "succeeded"
                     record["result"] = {**result, "coordinator_receipt": receipt}
