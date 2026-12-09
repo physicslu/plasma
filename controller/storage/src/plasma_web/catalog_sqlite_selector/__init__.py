@@ -10,19 +10,7 @@ from threading import Lock
 from typing import Any, TypeVar
 
 from ..catalog_sqlite_repository import CatalogShadowSnapshot, CatalogSqliteShadowRepository
-from ..device_catalog import MAX_SEARCH_LIMIT, DeviceCatalog, DeviceCatalogIntegrityError, DeviceCatalogRecord
-
-
-def read_selector_view(
-    database_path: str, include_active_revision: bool = False,
-) -> (tuple[DeviceCatalog, dict[tuple[str, str], dict[str, Any]], dict[str, int]]
-      | tuple[DeviceCatalog, dict[tuple[str, str], dict[str, Any]], dict[str, int], str]):
-    """Read one validated snapshot; optionally return its exact active digest."""
-    if not isinstance(database_path, str) or not database_path.strip():
-        raise DeviceCatalogIntegrityError("SQLite Selector database path is not configured")
-    snapshot = CatalogSqliteShadowRepository(Path(database_path).expanduser()).read_active()
-    view = (snapshot.catalog, snapshot.qualifications, _validated_counts(snapshot))
-    return (*view, snapshot.revision_sha256) if include_active_revision else view
+from ..device_catalog import MAX_SEARCH_LIMIT, DeviceCatalogIntegrityError, DeviceCatalogRecord
 
 
 def _validated_counts(snapshot: CatalogShadowSnapshot) -> dict[str, int]:
@@ -226,22 +214,30 @@ def search_catalog(
             arguments = (revision, *levels, json.dumps(term.split()))
             total = conn.execute(f"SELECT count(*) FROM catalog_records WHERE {where}", arguments).fetchone()[0]
             if offset < total:
+                # Sort identities, not the full JSON payloads that a deep offset skips.
                 page = conn.execute(
                     f"""
+                    WITH page_keys AS MATERIALIZED (
+                        SELECT rowid AS row_key,
+                            CASE WHEN icpn_key=? THEN 0
+                                WHEN substr(icpn_key,1,length(?))=? THEN 1
+                                WHEN instr(icpn_key,?)>0 THEN 2
+                                WHEN instr(catalog_casefold({_taxonomy}),?)>0 THEN 3 ELSE 4 END AS rank,
+                            length(json_extract(record_json,'$.identifier')) AS icpn_length,
+                            icpn_key, vendor_key
+                        FROM catalog_records WHERE {where}
+                        ORDER BY rank, icpn_length, icpn_key, vendor_key
+                        LIMIT ? OFFSET ?
+                    )
                     SELECT c.record_json, c.qualification_json, (
                         SELECT overlay.profile_json FROM controller_overlays AS overlay
                         WHERE overlay.namespace='official_profile_link'
                           AND overlay.vendor_key=c.vendor_key AND overlay.icpn_key=c.icpn_key
                     )
-                    FROM catalog_records AS c WHERE {where}
-                    ORDER BY CASE WHEN icpn_key=? THEN 0
-                        WHEN substr(icpn_key,1,length(?))=? THEN 1
-                        WHEN instr(icpn_key,?)>0 THEN 2
-                        WHEN instr(catalog_casefold({_taxonomy}),?)>0 THEN 3 ELSE 4 END,
-                        length(json_extract(record_json,'$.identifier')),icpn_key,vendor_key
-                    LIMIT ? OFFSET ?
+                    FROM page_keys JOIN catalog_records AS c ON c.rowid=page_keys.row_key
+                    ORDER BY page_keys.rank, page_keys.icpn_length, page_keys.icpn_key, page_keys.vendor_key
                     """,
-                    (*arguments, term, term, term, term, term, limit, offset),
+                    (term, term, term, term, term, *arguments, limit, offset),
                 ).fetchall()
                 matches = [(*_row(record, qualification), json.loads(link) if link is not None else None)
                            for record, qualification, link in page]

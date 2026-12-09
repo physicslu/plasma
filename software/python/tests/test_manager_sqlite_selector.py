@@ -20,8 +20,7 @@ from plasma_manager import server as manager_server
 from product_catalog_fixture import product_level_counts, product_snapshot, seed_product_catalog
 from plasma_web import legacy_device_selector as selector
 from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository
-from plasma_web.catalog_sqlite_selector import read_selector_view
-from plasma_web.device_catalog import DeviceCatalog, DeviceCatalogIntegrityError
+from plasma_web.device_catalog import DeviceCatalogIntegrityError
 
 
 @pytest.fixture(scope="module")
@@ -60,13 +59,13 @@ def test_sqlite_only_matches_full_exact_source_and_qualification_snapshot(
     # Compare the installed Controller database against the verified Product
     # artifact it was seeded from (research-side parity lives in catalog/tests).
     source = product_snapshot()
-    imported, projections, level_counts = read_selector_view(str(source_qualified_database))
-    assert imported.records == source.catalog.records  # all L0/L1/L2/L3 Exact ICPNs, ordered
-    assert imported.size == len(projections)
-    assert level_counts == product_level_counts()
+    imported = CatalogSqliteShadowRepository(source_qualified_database).read_active()
+    assert imported.catalog.records == source.catalog.records  # all exact ICPNs, ordered
+    assert imported.catalog.size == len(imported.qualifications)
+    level_counts = product_level_counts()
     for record in source.catalog.records:
         key = (record.vendor.casefold(), record.identifier.casefold())
-        assert projections[key] == source.qualifications[key]
+        assert imported.qualifications[key] == source.qualifications[key]
 
     monkeypatch.setenv(selector.SQLITE_SELECTOR_DB_ENV, str(source_qualified_database))
     assert selector.warm() == level_counts
@@ -176,18 +175,12 @@ def test_tampered_sqlite_snapshot_fails_closed_not_empty(
 def test_selector_does_not_require_legacy_source_parity(
     source_qualified_database: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    actual, _, _ = read_selector_view(str(source_qualified_database))
-    changed = DeviceCatalog(
-        actual.records[:-1],
-        catalog_id=actual.catalog_id,
-        catalog_version=actual.catalog_version,
-        status=actual.status,
-        revision_sha256=actual.revision_sha256,
-        source_count=actual.source_count,
-    )
-    with patch("plasma_web.device_catalog.get_default_device_catalog", return_value=changed):
-        loaded, _, _ = read_selector_view(str(source_qualified_database))
-    assert loaded.records == actual.records
+    monkeypatch.setenv(selector.SQLITE_SELECTOR_DB_ENV, str(source_qualified_database))
+    with patch("plasma_web.device_catalog.get_default_device_catalog",
+               side_effect=AssertionError("production Selector accessed source Catalog")):
+        assert selector.warm() == product_level_counts()
+        status, body = selector.search_response("q=STM32F103C8T6&limit=1")
+    assert status == 200 and body["results"][0]["icpn"] == "STM32F103C8T6"
 
 
 def test_catalog_management_local_round_trip_and_publisher_boundary(
@@ -495,6 +488,27 @@ def test_warm_sql_selector_only_decodes_returned_page(
     status, far = selector.search_response(f"q=STM32F103C8T6&offset={2**80}")
     assert status == 200
     assert far["total_count"] == payload["total_count"] and far["results"] == []
+
+
+def test_deep_page_only_decodes_selected_rows(
+    source_qualified_database: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from plasma_web import catalog_sqlite_selector as storage
+
+    source = product_snapshot()
+    expected, total = source.catalog.search_with_total(
+        "m", limit=20, offset=5000,
+        predicate=lambda r: source.qualifications[(r.vendor.casefold(), r.identifier.casefold())]["catalog_level"] > 0,
+    )
+    assert len(expected) == 20  # Deep offset exercises a wide-matching query.
+    monkeypatch.setenv(selector.SQLITE_SELECTOR_DB_ENV, str(source_qualified_database))
+    with patch.object(storage, "_row", wraps=storage._row) as decoded:
+        status, result = selector.search_response("q=m&limit=20&offset=5000")
+    assert status == 200 and result["total_count"] == total
+    assert decoded.call_count == 20
+    assert [(r["vendor"], r["identifier"]) for r in result["results"]] == [
+        (r.vendor, r.identifier) for r in expected
+    ]
 
 
 @pytest.mark.parametrize("query", ["sTm32\tF103", "QFN  32", "STM32%F103", "SAML_",

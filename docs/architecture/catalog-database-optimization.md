@@ -50,9 +50,10 @@ Use matched principal workloads and request limits; report explicit-key SQL sepa
 
 Implementation base: `bf7f6c57ff6e6c47820698b78483b864d4446b1f`. #1722 changed deployment/bootstrap only; the test Product artifact and CDO baseline data are unchanged. No #1720, schema, Catalog data, Engine, CBO, deployment or live database changes.
 
-- Customer Selector uses SQL ranking, token/substring matching, level filtering, counts and paging; only returned Product rows and relevant Customer Profiles are decoded. Management official exact uses the existing three-key index; its distinct management search preserves ordinal order. Full export, publication and recovery retain their complete snapshots.
+- Customer Selector uses SQL ranking, token/substring matching, level filtering, counts and paging. A deep page sorts only identity and ranking columns; full payloads and Customer Profile links are read only for returned keys. Management official exact uses the existing three-key index; its distinct management search preserves ordinal order. Full export, publication and recovery retain their complete snapshots.
 - A single Product read connection holds no Python row cache. Pin one read transaction, and retain only proof of the verified file/WAL generation, revision and level counts. First access, unrecognized change, and replacement invoke existing digest, schema and qualification checks. Compare file/WAL identity and connection-local `data_version` again before releasing results; reopen on a changed state. A concurrent valid WAL activation was tested. Outside-page tampering and atomic file replacement still return 503, and restoring verified data recovers service.
-- Local acceptance: all 23 Selector parity/availability/Profile tests (including new SQL and WAL/replacement cases), one additional concurrent activation test, and CI domain-boundary contract passed. Hosted exact-HEAD checks remain pending.
+- The superseded Selector full-snapshot facade was removed. Whole-snapshot verification, publication, export and recovery remain available through the existing repository. Tests compare the SQLite Selector to the verified Product artifact and exercise the actual missing-Catalog condition rather than the retired facade.
+- Local acceptance: 41 tests passed, covering Selector parity (including a deep page), Customer Profile isolation, failure and recovery, concurrent activation, and affected Manager/Gateway contracts. The documentation guard passed (824 Markdown files); the CI domain-boundary contract passed. CI revalidation is tracked in Draft #1721.
 
 ### HTTP loopback, same verified 6,957-row artifact
 
@@ -60,11 +61,15 @@ Implementation base: `bf7f6c57ff6e6c47820698b78483b864d4446b1f`. #1722 changed d
 
 | Workload | P50 before → after | P95 before → after | P99 before → after |
 | --- | ---: | ---: | ---: |
-| Free-text exact-looking ICPN, 2 results | 674.08 → 56.63 ms | 753.17 → 59.94 ms | 799.74 → 60.73 ms |
-| Family page (121 matches, offset 7) | 654.99 → 57.53 ms | 699.40 → 62.33 ms | 702.67 → 62.57 ms |
-| Level-1 general search (122 matches) | 648.45 → 44.80 ms | 687.69 → 52.15 ms | 690.94 → 63.90 ms |
+| Exact vendor + ICPN, management endpoint | 633.48 → 1.00 ms | 668.39 → 1.25 ms | 671.05 → 1.90 ms |
+| Free-text exact-looking ICPN, 2 results | 674.08 → 57.74 ms | 753.17 → 63.31 ms | 799.74 → 66.60 ms |
+| Family page (121 matches, offset 7) | 654.99 → 57.74 ms | 699.40 → 64.00 ms | 702.67 → 64.12 ms |
+| Level-1 general search (122 matches) | 648.45 → 42.19 ms | 687.69 → 46.26 ms | 690.94 → 46.38 ms |
+| Wide substring `m` (6,276 matches, offset 5,000) | 679.83 → 62.86 ms | 749.74 → 66.68 ms | 763.22 → 67.61 ms |
 
-First exact-looking request: 768.98 → 782.40 ms. That path still runs verification; no cold improvement claimed. First-through-warm process peak RSS: 152,732 → 147,388 KiB. CPU medians for the three workloads: 673.97 → 56.44 ms, 654.84 → 57.42 ms, 647.64 → 44.15 ms. No DB size change.
+Exact vendor + ICPN and wide-page rows were measured in a separate loopback comparison with the same artifact and sample count. Full JSON matched both baselines. Sorting whole payloads had measured wide-page P95 of 155.91 ms on the first implementation; key-only sorting avoids that cost while preserving ranking.
+
+First exact-looking request: 768.98 → 726.23 ms, one sample per implementation. First explicit-key request in the separate run: 833.97 → 959.87 ms. First access still runs verification; no repeatable cold improvement claimed. First-through-warm process peak RSS: 152,732 → 147,708 KiB. CPU medians for the three original workloads: 673.97 → 57.43 ms, 654.84 → 57.84 ms, 647.64 → 41.90 ms. No DB size change.
 
 ### Synthetic query-engine scale (not a qualified Product artifact)
 
@@ -72,8 +77,8 @@ Rows use synthetic names and minimal projections; no Registry, authority, Produc
 
 | Rows | Explicit key median | Substring/page median | DB bytes |
 | --- | ---: | ---: | ---: |
-| 10,000 | 0.008 ms | 31.71 ms | 7,217,152 |
-| 100,000 | 0.008 ms | 305.56 ms | 72,163,328 |
-| 1,000,000 | 0.009 ms | 3,079.21 ms | 722,907,136 |
+| 10,000 | 0.008 ms | 33.94 ms | 7,217,152 |
+| 100,000 | 0.008 ms | 304.22 ms | 72,163,328 |
+| 1,000,000 | 0.008 ms | 3,014.82 ms | 722,907,136 |
 
-Exact and page/total correctness passed at all scales. Arbitrary substring still scans the active revision; the 100 ms warm general target was met on the current real workload, not at 100K/1M. This query-only probe does not establish production activation at that scale. Keep the existing schema until a measured index design can preserve literal substring and ranking parity; do not mark this limitation as a performance pass.
+Exact and page/total correctness passed at all scales. Arbitrary substring still scans the active revision; all five measured warm real workloads met their respective targets. The 100K/1M synthetic substring medians already exceed 100 ms, so there is no claim of meeting the general target at those sizes. This query-only probe does not establish production activation at that scale. Keep the existing schema until a measured index design can preserve literal substring and ranking parity; do not mark this limitation as a performance pass.
