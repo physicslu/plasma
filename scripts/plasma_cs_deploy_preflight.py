@@ -69,9 +69,12 @@ def production_log_view(state_dir: Path) -> tuple[dict, dict]:
     The production log is the only Controller persistence. Legacy journals
     are never read: like the Manager, their presence blocks.
     """
-    root = Path(__file__).resolve().parents[1] / "software" / "python"
-    if str(root) not in sys.path:
-        sys.path.insert(0, str(root))
+    # The active release venv provides dependencies, not the candidate reader.
+    # RAO moved Manager source out of the shared distribution checkout.
+    root = Path(__file__).resolve().parents[1] / "controller" / "manager" / "src"
+    if not (root / "plasma_manager" / "production_log.py").is_file():
+        raise Blocked("candidate Manager production log source missing")
+    sys.path.insert(0, str(root))
     from plasma_manager import production_log
     try:
         production_log.refuse_legacy_state(state_dir)
