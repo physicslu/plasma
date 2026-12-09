@@ -158,14 +158,22 @@ def validate_shared_canonical_trigger_ownership() -> None:
     )
     # Archived historical publications retain the same source contract, but
     # are not part of the live trigger fleet or debt ledger.
-    archived_publications = sorted(
+    cbo_archived_publications = sorted(
         (ROOT / "docs/archive/ci-workflows/cbo-1e-2026-12-04").glob(
             "device-catalog-stm32*-layer1-publication-*.yml"
         )
     )
+    hcd_archived_publications = sorted(
+        (ROOT / "docs/archive/ci-workflows/hcd-01-2026-12-09").glob(
+            "device-catalog-stm32*-layer1-publication-*.yml"
+        )
+    )
+    archived_publications = cbo_archived_publications + hcd_archived_publications
     active_names = {p.name for p in publication_workflows}
     archived_names = {p.name for p in archived_publications}
-    if active_names & archived_names or len(active_names | archived_names) != 12:
+    if (active_names & archived_names
+            or len(archived_names) != len(archived_publications)
+            or len(active_names | archived_names) != 12):
         fail("expected 12 unique live or archived STM32 Layer-1 publications; audit scope drift")
     publication_workflows += archived_publications
     for workflow in publication_workflows:
@@ -177,9 +185,10 @@ def validate_shared_canonical_trigger_ownership() -> None:
                 f"{', '.join(sorted(redundant))}"
             )
         body = source.split("jobs:", 1)[-1]
-        # Archived workflows are historical evidence and keep the pre-RAO-M2 tool path.
+        # Preserve the original tool path in each historical workflow.
+        # The HCD archive is post-RAO and does not modify the CBO archive.
         invariants = ("python scripts/ci/device-catalog-production-invariants.py"
-                      if workflow.name in archived_names
+                      if workflow in cbo_archived_publications
                       else "python catalog/tools/device-catalog-production-invariants.py")
         if (
             invariants not in body
@@ -187,6 +196,44 @@ def validate_shared_canonical_trigger_ownership() -> None:
         ):
             fail(f"{workflow.name}: publication acceptance steps were removed")
     print("Device Catalog shared Canonical trigger ownership: PASS")
+
+
+# Completed transaction checks must be replayed at their historical revision,
+# not invoked by current Catalog validation. Current semantic and integrity
+# checks retain their existing owners.
+RETIRED_TRANSACTION_VALIDATORS = frozenset({
+    "validate_openocd_final_write_v631.py",
+    "validate_openocd_production_write_v621.py",
+    "validate_stm32f0_layer1_publication_v23.py",
+    "validate_stm32f1_layer1_publication_v25.py",
+    "validate_stm32f2_layer1_publication_v41.py",
+    "validate_stm32f3_layer1_publication_v33.py",
+    "validate_stm32f7_layer1_publication_v37.py",
+    "validate_stm32g0_layer1_publication_v19.py",
+    "validate_stm32g4_layer1_publication_v21.py",
+    "validate_stm32h5_layer1_publication_v29.py",
+})
+
+
+def historical_transaction_refs(source: str) -> set[str]:
+    return {name for name in RETIRED_TRANSACTION_VALIDATORS if name in source}
+
+
+def validate_historical_acceptance_boundary() -> None:
+    workflows = sorted(WORKFLOWS.glob("*.yml")) + sorted(WORKFLOWS.glob("*.yaml"))
+    for workflow in workflows:
+        source = workflow.read_text(encoding="utf-8")
+        if (workflow.name.startswith("device-catalog-")
+                and "docs/development/todo.md" in trigger_paths(source)):
+            fail(f"{workflow.name}: unrelated TODO Catalog trigger")
+        refs = historical_transaction_refs(source)
+        if refs:
+            fail(f"{workflow.name}: retired historical transaction validator: {sorted(refs)}")
+    family_dispatcher = ROOT / "catalog/tools/device-catalog-family-ci.py"
+    refs = historical_transaction_refs(family_dispatcher.read_text(encoding="utf-8"))
+    if refs:
+        fail(f"family dispatcher invokes retired historical transaction validators: {sorted(refs)}")
+    print("Historical Catalog acceptance boundary: PASS")
 
 
 def load_debt_bytes(data: bytes, *, source: str) -> set[tuple[str, str]]:
@@ -262,12 +309,17 @@ def self_test() -> None:
     assert shared_canonical_trigger_violations(["software/python/tests/test_device_catalog.py"])
     assert shared_canonical_trigger_violations(["data/ic-support/test_coverage_inventory.py"])
     assert not shared_canonical_trigger_violations(["data/device-catalog/research/stm32f2-commercial-icpn.csv"])
+    assert historical_transaction_refs("python validate_openocd_final_write_v631.py") == {
+        "validate_openocd_final_write_v631.py"
+    }
+    assert not historical_transaction_refs("python catalog/tools/device-catalog-production-invariants.py")
     print("Device Catalog CI trigger governance self-test: PASS")
 
 
 def main() -> int:
     self_test()
     validate_shared_canonical_trigger_ownership()
+    validate_historical_acceptance_boundary()
     actual = governed_violations()
     debt = load_current_debt()
 

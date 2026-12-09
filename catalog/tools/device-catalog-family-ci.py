@@ -60,17 +60,9 @@ def command_profile(family: str) -> list[list[str]]:
             _py("data/device-catalog/research/test_stm32f0_phase4_5b_discovery.py"),
             ["sha256sum", "data/device-catalog/research/stm32f0-phase4.5b-discovery-baseline.json"],
             _py("data/device-catalog/research/validate_stm32f0_phase4_5b_retained_evidence.py"),
-            # Historical 4.5C/4.5D retain the original 42-row bounded pilot
-            # prestates. Current family CI validates retained discovery evidence
-            # plus the approved v2.3 Production publication post-state.
-            _py("data/device-catalog/research/validate_stm32f0_layer1_publication_v23.py"),
         ],
         "stm32f2": [
             _py("data/device-catalog/research/test_stm32f2_bounded_historical_golden_replay.py"),
-            # Historical Phase 4.3 policy/admission snapshots remain immutable evidence.
-            # Current family CI validates the locked whole-family Active/gap refresh
-            # instead of regenerating historical conclusions from later Production state.
-            _py("data/device-catalog/research/validate_stm32f2_layer1_publication_v41.py"),
         ],
         "stm32f3": [
             _py("data/device-catalog/research/test_stm32f3_phase4_4a_foundation.py"),
@@ -78,24 +70,12 @@ def command_profile(family: str) -> list[list[str]]:
             _py("data/device-catalog/research/test_stm32f3_dual_surface_evidence.py"),
             _py("data/device-catalog/research/test_st_browser_acquisition.py"),
             _py("data/device-catalog/research/validate_stm32f3_phase4_4b_retained_evidence.py"),
-            # Historical 4.4C/4.4D snapshots dereference Production CSV paths
-            # that have legitimately grown since the original 10-row F3 pilot.
-            # Current family CI keeps the retained discovery evidence and then
-            # validates the current 192-Active / 182-gap refresh lock instead
-            # of regenerating historical conclusions from mutable poststates.
-            _py("data/device-catalog/research/validate_stm32f3_layer1_publication_v33.py"),
         ],
         "stm32f7": [
             _py("data/device-catalog/research/test_stm32f7_phase4_6a_foundation.py"),
             _py("data/device-catalog/research/test_stm32f7_dual_surface_evidence.py"),
             _py("data/device-catalog/research/test_stm32f7_phase4_6b_discovery.py"),
             _py("data/device-catalog/research/validate_stm32f7_phase4_6b_retained_evidence.py"),
-            # Historical 4.6C/4.6D/4.6E snapshots dereference Production
-            # sources that have legitimately expanded since the original
-            # 19-row F7 pilot. Current family CI preserves retained discovery
-            # evidence and validates the current 173-Active / 154-gap lock
-            # instead of replaying historical conclusions from mutable state.
-            _py("data/device-catalog/research/validate_stm32f7_layer1_publication_v37.py"),
         ],
         "stm32g0": [
             _py("data/device-catalog/research/test_stm32g0_phase4_8a_foundation.py"),
@@ -108,19 +88,12 @@ def command_profile(family: str) -> list[list[str]]:
             _py("data/device-catalog/research/stm32g0_phase4_8c_policy.py"),
             _py("data/device-catalog/research/test_stm32g0_phase4_8d_admission.py"),
             _py("data/device-catalog/research/validate_stm32g0_phase4_8d_admission_plan.py"),
-            _py("data/device-catalog/research/validate_stm32g0_layer1_publication_v19.py"),
         ],
         "stm32g4": [
             _py("data/device-catalog/research/test_stm32g4_phase4_9a_foundation.py"),
             _py("data/device-catalog/research/test_stm32g4_dual_surface_evidence.py"),
             _py("data/device-catalog/research/test_stm32g4_phase4_9b_discovery.py"),
             _py("data/device-catalog/research/validate_stm32g4_phase4_9b_retained_evidence.py"),
-            # Historical 4.9C/D/E files remain immutable evidence, but their
-            # prestate manifests dereference mutable Production CSV paths.
-            # Current family CI therefore validates the retained evidence plus
-            # the current refresh contract instead of regenerating historical
-            # conclusions from later Production growth.
-            _py("data/device-catalog/research/validate_stm32g4_layer1_publication_v21.py"),
         ],
         "stm32u0": [
             _py("data/device-catalog/research/test_stm32u0_phase_u0_1_foundation.py"),
