@@ -280,17 +280,16 @@ Before constructing a release, and **again immediately before changing the activ
 release**, `plasmactl deploy local-control-station` runs the read-only
 `scripts/plasma_cs_deploy_preflight.py`:
 
-- checks legacy/v2 Manager Batch journals and the Run/Start journal without
-  modifying or deleting evidence;
+- reads the canonical Manager production log without modifying or deleting
+  evidence; retired journal files block deployment rather than being read;
 - resolves their location from `manager.yaml`'s explicit absolute
   `manager.registry_state_path`, which must match this profile's state directory;
-  the journals are siblings of the registry (as in `bootstrap_server.py`);
-- requires the base Batch journal and Run/Start journal, including an explicit
-  `starts` list. A missing ledger is unverified history, not definite idle or
-  proof of a new installation. The optional `.v2` sidecar is read when present;
+  the production log lives under that state directory;
+- requires the production-log HEAD and readable Batch/Run/Start transaction
+  evidence. Missing evidence is not definite idle or proof of a new installation;
 - blocks an active, unresolved or `OUTCOME_UNKNOWN` attempt or Run;
 - validates known terminal outcomes, execution states, transaction identities,
-  duplicates and migrated v1/v2 agreement; a Run with unknown outcome requires
+  and duplicates; a Run with unknown outcome requires
   an explicit boolean acknowledgement;
 - reconciles every recorded Start through the live Manager GET endpoint:
   consumed Starts must match their terminal transaction, and issued/voided
@@ -308,10 +307,12 @@ implemented before claiming race-free unattended or factory deployment.
 SWPC HIL programming is separately controlled and does not implicitly run from
 `deploy`. GitHub PR CI does not run any physical programming.
 
-The preflight runs with the active release's venv (including Manager's YAML
-parser). It never constructs a workflow/coordinator, rewrites journals,
-acknowledges unknown outcomes, voids Starts or retries a Job. A stopped v2
-Batch can contain never-submitted `SKIPPED` Sites with no attempts; its
+The preflight runs with the active release's venv for dependencies (including
+PyYAML), but imports the candidate production-log reader from the canonical
+`controller/manager/src/` checkout, not the installed Manager package. Missing
+candidate source blocks deployment. It never constructs a workflow/coordinator,
+rewrites journals, acknowledges unknown outcomes, voids Starts or retries a Job.
+A stopped Batch can contain never-submitted `SKIPPED` Sites with no attempts; its
 aggregate outcome must still match the Manager's rule.
 
 For an owner work order requiring exclusive maintenance with no new Manager
