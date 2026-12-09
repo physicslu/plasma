@@ -485,7 +485,7 @@ function PpuSetupExampleRail({ zh }: { zh: boolean }) {
             <div className="documentMockActions"><strong>Authorize Platform Maintenance</strong></div>
             <label><span>Platform Release Package</span><b>plasma-z2-ps-kit-0.2.1-…tar.gz</b></label>
             <label><span>SHA-256 Sidecar</span><b>SHA256SUMS</b></label>
-            <div className="documentMockActions"><strong>Update PPU Platform Release</strong></div>
+            <div className="documentMockActions"><strong>Update with the PPU Release package</strong></div>
           </div>
           <div className="documentMockSummary">
             <div><small>Authorization</small><strong>Authorized</strong></div>
@@ -989,14 +989,14 @@ function TopicContent({ topic, zh }: { topic: Topic; zh: boolean }) {
                   "輸入 Platform Maintenance Pairing Token 並完成授權",
                   "選擇 Platform Release package 與 SHA-256 sidecar",
                   "確認 PPU ID / Facility ID / Display Name",
-                  "按 Update PPU Platform Release",
+                  "按 Update with the PPU Release package",
                   "等待 Runtime Active，必要時執行 Run PS Loop Test",
                 ] : [
                   "Select a known PPU and confirm Bootstrap / Platform capability",
                   "Enter the Platform Maintenance Pairing Token and select Authorize Platform Maintenance",
                   "Select the Platform Release package and SHA-256 sidecar",
                   "Confirm PPU ID / Facility ID / Display Name",
-                  "Select Update PPU Platform Release",
+                  "Select Update with the PPU Release package",
                   "Wait for Runtime Active and run the PS Loop Test when needed",
                 ]).map((step, index) => <div key={step}><span>{index + 1}</span><p>{step}</p></div>)}
               </div>

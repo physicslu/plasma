@@ -111,6 +111,26 @@ class FakeBootstrapClient:
         return 202, {"ok": True, "deployment": {"state": "queued"}}
 
 
+def test_upload_chunks_do_not_each_read_the_maced_status(tmp_path: Path):
+    """DEP-B T08: a status (Platform Inventory) per MiB starved the PPU. The
+    upload is opened and committed under a MACed status proof; each chunk is
+    authenticated by its own device/generation-bound request and response MAC."""
+    FakeBootstrapClient.instances.clear()
+    coordinator = VerifiedManagerBootstrapCoordinator(
+        _registry(tmp_path), BootstrapCredentialStore(tmp_path / "credentials.json"), 2.0,
+        client_factory=FakeBootstrapClient,
+    )
+    coordinator.credentials.set("z2", DEVICE_ID, TOKEN)
+    coordinator.create_upload("z2", {"size": 3, "sha256": "0" * 64})
+    for offset in range(3):
+        coordinator.append_chunk("z2", "a" * 32, {"offset": offset, "data_base64": "AA==",
+                                                   "sha256": "0" * 64})
+    coordinator.commit_upload("z2", "a" * 32)
+    kinds = [call[0] for client in FakeBootstrapClient.instances for call in client.calls]
+    assert kinds == ["status", "create_upload", "append_chunk", "append_chunk", "append_chunk",
+                     "status", "commit_upload"]
+
+
 def test_manager_owns_bootstrap_target_and_secret_after_enrollment(tmp_path: Path):
     FakeBootstrapClient.instances.clear()
     coordinator = VerifiedManagerBootstrapCoordinator(

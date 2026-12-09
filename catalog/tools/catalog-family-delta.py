@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = "data/device-catalog/production/icpn-v1-manifest.json"
-FAMILIES = ("STM32F3", "STM32F7", "STM32G4", "STM32L4", "STM32L0")
+FAMILIES = ("STM32F3", "STM32F7", "STM32G4", "STM32L4", "STM32L0", "STM32H7")
 
 # Explicitly reviewed family-owned staging inputs, not prefix matching.
 # Only entries for active FAMILIES participate; shared engine, aggregate
@@ -229,9 +229,7 @@ def self_test():
             assert select(m, m, [evidence_path])["staging"] == [family]
             assert select(m, m, [evidence_path, "catalog/qualification/programming_qualification.py"])["staging"] == list(FAMILIES)
     assert select(m, m, [*FAMILY_EVIDENCE["STM32F3"], *FAMILY_EVIDENCE["STM32G4"]])["staging"] == ["STM32F3", "STM32G4"]
-    # An H7-only delta cannot silently disappear before H7 is activated.
-    if "STM32H7" not in FAMILIES:
-        assert select(m, m, [FAMILY_EVIDENCE["STM32H7"][0]])["mode"] == "all"
+    assert select(m, m, list(FAMILY_EVIDENCE["STM32H7"]))["staging"] == ["STM32H7"]
     # Engine receipts can affect multiple routes and are not family packets.
     assert select(m, m, ["release/openocd-qualification/engine-evidence-v1.json"])["mode"] == "all"
     assert select(m, m, ["data/ic-support/test_stm32unknown_qualification_staging.py"])["mode"] == "all"

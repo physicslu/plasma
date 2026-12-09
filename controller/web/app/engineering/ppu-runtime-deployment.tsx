@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import type { ManagerRegistryEntry } from "./ppu-registry-api";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { setManagerPpuLifecycle, type ManagerRegistryEntry } from "./ppu-registry-api";
+import { reconcileSubmission, registerPlan, type PendingSubmission } from "./ppu-ui-state";
 import {
   admitManagerPpuBundle,
   installManagerPpuBundle,
@@ -17,6 +18,7 @@ import {
   sha256Hex,
   startManagerPpuBootstrapDeployment,
   type AdmittedBundle,
+  type BootstrapDeploymentRecord,
   type ManagerBootstrapStatus,
   type PlatformPsLoopbackPayload,
 } from "./ppu-bootstrap-api";
@@ -27,6 +29,8 @@ type Props = {
   entry: ManagerRegistryEntry;
   hasActiveExecution: boolean;
   hasTrustedIdleObservation: boolean;
+  // Re-read the authoritative Manager registry after Register.
+  onRegistryChanged?: () => Promise<void> | void;
 };
 
 function stateLabel(value: string | null | undefined): string {
@@ -44,13 +48,20 @@ export default function PpuRuntimeDeployment({
   entry,
   hasActiveExecution,
   hasTrustedIdleObservation,
+  onRegistryChanged,
 }: Props) {
   const alias = entry.alias ?? "";
   const [status, setStatus] = useState<ManagerBootstrapStatus | null>(null);
   const [platformCapability, setPlatformCapability] = useState<"checking" | "supported" | "unsupported">("checking");
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState<"pair" | "deploy" | "bundle" | "b3" | "loopback" | null>(null);
+  const [busy, setBusy] = useState<"pair" | "deploy" | "bundle" | "b3" | "loopback" | "register" | null>(null);
+  // An Update whose POST response was lost: UNKNOWN until the PPU's own
+  // deployment record resolves it. In-memory only; never a resend authority.
+  const [pendingSubmission, setPendingSubmission] = useState<PendingSubmission | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [lastDeployment, setLastDeployment] = useState<BootstrapDeploymentRecord | null>(null);
+  const statusRead = useRef<Promise<void> | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [engineeringTicket, setEngineeringTicket] = useState("");
   const [buttonEnrollment, setButtonEnrollment] = useState<"idle" | "awaiting">("idle");
@@ -64,35 +75,50 @@ export default function PpuRuntimeDeployment({
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [loopback, setLoopback] = useState<PlatformPsLoopbackPayload | null>(null);
 
-  const refresh = useCallback(async (quiet = false) => {
-    if (!alias) return;
+  const refresh = useCallback((quiet = false): Promise<void> => {
+    if (!alias) return Promise.resolve();
+    // Manual refresh, the operation's follow-up read and polling share one
+    // request. A slow older response must not overwrite a newer snapshot.
+    if (statusRead.current) return statusRead.current;
     if (!quiet) setLoading(true);
-    try {
-      const next = await getManagerPpuBootstrap(alias);
-      setStatus(next);
-      setPlatformCapability("supported");
-      setError(null);
-      const identity = next.bootstrap.identity;
-      if (identity.ppu_id) setPpuId(current => current || identity.ppu_id || alias);
-      if (identity.facility_id) setFacilityId(current => current || identity.facility_id || "lab");
-    } catch (reason) {
-      setStatus(null);
-      if (isMissingBootstrapCapabilityRoute(reason)) {
-        setPlatformCapability("unsupported");
-        setError(null);
-      } else {
+    const read = (async () => {
+      try {
+        const next = await getManagerPpuBootstrap(alias);
+        setStatus(next);
+        setLastDeployment(next.bootstrap.deployment);
         setPlatformCapability("supported");
-        if (!quiet) setError(reason instanceof Error ? reason.message : "PPU Bootstrap unavailable");
+        setStatusError(null);
+        const identity = next.bootstrap.identity;
+        if (identity.ppu_id) setPpuId(current => current || identity.ppu_id || alias);
+        if (identity.facility_id) setFacilityId(current => current || identity.facility_id || "lab");
+      } catch (reason) {
+        // Keep the last observed transaction for display only. A lost status
+        // read is not a failed deployment, and never supplies write authority.
+        setStatus(null);
+        if (isMissingBootstrapCapabilityRoute(reason)) {
+          setPlatformCapability("unsupported");
+          setStatusError(null);
+        } else {
+          setPlatformCapability("supported");
+          setStatusError(reason instanceof Error ? reason.message : "PPU Bootstrap unavailable");
+        }
+      } finally {
+        if (!quiet) setLoading(false);
       }
-    } finally {
-      if (!quiet) setLoading(false);
-    }
+    })();
+    statusRead.current = read;
+    void read.finally(() => {
+      if (statusRead.current === read) statusRead.current = null;
+    });
+    return read;
   }, [alias]);
 
   useEffect(() => {
     const initial = window.setTimeout(() => {
       setPlatformCapability("checking");
       setStatus(null);
+      setLastDeployment(null);
+      setStatusError(null);
       setError(null);
       void refresh();
     }, 0);
@@ -105,13 +131,18 @@ export default function PpuRuntimeDeployment({
 
   const bootstrap = status?.bootstrap ?? null;
   const pairing = status?.pairing ?? null;
+  const authenticatedIdentity = pairing?.paired === true && pairing.device_match === true && pairing.device_authenticated === true;
+  const hardwareTarget = authenticatedIdentity ? bootstrap?.target ?? null : null;
   const runtime = bootstrap?.runtime ?? null;
   const deployment = bootstrap?.deployment ?? null;
+  const observedDeployment = status ? deployment : lastDeployment;
+  const reconnecting = status === null && statusError !== null;
+  const deploymentInFlight = deployment?.state === "queued" || deployment?.state === "running";
   const recoveryRequired = runtime?.state === "recovery_required" || deployment?.state === "recovery_required";
   const firstInstall = runtime?.state === "runtime_absent";
   const maintenanceReady = firstInstall || (runtime?.state === "runtime_active" && hasTrustedIdleObservation);
-  const canEnroll = Boolean(alias && busy === null);
-  const canClaimTicket = Boolean(alias && /^[0-9a-f]{64}$/.test(engineeringTicket.trim()) && busy === null);
+  const canEnroll = Boolean(alias && status && !deploymentInFlight && busy === null);
+  const canClaimTicket = Boolean(canEnroll && /^[0-9a-f]{64}$/.test(engineeringTicket.trim()));
   const canLoopback = Boolean(
     alias
     && pairing?.paired
@@ -126,7 +157,7 @@ export default function PpuRuntimeDeployment({
     && pairing.device_match
     && bootstrap?.capabilities.runtime_deployment
     && kit
-    && sidecar
+    && !pendingSubmission
     && ppuId.trim()
     && facilityId.trim()
     && displayName.trim()
@@ -149,16 +180,62 @@ export default function PpuRuntimeDeployment({
     && pairing?.paired && pairing.device_match
     && !hasActiveExecution && !recoveryRequired && busy === null,
   );
-  const b3Result = deployment?.result && typeof deployment.result === "object"
-    ? deployment.result as Record<string, unknown> : null;
+  const b3Result = observedDeployment?.result && typeof observedDeployment.result === "object"
+    ? observedDeployment.result as Record<string, unknown> : null;
   const b3FpgaLoad = b3Result?.fpga_load && typeof b3Result.fpga_load === "object"
     ? b3Result.fpga_load as Record<string, unknown> : null;
   const deploymentTone = useMemo(() => {
+    if (reconnecting) return "warning";
     if (!deployment) return "neutral";
     if (deployment.state === "succeeded") return "success";
     if (deployment.state === "failed" || deployment.state === "recovery_required") return "danger";
     return "warning";
-  }, [deployment]);
+  }, [deployment, reconnecting]);
+
+  useEffect(() => {
+    if (!pendingSubmission || !status) return;
+    const resolved = reconcileSubmission(pendingSubmission, status.bootstrap.deployment, Date.now());
+    if (resolved.outcome === "unknown") return;
+    const timer = window.setTimeout(() => {
+      setPendingSubmission(null);
+      setNotice(resolved.outcome === "accepted"
+        ? `Update submission reconciled: the PPU accepted transaction ${resolved.transactionId}. Its record is authoritative.`
+        : "Update submission reconciled: the PPU never accepted it. Nothing was installed; you may start Update again.");
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [pendingSubmission, status]);
+
+  const inventory = authenticatedIdentity ? bootstrap?.inventory ?? null : null;
+  const plan = registerPlan({
+    lifecycle: entry.lifecycle,
+    paired: Boolean(pairing?.paired),
+    deviceAuthenticated: authenticatedIdentity,
+    inventory,
+    recoveryRequired,
+    deploymentInFlight,
+  });
+
+  async function register() {
+    if (busy !== null || !alias) return;
+    if (plan.next === "enroll") {
+      await enroll({ entry: "button", step: buttonEnrollment === "idle" ? "start" : "claim" });
+      return;
+    }
+    if (plan.next !== "register") return;
+    setBusy("register");
+    setError(null);
+    setNotice(null);
+    try {
+      // The Manager re-validates live readiness, identity and compatibility.
+      await setManagerPpuLifecycle(alias, "commissioned");
+      setNotice("PPU registered for managed programming operations. No reinstall was performed.");
+      await onRegistryChanged?.();
+    } catch (reason) {
+      setError(reason instanceof Error ? `Register refused: ${reason.message}` : "Register refused");
+    } finally {
+      setBusy(null);
+    }
+  }
 
   async function enroll(request: Parameters<typeof enrollManagerPpuBootstrap>[1]) {
     if (!canEnroll) return;
@@ -203,16 +280,17 @@ export default function PpuRuntimeDeployment({
   }
 
   async function deploy() {
-    if (!canDeploy || !kit || !sidecar) return;
+    if (!canDeploy || !kit) return;
     setBusy("deploy");
     setError(null);
     setNotice(null);
     setLoopback(null);
     setUploadProgress(0);
     try {
-      const sidecarText = await sidecar.text();
-      const expected = parseSha256Sidecar(sidecarText, kit.name);
+      // One package for normal use. The browser digest binds every chunk and
+      // the commit; a producer sidecar, when supplied, is still checked.
       const wholeDigest = await sha256Hex(await kit.arrayBuffer());
+      const expected = sidecar ? parseSha256Sidecar(await sidecar.text(), kit.name) : wholeDigest;
       if (wholeDigest !== expected) throw new Error("Selected PPU Platform Release package SHA-256 does not match its sidecar");
 
       const created = await createManagerPpuBootstrapUpload(alias, kit.size, expected);
@@ -225,13 +303,21 @@ export default function PpuRuntimeDeployment({
         setUploadProgress(Math.round((offset / kit.size) * 100));
       }
       await commitManagerPpuBootstrapUpload(alias, created.upload.upload_id);
-      await startManagerPpuBootstrapDeployment(alias, {
-        upload_id: created.upload.upload_id,
-        ppu_id: ppuId.trim(),
-        facility_id: facilityId.trim(),
-        display_name: displayName.trim(),
-      });
-      setNotice("PPU Platform Release update accepted by Bootstrap. Deployment status will continue updating asynchronously.");
+      let receipt;
+      try {
+        receipt = await startManagerPpuBootstrapDeployment(alias, {
+          upload_id: created.upload.upload_id,
+          ppu_id: ppuId.trim(),
+          facility_id: facilityId.trim(),
+          display_name: displayName.trim(),
+        });
+      } catch (reason) {
+        // The PPU may have accepted it: reconcile from its record, never resend.
+        setPendingSubmission({ uploadId: created.upload.upload_id, failedAtMs: Date.now() });
+        throw new Error(`Update submission outcome UNKNOWN (${reason instanceof Error ? reason.message : "no response"}). Observing the PPU transaction record; do not resubmit.`);
+      }
+      setLastDeployment(receipt.deployment);
+      setNotice(`PPU Platform Release update accepted by Bootstrap. Transaction: ${receipt.deployment.transaction_id}. Observe status for the final outcome.`);
       await refresh(true);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "PPU Platform Release update failed");
@@ -322,14 +408,20 @@ export default function PpuRuntimeDeployment({
         </section>
       ) : (
         <>
+      {statusError && (
+        <div className="ppuPlatformAlert" data-tone="warning" role="status">
+          <strong>Reconnecting — current Platform status unavailable</strong>
+          <span>{statusError}. Waiting for the authoritative status; do not resubmit an unknown operation.</span>
+        </div>
+      )}
       {error && (
         <div className="ppuPlatformAlert" data-tone="danger" role="alert">
-          <strong>Platform status unavailable</strong>
+          <strong>Platform operation error</strong>
           <span>{error}</span>
         </div>
       )}
       {notice && (
-        <div className="ppuPlatformAlert" data-tone="success" role="status">
+        <div className="ppuPlatformAlert" data-tone="neutral" role="status">
           <strong>Platform workflow updated</strong>
           <span>{notice}</span>
         </div>
@@ -347,7 +439,8 @@ export default function PpuRuntimeDeployment({
           </div>
           <div className="ppuPlatformSummaryActions">
             <span className="ppuPlatformStatusPill" data-tone={pairing?.paired && pairing.device_match ? "success" : "warning"}>
-              {pairing?.paired && pairing.device_match ? "Maintenance paired" : "Maintenance required"}
+              {pairing?.paired && pairing.device_match ? "Maintenance paired"
+                : pairing?.authentication === "UNAVAILABLE" ? "Authenticated status unavailable" : "Maintenance required"}
             </span>
             <button className="ppuSiteButton" type="button" disabled={loading || busy !== null} onClick={() => void refresh()}>
               {loading ? "Checking..." : "Refresh Status"}
@@ -384,12 +477,179 @@ export default function PpuRuntimeDeployment({
             <dd className="ppuPlatformMonoValue">{bootstrap?.identity.device_id ?? "Unavailable"}</dd>
           </div>
           <div className="ppuPlatformMetric">
+            <dt>Hardware Profile</dt>
+            <dd>{hardwareTarget ? "Authenticated device declaration" : "Not verified"}</dd>
+          </div>
+          <div className="ppuPlatformMetric">
+            <dt>Board</dt>
+            <dd>{hardwareTarget?.board ?? "Unknown"}</dd>
+          </div>
+          <div className="ppuPlatformMetric">
+            <dt>FPGA Part</dt>
+            <dd>{hardwareTarget?.fpga_part ?? "Unknown"}</dd>
+          </div>
+          <div className="ppuPlatformMetric">
+            <dt>Package Target</dt>
+            <dd>{hardwareTarget?.platform ?? "Unknown"}</dd>
+          </div>
+          <div className="ppuPlatformMetric">
+            <dt>Hardware Revision</dt>
+            <dd>{authenticatedIdentity ? bootstrap?.identity.hardware_revision ?? "Unknown" : "Unknown"}</dd>
+          </div>
+          <div className="ppuPlatformMetric">
+            <dt>Installed Runtime Target</dt>
+            <dd>{runtime?.target ?? "Unknown"}</dd>
+          </div>
+          <div className="ppuPlatformMetric">
             <dt>Maintenance Authorization</dt>
             <dd>{pairing?.paired && pairing.device_match ? "Paired" : "Required"}</dd>
           </div>
         </dl>
+        <p className="ppuPlatformSectionNote">Hardware Profile is the authenticated device-local target declaration, not a measurement of fitted Site hardware. Installed Runtime identity comes from the release manifest; it does not by itself prove running-service readiness or FPGA qualification.</p>
       </section>
 
+      <section className="ppuPlatformSection" aria-labelledby="platform-register-heading">
+        <header className="ppuPlatformSectionHeader">
+          <div>
+            <small>PRIMARY OPERATION</small>
+            <h4 id="platform-register-heading">Register</h4>
+            <p>Verifies device identity by physical-presence enrollment, then readiness and compatibility, then registers the PPU with the Manager. A ready PPU is never reinstalled.</p>
+          </div>
+          <span className="ppuPlatformStatusPill" data-tone={plan.next === "registered" ? "success" : plan.next === "blocked" ? "danger" : "warning"}>
+            {plan.next === "registered" ? "Registered" : plan.next === "blocked" ? "Not Ready" : "Action Required"}
+          </span>
+        </header>
+        <ol className="ppuPlatformSummaryGrid" aria-label="Register steps">
+          {plan.steps.map(step => (
+            <li key={step.key} className="ppuPlatformMetric" data-state={step.state}>
+              <strong>{step.label}: {step.state === "done" ? "Done" : step.state === "blocked" ? "Blocked" : "Pending"}</strong>
+              <span>{step.detail}</span>
+            </li>
+          ))}
+        </ol>
+        <p className="ppuPlatformSectionNote" role="status">{plan.reason}</p>
+        <button className="operatorButton" data-variant="primary" type="button"
+          disabled={busy !== null || !status || plan.next === "blocked" || plan.next === "registered" || (plan.next === "enroll" && !canEnroll)}
+          onClick={() => void register()}>
+          {busy === "register" || busy === "pair" ? "Registering..."
+            : plan.next === "enroll" ? (buttonEnrollment === "idle" ? "Register — Start PPU Button Enrollment" : "Register — Complete Enrollment")
+              : "Register"}
+        </button>
+      </section>
+
+      <section className="ppuPlatformSection ppuPlatformRuntimeDeployment" aria-labelledby="platform-runtime-deployment-heading">
+        <header className="ppuPlatformSectionHeader">
+          <div>
+            <small>PRIMARY OPERATION</small>
+            <h4 id="platform-runtime-deployment-heading">Update</h4>
+            <p>One PPU Release package installs, updates or repairs the Platform. Identical components are reused; only differing or damaged ones change.</p>
+          </div>
+        </header>
+        <div className="ppuPlatformDeploymentForm">
+          <label className="operatorField ppuPlatformFileField">
+            <span>PPU Release Package (plasma-z2-ps-kit-*.tar.gz)</span>
+            <input type="file" disabled={busy !== null} onChange={event => setKit(event.target.files?.[0] ?? null)} />
+          </label>
+          <button className="operatorButton ppuPlatformDeployButton" data-variant="primary" type="button" disabled={!canDeploy} onClick={() => void deploy()}>
+            {busy === "deploy" ? `Updating${uploadProgress == null ? "" : ` ${uploadProgress}%`}` : "Update"}
+          </button>
+        </div>
+        {pendingSubmission && <p className="ppuRegistryMessage warning" role="status">Submission outcome UNKNOWN for upload {pendingSubmission.uploadId}. Update stays blocked until the PPU deployment record resolves it.</p>}
+        <p className="ppuPlatformSectionNote">
+          Accepted is not Successful: the PPU transaction record below is authoritative. The current update authority deploys the verified PS Kit through the installed Bootstrap, including its release-owned control plane, and preserves existing rollback/recovery gates. Programming Logic, including FPGA bitstreams and ICPN-selected Python logic, is a separate lifecycle.
+        </p>
+      </section>
+
+      <section className="ppuPlatformDeploymentStatus" aria-label="Platform deployment status" data-tone={deploymentTone}>
+        <div>
+          <small>PLATFORM DEPLOYMENT</small>
+          <strong>{reconnecting ? "Reconnecting" : stateLabel(deployment?.state)}</strong>
+          {reconnecting && observedDeployment && <span>Last observed: {stateLabel(observedDeployment.state)} (not current)</span>}
+        </div>
+        <div>
+          <small>TRANSACTION</small>
+          <span className="ppuPlatformMonoValue">{observedDeployment?.transaction_id ?? "No deployment transaction"}</span>
+        </div>
+        {b3FpgaLoad?.requested === true && (
+          <div>
+            <small>FPGA LOAD</small>
+            <span className="ppuPlatformMonoValue">
+              {String(b3FpgaLoad.result)} · {String(b3FpgaLoad.fpga_image_id)} · {String(b3FpgaLoad.identity)}
+            </span>
+          </div>
+        )}
+        {b3Result?.runtime_site_readmission === "REQUIRED" && (
+          <p className="ppuRegistryMessage">Runtime Site re-admission is required after the FPGA reload.</p>
+        )}
+        {observedDeployment?.error_code && <p className="ppuRegistryMessage error">{observedDeployment.error_code}</p>}
+        {observedDeployment?.error && <p className="ppuRegistryMessage error">{observedDeployment.error}</p>}
+      </section>
+      <section className="ppuPlatformSection" aria-labelledby="platform-inventory-heading">
+        <header className="ppuPlatformSectionHeader">
+          <div>
+            <small>OBSERVATION</small>
+            <h4 id="platform-inventory-heading">Platform Inventory</h4>
+            <p>Installed, Integrity, Running, Active and Qualified are separate claims. Qualification is never inferred from installation.</p>
+          </div>
+        </header>
+        {!inventory ? (
+          <p className="ppuPlatformSectionNote">Inventory is shown only for a MAC-authenticated status of the enrolled PPU.</p>
+        ) : inventory.state === "UNAVAILABLE" ? (
+          <p className="ppuRegistryMessage warning">Inventory unavailable: {inventory.detail}</p>
+        ) : (
+          <>
+            <table className="ppuPlatformInventoryTable" aria-label="Platform component inventory">
+              <thead><tr><th>Component</th><th>Version</th><th>Installed</th><th>Integrity</th><th>Running</th><th>Active</th><th>Qualified</th></tr></thead>
+              <tbody>
+                {(inventory.components ?? []).map(item => (
+                  <tr key={item.id}>
+                    <td>{item.id}</td>
+                    <td className="ppuPlatformMonoValue">{item.version ?? "—"}</td>
+                    <td>{item.installed ? "Yes" : "No"}</td>
+                    <td>{item.integrity}</td>
+                    <td>{typeof item.running === "boolean" ? (item.running ? "Yes" : "No") : item.running}</td>
+                    <td>{item.id === "fpga-image" ? `${item.active ? "Yes" : "No"} · loaded ${String(item.loaded ?? "UNKNOWN")}` : item.active ? "Yes" : "No"}</td>
+                    <td>{item.qualification}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <ul aria-label="Compatibility checks">
+              {(inventory.compatibility ?? []).map(item => (
+                <li key={item.check}>{item.check}: <strong>{item.result}</strong></li>
+              ))}
+            </ul>
+            <p className="ppuPlatformSectionNote">
+              Declared target {inventory.hardware?.declared.target ? `${inventory.hardware.declared.target.board} / ${inventory.hardware.declared.target.fpga_part}` : "Unknown"};
+              observed CPU {inventory.hardware?.observed.cpu_architecture ?? "Unknown"}; Sites: design capacity {inventory.hardware?.sites.design_capacity ?? 8}, physically installed {inventory.hardware?.sites.physically_installed ?? "UNKNOWN"}.
+            </p>
+          </>
+        )}
+      </section>
+
+      <details className="ppuPlatformSection ppuPlatformAdvanced">
+        <summary>Advanced Engineering Diagnostics</summary>
+        <section className="ppuPlatformSection" aria-label="Update inputs (advanced)">
+          <p className="ppuPlatformSectionNote">Optional producer SHA-256 sidecar and the identity written on a first install.</p>
+          <div className="ppuPlatformDeploymentForm">
+          <label className="operatorField ppuPlatformFileField">
+            <span>SHA-256 Sidecar</span>
+            <input type="file" disabled={busy !== null} onChange={event => setSidecar(event.target.files?.[0] ?? null)} />
+          </label>
+          <label className="operatorField">
+            <span>PPU ID</span>
+            <input value={ppuId} disabled={busy !== null} onChange={event => setPpuId(event.target.value)} />
+          </label>
+          <label className="operatorField">
+            <span>Facility ID</span>
+            <input value={facilityId} disabled={busy !== null} onChange={event => setFacilityId(event.target.value)} />
+          </label>
+          <label className="operatorField ppuPlatformDisplayNameField">
+            <span>Display Name</span>
+            <input value={displayName} disabled={busy !== null} onChange={event => setDisplayName(event.target.value)} />
+          </label>
+          </div>
+        </section>
       <div className="ppuPlatformActionGrid">
         <section className="ppuPlatformSection ppuPlatformMaintenance" aria-labelledby="platform-maintenance-heading">
           <header className="ppuPlatformSectionHeader">
@@ -468,44 +728,6 @@ export default function PpuRuntimeDeployment({
         </section>
       </div>
 
-      <section className="ppuPlatformSection ppuPlatformRuntimeDeployment" aria-labelledby="platform-runtime-deployment-heading">
-        <header className="ppuPlatformSectionHeader">
-          <div>
-            <small>RUNTIME DEPLOYMENT</small>
-            <h4 id="platform-runtime-deployment-heading">Runtime Deployment</h4>
-            <p>Upload and deploy Platform Runtime components through the installed Bootstrap.</p>
-          </div>
-        </header>
-        <div className="ppuPlatformDeploymentForm">
-          <label className="operatorField ppuPlatformFileField">
-            <span>PPU Platform Release Package</span>
-            <input type="file" disabled={busy !== null} onChange={event => setKit(event.target.files?.[0] ?? null)} />
-          </label>
-          <label className="operatorField ppuPlatformFileField">
-            <span>SHA-256 Sidecar</span>
-            <input type="file" disabled={busy !== null} onChange={event => setSidecar(event.target.files?.[0] ?? null)} />
-          </label>
-          <label className="operatorField">
-            <span>PPU ID</span>
-            <input value={ppuId} disabled={busy !== null} onChange={event => setPpuId(event.target.value)} />
-          </label>
-          <label className="operatorField">
-            <span>Facility ID</span>
-            <input value={facilityId} disabled={busy !== null} onChange={event => setFacilityId(event.target.value)} />
-          </label>
-          <label className="operatorField ppuPlatformDisplayNameField">
-            <span>Display Name</span>
-            <input value={displayName} disabled={busy !== null} onChange={event => setDisplayName(event.target.value)} />
-          </label>
-          <button className="operatorButton ppuPlatformDeployButton" data-variant="primary" type="button" disabled={!canDeploy} onClick={() => void deploy()}>
-            {busy === "deploy" ? `Updating${uploadProgress == null ? "" : ` ${uploadProgress}%`}` : "Update PPU Platform Release"}
-          </button>
-        </div>
-        <p className="ppuPlatformSectionNote">
-          The current qualified update authority deploys the Runtime component through the installed Bootstrap and preserves existing rollback/recovery gates. Bootstrap remains independently versioned and is not silently rewritten by this path. Programming Logic, including FPGA bitstreams and ICPN-selected Python logic, is a separate lifecycle.
-        </p>
-      </section>
-
       <section className="ppuPlatformSection" aria-labelledby="platform-bundle-admission-heading">
         <header className="ppuPlatformSectionHeader">
           <div>
@@ -539,29 +761,7 @@ export default function PpuRuntimeDeployment({
         <p className="ppuPlatformSectionNote">Install and Load FPGA reloads the PL through the PPU&apos;s protected Root Entry after Runtime Job quiesce, then makes this Bundle the Active Set only if Identity passes. Sites need re-admission afterwards. No DUT operation.</p>
       </section>
 
-      <section className="ppuPlatformDeploymentStatus" aria-label="Platform deployment status" data-tone={deploymentTone}>
-        <div>
-          <small>PLATFORM DEPLOYMENT</small>
-          <strong>{stateLabel(deployment?.state)}</strong>
-        </div>
-        <div>
-          <small>TRANSACTION</small>
-          <span className="ppuPlatformMonoValue">{deployment?.transaction_id ?? "No deployment transaction"}</span>
-        </div>
-        {b3FpgaLoad?.requested === true && (
-          <div>
-            <small>FPGA LOAD</small>
-            <span className="ppuPlatformMonoValue">
-              {String(b3FpgaLoad.result)} · {String(b3FpgaLoad.fpga_image_id)} · {String(b3FpgaLoad.identity)}
-            </span>
-          </div>
-        )}
-        {b3Result?.runtime_site_readmission === "REQUIRED" && (
-          <p className="ppuRegistryMessage">Runtime Site re-admission is required after the FPGA reload.</p>
-        )}
-        {deployment?.error_code && <p className="ppuRegistryMessage error">{deployment.error_code}</p>}
-        {deployment?.error && <p className="ppuRegistryMessage error">{deployment.error}</p>}
-      </section>
+      </details>
         </>
       )}
     </section>

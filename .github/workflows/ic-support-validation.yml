@@ -89,6 +89,12 @@ jobs:
       - name: Validate STM32L0 exact inventory and source review boundary
         if: contains(fromJSON(steps.catalog-delta.outputs.staging), 'STM32L0')
         run: python data/ic-support/test_stm32l0_qualification_staging.py
+      - name: Validate STM32H7 Classic exact inventory and pending review boundary
+        if: contains(fromJSON(steps.catalog-delta.outputs.staging), 'STM32H7')
+        run: python data/ic-support/test_stm32h7_classic_qualification_staging.py
+      - name: Replay STM32H7 single-bank source audit
+        if: contains(fromJSON(steps.catalog-delta.outputs.staging), 'STM32H7')
+        run: python data/ic-support/test_stm32h7_single_bank_source_audit.py
       - name: Validate reusable ARMv7 Engine and route evidence
         env:
           GH_TOKEN: ${{ github.token }}
