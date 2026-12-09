@@ -1,11 +1,15 @@
 # Plasma Software
 
-Software 依執行環境與技術棧分成 Python control plane 與 React Web Console：
+Python Distribution 目前仍由 `software/python/pyproject.toml` 管理；Controller 的 Web、BFF 和 Manager 原始碼已移至 Controller Side 目錄。
 
 ```text
 software/
-├── python/   # PPU control plane + optional read-only Plasma Manager / Protocol v3.3
-└── web/      # Plasma PPU Console
+└── python/   # PPU control plane + shared Python distribution / Protocol v3.3
+controller/
+├── web/      # Control Station Web Console
+├── bff/      # Backend for Frontend
+└── manager/
+    └── src/plasma_manager/
 ```
 
 Canonical domain hierarchy：
@@ -18,7 +22,7 @@ Canonical Site identity 是 one-based：`SITE 1 .. SITE N`。目前 prototype �
 
 ## Python
 
-`python/` 包含 `plasma_core`、`plasma_server`、`plasma_client`、`plasma_handlers`、`plasma_interfaces`、`plasma_web` 與 optional `plasma_manager`。
+`python/` 包含 `plasma_core`、`plasma_server`、`plasma_client`、`plasma_handlers`、`plasma_interfaces`、`plasma_web` ；同一 distribution 透過明確的 Package Mapping 安裝 Controller 的 `plasma_manager`。
 
 ```bash
 cd software/python

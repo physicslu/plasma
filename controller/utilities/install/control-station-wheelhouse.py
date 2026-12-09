@@ -221,6 +221,20 @@ ENGINEERING_ONLY_MODULES = (
     "plasma_web/nxp_manufacturer_device_evidence.py",
     "plasma_web/nxp_mcxa_route_evidence.py",
     "plasma_web/nxp_s12xe_route_evidence.py",
+    "plasma_web/nxp_s12g_route_evidence.py",
+    "plasma_web/nxp_mpc5604b_route_evidence.py",
+    "plasma_web/nxp_s12p_route_evidence.py",
+    "plasma_web/nxp_s12xs_route_evidence.py",
+    "plasma_web/nxp_k10_route_evidence.py",
+    "plasma_web/nxp_mpc5602b_route_evidence.py",
+    "plasma_web/nxp_mpc5603b_route_evidence.py",
+    "plasma_web/nxp_mpc5746c_route_evidence.py",
+    "plasma_web/nxp_mpc5748g_route_evidence.py",
+    "plasma_web/nxp_mpc5607b_route_evidence.py",
+    "plasma_web/nxp_mpc5605bk_route_evidence.py",
+    "plasma_web/nxp_mpc5606bk_route_evidence.py",
+    "plasma_web/nxp_mpc5602d_route_evidence.py",
+    "plasma_web/nxp_mpc5604c_route_evidence.py",
     "plasma_web/openocd_provider_registry.py",
     "plasma_web/physical_compatibility.py",
     "plasma_web/route_evidence_admission.py",
@@ -239,16 +253,87 @@ ENGINEERING_ONLY_MODULES = (
 )
 
 
+def package_sources(project: Path) -> dict[str, Path]:
+    """Resolve the existing setuptools package identities to checkout sources."""
+    import tomllib
+    project = project.resolve()
+    config = tomllib.loads((project / "pyproject.toml").read_text(encoding="utf-8"))
+    settings = config["tool"]["setuptools"]
+    packages = settings["packages"]
+    mapping = settings.get("package-dir", {})
+    if (not isinstance(packages, list) or not all(isinstance(p, str) for p in packages)
+            or len(packages) != len(set(packages))
+            or not isinstance(mapping, dict) or not set(mapping) <= set(packages)):
+        raise ValueError("unsupported setuptools package mapping")
+    if mapping and (project.name != "python" or project.parent.name != "software"):
+        raise ValueError("explicit package mapping requires repository software/python project")
+    repo = project.parent.parent if mapping else project
+    result = {}
+    for package in packages:
+        parts = package.split(".")
+        if (len(parts) > 2 or not all(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", part) for part in parts)
+                or (len(parts) == 2 and (parts[0] not in packages or package not in mapping))):
+            raise ValueError("unsupported package layout for product build")
+        logical = Path(*parts)
+        relative = mapping.get(package, logical.as_posix())
+        if not isinstance(relative, str) or Path(relative).is_absolute():
+            raise ValueError(f"invalid relative package source: {package}")
+        candidate = project / relative
+        resolved = candidate.resolve()
+        namespace = any(name.startswith(package + ".") for name in packages)
+        initializer = resolved / "__init__.py"
+        split_parent = (package in {"plasma_core", "plasma_interfaces", "plasma_server"} and initializer.is_file()
+                        and "__path__ = extend_path(__path__, __name__)" in initializer.read_text(encoding="utf-8"))
+        if (not resolved.is_relative_to(repo) or resolved.parts[-len(parts):] != tuple(parts)
+                or candidate.is_symlink() or not resolved.is_dir()
+                or (namespace and initializer.exists() and not split_parent)
+                or (not namespace and not (resolved / "__init__.py").is_file())):
+            raise ValueError(f"invalid package source: {package}")
+        if resolved != project / logical and (project / logical).exists():
+            raise ValueError(f"duplicate package source: {package}")
+        result[package] = resolved
+    for package, directory in result.items():
+        if any(directory.is_relative_to(other) or other.is_relative_to(directory)
+               for name, other in result.items() if name != package):
+            raise ValueError(f"overlapping package source: {package}")
+        if "." in package:
+            parent, child = package.split(".")
+            if (directory.parent / "__init__.py").exists():
+                raise ValueError(f"namespace portion must not contain __init__.py: {package}")
+            if ((result[parent] / child).exists() or (result[parent] / (child + ".py")).exists()
+                    or (directory.parent / (child + ".py")).exists()):
+                raise ValueError(f"duplicate package source: {package}")
+    return result
+
+
+def package_source_roots(sources: dict[str, Path]) -> list[str]:
+    return list(dict.fromkeys(str(path.parents[name.count(".")]) for name, path in sources.items()))
+
+
 def stage_product_source(project: Path, source: Path) -> None:
     import tomllib
-    config = tomllib.loads((project / "pyproject.toml").read_text(encoding="utf-8"))
+    manifest = project / "pyproject.toml"
+    text = manifest.read_text(encoding="utf-8")
+    config = tomllib.loads(text)
+    sources = package_sources(project)
     source.mkdir()
-    for name in ("pyproject.toml", config["project"]["readme"]):
-        shutil.copyfile(project / name, source / name)
-    for package in config["tool"]["setuptools"]["packages"]:
-        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", package):
-            raise ValueError("unsupported package layout for product build")
-        shutil.copytree(project / package, source / package,
+    shutil.copyfile(project / config["project"]["readme"], source / config["project"]["readme"])
+    # The existing staged wheel is flat and self-contained. Remove only the
+    # explicit checkout layout table, then prove all other metadata is unchanged.
+    if "package-dir" in config["tool"]["setuptools"]:
+        del config["tool"]["setuptools"]["package-dir"]
+        text, count = re.subn(
+            r"(?ms)^\[tool\.setuptools\.package-dir\][ \t]*\n.*?(?=^\[|\Z)",
+            "", text)
+        if count != 1 or tomllib.loads(text) != config:
+            raise ValueError("unsupported package-dir table in staged pyproject")
+        (source / "pyproject.toml").write_text(text, encoding="utf-8")
+    else:
+        shutil.copyfile(manifest, source / "pyproject.toml")
+    # Copy parent before its separately mapped child. copytree refuses an
+    # existing destination, so no child can silently overwrite another source.
+    for package, directory in sorted(sources.items(), key=lambda item: item[0].count(".")):
+        shutil.copytree(directory, source.joinpath(*package.split(".")),
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"))
     for relative in ENGINEERING_ONLY_MODULES:
         (source / relative).unlink()

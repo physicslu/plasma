@@ -123,7 +123,7 @@ jobs:
           software/python/tests/test_render_deployment.py
           software/python/tests/test_macos_control_station_installer.py
           software/python/tests/test_windows_control_station_installer.py
-          software/python/tests/test_manager_registry_deployment_seeds.py
+          controller/manager/tests/test_manager_registry_deployment_seeds.py
           software/python/tests/test_legacy_gateway_retirement.py
       - name: Verify Console launcher source contract
         run: node --test controller/web/tests/managed-programming-route-contract.test.mjs

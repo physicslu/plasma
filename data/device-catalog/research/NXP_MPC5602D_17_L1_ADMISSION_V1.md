@@ -1,0 +1,8 @@
+# NXP MPC5602D: 17 exact L1 programming candidates
+
+ADR-0002 Catalog-only admission on independent main `c26b325bebf705c17476c6cb1d9c4128d8c03a62`: 17 distinct Active original orderable codes and NXP 12NCs, LQFP64 ×9 and LQFP100 ×8. Each row binds the [NXP Package/Quality table](https://www.nxp.com/products/MPC560xB?tab=Package_Quality_Tab) and exact material declaration. OEM HTML SHA-256: `6ed00958066b1b9ae6f23e85b4498a172dacacd01301df909a701476601cb0a0`.
+
+- [NXP MPC5602D datasheet](https://www.nxp.com/docs/en/data-sheet/MPC5602D.pdf#page=77) confirms the D product, density code 2 (256 KiB Code Flash), and ordering package codes LH/LL. The 64 KiB Data Flash is separate. [NXP AN4036](https://www.nxp.com/docs/en/application-note/AN4036.pdf#page=19) lists 256 KiB for both 64- and 100-pin devices and distinguishes D from B/C with MIDR2 mask fields. Datasheet SHA-256: `aec49757b1bcf752494822c70fde7313fb70eb2b26b91acea5a3b77647d0f9ad`.
+- [PEmicro QORIVVAP algorithm listing](https://www.pemicro.com/downloads/flash_algorithm/FlashAlgorithms_Internal_FREESCALE_QORIVVAP.cfm) supplies PROGPPCNEXUS / Qorivva JTAG with `NXP_MPC5602D_1x32x64k_CFlash.pcp` v1.14, ordinary internal Code Flash only. Archived provider listing SHA-256: `599829de9798cf468f9e457e7a5a9e47e0b4c1dd6b5f5e6dcc935d8891bc28b2`. No OpenOCD mapping, PLASMA Job, L2, HIL, or claim about Data Flash/protected sectors.
+
+[Canonical CSV](nxp-mpc5602d-17-commercial-l1-v1.csv) is bound by row count, Git blob and SHA-256. General IC Selector +17, Job Picker +0. If this Draft alone were merged, formal NXP L0/L1/L2/L3 would change from 101/426/0/0 to 101/443/0/0.

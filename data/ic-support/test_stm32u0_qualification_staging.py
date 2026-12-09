@@ -18,7 +18,7 @@ PINS = {"TSSOP/20": ("17", "18", "6"), "UFQFPN/32": ("23", "24", "4"),
 COHORTS = [("STM32U031", 16, 4), ("STM32U031", 32, 7), ("STM32U031", 64, 9),
            ("STM32U073", 64, 7), ("STM32U073", 128, 13), ("STM32U073", 256, 16),
            ("STM32U083", 256, 12)]
-BLOCKERS = {"U0_ALG_CFGBSY", "U0_EXACT_CAPACITY", "U0_ELECTRICAL", "U0_PDF_BYTES"}
+BLOCKERS = {"U0_ALG_CFGBSY", "U0_EXACT_CAPACITY", "U0_ELECTRICAL"}
 
 
 def require(ok, message):
@@ -67,7 +67,25 @@ def validate(q):
             and engine["target_config_blob"] == "11470501e8b545b2e7b9faf262282004fd632c5c"
             and engine["driver_blob"] == "efdbccb3c189acc661633b005e2c11ba02950379"
             and engine["loader_source_blob"] == "b657ec9aeab31401d94a4074b7b3ed6d982ff3a7", "source lock")
+    # Actual retained hosted receipts, not a fresh PDF acquisition or operation test.
+    locked = {"DS14581":[2,9241448,"bc1d0cecfff8f1521c481334116e43353a67e55225c5eb5df1d24bc20d00c410"],"DS14548":[2,10336286,"2e684065edd367e233cfe7f67afe62f8f401e442811f1af7abe26f773dd87fc3"],"DS14463":[2,10357169,"de2a1571cb4429bf1d148649b24b43658313e57aadf2bc9a23db070771259212"],"ES0603":[2,562780,"f7f941205140d77945637668831c4fd6543bbd5652fc4fd08f6a3fa8d4b64e42"],"ES0602":[3,642896,"56af3fe0e7228ac1fc034d5c8561a8528968ed88c61b55c26ce75938a975b256"],"RM0503":[4,26671702,"782e1a3bb5a83cdc15f8c6544345911f47ef8fd3c9ca7212cac80cfe50243edf"]}
+    require(len(q["documents"]) == len(locked) == 6, "document count")
+    for d in q["documents"]:
+        r = d["raw_receipt"]
+        require([r["revision"], r["bytes"], r["sha256"]] == locked[d["id"]]
+                and r["revision"] == r["expected_revision"] == d["revision"]
+                and r["cover_match"] is True and r["final_url"] == d["url"]
+                and (r["source_run"], r["source_job"]) == (48000813466, 147255175342)
+                and r["source_head"] == "818cb94f692c7310abe9dbcb2be778f983c29dab", "document receipt")
     obs = q["source_observations"]
+    n = obs["noinit_receipts"]
+    require(n["source_run"] == 48000813585 and n["source_head"] == "818cb94f692c7310abe9dbcb2be778f983c29dab", "route source")
+    for arch, engine_id in (("armv7l", "0.12.0+dev-5088db4c9154-a6f5c8d07442abea"), ("x86_64", "0.12.0+dev-5088db4c9154-10104501d1712952")):
+        r = n[arch]["report"]
+        require(r["result"] == "PASS" and r["scope"] == "pinned_unified_engine_config_only_noinit"
+                and r["engine_id"] == engine_id and r["target_config_git_blob_sha1"] == engine["target_config_blob"]
+                and r["negative_dummy_transport"] == "PASS" and r["operations_executed"] == []
+                and r["physical_programming_qualified"] is False, "NoInit evidence boundary")
     require((obs["page_bytes"], obs["program_bytes"], obs["bank_count"]) == (2048, 8, 1)
             and obs["otp_excluded"] is True and set(obs["operations"].values()) == {"NOT_RUN"}, "geometry/operation boundary")
     a = obs["cfbgsy_counterexample"]

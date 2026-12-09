@@ -29,42 +29,108 @@
       "revision": 2,
       "url": "https://www.st.com/resource/en/datasheet/stm32u031c6.pdf",
       "review": "p1, p31, p33, p73, p124; U031",
-      "raw_receipt": null
+      "raw_receipt": {
+        "id": "DS14581",
+        "revision": 2,
+        "expected_revision": 2,
+        "sha256": "bc1d0cecfff8f1521c481334116e43353a67e55225c5eb5df1d24bc20d00c410",
+        "bytes": 9241448,
+        "final_url": "https://www.st.com/resource/en/datasheet/stm32u031c6.pdf",
+        "cover_match": true,
+        "source_run": 48000813466,
+        "source_job": 147255175342,
+        "source_head": "818cb94f692c7310abe9dbcb2be778f983c29dab"
+      }
     },
     {
       "id": "DS14548",
       "revision": 2,
       "url": "https://www.st.com/resource/en/datasheet/stm32u073c8.pdf",
       "review": "p1, p32, p35, p79, p135; U073",
-      "raw_receipt": null
+      "raw_receipt": {
+        "id": "DS14548",
+        "revision": 2,
+        "expected_revision": 2,
+        "sha256": "2e684065edd367e233cfe7f67afe62f8f401e442811f1af7abe26f773dd87fc3",
+        "bytes": 10336286,
+        "final_url": "https://www.st.com/resource/en/datasheet/stm32u073c8.pdf",
+        "cover_match": true,
+        "source_run": 48000813466,
+        "source_job": 147255175342,
+        "source_head": "818cb94f692c7310abe9dbcb2be778f983c29dab"
+      }
     },
     {
       "id": "DS14463",
       "revision": 2,
       "url": "https://www.st.com/resource/en/datasheet/stm32u083cc.pdf",
       "review": "p1, p32, p35, p79, p135; U083",
-      "raw_receipt": null
+      "raw_receipt": {
+        "id": "DS14463",
+        "revision": 2,
+        "expected_revision": 2,
+        "sha256": "de2a1571cb4429bf1d148649b24b43658313e57aadf2bc9a23db070771259212",
+        "bytes": 10357169,
+        "final_url": "https://www.st.com/resource/en/datasheet/stm32u083cc.pdf",
+        "cover_match": true,
+        "source_run": 48000813466,
+        "source_job": 147255175342,
+        "source_head": "818cb94f692c7310abe9dbcb2be778f983c29dab"
+      }
     },
     {
       "id": "ES0603",
       "revision": 2,
       "url": "https://www.st.com/resource/en/errata_sheet/es0603-stm32u031x468-device-errata-stmicroelectronics.pdf",
       "review": "p1 Tables 1/2, p2 Table 3",
-      "raw_receipt": null
+      "raw_receipt": {
+        "id": "ES0603",
+        "revision": 2,
+        "expected_revision": 2,
+        "sha256": "f7f941205140d77945637668831c4fd6543bbd5652fc4fd08f6a3fa8d4b64e42",
+        "bytes": 562780,
+        "final_url": "https://www.st.com/resource/en/errata_sheet/es0603-stm32u031x468-device-errata-stmicroelectronics.pdf",
+        "cover_match": true,
+        "source_run": 48000813466,
+        "source_job": 147255175342,
+        "source_head": "818cb94f692c7310abe9dbcb2be778f983c29dab"
+      }
     },
     {
       "id": "ES0602",
       "revision": 3,
       "url": "https://www.st.com/resource/en/errata_sheet/es0602-stm32u073xx-and-stm32u083xx-device-errata-stmicroelectronics.pdf",
       "review": "p1 Tables 1/2, p2 Table 3",
-      "raw_receipt": null
+      "raw_receipt": {
+        "id": "ES0602",
+        "revision": 3,
+        "expected_revision": 3,
+        "sha256": "56af3fe0e7228ac1fc034d5c8561a8528968ed88c61b55c26ce75938a975b256",
+        "bytes": 642896,
+        "final_url": "https://www.st.com/resource/en/errata_sheet/es0602-stm32u073xx-and-stm32u083xx-device-errata-stmicroelectronics.pdf",
+        "cover_match": true,
+        "source_run": 48000813466,
+        "source_job": 147255175342,
+        "source_head": "818cb94f692c7310abe9dbcb2be778f983c29dab"
+      }
     },
     {
       "id": "RM0503",
       "revision": 4,
       "url": "https://www.st.com/resource/en/reference_manual/rm0503-stm32u0-series-advanced-armbased-32bit-mcus-stmicroelectronics.pdf",
-      "review": "indexed Rev4 p65, p71, p88, p90; full raw PDF not yet acquired",
-      "raw_receipt": null
+      "review": "indexed Rev4 p65, p71, p88, p90; original bytes and cover revision observed in hosted CI",
+      "raw_receipt": {
+        "id": "RM0503",
+        "revision": 4,
+        "expected_revision": 4,
+        "sha256": "782e1a3bb5a83cdc15f8c6544345911f47ef8fd3c9ca7212cac80cfe50243edf",
+        "bytes": 26671702,
+        "final_url": "https://www.st.com/resource/en/reference_manual/rm0503-stm32u0-series-advanced-armbased-32bit-mcus-stmicroelectronics.pdf",
+        "cover_match": true,
+        "source_run": 48000813466,
+        "source_job": 147255175342,
+        "source_head": "818cb94f692c7310abe9dbcb2be778f983c29dab"
+      }
     }
   ],
   "source_observations": {
@@ -115,6 +181,41 @@
       "program": "NOT_RUN",
       "read": "NOT_RUN",
       "verify": "NOT_RUN"
+    },
+    "noinit_receipts": {
+      "source_run": 48000813585,
+      "source_head": "818cb94f692c7310abe9dbcb2be778f983c29dab",
+      "synthetic_merge": "c2789199ce0427012057ce5c6c21c18e397445b3",
+      "armv7l": {
+        "job_id": 147255255042,
+        "artifact_id": 16141900580,
+        "artifact_digest": "sha256:8759478ecbf9b93305a3727fdaf39b3a78c69939c33fd368cc2250418e014bf6",
+        "report": {
+          "result": "PASS",
+          "scope": "pinned_unified_engine_config_only_noinit",
+          "engine_id": "0.12.0+dev-5088db4c9154-a6f5c8d07442abea",
+          "target_config_git_blob_sha1": "11470501e8b545b2e7b9faf262282004fd632c5c",
+          "target_config_sha256": "d42001ad451c45330f1cf8faf681331d8285272bfc0bafe9604115b75642796e",
+          "negative_dummy_transport": "PASS",
+          "operations_executed": [],
+          "physical_programming_qualified": false
+        }
+      },
+      "x86_64": {
+        "job_id": 147255254943,
+        "artifact_id": 16140542693,
+        "artifact_digest": "sha256:e20c2adce0cdf94368e995c90abe438c0a38ba057eaf0dc1357b15b9b20c0d62",
+        "report": {
+          "result": "PASS",
+          "scope": "pinned_unified_engine_config_only_noinit",
+          "engine_id": "0.12.0+dev-5088db4c9154-10104501d1712952",
+          "target_config_git_blob_sha1": "11470501e8b545b2e7b9faf262282004fd632c5c",
+          "target_config_sha256": "d42001ad451c45330f1cf8faf681331d8285272bfc0bafe9604115b75642796e",
+          "negative_dummy_transport": "PASS",
+          "operations_executed": [],
+          "physical_programming_qualified": false
+        }
+      }
     }
   },
   "cohorts": [
@@ -184,8 +285,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -210,8 +310,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -236,8 +335,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -262,8 +360,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -288,8 +385,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -314,8 +410,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -340,8 +435,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -366,8 +460,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -392,8 +485,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -418,8 +510,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -444,8 +535,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -470,8 +560,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -496,8 +585,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -522,8 +610,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -548,8 +635,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -574,8 +660,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -600,8 +685,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -626,8 +710,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -652,8 +735,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -678,8 +760,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -704,8 +785,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -730,8 +810,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -756,8 +835,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -782,8 +860,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -808,8 +885,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -834,8 +910,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -860,8 +935,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -886,8 +960,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -912,8 +985,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -938,8 +1010,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -964,8 +1035,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -990,8 +1060,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -1016,8 +1085,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -1042,8 +1110,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -1068,8 +1135,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -1094,8 +1160,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -1120,8 +1185,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -1146,8 +1210,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -1172,8 +1235,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -1198,8 +1260,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -1224,8 +1285,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -1250,8 +1310,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -1276,8 +1335,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -1302,8 +1360,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -1328,8 +1385,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -1354,8 +1410,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -1380,8 +1435,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -1406,8 +1460,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -1432,8 +1485,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -1458,8 +1510,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -1484,8 +1535,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -1510,8 +1560,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -1536,8 +1585,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -1562,8 +1610,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -1588,8 +1635,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -1614,8 +1660,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -1640,8 +1685,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -1666,8 +1710,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -1692,8 +1735,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -1718,8 +1760,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -1744,8 +1785,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -1770,8 +1810,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -1796,8 +1835,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -1822,8 +1860,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -1848,8 +1885,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -1874,8 +1910,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -1900,8 +1935,7 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     },
     {
@@ -1926,16 +1960,14 @@
       "blockers": [
         "U0_ALG_CFGBSY",
         "U0_EXACT_CAPACITY",
-        "U0_ELECTRICAL",
-        "U0_PDF_BYTES"
+        "U0_ELECTRICAL"
       ]
     }
   ],
   "blockers": {
     "U0_ALG_CFGBSY": "RM0503 Rev4 p71/p88/p90 requires configuration busy clear before FLASH_CR writes; pinned U0 sr_bsy_mask bit16 only, FLASH_SR=0x00040000 yields ready although configuration busy. No proven U0 guard in _operation_argv. Static counterexample, not an observed silicon failure.",
     "U0_EXACT_CAPACITY": "Pinned stm32l4x.c 2083–2102 falls back to family maximum on invalid raw size, or accepts configured size override; current adapter raw guard only XL. Exact U0 capacity is not independently established by this route.",
-    "U0_ELECTRICAL": "Operating range and debug/reset pin columns reviewed; all power pins, rail sequencing, BOR/reset and programming conditions not yet fully locked.",
-    "U0_PDF_BYTES": "Source-index and visual review observed; raw document byte/revision receipts pending."
+    "U0_ELECTRICAL": "Operating range and debug/reset pin columns reviewed; all power pins, rail sequencing, BOR/reset and programming conditions not yet fully locked."
   },
   "promoted_l2": 0,
   "promoted_l3": 0,

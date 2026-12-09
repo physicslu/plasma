@@ -6,16 +6,16 @@ on:
   push:
     branches: [main]
     paths:
-      - "software/python/plasma_manager/programming_batch.py"
-      - "software/python/plasma_manager/programming.py"
+      - "controller/manager/src/plasma_manager/programming_batch.py"
+      - "controller/manager/src/plasma_manager/programming.py"
       - "software/python/tests/test_programming_batch_repeat.py"
       - "software/python/tests/test_programming_batch_coordinator.py"
       - "software/python/tests/conftest.py"
       - ".github/workflows/python-batch-stress.yml"
   pull_request:
     paths:
-      - "software/python/plasma_manager/programming_batch.py"
-      - "software/python/plasma_manager/programming.py"
+      - "controller/manager/src/plasma_manager/programming_batch.py"
+      - "controller/manager/src/plasma_manager/programming.py"
       - "software/python/tests/test_programming_batch_repeat.py"
       - "software/python/tests/test_programming_batch_coordinator.py"
       - "software/python/tests/conftest.py"

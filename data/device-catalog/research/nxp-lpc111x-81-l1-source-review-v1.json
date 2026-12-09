@@ -1,0 +1,1417 @@
+{
+  "schema": "plasma.nxp-lpc111x-l1-source-review.v1",
+  "programming_route": "OpenOCD SWD lpc2000 LPC1100 ROM IAP",
+  "source_repository": "https://github.com/openocd-org/openocd",
+  "source_commit": "5088db4c9154ca833c6d558381074b33672e127a",
+  "target_cfg": "tcl/target/lpc11xx.cfg",
+  "helper": "tcl/target/lpc1xxx.cfg",
+  "transport_helper": "tcl/target/swj-dp.tcl",
+  "driver": "src/flash/nor/lpc2000.c",
+  "archive_sha256": {
+    "NXP LPC1100 Package/Quality HTML": "30edc5322a31cc88f85bffa09911c88029ea51dcc67e2b05ef10c6baf0e78dd6",
+    "NXP LPC111X datasheet PDF": "7def5af2a3708dae599cb896d53193860a97f5a6ea1312851db4e7478d47dc91",
+    "NXP UM10398 PDF": "e61a97c3d3c0d45440cc634d8955672b4d79e17e8dbdf840beecc1ffc1064e26",
+    "tcl/target/lpc11xx.cfg": "8991998c68e263accafe1fd1825a2f2eb54110f7a04da674f1513038acc9b5ae",
+    "tcl/target/lpc1xxx.cfg": "61e439cdfd5aa2b77de41c450ba77d90218587501462fea7848cd2b785ac4c3c",
+    "src/flash/nor/lpc2000.c": "c93bf5eb0d2278341388b4210e2c06f4baa58a3c7c6553f47b73dfd66665411d"
+  },
+  "rows": [
+    {
+      "icpn": "LPC1110FD20,529",
+      "nxp_12nc": "935297015529",
+      "lifecycle": "Active",
+      "package": "SO20",
+      "pin_count": 20,
+      "base_device": "LPC1110FD20",
+      "flash_kib": 4,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x0A07102B",
+        "0x1A07102B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1110FD20_cm_529.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1270"
+      ]
+    },
+    {
+      "icpn": "LPC1110FD20Y",
+      "nxp_12nc": "935297015518",
+      "lifecycle": "Active",
+      "package": "SO20",
+      "pin_count": 20,
+      "base_device": "LPC1110FD20",
+      "flash_kib": 4,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x0A07102B",
+        "0x1A07102B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1110FD20Y.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1270"
+      ]
+    },
+    {
+      "icpn": "LPC1111FDH20/002,5",
+      "nxp_12nc": "935297031518",
+      "lifecycle": "Active",
+      "package": "TSSOP20",
+      "pin_count": 20,
+      "base_device": "LPC1111FDH20/002",
+      "flash_kib": 8,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x0A16D02B",
+        "0x1A16D02B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1111FDH20_002_cm_5.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1276"
+      ]
+    },
+    {
+      "icpn": "LPC1111FHN33/101,5",
+      "nxp_12nc": "935290771551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1111FHN33/101",
+      "flash_kib": 8,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x041E502B",
+        "0x2516D02B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1111FHN33_101_cm_5.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1276"
+      ]
+    },
+    {
+      "icpn": "LPC1111FHN33/102'5",
+      "nxp_12nc": "935293874518",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1111FHN33/102",
+      "flash_kib": 8,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x2516D02B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1111FHN33_102_ap_5.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1276"
+      ]
+    },
+    {
+      "icpn": "LPC1111FHN33/102,5",
+      "nxp_12nc": "935293874551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1111FHN33/102",
+      "flash_kib": 8,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x2516D02B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1111FHN33_102_cm_5.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1276"
+      ]
+    },
+    {
+      "icpn": "LPC1111FHN33/102K",
+      "nxp_12nc": "935293874557",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1111FHN33/102",
+      "flash_kib": 8,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x2516D02B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1111FHN33_102K.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1276"
+      ]
+    },
+    {
+      "icpn": "LPC1111FHN33/103,5",
+      "nxp_12nc": "935297253551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1111FHN33/103",
+      "flash_kib": 8,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x00010013"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1111FHN33_103_cm_5.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1276"
+      ]
+    },
+    {
+      "icpn": "LPC1111FHN33/103K",
+      "nxp_12nc": "935297253557",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1111FHN33/103",
+      "flash_kib": 8,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x00010013"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1111FHN33_103K.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1276"
+      ]
+    },
+    {
+      "icpn": "LPC1111FHN33/201,5",
+      "nxp_12nc": "935290772551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1111FHN33/201",
+      "flash_kib": 8,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x0416502B",
+        "0x2516902B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1111FHN33_201_cm_5.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1276"
+      ]
+    },
+    {
+      "icpn": "LPC1111FHN33/202,5",
+      "nxp_12nc": "935293875551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1111FHN33/202",
+      "flash_kib": 8,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x2516902B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1111FHN33_202_cm_5.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1276"
+      ]
+    },
+    {
+      "icpn": "LPC1111FHN33/203,5",
+      "nxp_12nc": "935295627551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1111FHN33/203",
+      "flash_kib": 8,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x00010012"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1111FHN33_203_cm_5.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1276"
+      ]
+    },
+    {
+      "icpn": "LPC1111JHN33/103E",
+      "nxp_12nc": "935303818551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1111JHN33/103",
+      "flash_kib": 8,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x00010013"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1111JHN33_103E.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1276"
+      ]
+    },
+    {
+      "icpn": "LPC1111JHN33/203E",
+      "nxp_12nc": "935303819551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1111JHN33/203",
+      "flash_kib": 8,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x00010012"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1111JHN33_203E.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1276"
+      ]
+    },
+    {
+      "icpn": "LPC1112FD20/102,52",
+      "nxp_12nc": "935297032529",
+      "lifecycle": "Active",
+      "package": "SO20",
+      "pin_count": 20,
+      "base_device": "LPC1112FD20/102",
+      "flash_kib": 16,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x0A24902B",
+        "0x1A24902B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112FD20_102_cm_52.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1292"
+      ]
+    },
+    {
+      "icpn": "LPC1112FD20/102Y",
+      "nxp_12nc": "935297032518",
+      "lifecycle": "Active",
+      "package": "SO20",
+      "pin_count": 20,
+      "base_device": "LPC1112FD20/102",
+      "flash_kib": 16,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x0A24902B",
+        "0x1A24902B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112FD20_102Y.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1292"
+      ]
+    },
+    {
+      "icpn": "LPC1112FDH20/102:5",
+      "nxp_12nc": "935297033518",
+      "lifecycle": "Active",
+      "package": "TSSOP20",
+      "pin_count": 20,
+      "base_device": "LPC1112FDH20/102",
+      "flash_kib": 16,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x0A24902B",
+        "0x1A24902B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112FDH20_102_c_5.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1292"
+      ]
+    },
+    {
+      "icpn": "LPC1112FDH28/102:5",
+      "nxp_12nc": "935297034518",
+      "lifecycle": "Active",
+      "package": "TSSOP28",
+      "pin_count": 28,
+      "base_device": "LPC1112FDH28/102",
+      "flash_kib": 16,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x0A24902B",
+        "0x1A24902B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112FDH28_102_c_5.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1292"
+      ]
+    },
+    {
+      "icpn": "LPC1112FHI33/102,5",
+      "nxp_12nc": "935297404551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1112FHI33/102",
+      "flash_kib": 16,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x2524D02B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112FHI33_102_cm_5.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1292"
+      ]
+    },
+    {
+      "icpn": "LPC1112FHI33/202,5",
+      "nxp_12nc": "935297181551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1112FHI33/202",
+      "flash_kib": 16,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x2524902B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112FHI33_202_cm_5.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1292"
+      ]
+    },
+    {
+      "icpn": "LPC1112FHN24/202,1",
+      "nxp_12nc": "935298399157",
+      "lifecycle": "Active",
+      "package": "HVQFN24",
+      "pin_count": 24,
+      "base_device": "LPC1112FHN24/202",
+      "flash_kib": 16,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x2524902B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112FHN24_202_cm_1.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1292"
+      ]
+    },
+    {
+      "icpn": "LPC1112FHN24/202J",
+      "nxp_12nc": "935298399118",
+      "lifecycle": "Active",
+      "package": "HVQFN24",
+      "pin_count": 24,
+      "base_device": "LPC1112FHN24/202",
+      "flash_kib": 16,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x2524902B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112FHN24_202J.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1292"
+      ]
+    },
+    {
+      "icpn": "LPC1112FHN33/101,5",
+      "nxp_12nc": "935290773551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1112FHN33/101",
+      "flash_kib": 16,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x042D502B",
+        "0x2524D02B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112FHN33_101_cm_5.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1292"
+      ]
+    },
+    {
+      "icpn": "LPC1112FHN33/102,5",
+      "nxp_12nc": "935293876551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1112FHN33/102",
+      "flash_kib": 16,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x2524D02B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112FHN33_102_cm_5.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1292"
+      ]
+    },
+    {
+      "icpn": "LPC1112FHN33/102K",
+      "nxp_12nc": "935293876557",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1112FHN33/102",
+      "flash_kib": 16,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x2524D02B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112FHN33_102K.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1292"
+      ]
+    },
+    {
+      "icpn": "LPC1112FHN33/103,5",
+      "nxp_12nc": "935297254551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1112FHN33/103",
+      "flash_kib": 16,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x00020023"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112FHN33_103_cm_5.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1292"
+      ]
+    },
+    {
+      "icpn": "LPC1112FHN33/201,5",
+      "nxp_12nc": "935290774551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1112FHN33/201",
+      "flash_kib": 16,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x0425502B",
+        "0x2524902B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112FHN33_201_cm_5.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1292"
+      ]
+    },
+    {
+      "icpn": "LPC1112FHN33/202,5",
+      "nxp_12nc": "935293877551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1112FHN33/202",
+      "flash_kib": 16,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x2524902B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112FHN33_202_cm_5.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1292"
+      ]
+    },
+    {
+      "icpn": "LPC1112FHN33/202:5",
+      "nxp_12nc": "935293877518",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1112FHN33/202",
+      "flash_kib": 16,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x2524902B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112FHN33_202_c_5.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1292"
+      ]
+    },
+    {
+      "icpn": "LPC1112FHN33/202K",
+      "nxp_12nc": "935293877557",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1112FHN33/202",
+      "flash_kib": 16,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x2524902B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112FHN33_202K.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1292"
+      ]
+    },
+    {
+      "icpn": "LPC1112FHN33/203,5",
+      "nxp_12nc": "935295629551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1112FHN33/203",
+      "flash_kib": 16,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x00020022"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112FHN33_203_cm_5.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1292"
+      ]
+    },
+    {
+      "icpn": "LPC1112JHI33/203E",
+      "nxp_12nc": "935301583551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1112JHI33/203",
+      "flash_kib": 16,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x00020022"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112JHI33_203E.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1292"
+      ]
+    },
+    {
+      "icpn": "LPC1112JHN33/103E",
+      "nxp_12nc": "935303817551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1112JHN33/103",
+      "flash_kib": 16,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x00020023"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112JHN33_103E.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1292"
+      ]
+    },
+    {
+      "icpn": "LPC1112JHN33/203E",
+      "nxp_12nc": "935303816551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1112JHN33/203",
+      "flash_kib": 16,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x00020022"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112JHN33_203E.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1292"
+      ]
+    },
+    {
+      "icpn": "LPC1113FBD48/301,1",
+      "nxp_12nc": "935290777151",
+      "lifecycle": "Active",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "base_device": "LPC1113FBD48/301",
+      "flash_kib": 24,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x0434102B",
+        "0x2532102B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1113FBD48_301_cm_1.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1312"
+      ]
+    },
+    {
+      "icpn": "LPC1113FBD48/302,1",
+      "nxp_12nc": "935293881151",
+      "lifecycle": "Active",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "base_device": "LPC1113FBD48/302",
+      "flash_kib": 24,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x2532102B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1113FBD48_302_cm_1.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1312"
+      ]
+    },
+    {
+      "icpn": "LPC1113FBD48/302EL",
+      "nxp_12nc": "935293881157",
+      "lifecycle": "Active",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "base_device": "LPC1113FBD48/302",
+      "flash_kib": 24,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x2532102B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1113FBD48_302EL.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1312"
+      ]
+    },
+    {
+      "icpn": "LPC1113FHN33/201,5",
+      "nxp_12nc": "935290775551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1113FHN33/201",
+      "flash_kib": 24,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x0434502B",
+        "0x2532902B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1113FHN33_201_cm_5.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1312"
+      ]
+    },
+    {
+      "icpn": "LPC1113FHN33/202,5",
+      "nxp_12nc": "935293878551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1113FHN33/202",
+      "flash_kib": 24,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x2532902B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1113FHN33_202_cm_5.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1312"
+      ]
+    },
+    {
+      "icpn": "LPC1113FHN33/202:5",
+      "nxp_12nc": "935293878518",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1113FHN33/202",
+      "flash_kib": 24,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x2532902B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1113FHN33_202_c_5.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1312"
+      ]
+    },
+    {
+      "icpn": "LPC1113FHN33/301,5",
+      "nxp_12nc": "935290776551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1113FHN33/301",
+      "flash_kib": 24,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x0434102B",
+        "0x2532102B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1113FHN33_301_cm_5.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1312"
+      ]
+    },
+    {
+      "icpn": "LPC1113FHN33/302,5",
+      "nxp_12nc": "935293879551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1113FHN33/302",
+      "flash_kib": 24,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x2532102B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1113FHN33_302_cm_5.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1312"
+      ]
+    },
+    {
+      "icpn": "LPC1113FHN33/302:5",
+      "nxp_12nc": "935293879518",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1113FHN33/302",
+      "flash_kib": 24,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x2532102B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1113FHN33_302_c_5.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1312"
+      ]
+    },
+    {
+      "icpn": "LPC1113FHN33/302K",
+      "nxp_12nc": "935293879557",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1113FHN33/302",
+      "flash_kib": 24,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x2532102B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1113FHN33_302K.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1312"
+      ]
+    },
+    {
+      "icpn": "LPC1113JBD48/303QL",
+      "nxp_12nc": "935303813151",
+      "lifecycle": "Active",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "base_device": "LPC1113JBD48/303",
+      "flash_kib": 24,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x00030030"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1113JBD48_303QL.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1312"
+      ]
+    },
+    {
+      "icpn": "LPC1113JHN33/203E",
+      "nxp_12nc": "935303814551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1113JHN33/203",
+      "flash_kib": 24,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x00030032"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1113JHN33_203E.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1312"
+      ]
+    },
+    {
+      "icpn": "LPC1113JHN33/303E",
+      "nxp_12nc": "935303815551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1113JHN33/303",
+      "flash_kib": 24,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x00030030"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1113JHN33_303E.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1312"
+      ]
+    },
+    {
+      "icpn": "LPC1114FBD48/301,1",
+      "nxp_12nc": "935290789151",
+      "lifecycle": "Active",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "base_device": "LPC1114FBD48/301",
+      "flash_kib": 32,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x0444102B",
+        "0x2540102B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114FBD48_301_cm_1.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1327"
+      ]
+    },
+    {
+      "icpn": "LPC1114FBD48/301:1",
+      "nxp_12nc": "935290789118",
+      "lifecycle": "Active",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "base_device": "LPC1114FBD48/301",
+      "flash_kib": 32,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x0444102B",
+        "0x2540102B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114FBD48_301_c_1.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1327"
+      ]
+    },
+    {
+      "icpn": "LPC1114FBD48/302,1",
+      "nxp_12nc": "935293884151",
+      "lifecycle": "Active",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "base_device": "LPC1114FBD48/302",
+      "flash_kib": 32,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x2540102B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114FBD48_302_cm_1.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1327"
+      ]
+    },
+    {
+      "icpn": "LPC1114FBD48/302EL",
+      "nxp_12nc": "935293884157",
+      "lifecycle": "Active",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "base_device": "LPC1114FBD48/302",
+      "flash_kib": 32,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x2540102B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114FBD48_302EL.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1327"
+      ]
+    },
+    {
+      "icpn": "LPC1114FBD48/303,1",
+      "nxp_12nc": "935295624151",
+      "lifecycle": "Active",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "base_device": "LPC1114FBD48/303",
+      "flash_kib": 32,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x00040040"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114FBD48_303_cm_1.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1327"
+      ]
+    },
+    {
+      "icpn": "LPC1114FBD48/303EL",
+      "nxp_12nc": "935295624157",
+      "lifecycle": "Active",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "base_device": "LPC1114FBD48/303",
+      "flash_kib": 32,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x00040040"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114FBD48_303EL.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1327"
+      ]
+    },
+    {
+      "icpn": "LPC1114FBD48/303J",
+      "nxp_12nc": "935295624118",
+      "lifecycle": "Active",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "base_device": "LPC1114FBD48/303",
+      "flash_kib": 32,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x00040040"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114FBD48_303J.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1327"
+      ]
+    },
+    {
+      "icpn": "LPC1114FBD48/323,1",
+      "nxp_12nc": "935297255151",
+      "lifecycle": "Active",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "base_device": "LPC1114FBD48/323",
+      "flash_kib": 48,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x00040060"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114FBD48_323_cm_1.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1366"
+      ]
+    },
+    {
+      "icpn": "LPC1114FBD48/323J",
+      "nxp_12nc": "935297255118",
+      "lifecycle": "Active",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "base_device": "LPC1114FBD48/323",
+      "flash_kib": 48,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x00040060"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114FBD48_323J.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1366"
+      ]
+    },
+    {
+      "icpn": "LPC1114FBD48/333,1",
+      "nxp_12nc": "935297256151",
+      "lifecycle": "Active",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "base_device": "LPC1114FBD48/333",
+      "flash_kib": 56,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x00040070"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114FBD48_333_cm_1.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1374"
+      ]
+    },
+    {
+      "icpn": "LPC1114FBD48/333J",
+      "nxp_12nc": "935297256118",
+      "lifecycle": "Active",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "base_device": "LPC1114FBD48/333",
+      "flash_kib": 56,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x00040070"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114FBD48_333J.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1374"
+      ]
+    },
+    {
+      "icpn": "LPC1114FHI33/302,5",
+      "nxp_12nc": "935297178551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1114FHI33/302",
+      "flash_kib": 32,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x2540102B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114FHI33_302_cm_5.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1327"
+      ]
+    },
+    {
+      "icpn": "LPC1114FHN33/201,5",
+      "nxp_12nc": "935290791551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1114FHN33/201",
+      "flash_kib": 32,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x0444502B",
+        "0x2540902B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114FHN33_201_cm_5.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1327"
+      ]
+    },
+    {
+      "icpn": "LPC1114FHN33/202,5",
+      "nxp_12nc": "935293882551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1114FHN33/202",
+      "flash_kib": 32,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x2540902B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114FHN33_202_cm_5.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1327"
+      ]
+    },
+    {
+      "icpn": "LPC1114FHN33/301,5",
+      "nxp_12nc": "935290792551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1114FHN33/301",
+      "flash_kib": 32,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x0444102B",
+        "0x2540102B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114FHN33_301_cm_5.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1327"
+      ]
+    },
+    {
+      "icpn": "LPC1114FHN33/301:5",
+      "nxp_12nc": "935290792518",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1114FHN33/301",
+      "flash_kib": 32,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x0444102B",
+        "0x2540102B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114FHN33_301_c_5.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1327"
+      ]
+    },
+    {
+      "icpn": "LPC1114FHN33/301K",
+      "nxp_12nc": "935290792557",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1114FHN33/301",
+      "flash_kib": 32,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x0444102B",
+        "0x2540102B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114FHN33_301K.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1327"
+      ]
+    },
+    {
+      "icpn": "LPC1114FHN33/302,5",
+      "nxp_12nc": "935293883518",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1114FHN33/302",
+      "flash_kib": 32,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x2540102B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114FHN33_302_cm_5.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1327"
+      ]
+    },
+    {
+      "icpn": "LPC1114FHN33/302:5",
+      "nxp_12nc": "935293883551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1114FHN33/302",
+      "flash_kib": 32,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x2540102B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114FHN33_302_c_5.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1327"
+      ]
+    },
+    {
+      "icpn": "LPC1114FHN33/302K",
+      "nxp_12nc": "935293883557",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1114FHN33/302",
+      "flash_kib": 32,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x2540102B"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114FHN33_302K.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1327"
+      ]
+    },
+    {
+      "icpn": "LPC1114JBD48/303QL",
+      "nxp_12nc": "935303809151",
+      "lifecycle": "Active",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "base_device": "LPC1114JBD48/303",
+      "flash_kib": 32,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x00040040"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114JBD48_303QL.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1327"
+      ]
+    },
+    {
+      "icpn": "LPC1114JBD48/323QL",
+      "nxp_12nc": "935303811151",
+      "lifecycle": "Active",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "base_device": "LPC1114JBD48/323",
+      "flash_kib": 48,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x00040060"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114JBD48_323QL.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1366"
+      ]
+    },
+    {
+      "icpn": "LPC1114JBD48/333QL",
+      "nxp_12nc": "935303812151",
+      "lifecycle": "Active",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "base_device": "LPC1114JBD48/333",
+      "flash_kib": 56,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x00040070"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114JBD48_333QL.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1374"
+      ]
+    },
+    {
+      "icpn": "LPC1114JHI33/303E",
+      "nxp_12nc": "935303854551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1114JHI33/303",
+      "flash_kib": 32,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x00040040"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114JHI33_303E.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1327"
+      ]
+    },
+    {
+      "icpn": "LPC1114JHN33/203E",
+      "nxp_12nc": "935303833551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1114JHN33/203",
+      "flash_kib": 32,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x00040042"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114JHN33_203E.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1327"
+      ]
+    },
+    {
+      "icpn": "LPC1114JHN33/303E",
+      "nxp_12nc": "935303834551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1114JHN33/303",
+      "flash_kib": 32,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x00040040"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114JHN33_303E.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1327"
+      ]
+    },
+    {
+      "icpn": "LPC1114JHN33/333E",
+      "nxp_12nc": "935303292551",
+      "lifecycle": "Active",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "base_device": "LPC1114JHN33/333",
+      "flash_kib": 56,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x00040070"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114JHN33_333E.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1374"
+      ]
+    },
+    {
+      "icpn": "LPC1115FBD48/303,1",
+      "nxp_12nc": "935297262151",
+      "lifecycle": "Active",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "base_device": "LPC1115FBD48/303",
+      "flash_kib": 64,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x00050080"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1115FBD48_303_cm_1.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1379"
+      ]
+    },
+    {
+      "icpn": "LPC1115FBD48/303EL",
+      "nxp_12nc": "935297262157",
+      "lifecycle": "Active",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "base_device": "LPC1115FBD48/303",
+      "flash_kib": 64,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x00050080"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1115FBD48_303EL.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1379"
+      ]
+    },
+    {
+      "icpn": "LPC1115FET48/303EL",
+      "nxp_12nc": "935300405157",
+      "lifecycle": "Active",
+      "package": "TFBGA48",
+      "pin_count": 48,
+      "base_device": "LPC1115FET48/303",
+      "flash_kib": 64,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x00050080"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1115FET48_303EL.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1379"
+      ]
+    },
+    {
+      "icpn": "LPC1115FET48/303QL",
+      "nxp_12nc": "935300405151",
+      "lifecycle": "Active",
+      "package": "TFBGA48",
+      "pin_count": 48,
+      "base_device": "LPC1115FET48/303",
+      "flash_kib": 64,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x00050080"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1115FET48_303QL.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1379"
+      ]
+    },
+    {
+      "icpn": "LPC1115FET48/303Y",
+      "nxp_12nc": "935300405518",
+      "lifecycle": "Active",
+      "package": "TFBGA48",
+      "pin_count": 48,
+      "base_device": "LPC1115FET48/303",
+      "flash_kib": 64,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x00050080"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1115FET48_303Y.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1379"
+      ]
+    },
+    {
+      "icpn": "LPC1115JBD48/303QL",
+      "nxp_12nc": "935303294151",
+      "lifecycle": "Active",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "base_device": "LPC1115JBD48/303",
+      "flash_kib": 64,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x00050080"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1115JBD48_303QL.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1379"
+      ]
+    },
+    {
+      "icpn": "LPC1115JET48/303QL",
+      "nxp_12nc": "935303293151",
+      "lifecycle": "Active",
+      "package": "TFBGA48",
+      "pin_count": 48,
+      "base_device": "LPC1115JET48/303",
+      "flash_kib": 64,
+      "sector_kib": 4,
+      "part_ids": [
+        "0x00050080"
+      ],
+      "exact_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1115JET48_303QL.html",
+      "source_driver_locations": [
+        "https://github.com/openocd-org/openocd/blob/5088db4c9154ca833c6d558381074b33672e127a/src/flash/nor/lpc2000.c#L1379"
+      ]
+    }
+  ]
+}

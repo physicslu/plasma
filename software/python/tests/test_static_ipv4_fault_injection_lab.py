@@ -180,8 +180,8 @@ def test_fault_helper_is_test_only_and_preserves_gateway_contract() -> None:
 
 
 def test_production_manager_and_gateway_have_no_fault_switches() -> None:
-    manager = _text("software/python/plasma_manager/network_commissioning.py")
-    server = _text("software/python/plasma_manager/server.py")
+    manager = _text("controller/manager/src/plasma_manager/network_commissioning.py")
+    server = _text("controller/manager/src/plasma_manager/server.py")
     gateway = _text("software/python/plasma_web/ppu_network_activation.py")
     combined = manager + server + gateway
     assert "crash-after-state" not in combined
@@ -199,7 +199,7 @@ def test_release_workflow_runs_repeatability_gate_after_happy_path_and_retains_e
     assert "release/openocd-qualification/openocd-0.12.0-stm32f103-v6.json" in router
     assert "software/python/plasma_web/openocd_software_qualification.py" in router
     assert "software/python/plasma_web/ppu_network_activation.py" in router
-    assert "software/python/plasma_manager/network_commissioning.py" in router
+    assert "controller/manager/src/plasma_manager/network_commissioning.py" in router
     assert "timeout-minutes: 90" in workflow
     assert "scripts/static-ipv4-fault-injection-lab.py" in _text(".github/workflows/z2-ps-release.yml")
     assert "scripts/static-ipv4-fault-injection-repeatability.py" in workflow

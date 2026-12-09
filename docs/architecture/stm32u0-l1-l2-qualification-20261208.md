@@ -4,14 +4,14 @@ Owner Gate 1 approved A01–A08, U0-B1–B7, single Draft PR, ChatGPT Direct, ex
 
 ## Inventory and source review
 
-68 exact identities / 26 base devices; U031 20, U073 36, U083 12. The [candidate packet](../../data/ic-support/research/stm32u0-qualification-candidates-v1.json) binds the unchanged canonical family CSV and manufacturer basic profile. Seven series/capacity cohorts: 4, 7, 9, 7, 13, 16, 12. Three official datasheets Rev2, two errata (ES0603 Rev2 and ES0602 Rev3), and RM0503 Rev4 indexed sections. Datasheet ordering, SWDIO/PA13, SWCLK/PA14 and NRST/PF2 columns reviewed for the eight package topologies, including both separate U073 and U083 tables; all 26 base devices occur in the applicable errata table, revision A = 0x1000. Raw document byte/revision receipts are pending hosted acquisition; full power-domain/pin electrical and operation-specific review not yet complete.
+68 exact identities / 26 base devices; U031 20, U073 36, U083 12. The [candidate packet](../../data/ic-support/research/stm32u0-qualification-candidates-v1.json) binds the unchanged canonical family CSV and manufacturer basic profile. Seven series/capacity cohorts: 4, 7, 9, 7, 13, 16, 12. Three official datasheets Rev2, two errata (ES0603 Rev2 and ES0602 Rev3), and RM0503 Rev4 indexed sections. Datasheet ordering, SWDIO/PA13, SWCLK/PA14 and NRST/PF2 columns reviewed for the eight package topologies, including both separate U073 and U083 tables; all 26 base devices occur in the applicable errata table, revision A = 0x1000. All six raw document byte/cover revision receipts were observed in hosted CI; full power-domain/pin electrical and operation-specific review not yet complete.
 
 - [DS14581 Rev2](https://www.st.com/resource/en/datasheet/stm32u031c6.pdf): p1, p31, p33, p73, p124; U031.
 - [DS14548 Rev2](https://www.st.com/resource/en/datasheet/stm32u073c8.pdf): p1, p32, p35, p79, p135; U073.
 - [DS14463 Rev2](https://www.st.com/resource/en/datasheet/stm32u083cc.pdf): p1, p32, p35, p79, p135; U083.
 - [ES0603 Rev2](https://www.st.com/resource/en/errata_sheet/es0603-stm32u031x468-device-errata-stmicroelectronics.pdf): p1 Tables 1/2, p2 Table 3.
 - [ES0602 Rev3](https://www.st.com/resource/en/errata_sheet/es0602-stm32u073xx-and-stm32u083xx-device-errata-stmicroelectronics.pdf): p1 Tables 1/2, p2 Table 3.
-- [RM0503 Rev4](https://www.st.com/resource/en/reference_manual/rm0503-stm32u0-series-advanced-armbased-32bit-mcus-stmicroelectronics.pdf): indexed Rev4 p65, p71, p88, p90; full raw PDF not yet acquired.
+- [RM0503 Rev4](https://www.st.com/resource/en/reference_manual/rm0503-stm32u0-series-advanced-armbased-32bit-mcus-stmicroelectronics.pdf): indexed Rev4 p65, p71, p88, p90; original bytes and cover revision observed.
 
 ## Source-derived algorithm boundary
 
@@ -21,4 +21,4 @@ Pinned [stm32u0x.cfg](https://github.com/openocd-org/openocd/blob/5088db4c9154ca
 
 ## Acceptance and next steps
 
-Reuse existing Delta Planner (U0 added), ARMv7 route planner (U0 registered, receipt pending), existing Registry and promotion parity. No new Provider or programming/geometry schema until supported admission exists. Five negative controls and exact L1 registry assertion staged. Temporary PDF acquisition and x86_64 pinned artifact acceptance are diagnostic steps to remove before Gate 2. NoInit proves parsing only, not physical E/P/V. Gate 2 NOT READY. No execution or publication.
+Reuse existing Delta Planner (U0 added), ARMv7 route planner (U0 registered, receipt recorded), existing Registry and promotion parity. No new Provider or programming/geometry schema until supported admission exists. Five negative controls and exact L1 registry assertion observed PASS in IC Support run 48000813466 before its missing-route-evidence failure. Six original PDF byte/revision receipts retained from job 147255175342; ARMv7 and x86_64 NoInit reports observed PASS in run 48000813585, jobs 147255255042 and 147255254943, respectively. ARMv7 artifact 16141900580 registered for existing provenance validation; both reports retained in the candidate packet. Temporary PDF acquisition and x86_64 diagnostic workflow modifications removed. Three technical blockers remain: CFGBSY, exact capacity and electrical. No new promotion. NoInit proves parsing only, not physical E/P/V. Gate 2 NOT READY. No execution or publication.
