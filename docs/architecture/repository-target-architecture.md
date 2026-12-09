@@ -1,6 +1,6 @@
 # Repository Target Architecture — RAO baseline
 
-Status: **Owner-confirmed planning reference (2026-12-07); not blanket implementation approval.**
+Status: **RAO/CBO CLOSED 2026-12-09 (M1 and M2 closed); routine maintenance.** The original target below remains the Owner-confirmed planning reference (2026-12-07); the final architecture is the Owner-approved M2 record ([closure record](#raocbo-closure-record-2026-12-09)).
 
 This preserves the original target directory and 12 CI domains supplied by the owner in deploy-13, recovered from prior deploy/RAO discussions. It is a planning single source of truth, not a claim that every directory exists, every migration is approved, or every domain is qualified. Current executable code/configuration, package manifests and tests retain their authority under AGENTS.md. Individual migrations require their existing bounded Gate 1 and Gate 2. No new Gate.
 
@@ -63,7 +63,7 @@ plasma/
 
 The owner supplied an overlay of intended destinations and existing directories, not a final filesystem audit. Preserve the distinction between existing/merged, in progress/unmerged, original planned destinations, and other existing directories. Do not create empty folders or move code solely to match this tree. In particular, software/ is the existing shared distribution, not a confirmed retirement decision; cli/ is a planning destination and does not supersede the canonical utilities/plasmactl/ implementation. No new CLI or duplicate distribution.
 
-The tree above is the **Original Target** and stays as the planning record. The **Final Owner-approved Architecture** is this tree as amended by M2-DR-01–M2-DR-08; its approved retained paths and the actual repository tree are recorded under [M2 implementation status](#m2-implementation-status-gate-2-approved-2026-12-09).
+The tree above is the **Original Target** and stays as the planning record. The **Final Owner-approved Architecture** is this tree as amended by M2-DR-01–M2-DR-08; its approved retained paths and the actual repository tree are recorded under [M2 implementation status](#m2-implementation-status-gate-2-approved-and-merged-2026-12-09).
 
 ## Original 12 CI domains
 
@@ -106,9 +106,9 @@ No hardware qualification is implied.
 | RAO-5A.1 | Controller Web/BFF, packaging and Demo isolation | #1656 merged |
 | RAO-5A.2 | Manager, Storage, Python Distribution and Product Mock isolation | #1660 merged (M1 closed) |
 | CBO-1A–1D | Component build trigger isolation, canonical PPU release producer, artifact cache/provenance, merged-PR CI evidence reuse | #1629, #1632, #1634, #1641 merged |
-| CBO-1E | Change Impact-Based CI Routing | #1653 Shadow Mode, delivered as M2-08; Gate 2 approved 2026-12-09 |
+| CBO-1E | Change Impact-Based CI Routing | #1653 merged 2026-12-09 (M2-08); Shadow Mode retained; CBO closed |
 | Catalog CI decoupling | Family qualification and aggregate admission CI decoupling | #1672 merged |
-| M2 | Remaining PS/PL/shared/CLI/native/build/tools and test organization | Gate 1 approved 2026-12-08; technical acceptance PASS; Gate 2 approved 2026-12-09 for #1653 → #1697 → #1699 → #1701 → #1700; status below |
+| M2 | Remaining PS/PL/shared/CLI/native/build/tools and test organization | #1653, #1697, #1699, #1701, #1700 merged 2026-12-09; M2 closed; RAO closed |
 
 References: [RAO-3A-3](https://github.com/physicslu/plasma/pull/1639), [RAO-4A](https://github.com/physicslu/plasma/pull/1640), [RAO-4B](https://github.com/physicslu/plasma/pull/1643), [RAO-5A.1](https://github.com/physicslu/plasma/pull/1656), [RAO-5A.2](https://github.com/physicslu/plasma/pull/1660), [CBO-1E](https://github.com/physicslu/plasma/pull/1653), [Catalog CI decoupling](https://github.com/physicslu/plasma/pull/1672), [CI/CD Validation Architecture](ci-cd-validation-architecture.md), [FPGA Development Guide](../development/fpga-development-guide.md).
 
@@ -141,7 +141,7 @@ M2 Gate 1 was approved on 2026-12-08. M2 Gate 2 and M2-DR-01–M2-DR-08 were Own
 
 Before further RAO work, compare Original Target → current main → active approved PR → remaining gap. Record actual path, ownership, planned destination, migration status, dependencies, and acceptance evidence. Reuse existing Gate approvals and immutable evidence; obtain revised Gate 1 only for material scope changes. Do not expand #1660 to implement future destinations. Preserve APIs, installed namespaces, artifact and safety contracts, catalog independence, and the existing CBO policy. This planning record does not authorize merge, deployment or hardware operation.
 
-## M2 implementation status (Gate 2 approved 2026-12-09)
+## M2 implementation status (Gate 2 approved and merged 2026-12-09)
 
 Baseline: `main` 0b1101fd2 (M1 closed). Stacked PRs, merge order **#1653 → #1697 → #1699 → #1701 → #1700** (each PR is based on the previous branch; #1701 sits after #1699 because it edits the `ps/`-aware CI domain contract and before #1700 because the D09 projection and audit cover it). Each PR is a direct move (git rename, no compatibility wrapper); installed namespaces, artifact identities and safety contracts are unchanged. The stack was synchronized with `main` bc2ad7cc7 (#1676) before acceptance; accepted combined candidate tree `f8cfa704f0c6fa18762838bbadf12012324521a3` (exact-HEAD CI: 75/75 workflow runs success; 180 check runs: 147 pass, 33 skip, 0 fail). Nothing is deployed or run on hardware.
 
@@ -254,8 +254,27 @@ Paths outside these (docs, workflows, root files) project to `UNMAPPED`. The pro
 
 | PR | Disposition |
 | --- | --- |
-| #1653 CBO-1E | Integrated as M2-08 (Shadow Mode). First PR of the M2 stack; Gate 2 approved. |
-| #1647 CBO-1E backlog entry | SUPERSEDED by #1653/M2-08; closed without merge after #1653 merges (Owner-approved). |
-| #1694 Deployment Architecture | Not modified. Its deployment decisions and dispatcher ownership are preserved (M2-DR-03). It is not in the M2 stack. |
+| #1653 CBO-1E | MERGED as M2-08 (Shadow Mode retained). |
+| #1647 CBO-1E backlog entry | CLOSED — SUPERSEDED by #1653/M2-08, without merge (Owner-approved). The PLANNED TODO entry is not restored. |
+| #1694 Unified Deployment Worktree | INDEPENDENT — not modified, not merged; outside M2. Deployment decisions and dispatcher ownership preserved (M2-DR-03). Read-only check after M2: no textual conflict with `main` c37cc1dd4 and no reference to any M2-moved path. |
 
-Follow-ups outside this record: after #1694 merges, AGENTS.md (SWPC-01) still names `scripts/plasma_*_host_build.py`; two of those builds now live in `tools/build/pl/`. #1647 (CBO-1E backlog entry, PLANNED) is superseded by #1653 and M2-08.
+Follow-up for #1694 (outside RAO/CBO; #1694 owns AGENTS.md SWPC-01): `scripts/plasma_*_host_build.py` now matches only `scripts/plasma_vivado_host_build.py` (M2-DR-03). `plasma_swd_host_build.py` and `plasma_multi_protocol_host_build.py` live in `tools/build/pl/` and use the same Git-ignored `pl/build/` output. Issue #1646 (CBO-1E) is fully delivered by #1653; recommended disposition: close as completed (not closed by this record).
+
+### RAO/CBO closure record (2026-12-09)
+
+| Record | Value |
+| --- | --- |
+| M1 / M2 / RAO / CBO | CLOSED / CLOSED / CLOSED / CLOSED |
+| M2-DR-01–M2-DR-08 | OWNER APPROVED |
+| Physical repository reorganization | COMPLETE (Final Owner-approved Architecture; retained paths per M2-DR-02–08 are not open work) |
+| #1653 | merge commit `08b9ba8a050b1e081a512de28c83ef118fd74f27` (head `fc44e02f1`) |
+| #1697 | merge commit `5876a3e00470aa2a54f7190b58ea6382a9600fff` (head `76111edf0`) |
+| #1699 | merge commit `be6d0bae7dd878fa2a138d11cc21d97b4aa600dc` (head `37fcd2e57`) |
+| #1701 | merge commit `9fb1da87d87e457e556724fba3f3e1f1cadc77ca` (head `d68776a15`) |
+| #1700 | merge commit `c37cc1dd4ba180158e79ff0ceca9561bdf1adbc1` (head `8fed0034e`, Owner-decision documentation added after acceptance of `11c4c016d`) |
+| M2 final `main` / tree | `c37cc1dd4ba180158e79ff0ceca9561bdf1adbc1` / `d18744b260bbc91d7cfbf8d2ecf284bb85a1f706` |
+| Accepted combined candidate tree | `f8cfa704f0c6fa18762838bbadf12012324521a3`; differs from the final tree only in the #1700 Owner-decision documentation (`docs/README.md`, this file, `docs/development/todo.md`) |
+| #1647 / #1694 | CLOSED — SUPERSEDED / INDEPENDENT — NOT MODIFIED |
+| Accepted verification limitations | Vivado full build NOT_RUN; FPGA HIL NOT_RUN; CBO-1E actual CI savings NOT_VERIFIED; Shadow Mode retained, no active CI suppression; baseline-identical local environment test failures |
+
+This closure record lands through a documentation-only PR after the M2 merges, so `main` advances past `c37cc1dd4` by that PR alone. RAO/CBO moves to routine maintenance; no M3 is created.

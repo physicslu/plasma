@@ -797,3 +797,5 @@ M2-02 (#1701, M2-DR-01) moves PL platform configuration to `pl/7010/constraints/
 
 M2-07 updates the CBO-1E shadow classifier to the M1+M2 layout and adds a per-path D01–D12 projection ([CBO-1E change ownership](../development/cbo-1e-e02-change-ownership.md#rao-m2-07-layout-update-and-d01d12-projection)). It remains Shadow Mode: no job is selected, skipped or suppressed by the projection, and savings remain NOT_VERIFIED.
 
+RAO/CBO closed on 2026-12-09: #1653, #1697, #1699, #1701 and #1700 are merged. CBO-1E stays in Shadow Mode: there is no active CI suppression, and actual savings are NOT_VERIFIED (Owner accepted). The full-validation fallback and the workflow archive audit remain the routing baseline for routine maintenance.
+
