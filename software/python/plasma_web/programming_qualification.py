@@ -375,6 +375,96 @@ class _NxpLpc111xQualificationProvider:
                 "physical_programming_qualified": False}
 
 
+_LPC_U_PACKET = "data/device-catalog/research/nxp-lpc11ux-22-l2-source-only-v1.json"
+_LPC_U_PACKET_BLOB = "18ef16c15e7cd02218e838adb22c01fdef8478d8"
+_LPC_U_L1 = "data/device-catalog/research/nxp-lpc11uxx-22-l1-source-review-v1.json"
+_LPC_U_L1_BLOB = "4c9ff760d945d5d6c1473435e46784aa0c675628"
+_LPC_U_LOCK = "plasma-openocd-nxp-lpc11ux-5088-v1"
+
+
+class _NxpLpc11uxSourceOnlyProvider(_NxpLpc111xQualificationProvider):
+    """New exact LPC11Ux cohort, reusing the bounded LPC2000 projection only."""
+
+    def __init__(self, catalog: DeviceCatalog, root: Path) -> None:
+        def locked(path, expected=None):
+            raw = (root / path).read_bytes()
+            if expected is not None:
+                _require(hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
+                         == expected, "LPC11Ux source lock drift: " + path)
+            return json.loads(raw)
+
+        packet = locked(_LPC_U_PACKET, _LPC_U_PACKET_BLOB)
+        prior = locked(_LPC_U_L1, _LPC_U_L1_BLOB)
+        engine = locked(_L4_ENGINE)["upstream"]
+        artifact = locked(_L4_ARTIFACTS)["artifacts"]
+        cfg = packet["scope"]
+        _require(packet["schema"] == "plasma.nxp.lpc11ux.l2-source-only-v1"
+                 and packet["status"] == "REVIEWED_SOURCE_ONLY"
+                 and packet["provider_source_lock_id"] == _LPC_U_LOCK
+                 and packet["source_l1"] == _LPC_U_L1
+                 and packet["source_commit"] == prior["source_commit"] == engine["commit"] == _LPC_SOURCE
+                 and packet["target_cfg"] == prior["target_cfg"] == _LPC_CFG
+                 and packet["helper"] == prior["helper"] == "tcl/target/lpc1xxx.cfg"
+                 and packet["transport"] == "SWD" and packet["flash_driver"] == "lpc2000"
+                 and packet["execution_authorized"] is packet["hardware_programming_qualified"] is False
+                 and (cfg["erase_bytes"], cfg["program_bytes"], cfg["work_area_bytes"], cfg["program_peak_bytes"],
+                      cfg["probe_bytes"], cfg["rom_reserved_tail_bytes"], cfg["clock_khz"]) == (4096, 256, 1024, 692, 260, 32, 12000)
+                 and tuple(packet["source_operations"]) == ("probe", "erase", "program", "read", "verify")
+                 and all(packet["source_operations"].values()),
+                 "LPC11Ux exact source-only boundary")
+        source = {e["icpn"]: e for e in prior["rows"]}
+        rows = packet["rows"]
+        _require(len(source) == len(rows) == len({i["icpn"] for i in rows}) == 22
+                 and set(source) == {i["icpn"] for i in rows} and "LPC11U24FHI33/301Y" not in source,
+                 "LPC11Ux exact cohort boundary")
+        self._entries = {}
+        for e in rows:
+            key = e["icpn"]
+            parent = source[key]
+            part = catalog.resolve("NXP", key)
+            rev, excluded, ram = {
+                "LPC11U1x": (["B"], ["A"], (4,)),
+                "LPC11U2x": (["B"], [], (6, 8)),
+                "LPC11U3x": (["A"], [], (8,)),
+            }[e["subfamily"]]
+            _require(part is not None and part.production_admitted and part.identity_state == "IDENTIFIED"
+                     and part.family == parent["family"] == e["family"] and part.target_config == _LPC_CFG
+                     and part.base_device == parent["base_device"] == e["base_device"]
+                     and part.package == parent["package"] == e["package"]
+                     and int(part.pin_count or 0) == parent["pin_count"] == e["pin_count"]
+                     and part.flash_size == f'{e["flash_kib"]} KiB' and e["flash_kib"] == parent["flash_kib"]
+                     and e["flash_kib"] in (16, 24, 32, 40, 48, 64, 96) and e["sector_kib"] == parent["sector_kib"] == 4
+                     and e["nxp_12nc"] == parent["nxp_12nc"] and e["nxp_12nc"] in part.source_reference
+                     and e["exact_material_url"] == parent["exact_material_url"]
+                     and e["exact_material_url"] in part.source_reference
+                     and e["part_ids"] == parent["part_ids"]
+                     and e["primary_sram_kib"] in ram and e["revision_scope"] == rev
+                     and e["not_admitted_revisions"] == excluded and bool(e["revision_limit"])
+                     and e["lifecycle"] == parent["lifecycle"] == "Active"
+                     and e["disposition"] == "SUPPORTED_SOURCE_ONLY" and e["actual_hardware_evidence"] is False
+                     and all(e["official_pinout"][x] for x in ("RESET", "SWCLK", "SWDIO", "VDD", "VSS")),
+                     "LPC11Ux exact applicability: " + key)
+            self._entries[("NXP", key)] = e
+        self._data = {"required_operations": list(packet["source_operations"]),
+                      "electrical": deepcopy(packet["electrical"]), "blocked_operations": list(packet["excluded"]),
+                      "constraints": list(packet["constraints"])}
+        self._provider = {"provider_id": "plasma-openocd", "version": engine["version"],
+                          "source_commit": _LPC_SOURCE, "runtime_id": artifact["x86_64"]["engine_id"],
+                          "target_config": _LPC_CFG, "flash_driver": "lpc2000"}
+
+    def describe(self, manufacturer, exact_icpn):
+        result = super().describe(manufacturer, exact_icpn)
+        if (manufacturer, exact_icpn) not in self._entries:
+            return result
+        item = self._entries[(manufacturer, exact_icpn)]
+        result["registry_id"] = _LPC_U_LOCK
+        program = result["programming"]
+        program["programming_profile_id"] = "nxp-lpc11ux-iap-source-v1"
+        program["memory_geometry_profile_id"] = f'nxp-lpc11ux-{item["flash_kib"]}kib-v1'
+        program["backend_constraints"].append(item["revision_limit"])
+        return result
+
+
 class ProgrammingQualificationRegistry:
     """Canonical Programming Qualification projection over evidence providers."""
 
@@ -696,6 +786,9 @@ def get_default_programming_qualification_registry() -> ProgrammingQualification
     if source_files_available(root, (_LPC_PACKET, _LPC_L1, _LPC_RECEIPT, _L4_ENGINE, _L4_ARTIFACTS)):
         assert root is not None
         providers.append(_NxpLpc111xQualificationProvider(catalog, root))
+    if source_files_available(root, (_LPC_U_PACKET, _LPC_U_L1, _L4_ENGINE, _L4_ARTIFACTS)):
+        assert root is not None
+        providers.append(_NxpLpc11uxSourceOnlyProvider(catalog, root))
     return ProgrammingQualificationRegistry(
         catalog,
         tuple(providers),
