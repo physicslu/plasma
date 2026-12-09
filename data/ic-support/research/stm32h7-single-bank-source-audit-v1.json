@@ -17365,5 +17365,62 @@
       "promoted_l3": 0,
       "runtime_execution_authorized": false
     }
+  },
+  "native_single_bank_qualification_boundary_review": {
+    "status": "L1_RETAINED_SOURCE_ONLY_BOUNDARY",
+    "main_baseline": "0b89ec8833412e1faeb2b09c7594df6d59d96cfe",
+    "approved_precedent": {
+      "path": "data/ic-support/profiles/programming/stm32l4-b2-flash-v1.json",
+      "blob": "a1ad3ed79ca41033d8a3888ec6b2c66d74e294b0",
+      "scope": "L4 L2 is source-only and conditional, not installed-runtime authority. Reuse qualification methodology, not L4-specific status bits or Flash operations.",
+      "work_area_override": "WORKAREASIZE=0",
+      "exact_raw_capacity_required": true,
+      "execution_authorized": false
+    },
+    "adapter": {
+      "path": "ps/runtime/ppu_site_adapter_abi5.py",
+      "blob": "89b0c1226b6fbe6a6dbddfd0c593bb9df60bf683",
+      "lines": [
+        355,
+        385
+      ],
+      "config_override_forwarded": false,
+      "raw_capacity_guard_xl_only": true,
+      "h7_bank_probe": 0,
+      "h7_workarea_default_bytes": 65536,
+      "scope": "Observed current operation argv source, not an actual invocation."
+    },
+    "decision": {
+      "exact_icpns": [
+        "STM32H723VEH6",
+        "STM32H723VET6",
+        "STM32H723VET6TR",
+        "STM32H723VGH6",
+        "STM32H723VGT6",
+        "STM32H723ZEI6",
+        "STM32H723ZET6",
+        "STM32H723ZGI6",
+        "STM32H723ZGT6",
+        "STM32H730VBH6",
+        "STM32H730VBT6",
+        "STM32H730ZBI6",
+        "STM32H730ZBT6",
+        "STM32H733VGH6",
+        "STM32H733VGT6",
+        "STM32H733ZGI6",
+        "STM32H733ZGT6"
+      ],
+      "retained_l1": 17,
+      "promoted_l2": 0,
+      "promoted_l3": 0,
+      "reason": "Conditional direct-write algorithm route is plausible, but pinned H7 erase/write error cleanup lacks established idle boundary and actual ABI5 route does not express the proposed zero work area or exact capacity check. No blanket new runtime prerequisite for source-only L2; unresolved H7-specific method safety remains. Retain candidate until bounded source evidence closes or separately approved changes resolve it.",
+      "remaining": [
+        "Compare RM0468 idle and lock/error semantics against pinned direct operations, including status/read failures.",
+        "Resolve exact power/electrical profile and operation/revision constraints.",
+        "Do not register an unsupported provider or alter Engine/Runtime under current Gate 1."
+      ],
+      "physical_programming": "NOT_RUN",
+      "runtime_execution_authorized": false
+    }
   }
 }

@@ -241,3 +241,22 @@ assert dw["status_bits"] == {"bsy": 0, "wbne": 1, "qw": 2}
 assert dw["disposition"]["promoted_l2"] == dw["disposition"]["promoted_l3"] == 0
 assert not dw["disposition"]["runtime_execution_authorized"]
 print("H7 zero-work-area direct-path static replay PASS; initial idle/cleanup and execution remain unverified")
+
+# Replay observed, SHA-identified source facts, not live Runtime admission.
+# Keep this historical review independent of unrelated L4 profile changes.
+boundary = q["native_single_bank_qualification_boundary_review"]
+assert boundary["status"] == "L1_RETAINED_SOURCE_ONLY_BOUNDARY"
+precedent = boundary["approved_precedent"]
+assert precedent["blob"] == "a1ad3ed79ca41033d8a3888ec6b2c66d74e294b0"
+assert precedent["work_area_override"] == "WORKAREASIZE=0"
+assert precedent["exact_raw_capacity_required"] and not precedent["execution_authorized"]
+adapter = boundary["adapter"]
+assert adapter["blob"] == "89b0c1226b6fbe6a6dbddfd0c593bb9df60bf683"
+assert not adapter["config_override_forwarded"]
+assert adapter["raw_capacity_guard_xl_only"] and adapter["h7_bank_probe"] == 0
+assert adapter["h7_workarea_default_bytes"] == 65536
+result = boundary["decision"]
+assert set(result["exact_icpns"]) == set(dw["disposition"]["exact_icpns"])
+assert result["retained_l1"] == 17 and result["promoted_l2"] == result["promoted_l3"] == 0
+assert result["physical_programming"] == "NOT_RUN" and not result["runtime_execution_authorized"]
+print("H7 L4-precedent/ABI5 source boundary replay PASS; 17 retained L1")
