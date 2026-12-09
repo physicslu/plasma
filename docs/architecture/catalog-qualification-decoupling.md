@@ -110,3 +110,32 @@ artifact uploads/promotion evidence. The one-time CIDA-B migration comparison
 is complete and removed from live CI; historical parity evidence is retained
 in PR #1716, while current snapshot integrity, source-key invalidation and
 regression remain live. No timing improvement claimed before hosted CI.
+
+
+### CIDA-C first hosted checkpoint and Selector delta
+
+Exact first-round HEAD dff6ab498c88: all three workflows PASS, including
+ICPN SQLite run 48305599756 / job 148309101401. Product: 143 tests,
+2,195 subtests, 693.87 s; Research: 332 tests, 2,625 subtests, 690.17 s.
+SAML1X HTTP test 232.88 -> 13.75 s; complete Product suite 855.40 -> 693.87 s.
+The remaining full projection/pagination test took 378.82 s; the two suites
+together took 1,384.04 s vs 1,472.33 s baseline (different hosted runners,
+not controlled benchmarks). No skipped exact-row qualification assertions.
+
+Owner continuation includes the identified Controller Selector bottleneck only:
+reuse one already validated official SQLite view across queries, while
+keeping the original full digest, identity and qualification verifier on
+every invalidation. No database schema, publication authority, qualification,
+PPU execution, deployment or engine changes. A bounded process-local cache
+uses a single read-only SQLite observer (same-connection PRAGMA data_version),
+database identity and main/WAL/journal metadata; changed, missing or invalid
+inputs discard the view and reverify; a failed revalidation cannot serve the
+previous view. Check identity and version around acquisition. Local profiles
+are still read live, response qualification objects are copied, and search
+ranking/filter/pagination remain unchanged. This detects ordinary SQLite
+commits and observable file replacement/modification; it is not cryptographic
+attestation of arbitrary hostile OS/filesystem changes on every request.
+Keep the existing fail-closed and complete projection tests; add reuse count,
+mutable-response isolation, WAL commit and replacement negative tests.
+The new exact-head hosted regression and timing are pending.
+Indexed SQL is deferred until observed warm performance warrants schema changes.
