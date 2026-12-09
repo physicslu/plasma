@@ -5,6 +5,7 @@ import ast
 import json
 import os
 import subprocess
+import sys
 import textwrap
 import importlib.util
 import shutil
@@ -245,9 +246,9 @@ def validate_p1_path_filter_contracts() -> None:
                 if line.strip().startswith('- "')}
     assert pr_paths == {
         ".github/workflows/control-station-runtime.yml",
-        "scripts/ci/component-artifact-cache.py",
-        "scripts/control-station-runtime-acceptance.py",
-        "scripts/control-station-runtime-smoke.py",
+        "tools/ci/component-artifact-cache.py",
+        "tools/qualification/control-station-runtime-acceptance.py",
+        "tools/qualification/control-station-runtime-smoke.py",
         "controller/utilities/install/control-station-wheelhouse.py",
         "controller/packaging/**",
         "controller/web/scripts/build-product.mjs",
@@ -346,14 +347,16 @@ def validate_component_build_boundaries() -> None:
                 selected = not pattern.startswith("!")
         return selected
 
-    installer = "scripts/ppu-bootstrap-installer.py"
-    control = (
-        ["scripts/" + name for name in declared_tuple(installer, "REQUIRED_SCRIPTS")]
-        + ["scripts/" + name for name in declared_tuple(installer, "B3_FILES")]
-        + ["pl/hil/" + name for name in declared_tuple(installer, "ROOT_PARSER_FILES")]
-        + [name if name.startswith("software/") else "scripts/" + name
-           for name in declared_tuple(installer, "PRIVILEGED_SOURCE_INPUTS")]
-    )
+    installer = "ps/bootstrap/ppu-bootstrap-installer.py"
+    # RAO M2-01: installed names resolve to PS source roots through the installer's
+    # own control_plane_source(); this check never re-derives that mapping.
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("ci_domain_bootstrap_installer", ROOT / installer)
+    bootstrap_installer = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = bootstrap_installer
+    spec.loader.exec_module(bootstrap_installer)
+    control = [bootstrap_installer.control_plane_source(ROOT, name).relative_to(ROOT).as_posix()
+               for name in bootstrap_installer.control_plane_files()]
     # The archive exclusion inventory is logical; CI routes physical source paths.
     catalog = [("controller/storage/src/" if name.endswith("/__init__.py")
                 else "software/python/") + name
@@ -483,11 +486,11 @@ def validate_component_build_boundaries() -> None:
     require(read("web-tests.yml"), "node --test controller/web/tests/source-integration.test.mjs",
             owner="SWPC integration source-only Web contract")
 
-    subprocess.run(["python3", str(ROOT / "scripts/ci/merged-validation-evidence.py"), "self-test"], check=True)
+    subprocess.run(["python3", str(ROOT / "tools/ci/merged-validation-evidence.py"), "self-test"], check=True)
     for workflow in ("mock-cd.yml", "web-tests.yml", "python-icpn-sqlite.yml"):
         contract = read(workflow)
         for event in ("pull_request", "push"):
-            assert routes(paths_for(contract, event), "scripts/ci/merged-validation-evidence.py"), (workflow, event)
+            assert routes(paths_for(contract, event), "tools/ci/merged-validation-evidence.py"), (workflow, event)
         require(contract, "Verify merged PR validation evidence", owner=workflow)
         require(contract, "Upload exact validation evidence", owner=workflow)
         require(contract, "github.event_name == 'push' && github.ref == 'refs/heads/main'", owner=workflow)
@@ -535,7 +538,7 @@ def validate_component_job_scope() -> None:
             ("demo/tests/render-deployment.test.mjs", False, False),
             ("demo/tools/render-start.sh", False, False),
             ("controller/web/tests/render-deployment.test.mjs", False, True),
-            ("scripts/ci/component-artifact-cache.py", True, False),
+            ("tools/ci/component-artifact-cache.py", True, False),
             ("controller/utilities/install/control-station-wheelhouse.py", True, False),
             ("controller/packaging/tools/control-station-runtime.py", True, False),
             ("controller/packaging/tools/control-station-release.py", False, False),
@@ -600,7 +603,7 @@ def main() -> int:
     ai_support = read("ic-support-validation.yml")
     openocd_qualification = read("openocd-software-qualification.yml")
     engine_workflow = read("plasma-openocd-engine.yml")
-    ppu_network_trigger = (ROOT / "scripts/ci/ppu-network-trigger.py").read_text(encoding="utf-8")
+    ppu_network_trigger = (ROOT / "tools/ci/ppu-network-trigger.py").read_text(encoding="utf-8")
 
     # Device Catalog owns user-selectable ICPN inventory. A data-only catalog
     # expansion must not fan out into the generic software or release domains.
@@ -690,15 +693,15 @@ def main() -> int:
     # PS ownership: python-tests listens to software/python/** only.
     # PL ownership: dedicated pl-*.yml (pl-z2-swd-gpio covers pl/** host tests).
     require(python_tests, '"software/python/**"', owner="SW/PPU Python/PS")
-    for pl_path in ('"pl/rtl/**"', '"pl/constraints/**"', '"pl/projects/**"', '"pl/tests/**"'):
+    for pl_path in ('"pl/rtl/**"', '"pl/7010/**"', '"pl/7020/**"', '"pl/projects/**"', '"pl/tests/**"'):
         forbid(python_tests, pl_path, owner="SW/PPU Python/PS")
     forbid(python_tests, "software/python/tests pl/tests", owner="SW/PPU Python/PS")
     require(python_tests, "python -m pytest -q software/python/tests", owner="SW/PPU Python/PS")
     require(pl_host, '"pl/**"', owner="SW/PPU PL host contracts")
     require(pl_host, "python3 -m pytest -q pl/tests", owner="SW/PPU PL host contracts")
     require(z2_release, '"scripts/ppu-release.py"', owner="SW/PPU PPU release")
-    require(z2_release, '"scripts/ci/ppu-network-trigger.py"', owner="SW/PPU PPU network routing")
-    require(ppu_release, "python scripts/ci/ppu-network-trigger.py", owner="PPU network scope execution")
+    require(z2_release, '"tools/ci/ppu-network-trigger.py"', owner="SW/PPU PPU network routing")
+    require(ppu_release, "python tools/ci/ppu-network-trigger.py", owner="PPU network scope execution")
     require(ppu_release, "route-ppu-network:", owner="SW/PPU PPU network routing")
     require_count(
         ppu_release,
@@ -723,7 +726,7 @@ def main() -> int:
     )
     require(
         repository_contracts,
-        '"scripts/ci/ppu-network-trigger.py"',
+        '"tools/ci/ppu-network-trigger.py"',
         owner="REPO PPU network routing governance",
     )
     require(z2_release, '"software/python/plasma_server/**"', owner="SW/PPU PPU release")
@@ -875,7 +878,7 @@ def main() -> int:
             owner="Catalog evidence consumer")
 
     # Exercise the actual Catalog evidence consumer with isolated corruptions.
-    validator_path = ROOT / "scripts/ci/validate-engine-qualification-evidence.py"
+    validator_path = ROOT / "catalog/tools/validate-engine-qualification-evidence.py"
     spec = importlib.util.spec_from_file_location("engine_evidence", validator_path)
     assert spec and spec.loader
     validator = importlib.util.module_from_spec(spec)

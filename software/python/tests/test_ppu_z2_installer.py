@@ -13,8 +13,10 @@ import pytest
 
 from .ppu_control_plane_fixture import write_control_plane
 
+from .ppu_control_plane_fixture import staged_control_plane
+
 ROOT = Path(__file__).resolve().parents[3]
-SCRIPT = ROOT / "scripts" / "ppu-z2-installer.py"
+SCRIPT = staged_control_plane() / "ppu-z2-installer.py"
 spec = importlib.util.spec_from_file_location("ppu_z2_installer", SCRIPT)
 assert spec is not None and spec.loader is not None
 installer = importlib.util.module_from_spec(spec)
@@ -640,7 +642,7 @@ def test_full_copy_activates_through_the_preserving_installer() -> None:
     # Bootstrap Full-Copy loads ppu-z2-installer.py and calls its
     # install_release without overriding the config writer, so the
     # preservation above is the only ppu.yaml path of a Runtime deployment.
-    source = (ROOT / "scripts" / "ppu-bootstrap-deployment.py").read_text(encoding="utf-8")
+    source = (ROOT / "ps/bootstrap/ppu-bootstrap-deployment.py").read_text(encoding="utf-8")
     assert 'with_name("ppu-z2-installer.py")' in source
     assert source.count("self.installer.install_release(") == 1
     assert "config_writer" not in source

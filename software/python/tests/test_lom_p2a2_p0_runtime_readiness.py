@@ -19,6 +19,7 @@ from plasma_manager.bootstrap import BootstrapManagerError, ControllerReplacedEr
 
 from . import lom_p0_lab
 from .lom_p0_lab import LOOPBACK, ROOT, GatewayRoutes, close_lab, make_lab
+from .ppu_control_plane_fixture import staged_control_plane
 
 readiness = lom_p0_lab.load_script("lom_p0_runtime_local_readiness", "ppu_runtime_local_readiness.py")
 Z2_PS = ROOT / "utilities" / "plasmactl" / "backends" / "plasmactl-z2-ps"
@@ -93,8 +94,8 @@ def test_readiness_fails_when_challenge_is_for_another_device(lab, tmp_path):
     other_paths = lom_p0_lab.service.ServicePaths(
         product_root=other_root / "product", state_root=other_root / "state",
         machine_id_path=other_root / "machine-id",
-        bootstrap_script=ROOT / "scripts" / "ppu-bootstrap.py",
-        kit_tool=ROOT / "scripts" / "ppu-bootstrap-kit.py",
+        bootstrap_script=staged_control_plane() / "ppu-bootstrap.py",
+        kit_tool=staged_control_plane() / "ppu-bootstrap-kit.py",
         admission_socket=other_root / "adm.sock", seal_dir=other_root / "seals",
         runtime_control_socket=other_root / "control.sock", reload_fence=other_root / "mmio.lock",
         button_profile=other_root / "none.json", site_recovery_script=other_root / "none.py")
@@ -119,7 +120,7 @@ def test_readiness_cli_emits_json_and_exit_code(lab, capsys):
 
 
 def test_readiness_tool_never_touches_controller_credentials():
-    source = (ROOT / "scripts" / "ppu_runtime_local_readiness.py").read_text(encoding="utf-8")
+    source = (ROOT / "ps/utilities/install/ppu_runtime_local_readiness.py").read_text(encoding="utf-8")
     code = source.split('"""', 2)[2]          # executable part, after the module docstring
     for forbidden in ("controller.json", "plasma-bootstrap/controller", "control-token",
                       "Authorization", "credential\"", "sign_request", "hmac", "POST", "PUT"):
@@ -141,8 +142,8 @@ def test_every_kit_assembly_ships_the_readiness_tool():
     name = "ppu_runtime_local_readiness.py"
     for path in (".github/workflows/z2-ps-release.yml",):
         text = (ROOT / path).read_text(encoding="utf-8")
-        assert f'cp scripts/{name} "$root/scripts/{name}"' in text, path
-    assert f'scripts / "{name}"' in (ROOT / "scripts" / "ppu-bootstrap-kit.py").read_text(encoding="utf-8")
+        assert f'cp ps/utilities/install/{name} "$root/scripts/{name}"' in text, path
+    assert f'scripts / "{name}"' in (ROOT / "ps/bootstrap/ppu-bootstrap-kit.py").read_text(encoding="utf-8")
 
 
 # --- Manager-side signed PS loopback (the remote, authorized E2E) -----------------

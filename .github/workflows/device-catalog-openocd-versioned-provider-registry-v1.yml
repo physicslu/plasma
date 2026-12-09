@@ -37,7 +37,7 @@ jobs:
       - name: Install project Python dependencies
         run: python -m pip install -e software/python
       - name: Guard Production exact ICPN manifest without any mapping mutation
-        run: python scripts/ci/device-catalog-production-invariants.py
+        run: python catalog/tools/device-catalog-production-invariants.py
       - name: Check all 4629 exact provider bindings, 190 H5 and 172 C5 source-only routes
         run: |
           python -m unittest discover -s software/python/tests \

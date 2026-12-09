@@ -18,7 +18,7 @@ Each blocking rule must have a defined hazard, a trustworthy observation, an ope
 
 | ID | Source / exact check | Purpose / observed evidence | Phase | Decision |
 | --- | --- | --- | --- | --- |
-| RG-01 | `scripts/z2/plasma-path2-root-entry`: root UID + fixed `download|test|restore` allowlist | Reject unprivileged or arbitrary Root-command/module invocation; not Console authorization | Protected FPGA lifecycle | **KEEP** |
+| RG-01 | `ps/root/z2/plasma-path2-root-entry`: root UID + fixed `download|test|restore` allowlist | Reject unprivileged or arbitrary Root-command/module invocation; not Console authorization | Protected FPGA lifecycle | **KEEP** |
 | RG-02 | `plasma-path2-root-entry`: fixed protected root tree owner/mode/no symlinks and pinned commit/SHA256 | Prevent unreviewed executable/plugin/bytecode injection into privileged Root operation | Protected Root code | **KEEP**; **REVIEW_DEPLOYMENT** for signed/reviewed update transaction |
 | RG-03 | `fpga_image_root.trusted_local()`: exact ARMv7 Python runtime + Root-owned executable paths | Ensure supported native Runtime and prevent modified Root imports | Protected Root | **KEEP** until a new exact ARMv7 qualified runtime is demonstrated |
 | RG-04 | `fpga_image_root.read_image_manifest()` / `fpga_image_guard.sha_file()`: board/SOC, BIN/Golden SHA, Manifest, ABI/register words | Reject wrong/unverified Image/FPGA ABI and lost Recovery artifact | Image install/load/restore and Program session | **KEEP** (Manifest hash alone does not prove publisher trust) |

@@ -10,7 +10,7 @@ python_bin="$python_dir/.venv/bin/python"
 if [[ ! -x "$python_bin" ]]; then
   printf '%s\n' \
     '[codex-cloud] ERROR: Python environment is missing.' \
-    '[codex-cloud] Run: bash scripts/codex-cloud-setup.sh' >&2
+    '[codex-cloud] Run: bash tools/engineering/cloud/codex-cloud-setup.sh' >&2
   exit 69
 fi
 
@@ -35,7 +35,7 @@ printf '[codex-cloud] Running Python and PL source tests with pytest\n'
 if [[ ! -x "$web_dir/node_modules/.bin/vinext" ]]; then
   printf '%s\n' \
     '[codex-cloud] ERROR: Web dependencies are missing.' \
-    '[codex-cloud] Run: bash scripts/codex-cloud-setup.sh' >&2
+    '[codex-cloud] Run: bash tools/engineering/cloud/codex-cloud-setup.sh' >&2
   exit 69
 fi
 

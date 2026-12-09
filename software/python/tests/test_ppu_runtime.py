@@ -251,7 +251,7 @@ def test_validate_runtime_accepts_runtime_without_catalog_manifest_section(tmp_p
 
 
 def test_component_cache_cold_warm_cross_commit_and_corruption(tmp_path: Path, monkeypatch) -> None:
-    cache_path = ROOT / "scripts/ci/component-artifact-cache.py"
+    cache_path = ROOT / "tools/ci/component-artifact-cache.py"
     spec = importlib.util.spec_from_file_location("ppu_component_cache_test", cache_path)
     assert spec and spec.loader
     cache = importlib.util.module_from_spec(spec)
@@ -381,7 +381,7 @@ def test_component_cache_cold_warm_cross_commit_and_corruption(tmp_path: Path, m
 
 
 def test_component_cache_rejects_untrusted_producer_runs() -> None:
-    cache_path = ROOT / "scripts/ci/component-artifact-cache.py"
+    cache_path = ROOT / "tools/ci/component-artifact-cache.py"
     spec = importlib.util.spec_from_file_location("ppu_component_cache_trust_test", cache_path)
     assert spec and spec.loader
     cache = importlib.util.module_from_spec(spec)
@@ -406,7 +406,7 @@ def test_component_promotion_preserves_original_sealed_bytes_and_trusted_publish
     import zipfile
 
     spec = importlib.util.spec_from_file_location(
-        "catalog_promotion_test", ROOT / "scripts/ci/component-artifact-cache.py")
+        "catalog_promotion_test", ROOT / "tools/ci/component-artifact-cache.py")
     assert spec and spec.loader
     cache = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(cache)

@@ -172,8 +172,11 @@ class TransportDiagnosticTests(unittest.TestCase):
         )
 
     def test_live_workflow_runs_preflight_before_six_target_pilot(self) -> None:
+        root = HERE.parents[2]
+        # CBO-1E retired the manual pilot; preserve its diagnostic recipe contract.
+        self.assertFalse((root / ".github/workflows/stm32f1-live-acquisition-pilot.yml").exists())
         workflow = (
-            HERE.parents[2] / ".github" / "workflows" / "stm32f1-live-acquisition-pilot.yml"
+            root / "docs/archive/ci-workflows/cbo-1e-2026-12-04/stm32f1-live-acquisition-pilot.yml"
         ).read_text(encoding="utf-8")
         self.assertIn("workflow_dispatch:", workflow)
         self.assertNotIn("pull_request:", workflow)

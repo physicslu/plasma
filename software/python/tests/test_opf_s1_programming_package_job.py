@@ -27,6 +27,7 @@ from plasma_server.site_manager import SiteManager
 from .ppu_owner_authorization_fixture import OWNER_TOKEN, owner
 from .test_ppu_bundle_v3_packages_contract import ROOT, TARGET, bundle_v3, contract
 from .test_ppu_b3_z2_install_gate1 import b3_request, make_coordinator
+from .ppu_control_plane_fixture import staged_control_plane
 from .test_ppu_stage_c3_site_worker import MockAdapter
 
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -145,7 +146,7 @@ async def run_scenario(tmp_path, *, mutate=None, observer=True,
     service = c3.SiteWorkerServer(core, tmp_path / "c3.sock", mode=0o600)
     service.start()
     package = PackageActionRuntime(
-        manager, control_plane=ROOT / "scripts", product_root=product,
+        manager, control_plane=staged_control_plane(), product_root=product,
         state_root=tmp_path / "package-state", owner_credential=None,
         spawner=None, python_executable=Path(sys.executable),
         site_worker=c3.SiteWorkerClient(tmp_path / "c3.sock"),

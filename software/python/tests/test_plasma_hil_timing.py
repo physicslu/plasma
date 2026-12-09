@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "tools/diagnostics"))
 import plasma_hil_timing as timing  # noqa: E402
 
 RATE = 1_000_000  # 1 MHz synthetic capture

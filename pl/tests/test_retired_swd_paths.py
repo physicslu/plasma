@@ -98,7 +98,7 @@ def test_f1b_legacy_runtime_is_retired_and_root_chain_is_independent():
         assert not (ROOT / name).exists(), name
     for name in ("pl/hil/fpga_image_root.py", "pl/hil/fpga_image_guard.py",
                  "pl/hil/fpga_image_admission.py",
-                 "scripts/z2/plasma-path2-root-entry"):
+                 "ps/root/z2/plasma-path2-root-entry"):
         source = (ROOT / name).read_text()
         for retired in ("pl.hil.f1b", "import f1b", "path2_f1b_",
                         "path2_z2_target_guard", "approved-fpga-image.json"):
@@ -122,7 +122,7 @@ def test_f1b_legacy_runtime_is_retired_and_root_chain_is_independent():
 def test_direct_legacy_cli_runtime_rejects_without_devices(module, tag):
     """Actually execute only the retired module gate; never pass live flags or paths."""
     env = dict(os.environ)
-    env["PYTHONPATH"] = os.pathsep.join((str(ROOT), str(ROOT / "software/python")))
+    env["PYTHONPATH"] = os.pathsep.join((str(ROOT), str(ROOT / "software/python"), str(ROOT / "software/mock/src")))
     proc = subprocess.run([sys.executable, "-m", module], cwd=ROOT, env=env,
                           capture_output=True, text=True, timeout=10)
     assert proc.returncode == 2, proc.stderr

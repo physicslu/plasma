@@ -6,9 +6,9 @@ on:
     paths:
       - '.github/workflows/plasma-armv7-barrier-hil-a.yml'
       - '.github/workflows/plasma-armv7-barrier-hil-a-contract.yml'
-      - 'scripts/armv7-barrier-hil-a1.py'
-      - 'scripts/armv7-barrier-hil-a1-hosted.sh'
-      - 'scripts/armv7-barrier-hil-a-contract.py'
+      - 'tools/qualification/armv7-barrier-hil-a1.py'
+      - 'tools/qualification/armv7-barrier-hil-a1-hosted.sh'
+      - 'tools/qualification/armv7-barrier-hil-a-contract.py'
       - 'scripts/tests/test-armv7-barrier-hil-a.py'
       - 'software/python/native/armv7_mmio_barrier.c'
       - 'docs/development/armv7-barrier-hil-a.md'
@@ -25,11 +25,11 @@ jobs:
         with:
           persist-credentials: false
       - name: Enforce manual A1 and no SWPC/Z2 execution from a PR
-        run: python3 scripts/armv7-barrier-hil-a-contract.py check
+        run: python3 tools/qualification/armv7-barrier-hil-a-contract.py check
       - name: Synthetic ARMv7 ELF, source and negative security contracts
         run: python3 scripts/tests/test-armv7-barrier-hil-a.py
       - name: Build real ARMv7 ELF inside pinned GitHub-hosted Debian toolchain
-        run: bash scripts/armv7-barrier-hil-a1-hosted.sh
+        run: bash tools/qualification/armv7-barrier-hil-a1-hosted.sh
       - name: Upload verified PR ELF, SHA256 and inspection evidence
         if: success()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -40,10 +40,10 @@ jobs:
           retention-days: 14
       - name: Validate Python source syntax and shell without hardware
         run: |
-          bash -n scripts/armv7-barrier-hil-a1-hosted.sh
+          bash -n tools/qualification/armv7-barrier-hil-a1-hosted.sh
           python3 -m py_compile \
-            scripts/armv7-barrier-hil-a1.py \
-            scripts/armv7-barrier-hil-a-contract.py \
+            tools/qualification/armv7-barrier-hil-a1.py \
+            tools/qualification/armv7-barrier-hil-a-contract.py \
             scripts/tests/test-armv7-barrier-hil-a.py
       - name: Declare exact limitation
         run: |

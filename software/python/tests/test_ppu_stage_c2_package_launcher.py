@@ -21,8 +21,9 @@ from plasma_server.site_manager import SiteManager
 
 from .test_ppu_asset_execution_gate1 import JOB, Owner, _ready_fixture, execution
 from .test_ppu_bundle_v3_packages_contract import ROOT
+from .ppu_control_plane_fixture import staged_control_plane
 
-spec = importlib.util.spec_from_file_location("ppu_package_launcher_c2", ROOT / "scripts/ppu_package_launcher.py")
+spec = importlib.util.spec_from_file_location("ppu_package_launcher_c2", staged_control_plane() / "ppu_package_launcher.py")
 launcher = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = launcher
 spec.loader.exec_module(launcher)

@@ -10,13 +10,13 @@ hardware operations.
 - `software/python/plasma_server/site_manager.py` already owns the PPU-wide
   execution lease and supports multiple Site Jobs from the **same** logical owner.
   It continues to determine Job admission and Runtime quiescence.
-- `scripts/ppu_site_worker.py` already validates the trusted Runtime MainPID,
+- `ps/runtime/ppu_site_worker.py` already validates the trusted Runtime MainPID,
   authenticated Package process group/UID, Job lease on open **and** operation,
   one monotonic deadline per Session, per-Site locks and persistent seals.
   OPF-3A retains all of these in the same Worker/AF_UNIX protocol.
-- `scripts/ppu_site_adapter_abi5.py` retains the PS-local OpenOCD and ABI-v5
+- `ps/runtime/ppu_site_adapter_abi5.py` retains the PS-local OpenOCD and ABI-v5
   safety behaviour, including actual SAFE_OFF proof. It is not modified.
-- `scripts/ppu_site_recovery.py` remains the only authorised operator seal
+- `ps/runtime/ppu_site_recovery.py` remains the only authorised operator seal
   recovery procedure. No auto-unseal or auto-Flash retry.
 - ADR-0007 PPU shared FPGA Reload Fence and per-Site OS-level locks remain
   the hardware authority. The Python per-Site lock is only an additional

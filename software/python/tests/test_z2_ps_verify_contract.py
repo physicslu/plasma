@@ -23,7 +23,7 @@ def test_z2_ps_verify_uses_read_only_g13_readiness_not_an_unsigned_write() -> No
 
 
 def test_z2_ps_verify_matches_current_readiness_contract() -> None:
-    source = (REPO_ROOT / "scripts" / "ppu_runtime_local_readiness.py").read_text(encoding="utf-8")
+    source = (REPO_ROOT / "ps/utilities/install/ppu_runtime_local_readiness.py").read_text(encoding="utf-8")
 
     assert 'ready.get("gateway") != "alive"' in source
     assert 'ready.get("execution") != "ready"' in source
@@ -31,7 +31,7 @@ def test_z2_ps_verify_matches_current_readiness_contract() -> None:
 
 
 def test_z2_ps_readiness_tool_checks_g13_refusal_and_identity() -> None:
-    tool = (REPO_ROOT / "scripts" / "ppu_runtime_local_readiness.py").read_text(encoding="utf-8")
+    tool = (REPO_ROOT / "ps/utilities/install/ppu_runtime_local_readiness.py").read_text(encoding="utf-8")
     assert '"/api/auth/challenge"' in tool and '"/v1/status"' in tool
     assert '"POST"' not in tool and "--data" not in tool          # GET-only: no write of any kind
     assert '"signed_ps_loopback": "DELEGATED_TO_MANAGER_ACCEPTANCE"' in tool

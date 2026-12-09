@@ -18,8 +18,9 @@ from .test_ppu_b3_z2_install_gate1 import b3_request, make_coordinator
 from .test_ppu_bundle_v3_packages_contract import (
     PARTS, ROOT, bundle_v3, contract, TARGET, SOURCE,
 )
+from .ppu_control_plane_fixture import staged_control_plane
 
-modpath = ROOT / "scripts" / "ppu_asset_execution.py"
+modpath = staged_control_plane() / "ppu_asset_execution.py"
 spec = importlib.util.spec_from_file_location("ppu_asset_execution_gate1", modpath)
 assert spec and spec.loader
 execution = importlib.util.module_from_spec(spec)

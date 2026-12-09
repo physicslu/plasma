@@ -2,9 +2,9 @@
 
 ``test_lom_p2a2_reference_equivalence.py`` re-runs every P2A-0 reference case
 (``test_lom_p2a0_enrollment_spec.py``) with ``m`` bound to this module, so the
-same 35+ scenarios exercise ``scripts/ppu_controller.py`` with real atomic
+same 35+ scenarios exercise ``ps/bootstrap/ppu_controller.py`` with real atomic
 files (temp+fsync+rename) in a temporary directory, the real SD ticket parser
-and the real client crypto of ``scripts/ppu_local_enrollment.py``. Only the PPU
+and the real client crypto of ``ps/bootstrap/ppu_local_enrollment.py``. Only the PPU
 safety observation is the model's ``SafetyState`` (adapted read-only).
 """
 from __future__ import annotations
@@ -22,6 +22,7 @@ from .lom_p2a0_reference_model import (  # noqa: F401  (re-exported)
     ENROLLMENT_STATES,
     SafetyState,
 )
+from .ppu_control_plane_fixture import control_plane_or_script
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -29,7 +30,7 @@ ROOT = Path(__file__).resolve().parents[3]
 def _load(name: str, file_name: str):
     if name in sys.modules:
         return sys.modules[name]
-    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / file_name)
+    spec = importlib.util.spec_from_file_location(name, control_plane_or_script(file_name))
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module

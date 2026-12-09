@@ -77,7 +77,8 @@ pl/
 │   ├── site/        per-Site production RTL
 │   ├── bus/         shared bus/interconnect
 │   └── top/         PPU PL top-level integration
-├── constraints/     XDC source of truth
+├── 7010/constraints/ XC7Z010 platform (z7-lite): board profile (part, clock, Site pins)
+├── 7020/constraints/ XC7Z020 platform (PYNQ-Z2): XDC source of truth and board profile
 ├── projects/        reproducible Vivado project/build Tcl and notes
 ├── verification/
 │   ├── cocotb/
@@ -87,6 +88,8 @@ pl/
 ├── tests/           repository/source-layout checks
 └── build/           generated output; not committed
 ```
+
+Platform isolation (M2-DR-01, Owner-approved 2026-12-08): only platform-specific board, device, clock and pin configuration lives under `pl/7010/` (XC7Z010) and `pl/7020/` (XC7Z020). RTL/IP, the parameterized Vivado projects, simulation and verification stay shared; the existing target selection (`--target pynq-z2|z7-lite`, `plasma_board::profile`) resolves the platform directory. Do not copy shared RTL or another platform's XDC into a platform directory, and do not add hardware data without a verified source.
 
 As production RTL grows, protocol engines may be organized under directories such as `rtl/swd/`, `rtl/spi/`, and `rtl/i2c/`. Do not create directories until concrete modules require them.
 

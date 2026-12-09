@@ -28,7 +28,8 @@ PPU
 ```text
 pl/
 ├── AGENTS.md
-├── constraints/pynq-z2/      # XDC 正本
+├── 7010/constraints/        # XC7Z010（z7-lite）平台 Board Profile（M2-DR-01；尚無 checked-in XDC）
+├── 7020/constraints/        # XC7Z020（PYNQ-Z2）XDC 正本與平台 Board Profile
 ├── projects/                 # Vivado 專案 Tcl 與說明（見下表）
 ├── rtl/
 │   ├── bus/                  # AXI-Lite／interconnect RTL

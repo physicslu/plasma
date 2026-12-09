@@ -35,6 +35,7 @@ import ppu_site_recovery as recovery  # noqa: E402
 import ppu_site_worker as worker  # noqa: E402
 import ppu_site_worker_service as worker_service  # noqa: E402
 from .test_ppu_stage_c3_site_worker import MockAdapter, Rig  # noqa: E402
+from .ppu_control_plane_fixture import control_plane_or_script, staged_control_plane
 
 pytestmark = pytest.mark.skipif(not sys.platform.startswith("linux") or os.geteuid() == 0,
                                 reason="Linux, non-root")
@@ -104,7 +105,7 @@ def test_runtime_dropin_and_tmpfiles_only_add_spec_dir_and_worker_dependency():
 
 
 def test_installer_consumes_complete_stage_c_render_set():
-    core = (ROOT / "scripts/ppu-z2-installer.py").read_text()
+    core = (ROOT / "ps/utilities/install/ppu-z2-installer.py").read_text()
     assert "units.render_all(str(python_runtime.path))" in core
     assert "d /run/plasma-z2-swd05 0700 root root -" in units.tmpfiles()
 
@@ -140,7 +141,7 @@ def run_entry(tmp_path, staged, *, job=JOB, extra_env=None, wait=True):
     env = {"RUNTIME_DIRECTORY": str(out), "PLASMA_PACKAGE_SPEC_DIR": str(tmp_path / "specs"),
            "PLASMA_PACKAGE_STAGED_ROOT": str(staged), "PATH": "/usr/bin:/bin",
            "SECRET_RUNTIME_TOKEN": "leak", **(extra_env or {})}
-    p = subprocess.Popen([sys.executable, "-B", str(ROOT / "scripts/ppu_package_entry.py"), job],
+    p = subprocess.Popen([sys.executable, "-B", str(staged_control_plane() / "ppu_package_entry.py"), job],
                          env=env, start_new_session=True)
     if not wait:
         return p, out
@@ -243,7 +244,7 @@ class FakeSystemd:
             env = {"RUNTIME_DIRECTORY": str(out), "PLASMA_PACKAGE_SPEC_DIR": str(self.tmp / "specs"),
                    "PLASMA_PACKAGE_STAGED_ROOT": str(self.staged), "PATH": "/usr/bin:/bin"}
             self.procs[unit] = subprocess.Popen(
-                [sys.executable, "-B", str(ROOT / "scripts/ppu_package_entry.py"), unit[15:47]],
+                [sys.executable, "-B", str(staged_control_plane() / "ppu_package_entry.py"), unit[15:47]],
                 env=env, start_new_session=True)
             return ok
         p = self.procs.get(unit)
@@ -600,7 +601,7 @@ def test_package_action_runtime_composes_c1_c2_and_reconciles(tmp_path):
         manager = SiteManager(cfg)
         await manager.start()
         try:
-            rt = PackageActionRuntime(manager, control_plane=ROOT / "scripts",
+            rt = PackageActionRuntime(manager, control_plane=staged_control_plane(),
                                       product_root=co.paths.product_root, state_root=tmp_path / "actions",
                                       owner_credential=None, spawner=Spawner(),
                                       python_executable=Path(sys.executable))
@@ -645,7 +646,7 @@ def test_unconfirmed_kill_is_outcome_unknown_and_unit_is_stopped(tmp_path, monke
 
 def test_no_systemd_252_only_kill_option_in_control_plane():
     for name in ("ppu_package_launcher.py", "ppu_package_unit_helper.py"):
-        code = [l for l in (ROOT / "scripts" / name).read_text().splitlines() if not l.strip().startswith("#")]
+        code = [l for l in (control_plane_or_script(name)).read_text().splitlines() if not l.strip().startswith("#")]
         assert not any('"--kill-whom' in l or "'--kill-whom" in l for l in code), name
 
 

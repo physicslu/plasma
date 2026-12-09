@@ -3,7 +3,7 @@
   "baseline_source_sha": "e520c13b0e0347ae284172c216eda871400c88aa",
   "status": "active source ownership; bounded engineering migration dispositions recorded",
   "authority": {
-    "bootstrap": "scripts/ppu-bootstrap-installer.py:control_plane_files",
+    "bootstrap": "ps/bootstrap/ppu-bootstrap-installer.py:control_plane_files",
     "runtime": "scripts/ppu-runtime.py:_control_plane_source/_build_control_plane",
     "factory": ".github/workflows/ppu-bootstrap.yml",
     "ps_kit": ".github/workflows/z2-ps-release.yml",
@@ -158,58 +158,38 @@
     }
   },
   "inventory": [
-    {"source": "scripts/armv7-barrier-hil-a-contract.py", "component": "tools.qualification"},
-    {"source": "scripts/armv7-barrier-hil-a1-hosted.sh", "component": "tools.qualification"},
-    {"source": "scripts/armv7-barrier-hil-a1.py", "component": "tools.qualification"},
+    {"source": "tools/qualification/armv7-barrier-hil-a-contract.py", "component": "tools.qualification"},
+    {"source": "tools/qualification/armv7-barrier-hil-a1-hosted.sh", "component": "tools.qualification"},
+    {"source": "tools/qualification/armv7-barrier-hil-a1.py", "component": "tools.qualification"},
     {"source": "scripts/bluepill-wordport-session.py", "component": "tools.diagnostics"},
     {"source": "scripts/bluepill_bundle_v3_firmware_build.py", "component": "tests"},
-    {"source": "scripts/build-native-bluepill-wordport.sh", "component": "tools.build.native"},
+    {"source": "tools/build/native/build-native-bluepill-wordport.sh", "component": "tools.build.native"},
     {"source": "scripts/build-plasma-openocd.sh", "component": "tools.build.openocd"},
     {"source": "scripts/build-z2-python-runtime.sh", "component": "tools.build.cpython"},
-    {"source": "scripts/ci-environment-fingerprint.py", "component": "tools.diagnostics"},
-    {"source": "scripts/ci/catalog-family-delta.py", "component": "catalog.tools"},
-    {"source": "scripts/ci/component-artifact-cache.py", "component": "ci"},
-    {"source": "scripts/ci/device-catalog-production-invariants.py", "component": "catalog.tools"},
-    {"source": "scripts/ci/device-catalog-trigger-governance.py", "component": "catalog.tools"},
-    {"source": "scripts/ci/icpn_stm32_governance_shadow.py", "component": "catalog.tools"},
-    {"source": "scripts/ci/icpn_stm32_metadata_replay_dispatch.py", "component": "catalog.tools"},
-    {"source": "scripts/ci/icpn_stm32c0_stage_dispatch.py", "component": "catalog.tools"},
+    {"source": "tools/diagnostics/ci-environment-fingerprint.py", "component": "tools.diagnostics"},
+    {"source": "catalog/tools/catalog-family-delta.py", "component": "catalog.tools"},
+    {"source": "tools/ci/component-artifact-cache.py", "component": "ci"},
+    {"source": "catalog/tools/device-catalog-production-invariants.py", "component": "catalog.tools"},
+    {"source": "catalog/tools/device-catalog-trigger-governance.py", "component": "catalog.tools"},
+    {"source": "catalog/tools/icpn_stm32c0_stage_dispatch.py", "component": "catalog.tools"},
     {"source": "scripts/ci/inject-plasma-openocd5088-native.py", "component": "tools.build.openocd"},
-    {"source": "scripts/ci/merged-validation-evidence.py", "component": "ci"},
-    {"source": "scripts/ci/openocd-route-qualification.py", "component": "catalog.tools"},
-    {"source": "scripts/ci/ppu-network-trigger.py", "component": "ci"},
-    {"source": "scripts/ci/runtime-data-root-contract.py", "component": "ci"},
-    {"source": "scripts/ci/stm32f103_low_density_candidate.py", "component": "catalog.tools"},
-    {"source": "scripts/ci/test-openocd-route-qualification.py", "component": "catalog.tools"},
-    {"source": "scripts/ci/validate-engine-qualification-evidence.py", "component": "catalog.tools"},
-    {"source": "scripts/ci/validate-icpn-catalog-admission-separation.py", "component": "catalog.tools"},
-    {
-      "source": "scripts/codex-cloud-maintenance.sh",
-      "component": "tools.engineering",
-      "entrypoint_kind": "compatibility",
-      "canonical_source": "tools/engineering/cloud/codex-cloud-maintenance.sh"
-    },
-    {
-      "source": "scripts/codex-cloud-setup.sh",
-      "component": "tools.engineering",
-      "entrypoint_kind": "compatibility",
-      "canonical_source": "tools/engineering/cloud/codex-cloud-setup.sh"
-    },
-    {
-      "source": "scripts/codex-cloud-test.sh",
-      "component": "tools.engineering",
-      "entrypoint_kind": "compatibility",
-      "canonical_source": "tools/engineering/cloud/codex-cloud-test.sh"
-    },
+    {"source": "tools/ci/merged-validation-evidence.py", "component": "ci"},
+    {"source": "catalog/tools/openocd-route-qualification.py", "component": "catalog.tools"},
+    {"source": "tools/ci/ppu-network-trigger.py", "component": "ci"},
+    {"source": "tools/ci/runtime-data-root-contract.py", "component": "ci"},
+    {"source": "catalog/tools/stm32f103_low_density_candidate.py", "component": "catalog.tools"},
+    {"source": "catalog/tools/test-openocd-route-qualification.py", "component": "catalog.tools"},
+    {"source": "catalog/tools/validate-engine-qualification-evidence.py", "component": "catalog.tools"},
+    {"source": "catalog/tools/validate-icpn-catalog-admission-separation.py", "component": "catalog.tools"},
     {"source": "scripts/control-station-installer-rollback-fixture.py", "component": "tests"},
     {"source": "controller/packaging/tools/control-station-release.py", "component": "tools.packaging"},
-    {"source": "scripts/control-station-runtime-acceptance.py", "component": "tools.qualification"},
-    {"source": "scripts/control-station-runtime-smoke.py", "component": "tools.qualification"},
+    {"source": "tools/qualification/control-station-runtime-acceptance.py", "component": "tools.qualification"},
+    {"source": "tools/qualification/control-station-runtime-smoke.py", "component": "tools.qualification"},
     {"source": "controller/packaging/tools/control-station-runtime.py", "component": "tools.packaging"},
     {"source": "controller/utilities/install/control-station-wheelhouse.py", "component": "controller.install"},
-    {"source": "scripts/controller-source-loc.py", "component": "tools.diagnostics"},
-    {"source": "scripts/device-catalog-backend-provenance.py", "component": "catalog.tools"},
-    {"source": "scripts/device-catalog-family-ci.py", "component": "catalog.tools"},
+    {"source": "tools/diagnostics/controller-source-loc.py", "component": "tools.diagnostics"},
+    {"source": "catalog/tools/device-catalog-backend-provenance.py", "component": "catalog.tools"},
+    {"source": "catalog/tools/device-catalog-family-ci.py", "component": "catalog.tools"},
     {
       "source": "scripts/experiments/plasma_auto4_branch_probe.py",
       "component": "tools.engineering",
@@ -226,38 +206,20 @@
     {"source": "scripts/hil-a15-armv7-qemu.py", "component": "tools.qualification"},
     {"source": "scripts/hil-a15-contract.py", "component": "tools.qualification"},
     {"source": "scripts/hil-a15-gh-hosted-qemu.sh", "component": "tools.qualification"},
-    {"source": "scripts/ic-support-kl25-live.sh", "component": "catalog.tools"},
-    {
-      "source": "scripts/local-ai-harness",
-      "component": "tools.engineering",
-      "entrypoint_kind": "compatibility",
-      "canonical_source": "tools/engineering/local-ai/local-ai-harness"
-    },
-    {"source": "scripts/macos-control-station-installer-acceptance.py", "component": "tools.qualification"},
+    {"source": "catalog/tools/ic-support-kl25-live.sh", "component": "catalog.tools"},
+    {"source": "tools/qualification/macos-control-station-installer-acceptance.py", "component": "tools.qualification"},
     {"source": "controller/packaging/tools/macos-control-station-pkg.py", "component": "tools.packaging"},
-    {"source": "scripts/manager-network-commissioning-crash-injector.py", "component": "tools.qualification"},
-    {"source": "scripts/microchip-phase1-swpc-vault-handoff-v1.py", "component": "catalog.tools"},
+    {"source": "tools/qualification/manager-network-commissioning-crash-injector.py", "component": "tools.qualification"},
+    {"source": "catalog/tools/microchip-phase1-swpc-vault-handoff-v1.py", "component": "catalog.tools"},
     {"source": "demo/tools/mock-cd-browser-stack.py", "component": "demo.tools"},
     {"source": "demo/tools/mock-cd.py", "component": "demo.tools"},
     {"source": "scripts/openocd-runtime.py", "component": "ppu.ps.install"},
     {"source": "scripts/opf_path2_contract_check.py", "component": "tools.qualification"},
     {"source": "scripts/opf_platform_bundle_v3_build.py", "component": "tools.packaging"},
     {"source": "scripts/package-plasma-openocd.sh", "component": "tools.packaging"},
-    {"source": "scripts/persistent-integration-host-preflight.py", "component": "tools.qualification"},
-    {"source": "scripts/persistent-integration-host-readiness.py", "component": "tools.qualification"},
-    {"source": "scripts/persistent-integration-qualification-summary.py", "component": "tools.qualification"},
-    {
-      "source": "scripts/plasma-codex-hardware-parity.py",
-      "component": "tools.engineering",
-      "entrypoint_kind": "compatibility",
-      "canonical_source": "tools/engineering/provisioning/plasma-codex-hardware-parity.py"
-    },
-    {
-      "source": "scripts/plasma-codex-host-provision.sh",
-      "component": "tools.engineering",
-      "entrypoint_kind": "compatibility",
-      "canonical_source": "tools/engineering/provisioning/plasma-codex-host-provision.sh"
-    },
+    {"source": "tools/qualification/persistent-integration-host-preflight.py", "component": "tools.qualification"},
+    {"source": "tools/qualification/persistent-integration-host-readiness.py", "component": "tools.qualification"},
+    {"source": "tools/qualification/persistent-integration-qualification-summary.py", "component": "tools.qualification"},
     {"source": "scripts/plasma-codex-pilot-acceptance.py", "component": "tools.engineering"},
     {"source": "scripts/plasma-codex-pilot-contract.py", "component": "tools.engineering"},
     {"source": "scripts/plasma-codex-pilot-inner.sh", "component": "tools.engineering"},
@@ -266,20 +228,8 @@
     {"source": "scripts/plasma-codex-z2-login-inner.sh", "component": "tools.engineering"},
     {"source": "scripts/plasma-codex-z2-login.py", "component": "tools.engineering"},
     {"source": "scripts/plasma-codex-z2-login.sh", "component": "tools.engineering"},
-    {
-      "source": "scripts/plasma-engineering-monitor.sh",
-      "component": "tools.engineering",
-      "entrypoint_kind": "compatibility",
-      "canonical_source": "tools/engineering/monitoring/plasma-engineering-monitor.sh"
-    },
     {"source": "scripts/plasma_ab_burn_in.py", "component": "tools.diagnostics"},
     {"source": "scripts/plasma_codex_benchmark_usage.py", "component": "tools.engineering"},
-    {
-      "source": "scripts/plasma_codex_device_permission_diagnostic.py",
-      "component": "tools.engineering",
-      "entrypoint_kind": "compatibility",
-      "canonical_source": "tools/engineering/diagnostics/plasma_codex_device_permission_diagnostic.py"
-    },
     {"source": "scripts/plasma_codex_native_preflight.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/access/plasma_codex_native_preflight.py"},
     {"source": "scripts/plasma_codex_postmerge_dispatch.py", "component": "tools.engineering"},
     {"source": "scripts/plasma_codex_software_mvp.py", "component": "tools.engineering"},
@@ -295,12 +245,6 @@
     },
     {"source": "scripts/plasma_engineering_dispatch_v1.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/dispatch/plasma_engineering_dispatch_v1.py"},
     {
-      "source": "scripts/plasma_engineering_hil.py",
-      "component": "tools.engineering",
-      "entrypoint_kind": "compatibility",
-      "canonical_source": "tools/engineering/diagnostics/plasma_engineering_hil.py"
-    },
-    {
       "source": "scripts/plasma_engineering_monitor.py",
       "component": "tools.engineering",
       "entrypoint_kind": "compatibility",
@@ -308,9 +252,9 @@
     },
     {"source": "scripts/plasma_engineering_runtime_v1.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/dispatch/plasma_engineering_runtime_v1.py"},
     {"source": "scripts/plasma_hil_a2_cpu_only.py", "component": "tools.diagnostics"},
-    {"source": "scripts/plasma_hil_timing.py", "component": "tools.diagnostics"},
+    {"source": "tools/diagnostics/plasma_hil_timing.py", "component": "tools.diagnostics"},
     {"source": "scripts/plasma_host_observe.py", "component": "tools.diagnostics"},
-    {"source": "scripts/plasma_multi_protocol_host_build.py", "component": "tools.build.pl"},
+    {"source": "tools/build/pl/plasma_multi_protocol_host_build.py", "component": "tools.build.pl"},
     {"source": "scripts/plasma_path2_persistent_lease.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/runtime/plasma_path2_persistent_lease.py"},
     {
       "source": "scripts/plasma_path3_session_resume_probe.py",
@@ -327,62 +271,62 @@
     {"source": "scripts/plasma_site2_path2_preflight.py", "component": "tools.qualification"},
     {"source": "scripts/plasma_site2_root_module_audit.py", "component": "tools.diagnostics"},
     {"source": "scripts/plasma_swd_ab_path2.py", "component": "tools.diagnostics"},
-    {"source": "scripts/plasma_swd_host_build.py", "component": "tools.build.pl"},
+    {"source": "tools/build/pl/plasma_swd_host_build.py", "component": "tools.build.pl"},
     {"source": "scripts/plasma_trusted_z2_ci_artifact.py", "component": "tools.engineering", "entrypoint_kind": "compatibility", "canonical_source": "tools/engineering/runtime/plasma_trusted_z2_ci_artifact.py"},
     {"source": "scripts/plasma_vivado_host_build.py", "component": "tools.build.pl"},
     {"source": "scripts/plasma_wordport_program.py", "component": "tools.diagnostics"},
     {"source": "scripts/plasmactl", "component": "shared.cli"},
-    {"source": "scripts/ppu-armv7-runtime-acceptance.py", "component": "tools.qualification"},
+    {"source": "tools/qualification/ppu-armv7-runtime-acceptance.py", "component": "tools.qualification"},
     {"source": "scripts/ppu-armv7-runtime-lab.py", "component": "tests"},
-    {"source": "scripts/ppu-board-profiles/pynq-z2-enrollment-button.json", "component": "ppu.ps.bootstrap"},
-    {"source": "scripts/ppu-bootstrap-deployment.py", "component": "ppu.ps.bootstrap"},
-    {"source": "scripts/ppu-bootstrap-installer.py", "component": "ppu.ps.bootstrap"},
-    {"source": "scripts/ppu-bootstrap-kit.py", "component": "ppu.ps.bootstrap"},
-    {"source": "scripts/ppu-bootstrap-preinstall-recovery.py", "component": "tools.diagnostics.target"},
-    {"source": "scripts/ppu-bootstrap-service.py", "component": "ppu.ps.bootstrap"},
-    {"source": "scripts/ppu-bootstrap.py", "component": "ppu.ps.bootstrap"},
-    {"source": "scripts/ppu-bundle-install-policy.json", "component": "ppu.ps.bootstrap"},
+    {"source": "ps/bootstrap/ppu-board-profiles/pynq-z2-enrollment-button.json", "component": "ppu.ps.bootstrap"},
+    {"source": "ps/bootstrap/ppu-bootstrap-deployment.py", "component": "ppu.ps.bootstrap"},
+    {"source": "ps/bootstrap/ppu-bootstrap-installer.py", "component": "ppu.ps.bootstrap"},
+    {"source": "ps/bootstrap/ppu-bootstrap-kit.py", "component": "ppu.ps.bootstrap"},
+    {"source": "tools/diagnostics/target/ppu-bootstrap-preinstall-recovery.py", "component": "tools.diagnostics.target"},
+    {"source": "ps/bootstrap/ppu-bootstrap-service.py", "component": "ppu.ps.bootstrap"},
+    {"source": "ps/bootstrap/ppu-bootstrap.py", "component": "ppu.ps.bootstrap"},
+    {"source": "ps/bootstrap/ppu-bundle-install-policy.json", "component": "ppu.ps.bootstrap"},
     {"source": "scripts/ppu-bundle-v3-smoke.py", "component": "tests"},
     {"source": "scripts/ppu-deploy", "component": "tools.deployment"},
-    {"source": "scripts/ppu-enroll.py", "component": "ppu.ps.bootstrap"},
-    {"source": "scripts/ppu-network-phase1-acceptance.py", "component": "tools.qualification"},
-    {"source": "scripts/ppu-network-phase2-acceptance.py", "component": "tools.qualification"},
-    {"source": "scripts/ppu-privileged-source-install.py", "component": "ppu.ps.root"},
+    {"source": "ps/bootstrap/ppu-enroll.py", "component": "ppu.ps.bootstrap"},
+    {"source": "tools/qualification/ppu-network-phase1-acceptance.py", "component": "tools.qualification"},
+    {"source": "tools/qualification/ppu-network-phase2-acceptance.py", "component": "tools.qualification"},
+    {"source": "ps/root/ppu-privileged-source-install.py", "component": "ppu.ps.root"},
     {"source": "scripts/ppu-release.py", "component": "tools.packaging"},
     {"source": "scripts/ppu-runtime.py", "component": "tools.packaging"},
-    {"source": "scripts/ppu-z2-installer.py", "component": "ppu.ps.install"},
-    {"source": "scripts/ppu_asset_execution.py", "component": "ppu.ps.runtime"},
+    {"source": "ps/utilities/install/ppu-z2-installer.py", "component": "ppu.ps.install"},
+    {"source": "ps/runtime/ppu_asset_execution.py", "component": "ppu.ps.runtime"},
     {"source": "scripts/ppu_asset_set.py", "component": "ppu.ps.runtime"},
     {"source": "scripts/ppu_bootstrap_request_auth.py", "component": "ppu.ps.bootstrap"},
     {"source": "scripts/ppu_bootstrap_transport.py", "component": "tools.deployment"},
-    {"source": "scripts/ppu_controller.py", "component": "ppu.ps.bootstrap"},
+    {"source": "ps/bootstrap/ppu_controller.py", "component": "ppu.ps.bootstrap"},
     {"source": "scripts/ppu_deploy.py", "component": "tools.deployment"},
     {"source": "scripts/ppu_deploy_api.py", "component": "tools.deployment"},
     {"source": "scripts/ppu_deploy_target.py", "component": "tools.deployment"},
-    {"source": "scripts/ppu_fpga_qualification.py", "component": "ppu.ps.bootstrap"},
-    {"source": "scripts/ppu_local_enrollment.py", "component": "ppu.ps.bootstrap"},
-    {"source": "scripts/ppu_opf_reference_openocd.py", "component": "ppu.ps.providers"},
-    {"source": "scripts/ppu_opf_site_session.py", "component": "ppu.ps.providers"},
+    {"source": "ps/bootstrap/ppu_fpga_qualification.py", "component": "ppu.ps.bootstrap"},
+    {"source": "ps/bootstrap/ppu_local_enrollment.py", "component": "ppu.ps.bootstrap"},
+    {"source": "ps/providers/ppu_opf_reference_openocd.py", "component": "ppu.ps.providers"},
+    {"source": "ps/providers/ppu_opf_site_session.py", "component": "ppu.ps.providers"},
     {"source": "scripts/ppu_owner_authorization.py", "component": "ppu.ps.bootstrap"},
-    {"source": "scripts/ppu_package_action.py", "component": "ppu.ps.runtime"},
-    {"source": "scripts/ppu_package_entry.py", "component": "ppu.ps.runtime"},
-    {"source": "scripts/ppu_package_launcher.py", "component": "ppu.ps.runtime"},
-    {"source": "scripts/ppu_package_unit_helper.py", "component": "ppu.ps.runtime"},
-    {"source": "scripts/ppu_package_units.py", "component": "ppu.ps.runtime"},
+    {"source": "ps/runtime/ppu_package_action.py", "component": "ppu.ps.runtime"},
+    {"source": "ps/runtime/ppu_package_entry.py", "component": "ppu.ps.runtime"},
+    {"source": "ps/runtime/ppu_package_launcher.py", "component": "ppu.ps.runtime"},
+    {"source": "ps/runtime/ppu_package_unit_helper.py", "component": "ppu.ps.runtime"},
+    {"source": "ps/runtime/ppu_package_units.py", "component": "ppu.ps.runtime"},
     {"source": "scripts/ppu_path2_hardware_baseline.py", "component": "tools.qualification"},
-    {"source": "scripts/ppu_privileged_source.py", "component": "ppu.ps.root"},
+    {"source": "ps/root/ppu_privileged_source.py", "component": "ppu.ps.root"},
     {"source": "scripts/ppu_provider_contract.py", "component": "ppu.ps.providers"},
     {"source": "scripts/ppu_provider_options.py", "component": "ppu.ps.providers"},
-    {"source": "scripts/ppu_runtime_local_readiness.py", "component": "ppu.ps.install"},
-    {"source": "scripts/ppu_site_adapter_abi5.py", "component": "ppu.ps.runtime"},
-    {"source": "scripts/ppu_site_adapter_iic.py", "component": "ppu.ps.runtime"},
-    {"source": "scripts/ppu_site_adapter_spi.py", "component": "ppu.ps.runtime"},
+    {"source": "ps/utilities/install/ppu_runtime_local_readiness.py", "component": "ppu.ps.install"},
+    {"source": "ps/runtime/ppu_site_adapter_abi5.py", "component": "ppu.ps.runtime"},
+    {"source": "ps/runtime/ppu_site_adapter_iic.py", "component": "ppu.ps.runtime"},
+    {"source": "ps/runtime/ppu_site_adapter_spi.py", "component": "ppu.ps.runtime"},
     {"source": "scripts/ppu_site_engine.py", "component": "ppu.ps.runtime"},
-    {"source": "scripts/ppu_site_recovery.py", "component": "ppu.ps.runtime"},
-    {"source": "scripts/ppu_site_worker.py", "component": "ppu.ps.runtime"},
-    {"source": "scripts/ppu_site_worker_service.py", "component": "ppu.ps.runtime"},
+    {"source": "ps/runtime/ppu_site_recovery.py", "component": "ppu.ps.runtime"},
+    {"source": "ps/runtime/ppu_site_worker.py", "component": "ppu.ps.runtime"},
+    {"source": "ps/runtime/ppu_site_worker_service.py", "component": "ppu.ps.runtime"},
     {"source": "scripts/ppu_unified_deployment.py", "component": "ppu.ps.bootstrap"},
-    {"source": "scripts/private-ppu-evidence-verifier.py", "component": "tools.qualification"},
+    {"source": "tools/qualification/private-ppu-evidence-verifier.py", "component": "tools.qualification"},
     {"source": "scripts/product-deploy.py", "component": "tools.deployment"},
     {"source": "scripts/product-release.py", "component": "tools.packaging"},
     {"source": "scripts/render-build.sh", "component": "demo.tools"},
@@ -392,9 +336,9 @@
     {"source": "scripts/runtime_acceptance/common.py", "component": "tests"},
     {"source": "scripts/runtime_acceptance/managed_ps_loopback.py", "component": "tests"},
     {"source": "scripts/runtime_acceptance/run.py", "component": "tests"},
-    {"source": "scripts/static-ipv4-fault-helper.py", "component": "tools.qualification"},
-    {"source": "scripts/static-ipv4-fault-injection-lab.py", "component": "tools.qualification"},
-    {"source": "scripts/static-ipv4-fault-injection-repeatability.py", "component": "tools.qualification"},
+    {"source": "tools/qualification/static-ipv4-fault-helper.py", "component": "tools.qualification"},
+    {"source": "tools/qualification/static-ipv4-fault-injection-lab.py", "component": "tools.qualification"},
+    {"source": "tools/qualification/static-ipv4-fault-injection-repeatability.py", "component": "tools.qualification"},
     {"source": "scripts/swd_abi5_path2_readonly_preflight.py", "component": "tools.qualification"},
     {"source": "scripts/swpc-site-topology-bootstrap.py", "component": "tools.deployment"},
     {"source": "scripts/swpc-z2like-ppu-install.sh", "component": "tools.deployment"},
@@ -404,8 +348,6 @@
     {"source": "scripts/tests/test-ci-domain-boundaries.py", "component": "tests"},
     {"source": "scripts/tests/test-documentation-integrity.py", "component": "tests"},
     {"source": "scripts/tests/test-hil-a15-qemu.py", "component": "tests"},
-    {"source": "scripts/tests/test-icpn-stm32-governance-shadow.py", "component": "tests"},
-    {"source": "scripts/tests/test-icpn-stm32-metadata-replay-dispatch.py", "component": "tests"},
     {"source": "scripts/tests/test-icpn-stm32c0-stage-dispatch.py", "component": "tests"},
     {"source": "scripts/tests/test-local-ai-harness.sh", "component": "tests"},
     {"source": "scripts/tests/test-openocd-ps-architecture.py", "component": "tests"},
@@ -453,8 +395,8 @@
     {"source": "scripts/tests/test_plasma_trusted_z2_ci_artifact.py", "component": "tests"},
     {"source": "scripts/tests/test_plasma_vivado_host_build_contracts.py", "component": "tests"},
     {"source": "scripts/tests/test_swd_abi5_path2_readonly_preflight.py", "component": "tests"},
-    {"source": "scripts/virtual-ppu-network-lab.py", "component": "tools.qualification"},
-    {"source": "scripts/windows-control-station-installer-acceptance.py", "component": "tools.qualification"},
+    {"source": "tools/qualification/virtual-ppu-network-lab.py", "component": "tools.qualification"},
+    {"source": "tools/qualification/windows-control-station-installer-acceptance.py", "component": "tools.qualification"},
     {"source": "controller/packaging/tools/windows-control-station-msi.py", "component": "tools.packaging"},
     {"source": "scripts/z2-python-runtime.py", "component": "ppu.ps.install"},
     {"source": "scripts/z2/hil/abi5_openocd_dpidr/dpidr_tpl.py", "component": "tests"},
@@ -466,7 +408,7 @@
     {"source": "scripts/z2/hil/abi5_openocd_flash/flow_tpl.py", "component": "tests"},
     {"source": "scripts/z2/hil/abi5_openocd_flash/la_action.py", "component": "tests"},
     {"source": "scripts/z2/hil/abi5_openocd_flash/la_full.py", "component": "tests"},
-    {"source": "scripts/z2/plasma-path2-root-entry", "component": "ppu.ps.root"},
+    {"source": "ps/root/z2/plasma-path2-root-entry", "component": "ppu.ps.root"},
     {"source": "scripts/z2/plasma_iic_site_admission.py", "component": "ppu.ps.providers"},
     {"source": "scripts/z2/plasma_spi_site_admission.py", "component": "ppu.ps.providers"},
     {"source": "scripts/z2/plasma_opp_common_diag.py", "component": "tools.diagnostics"},
@@ -673,7 +615,10 @@
             ".github/workflows/python-tests.yml"
           ],
           "mode": "100755",
-          "removal": "RAO-4 only after all callers and signed Work Order path contracts are retired or migrated"
+          "removal": "RAO-4 only after all callers and signed Work Order path contracts are retired or migrated",
+          "retired": true,
+          "retirement_reason": "RAO M2-06 (Gate 1 2026-12-08): every repository caller (workflows, tests, docs, plasmactl) now invokes the canonical source; Replace-by-Default retires the operator-entry wrapper. External SWPC invocations NOT_VERIFIED; use the canonical path.",
+          "acceptance": "existing offline module tests and caller migration"
         },
         {
           "legacy": "scripts/plasma_path3_session_resume_probe.py",
@@ -721,7 +666,10 @@
             "docs/development/codex-cloud-environment.md",
             "docs/development/plasma-development-common.md"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "RAO M2-06 (Gate 1 2026-12-08): every repository caller (workflows, tests, docs, plasmactl) now invokes the canonical source; Replace-by-Default retires the operator-entry wrapper. External SWPC invocations NOT_VERIFIED; use the canonical path.",
+          "acceptance": "existing offline module tests and caller migration"
         },
         {
           "legacy": "scripts/codex-cloud-setup.sh",
@@ -735,7 +683,10 @@
             ".github/workflows/persistent-integration-host.yml",
             ".github/workflows/python-tests.yml"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "RAO M2-06 (Gate 1 2026-12-08): every repository caller (workflows, tests, docs, plasmactl) now invokes the canonical source; Replace-by-Default retires the operator-entry wrapper. External SWPC invocations NOT_VERIFIED; use the canonical path.",
+          "acceptance": "existing offline module tests and caller migration"
         },
         {
           "legacy": "scripts/codex-cloud-test.sh",
@@ -749,7 +700,10 @@
             ".github/workflows/persistent-integration-host.yml",
             ".github/workflows/python-tests.yml"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "RAO M2-06 (Gate 1 2026-12-08): every repository caller (workflows, tests, docs, plasmactl) now invokes the canonical source; Replace-by-Default retires the operator-entry wrapper. External SWPC invocations NOT_VERIFIED; use the canonical path.",
+          "acceptance": "existing offline module tests and caller migration"
         },
         {
           "legacy": "scripts/plasma-engineering-monitor.sh",
@@ -760,7 +714,10 @@
             "scripts/tests/test_plasma_engineering_monitor.py",
             ".github/workflows/plasma-engineering-runtime-dispatch.yml"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "RAO M2-06 (Gate 1 2026-12-08): every repository caller (workflows, tests, docs, plasmactl) now invokes the canonical source; Replace-by-Default retires the operator-entry wrapper. External SWPC invocations NOT_VERIFIED; use the canonical path.",
+          "acceptance": "existing offline module tests and caller migration"
         },
         {
           "legacy": "scripts/plasma_engineering_activity.py",
@@ -778,7 +735,7 @@
           "canonical": "tools/engineering/monitoring/plasma_engineering_monitor.py",
           "mode": "100644",
           "callers": [
-            "scripts/plasma-engineering-monitor.sh",
+            "tools/engineering/monitoring/plasma-engineering-monitor.sh",
             "docs/development/plasma-path3-direct-hardware-tools.md",
             "scripts/tests/test_plasma_engineering_monitor.py",
             ".github/workflows/plasma-engineering-runtime-dispatch.yml"
@@ -796,7 +753,10 @@
             ".github/workflows/plasma-codex-hardware-parity.yml",
             ".github/workflows/plasma-engineering-runtime-dispatch.yml"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "RAO M2-06 (Gate 1 2026-12-08): every repository caller (workflows, tests, docs, plasmactl) now invokes the canonical source; Replace-by-Default retires the operator-entry wrapper. External SWPC invocations NOT_VERIFIED; use the canonical path.",
+          "acceptance": "existing offline module tests and caller migration"
         },
         {
           "legacy": "scripts/plasma-codex-host-provision.sh",
@@ -805,7 +765,10 @@
           "callers": [
             ".github/workflows/plasma-codex-worker-provisioning.yml"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "RAO M2-06 (Gate 1 2026-12-08): every repository caller (workflows, tests, docs, plasmactl) now invokes the canonical source; Replace-by-Default retires the operator-entry wrapper. External SWPC invocations NOT_VERIFIED; use the canonical path.",
+          "acceptance": "existing offline module tests and caller migration"
         },
         {
           "legacy": "scripts/plasma-codex-worker-readiness.py",
@@ -862,7 +825,10 @@
             "scripts/tests/test_plasma_codex_device_permission_diagnostic.py",
             ".github/workflows/plasma-codex-device-permission-diagnostic.yml"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "RAO M2-06 (Gate 1 2026-12-08): every repository caller (workflows, tests, docs, plasmactl) now invokes the canonical source; Replace-by-Default retires the operator-entry wrapper. External SWPC invocations NOT_VERIFIED; use the canonical path.",
+          "acceptance": "existing offline module tests and caller migration"
         },
         {
           "legacy": "scripts/plasma-codex-z2-readiness-contract.py",
@@ -927,7 +893,10 @@
             "software/python/tests/test_plasma_engineering_hil.py",
             "utilities/plasmactl/tests/test_operations.py"
           ],
-          "removal": "RAO-4 only after caller and signed-path retirement"
+          "removal": "RAO-4 only after caller and signed-path retirement",
+          "retired": true,
+          "retirement_reason": "RAO M2-06 (Gate 1 2026-12-08): every repository caller (workflows, tests, docs, plasmactl) now invokes the canonical source; Replace-by-Default retires the operator-entry wrapper. External SWPC invocations NOT_VERIFIED; use the canonical path.",
+          "acceptance": "existing offline module tests and caller migration"
         }
       ],
       "deferred": [
@@ -1637,7 +1606,8 @@
           "kind": "compatibility",
           "constraint": "operator-entry",
           "reason": "Documented local AI CLI and benchmark README; current tests exercise both paths.",
-          "removal_boundary": "Migrate local developer/benchmark callers; confirm external invocations retired."
+          "removal_boundary": "Migrate local developer/benchmark callers; confirm external invocations retired.",
+          "superseded": "RAO M2-06 retired this compatibility entry; canonical source retained"
         },
         {
           "source": "scripts/plasma_path3_session_resume_probe.py",
@@ -1665,28 +1635,32 @@
           "kind": "compatibility",
           "constraint": "operator-entry",
           "reason": "Documented cloud maintenance command; canonical maintenance now calls canonical setup directly.",
-          "removal_boundary": "Retire documented external command after user/host caller migration."
+          "removal_boundary": "Retire documented external command after user/host caller migration.",
+          "superseded": "RAO M2-06 retired this compatibility entry; canonical source retained"
         },
         {
           "source": "scripts/codex-cloud-setup.sh",
           "kind": "compatibility",
           "constraint": "operator-entry",
           "reason": "Documented cloud setup command; persistent integration host workflow and cloud fixture rely on it.",
-          "removal_boundary": "Migrate operator and CI callers; confirm external setup automation retired."
+          "removal_boundary": "Migrate operator and CI callers; confirm external setup automation retired.",
+          "superseded": "RAO M2-06 retired this compatibility entry; canonical source retained"
         },
         {
           "source": "scripts/codex-cloud-test.sh",
           "kind": "compatibility",
           "constraint": "operator-entry",
           "reason": "Documented cloud test command with persistent integration and Python acceptance fixtures.",
-          "removal_boundary": "Migrate operator and CI callers; confirm external test automation retired."
+          "removal_boundary": "Migrate operator and CI callers; confirm external test automation retired.",
+          "superseded": "RAO M2-06 retired this compatibility entry; canonical source retained"
         },
         {
           "source": "scripts/plasma-engineering-monitor.sh",
           "kind": "compatibility",
           "constraint": "operator-entry",
           "reason": "Documented SSH/tmux monitoring command; existing monitor tests and runtime workflow reference it.",
-          "removal_boundary": "Migrate actual monitoring clients and trusted workflow, then retire the public entry."
+          "removal_boundary": "Migrate actual monitoring clients and trusted workflow, then retire the public entry.",
+          "superseded": "RAO M2-06 retired this compatibility entry; canonical source retained"
         },
         {
           "source": "scripts/plasma_engineering_activity.py",
@@ -1707,28 +1681,32 @@
           "kind": "compatibility",
           "constraint": "operator-entry",
           "reason": "Documented hardware-parity diagnostics and offline runtime contract references.",
-          "removal_boundary": "Migrate documented manual callers and safety fixture; no live hardware validation in RAO-4A."
+          "removal_boundary": "Migrate documented manual callers and safety fixture; no live hardware validation in RAO-4A.",
+          "superseded": "RAO M2-06 retired this compatibility entry; canonical source retained"
         },
         {
           "source": "scripts/plasma-codex-host-provision.sh",
           "kind": "compatibility",
           "constraint": "operator-entry",
           "reason": "Canonical help explicitly advertises scripts path for administrator --check/--apply; existing provisioning CI.",
-          "removal_boundary": "Migrate actual administrator procedure; no host provisioning authorized."
+          "removal_boundary": "Migrate actual administrator procedure; no host provisioning authorized.",
+          "superseded": "RAO M2-06 retired this compatibility entry; canonical source retained"
         },
         {
           "source": "scripts/plasma_codex_device_permission_diagnostic.py",
           "kind": "compatibility",
           "constraint": "operator-entry",
           "reason": "Documented device-permission diagnostic and dedicated offline contract.",
-          "removal_boundary": "Migrate documented operator path and confirm external callers before removal."
+          "removal_boundary": "Migrate documented operator path and confirm external callers before removal.",
+          "superseded": "RAO M2-06 retired this compatibility entry; canonical source retained"
         },
         {
           "source": "scripts/plasma_engineering_hil.py",
           "kind": "compatibility",
           "constraint": "unified-cli-entry",
           "reason": "utilities/plasmactl/src/plasma_cli/operations.py constructs helper next to scripts/plasmactl launcher; direct HIL docs and Path 2 scripts root.",
-          "removal_boundary": "Migrate Unified CLI and prove authorized existing direct callers no longer depend on old path."
+          "removal_boundary": "Migrate Unified CLI and prove authorized existing direct callers no longer depend on old path.",
+          "superseded": "RAO M2-06 retired this compatibility entry; canonical source retained"
         },
         {
           "source": "scripts/plasma_path2_persistent_lease.py",
@@ -1871,6 +1849,339 @@
           "removal_boundary": "Coordinate #1607/#1605/#1117 and current exact task/registry/security contracts before removal or relocation."
         }
       ]
+    },
+    "m2": {
+      "id": "RAO-M2",
+      "baseline_main": "0b1101fd2488d8a507e4f5c497cc3b1209b5aa55",
+      "scope": "Direct canonical moves (git rename, no compatibility wrapper) of non-shipping build, CI, Catalog, qualification and diagnostic tools, and of the PS control-plane sources into ps/{bootstrap,runtime,root,providers,utilities/install} (installed names stay flat; the Bootstrap installer resolves each to exactly one PS root); retirement of operator-entry wrappers. Path 2 dispatcher-admitted, kit-shipped, Engine-identity (including the Engine-pinned SWD Site Admission) and pinned Work Order sources are retained by explicit decision.",
+      "moves": [
+        {
+          "legacy": "scripts/ppu-board-profiles/pynq-z2-enrollment-button.json",
+          "canonical": "ps/bootstrap/ppu-board-profiles/pynq-z2-enrollment-button.json"
+        },
+        {
+          "legacy": "scripts/ppu-bootstrap-deployment.py",
+          "canonical": "ps/bootstrap/ppu-bootstrap-deployment.py"
+        },
+        {
+          "legacy": "scripts/ppu-bootstrap-installer.py",
+          "canonical": "ps/bootstrap/ppu-bootstrap-installer.py"
+        },
+        {
+          "legacy": "scripts/ppu-bootstrap-kit.py",
+          "canonical": "ps/bootstrap/ppu-bootstrap-kit.py"
+        },
+        {
+          "legacy": "scripts/ppu-bootstrap-service.py",
+          "canonical": "ps/bootstrap/ppu-bootstrap-service.py"
+        },
+        {
+          "legacy": "scripts/ppu-bootstrap.py",
+          "canonical": "ps/bootstrap/ppu-bootstrap.py"
+        },
+        {
+          "legacy": "scripts/ppu-bundle-install-policy.json",
+          "canonical": "ps/bootstrap/ppu-bundle-install-policy.json"
+        },
+        {
+          "legacy": "scripts/ppu-enroll.py",
+          "canonical": "ps/bootstrap/ppu-enroll.py"
+        },
+        {
+          "legacy": "scripts/ppu_controller.py",
+          "canonical": "ps/bootstrap/ppu_controller.py"
+        },
+        {
+          "legacy": "scripts/ppu_fpga_qualification.py",
+          "canonical": "ps/bootstrap/ppu_fpga_qualification.py"
+        },
+        {
+          "legacy": "scripts/ppu_local_enrollment.py",
+          "canonical": "ps/bootstrap/ppu_local_enrollment.py"
+        },
+        {
+          "legacy": "scripts/ppu_opf_reference_openocd.py",
+          "canonical": "ps/providers/ppu_opf_reference_openocd.py"
+        },
+        {
+          "legacy": "scripts/ppu_opf_site_session.py",
+          "canonical": "ps/providers/ppu_opf_site_session.py"
+        },
+        {
+          "legacy": "scripts/ppu-privileged-source-install.py",
+          "canonical": "ps/root/ppu-privileged-source-install.py"
+        },
+        {
+          "legacy": "scripts/ppu_privileged_source.py",
+          "canonical": "ps/root/ppu_privileged_source.py"
+        },
+        {
+          "legacy": "scripts/z2/plasma-path2-root-entry",
+          "canonical": "ps/root/z2/plasma-path2-root-entry"
+        },
+        {
+          "legacy": "scripts/ppu_asset_execution.py",
+          "canonical": "ps/runtime/ppu_asset_execution.py"
+        },
+        {
+          "legacy": "scripts/ppu_package_action.py",
+          "canonical": "ps/runtime/ppu_package_action.py"
+        },
+        {
+          "legacy": "scripts/ppu_package_entry.py",
+          "canonical": "ps/runtime/ppu_package_entry.py"
+        },
+        {
+          "legacy": "scripts/ppu_package_launcher.py",
+          "canonical": "ps/runtime/ppu_package_launcher.py"
+        },
+        {
+          "legacy": "scripts/ppu_package_unit_helper.py",
+          "canonical": "ps/runtime/ppu_package_unit_helper.py"
+        },
+        {
+          "legacy": "scripts/ppu_package_units.py",
+          "canonical": "ps/runtime/ppu_package_units.py"
+        },
+        {
+          "legacy": "scripts/ppu_site_adapter_abi5.py",
+          "canonical": "ps/runtime/ppu_site_adapter_abi5.py"
+        },
+        {
+          "legacy": "scripts/ppu_site_adapter_iic.py",
+          "canonical": "ps/runtime/ppu_site_adapter_iic.py"
+        },
+        {
+          "legacy": "scripts/ppu_site_adapter_spi.py",
+          "canonical": "ps/runtime/ppu_site_adapter_spi.py"
+        },
+        {
+          "legacy": "scripts/ppu_site_recovery.py",
+          "canonical": "ps/runtime/ppu_site_recovery.py"
+        },
+        {
+          "legacy": "scripts/ppu_site_worker.py",
+          "canonical": "ps/runtime/ppu_site_worker.py"
+        },
+        {
+          "legacy": "scripts/ppu_site_worker_service.py",
+          "canonical": "ps/runtime/ppu_site_worker_service.py"
+        },
+        {
+          "legacy": "scripts/ppu-z2-installer.py",
+          "canonical": "ps/utilities/install/ppu-z2-installer.py"
+        },
+        {
+          "legacy": "scripts/ppu_runtime_local_readiness.py",
+          "canonical": "ps/utilities/install/ppu_runtime_local_readiness.py"
+        },
+        {
+          "legacy": "scripts/ci/catalog-family-delta.py",
+          "canonical": "catalog/tools/catalog-family-delta.py"
+        },
+        {
+          "legacy": "scripts/device-catalog-backend-provenance.py",
+          "canonical": "catalog/tools/device-catalog-backend-provenance.py"
+        },
+        {
+          "legacy": "scripts/device-catalog-family-ci.py",
+          "canonical": "catalog/tools/device-catalog-family-ci.py"
+        },
+        {
+          "legacy": "scripts/ci/device-catalog-production-invariants.py",
+          "canonical": "catalog/tools/device-catalog-production-invariants.py"
+        },
+        {
+          "legacy": "scripts/ci/device-catalog-trigger-governance.py",
+          "canonical": "catalog/tools/device-catalog-trigger-governance.py"
+        },
+        {
+          "legacy": "scripts/ic-support-kl25-live.sh",
+          "canonical": "catalog/tools/ic-support-kl25-live.sh"
+        },
+        {
+          "legacy": "scripts/ci/icpn_stm32c0_stage_dispatch.py",
+          "canonical": "catalog/tools/icpn_stm32c0_stage_dispatch.py"
+        },
+        {
+          "legacy": "scripts/microchip-phase1-swpc-vault-handoff-v1.py",
+          "canonical": "catalog/tools/microchip-phase1-swpc-vault-handoff-v1.py"
+        },
+        {
+          "legacy": "scripts/ci/openocd-route-qualification.py",
+          "canonical": "catalog/tools/openocd-route-qualification.py"
+        },
+        {
+          "legacy": "scripts/ci/stm32f103_low_density_candidate.py",
+          "canonical": "catalog/tools/stm32f103_low_density_candidate.py"
+        },
+        {
+          "legacy": "scripts/ci/test-openocd-route-qualification.py",
+          "canonical": "catalog/tools/test-openocd-route-qualification.py"
+        },
+        {
+          "legacy": "scripts/ci/validate-engine-qualification-evidence.py",
+          "canonical": "catalog/tools/validate-engine-qualification-evidence.py"
+        },
+        {
+          "legacy": "scripts/ci/validate-icpn-catalog-admission-separation.py",
+          "canonical": "catalog/tools/validate-icpn-catalog-admission-separation.py"
+        },
+        {
+          "legacy": "scripts/build-native-bluepill-wordport.sh",
+          "canonical": "tools/build/native/build-native-bluepill-wordport.sh"
+        },
+        {
+          "legacy": "scripts/plasma_multi_protocol_host_build.py",
+          "canonical": "tools/build/pl/plasma_multi_protocol_host_build.py"
+        },
+        {
+          "legacy": "scripts/plasma_swd_host_build.py",
+          "canonical": "tools/build/pl/plasma_swd_host_build.py"
+        },
+        {
+          "legacy": "scripts/ci/component-artifact-cache.py",
+          "canonical": "tools/ci/component-artifact-cache.py"
+        },
+        {
+          "legacy": "scripts/ci/merged-validation-evidence.py",
+          "canonical": "tools/ci/merged-validation-evidence.py"
+        },
+        {
+          "legacy": "scripts/ci/ppu-network-trigger.py",
+          "canonical": "tools/ci/ppu-network-trigger.py"
+        },
+        {
+          "legacy": "scripts/ci/runtime-data-root-contract.py",
+          "canonical": "tools/ci/runtime-data-root-contract.py"
+        },
+        {
+          "legacy": "scripts/ci-environment-fingerprint.py",
+          "canonical": "tools/diagnostics/ci-environment-fingerprint.py"
+        },
+        {
+          "legacy": "scripts/controller-source-loc.py",
+          "canonical": "tools/diagnostics/controller-source-loc.py"
+        },
+        {
+          "legacy": "scripts/plasma_hil_timing.py",
+          "canonical": "tools/diagnostics/plasma_hil_timing.py"
+        },
+        {
+          "legacy": "scripts/ppu-bootstrap-preinstall-recovery.py",
+          "canonical": "tools/diagnostics/target/ppu-bootstrap-preinstall-recovery.py"
+        },
+        {
+          "legacy": "scripts/armv7-barrier-hil-a-contract.py",
+          "canonical": "tools/qualification/armv7-barrier-hil-a-contract.py"
+        },
+        {
+          "legacy": "scripts/armv7-barrier-hil-a1-hosted.sh",
+          "canonical": "tools/qualification/armv7-barrier-hil-a1-hosted.sh"
+        },
+        {
+          "legacy": "scripts/armv7-barrier-hil-a1.py",
+          "canonical": "tools/qualification/armv7-barrier-hil-a1.py"
+        },
+        {
+          "legacy": "scripts/control-station-runtime-acceptance.py",
+          "canonical": "tools/qualification/control-station-runtime-acceptance.py"
+        },
+        {
+          "legacy": "scripts/control-station-runtime-smoke.py",
+          "canonical": "tools/qualification/control-station-runtime-smoke.py"
+        },
+        {
+          "legacy": "scripts/macos-control-station-installer-acceptance.py",
+          "canonical": "tools/qualification/macos-control-station-installer-acceptance.py"
+        },
+        {
+          "legacy": "scripts/manager-network-commissioning-crash-injector.py",
+          "canonical": "tools/qualification/manager-network-commissioning-crash-injector.py"
+        },
+        {
+          "legacy": "scripts/persistent-integration-host-preflight.py",
+          "canonical": "tools/qualification/persistent-integration-host-preflight.py"
+        },
+        {
+          "legacy": "scripts/persistent-integration-host-readiness.py",
+          "canonical": "tools/qualification/persistent-integration-host-readiness.py"
+        },
+        {
+          "legacy": "scripts/persistent-integration-qualification-summary.py",
+          "canonical": "tools/qualification/persistent-integration-qualification-summary.py"
+        },
+        {
+          "legacy": "scripts/ppu-armv7-runtime-acceptance.py",
+          "canonical": "tools/qualification/ppu-armv7-runtime-acceptance.py"
+        },
+        {
+          "legacy": "scripts/ppu-network-phase1-acceptance.py",
+          "canonical": "tools/qualification/ppu-network-phase1-acceptance.py"
+        },
+        {
+          "legacy": "scripts/ppu-network-phase2-acceptance.py",
+          "canonical": "tools/qualification/ppu-network-phase2-acceptance.py"
+        },
+        {
+          "legacy": "scripts/private-ppu-evidence-verifier.py",
+          "canonical": "tools/qualification/private-ppu-evidence-verifier.py"
+        },
+        {
+          "legacy": "scripts/static-ipv4-fault-helper.py",
+          "canonical": "tools/qualification/static-ipv4-fault-helper.py"
+        },
+        {
+          "legacy": "scripts/static-ipv4-fault-injection-lab.py",
+          "canonical": "tools/qualification/static-ipv4-fault-injection-lab.py"
+        },
+        {
+          "legacy": "scripts/static-ipv4-fault-injection-repeatability.py",
+          "canonical": "tools/qualification/static-ipv4-fault-injection-repeatability.py"
+        },
+        {
+          "legacy": "scripts/virtual-ppu-network-lab.py",
+          "canonical": "tools/qualification/virtual-ppu-network-lab.py"
+        },
+        {
+          "legacy": "scripts/windows-control-station-installer-acceptance.py",
+          "canonical": "tools/qualification/windows-control-station-installer-acceptance.py"
+        }
+      ],
+      "retired_dormant_sources": {
+        "scripts/ci/icpn_stm32_governance_shadow.py": "M2-06: only executor .github/workflows/device-catalog-stm32-governance-shadow.yml was archived by CBO-1E (#1653); the shadow compared three workflows that were archived with it.",
+        "scripts/ci/icpn_stm32_metadata_replay_dispatch.py": "M2-06: only executor .github/workflows/device-catalog-stm32-metadata-replay-dispatch.yml was archived by CBO-1E (#1653).",
+        "scripts/tests/test-icpn-stm32-governance-shadow.py": "M2-06: contract test of the retired dormant shadow dispatcher; executed only by the archived workflow.",
+        "scripts/tests/test-icpn-stm32-metadata-replay-dispatch.py": "M2-06: contract test of the retired dormant replay dispatcher; executed only by the archived workflow."
+      },
+      "retained_control_plane_sources": {
+        "z2/plasma_swd_site_admission.py": "M2-DR-04: Engine inputs packaging.admission pins this path; Catalog qualification source locks pin the Engine inputs file.",
+        "z2/plasma_iic_site_admission.py": "M2-DR-04 closure: imports plasma_swd_site_admission as a sibling module.",
+        "z2/plasma_spi_site_admission.py": "M2-DR-04 closure: imports plasma_swd_site_admission as a sibling module.",
+        "ppu_asset_set.py": "M2-DR-05: imported by name by scripts/ppu_site_engine.py.",
+        "ppu_bootstrap_request_auth.py": "M2-DR-05: loaded as a sibling by the Host client scripts/ppu_deploy_api.py.",
+        "ppu_owner_authorization.py": "M2-DR-05: loaded as a sibling by the Host client scripts/ppu_deploy_api.py.",
+        "ppu_provider_contract.py": "M2-DR-05: imported by name by scripts/opf_platform_bundle_v3_build.py.",
+        "ppu_provider_options.py": "M2-DR-05: imported by name by scripts/opf_platform_bundle_v3_build.py.",
+        "ppu_site_engine.py": "M2-DR-05: imported by name by the Path 2 tool scripts/plasma_site2_admission_diagnose.py (M2-DR-03).",
+        "ppu_unified_deployment.py": "M2-DR-05: imported by name by the Path 2 tool scripts/plasma_program.py (M2-DR-03) and the Bundle v3 builders."
+      },
+      "pl_platforms": {
+        "decision": "M2-DR-01 (Owner-approved 2026-12-08): only platform-specific board, device, clock and pin configuration lives in a platform directory; RTL/IP, parameterized Vivado projects, simulation and verification stay shared.",
+        "selector": "pl/projects/multi-protocol-native/board_profiles.tcl",
+        "platforms": {
+          "pl/7010": {"device": "XC7Z010", "part": "xc7z010clg400-1", "target": "z7-lite", "profile": "pl/7010/constraints/board_profile.tcl"},
+          "pl/7020": {"device": "XC7Z020", "part": "xc7z020clg400-1", "target": "pynq-z2", "profile": "pl/7020/constraints/board_profile.tcl"}
+        },
+        "shared": ["pl/rtl", "pl/projects", "pl/verification", "pl/tests", "tools/build/pl"],
+        "retired_paths": ["pl/constraints/"]
+      },
+      "retained_in_scripts": {
+        "path2-dispatcher": "plasma_development_dispatch.py admits only (scripts|pl|software)/ operator scripts and imports plasma_vivado_host_build/plasma_program from scripts/; moving them changes Path 2 execution authority (Decision Register M2-DR-03).",
+        "engine-identity": "scripts/ci/inject-plasma-openocd5088-native.py path is hashed into Engine build_inputs_sha256, scripts/build-plasma-openocd.sh content (which calls scripts/openocd-runtime.py) is recipe_sha256, and the CPython cache key hashes scripts/build-z2-python-runtime.sh with scripts/z2-python-runtime.py; a move forces a rebuild and re-pin (M2-DR-04).",
+        "engineering-module-format": "plasma_wordport_program.py, plasma_ab_burn_in.py, bluepill-wordport-session.py and the OPP diagnostic kit pin scripts/ paths inside their deployed manifest formats.",
+        "immutable-work-order": "hil-a15-*, plasma_hil_a2_cpu_only.py and the Z2 login group are named by hil-a2-cpu-only-r1."
+      }
     }
   },
   "notes": "# RAO — repository ownership and final architecture contract\nThis manifest describes current source ownership within scripts/ and\ntools/engineering/. The original baseline_source_sha and migration batches\nare historical audit evidence, not a source-version allowlist.\nThe tracked inventory is validated against the checkout by Repository\ncontracts CI. Component destinations are proposals unless an actual canonical\nmapping establishes the move. Caller lists record known repository references,\nnot a complete dynamic or external SWPC caller graph.\n\nRAO-4A disposed all 51 original engineering migration subjects: 17 legacy\nwrappers retired, 19 necessary compatibility entrypoints retained, and 15\noriginal sources retained. There are 36 mapped canonical implementations.\nSee migration.rao4a for retention reasons and removal boundaries. These are\nbounded historical dispositions, not a target file count for future changes.\nRemove a retained entry only when its actual callers and source/authorization\ncontracts permit it; preserve historical evidence without reactivating retired\nbehavior. Keep exactly one mapped canonical implementation per migrated tool.\n\nOwnership is independent of authorization and shipping. Product-capable means\na source may ship, not that every member ships. Existing executable inventories\nown factory Bootstrap, Runtime, PS kit, Controller and Engine admission\ninputs. Controller wheelhouse is a dual-use source shipped as manager/prepare-venv.py.\nThe OPP diagnostic source kit remains separate. Existing CBO routing and\nprovenance contracts remain authoritative; this manifest is not a packager or\nnew CI routing/authorization system. No product install paths, Bundle v3,\nRoot policy, CLI or Path 2/3 authority changes are implied.\n\nPath 2 admits Python under scripts/, pl/, software/ and the scripts/plasmactl\nBash entrypoint; tools/ is not automatically admitted. Path 3 retains its\ntrusted main Dispatcher, exact candidate SHA, Work Order and sandbox/OS\npermissions. Do not widen authority or relocate trusted entrypoints merely for\ndirectory cleanup. External SWPC callers, dynamic dependency closure and\nphysical qualification remain NOT_VERIFIED/NOT_RUN in this source-only review.\nFuture ownership changes update this inventory and existing validation in the\nsame PR. No separate RAO framework, gate or permanent file-count requirement.",
@@ -1894,7 +2205,9 @@
   },
   "inventory_roots": [
     "scripts",
-    "tools/engineering",
+    "ps",
+    "tools",
+    "catalog/tools",
     "controller/packaging/tools",
     "controller/utilities/install",
     "demo/tools"

@@ -29,6 +29,7 @@ import pytest
 
 from .test_c3_rest_flash_cycle import Stack, run, short_tmp
 from .test_ppu_bundle_v3_packages_contract import ROOT
+from .ppu_control_plane_fixture import staged_control_plane
 
 CATALOG_MODULES = (
     "plasma_core.ic_support",
@@ -85,7 +86,7 @@ _PROBE = textwrap.dedent("""
 
 
 def _probe(blocked, modules):
-    roots = [str(ROOT / "software/python"), str(ROOT / "scripts")]
+    roots = [str(ROOT / "software/python"), str(staged_control_plane())]
     completed = subprocess.run(
         [sys.executable, "-I", "-c", _PROBE, json.dumps([list(blocked), list(modules), roots])],
         check=True, capture_output=True, text=True, timeout=120, cwd="/")

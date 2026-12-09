@@ -10,6 +10,7 @@ import importlib.util
 import json
 import sys
 from pathlib import Path
+from .ppu_control_plane_fixture import control_plane_or_script
 
 ROOT = Path(__file__).resolve().parents[3]
 OWNER_TOKEN = "owner-paired-console-credential-" + "q" * 16
@@ -17,7 +18,7 @@ MACHINE_ID = "0123456789abcdef0123456789abcdef"
 
 
 def _load(name: str, filename: str):
-    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / filename)
+    spec = importlib.util.spec_from_file_location(name, control_plane_or_script(filename))
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)

@@ -106,7 +106,13 @@ class Gate1CSafetyTests(unittest.TestCase):
                          "plasma-codex-la2016-direct.yml",
                          "plasma-codex-la2016-diagnose.yml"):
             self.assertNotIn(obsolete, {f.name for f in files})
-        self.assertGreaterEqual(len(files) + len(archived) - 1, 322)
+        # CBO-1E retirement preserves original YAML, but only live definitions
+        # belong to the security scanner. Account for archived originals without
+        # weakening exact active-file coverage or any exposure assertion.
+        lifecycle = sorted((ROOT / "docs/archive/ci-workflows/cbo-1e-2026-12-04").glob("*.yml"))
+        lifecycle += sorted((ROOT / "docs/archive/ci-workflows/cbo-1e-2026-12-04").glob("*.yaml"))
+        self.assertFalse({f.name for f in lifecycle} & {f.name for f in files})
+        self.assertGreaterEqual(len(files) + len(archived) + len(lifecycle) - 1, 322)
         report=gate.workflow_audit(WORKFLOWS)
         self.assertEqual(report["total"],len(files))
         self.assertEqual(report["scanned"],len(files))

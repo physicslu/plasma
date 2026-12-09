@@ -24,7 +24,7 @@ def load(path: Path, name: str):
 
 
 swd = load(PROJECT / "verify_hwh.py", "swd_hwh")
-script = load(ROOT / "scripts/plasma_swd_host_build.py", "swd_host_build")
+script = load(ROOT / "tools/build/pl/plasma_swd_host_build.py", "swd_host_build")
 
 
 # Host-only excerpt shaped like the actual routed Vivado datasheet; NOT live HW.
@@ -242,7 +242,7 @@ def test_artifact_requires_real_tcl_marker_and_records_no_hardware(tmp_path):
         "| TIMING-18 | Warning | Missing input or output delay | 6 |\\n")
     (reports / "datasheet_io.rpt").write_text(
         ROUTED_FPGA_IO_DATASHEET_FIXTURE, encoding="utf-8")
-    xdc = ROOT / "pl/constraints/pynq-z2/z2-swd-independent.xdc"
+    xdc = ROOT / "pl/7020/constraints/z2-swd-independent.xdc"
     sha = "a" * 40
     with pytest.raises(swd.SWDBuildDenied, match="SWD_BUILD_TCL_SIGNOFF_MARKER_MISSING"):
         swd.verify_artifacts(hwh=hwh, bit=bit, reports=reports,
@@ -375,7 +375,7 @@ def test_operator_entry_is_exact_source_pinned_and_no_root_workflow():
         script.validate_source("unverified")
     with pytest.raises(script.BuildRejected, match="SWD_SOURCE_PIN_MISMATCH"):
         script.validate_source("a" * 40)
-    body = (ROOT / "scripts/plasma_swd_host_build.py").read_text()
+    body = (ROOT / "tools/build/pl/plasma_swd_host_build.py").read_text()
     for forbidden in ("fpga_manager", "z2-root-operation",
                       "plasma_vivado_host_build", "sudo -S", "scp "):
         assert forbidden not in body.lower() or forbidden == "fpga_manager" and "No SSH" in body
@@ -383,7 +383,7 @@ def test_operator_entry_is_exact_source_pinned_and_no_root_workflow():
 
 
 def test_cloned_source_not_counted_as_hardware_build():
-    script_text = (ROOT / "scripts/plasma_swd_host_build.py").read_text()
+    script_text = (ROOT / "tools/build/pl/plasma_swd_host_build.py").read_text()
     assert "PREFLIGHT_ONLY_NOT_BUILD" in script_text
     assert "SWPC_HOST_BUILD_ARTIFACTS_VERIFY_REVIEW_REQUIRED" in script_text
     assert "SWD_VIVADO_BUILD_FAILED" in script_text

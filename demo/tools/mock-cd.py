@@ -27,7 +27,7 @@ WEB_DIR = ROOT / "controller" / "web"
 ARTIFACT_DIR = Path(os.environ.get("MOCK_CD_ARTIFACT_DIR", ROOT / "artifacts" / "mock-cd"))
 LOG_DIR = ARTIFACT_DIR / "logs"
 
-SCRIPTS_DIR = ROOT / "scripts"
+PPU_RUNTIME_TOOL = ROOT / "scripts" / "ppu-runtime.py"
 
 # One loopback address per Mock PPU: the Manager reaches a PPU Bootstrap at
 # the fixed ``<gateway host>:18081`` (plasma_manager.bootstrap), exactly as on
@@ -300,9 +300,19 @@ def dump_failure_logs() -> None:
 # Gateway. Nothing here is a Mock engine: this is fixture provisioning only.
 
 
+def control_plane(work: Path) -> Path:
+    """Stage the flat installed control-plane layout from ps/ once per run (RAO M2-01)."""
+    plane = work / "ppu-control-plane"
+    if not (plane / "control-plane-manifest.json").is_file():
+        subprocess.run([sys.executable, str(PPU_RUNTIME_TOOL), "control-plane",
+                        "--repo-root", str(ROOT), "--output-dir", str(plane)],
+                       check=True, stdout=subprocess.DEVNULL)
+    return plane
+
+
 def ppu_spec(work: Path, item: dict[str, Any], gateway_args: list[str] | None = None) -> Any:
     return mock_ppu.MockPPUSpec(
-        root=work / str(item["name"]), control_plane=SCRIPTS_DIR, alias=str(item["name"]),
+        root=work / str(item["name"]), control_plane=control_plane(work), alias=str(item["name"]),
         ppu_id=str(item["ppu_id"]), sites=int(item["sites"]), host=str(item["host"]),
         gateway_port=int(item["gateway_port"]), server_port=int(item["server_port"]),
         gateway_args=tuple(gateway_args or ()))

@@ -23,6 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+from .ppu_control_plane_fixture import control_plane_or_script, staged_control_plane
 
 ROOT = Path(__file__).resolve().parents[3]
 TX = "370e51bc99fa43329e974ee43a8fd319"
@@ -33,7 +34,7 @@ TOKEN = "p0-stdlib-controller-credential-0123456789abcdef"
 
 
 def _load(name: str, file_name: str):
-    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / file_name)
+    spec = importlib.util.spec_from_file_location(name, control_plane_or_script(file_name))
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
     spec.loader.exec_module(module)
@@ -97,8 +98,8 @@ def z2(tmp_path: Path):
     gateway = ThreadingHTTPServer(("127.0.0.1", 0), _gateway_handler(tmp_path / "adm.sock"))
     paths = service.ServicePaths(
         product_root=tmp_path / "product", state_root=tmp_path / "state", machine_id_path=machine,
-        bootstrap_script=ROOT / "scripts" / "ppu-bootstrap.py",
-        kit_tool=ROOT / "scripts" / "ppu-bootstrap-kit.py", admission_socket=tmp_path / "adm.sock",
+        bootstrap_script=staged_control_plane() / "ppu-bootstrap.py",
+        kit_tool=staged_control_plane() / "ppu-bootstrap-kit.py", admission_socket=tmp_path / "adm.sock",
         seal_dir=tmp_path / "seals", runtime_control_socket=tmp_path / "control.sock",
         reload_fence=tmp_path / "mmio.lock", button_profile=tmp_path / "none.json",
         site_recovery_script=tmp_path / "none.py", gateway_port=gateway.server_port)

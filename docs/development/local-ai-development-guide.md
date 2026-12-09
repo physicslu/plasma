@@ -135,20 +135,20 @@ DeepSeek Harness currently requires a credential entry for this custom provider 
 Terminal 1:
 
 ```bash
-scripts/local-ai-harness ollama
+tools/engineering/local-ai/local-ai-harness ollama
 ```
 
 Terminal 2:
 
 ```bash
-scripts/local-ai-harness warmup
-scripts/local-ai-harness harness
+tools/engineering/local-ai/local-ai-harness warmup
+tools/engineering/local-ai/local-ai-harness harness
 ```
 
 Diagnostics:
 
 ```bash
-scripts/local-ai-harness status
+tools/engineering/local-ai/local-ai-harness status
 ```
 
 The helper keeps Ollama in the foreground so transport and model-runner errors remain visible. `OLLAMA_KEEP_ALIVE=-1` keeps the large model resident during long Harness agent sessions, while `OLLAMA_NUM_PARALLEL=1` prevents two large Qwen contexts from competing for Apple unified memory. Large concurrent Harness missions should therefore be serialized for now.
@@ -164,9 +164,9 @@ The installed developer-preview CLI does not currently expose a stable documente
 Defaults can be overridden for one invocation without editing the script:
 
 ```bash
-PLASMA_LOCAL_AI_MODEL=<model> scripts/local-ai-harness warmup
-PLASMA_OLLAMA_URL=http://127.0.0.1:<port> scripts/local-ai-harness status
-PLASMA_HARNESS_PORT=<port> scripts/local-ai-harness harness
+PLASMA_LOCAL_AI_MODEL=<model> tools/engineering/local-ai/local-ai-harness warmup
+PLASMA_OLLAMA_URL=http://127.0.0.1:<port> tools/engineering/local-ai/local-ai-harness status
+PLASMA_HARNESS_PORT=<port> tools/engineering/local-ai/local-ai-harness harness
 ```
 
 Use the same URL and port overrides with `status` and `stop` that were used to launch the services. If the recorded process does not own the expected listening port, `stop` refuses to signal it and prints a manual inspection command.

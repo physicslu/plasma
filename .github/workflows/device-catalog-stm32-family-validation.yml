@@ -9,7 +9,7 @@ on:
     branches:
       - main
     paths:
-      - "scripts/device-catalog-family-ci.py"
+      - "catalog/tools/device-catalog-family-ci.py"
       - ".github/workflows/device-catalog-stm32-family-validation.yml"
       - ".github/workflows/device-catalog-stm32c0-stage-dispatch.yml"
       - "data/device-catalog/research/openocd-parts-canonical.csv"
@@ -34,7 +34,7 @@ on:
       - "data/device-catalog/research/evidence/stm32c0*/**"
   pull_request:
     paths:
-      - "scripts/device-catalog-family-ci.py"
+      - "catalog/tools/device-catalog-family-ci.py"
       - ".github/workflows/device-catalog-stm32-family-validation.yml"
       - ".github/workflows/device-catalog-stm32c0-stage-dispatch.yml"
       - "data/device-catalog/research/openocd-parts-canonical.csv"
@@ -81,7 +81,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Validate dispatcher invariants
-        run: python scripts/device-catalog-family-ci.py self-test
+        run: python catalog/tools/device-catalog-family-ci.py self-test
       - name: Detect affected STM32 families
         id: detect
         shell: bash
@@ -95,7 +95,7 @@ jobs:
             fi
           fi
 
-          matrix="$(python scripts/device-catalog-family-ci.py detect --base "$base" --head "$GITHUB_SHA")"
+          matrix="$(python catalog/tools/device-catalog-family-ci.py detect --base "$base" --head "$GITHUB_SHA")"
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
           count="$(python -c 'import json,sys; print(len(json.loads(sys.argv[1])["include"]))' "$matrix")"
@@ -121,4 +121,4 @@ jobs:
         with:
           python-version: "3.12"
       - name: Validate ${{ matrix.family }} deterministic family profile
-        run: python scripts/device-catalog-family-ci.py run --family "${{ matrix.family }}"
+        run: python catalog/tools/device-catalog-family-ci.py run --family "${{ matrix.family }}"

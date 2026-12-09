@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-helper="${1:-$repo/scripts/local-ai-harness}"
+helper="${1:-$repo/tools/engineering/local-ai/local-ai-harness}"
 temporary="$(mktemp -d)"
 sleep_pid=""
 cleanup() {
@@ -23,7 +23,7 @@ fail() {
 }
 
 help_output="$("$helper" --help)"
-grep -Fq 'scripts/local-ai-harness <command>' <<<"$help_output" || fail 'help lacks usage'
+grep -Fq 'tools/engineering/local-ai/local-ai-harness <command>' <<<"$help_output" || fail 'help lacks usage'
 grep -Fq 'PLASMA_LOCAL_AI_MODEL' <<<"$help_output" || fail 'help lacks model override'
 
 status_output="$(cd "$temporary" && PATH=/usr/bin:/bin PLASMA_HARNESS_PORT=3099 "$helper" status)"

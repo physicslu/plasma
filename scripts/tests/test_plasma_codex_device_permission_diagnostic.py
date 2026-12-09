@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "tools/engineering/diagnostics"))
 import plasma_codex_device_permission_diagnostic as diag
 
 
@@ -154,7 +154,7 @@ class DiagnosticContracts(unittest.TestCase):
         self.assertIn("needs: authorize",wf)
         self.assertIn("persist-credentials: false",wf)
         self.assertIn("scripts/tests/test_plasma_codex_device_permission_diagnostic.py",wf)
-        self.assertIn("scripts/plasma_codex_device_permission_diagnostic.py --output",wf)
+        self.assertIn("tools/engineering/diagnostics/plasma_codex_device_permission_diagnostic.py --output",wf)
         self.assertNotIn("codex exec",wf)
         self.assertNotIn("codex --",wf)
         self.assertNotIn("sudo ",wf)

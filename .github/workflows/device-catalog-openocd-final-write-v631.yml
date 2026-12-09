@@ -45,5 +45,5 @@ jobs:
           python data/device-catalog/research/validate_stm32g4_layer1_publication_v21.py
       - name: Validate current catalog invariants
         run: |
-          python scripts/ci/device-catalog-production-invariants.py
+          python catalog/tools/device-catalog-production-invariants.py
           python data/ic-support/test_coverage_inventory.py

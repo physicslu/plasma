@@ -7,7 +7,7 @@ on:
       - 'docs/architecture/device-support-validation.md'
       - 'docs/architecture/ic-selector.md'
       - 'docs/architecture/icpn-catalog-admission-policy.json'
-      - 'scripts/ci/validate-icpn-catalog-admission-separation.py'
+      - 'catalog/tools/validate-icpn-catalog-admission-separation.py'
       - '.github/workflows/icpn-catalog-admission-separation-validation.yml'
   push:
     branches: [main]
@@ -16,7 +16,7 @@ on:
       - 'docs/architecture/device-support-validation.md'
       - 'docs/architecture/ic-selector.md'
       - 'docs/architecture/icpn-catalog-admission-policy.json'
-      - 'scripts/ci/validate-icpn-catalog-admission-separation.py'
+      - 'catalog/tools/validate-icpn-catalog-admission-separation.py'
       - '.github/workflows/icpn-catalog-admission-separation-validation.yml'
 
 concurrency:
@@ -36,4 +36,4 @@ jobs:
         with:
           python-version: '3.12'
       - name: Validate ICPN catalog admission separation invariant
-        run: python scripts/ci/validate-icpn-catalog-admission-separation.py
+        run: python catalog/tools/validate-icpn-catalog-admission-separation.py

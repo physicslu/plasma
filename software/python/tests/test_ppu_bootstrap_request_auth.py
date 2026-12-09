@@ -34,12 +34,13 @@ from plasma_manager.registry import PPURegistryStore
 from plasma_manager.verified_bootstrap import VerifiedManagerBootstrapCoordinator
 
 from .ppu_controller_fixture import clear_controller, seed_controller
+from .ppu_control_plane_fixture import control_plane_or_script, staged_control_plane
 
 ROOT = Path(__file__).resolve().parents[3]
 
 
 def _load(name: str, file_name: str):
-    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / file_name)
+    spec = importlib.util.spec_from_file_location(name, control_plane_or_script(file_name))
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
@@ -144,8 +145,8 @@ def ppu(tmp_path: Path):
     paths = service.ServicePaths(
         product_root=tmp_path / "product", state_root=tmp_path / "state",
         machine_id_path=machine_id,
-        bootstrap_script=ROOT / "scripts" / "ppu-bootstrap.py",
-        kit_tool=ROOT / "scripts" / "ppu-bootstrap-kit.py",
+        bootstrap_script=staged_control_plane() / "ppu-bootstrap.py",
+        kit_tool=staged_control_plane() / "ppu-bootstrap-kit.py",
     )
     seed_controller(paths.state_root, TOKEN)
     server = service.BootstrapHTTPServer(("127.0.0.1", 0), paths=paths, base_module=bootstrap)

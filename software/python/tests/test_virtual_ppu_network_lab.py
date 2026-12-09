@@ -5,7 +5,7 @@ from pathlib import Path
 
 
 REPO = Path(__file__).resolve().parents[3]
-SCRIPT = REPO / "scripts/virtual-ppu-network-lab.py"
+SCRIPT = REPO / "tools/qualification/virtual-ppu-network-lab.py"
 
 
 def _load_lab():

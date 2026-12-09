@@ -24,6 +24,7 @@ from plasma_server.runtime_control import RuntimeControlServer
 from plasma_web.runtime_activation import RuntimeActivationError, SiteRuntimeActivationController, desired_runtime_revision
 from plasma_web.runtime_activation_helper import RuntimeActivationExecutor, RuntimeActivationHelperError
 from tests.helpers import cid, make_config
+from .ppu_control_plane_fixture import staged_control_plane
 
 
 def config(tmp_path: Path) -> PlasmaConfig:
@@ -684,7 +685,7 @@ def test_p4_asset_pin_uses_configured_runtime_root_not_host_path(tmp_path):
     product_root = tmp_path / "different-ppu-root"
     PackageActionRuntime(
         manager,
-        control_plane=Path(__file__).resolve().parents[3] / "scripts",
+        control_plane=staged_control_plane(),
         product_root=product_root,
         state_root=tmp_path / "state",
         owner_credential=None,
@@ -899,7 +900,7 @@ def test_narrow_helper_does_not_accept_arbitrary_service(tmp_path: Path) -> None
 
 
 def _asset_helper():
-    source = Path(__file__).resolve().parents[3] / "scripts" / "ppu_asset_set.py"
+    source = Path(__file__).resolve().parents[3] / "scripts/ppu_asset_set.py"
     spec = importlib.util.spec_from_file_location("plasma_asset_quiesce_runtime_gate1", source)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -1101,7 +1102,7 @@ def _standalone_deployment_module(tmp_path: Path):
     kit_scripts = tmp_path / "kit-scripts"
     kit_scripts.mkdir()
     target = kit_scripts / "ppu-bootstrap-deployment.py"
-    shutil.copyfile(Path(__file__).resolve().parents[3] / "scripts" / "ppu-bootstrap-deployment.py", target)
+    shutil.copyfile(Path(__file__).resolve().parents[3] / "ps/bootstrap/ppu-bootstrap-deployment.py", target)
     spec = importlib.util.spec_from_file_location("plasma_kit_standalone_deployment", target)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)

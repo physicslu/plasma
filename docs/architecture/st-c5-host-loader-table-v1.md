@@ -18,7 +18,7 @@ The 139 matches are **not** runtime candidates to execute: loader files are not 
 
 ```bash
 python -m pip install -e software/python
-python scripts/ci/device-catalog-production-invariants.py
+python catalog/tools/device-catalog-production-invariants.py
 python -m unittest discover -s software/python/tests -p 'test_c5_host_loader_guard_v1.py' -v
 tclsh software/python/tests/fixtures/c5_stldr_array_lookup_v1.tcl
 ```

@@ -30,7 +30,7 @@ foreach source $rtl_sources {
 }
 add_files -norecurse $rtl_sources
 set_property file_type SystemVerilog [get_files -of_objects [get_filesets sources_1] *.sv]
-set xdc [file join $pl_dir constraints pynq-z2 z2-mpe-dual-swd.xdc]
+set xdc [file join $pl_dir 7020 constraints z2-mpe-dual-swd.xdc]
 if {![file isfile $xdc]} {error "MPE_BOARD_XDC_MISSING"}
 add_files -fileset constrs_1 -norecurse $xdc
 set_property used_in_synthesis true [get_files $xdc]
