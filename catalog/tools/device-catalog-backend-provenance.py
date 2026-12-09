@@ -8,9 +8,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "software/python"))
+sys.path[:0] = [str(ROOT), str(ROOT / "software/python")]
 
-from plasma_web.backend_provenance import audit_snapshot, load_source_authorities  # noqa: E402
+from catalog.qualification.backend_provenance import audit_snapshot, load_source_authorities  # noqa: E402
 from plasma_web.device_catalog import DeviceCatalog, DeviceCatalogIntegrityError, default_catalog_manifest_path  # noqa: E402
 
 

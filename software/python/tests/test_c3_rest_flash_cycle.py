@@ -35,7 +35,7 @@ from plasma_client.client import PlasmaClient
 from plasma_core.config import PlasmaConfig, ServerConfig, SiteConfig
 from plasma_core.enums import Operation
 from plasma_core.errors import PlasmaError
-from plasma_core.ic_support import get_default_ic_support_resolver
+from plasma_web.device_catalog import get_default_device_catalog
 from plasma_core.models import JOB_ID_PATTERN, JobRequest, new_job_id
 from plasma_interfaces.openocd import OpenOCDInterface
 from plasma_interfaces.site_worker_c3 import SiteWorkerRefused, run_job_operations
@@ -938,7 +938,7 @@ def test_rest_job_without_any_target_is_refused_before_execution():
 def test_rest_bundle_flash_without_registered_icpn():
     """The selected, verified Bundle supplies the profile, not repository IC Support."""
     unknown = "VENDOR-NEW-PART-A"
-    assert get_default_ic_support_resolver().resolve_exact(unknown) is None
+    assert get_default_device_catalog().search_with_total(unknown, limit=1, offset=0)[1] == 0
 
     async def scenario():
         with short_tmp() as directory:

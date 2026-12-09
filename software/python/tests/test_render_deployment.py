@@ -128,12 +128,12 @@ class RenderDeploymentContractTests(unittest.TestCase):
         self.assertIn('PLASMA_PUBLIC_MOCK_DEMO="1"', script)
         self.assertIn('HOST="0.0.0.0"', script)
         self.assertIn('node "${console_root}/server.js"', script)
-        self.assertIn('export PLASMA_CATALOG_PRODUCT_ONLY=1', script)
+        self.assertNotIn('PLASMA_CATALOG_PRODUCT_ONLY', script)  # Product is unconditionally product-only
         self.assertIn('seed_product_snapshot(', script)
         self.assertIn('read_product_snapshot(expected_revision=revision)', script)
         self.assertIn('unset PLASMA_DEVICE_CATALOG_MANIFEST PLASMA_IC_SUPPORT_ROOT PLASMA_RUNTIME_EVIDENCE_ROOT', script)
         self.assertNotIn('import_verified_manifest(', script)
-        self.assertNotIn('python -m plasma_core.ic_support --summary', script)
+        self.assertNotIn('python -m catalog.research.ic_support --summary', script)
         self.assertIn('/api/devices/search?q=STM32F103C8T6&limit=1', script)
         # PR-C2: the Selector contract is proven on the Manager, not the PPU Gateway.
         self.assertIn("[render-start] Manager Device Selector did not become ready", script)

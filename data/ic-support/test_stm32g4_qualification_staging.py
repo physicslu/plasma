@@ -8,9 +8,9 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT / path) for path in ("software/python", "controller/storage/src", "software/mock/src")]
+sys.path[:0] = [str(ROOT / path) for path in (".", "software/python", "controller/storage/src", "software/mock/src")]
 from plasma_web.device_catalog import DeviceCatalogIntegrityError, get_default_device_catalog
-from plasma_web.stm32g4_qualification import (
+from catalog.qualification.stm32g4_qualification import (
     Stm32G4QualificationProvider, PACKET, CATALOG, ENGINE, ARTIFACTS, VENDOR, flash_geometry,
 )
 
