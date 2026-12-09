@@ -210,6 +210,25 @@ def test_challenge_names_this_device_and_status_reports_scheme(ppu):
     assert auth.RESPONSE_HEADER not in headers  # anonymous read carries no proof
 
 
+def test_platform_inventory_is_served_only_on_a_maced_status_read(ppu):
+    """DEP-B: an anonymous status never carries a Platform Inventory a client
+    could mistake for this paired device's own observation."""
+    server, _paths = ppu
+    status, raw, _headers = _http(server.server_port, "GET", "/v1/status")
+    assert status == 200 and json.loads(raw)["inventory"] is None
+    status, raw, headers, _header, context = _signed(server.server_port, "GET", "/v1/status", None)
+    assert status == 200, raw
+    auth.verify_response(credential=TOKEN, context=context, status=status, body=raw,
+                         header=headers.get(auth.RESPONSE_HEADER))
+    inventory = json.loads(raw)["inventory"]
+    assert inventory["schema"] == "plasma.ppu.platform-inventory.v1"
+    by_id = {item["id"]: item for item in inventory["components"]}
+    # A factory PPU without Runtime: nothing is claimed installed or qualified.
+    assert by_id["runtime-release"]["installed"] is False
+    assert all(item["qualification"] == "NOT_VERIFIED" for item in inventory["components"])
+    assert inventory["hardware"]["sites"]["physically_installed"] == "UNKNOWN"
+
+
 def test_authenticated_upload_succeeds_with_response_proof(ppu):
     server, paths = ppu
     status, raw, headers, _header, context = _signed(server.server_port, "POST", "/v1/uploads", UPLOAD)

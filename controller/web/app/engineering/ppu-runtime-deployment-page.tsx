@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { observeManagerEvents } from "../manager-events";
 import type { FleetPPUView, FleetWebPayload } from "../fleet/fleet-contract";
 import {
   getManagerFleet,
@@ -41,30 +42,50 @@ export default function PpuRuntimeDeploymentPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [nextRegistry, nextFleet] = await Promise.all([
-        getManagerRegistry(),
-        getManagerFleet().catch(() => null),
+  const readInFlight = useRef<Promise<void> | null>(null);
+  const refresh = useCallback((quiet = false): Promise<void> => {
+    if (readInFlight.current) return readInFlight.current;
+    if (!quiet) setLoading(true);
+    const read = (async () => {
+      const [registryResult, fleetResult] = await Promise.allSettled([
+        getManagerRegistry(), getManagerFleet(),
       ]);
-      setRegistry(nextRegistry);
-      setFleet(nextFleet);
-      setSelectedAlias(current => {
-        const aliases = nextRegistry.ppus.map(entry => entry.alias).filter((value): value is string => Boolean(value));
-        return current && aliases.includes(current) ? current : aliases[0] ?? "";
-      });
-      setError(null);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Manager registry unavailable");
-    } finally {
-      setLoading(false);
-    }
+      if (registryResult.status === "fulfilled") {
+        const nextRegistry = registryResult.value;
+        setRegistry(nextRegistry);
+        setSelectedAlias(current => {
+          const aliases = nextRegistry.ppus.map(entry => entry.alias).filter((value): value is string => Boolean(value));
+          return current && aliases.includes(current) ? current : aliases[0] ?? "";
+        });
+      }
+      // A failed read cannot keep granting trusted idle from an old snapshot.
+      setFleet(fleetResult.status === "fulfilled" && registryResult.status === "fulfilled" ? fleetResult.value : null);
+      const failure = registryResult.status === "rejected" ? registryResult.reason
+        : fleetResult.status === "rejected" ? fleetResult.reason : null;
+      setError(failure ? (failure instanceof Error ? failure.message : "Manager observation unavailable") : null);
+      if (!quiet) setLoading(false);
+    })();
+    readInFlight.current = read;
+    void read.finally(() => {
+      if (readInFlight.current === read) readInFlight.current = null;
+    });
+    return read;
   }, []);
 
   useEffect(() => {
-    const initial = window.setTimeout(() => { void refresh(); }, 0);
-    return () => window.clearTimeout(initial);
+    const controller = new AbortController();
+    let first = true;
+    const initial = window.setTimeout(() => {
+      void observeManagerEvents(["fleet"], 2500, async () => {
+        const quiet = !first;
+        first = false;
+        await refresh(quiet);
+      }, controller.signal);
+    }, 0);
+    return () => {
+      window.clearTimeout(initial);
+      controller.abort();
+    };
   }, [refresh]);
 
   const selectedEntry = useMemo(
@@ -120,6 +141,7 @@ export default function PpuRuntimeDeploymentPage() {
           entry={selectedEntry}
           hasActiveExecution={busy}
           hasTrustedIdleObservation={trustedIdle}
+          onRegistryChanged={() => refresh(true)}
         />
       ) : (
         <section className="ppuSiteCard ppuEmptyRegistry">

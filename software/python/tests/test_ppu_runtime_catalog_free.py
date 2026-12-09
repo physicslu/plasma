@@ -32,8 +32,7 @@ from .test_ppu_bundle_v3_packages_contract import ROOT
 from .ppu_control_plane_fixture import staged_control_plane
 
 CATALOG_MODULES = (
-    "plasma_core.ic_support",
-    "plasma_core.manufacturer_device_basic",
+    "catalog",  # the whole Research package
     "plasma_web",
     "plasma_interfaces.compiler_registry",
     "plasma_interfaces.openocd_plan",
@@ -50,12 +49,11 @@ RUNTIME_EXECUTION_MODULES = (
     "ppu_asset_set", "ppu_asset_execution", "ppu_unified_deployment", "ppu_provider_contract",
     "ppu_package_entry", "ppu_package_launcher", "ppu_package_unit_helper",
 )
+# Product Catalog getters a Runtime module could still reach in-process.
+# Research getters are not importable from Product code at all (the
+# subprocess blocker above proves Runtime never attempts the package).
 CATALOG_GETTER_MODULES = (
-    "plasma_core.ic_support", "plasma_core.manufacturer_device_basic",
-    "plasma_web.device_catalog", "plasma_web.programming_qualification",
-    "plasma_web.openocd_software_qualification", "plasma_web.backend_candidate_registry",
-    "plasma_web.openocd_provider_registry", "plasma_web.nxp_kl25_qualification",
-    "plasma_web.nxp_manufacturer_device_evidence",
+    "plasma_web.device_catalog",
 )
 NON_CATALOG_ICPN = "ACME-NOCAT-0001"
 CATALOG_KNOWN_ICPN = "STM32F103C8T6"
@@ -100,7 +98,8 @@ def test_runtime_execution_modules_import_without_any_catalog_module_or_data():
 
 
 def test_catalog_blocker_is_effective_negative_control():
-    report = _probe(CATALOG_MODULES, ("plasma_core.ic_support", "plasma_web.device_catalog"))
+    report = _probe(CATALOG_MODULES, ("catalog.research.ic_support", "catalog.qualification.programming_qualification",
+                                      "plasma_web.device_catalog"))
     assert all(v.startswith("ImportError: CATALOG_BLOCKED:") for v in report["imports"].values())
 
 

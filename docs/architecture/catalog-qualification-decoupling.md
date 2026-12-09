@@ -74,3 +74,7 @@ source-only admission of additional ICs or a measured runner-minute
 comparison. Phase B must resolve remaining shared Registry code/data
 coupling before generic L2 source changes can safely avoid product CI.
 No Gate 2 merge or execution authorization is implied.
+
+## CIDA-B — Research–Product physical decoupling
+
+Research and Qualification sources moved from the Product distribution to `catalog/`; see [research-product-decoupling.md](research-product-decoupling.md).

@@ -49,6 +49,7 @@
 - **Plan** · `Gate 1` · `Draft PR #1528` · `Host-only` — [OPP FPGA Register Map v1](architecture/opp-fpga-register-map-v1.md)：全新 Common ABI、四組獨立 SWD Site 位址預留；尚未完成 AXI/C Driver/RTL HIL，不能視為已部署硬體。
 
 - **Plan** · `Gate 1` · `Draft PR #1672` · `Host-only` — [Catalog / Qualification Decoupling](architecture/catalog-qualification-decoupling.md)：Family Source Lock、歷史資料隔離、Delta CI 與逐筆 Catalog Projection Parity；不變更燒錄 Runtime 或既有資格。
+- **Plan** · `Gate 1` · `Draft PR` · `Host-only` — [Research–Product Decoupling (CIDA-B)](architecture/research-product-decoupling.md)：Research／Qualification 實體移至 `catalog/`，Product 只消費驗證過的 Product Catalog Artifact；不變更 Runtime、Schema、Catalog Level 或 Qualification Policy。
 
 ## Architecture Decision Records
 
@@ -59,7 +60,7 @@
 - **Current** — [ADR-0001: PYNQ System Python 與 Plasma PPU Runtime 分離](adr/0001-pynq-system-python-plasma-runtime-separation.md)：PYNQ owns System Python；Plasma owns an isolated, Plasma-qualified Python runtime。Bundled Python 是偏好的產品方向，但必須先完成 ARMv7/PYNQ 實機 qualification。
 - **Current** — [ADR-0002: IC Discovery、Catalog Level 與 Catalog 可見性統一政策](adr/0002-openocd-software-qualified-catalog-visibility.md)：所有 Manufacturer 使用 L0 `DISCOVERED` → L1 `PROGRAMMING_CANDIDATE` → L2 `PROGRAMMABLE` → L3 `PLASMA_VERIFIED`；L0 是 Internal Research Registry、一般 IC Selector 對客戶顯示 L1–L3 並提供 Level Filter、Job Picker 維持 L2/L3，L3 表示至少一組版本化 PLASMA configuration 已 HIL PASS。Active API/runtime 不保留 `phase1_*`／`phase2_*`／`phase3_*` 欄位。
 - **Historical** · `superseded by ADR-0004` — [ADR-0003: Runtime FPGA Driver 與固定映像候選責任邊界](adr/0003-runtime-fpga-driver-reconfiguration-boundary.md)：UIO-first Driver 選型候選、單一 PPU FPGA Configuration Owner、Linux 無須 Reboot 的 Bitstream 切換；尚待 Z2 Kernel／UIO／Bridge 證據，不是 Accepted Contract。
-- **Current** — [ADR-0004: FPGA Image lifecycle and programming-flow loading](adr/0004-fpga-image-lifecycle-and-job-driven-loading.md)：Image＋Manifest 配對、Keep Loaded、Golden 僅於明確選擇或故障時還原；Console 決定 FPGA Package 傳送，進入燒錄流程時由 PS FPGA Hardware Manager 載入所需 bitstream（尚未實作）。
+- **Current** — [ADR-0004: FPGA Image lifecycle and programming-flow loading](adr/0004-fpga-image-lifecycle-and-job-driven-loading.md)：Image＋Manifest 配對、Keep Loaded、Golden 僅於明確選擇或故障時還原；Console 決定 FPGA Package 傳送，進入燒錄流程時由 PS FPGA Hardware Manager 載入所需 bitstream（DEP-B 已 Host-only 實作；實體切換 NOT_RUN）。
 
 - **Plan** · `PR #1189 pending` — [ADR-0004: 新 FPGA Project 與 Path 2 operator-cli 標準](adr/0004-project-isolated-fpga-build-path2-operator-cli.md)：新 FPGA Image 與 Board target 各自擁有獨立、可重現的 Vivado Project；SWPC 正式 Host Build 透過 SHA-pinned Path 2 `operator-cli`；Build 不是部署。
 - **Historical** · `superseded by ADR-0006` — [ADR-0005: 獨立 SWD IP 與原 SWD Debug Bitbang 提案](adr/0005-independent-swd-ip-guarded-bitbang.md)：僅供歷史決策追溯。

@@ -241,18 +241,11 @@ def main() -> None:
             "--engineering-mock-root", str(work / "engineering-mock"),
             "--engineering-mock-profile", str(ci_mock_profile),
         ]}
-        # Provision an isolated, qualified SQLite revision for the Mock CD
-        # Manager, not via a live Selector fallback. PPU gateways remain
-        # Catalog-free and use only their own execution authority.
+        # Seed an isolated Manager database from the verified Product Catalog
+        # artifact (PLASMA_PRODUCT_CATALOG_DIR); never rebuild research qualification.
+        # PPU gateways remain Catalog-free and use only their own authority.
         sys.path.insert(0, str(cd.PYTHON_DIR))
-        from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository
-        from plasma_web.device_catalog import default_catalog_manifest_path
-        from plasma_web.programming_qualification import get_default_programming_qualification_registry
-        catalog_database = work / "catalog.sqlite3"
-        CatalogSqliteShadowRepository(catalog_database).import_verified_manifest(
-            default_catalog_manifest_path(),
-            qualification_registry=get_default_programming_qualification_registry(),
-        )
+        catalog_database = cd.profile_catalog(work)
         cd.start_manager(work, processes,
                          extra_env={"PLASMA_CATALOG_SQLITE_DB": str(catalog_database)})
         specs = cd.start_managed_ppus(work, processes, gateway_extra=gateway_extra)

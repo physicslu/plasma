@@ -47,8 +47,10 @@ class STM32F2Phase43GAdmissionTests(unittest.TestCase):
             writer.writerows(rows)
 
     def _historical_canonical(self, path: Path) -> None:
-        with DEFAULT_CANONICAL.open(newline="", encoding="utf-8") as handle:
-            rows = [row for row in csv.DictReader(handle) if row["icpn"] in self.phase43d_icpns]
+        rows = sorted(
+            (item["proposed_canonical_row"] for item in self.phase43d_plan["candidates"]),
+            key=lambda row: (row["manufacturer"], row["base_device"], row["icpn"]),
+        )
         self.assertEqual({row["icpn"] for row in rows}, self.phase43d_icpns)
         self.assertEqual(len(rows), 9)
         self._write_rows(path, rows)

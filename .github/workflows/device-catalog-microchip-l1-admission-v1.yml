@@ -10,14 +10,14 @@ on:
       - 'data/device-catalog/research/microchip-pic32mx-893-commercial-l1-v1.csv'
       - 'data/device-catalog/research/microchip-pic32mx-85-devid-route-v1.json'
       - 'data/device-catalog/research/microchip-openocd-first-source-lock-v1.json'
-      - 'software/python/plasma_web/route_evidence_admission.py'
-      - 'software/python/plasma_web/microchip_saml1x_route_evidence.py'
-      - 'software/python/plasma_web/microchip_pic32mx_route_evidence.py'
-      - 'software/python/plasma_web/microchip_phase1_admission_guard.py'
-      - 'software/python/tests/test_microchip_pic32mx_893_l1_admission.py'
-      - 'software/python/tests/test_microchip_saml1x_route_evidence.py'
-      - 'software/python/plasma_web/programming_qualification.py'
-      - 'software/python/tests/test_route_evidence_admission.py'
+      - 'catalog/qualification/route_evidence_admission.py'
+      - 'catalog/qualification/microchip_saml1x_route_evidence.py'
+      - 'catalog/qualification/microchip_pic32mx_route_evidence.py'
+      - 'catalog/qualification/microchip_phase1_admission_guard.py'
+      - 'catalog/tests/test_microchip_pic32mx_893_l1_admission.py'
+      - 'catalog/tests/test_microchip_saml1x_route_evidence.py'
+      - 'catalog/qualification/programming_qualification.py'
+      - 'catalog/tests/test_route_evidence_admission.py'
       - '.github/workflows/device-catalog-microchip-l1-admission-v1.yml'
   workflow_dispatch:
 
@@ -51,7 +51,7 @@ jobs:
                 required=false
                 while IFS= read -r path; do
                   case "$path" in
-                    software/python/tests/test_route_evidence_admission.py|software/python/tests/test_microchip_pic32mx_893_l1_admission.py|software/python/tests/test_microchip_saml1x_route_evidence.py) ;;
+                    catalog/tests/test_route_evidence_admission.py|catalog/tests/test_microchip_pic32mx_893_l1_admission.py|catalog/tests/test_microchip_saml1x_route_evidence.py) ;;
                     *) required=true; break ;;
                   esac
                 done <<< "$changed"
@@ -64,18 +64,18 @@ jobs:
           python-version: '3.12'
       - name: Validate canonical L1 admission boundaries
         env:
-          PYTHONPATH: software/python:controller/storage/src
+          PYTHONPATH: .:software/python:controller/storage/src
         run: |
           set -euo pipefail
-          python -m unittest discover -s software/python/tests \
+          python -m unittest discover -s catalog/tests \
             -p 'test_route_evidence_admission.py' -v
-          python -m unittest discover -s software/python/tests \
+          python -m unittest discover -s catalog/tests \
             -p 'test_microchip_saml1x_route_evidence.py' -v
-          python -m unittest discover -s software/python/tests \
+          python -m unittest discover -s catalog/tests \
             -p 'test_microchip_pic32mx_893_l1_admission.py' -v
-          python -m unittest discover -s software/python/tests \
+          python -m unittest discover -s catalog/tests \
             -p 'test_catalog_promotion_framework.py' -v
-          python -m unittest discover -s software/python/tests \
+          python -m unittest discover -s catalog/tests \
             -p 'test_programming_qualification.py' -v
       - name: Fetch source-replayed original-byte report artifact (NOT raw manufacturer captures)
         if: steps.replay-scope.outputs.required == 'true'
@@ -165,7 +165,7 @@ jobs:
       - name: Exercise real canonical Registry with 893 PIC32MX Exact-ICPN L1 dry-run fixtures
         if: steps.replay-scope.outputs.required == 'true'
         env:
-          PYTHONPATH: software/python:controller/storage/src
+          PYTHONPATH: .:software/python:controller/storage/src
         run: |
           set -euo pipefail
           python data/device-catalog/research/microchip_pic32mx_l1_canonical_dryrun_v1.py \

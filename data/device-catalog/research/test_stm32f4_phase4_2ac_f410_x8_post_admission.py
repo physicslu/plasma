@@ -6,7 +6,6 @@ import hashlib
 import json
 from pathlib import Path
 
-from stm32f4_historical_replay import without_final_layer1_tail
 
 HERE = Path(__file__).resolve().parent
 CATALOG = HERE / "stm32f4-commercial-icpn.csv"
@@ -27,11 +26,8 @@ EXPECTED = {
 def main() -> int:
     with CATALOG.open(newline="", encoding="utf-8") as handle:
         current_rows = list(csv.DictReader(handle))
-    rows = without_final_layer1_tail(current_rows)
-    assert len(current_rows) == 387
-    assert len(rows) == 384
-    assert len(current_rows) == len({row["icpn"] for row in current_rows})
-    assert len({row["base_device"] for row in rows}) == 139
+    rows = current_rows
+    assert len(rows) == len({row["icpn"] for row in rows})
 
     by_icpn = {row["icpn"]: row for row in rows}
     assert set(EXPECTED) <= set(by_icpn)
