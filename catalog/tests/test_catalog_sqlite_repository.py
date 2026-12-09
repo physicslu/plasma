@@ -258,16 +258,6 @@ def _install(repo, product, tmp_path: Path) -> str:
 
 
 @pytest.fixture(scope="module")
-def publisher_baseline(tmp_path_factory):
-    """Import the canonical qualified Engineering Catalog once per module."""
-    path = tmp_path_factory.mktemp("publisher-baseline") / "baseline.sqlite3"
-    repo = CatalogEngineeringRepository(path)
-    registry = get_default_programming_qualification_registry()
-    revision = repo.import_verified_manifest(default_catalog_manifest_path(), qualification_registry=registry)
-    return path, revision
-
-
-@pytest.fixture(scope="module")
 def initial_product_artifact(publisher_baseline, tmp_path_factory):
     """One real Publisher export for the common pristine Controller state."""
     path, _ = publisher_baseline
@@ -279,44 +269,17 @@ def initial_product_artifact(publisher_baseline, tmp_path_factory):
     assert hashlib.sha256(artifact.read_bytes()).hexdigest() == digest
 
 
-def _clone_publisher_baseline(baseline: Path, destination: Path) -> None:
-    """Copy committed pages, including WAL contents, into an independent database."""
-    assert not destination.exists()
-    with closing(sqlite3.connect(baseline.resolve().as_uri() + "?mode=ro", uri=True)) as source:
-        with closing(sqlite3.connect(destination)) as target:
-            source.backup(target)
-
-
-@pytest.fixture
-def publisher_fixture(tmp_path: Path, publisher_baseline):
-    baseline, initial = publisher_baseline
-    path = tmp_path / "published.sqlite3"
-    _clone_publisher_baseline(baseline, path)
-    repo = CatalogEngineeringRepository(path)
-    registry = get_default_programming_qualification_registry()
-    source = get_default_device_catalog()
-    st = next(row for row in source.records if row.identifier == "STM32F103C8T6")
-    candidate = next(row for row in source.records
-                     if registry.describe(row.vendor, row.identifier)["catalog_level"] == 1)
-    record = replace(st, identifier="STM32F103C8T6-TEST-EXACT",
-                     source_reference="https://example.test/official/exact-and-route",
-                     source_authority="STMicroelectronics official",
-                     source_type="official_exact_and_route",
-                     catalog_origin="data-only-publication-test")
-    l1 = registry.describe(candidate.vendor, candidate.identifier).copy()
-    l1["route_evidence"] = "https://example.test/official/exact-and-route"
-    return repo, initial, record, l1, registry.describe(st.vendor, st.identifier)
-
-
-def test_publisher_baseline_clones_are_independent(tmp_path: Path, publisher_baseline) -> None:
+def test_publisher_baseline_clones_are_independent(
+    tmp_path: Path, publisher_baseline, clone_publisher_baseline,
+) -> None:
     baseline, revision = publisher_baseline
     first = tmp_path / "first.sqlite3"
     second = tmp_path / "second.sqlite3"
-    _clone_publisher_baseline(baseline, first)
+    clone_publisher_baseline(first)
     with closing(sqlite3.connect(first)) as conn:
         with conn:
             conn.execute("PRAGMA user_version = 999")
-    _clone_publisher_baseline(baseline, second)
+    clone_publisher_baseline(second)
     with closing(sqlite3.connect(baseline.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
         original_version = conn.execute("PRAGMA user_version").fetchone()[0]
     assert original_version != 999
