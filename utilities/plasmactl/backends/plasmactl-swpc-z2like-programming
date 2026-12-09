@@ -277,7 +277,7 @@ status_programming() {
 
 usage() {
   cat <<'EOF'
-usage: bash scripts/plasmactl-swpc-z2like-programming <install|verify|status|remove>
+usage: bash utilities/plasmactl/backends/plasmactl-swpc-z2like-programming <install|verify|status|remove>
 
 Explicitly enables the SWPC Z2-like configured local Mock Engineering provider.
 It binds Programming to the canonical /etc/plasma/ppu.yaml identity and Sites;
