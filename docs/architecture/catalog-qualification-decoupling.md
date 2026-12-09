@@ -122,20 +122,35 @@ The remaining full projection/pagination test took 378.82 s; the two suites
 together took 1,384.04 s vs 1,472.33 s baseline (different hosted runners,
 not controlled benchmarks). No skipped exact-row qualification assertions.
 
-Owner continuation includes the identified Controller Selector bottleneck only:
-reuse one already validated official SQLite view across queries, while
-keeping the original full digest, identity and qualification verifier on
-every invalidation. No database schema, publication authority, qualification,
-PPU execution, deployment or engine changes. A bounded process-local cache
-uses a single read-only SQLite observer (same-connection PRAGMA data_version),
-database identity and main/WAL/journal metadata; changed, missing or invalid
-inputs discard the view and reverify; a failed revalidation cannot serve the
-previous view. Check identity and version around acquisition. Local profiles
-are still read live, response qualification objects are copied, and search
-ranking/filter/pagination remain unchanged. This detects ordinary SQLite
-commits and observable file replacement/modification; it is not cryptographic
-attestation of arbitrary hostile OS/filesystem changes on every request.
-Keep the existing fail-closed and complete projection tests; add reuse count,
-mutable-response isolation, WAL commit and replacement negative tests.
-The new exact-head hosted regression and timing are pending.
-Indexed SQL is deferred until observed warm performance warrants schema changes.
+The Selector Cache experiment was reverted at aa4e73694027 after the
+owner directed database optimization into a separate follow-up project.
+No Product Runtime or SQLite schema delta remains in #1720. The known
+full projection/pagination bottleneck is recorded, not fixed here.
+
+### Owner-approved final acceptance (2026-12-09)
+
+CIDA-C is the bounded completion of #1478, #1672, #1709, #1716 and
+#1711, not another CI architecture redesign. Reuse the existing
+family planner, pytest suite ownership and artifact authority. No new
+workflow/framework by default. Database query architecture and RAM
+optimization are a separate later project (CDO-01).
+
+| ID | Final acceptance requirement | Evidence required |
+|---|---|---|
+| AC01 | Known single-family changes execute only necessary Family tests and applicable global checks | Actual Git-based routing fixtures and hosted selected-test logs |
+| AC02 | Shared, unknown, ambiguous or unresolved dependencies fail safe to full relevant validation | Mixed, unknown, missing-base, deleted/renamed and manual/full controls |
+| AC03 | Existing ICPN qualification outcomes unchanged | Exact identity/projection parity against unchanged accepted inputs; no qualification-data edits |
+| AC04 | L0/L1/L2/L3 semantics, visibility, admission and execution authority unchanged | Existing positive/negative level and admission contracts |
+| AC05 | No redundant Product Catalog publication | Verified artifact reused by Product tests; digest/provenance checks and upload only after applicable test acceptance |
+| AC06 | Remove proven redundant executions and fixture initialization without dropping unique assertions | Before/after test ownership, negative controls, full regression |
+| AC07 | Cleanup proven unreachable/obsolete implementation only | Reference/dependency audit; preserve pinned evidence and historical Git provenance |
+| AC08 | Measure actual representative delta and full CI before/after | Selected test IDs/counts, cache state, runner durations, failures, cold/warm context; do not infer wall time from workflow counts |
+| AC09 | Final synchronized exact HEAD CI and Gate 2 preflight | Latest main, rulesets, review threads, mergeability, affected active PR compatibility and full applicable regression; owner alone approves merge |
+
+Proposed timing targets (not measured results or guaranteed SLAs): L0
+data-only 1–2 min, single-family L1 2–3 min, L2 3–5 min, shared
+Registry 10–15 min, full Catalog regression 15–20 min. Compare with
+23m04s first-round combined pytest time; report test durations separately
+from workflow wall time, queue and cache overhead. If shared dependencies
+or retained checks prevent a target, report the measured shortfall and
+why rather than weakening validation. No new approval gate.
