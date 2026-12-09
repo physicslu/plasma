@@ -72,7 +72,7 @@ test("EMode PPU setup guide documents the current management boundaries and setu
   assert.match(documents, /Configure Network/);
   assert.match(documents, /Static IPv4 commissioning is Manager-owned/);
   assert.match(documents, /Authorize Platform Maintenance/);
-  assert.match(documents, /Update PPU Platform Release/);
+  assert.match(documents, /Update with the PPU Release package/);
   assert.match(documents, /run the PS Loop Test when needed/i);
   assert.match(documents, /Draft → Desired → Runtime/);
   assert.match(documents, /Activate Desired Configuration/);
@@ -120,7 +120,7 @@ test("PPU Setup is the first structured document-layout migration", () => {
     "Use for Managed Operations",
     "Configure Network",
     "Authorize Platform Maintenance",
-    "Update PPU Platform Release",
+    "Update with the PPU Release package",
     "Activate Desired Configuration",
   ]) assert.match(documents, new RegExp(action));
 

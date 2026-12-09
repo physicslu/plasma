@@ -779,6 +779,46 @@ class ManagerBootstrapCoordinator:
         # The Manager turns that ONE choice into a device-bound Owner Operation
         # Authorization; the PPU re-derives every bound fact and re-checks B2,
         # Target, Package DAG, FPGA qualification and its own locks.
+        if body.get("kind") == "fpga-resolve" and "plan_transaction_id" in body:
+            # ADR-0004 EXECUTE: the owner authorizes ONE planned Library Set
+            # switch, bound to its SHA256 and the PPU's plan transaction.
+            if set(body) != {"kind", "plan_transaction_id", "asset_set_sha256"}:
+                raise BootstrapManagerError(
+                    "FPGA resolve execute requires kind, plan_transaction_id and asset_set_sha256")
+            plan_tx = _hex_field(body["plan_transaction_id"], 32, "FPGA plan_transaction_id")
+            digest = _hex_field(body["asset_set_sha256"], 64, "FPGA asset_set_sha256")
+            authorization = _issue(token, ACTIVATE_FPGA_LOAD, device_id, digest, plan_tx)
+            status, response = client.start_deployment(token, device_id, {
+                "kind": "fpga-resolve", "plan_transaction_id": plan_tx,
+                "authorization": authorization,
+            })
+            deployment = response.get("deployment") if isinstance(response, dict) else None
+            owner = deployment.get("owner_authorization") if isinstance(deployment, dict) else None
+            if (
+                status not in (200, 202) or response.get("ok") is not True
+                or not isinstance(deployment, dict)
+                or deployment.get("kind") != "fpga-resolve"
+                or deployment.get("state") not in {"queued", "running"}
+                or deployment.get("plan_transaction_id") != plan_tx
+                or not isinstance(owner, dict)
+                or owner.get("status") != "OWNER_AUTHORIZED"
+                or owner.get("action") != ACTIVATE_FPGA_LOAD
+                or owner.get("subject_sha256") != digest
+            ):
+                raise BootstrapManagerError("FPGA resolve submission response is not a queued transaction")
+            return status, response
+        if body.get("kind") == "fpga-resolve":
+            # ADR-0004 PLAN: read-only on the PPU; no authorization is issued.
+            requirement = body.get("requirement")
+            if (set(body) != {"kind", "requirement"} or not isinstance(requirement, dict)
+                    or set(requirement) != {"site_ids", "operations"}):
+                raise BootstrapManagerError(
+                    "FPGA resolve plan requires kind and requirement {site_ids, operations}")
+            return client.start_deployment(token, device_id, {
+                "kind": "fpga-resolve",
+                "requirement": {"site_ids": requirement["site_ids"],
+                                "operations": requirement["operations"]},
+            })
         if body.get("kind") == "bundle" and ("fpga_load" in body or "mode" in body):
             if set(body) != {"kind", "upload_id", "archive_sha256",
                              "admission_transaction_id", "mode", "fpga_load"}:

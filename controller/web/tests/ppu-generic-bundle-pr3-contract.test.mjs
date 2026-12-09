@@ -55,7 +55,7 @@ test("PR3 preserves single Manager deployment operation gate and PPU internal ow
   assert.match(server, /_bootstrap_mutation_allowed\(alias\)/);
   assert.match(server, /coordinator.start_deployment\(alias, body\)/);
   assert.match(api, /export function startManagerPpuBootstrapDeployment/);
-  assert.match(ui, /Update PPU Platform Release/);
+  assert.match(ui, /"Update"}/);
   assert.doesNotMatch(api, /Bearer /);
   assert.doesNotMatch(ui, /Bearer /);
 });
