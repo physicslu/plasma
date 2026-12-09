@@ -436,10 +436,262 @@ def install_bootstrap(
     }
 
 
+# --- DEP-B B03: Factory Image content and First Boot (host-only build) --------------
+#
+# One cloneable image per board from the SAME Bootstrap file set, factory Root
+# provisioner and verified PS Kit. The image carries no device identity,
+# credential, transaction or customer state: each PPU derives its own identity
+# at first boot (systemd generates /etc/machine-id) and installs its Runtime
+# locally from the staged Kit without a Controller. Registration/pairing stay
+# Local Owner Mode enrollment; nothing here loads FPGA or touches a DUT.
+
+FACTORY_IMAGE_SCHEMA = "plasma.ppu.factory-image.v1"
+FACTORY_DIR = Path("/opt/plasma/factory")
+FIRST_BOOT_UNIT = "plasma-factory-first-boot.service"
+FIRST_BOOT_MARKER = "factory-first-boot.json"
+# Device-specific state another PPU (or a customer) produced. Its presence in a
+# factory image is refused, never silently deleted.
+FACTORY_IMAGE_FORBIDDEN = (
+    "var/lib/plasma-bootstrap", "var/lib/plasma", "var/lib/plasma-site-worker",
+    "var/lib/plasma-privileged", "opt/plasma/current", "opt/plasma/releases",
+    "opt/plasma/install", "opt/plasma/assets", "opt/plasma/python",
+    "opt/plasma/programming-engines", "etc/plasma/ppu.yaml", "etc/plasma/site-worker-engine.json",
+    "etc/plasma/ppu-engineering-mode.json", "boot/plasma-enroll.json",
+)
+
+
+def _sha256_file(path: Path) -> str:
+    import hashlib
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _device_state_in_image(image_root: Path) -> list[str]:
+    def holds_state(path: Path) -> bool:
+        # An empty directory (e.g. the factory Root's 0700 state dir) holds none.
+        if path.is_symlink() or path.is_file():
+            return True
+        return path.is_dir() and any(path.iterdir())
+
+    found = [rel for rel in FACTORY_IMAGE_FORBIDDEN if holds_state(image_root / rel)]
+    found += sorted(p.relative_to(image_root).as_posix()
+                    for p in (image_root / "etc" / "ssh").glob("ssh_host_*"))
+    dbus = image_root / "var/lib/dbus/machine-id"
+    if dbus.is_file() and not dbus.is_symlink() and dbus.stat().st_size:
+        found.append("var/lib/dbus/machine-id")
+    return found
+
+
+def _write_image_file(path: Path, data: bytes, mode: int) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".new")
+    temporary.write_bytes(data)
+    temporary.chmod(mode)
+    os.replace(temporary, path)
+
+
+def render_first_boot_unit(*, python_executable: str, script_path: str) -> str:
+    return "\n".join([
+        "[Unit]",
+        "Description=Plasma PPU factory first boot (local identity + Runtime install)",
+        "After=network-online.target systemd-machine-id-commit.service",
+        "Wants=network-online.target",
+        f"ConditionPathExists=!{InstallPaths().state_root / FIRST_BOOT_MARKER}",
+        "",
+        "[Service]",
+        "Type=oneshot",
+        "User=root",
+        "Group=root",
+        f"ExecStart={python_executable} {script_path} --first-boot",
+        "",
+        "[Install]",
+        "WantedBy=multi-user.target",
+        "",
+    ])
+
+
+def build_factory_image(
+    *, image_root: Path, source_root: Path, kit: Path, kit_sidecar: Path, host: str,
+    board: str = "pynq-z2", port: int = 18081, python_executable: str = "/usr/bin/python3",
+    _test_uid: int | None = None,
+) -> dict[str, object]:
+    """Host-only: write the factory layer into an image staging root.
+
+    Same inputs produce the same content manifest (no clock, host or random
+    value enters the image). The Kit is fully verified with the existing kit
+    verifier before it is staged for first boot.
+    """
+    # Image content is never group/other writable, whatever the build shell's umask.
+    # Loading the image's own modules must not write __pycache__ into it.
+    previous_umask, previous_bytecode = os.umask(0o022), sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        return _build_factory_image(image_root=image_root, source_root=source_root, kit=kit,
+                                    kit_sidecar=kit_sidecar, host=host, board=board, port=port,
+                                    python_executable=python_executable, _test_uid=_test_uid)
+    finally:
+        os.umask(previous_umask)
+        sys.dont_write_bytecode = previous_bytecode
+
+
+def _build_factory_image(
+    *, image_root: Path, source_root: Path, kit: Path, kit_sidecar: Path, host: str,
+    board: str, port: int, python_executable: str, _test_uid: int | None,
+) -> dict[str, object]:
+    if image_root.is_symlink() or not image_root.is_dir() or image_root.resolve() == Path("/"):
+        raise BootstrapInstallError("FACTORY_IMAGE_ROOT_INVALID")
+    present = _device_state_in_image(image_root)
+    if present:
+        raise BootstrapInstallError(f"FACTORY_IMAGE_DEVICE_STATE_PRESENT:{','.join(present)}")
+    kit_tool = _load_base(source_root / "ppu-bootstrap-kit.py")
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="plasma-factory-kit-") as scratch:
+        try:
+            verified = kit_tool.verify_kit(kit, sidecar=kit_sidecar, extract_to=Path(scratch) / "kit")
+        except Exception as exc:
+            raise BootstrapInstallError(f"FACTORY_IMAGE_KIT_UNVERIFIED: {exc}") from exc
+    device = InstallPaths()
+    install_root = image_root / device.install_root.relative_to("/")
+    _copy_scripts(source_root, install_root)
+    provisioner = _load_base(install_root / "ppu-privileged-source-install.py")
+    rooted = {name: image_root / Path(value).relative_to("/") for name, value in {
+        "destination": "/opt/plasma/privileged/fpga-root", "state_dir": "/var/lib/plasma-privileged",
+        "entry": "/usr/local/libexec/plasma/z2-path2-root-entry",
+        "target": "/etc/plasma/ppu-package-target.json"}.items()}
+    try:
+        factory = provisioner.provision_factory(board, factory_root=install_root, _test_uid=_test_uid,
+                                                **rooted)
+    except (OSError, RuntimeError) as exc:
+        raise BootstrapInstallError(f"factory Root provisioning failed: {exc}") from exc
+    base = _load_base(install_root / "ppu-bootstrap.py")
+    systemd = image_root / "etc/systemd/system"
+    units = {
+        "plasma-bootstrap.service": base.render_systemd_unit(
+            python_executable=python_executable,
+            script_path=str(device.install_root / "ppu-bootstrap-service.py"), host=host, port=port),
+        ENROLL_BOOT_UNIT: render_enroll_boot_unit(
+            python_executable=python_executable,
+            script_path=str(device.install_root / "ppu-enroll.py"), state_root=str(device.state_root)),
+        FIRST_BOOT_UNIT: render_first_boot_unit(
+            python_executable=python_executable,
+            script_path=str(device.install_root / "ppu-bootstrap-installer.py")),
+    }
+    for name, text in units.items():
+        _write_image_file(systemd / name, text.encode(), 0o644)
+    # Only the first-boot unit is enabled in the image; it enables Bootstrap
+    # once this device has its own identity and state directory.
+    wants = systemd / "multi-user.target.wants" / FIRST_BOOT_UNIT
+    wants.parent.mkdir(parents=True, exist_ok=True)
+    if wants.is_symlink() or wants.exists():
+        wants.unlink()
+    wants.symlink_to(Path("/etc/systemd/system") / FIRST_BOOT_UNIT)
+    staged = image_root / FACTORY_DIR.relative_to("/")
+    _write_image_file(staged / kit.name, kit.read_bytes(), 0o444)
+    _write_image_file(staged / kit_sidecar.name, kit_sidecar.read_bytes(), 0o444)
+    record = {
+        "schema": FACTORY_IMAGE_SCHEMA, "board": board, "bootstrap_host": host, "bootstrap_port": port,
+        "kit": kit.name, "kit_sidecar": kit_sidecar.name, "kit_sha256": verified.kit_sha256,
+        "kit_release_id": verified.release_id, "first_boot_unit": FIRST_BOOT_UNIT,
+        "identity": "generated on first boot (empty /etc/machine-id)",
+        "credentials": "none (Local Owner Mode enrollment after first boot)",
+    }
+    _write_image_file(staged / "factory-image.json",
+                      (json.dumps(record, indent=2, sort_keys=True) + "\n").encode(), 0o444)
+    # Seal: systemd generates a new machine ID on this device's first boot.
+    _write_image_file(image_root / "etc/machine-id", b"", 0o444)
+    content = {p.relative_to(image_root).as_posix(): ("symlink:" + os.readlink(p) if p.is_symlink()
+                                                      else _sha256_file(p))
+               for p in sorted(image_root.rglob("*")) if p.is_symlink() or p.is_file()}
+    if any(image_root.rglob("__pycache__")):
+        raise BootstrapInstallError("FACTORY_IMAGE_BYTECODE_WRITTEN")
+    verify_factory_image(image_root)
+    return {"schema": FACTORY_IMAGE_SCHEMA, "result": "PASS", "evidence": "IMAGE_CONTENT_VERIFIED",
+            "boot_acceptance": "NOT_RUN", "image_root": str(image_root), "factory": record,
+            "factory_root": factory, "content": content}
+
+
+def verify_factory_image(image_root: Path) -> dict[str, object]:
+    """Seal check: no inherited identity, credential, transaction or state."""
+    present = _device_state_in_image(image_root)
+    if present:
+        raise BootstrapInstallError(f"FACTORY_IMAGE_DEVICE_STATE_PRESENT:{','.join(present)}")
+    machine_id = image_root / "etc/machine-id"
+    if machine_id.is_symlink() or not machine_id.is_file() or machine_id.read_bytes().strip():
+        raise BootstrapInstallError("FACTORY_IMAGE_MACHINE_ID_NOT_SEALED")
+    staged = image_root / FACTORY_DIR.relative_to("/")
+    record = json.loads((staged / "factory-image.json").read_text(encoding="utf-8"))
+    if record.get("schema") != FACTORY_IMAGE_SCHEMA or _sha256_file(staged / record["kit"]) != record["kit_sha256"]:
+        raise BootstrapInstallError("FACTORY_IMAGE_KIT_CHANGED")
+    if not (image_root / "etc/systemd/system/multi-user.target.wants" / FIRST_BOOT_UNIT).is_symlink():
+        raise BootstrapInstallError("FACTORY_IMAGE_FIRST_BOOT_NOT_ENABLED")
+    return {"result": "PASS", "kit_sha256": record["kit_sha256"]}
+
+
+def first_boot(
+    *, machine_id_path: Path = Path("/etc/machine-id"), paths: InstallPaths = InstallPaths(),
+    factory_dir: Path = FACTORY_DIR, product_root: Path = Path("/opt/plasma"),
+    python_executable: str = sys.executable,
+    runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+) -> dict[str, object]:
+    """Device-local, once: own identity, enrolment-ready Bootstrap, Runtime.
+
+    Needs no Controller. Records its outcome and is never retried
+    automatically: a failed Runtime install is then resolved by the normal
+    Register/Update path, which honours the Coordinator journal.
+    """
+    marker = paths.state_root / FIRST_BOOT_MARKER
+    if marker.exists() or marker.is_symlink():
+        return json.loads(marker.read_text(encoding="utf-8"))
+    base = _load_base(paths.install_root / "ppu-bootstrap.py")
+    try:
+        device_id = base._machine_device_id(machine_id_path)
+    except Exception as exc:
+        raise BootstrapInstallError(f"FIRST_BOOT_IDENTITY_NOT_INITIALIZED: {exc}") from exc
+    record = json.loads((factory_dir / "factory-image.json").read_text(encoding="utf-8"))
+    kit = factory_dir / record["kit"]
+    if _sha256_file(kit) != record["kit_sha256"]:
+        raise BootstrapInstallError("FIRST_BOOT_KIT_CHANGED")
+    paths.state_root.mkdir(parents=True, exist_ok=True)
+    paths.state_root.chmod(0o700)
+
+    def run(argv: list[str]) -> int:
+        return runner(argv, check=False, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                      text=True).returncode
+
+    steps: dict[str, int] = {}
+    # A cloned image carries no host keys; regenerate this device's own.
+    steps["ssh_host_keys"] = run(["ssh-keygen", "-A"])
+    for name, argv in (
+        ("daemon_reload", ["systemctl", "daemon-reload"]),
+        ("enable_enrollment", ["systemctl", "enable", ENROLL_BOOT_UNIT]),
+        ("enable_bootstrap", ["systemctl", "enable", "--now", "plasma-bootstrap.service"]),
+        ("runtime_install", [python_executable, str(paths.install_root / "ppu-bootstrap-kit.py"), "deploy",
+                             str(kit), "--sidecar", str(factory_dir / record["kit_sidecar"]),
+                             "--gateway-host", record["bootstrap_host"],
+                             "--ppu-id", device_id, "--facility-id", "unassigned",
+                             "--display-name", device_id, "--product-root", str(product_root)]),
+    ):
+        steps[name] = run(argv)
+        if steps[name] != 0:
+            break
+    outcome = {"schema": FACTORY_IMAGE_SCHEMA + "#first-boot", "device_id": device_id,
+               "result": "PASS" if all(code == 0 for code in steps.values()) else "FAIL",
+               "steps": steps, "kit_release_id": record["kit_release_id"],
+               "controller_required": False, "credentials_provisioned": False}
+    temporary = marker.with_name(marker.name + ".new")
+    temporary.write_text(json.dumps(outcome, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    temporary.chmod(0o600)
+    os.replace(temporary, marker)
+    return outcome
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Install Plasma PPU Bootstrap factory layer")
-    parser.add_argument("--source-root", type=Path, required=True)
-    parser.add_argument("--host", required=True)
+    parser.add_argument("--source-root", type=Path, help="Bootstrap bundle scripts (not for --first-boot)")
+    parser.add_argument("--host", help="Bootstrap bind address (required except --first-boot)")
     parser.add_argument("--port", type=int, default=18081)
     parser.add_argument("--python", dest="python_executable", default="/usr/bin/python3")
     parser.add_argument("--install-root", type=Path, default=Path("/opt/plasma/bootstrap"))
@@ -454,13 +706,39 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--enable-now", action="store_true")
     parser.add_argument("--refresh-only", action="store_true",
                         help="Refresh B3 scripts only; preserve existing factory unit/token/state")
+    image = parser.add_argument_group("factory image (host-only build; DEP-B B03)")
+    image.add_argument("--image-root", type=Path, help="Write the factory layer into this image staging root")
+    image.add_argument("--kit", type=Path, help="Verified plasma-z2-ps-kit-*.tar.gz staged for first boot")
+    image.add_argument("--kit-sidecar", type=Path)
+    image.add_argument("--verify-image", type=Path, help="Check an image staging root is sealed")
+    parser.add_argument("--first-boot", action="store_true",
+                        help="Device-local first boot of a factory image (run by its oneshot unit)")
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    args = _parser().parse_args(argv)
+    parser = _parser()
+    args = parser.parse_args(argv)
     try:
-        result = install_bootstrap(
+        if args.first_boot:
+            result = first_boot()
+            print(json.dumps(result, indent=2, sort_keys=True))
+            return 0 if result.get("result") == "PASS" else 1
+        if args.verify_image is not None:
+            result = verify_factory_image(args.verify_image)
+        elif args.source_root is None:
+            parser.error("--source-root is required")
+        elif args.image_root is not None:
+            if not (args.host and args.kit and args.kit_sidecar and args.factory_board):
+                parser.error("--image-root requires --host, --kit, --kit-sidecar and --factory-board")
+            result = build_factory_image(
+                image_root=args.image_root, source_root=args.source_root, kit=args.kit,
+                kit_sidecar=args.kit_sidecar, host=args.host, board=args.factory_board,
+                port=args.port, python_executable=args.python_executable)
+        else:
+            if not args.host:
+                parser.error("--host is required")
+            result = install_bootstrap(
             source_root=args.source_root,
             host=args.host,
             port=args.port,
@@ -469,7 +747,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             enable_now=args.enable_now,
             refresh_only=args.refresh_only,
             factory_board=args.factory_board,
-        )
+            )
     except BootstrapInstallError as exc:
         print(f"ppu-bootstrap-installer: {exc}", file=sys.stderr)
         return 2

@@ -84,6 +84,21 @@ curl -fsS http://<Z2_LAN_IP>:18081/v1/status
 
 Expected state: `bootstrap.state=bootstrap_ready`, `runtime.state=runtime_absent`, `capabilities.fpga_update=false`.
 
+## Factory Image and First Boot (DEP-B)
+
+A cloneable factory image is produced from the **same** factory Bootstrap bundle, factory Root provisioner and verified PS Kit; there is no second installer. On a PYNQ Embedded Linux root filesystem staged on the build host (as root):
+
+```bash
+python3 ps/bootstrap/ppu-bootstrap-installer.py --source-root "$PWD/scripts" \
+  --image-root <staging-rootfs> --factory-board pynq-z2 --host 192.168.2.99 \
+  --kit plasma-z2-ps-kit-<release-id>.tar.gz --kit-sidecar plasma-z2-ps-kit-<release-id>.tar.gz.sha256
+python3 ps/bootstrap/ppu-bootstrap-installer.py --verify-image <staging-rootfs>
+```
+
+The build verifies the Kit with the existing kit verifier, writes the Bootstrap file set, the factory Root/target profile and the units, stages the Kit under `/opt/plasma/factory/`, empties `/etc/machine-id` and enables only the oneshot `plasma-factory-first-boot.service`. Identical inputs give an identical content manifest (fixed umask, no bytecode, no clock). It **refuses** (never deletes) any other device's state: Bootstrap/controller/enrollment state, a Runtime, Site seals, Root journal contents, SSH host keys, a populated D-Bus machine ID or an SD enrollment ticket. `--host` is the factory default address; network commissioning changes it later.
+
+On a device's first boot the oneshot requires the machine ID that systemd generated for **this** device, regenerates SSH host keys, enables `plasma-bootstrap.service` and the enrollment unit, and installs the Runtime from the staged Kit through the existing kit/Coordinator path with `ppu_id = device_id`, without a Controller. It records `/var/lib/plasma-bootstrap/factory-first-boot.json` once and is never retried automatically; a failed install is resolved through Update, which honours the Coordinator journal. No credential exists until Local Owner Mode enrollment. Host-only evidence covers image content and a first-boot model only; booting a real image is **NOT_RUN**.
+
 ## Single-Z2 R&D refresh (current development route)
 
 This is the preferred approach while Plasma has **one development Z2**. Do not
