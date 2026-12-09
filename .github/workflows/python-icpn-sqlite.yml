@@ -178,26 +178,6 @@ jobs:
         if: steps.promotion.outputs.mode != 'PROMOTED'
         run: python -m pytest -q catalog/tests --durations=30
 
-      - name: Verify Catalog revision parity across Research/Product separation
-        if: github.event_name == 'pull_request'
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Only while introducing the physical catalog/ split: compare the
-          # actual first parent's own Publisher with this tree's Publisher.
-          base_sha="$(git rev-parse HEAD^1)"
-          if git cat-file -e "$base_sha:catalog/qualification" 2>/dev/null; then exit 0; fi
-          echo "Catalog parity baseline main: $base_sha"
-          baseline="$RUNNER_TEMP/catalog-separation-baseline"
-          git worktree add --detach "$baseline" "$base_sha"
-          (cd "$baseline" && python controller/packaging/tools/control-station-runtime.py publish-catalog \
-            --output "$RUNNER_TEMP/catalog-separation-baseline.sqlite3" > "$RUNNER_TEMP/catalog-separation-baseline.json")
-          before="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["revision_sha256"])' "$RUNNER_TEMP/catalog-separation-baseline.json")"
-          after="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["revision_sha256"])' "$RUNNER_TEMP/catalog-component/product-revision.json")"
-          test "$before" = "$after"
-          echo "Catalog Revision parity: PASS $before $after" | tee -a "$GITHUB_STEP_SUMMARY"
-          git worktree remove --force "$baseline"
-
       - name: Exercise real cold-to-warm Catalog payload (isolated fixture)
         if: steps.catalog-cache.outputs.mode == 'MISS'
         shell: bash
