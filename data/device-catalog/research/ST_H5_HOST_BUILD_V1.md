@@ -49,6 +49,6 @@ The GitHub artifact is supplementary and may expire; the retained receipt theref
 
 ## Local re-run
 
-The complete isolated compilation recipe is in [the dedicated CI workflow](../../../.github/workflows/device-catalog-st-h5-host-build-v1.yml). It intentionally relies on the public ST GitHub repository and runner-installed build dependencies. It never modifies local working directories outside the runner's temporary directory.
+The complete isolated compilation recipe is in [the dedicated CI workflow](../../../docs/archive/ci-workflows/cbo-1e-2026-12-04/device-catalog-st-h5-host-build-v1.yml). It intentionally relies on the public ST GitHub repository and runner-installed build dependencies. It never modifies local working directories outside the runner's temporary directory.
 
 **Do not report these Host-only tests as real programming, manufacturing or HIL evidence.**

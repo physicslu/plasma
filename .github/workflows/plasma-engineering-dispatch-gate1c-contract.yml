@@ -57,7 +57,13 @@ jobs:
                            "plasma-codex-la2016-direct.yml",
                            "plasma-codex-la2016-diagnose.yml"):
               assert not Path(".github/workflows", obsolete).exists()
-          assert r["scanned"] == r["total"] and r["total"] + len(archives) - 1 >= 322
+          lifecycle = list(Path("docs/archive/ci-workflows/cbo-1e-2026-12-04").glob("*.yml"))
+          lifecycle += list(Path("docs/archive/ci-workflows/cbo-1e-2026-12-04").glob("*.yaml"))
+          live = {p.name for suffix in ("*.yml", "*.yaml") for p in Path(".github/workflows").glob(suffix)}
+          assert not live.intersection(p.name for p in lifecycle)
+          assert r["scanned"] == r["total"] == len(live)
+          assert {row["workflow"] for row in r["results"]} == live
+          assert len(live) + len(archives) + len(lifecycle) - 1 >= 322
           assert r["status"] == "NO_GO_WORKFLOW_TRIGGER_RISK"
           assert r["runtime_enabled"] is False
           assert r["potential_exposures"] > 0
