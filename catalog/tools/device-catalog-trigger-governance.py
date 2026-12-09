@@ -204,6 +204,8 @@ def validate_shared_canonical_trigger_ownership() -> None:
 RETIRED_TRANSACTION_VALIDATORS = frozenset({
     "validate_openocd_final_write_v631.py",
     "test_stm32f2_bounded_historical_golden_replay.py",
+    "stm32f2_phase4_3c_policy.py",
+    "stm32f2_phase4_3f_policy.py",
     "test_stm32f4_phase4_2al_lifecycle_gap_classification.py",
     "test_stm32_phase4_3a_next_family_prioritization.py",
     "test_phase42aj_lifecycle_closure.py",

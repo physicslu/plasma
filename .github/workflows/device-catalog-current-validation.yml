@@ -211,7 +211,6 @@ jobs:
 
       - name: Validate Phase 4.3C bounded STM32F2 admission policy
         run: |
-          python data/device-catalog/research/stm32f2_phase4_3c_policy.py
           python data/device-catalog/research/test_stm32f2_phase4_3c_policy.py
 
       - name: Validate Phase 4.3D STM32F2 admission closure
@@ -224,9 +223,8 @@ jobs:
         run: |
           python data/device-catalog/research/test_stm32f2_phase4_3e_discovery.py
           python data/device-catalog/research/test_stm32f2_phase4_3e_retained_evidence.py
-          python data/device-catalog/research/stm32f2_phase4_3f_policy.py
           python data/device-catalog/research/test_stm32f2_phase4_3f_policy.py
-          python data/device-catalog/research/test_stm32f2_phase4_3g_admission.py STM32F2Phase43GAdmissionTests.test_bound_plan_is_exact_clean_and_read_only
+          python data/device-catalog/research/test_stm32f2_phase4_3g_admission.py STM32F2Phase43GAdmissionTests.test_bound_plan_is_exact_clean_and_read_only STM32F2Phase43GAdmissionTests.test_generic_writer_is_exact_and_idempotent_in_sandbox STM32F2Phase43GAdmissionTests.test_writer_rejects_unbound_canonical_drift
           PYTHONPATH=software/python python software/python/tests/test_device_catalog_phase43g.py
 
       - name: Validate Phase 4.3H STM32F2 third bounded discovery
