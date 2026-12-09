@@ -39,7 +39,7 @@ def descriptors(manifest):
 
 
 def select(before, after, changed):
-    """Only a proven catalog data-only delta can narrow staging. Unknown => all."""
+    """Only proven catalog data or exact staging-test inputs narrow staging. Unknown => all."""
     try:
         old, new = descriptors(before), descriptors(after)
         if {k: v for k, v in before.items() if k != "sources"} != {
@@ -51,10 +51,19 @@ def select(before, after, changed):
             for key, (path, _) in table.items():
                 path_keys.setdefault(path, set()).add(key)
         affected = {key for key in old.keys() | new.keys() if old.get(key) != new.get(key)}
+        # Staging test inputs are owned by their exact family. Do not infer
+        # ownership from a filename prefix or classify shared executable code.
+        staging_inputs = {
+            f"data/ic-support/test_{family.lower()}_qualification_staging.py": ("STMicroelectronics", family)
+            for family in FAMILIES
+        }
         for path in changed - {MANIFEST}:
-            if path not in path_keys:
+            if path in staging_inputs:
+                affected.add(staging_inputs[path])
+            elif path in path_keys:
+                affected.update(path_keys[path])
+            else:
                 raise ValueError("non-catalog-data dependency: " + path)
-            affected.update(path_keys[path])
         # A changed manifest descriptor without a matching known file is still
         # selected; the global catalog loader separately validates actual bytes.
         return {"mode": "scoped", "affected": [list(k) for k in sorted(affected)],
@@ -102,6 +111,11 @@ def self_test():
     assert select(m, invalid, [MANIFEST])["mode"] == "all"
     assert select(m, m, ["unclassified-source"])["mode"] == "all"
     assert select(m, m, [])["staging"] == []
+    for family in FAMILIES:
+        test_path = f"data/ic-support/test_{family.lower()}_qualification_staging.py"
+        assert select(m, m, [test_path])["staging"] == [family]
+        assert select(m, m, [test_path, "software/python/plasma_web/programming_qualification.py"])["staging"] == list(FAMILIES)
+    assert select(m, m, ["data/ic-support/test_stm32unknown_qualification_staging.py"])["mode"] == "all"
     # Exercise real Git diff/manifest selection without touching the live catalog.
     # The fixture measures selected staging checks, not runner-time savings.
     with tempfile.TemporaryDirectory(prefix="plasma-catalog-delta-") as directory:
