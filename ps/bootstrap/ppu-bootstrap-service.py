@@ -58,8 +58,10 @@ HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 DEPLOYMENT_API_IN_FLIGHT_STATES = {"queued", "running"}
 # ``reconciled``: a ``coordinator_result_unreconciled`` Runtime transaction closed by
 # the explicit P0 reconciliation; the original error stays in the record.
+# ``fpga_planned``: an ADR-0004 Job FPGA ``switch`` plan awaiting its owner
+# ``bundle.activate-fpga-load`` authorization (like B2 ``admitted`` for B3).
 DEPLOYMENT_API_TERMINAL_STATES = {"succeeded", "admitted", "failed", "recovery_required",
-                                  "reconciled"}
+                                  "reconciled", "fpga_planned"}
 COORDINATOR_SAFE_RESTART_STATES = {
     "runtime_active", "engineering_active", "package_active",
     "bundle_installed", "asset_set_active", "rolled_back", "verify_failed",
@@ -71,6 +73,10 @@ MAX_COORDINATOR_JOURNAL_BYTES = 1024 * 1024
 # A B2 admission is a short-lived, device-clock transaction. B3 must name the
 # CURRENT admission and start within this window; otherwise re-run B2.
 B2_ADMISSION_TTL_S = 3600
+FPGA_RESOLVE_KIND = "fpga-resolve"
+FPGA_RESOLVE_OPERATIONS = ("erase", "program", "verify", "read")
+# Coordinator ``fpga-resolve`` terminal states that are a *known* failure.
+FPGA_RESOLVE_KNOWN_FAILURE_STATES = {"fpga_load_denied", "fpga_identity_failed"}
 
 
 class DeploymentNotExecuted(RuntimeError):
@@ -279,7 +285,8 @@ def _deployment_api_record(paths: ServicePaths) -> dict[str, Any] | None:
     state = record.get("state")
     if not isinstance(transaction_id, str) or not transaction_id:
         raise BootstrapServiceError("deployment API transaction_id is invalid")
-    if not isinstance(upload_id, str) or not UPLOAD_ID_RE.fullmatch(upload_id):
+    if (upload_id is not None if record.get("kind") == FPGA_RESOLVE_KIND
+            else not isinstance(upload_id, str) or not UPLOAD_ID_RE.fullmatch(upload_id)):
         raise BootstrapServiceError("deployment API upload_id is invalid")
     if state not in DEPLOYMENT_API_IN_FLIGHT_STATES | DEPLOYMENT_API_TERMINAL_STATES:
         raise BootstrapServiceError(f"deployment API state is invalid: {state!r}")
@@ -635,7 +642,7 @@ def _referenced_upload_ids(paths: ServicePaths) -> set[str]:
     """Uploads the Bootstrap records still name. Raises when a record is unreadable."""
     referenced: set[str] = set()
     record = _deployment_api_record(paths)
-    if record is not None:
+    if record is not None and record["upload_id"] is not None:
         referenced.add(record["upload_id"])
     journal = _read_coordinator_journal(paths)
     artifact = journal.get("release_artifact") if journal is not None else None
@@ -992,8 +999,10 @@ def _reconcile_b3_install_result(
 def _b3_known_failure(
     paths: ServicePaths, *, api_transaction_id: str,
     previous_coordinator_id: str | None,
+    kind: str = "bundle", states: frozenset[str] | set[str] = B3_KNOWN_FAILURE_STATES,
 ) -> dict[str, str] | None:
-    """A B3 failure the Coordinator journal proves was a known terminal state.
+    """A B3 (or ``fpga-resolve``) failure the Coordinator journal proves was a
+    known terminal state.
 
     fpga_load_denied: PL and Active Set unchanged. fpga_identity_failed: the
     Image stays loaded (no automatic Golden Restore). Anything else remains
@@ -1004,16 +1013,126 @@ def _b3_known_failure(
     except BootstrapServiceError:
         return None
     if (record is None
-            or record.get("kind") != "bundle"
+            or record.get("kind") != kind
             or record.get("api_transaction_id") != api_transaction_id
             or record.get("transaction_id") == previous_coordinator_id
-            or record.get("state") not in B3_KNOWN_FAILURE_STATES):
+            or record.get("state") not in states):
         return None
     code = record.get("error_code")
     return {
         "coordinator_transaction_id": record["transaction_id"],
         "coordinator_state": record["state"],
         "error_code": code if isinstance(code, str) and code else record["state"],
+    }
+
+
+def _fpga_requirement(value: object) -> dict[str, list]:
+    """Exact ADR-0004 Job requirement: Site IDs and E/P/V/read operations."""
+    if (type(value) is not dict or set(value) != {"site_ids", "operations"}
+            or type(value["site_ids"]) is not list or not value["site_ids"]
+            or any(type(site) is not int or not 1 <= site <= 64 for site in value["site_ids"])
+            or len(set(value["site_ids"])) != len(value["site_ids"])
+            or type(value["operations"]) is not list or not value["operations"]
+            or any(type(op) is not str or op not in FPGA_RESOLVE_OPERATIONS
+                   for op in value["operations"])
+            or len(set(value["operations"])) != len(value["operations"])):
+        raise BootstrapServiceError("FPGA_RESOLVE_REQUIREMENT_INVALID")
+    return {"site_ids": list(value["site_ids"]), "operations": list(value["operations"])}
+
+
+def run_fpga_resolve_subprocess(paths: ServicePaths, request: Mapping[str, Any]) -> dict[str, Any]:
+    """The existing Deployment Engine ``resolve-fpga`` CLI (plan, or the
+    authorized switch), the same kit-local subprocess as B3."""
+    for script in (paths.deployment_engine_script, paths.z2_installer_script):
+        if script.is_symlink() or not script.is_file():
+            raise BootstrapServiceError("FPGA_RESOLVE_ENGINE_NOT_QUALIFIED")
+    switch_to = request.get("switch_to")
+    if (set(request) - {"requirement", "target", "switch_to", "api_transaction_id"}
+            or request.get("target") != _trusted_package_target(paths)
+            or (switch_to is not None and (
+                type(switch_to) is not str or not HEX64_RE.fullmatch(switch_to)
+                or type(request.get("api_transaction_id")) is not str
+                or not UPLOAD_ID_RE.fullmatch(request["api_transaction_id"])))):
+        raise BootstrapServiceError("FPGA_RESOLVE_INTERNAL_REQUEST_DENIED")
+    requirement = _fpga_requirement(request.get("requirement"))
+    argv = [
+        sys.executable, str(paths.deployment_engine_script),
+        "--installer", str(paths.z2_installer_script),
+        "--bootstrap-state-root", str(paths.state_root),
+        "--product-root", str(paths.product_root),
+    ]
+    if paths.runtime_control_socket != RUNTIME_CONTROL_SOCKET:
+        argv += ["--runtime-control-socket", str(paths.runtime_control_socket)]
+    argv.append("resolve-fpga")
+    for site in requirement["site_ids"]:
+        argv += ["--site", str(site)]
+    for operation in requirement["operations"]:
+        argv += ["--operation", operation]
+    argv += ["--board", request["target"]["board"],
+             "--fpga-part", request["target"]["fpga_part"]]
+    if switch_to is not None:
+        argv += ["--switch-to", switch_to, "--api-transaction-id", request["api_transaction_id"]]
+    completed = subprocess.run(argv, check=False, capture_output=True, text=True,
+                               timeout=120 if switch_to is None else 900)
+    if completed.returncode != 0:
+        # Do not include external process output in API errors.
+        raise BootstrapServiceError("FPGA_RESOLVE_SUBPROCESS_FAILED")
+    try:
+        result = json.loads(completed.stdout)
+    except (ValueError, TypeError) as exc:
+        raise BootstrapServiceError("FPGA_RESOLVE_RECEIPT_INVALID") from exc
+    if type(result) is not dict:
+        raise BootstrapServiceError("FPGA_RESOLVE_RECEIPT_INVALID")
+    return result
+
+
+def _fpga_plan(result: Mapping[str, Any], requirement: Mapping[str, Any]) -> dict[str, Any]:
+    decision, code = result.get("decision"), result.get("code")
+    sha, image_id = result.get("asset_set_sha256"), result.get("image_id")
+    if (decision not in {"reuse", "switch", "refuse"} or type(code) is not str or not code
+            or (decision == "switch" and (type(sha) is not str or not HEX64_RE.fullmatch(sha)
+                                          or type(image_id) is not str or not image_id))):
+        raise BootstrapServiceError("FPGA_RESOLVE_PLAN_INVALID")
+    return {"decision": decision, "code": code, "asset_set_sha256": sha,
+            "image_id": image_id, "requirement": dict(requirement)}
+
+
+def _reconcile_fpga_resolve_result(
+    paths: ServicePaths, *, api_transaction_id: str, previous_coordinator_id: str | None,
+    runner_result: Mapping[str, Any], asset_set_sha256: str,
+) -> dict[str, Any] | None:
+    """Bind a switch receipt to this API transaction under the Coordinator journal.
+
+    ``reuse`` (a concurrent switch already made the PL compatible) is the
+    Coordinator's own re-plan under its lock: no journal transaction exists.
+    """
+    if runner_result.get("result") != "PASS":
+        raise BootstrapServiceError("FPGA_RESOLVE_RECEIPT_INVALID")
+    if runner_result.get("decision") == "reuse":
+        if runner_result.get("runtime_site_readmission") != "NOT_REQUIRED":
+            raise BootstrapServiceError("FPGA_RESOLVE_RECEIPT_INVALID")
+        return None
+    load = runner_result.get("fpga_load")
+    transaction = runner_result.get("transaction")
+    if (runner_result.get("decision") != "switch"
+            or runner_result.get("runtime_site_readmission") != "REQUIRED"
+            or type(load) is not dict or load.get("result") != "fpga_loaded"
+            or load.get("identity") != "IDENTITY_PASS"
+            or type(transaction) is not dict):
+        raise BootstrapServiceError("FPGA_RESOLVE_RECEIPT_INVALID")
+    record = _read_coordinator_journal(paths)
+    if (record is None
+            or record.get("kind") != FPGA_RESOLVE_KIND
+            or record.get("state") != "fpga_loaded"
+            or record.get("artifact_sha256") != asset_set_sha256
+            or record.get("api_transaction_id") != api_transaction_id
+            or record.get("transaction_id") == previous_coordinator_id
+            or record.get("transaction_id") != transaction.get("transaction_id")):
+        raise BootstrapServiceError("FPGA_RESOLVE_COORDINATOR_RECEIPT_UNRECONCILED")
+    return {
+        "api_transaction_id": api_transaction_id,
+        "coordinator_transaction_id": record["transaction_id"],
+        "coordinator_state": record["state"],
     }
 
 
@@ -1403,7 +1522,137 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
             self._start_worker(worker)
             return record
 
+    def plan_job_fpga(self, body: Mapping[str, Any]) -> dict[str, Any]:
+        """ADR-0004 PLAN: the Coordinator's read-only resolution for one Job.
+
+        Only a ``switch`` is persisted (state ``fpga_planned``), as the plan an
+        owner authorizes next; ``reuse``/``refuse`` answer without clobbering
+        the last real deployment record.
+        """
+        if set(body) != {"kind", "requirement"}:
+            raise BootstrapServiceError("FPGA_RESOLVE_REQUEST_FIELDS_DENIED")
+        requirement = _fpga_requirement(body["requirement"])
+        with self.mutation_lock:
+            if self.deployment_thread is not None and self.deployment_thread.is_alive():
+                raise BootstrapServiceError("FPGA_RESOLVE_DEPLOYMENT_RUNNING")
+            previous = _deployment_api_record(self.bootstrap_paths)
+            if (previous is not None and previous["state"]
+                    in DEPLOYMENT_API_IN_FLIGHT_STATES | {"recovery_required"}):
+                raise BootstrapServiceError("FPGA_RESOLVE_PREVIOUS_DEPLOYMENT_NOT_SAFE")
+            _admit_coordinator_journal(self.bootstrap_paths)
+            runner = getattr(self, "fpga_resolve_runner", run_fpga_resolve_subprocess)
+            plan = _fpga_plan(runner(self.bootstrap_paths, {
+                "requirement": requirement,
+                "target": _trusted_package_target(self.bootstrap_paths)}), requirement)
+            now = time.time()
+            record = {
+                "schema_version": 1, "transaction_id": uuid.uuid4().hex,
+                "kind": FPGA_RESOLVE_KIND,
+                "state": {"switch": "fpga_planned", "reuse": "fpga_reused",
+                          "refuse": "fpga_refused"}[plan["decision"]],
+                "upload_id": None, "started_at_epoch_s": now, "updated_at_epoch_s": now,
+                "error_code": None, "error": None,
+                "result": {"stage": "fpga_resolution_plan", "plan": plan},
+            }
+            if plan["decision"] == "switch":
+                _atomic_json(self.bootstrap_paths.deployment_record, record)
+            return record
+
+    def start_fpga_resolve(self, body: Mapping[str, Any]) -> dict[str, Any]:
+        """ADR-0004 EXECUTE: only the CURRENT ``switch`` plan, with a fresh owner
+        ``bundle.activate-fpga-load`` bound to its Set SHA and plan transaction."""
+        if (set(body) != {"kind", "plan_transaction_id", "authorization"}
+                or type(body["plan_transaction_id"]) is not str
+                or not UPLOAD_ID_RE.fullmatch(body["plan_transaction_id"])):
+            raise BootstrapServiceError("FPGA_RESOLVE_REQUEST_FIELDS_DENIED")
+        plan_tx = body["plan_transaction_id"]
+        with self.mutation_lock:
+            if self.deployment_thread is not None and self.deployment_thread.is_alive():
+                raise BootstrapServiceError("FPGA_RESOLVE_DEPLOYMENT_RUNNING")
+            earlier = _deployment_api_record(self.bootstrap_paths)
+            if (earlier is None or earlier.get("kind") != FPGA_RESOLVE_KIND
+                    or earlier.get("state") != "fpga_planned"
+                    or earlier.get("transaction_id") != plan_tx):
+                raise BootstrapServiceError("FPGA_RESOLVE_MATCHING_PLAN_REQUIRED")
+            planned_at = earlier.get("started_at_epoch_s")
+            age = time.time() - planned_at if type(planned_at) in (int, float) else -1
+            if not 0 <= age <= B2_ADMISSION_TTL_S:
+                raise BootstrapServiceError("FPGA_RESOLVE_PLAN_EXPIRED")
+            result = earlier.get("result")
+            plan = result.get("plan") if type(result) is dict else None
+            if (type(plan) is not dict or result.get("stage") != "fpga_resolution_plan"
+                    or plan.get("decision") != "switch"
+                    or type(plan.get("asset_set_sha256")) is not str
+                    or not HEX64_RE.fullmatch(plan["asset_set_sha256"])):
+                raise BootstrapServiceError("FPGA_RESOLVE_PLAN_NOT_QUALIFIED")
+            requirement = _fpga_requirement(plan.get("requirement"))
+            # A fresh owner authorization bound to THIS device, the planned
+            # Library Set and the CURRENT plan transaction.
+            owner = _owner_operation(
+                self.bootstrap_paths, body["authorization"],
+                action="bundle.activate-fpga-load",
+                subject_sha256=plan["asset_set_sha256"], transaction_id=plan_tx,
+            )
+            # The same generic device B3 enablement the Root bundle-load needs.
+            _trusted_b3_install_policy(self.bootstrap_paths)
+            trusted_target = _trusted_package_target(self.bootstrap_paths)
+            previous_coordinator = _admit_coordinator_journal(self.bootstrap_paths)
+            previous_id = previous_coordinator["transaction_id"] if previous_coordinator else None
+            transaction_id = uuid.uuid4().hex
+            now = time.time()
+            record = {
+                "schema_version": 1, "transaction_id": transaction_id,
+                "kind": FPGA_RESOLVE_KIND, "state": "queued", "upload_id": None,
+                "started_at_epoch_s": now, "updated_at_epoch_s": now,
+                "error_code": None, "error": None, "result": None,
+                "plan_transaction_id": plan_tx, "plan": plan,
+                "owner_authorization": owner,
+            }
+            _atomic_json(self.bootstrap_paths.deployment_record, record)
+
+            def worker() -> None:
+                record["state"] = "running"
+                record["updated_at_epoch_s"] = time.time()
+                _atomic_json(self.bootstrap_paths.deployment_record, record)
+                try:
+                    runner = getattr(self, "fpga_resolve_runner", run_fpga_resolve_subprocess)
+                    evidence = dict(runner(self.bootstrap_paths, {
+                        "requirement": requirement, "target": dict(trusted_target),
+                        "switch_to": plan["asset_set_sha256"],
+                        "api_transaction_id": transaction_id}))
+                    correlation = _reconcile_fpga_resolve_result(
+                        self.bootstrap_paths, api_transaction_id=transaction_id,
+                        previous_coordinator_id=previous_id, runner_result=evidence,
+                        asset_set_sha256=plan["asset_set_sha256"])
+                except Exception as exc:
+                    known = _b3_known_failure(
+                        self.bootstrap_paths, api_transaction_id=transaction_id,
+                        previous_coordinator_id=previous_id, kind=FPGA_RESOLVE_KIND,
+                        states=FPGA_RESOLVE_KNOWN_FAILURE_STATES)
+                    if known is not None:
+                        record["state"] = "failed"
+                        record["error_code"] = known["error_code"]
+                        record["error"] = known["coordinator_state"]
+                        record["result"] = {"result": "FAIL", "coordinator_receipt": known}
+                    else:
+                        record["state"] = "recovery_required"
+                        record["error_code"] = "fpga_resolve_outcome_unreconciled"
+                        record["error"] = type(exc).__name__
+                        record["result"] = None
+                else:
+                    record["state"] = "succeeded"
+                    record["result"] = {**evidence, "coordinator_receipt": correlation}
+                record["updated_at_epoch_s"] = time.time()
+                _atomic_json(self.bootstrap_paths.deployment_record, record)
+
+            self._start_worker(worker)
+            return record
+
     def start_deployment(self, body: Mapping[str, Any]) -> dict[str, Any]:
+        if type(body) is dict and body.get("kind") == FPGA_RESOLVE_KIND:
+            if "plan_transaction_id" in body:
+                return self.start_fpga_resolve(body)
+            return self.plan_job_fpga(body)
         if type(body) is dict and body.get("kind") == "bundle":
             if "fpga_load" in body or "mode" in body:
                 return self.start_bundle_install(body)
@@ -1915,6 +2164,8 @@ class BootstrapHandler(BaseHTTPRequestHandler):
                 if "fpga_load" in body or "mode" in body:
                     return "fpga.load" if body.get("fpga_load") is True else "bundle.install"
                 return "bundle.admit"
+            if body.get("kind") == FPGA_RESOLVE_KIND:
+                return "fpga.load"
             return "runtime.deploy"
         if path == "/v1/deployment/reconcile":
             return "deployment.reconcile"
@@ -2186,7 +2437,8 @@ class BootstrapHandler(BaseHTTPRequestHandler):
                     return
             if path == "/v1/deployments":
                 record = self.owner.start_deployment(body)
-                status = (HTTPStatus.OK if (record.get("result") or {}).get("stage") == "package_admission_only"
+                status = (HTTPStatus.OK if (record.get("result") or {}).get("stage")
+                          in {"package_admission_only", "fpga_resolution_plan"}
                           else HTTPStatus.ACCEPTED)
                 self._json(status, {"ok": True, "deployment": record})
                 return

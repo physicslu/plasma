@@ -766,3 +766,259 @@ def test_root_handoff_rejects_unswapped_vivado_bin_before_any_pl_write(tmp_path)
         protected_root.validate_bundle_fpga_handoff(
             handoff, expected_active_set_sha256=digest,
             manifest_bytes=manifest, bin_bytes=unswapped, hwh_bytes=hwh)
+
+
+# --- ADR-0004 Job FPGA resolution through the Bootstrap API (B2/B3 pattern) ---
+
+import threading  # noqa: E402
+
+from .ppu_owner_authorization_fixture import authorize, owner  # noqa: E402
+from .test_ppu_bundle_v3_packages_contract import TARGET  # noqa: E402
+
+LIBRARY_SHA = "7" * 64
+REQUIREMENT = {"site_ids": [1, 2], "operations": ["erase", "program", "verify"]}
+
+
+def fpga_resolve_server(tmp_path, decision="switch", switch=None):
+    """B3-qualified device; the Coordinator ``resolve-fpga`` CLI is faked."""
+    srv, paths, _calls = _b3_server(tmp_path)
+    runs = []
+
+    def runner(used_paths, request):
+        runs.append(dict(request))
+        if "switch_to" not in request:
+            return {"decision": decision, "code": "FPGA_" + decision.upper(),
+                    "asset_set_sha256": LIBRARY_SHA if decision == "switch" else None,
+                    "image_id": "z2-swd-opp-v1" if decision != "refuse" else None,
+                    "library": []}
+        return (switch or switched)(used_paths, request)
+
+    srv.fpga_resolve_runner = runner
+    return srv, paths, runs
+
+
+def coordinator_journal(paths, request, state, **extra):
+    journal = engine.Journal(paths.coordinator_journal)
+    record = engine.DeploymentRecord(
+        schema_version=1, transaction_id="coordinator-fpga-1", state="received",
+        sequence=0, started_at_epoch_s=1.0, updated_at_epoch_s=1.0, release_artifact="x",
+        kind="fpga-resolve", api_transaction_id=request["api_transaction_id"],
+        artifact_sha256=request["switch_to"])
+    journal.write(record, state, **extra)
+    return record
+
+
+def switched(paths, request):
+    record = coordinator_journal(paths, request, "fpga_loaded")
+    return {"result": "PASS", "decision": "switch", "image_id": "z2-swd-opp-v1",
+            "fpga_load": {"requested": True, "result": "fpga_loaded",
+                          "identity": "IDENTITY_PASS"},
+            "transaction": {"transaction_id": record.transaction_id},
+            "runtime_site_readmission": "REQUIRED", "dut": "NOT_RUN"}
+
+
+def plan_fpga(srv):
+    return srv.start_deployment({"kind": "fpga-resolve", "requirement": dict(REQUIREMENT)})
+
+
+def execute_body(paths, plan_tx, *, sha=LIBRARY_SHA, tx=None):
+    return {"kind": "fpga-resolve", "plan_transaction_id": plan_tx,
+            "authorization": authorize(paths, owner.ACTIVATE_FPGA_LOAD, sha, tx or plan_tx)}
+
+
+@pytest.mark.parametrize("decision, state", [("reuse", "fpga_reused"), ("refuse", "fpga_refused")])
+def test_fpga_resolve_reuse_or_refuse_plan_is_answered_but_not_persisted(
+        tmp_path, decision, state):
+    srv, paths, runs = fpga_resolve_server(tmp_path, decision)
+    previous = {"schema_version": 1, "transaction_id": "a" * 32, "state": "succeeded",
+                "upload_id": "b" * 32, "result": {"result": "PASS"}}
+    bootstrap._atomic_json(paths.deployment_record, previous)
+    answer = plan_fpga(srv)
+    assert answer["state"] == state and answer["kind"] == "fpga-resolve"
+    assert answer["result"]["stage"] == "fpga_resolution_plan"
+    assert answer["result"]["plan"]["decision"] == decision
+    assert answer["result"]["plan"]["requirement"] == REQUIREMENT
+    assert bootstrap._deployment_api_record(paths) == previous
+    [run] = runs
+    assert run["requirement"] == REQUIREMENT and "switch_to" not in run
+    assert run["target"] == bootstrap._trusted_package_target(paths)
+
+
+def test_fpga_resolve_switch_plan_is_persisted_for_owner_authorization(tmp_path):
+    srv, paths, _runs = fpga_resolve_server(tmp_path)
+    answer = plan_fpga(srv)
+    assert answer["state"] == "fpga_planned" and answer["upload_id"] is None
+    assert answer["result"]["plan"] == {
+        "decision": "switch", "code": "FPGA_SWITCH", "asset_set_sha256": LIBRARY_SHA,
+        "image_id": "z2-swd-opp-v1", "requirement": REQUIREMENT}
+    assert bootstrap._deployment_api_record(paths) == answer
+    # The plan pins no upload: retention must not trip over it.
+    assert bootstrap._referenced_upload_ids(paths) == set()
+
+
+@pytest.mark.parametrize("requirement", [
+    {"site_ids": [], "operations": ["program"]},
+    {"site_ids": [1, 1], "operations": ["program"]},
+    {"site_ids": [True], "operations": ["program"]},
+    {"site_ids": [1], "operations": ["program", "program"]},
+    {"site_ids": [1], "operations": ["flash"]},
+    {"site_ids": [1], "operations": ["program"], "image_id": "x"},
+])
+def test_fpga_resolve_plan_rejects_inexact_requirement(tmp_path, requirement):
+    srv, _paths, runs = fpga_resolve_server(tmp_path)
+    with pytest.raises(bootstrap.BootstrapServiceError, match="FPGA_RESOLVE_REQUIREMENT_INVALID"):
+        srv.start_deployment({"kind": "fpga-resolve", "requirement": requirement})
+    assert runs == []
+
+
+def test_fpga_resolve_plan_refused_while_a_deployment_runs(tmp_path):
+    srv, _paths, runs = fpga_resolve_server(tmp_path)
+    release = threading.Event()
+    srv.deployment_thread = threading.Thread(target=release.wait)
+    srv.deployment_thread.start()
+    try:
+        with pytest.raises(bootstrap.BootstrapServiceError, match="FPGA_RESOLVE_DEPLOYMENT_RUNNING"):
+            plan_fpga(srv)
+    finally:
+        release.set()
+        srv.deployment_thread.join()
+    assert runs == []
+
+
+def test_fpga_resolve_execute_switches_the_planned_set_and_reconciles(tmp_path):
+    srv, paths, runs = fpga_resolve_server(tmp_path)
+    plan_tx = plan_fpga(srv)["transaction_id"]
+    queued = srv.start_deployment(execute_body(paths, plan_tx))
+    # The returned record is the worker's (it may already be running).
+    assert queued["kind"] == "fpga-resolve" and queued["plan_transaction_id"] == plan_tx
+    assert queued["owner_authorization"]["action"] == "bundle.activate-fpga-load"
+    assert queued["owner_authorization"]["subject_sha256"] == LIBRARY_SHA
+    assert queued["owner_authorization"]["transaction_id"] == plan_tx
+    srv.deployment_thread.join(timeout=10)
+    record = bootstrap._deployment_api_record(paths)
+    assert record["state"] == "succeeded" and record["result"]["result"] == "PASS"
+    assert record["result"]["coordinator_receipt"] == {
+        "api_transaction_id": queued["transaction_id"],
+        "coordinator_transaction_id": "coordinator-fpga-1", "coordinator_state": "fpga_loaded"}
+    switch = runs[-1]
+    assert switch["switch_to"] == LIBRARY_SHA
+    assert switch["api_transaction_id"] == queued["transaction_id"] != plan_tx
+    assert switch["requirement"] == REQUIREMENT
+    # Replay after terminal: the plan is consumed.
+    with pytest.raises(bootstrap.BootstrapServiceError, match="FPGA_RESOLVE_MATCHING_PLAN_REQUIRED"):
+        srv.start_deployment(execute_body(paths, plan_tx))
+    assert len(runs) == 2
+
+
+@pytest.mark.parametrize("mutate, code", [
+    (lambda paths, tx: execute_body(paths, tx, sha="8" * 64), "OWNER_AUTHORIZATION_SUBJECT_MISMATCH"),
+    (lambda paths, tx: execute_body(paths, tx, tx="9" * 32), "OWNER_AUTHORIZATION_TRANSACTION_MISMATCH"),
+    (lambda paths, tx: execute_body(paths, "9" * 32), "FPGA_RESOLVE_MATCHING_PLAN_REQUIRED"),
+    (lambda paths, tx: {**execute_body(paths, tx), "authorization": authorize(
+        paths, owner.ACTIVATE, LIBRARY_SHA, tx)}, "OWNER_AUTHORIZATION_ACTION_MISMATCH"),
+    (lambda paths, tx: {**execute_body(paths, tx), "requirement": REQUIREMENT},
+     "FPGA_RESOLVE_REQUEST_FIELDS_DENIED"),
+])
+def test_fpga_resolve_execute_requires_authorization_bound_to_plan(tmp_path, mutate, code):
+    srv, paths, runs = fpga_resolve_server(tmp_path)
+    plan_tx = plan_fpga(srv)["transaction_id"]
+    with pytest.raises(bootstrap.BootstrapServiceError, match=code):
+        srv.start_deployment(mutate(paths, plan_tx))
+    assert len(runs) == 1 and srv.deployment_thread is None
+    assert bootstrap._deployment_api_record(paths)["state"] == "fpga_planned"
+
+
+def test_fpga_resolve_execute_refuses_an_expired_plan(tmp_path):
+    srv, paths, runs = fpga_resolve_server(tmp_path)
+    record = plan_fpga(srv)
+    record["started_at_epoch_s"] -= bootstrap.B2_ADMISSION_TTL_S + 1
+    bootstrap._atomic_json(paths.deployment_record, record)
+    with pytest.raises(bootstrap.BootstrapServiceError, match="FPGA_RESOLVE_PLAN_EXPIRED"):
+        srv.start_deployment(execute_body(paths, record["transaction_id"]))
+    assert len(runs) == 1
+
+
+def test_fpga_resolve_execute_without_a_switch_plan_is_refused(tmp_path):
+    srv, paths, runs = fpga_resolve_server(tmp_path, "reuse")
+    answer = plan_fpga(srv)
+    with pytest.raises(bootstrap.BootstrapServiceError, match="FPGA_RESOLVE_MATCHING_PLAN_REQUIRED"):
+        srv.start_deployment(execute_body(paths, answer["transaction_id"]))
+
+
+@pytest.mark.parametrize("journal_state, api_state, error_code", [
+    ("fpga_load_denied", "failed", "b3_runtime_quiesce_denied"),
+    ("fpga_identity_failed", "failed", "b3_fpga_identity_failed"),
+    ("recovery_required", "recovery_required", "fpga_resolve_outcome_unreconciled"),
+    (None, "recovery_required", "fpga_resolve_outcome_unreconciled"),
+])
+def test_fpga_resolve_worker_classifies_failures_from_the_coordinator_journal(
+        tmp_path, journal_state, api_state, error_code):
+    def failing(paths, request):
+        if journal_state is not None:
+            coordinator_journal(paths, request, journal_state, error_code=error_code)
+        raise bootstrap.BootstrapServiceError("FPGA_RESOLVE_SUBPROCESS_FAILED")
+
+    srv, paths, _runs = fpga_resolve_server(tmp_path, switch=failing)
+    plan_tx = plan_fpga(srv)["transaction_id"]
+    srv.start_deployment(execute_body(paths, plan_tx))
+    srv.deployment_thread.join(timeout=10)
+    record = bootstrap._deployment_api_record(paths)
+    assert record["state"] == api_state and record["error_code"] == error_code
+    if api_state == "failed":
+        assert record["result"]["result"] == "FAIL"
+        assert record["result"]["coordinator_receipt"]["coordinator_state"] == journal_state
+    else:
+        assert record["result"] is None
+
+
+def test_fpga_resolve_unreconciled_success_receipt_is_never_success(tmp_path):
+    def lying(paths, request):
+        receipt = switched(paths, request)
+        receipt["transaction"] = {"transaction_id": "another-coordinator-tx"}
+        return receipt
+
+    srv, paths, _runs = fpga_resolve_server(tmp_path, switch=lying)
+    srv.start_deployment(execute_body(paths, plan_fpga(srv)["transaction_id"]))
+    srv.deployment_thread.join(timeout=10)
+    record = bootstrap._deployment_api_record(paths)
+    assert record["state"] == "recovery_required"
+    assert record["error_code"] == "fpga_resolve_outcome_unreconciled"
+
+
+@pytest.mark.parametrize("switch", [False, True])
+def test_fpga_resolve_subprocess_argv_is_the_coordinator_cli(tmp_path, switch):
+    import dataclasses
+    _srv, paths, _calls = _b3_server(tmp_path)
+    plane = staged_control_plane()
+    paths = dataclasses.replace(
+        paths, deployment_engine_script=plane / "ppu-bootstrap-deployment.py",
+        z2_installer_script=plane / "ppu-z2-installer.py")
+    seen = []
+
+    def fake_run(argv, **kwargs):
+        seen.append(argv)
+        return subprocess.CompletedProcess(argv, 0, stdout=json.dumps({"decision": "reuse"}))
+
+    request = {"requirement": REQUIREMENT, "target": bootstrap._trusted_package_target(paths)}
+    if switch:
+        request |= {"switch_to": LIBRARY_SHA, "api_transaction_id": "c" * 32}
+    with patch.object(bootstrap.subprocess, "run", fake_run):
+        assert bootstrap.run_fpga_resolve_subprocess(paths, request) == {"decision": "reuse"}
+    [argv] = seen
+    args = engine._parser().parse_args(argv[2:])
+    assert args.command == "resolve-fpga"
+    assert args.site == [1, 2] and args.operation == REQUIREMENT["operations"]
+    assert args.board == TARGET["board"] and args.fpga_part == TARGET["fpga_part"]
+    assert args.switch_to == (LIBRARY_SHA if switch else None)
+    assert args.api_transaction_id == ("c" * 32 if switch else None)
+    with pytest.raises(bootstrap.BootstrapServiceError, match="FPGA_RESOLVE_INTERNAL_REQUEST_DENIED"):
+        bootstrap.run_fpga_resolve_subprocess(paths, {**request, "target": {**TARGET, "board": "x"}})
+
+
+def test_fpga_resolve_maps_to_the_existing_fpga_load_operation_class():
+    handler = object.__new__(bootstrap.BootstrapHandler)
+    for body in ({"kind": "fpga-resolve", "requirement": REQUIREMENT},
+                 {"kind": "fpga-resolve", "plan_transaction_id": "a" * 32}):
+        assert handler._post_operation("/v1/deployments", json.dumps(body).encode()) == "fpga.load"
+    controller = bootstrap._controller_module()
+    assert "fpga.load" in controller.NORMAL_WRITES
