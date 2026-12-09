@@ -1363,8 +1363,6 @@ class DeploymentCoordinator:
                 # Already compatible (e.g. a concurrent switch finished): no reload.
                 return {"result": "PASS", "decision": "reuse", "fpga_load": {"requested": False},
                         "image_id": plan["image_id"], "runtime_site_readmission": "NOT_REQUIRED"}
-            if plan["decision"] != "switch" or plan["asset_set_sha256"] != asset_set_sha256:
-                raise DeploymentError("FPGA_RESOLUTION_CHANGED:" + plan["code"])
             now = self.clock()
             record = DeploymentRecord(
                 schema_version=SCHEMA_VERSION, transaction_id=self.transaction_id_factory(),
@@ -1373,6 +1371,11 @@ class DeploymentCoordinator:
                 api_transaction_id=api_transaction_id, artifact_sha256=asset_set_sha256,
                 kind="fpga-resolve", package_kind="fpga-image")
             self.journal.write(record, "received")
+            if plan["decision"] != "switch" or plan["asset_set_sha256"] != asset_set_sha256:
+                # Journal-proven safe refusal: the PL was never touched.
+                self.journal.write(record, "fpga_load_denied", error_code="fpga_resolution_changed",
+                                   error_message=plan["code"])
+                raise DeploymentError("FPGA_RESOLUTION_CHANGED:" + plan["code"])
             fpga_load, _active = self._b3_fpga_load_locked(
                 record, asset_set_sha256,
                 self.paths.product_root / "assets/staged" / asset_set_sha256,

@@ -307,3 +307,6 @@ def test_a_switch_whose_plan_changed_is_refused_without_loading(tmp_path, monkey
         co.switch_job_fpga(_digest, {"site_ids": [3], "operations": EPV},
                            api_transaction_id="c" * 32, **kwargs)
     assert loads == []
+    record = json.loads(co.journal.path.read_text())
+    assert (record["kind"], record["state"], record["error_code"]) == (
+        "fpga-resolve", "fpga_load_denied", "fpga_resolution_changed")
