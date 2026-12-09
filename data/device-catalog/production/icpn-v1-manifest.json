@@ -106,8 +106,8 @@
       "family": "STM32L4",
       "path": "../research/stm32l4-commercial-icpn.csv",
       "row_count": 449,
-      "git_blob_sha": "b72cbbbd7dae14d3073272f1b019b51d78d092f8",
-      "sha256": "e8d1611d7d8a2dad6710cd9ed4b8944f4ce7454efd0c0d0d43526a7bed2a268a"
+      "git_blob_sha": "a92234d111108a6a5b323ca840a9d76d5c4c8c8b",
+      "sha256": "aced68702ede2a8725ddf0a82662a202c7794042bf3419318094e33940a98695"
     },
     {
       "manufacturer": "STMicroelectronics",
