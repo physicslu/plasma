@@ -357,12 +357,21 @@ def self_test():
         csv_path.write_text(header + "NXP,S12XE,EXACT1,S12XE,BASE1,QFP\n")
         clean = copy.deepcopy(m)
         descriptor = next(x for x in clean["sources"] if (x["manufacturer"], x["family"]) == nxp)
-        def bind_descriptor():
-            raw = csv_path.read_bytes()
-            descriptor["row_count"] = len(raw.splitlines()) - 1
-            descriptor["sha256"] = hashlib.sha256(raw).hexdigest()
-            descriptor["git_blob_sha"] = hashlib.sha1(f"blob {len(raw)}\\0".encode() + raw).hexdigest()
+        lpc_key = ("NXP", "LPC11U2X")
+        lpc_path = root / src[lpc_key][0]
+        lpc_path.write_text(header + "NXP,LPC11U2X,LPC1,LPC11U2X,BASE1,QFP\n")
+        lpc_descriptor = next(x for x in clean["sources"]
+                              if (x["manufacturer"], x["family"]) == lpc_key)
+
+        def bind_descriptor(path=csv_path, item=descriptor):
+            raw = path.read_bytes()
+            item["row_count"] = len(raw.splitlines()) - 1
+            item["sha256"] = hashlib.sha256(raw).hexdigest()
+            item["git_blob_sha"] = hashlib.sha1(
+                f"blob {len(raw)}".encode() + bytes([0]) + raw,
+                usedforsecurity=False).hexdigest()
             manifest_path.write_text(json.dumps(clean))
+        bind_descriptor(lpc_path, lpc_descriptor)
         bind_descriptor()
         git("add", ".", cwd=root)
         git("commit", "-qm", "Research selection baseline", cwd=root)
@@ -375,6 +384,17 @@ def self_test():
         research = research_pytest_plan(research_base, research_head, root)
         assert research["mode"] == "scoped" and len(research["ignore"]) == 18, research
         assert not any("s12xe" in path for path in research["ignore"])
+        # The LPC11UXX module owns both LPC11UXX and LPC11U2X sources.
+        lpc_path.write_text(lpc_path.read_text() + "NXP,LPC11U2X,LPC2,LPC11U2X,BASE2,QFP\n")
+        bind_descriptor(lpc_path, lpc_descriptor)
+        git("add", ".", cwd=root)
+        git("commit", "-qm", "S12XE plus LPC11U2X", cwd=root)
+        mixed_family_head = git("rev-parse", "HEAD", cwd=root).strip()
+        mixed_family = research_pytest_plan(research_base, mixed_family_head, root)
+        assert mixed_family["mode"] == "scoped" and len(mixed_family["ignore"]) == 17, mixed_family
+        assert not any("lpc11uxx" in path for path in mixed_family["ignore"])
+        git("reset", "--hard", research_head, cwd=root)
+        bind_descriptor(lpc_path, lpc_descriptor)
         # A broad query may match another family via taxonomy or ICPN.
         csv_path.write_text(csv_path.read_text() + "NXP,S12XE,EXACT3,S12XE,K10,QFP\n")
         bind_descriptor()
@@ -401,6 +421,14 @@ def self_test():
         invalid_head = git("rev-parse", "HEAD", cwd=root).strip()
         assert research_pytest_plan(research_base, invalid_head, root)["mode"] == "all"
         git("reset", "--hard", negative_head, cwd=root)
+        # A bound but duplicated exact identity still forces full validation.
+        csv_path.write_text(csv_path.read_text() + "NXP,S12XE,EXACT1,S12XE,BASE1,QFP\n")
+        bind_descriptor()
+        git("add", ".", cwd=root)
+        git("commit", "-qm", "duplicate exact identity", cwd=root)
+        duplicate_head = git("rev-parse", "HEAD", cwd=root).strip()
+        assert research_pytest_plan(research_base, duplicate_head, root)["mode"] == "all"
+        git("reset", "--hard", negative_head, cwd=root)
         (root / "shared-dependency").write_text("changed\n")
         git("add", ".", cwd=root)
         git("commit", "-qm", "shared source", cwd=root)
@@ -416,7 +444,8 @@ def self_test():
             "isolated_ignored": len(research["ignore"]),
             "overlap_ignored": len(overlap["ignore"]),
             "negative_identity_overlap_ignored": len(negative["ignore"]),
-            "false_digest_ignored": 0, "shared_ignored": 0,
+            "mixed_family_ignored": len(mixed_family["ignore"]),
+            "false_digest_ignored": 0, "duplicate_identity_ignored": 0, "shared_ignored": 0,
             "missing_base_ignored": 0, "deleted_ignored": 0,
         }, sort_keys=True))
         print("CIDA_FAMILY_EVIDENCE_GIT_DELTA_PASS", json.dumps({
