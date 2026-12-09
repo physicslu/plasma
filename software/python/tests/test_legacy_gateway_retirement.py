@@ -62,7 +62,7 @@ def test_integration_host_console_is_manager_managed_without_a_gateway_proxy() -
 
 
 def test_windows_installer_acceptance_proves_clean_install_managed_fail_closed() -> None:
-    acceptance = _source("scripts/windows-control-station-installer-acceptance.py")
+    acceptance = _source("tools/qualification/windows-control-station-installer-acceptance.py")
     assert "def _assert_clean_install_managed_routing()" in acceptance
     assert "_assert_clean_install_managed_routing()" in acceptance
     assert 'payload.get("managed") is not True' in acceptance

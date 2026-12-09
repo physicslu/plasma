@@ -1,6 +1,8 @@
 """Contract tests: exact ICPN source attribution must never promote H5/C5 research routes."""
 from __future__ import annotations
 
+from catalog_admission_expectations import manifest_count
+
 import hashlib
 import json
 import tempfile
@@ -24,32 +26,38 @@ class BackendProvenanceAuditV1Tests(unittest.TestCase):
         cls.by_icpn = {row["icpn"]: row for row in cls.rows}
 
     def test_exact_catalog_partition_and_candidate_counts(self) -> None:
-        self.assertEqual(self.summary["total_exact_icpns"], 6171)
-        self.assertEqual(self.summary["production_mapped"], 4193)
-        self.assertEqual(self.summary["production_no_mapping"], 1978)
+        self.assertEqual(self.summary["total_exact_icpns"], manifest_count())
+        self.assertEqual(self.summary["production_mapped"], sum(r.mapping_status == "mapped" for r in self.catalog.records))
+        self.assertEqual(self.summary["production_no_mapping"], sum(r.mapping_status == "no_mapping" for r in self.catalog.records))
         self.assertEqual(self.summary["research_candidates_not_mapped"], {"STM32C5": 172, "STM32H5": 190})
-        self.assertEqual(len(self.by_icpn), 6171)
+        self.assertEqual(len(self.by_icpn), manifest_count())
         self.assertEqual(self.summary["catalog_revision_sha256"], self.catalog.revision_sha256)
         # Existing ST exposure is invariant; this controlled publication adds
         # exactly twelve NXP KL25 metadata-plus-route catalog records.
         st = [row for row in self.rows if row["manufacturer"] == "STMicroelectronics"]
         nxp = [row for row in self.rows if row["manufacturer"] == "NXP"]
         self.assertEqual(len(st), 4629)
-        self.assertEqual(len(nxp), 527)
-        self.assertEqual(Counter((row["family"],row["mapping_status"]) for row in nxp), {
+        self.assertEqual(len(nxp), manifest_count("NXP"))
+        self.assertEqual(Counter((row["family"],row["mapping_status"]) for row in nxp
+                                 if row["family"] in {"KL25","MCX","K32L2","LPC11U6X","LPC81X","LPC11U2X","S12XE"}), {
             ("KL25","mapped"):12, ("MCX","no_mapping"):196, ("K32L2","no_mapping"):16,
-            ("LPC11U6X","mapped"):8, ("LPC81X","mapped"):8, ("LPC11U2X","mapped"):1, ("S12XE","no_mapping"):286})
+            ("LPC11U6X","mapped"):8, ("LPC81X","mapped"):8, ("LPC11U2X","mapped"):7, ("S12XE","no_mapping"):286})
         self.assertTrue(all(row["production_binding"]["target_config"] ==
             "tcl/target/kl25.cfg" for row in nxp if row["family"]=="KL25"))
         self.assertTrue(all(row["production_binding"]["provider_id"] is None and
                             row["production_binding"]["target_config"] is None
-                            for row in nxp if row["family"] not in {"KL25","LPC11U6X","LPC81X","LPC11U2X"}))
+                            for row in nxp if row["mapping_status"] == "no_mapping"))
         self.assertTrue(all(row["production_binding"]["target_config"] ==
             "tcl/target/lpc11xx.cfg" for row in nxp if row["family"]=="LPC11U6X"))
         self.assertTrue(all(row["production_binding"]["target_config"] ==
             "tcl/target/lpc8xx.cfg" for row in nxp if row["family"]=="LPC81X"))
         self.assertTrue(all(row["production_binding"]["target_config"] ==
             "tcl/target/lpc11xx.cfg" for row in nxp if row["family"]=="LPC11U2X"))
+        for row in nxp:
+            record = self.catalog.resolve("NXP", row["icpn"])
+            self.assertIsNotNone(record)
+            self.assertEqual(row["mapping_status"], record.mapping_status)
+            self.assertEqual(row["production_binding"]["target_config"], record.target_config or None)
         self.assertTrue(all(row["physical_programming_qualified"] is False for row in nxp))
         microchip = [row for row in self.rows if row["manufacturer"] == "Microchip"]
         self.assertEqual(len(microchip), 1015)
@@ -130,7 +138,7 @@ class BackendProvenanceAuditV1Tests(unittest.TestCase):
         self.assertEqual(self.summary, summary_again)
         self.assertEqual(self.jsonl, blob_again)
         self.assertEqual(hashlib.sha256(self.jsonl).hexdigest(), self.summary["records_jsonl_sha256"])
-        self.assertEqual(len(self.jsonl.splitlines()), 6171)
+        self.assertEqual(len(self.jsonl.splitlines()), manifest_count())
         self.assertEqual(json.loads(self.jsonl.splitlines()[0]), self.rows[0])
 
     def test_malformed_unified_engine_commit_must_fail_closed(self) -> None:

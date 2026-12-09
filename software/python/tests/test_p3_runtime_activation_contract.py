@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.util
 import sys
 from pathlib import Path
+from .ppu_control_plane_fixture import staged_control_plane
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -43,14 +44,14 @@ def test_gateway_activation_is_ppu_level_revision_bound_and_desired_write_guarde
 
 
 def test_manager_runtime_activation_relay_is_exact_allowlist_not_generic_proxy() -> None:
-    source = (ROOT / "software/python/plasma_manager/server.py").read_text(encoding="utf-8")
+    source = (ROOT / "controller/manager/src/plasma_manager/server.py").read_text(encoding="utf-8")
     assert 'r"^/api/settings/sites/activation$"' in source
     assert 'r"^/api/settings/sites/.*$"' not in source
     assert "_managed_route_allowed" in source
 
 
 def test_z2_installer_preserves_existing_desired_state_and_bounds_privilege() -> None:
-    path = ROOT / "scripts/ppu-z2-installer.py"
+    path = staged_control_plane() / "ppu-z2-installer.py"
     spec = importlib.util.spec_from_file_location("ppu_z2_p3", path)
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
@@ -70,7 +71,7 @@ def test_z2_installer_preserves_existing_desired_state_and_bounds_privilege() ->
 
 
 def test_z2_verifier_accepts_p3_installer_evidence_and_checks_runtime_wiring() -> None:
-    installer = (ROOT / "scripts/ppu-z2-installer.py").read_text(encoding="utf-8")
+    installer = (ROOT / "ps/utilities/install/ppu-z2-installer.py").read_text(encoding="utf-8")
     control = (ROOT / "utilities/plasmactl/backends/plasmactl-z2-ps").read_text(encoding="utf-8")
 
     assert 'site_state["runtime_apply_supported"] = True' in installer
@@ -127,9 +128,9 @@ def test_release_workflows_ship_one_canonical_installer() -> None:
     z2 = (ROOT / ".github/workflows/z2-ps-release.yml").read_text(encoding="utf-8")
     ppu = (ROOT / ".github/workflows/ppu-release.yml").read_text(encoding="utf-8")
     for source in (z2, ppu):
-        assert "scripts/ppu-z2-installer.py" in source
+        assert "ps/utilities/install/ppu-z2-installer.py" in source
         assert "cp scripts/ppu-z2-installer-core.py" not in source
-        assert "python -m py_compile scripts/ppu-z2-installer.py" in source
+        assert "python -m py_compile ps/utilities/install/ppu-z2-installer.py" in source
     assert "scripts/ppu-z2-installer-core.py" not in ppu
     # Only the one-time #1433 transition: pinned old bytes as kit data, never built or run.
     mentions = [line.strip() for line in z2.splitlines() if "ppu-z2-installer-core.py" in line]
@@ -138,16 +139,16 @@ def test_release_workflows_ship_one_canonical_installer() -> None:
         or '"$root/scripts/ppu-z2-installer-core.py"' in line
         or "$root/scripts/ppu-z2-installer-core.py\" | sha256sum -c -" in line
         for line in mentions), mentions
-    assert 'cp scripts/ppu-z2-installer.py "$root/scripts/ppu-z2-installer.py"' in z2
+    assert 'cp ps/utilities/install/ppu-z2-installer.py "$root/scripts/ppu-z2-installer.py"' in z2
     assert 'test -f "$root/scripts/ppu-z2-installer.py"' in z2
     assert 'sha256sum "$(basename "$installer")"' in ppu
     assert "installer_core" not in ppu
     # #1433: retired installer-core must not return through any canonical
     # shipped, kit-verification or on-device Bootstrap execution path.
     assert not (ROOT / "scripts/ppu-z2-installer-core.py").exists()
-    bootstrap_kit = (ROOT / "scripts/ppu-bootstrap-kit.py").read_text(encoding="utf-8")
-    bootstrap_service = (ROOT / "scripts/ppu-bootstrap-service.py").read_text(encoding="utf-8")
-    installer_source = (ROOT / "scripts/ppu-z2-installer.py").read_text(encoding="utf-8")
+    bootstrap_kit = (ROOT / "ps/bootstrap/ppu-bootstrap-kit.py").read_text(encoding="utf-8")
+    bootstrap_service = (ROOT / "ps/bootstrap/ppu-bootstrap-service.py").read_text(encoding="utf-8")
+    installer_source = (ROOT / "ps/utilities/install/ppu-z2-installer.py").read_text(encoding="utf-8")
     for source in (bootstrap_kit, bootstrap_service, installer_source):
         assert "ppu-z2-installer-core.py" not in source
 

@@ -9,7 +9,7 @@ on:
       - "data/device-catalog/research/validate_st_c5_exact_loader_matrix_v1.py"
       - "data/device-catalog/research/test_validate_st_c5_exact_loader_matrix_v1.py"
       - "data/device-catalog/research/st-c5-dfp-commercial-loader-crosswalk-v0.9.*"
-      - "scripts/ci/device-catalog-production-invariants.py"
+      - "catalog/tools/device-catalog-production-invariants.py"
       - ".github/workflows/device-catalog-production-invariants.yml"
   pull_request:
     paths:
@@ -18,7 +18,7 @@ on:
       - "data/device-catalog/research/validate_st_c5_exact_loader_matrix_v1.py"
       - "data/device-catalog/research/test_validate_st_c5_exact_loader_matrix_v1.py"
       - "data/device-catalog/research/st-c5-dfp-commercial-loader-crosswalk-v0.9.*"
-      - "scripts/ci/device-catalog-production-invariants.py"
+      - "catalog/tools/device-catalog-production-invariants.py"
       - ".github/workflows/device-catalog-production-invariants.yml"
 
 concurrency:
@@ -38,14 +38,14 @@ jobs:
         with:
           python-version: "3.12"
       - name: Validate canonical Production graph
-        run: python scripts/ci/device-catalog-production-invariants.py
+        run: python catalog/tools/device-catalog-production-invariants.py
       - name: Audit pinned OpenOCD source provenance for every exact Production ICPN
         env:
-          PYTHONPATH: software/python
+          PYTHONPATH: software/python:controller/storage/src
         run: |
           set -euo pipefail
           python -m unittest discover -s software/python/tests -p 'test_icpn_backend_provenance_v1.py' -v
-          python scripts/device-catalog-backend-provenance.py
+          python catalog/tools/device-catalog-backend-provenance.py
       - name: Prevent silent STM32H5 backend or Flash-geometry admission drift
         run: |
           set -euo pipefail

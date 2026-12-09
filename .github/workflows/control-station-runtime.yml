@@ -7,9 +7,9 @@ on:
   pull_request:
     paths:
       - ".github/workflows/control-station-runtime.yml"
-      - "scripts/ci/component-artifact-cache.py"
-      - "scripts/control-station-runtime-acceptance.py"
-      - "scripts/control-station-runtime-smoke.py"
+      - "tools/ci/component-artifact-cache.py"
+      - "tools/qualification/control-station-runtime-acceptance.py"
+      - "tools/qualification/control-station-runtime-smoke.py"
       - "controller/utilities/install/control-station-wheelhouse.py"
       - "controller/packaging/**"
       - "controller/web/scripts/build-product.mjs"
@@ -64,7 +64,7 @@ jobs:
           set -euo pipefail
           root="$GITHUB_WORKSPACE/controller/web/dist/standalone"
           receipt="$RUNNER_TEMP/console-component-receipt.json"
-          cache=scripts/ci/component-artifact-cache.py
+          cache=tools/ci/component-artifact-cache.py
           mode="$(python "$cache" restore --component console-product --payload "$root" --receipt "$receipt")"
           if [[ "$mode" == MISS ]]; then
             python "$cache" build-console --component console-product --payload "$root"
@@ -84,7 +84,7 @@ jobs:
           python - <<'PY'
           import importlib.util, json, os, sys
           from pathlib import Path
-          spec = importlib.util.spec_from_file_location("console_cache_fixture", "scripts/ci/component-artifact-cache.py")
+          spec = importlib.util.spec_from_file_location("console_cache_fixture", "tools/ci/component-artifact-cache.py")
           cache = importlib.util.module_from_spec(spec)
           sys.modules[spec.name] = cache
           spec.loader.exec_module(cache)
@@ -123,7 +123,7 @@ jobs:
           software/python/tests/test_render_deployment.py
           software/python/tests/test_macos_control_station_installer.py
           software/python/tests/test_windows_control_station_installer.py
-          software/python/tests/test_manager_registry_deployment_seeds.py
+          controller/manager/tests/test_manager_registry_deployment_seeds.py
           software/python/tests/test_legacy_gateway_retirement.py
       - name: Verify Console launcher source contract
         run: node --test controller/web/tests/managed-programming-route-contract.test.mjs
@@ -145,7 +145,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          cache=scripts/ci/component-artifact-cache.py
+          cache=tools/ci/component-artifact-cache.py
           inputs="$RUNNER_TEMP/controller-resolved-inputs"
           wheels="$RUNNER_TEMP/controller-wheelhouse"
           mode="$(python "$cache" restore --component controller-wheel-inputs --payload "$inputs" --receipt "$RUNNER_TEMP/controller-inputs-receipt.json")"
@@ -173,7 +173,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mode="$(python scripts/ci/component-artifact-cache.py restore --component icpn-catalog \
+          mode="$(python tools/ci/component-artifact-cache.py restore --component icpn-catalog \
             --payload "$RUNNER_TEMP/controller-catalog-component" \
             --receipt "$RUNNER_TEMP/controller-catalog-receipt.json")"
           [[ "$mode" == HIT || "$mode" == MISS ]]
@@ -184,13 +184,13 @@ jobs:
             cold="$RUNNER_TEMP/controller-catalog-cold"
             mkdir "$cold"
             python controller/packaging/tools/control-station-runtime.py publish-catalog --output "$cold/product.sqlite3" > "$cold/product-revision.json"
-            python scripts/ci/component-artifact-cache.py seal --component icpn-catalog \
+            python tools/ci/component-artifact-cache.py seal --component icpn-catalog \
               --payload "$cold" --receipt "$RUNNER_TEMP/controller-catalog-receipt.json" \
               --sealed "$RUNNER_TEMP/controller-catalog-sealed"
             python - <<'PY'
           import importlib.util, os, sys
           from pathlib import Path
-          spec = importlib.util.spec_from_file_location("controller_catalog_fixture", "scripts/ci/component-artifact-cache.py")
+          spec = importlib.util.spec_from_file_location("controller_catalog_fixture", "tools/ci/component-artifact-cache.py")
           cache = importlib.util.module_from_spec(spec)
           sys.modules[spec.name] = cache
           spec.loader.exec_module(cache)
@@ -217,13 +217,13 @@ jobs:
           revision="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["revision_sha256"])' "$root/product-revision.json")"
           catalog_args=(--catalog-artifact "$root/product.sqlite3" --catalog-revision "$revision")
           sudo unshare --net -- bash -c 'ip link set lo up; exec "$@"' _ \
-            "$(command -v python)" scripts/control-station-runtime-acceptance.py \
+            "$(command -v python)" tools/qualification/control-station-runtime-acceptance.py \
             --work-dir "$RUNNER_TEMP/controller-wheel-candidate" \
             --wheelhouse "$RUNNER_TEMP/controller-wheelhouse" "${catalog_args[@]}"
       - name: Build and clean-extract Controller wheel release (platform smoke only)
         if: runner.os != 'Linux'
         run: >-
-          python scripts/control-station-runtime-acceptance.py
+          python tools/qualification/control-station-runtime-acceptance.py
           --work-dir "${{ runner.temp }}/controller-wheel-candidate"
           --wheelhouse "${{ runner.temp }}/controller-wheelhouse"
 

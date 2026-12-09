@@ -8,6 +8,11 @@ on:
       - ".gitignore"
       - ".clineignore"
       - "software/python/**"
+      - "controller/manager/src/**"
+      - "controller/storage/src/**"
+      - "software/mock/src/**"
+      - "controller/manager/tests/**"
+      - "controller/manager/config/manager.example.yaml"
       - "utilities/plasmactl/**"
       - "software/native/swd/**"
       - "software/native/pin_router/**"
@@ -16,23 +21,23 @@ on:
       - "scripts/z2/hil/abi5_openocd_dpidr/dpidr_tpl.py"
       - "pl/hil/fpga_image_root.py"
       - "pl/hil/fpga_image_admission.py"
-      - "scripts/ppu_asset_execution.py"
-      - "scripts/ppu_package_launcher.py"
-      - "scripts/ppu_site_worker.py"
-      - "scripts/ppu_site_adapter_abi5.py"
-      - "scripts/ppu_package_entry.py"
-      - "scripts/ppu_package_units.py"
-      - "scripts/ppu_site_worker_service.py"
+      - "ps/runtime/ppu_asset_execution.py"
+      - "ps/runtime/ppu_package_launcher.py"
+      - "ps/runtime/ppu_site_worker.py"
+      - "ps/runtime/ppu_site_adapter_abi5.py"
+      - "ps/runtime/ppu_package_entry.py"
+      - "ps/runtime/ppu_package_units.py"
+      - "ps/runtime/ppu_site_worker_service.py"
       - "scripts/ppu_site_engine.py"
-      - "scripts/ppu_site_recovery.py"
-      - "scripts/ppu_package_unit_helper.py"
-      - "scripts/ppu_package_action.py"
+      - "ps/runtime/ppu_site_recovery.py"
+      - "ps/runtime/ppu_package_unit_helper.py"
+      - "ps/runtime/ppu_package_action.py"
       - "scripts/ppu_asset_set.py"
-      - "scripts/ppu_opf_reference_openocd.py"
-      - "scripts/ppu_opf_site_session.py"
+      - "ps/providers/ppu_opf_reference_openocd.py"
+      - "ps/providers/ppu_opf_site_session.py"
       - "scripts/ppu_provider_contract.py"
       - "scripts/ppu_provider_options.py"
-      - "scripts/ppu-z2-installer.py"
+      - "ps/utilities/install/ppu-z2-installer.py"
       - "data/ic-support/benchmarks/nxp-kl25/backend-implementation-lock.json"
       - "!software/python/docs/**"
       - "scripts/plasmactl"
@@ -40,21 +45,20 @@ on:
       - "scripts/plasma_cs_deploy_preflight.py"
       - "controller/packaging/tools/control-station-runtime.py"
       - "controller/utilities/install/control-station-wheelhouse.py"
-      - "scripts/ci/component-artifact-cache.py"
-      - "scripts/ci/merged-validation-evidence.py"
+      - "tools/ci/component-artifact-cache.py"
+      - "tools/ci/merged-validation-evidence.py"
       - "scripts/render-start.sh"
       - "scripts/render-build.sh"
       - "demo/tools/render-start.sh"
       - "demo/tools/render-build.sh"
       - "render.yaml"
-      - "scripts/ci/runtime-data-root-contract.py"
-      - "scripts/controller-source-loc.py"
-      - "scripts/local-ai-harness"
+      - "tools/ci/runtime-data-root-contract.py"
+      - "tools/diagnostics/controller-source-loc.py"
+      - "tools/engineering/local-ai/local-ai-harness"
       - "scripts/tests/**"
       - "!scripts/tests/test-public-doc-sanitization.sh"
       - "!scripts/tests/test-documentation-integrity.py"
       - "!scripts/tests/test-ci-domain-boundaries.py"
-      - "scripts/codex-cloud-*.sh"
       - "tools/engineering/cloud/codex-cloud-*.sh"
       - "tools/engineering/diagnostics/plasma_engineering_hil.py"
       - ".github/workflows/python-tests.yml"
@@ -63,6 +67,11 @@ on:
       - ".gitignore"
       - ".clineignore"
       - "software/python/**"
+      - "controller/manager/src/**"
+      - "controller/storage/src/**"
+      - "software/mock/src/**"
+      - "controller/manager/tests/**"
+      - "controller/manager/config/manager.example.yaml"
       - "utilities/plasmactl/**"
       - "software/native/swd/**"
       - "software/native/pin_router/**"
@@ -71,23 +80,23 @@ on:
       - "scripts/z2/hil/abi5_openocd_dpidr/dpidr_tpl.py"
       - "pl/hil/fpga_image_root.py"
       - "pl/hil/fpga_image_admission.py"
-      - "scripts/ppu_asset_execution.py"
-      - "scripts/ppu_package_launcher.py"
-      - "scripts/ppu_site_worker.py"
-      - "scripts/ppu_site_adapter_abi5.py"
-      - "scripts/ppu_package_entry.py"
-      - "scripts/ppu_package_units.py"
-      - "scripts/ppu_site_worker_service.py"
+      - "ps/runtime/ppu_asset_execution.py"
+      - "ps/runtime/ppu_package_launcher.py"
+      - "ps/runtime/ppu_site_worker.py"
+      - "ps/runtime/ppu_site_adapter_abi5.py"
+      - "ps/runtime/ppu_package_entry.py"
+      - "ps/runtime/ppu_package_units.py"
+      - "ps/runtime/ppu_site_worker_service.py"
       - "scripts/ppu_site_engine.py"
-      - "scripts/ppu_site_recovery.py"
-      - "scripts/ppu_package_unit_helper.py"
-      - "scripts/ppu_package_action.py"
+      - "ps/runtime/ppu_site_recovery.py"
+      - "ps/runtime/ppu_package_unit_helper.py"
+      - "ps/runtime/ppu_package_action.py"
       - "scripts/ppu_asset_set.py"
-      - "scripts/ppu_opf_reference_openocd.py"
-      - "scripts/ppu_opf_site_session.py"
+      - "ps/providers/ppu_opf_reference_openocd.py"
+      - "ps/providers/ppu_opf_site_session.py"
       - "scripts/ppu_provider_contract.py"
       - "scripts/ppu_provider_options.py"
-      - "scripts/ppu-z2-installer.py"
+      - "ps/utilities/install/ppu-z2-installer.py"
       - "data/ic-support/benchmarks/nxp-kl25/backend-implementation-lock.json"
       - "!software/python/docs/**"
       - "scripts/plasmactl"
@@ -95,21 +104,20 @@ on:
       - "scripts/plasma_cs_deploy_preflight.py"
       - "controller/packaging/tools/control-station-runtime.py"
       - "controller/utilities/install/control-station-wheelhouse.py"
-      - "scripts/ci/component-artifact-cache.py"
-      - "scripts/ci/merged-validation-evidence.py"
+      - "tools/ci/component-artifact-cache.py"
+      - "tools/ci/merged-validation-evidence.py"
       - "scripts/render-start.sh"
       - "scripts/render-build.sh"
       - "demo/tools/render-start.sh"
       - "demo/tools/render-build.sh"
       - "render.yaml"
-      - "scripts/ci/runtime-data-root-contract.py"
-      - "scripts/controller-source-loc.py"
-      - "scripts/local-ai-harness"
+      - "tools/ci/runtime-data-root-contract.py"
+      - "tools/diagnostics/controller-source-loc.py"
+      - "tools/engineering/local-ai/local-ai-harness"
       - "scripts/tests/**"
       - "!scripts/tests/test-public-doc-sanitization.sh"
       - "!scripts/tests/test-documentation-integrity.py"
       - "!scripts/tests/test-ci-domain-boundaries.py"
-      - "scripts/codex-cloud-*.sh"
       - "tools/engineering/cloud/codex-cloud-*.sh"
       - "tools/engineering/diagnostics/plasma_engineering_hil.py"
       - ".github/workflows/python-tests.yml"
@@ -140,8 +148,8 @@ jobs:
         run: bash scripts/tests/test-repository-secret-safety.sh
       - name: Enforce installed-package Runtime Data Root contract
         run: |
-          python scripts/ci/runtime-data-root-contract.py --self-test
-          python scripts/ci/runtime-data-root-contract.py
+          python tools/ci/runtime-data-root-contract.py --self-test
+          python tools/ci/runtime-data-root-contract.py
       - name: Test local AI launcher
         run: bash scripts/tests/test-local-ai-harness.sh
       - name: Test deployment config migration
@@ -170,7 +178,7 @@ jobs:
           required=true
           if [ -n "$comparison" ] && changes="$(git diff --no-renames --name-only "$comparison" HEAD)"; then
             required=false
-            if printf '%s\n' "$changes" | grep -Eq '^(software/python/(plasma_(core|interfaces|handlers|opf|server|client|web|manager)/|pyproject\.toml$|README\.md$|tests/test_control_station_.*\.py$|tests/test_manager_asgi.*\.py$)|(controller/packaging/tools/control-station-runtime|controller/utilities/install/control-station-wheelhouse)\.py$|scripts/ci/(component-artifact-cache|merged-validation-evidence)\.py$|\.github/workflows/python-tests\.yml$)'; then
+            if printf '%s\n' "$changes" | grep -Eq '^(software/python/(plasma_(core|interfaces|handlers|opf|server|client|web|manager)/|pyproject\.toml$|README\.md$|tests/test_control_station_.*\.py$)|controller/manager/tests/test_manager_asgi.*\.py$|controller/(manager|storage)/src/|software/mock/src/|(controller/packaging/tools/control-station-runtime|controller/utilities/install/control-station-wheelhouse)\.py$|tools/ci/(component-artifact-cache|merged-validation-evidence)\.py$|\.github/workflows/python-tests\.yml$)'; then
               required=true
             fi
           fi
@@ -186,7 +194,7 @@ jobs:
           set -euo pipefail
           root="$RUNNER_TEMP/controller-resolved-inputs"
           receipt="$RUNNER_TEMP/controller-inputs-receipt.json"
-          cache=scripts/ci/component-artifact-cache.py
+          cache=tools/ci/component-artifact-cache.py
           mode="$(python "$cache" restore --component controller-wheel-inputs --payload "$root" --receipt "$receipt")"
           if [[ "$mode" == MISS && "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main && "$GITHUB_RUN_ATTEMPT" == 1 ]]; then
             mode="$(python "$cache" promote-component --component controller-wheel-inputs --payload "$root" --receipt "$receipt" --sealed "$RUNNER_TEMP/controller-inputs-sealed")"
@@ -212,7 +220,7 @@ jobs:
           root="$RUNNER_TEMP/controller-wheelhouse"
           inputs="$RUNNER_TEMP/controller-resolved-inputs"
           receipt="$RUNNER_TEMP/controller-wheelhouse-receipt.json"
-          cache=scripts/ci/component-artifact-cache.py
+          cache=tools/ci/component-artifact-cache.py
           mode="$(python "$cache" restore --component controller-wheelhouse --resolved-inputs "$inputs" --payload "$root" --receipt "$receipt")"
           if [[ "$mode" == MISS && "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main && "$GITHUB_RUN_ATTEMPT" == 1 ]]; then
             mode="$(python "$cache" promote-component --component controller-wheelhouse --resolved-inputs "$inputs" --payload "$root" --receipt "$receipt" --sealed "$RUNNER_TEMP/controller-wheelhouse-sealed")"
@@ -261,15 +269,15 @@ jobs:
         if: github.event_name == 'pull_request' && github.event.pull_request.number == 1599
         run: >-
           python -m pytest -q -s
-          software/python/tests/test_manager_sse.py
-          software/python/tests/test_manager_invalidation_broker.py
+          controller/manager/tests/test_manager_sse.py
+          controller/manager/tests/test_manager_invalidation_broker.py
           software/python/tests/test_programming_batch_repeat.py::test_sse_reconnect_resumes_durable_cycle_cursor_without_resend
       - name: Controller source LOC baseline and candidate inventory
-        if: github.event_name == 'pull_request' && (github.event.pull_request.number == 1599 || github.event.pull_request.number == 1656)
+        if: github.event_name == 'pull_request' && (github.event.pull_request.number == 1599 || github.event.pull_request.number == 1656 || github.head_ref == 'agent/rao-5a2-controller-runtime-isolation')
         env:
           LOC_BASELINE: ${{ github.event.pull_request.number == 1599 && '0c24012aebf49198f73b4873f129ef942546789c' || github.event.pull_request.base.sha }}
           LOC_CANDIDATE: ${{ github.event.pull_request.head.sha }}
-        run: python scripts/controller-source-loc.py --baseline "$LOC_BASELINE" --candidate "$LOC_CANDIDATE"
+        run: python tools/diagnostics/controller-source-loc.py --baseline "$LOC_BASELINE" --candidate "$LOC_CANDIDATE"
       - name: Scope fixed x86 RPC test tool
         id: rpc-scope
         env:
@@ -327,12 +335,12 @@ jobs:
         timeout-minutes: 3
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/ci/merged-validation-evidence.py check test
+        run: python3 tools/ci/merged-validation-evidence.py check test
       - name: Run pytest (PS / Python only; PL covered by pl-*.yml)
         if: steps.source-evidence.outputs.reuse != 'true'
         # CI suite routing is owned by software/python/tests/conftest.py.
         # Packaging runs explicitly; ICPN/SQLite has a dedicated path-filtered job.
-        run: python -m pytest -q software/python/tests --plasma-ci-suite=general --durations=30
+        run: python -m pytest -c software/python/pyproject.toml -q software/python/tests controller/manager/tests --plasma-ci-suite=general --durations=30
 
       - name: Verify actual Controller cold-to-warm component bytes
         if: steps.wheelhouse-scope.outputs.required == 'true'
@@ -345,7 +353,7 @@ jobs:
           python - <<'PY'
           import importlib.util, os, sys
           from pathlib import Path
-          spec = importlib.util.spec_from_file_location("controller_cache_fixture", "scripts/ci/component-artifact-cache.py")
+          spec = importlib.util.spec_from_file_location("controller_cache_fixture", "tools/ci/component-artifact-cache.py")
           cache = importlib.util.module_from_spec(spec)
           sys.modules[spec.name] = cache
           spec.loader.exec_module(cache)
@@ -436,7 +444,7 @@ jobs:
           retention-days: 14
       - name: Record exact validation evidence
         if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
-        run: python3 scripts/ci/merged-validation-evidence.py record "$RUNNER_TEMP/validation.json"
+        run: python3 tools/ci/merged-validation-evidence.py record "$RUNNER_TEMP/validation.json"
       - name: Upload exact validation evidence
         if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
         uses: actions/upload-artifact@v4

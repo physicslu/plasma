@@ -18,10 +18,10 @@ on:
       - "release/openocd-qualification/nxp-kl25-unified-target-config-source-lock-v1.json"
       - "data/device-catalog/research/nxp-kl25-current-source-review-v2.json"
       - "release/openocd-qualification/**"
-      - "scripts/ci/validate-engine-qualification-evidence.py"
-      - "scripts/ci/openocd-route-qualification.py"
-      - "scripts/ci/test-openocd-route-qualification.py"
-      - "scripts/ci/catalog-family-delta.py"
+      - "catalog/tools/validate-engine-qualification-evidence.py"
+      - "catalog/tools/openocd-route-qualification.py"
+      - "catalog/tools/test-openocd-route-qualification.py"
+      - "catalog/tools/catalog-family-delta.py"
       - ".github/workflows/ic-support-validation.yml"
   pull_request:
     paths:
@@ -38,10 +38,10 @@ on:
       - "release/openocd-qualification/nxp-kl25-unified-target-config-source-lock-v1.json"
       - "data/device-catalog/research/nxp-kl25-current-source-review-v2.json"
       - "release/openocd-qualification/**"
-      - "scripts/ci/validate-engine-qualification-evidence.py"
-      - "scripts/ci/openocd-route-qualification.py"
-      - "scripts/ci/test-openocd-route-qualification.py"
-      - "scripts/ci/catalog-family-delta.py"
+      - "catalog/tools/validate-engine-qualification-evidence.py"
+      - "catalog/tools/openocd-route-qualification.py"
+      - "catalog/tools/test-openocd-route-qualification.py"
+      - "catalog/tools/catalog-family-delta.py"
       - ".github/workflows/ic-support-validation.yml"
   workflow_dispatch:
 
@@ -72,8 +72,8 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.sha }}
         run: |
-          python scripts/ci/catalog-family-delta.py self-test
-          python scripts/ci/catalog-family-delta.py plan --base "$BASE_SHA" --head "$HEAD_SHA" >> "$GITHUB_OUTPUT"
+          python catalog/tools/catalog-family-delta.py self-test
+          python catalog/tools/catalog-family-delta.py plan --base "$BASE_SHA" --head "$HEAD_SHA" >> "$GITHUB_OUTPUT"
       - name: Validate STM32F3 exact qualification and negative admission
         if: contains(fromJSON(steps.catalog-delta.outputs.staging), 'STM32F3')
         run: python data/ic-support/test_stm32f3_qualification_staging.py
@@ -94,9 +94,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
         run: |
-          python scripts/ci/validate-engine-qualification-evidence.py
-          python scripts/ci/openocd-route-qualification.py --verify-base "$BASE_SHA"
-          python scripts/ci/test-openocd-route-qualification.py
+          python catalog/tools/validate-engine-qualification-evidence.py
+          python catalog/tools/openocd-route-qualification.py --verify-base "$BASE_SHA"
+          python catalog/tools/test-openocd-route-qualification.py
       - name: Validate IC Support pilot
         run: python data/ic-support/validate.py
       - name: Validate IC Support semantic invariants
@@ -217,7 +217,7 @@ jobs:
         run: python data/ic-support/test_ic_support.py
       - name: Validate manufacturer device basic profile
         env:
-          PYTHONPATH: software/python
+          PYTHONPATH: software/python:software/mock/src
         run: |
           python -m py_compile software/python/plasma_core/manufacturer_device_basic.py
           python software/python/tests/test_manufacturer_device_basic.py

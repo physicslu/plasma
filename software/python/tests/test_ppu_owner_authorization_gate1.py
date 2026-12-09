@@ -24,13 +24,14 @@ from .test_ppu_fpga_static_qualification_gate1 import _b3_server, _commit, boots
 from .test_ppu_package_receive_admission_pr1 import TOKEN, loopback  # noqa: F401
 from .bootstrap_request_auth_fixture import signed_call
 from .ppu_controller_fixture import clear_controller
+from .ppu_control_plane_fixture import control_plane_or_script
 
 ROOT = Path(__file__).resolve().parents[3]
 # Load the Manager issuer by path: the factory Bootstrap CI job installs only
 # pytest, and the issuer module is dependency-free by design.
 _spec = importlib.util.spec_from_file_location(
     "plasma_manager_owner_authorization_cross",
-    ROOT / "software" / "python" / "plasma_manager" / "owner_authorization.py",
+    ROOT / "controller" / "manager" / "src" / "plasma_manager" / "owner_authorization.py",
 )
 manager_owner = importlib.util.module_from_spec(_spec)
 sys.modules[_spec.name] = manager_owner
@@ -109,12 +110,12 @@ def test_authorization_is_bound_to_device_bytes_transaction_and_action(expected,
 
 
 def test_retired_allowlist_contract_is_gone():
-    service_src = (ROOT / "scripts" / "ppu-bootstrap-service.py").read_text()
+    service_src = (ROOT / "ps/bootstrap/ppu-bootstrap-service.py").read_text()
     assert not (ROOT / "scripts" / "ppu_bundle_authority.py").exists()
     for name in ("ppu-bootstrap-service.py", "ppu_asset_execution.py",
                  "ppu_unified_deployment.py", "ppu-bootstrap-deployment.py",
                  "ppu_deploy_api.py", "ppu_owner_authorization.py"):
-        text = (ROOT / "scripts" / name).read_text()
+        text = (control_plane_or_script(name)).read_text()
         assert "approved_bundle_sha256" not in text, name
         assert "ppu-bundle-authority.json" not in text, name
         assert "LOCAL_APPROVED" not in text, name

@@ -27,7 +27,7 @@ the parts already exist on `main` but are not connected:
 
 | Existing part | Location | Status |
 |---|---|---|
-| B3 content-addressed install | `scripts/ppu-z2-installer.py::install_verified_bundle_v3` | Physical PASS |
+| B3 content-addressed install | `ps/utilities/install/ppu-z2-installer.py::install_verified_bundle_v3` | Physical PASS |
 | Active Set pointer + Runtime Job Quiesce | `assets/active.json`, `hold_asset_activation` ([P1](ppu-single-active-asset-set-gate1.md)) | Host-only |
 | FPGA handoff resolution | `resolve_active_fpga_handoff` ([P2](ppu-fpga-asset-handoff-gate1.md)) | Host-only |
 | Root format check + files-only staging | `pl/hil/fpga_image_root.py::validate_bundle_fpga_handoff`, `stage_bundle_fpga_files_only` | Host-only, no caller |
@@ -73,9 +73,9 @@ caller-authorized `fpga_load:true` in `mode:activate`.
 
 | Area | Files | Change |
 |---|---|---|
-| Protected Root | `scripts/z2/plasma-path2-root-entry`, `pl/hil/fpga_image_root.py` | Add allowlisted `bundle-load <asset_set_sha256>`. Root locates `/opt/plasma/assets/staged/<sha>/` itself (no caller path), re-verifies root ownership and hashes, stages files, promotes the Manifest atomically with backup, then runs the existing download and test. No other new operation. |
+| Protected Root | `ps/root/z2/plasma-path2-root-entry`, `pl/hil/fpga_image_root.py` | Add allowlisted `bundle-load <asset_set_sha256>`. Root locates `/opt/plasma/assets/staged/<sha>/` itself (no caller path), re-verifies root ownership and hashes, stages files, promotes the Manifest atomically with backup, then runs the existing download and test. No other new operation. |
 | Root handoff | `pl/hil/fpga_image_root.py::validate_bundle_fpga_handoff` | Programming Profile becomes optional (B3 FPGA-only Bundles); everything else unchanged. |
-| B3 Coordinator | `scripts/ppu-bootstrap-deployment.py`, `scripts/ppu-bootstrap-service.py`, `scripts/ppu_deploy_api.py` | `fpga_load` request field, journal states in §2, call the Root Entry by fixed path with a timeout, new receipt `plasma.ppu.b3-deployment-receipt.v2`. |
+| B3 Coordinator | `ps/bootstrap/ppu-bootstrap-deployment.py`, `ps/bootstrap/ppu-bootstrap-service.py`, `scripts/ppu_deploy_api.py` | `fpga_load` request field, journal states in §2, call the Root Entry by fixed path with a timeout, new receipt `plasma.ppu.b3-deployment-receipt.v2`. |
 | Active Set | Bootstrap Asset Set helper | Publish `active.json` only after Identity PASS, inside the same Quiesce hold. |
 | Manager / Console BFF / Web | Manager bootstrap REST, Console Runtime Deployment / Assets view | An explicit "Install and load FPGA" control; show the v2 receipt (FPGA image, Identity words, journal state). Console never sends `idle=true` or a path. |
 | Contracts and docs | `docs/architecture/ppu-canonical-bundle-packages.md`, `docs/deployment/ppu-owner-operation-authorization.md`, `ppu-fpga-asset-handoff-gate1.md`, `ppu-single-active-asset-set-gate1.md`, glossary B1B2B3 | Replace "B3 never loads FPGA" with the §2 rule. |

@@ -55,7 +55,7 @@ For each remaining workflow, collect: trigger events, paths/branches, manually d
 
 1. Compare base HEAD and three original blobs against the archived copies.
 2. Verify only three workflow definitions are removed from `.github/workflows`, and three byte-identical archival copies added.
-3. Validate `scripts/ci/device-catalog-trigger-governance.py` and repository contracts on GitHub-hosted runners; do not trigger any hardware workflow.
+3. Validate `catalog/tools/device-catalog-trigger-governance.py` and repository contracts on GitHub-hosted runners; do not trigger any hardware workflow.
 4. Obtain current PR checks, full required-check configuration (including classic protection), and reviewer response.
 5. Request explicit **Gate 2 approval** before merge. No auto-merge.
 

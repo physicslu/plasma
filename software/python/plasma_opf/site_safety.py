@@ -1,6 +1,6 @@
 """Structured C-3 Site Worker safety evidence: the ONE judgment.
 
-``scripts/ppu_site_worker.py`` (``_safety``) states what happened to a Site
+``ps/runtime/ppu_site_worker.py`` (``_safety``) states what happened to a Site
 when a Job ended without a PASS (docs/architecture/site-safety-evidence-v1.md).
 The PPU Runtime (``plasma_server.site_manager``, Reservation release) and the
 Manager (``plasma_manager.programming``, Receipt) judge that statement with

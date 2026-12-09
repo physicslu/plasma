@@ -182,7 +182,7 @@ PPU and Z2 gates own risks such as:
 - PPU networking acceptance;
 - release artifact integrity.
 
-Within the PPU release gate, **packaging/runtime qualification and heavy network qualification are separate risk surfaces**. A change can legitimately alter the packaged PPU payload without changing network commissioning semantics. The PPU release workflow therefore keeps package construction and ARMv7 runtime acceptance active for real packaged-runtime changes, while Network Phase 1/2, Virtual PPU Network Lab and Static IPv4 fault/repeatability gates are additionally routed by `scripts/ci/ppu-network-trigger.py`.
+Within the PPU release gate, **packaging/runtime qualification and heavy network qualification are separate risk surfaces**. A change can legitimately alter the packaged PPU payload without changing network commissioning semantics. The PPU release workflow therefore keeps package construction and ARMv7 runtime acceptance active for real packaged-runtime changes, while Network Phase 1/2, Virtual PPU Network Lab and Static IPv4 fault/repeatability gates are additionally routed by `tools/ci/ppu-network-trigger.py`.
 
 The routing contract is deliberately fail-closed for foundational PPU/network code and fail-open only for reviewed non-network surfaces. For example, `software/python/plasma_web/openocd_software_qualification.py` and `release/openocd-qualification/**` can change the packaged OpenOCD qualification projection and therefore still require the normal PPU package/runtime gate, but they do **not** by themselves justify Static IPv4 or privilege-parity acceptance.
 
@@ -333,7 +333,7 @@ extension or the use of SQLite. Current source and artifact boundaries:
 | --- | --- | --- |
 | Product Catalog and customer Profile revisions | `plasma_web/catalog_sqlite_repository.py`, `catalog_sqlite_selector.py`, `plasma_manager/programming_profiles.py`; Manager-owned product SQLite | Controller storage; retain independent ICPN publication and exact revision semantics. Move with Manager package/import closure. |
 | Last-known PPU observations | `plasma_manager/persistence.py`, `observation.py`; optional `observation_db_path` | Controller-local observation cache, never physical Job authority; move with Manager wiring. |
-| PPU registry and Manager programming recovery | `plasma_manager/registry.py`, `programming.py`, `programming_batch.py` | Preserve durable admission and receipt identity; coordinate physical relocation after PERF-03R integration. |
+| PPU registry and Manager programming recovery | `plasma_manager/registry.py`, `programming.py`, `programming_batch.py` | Preserve durable admission and receipt identity; coordinate the source-path migration with PERF-03R. |
 | Gateway Batch durability | `plasma_web/batch_state_store.py` and existing Gateway callers; local durable Batch/Job ledger | Preserve existing execution-role and restart semantics; do not classify as Controller-only solely because SQLite is used. |
 | Console D1 scaffold | `controller/web/db/index.ts`, `schema.ts`; empty default schema | Not the production Catalog or Manager storage; no migration or additional DB infrastructure warranted. |
 | PPU execution | verified Active Bundle, Job binding, local Job state and safety | No Controller Catalog/Manager persistence dependency; retain the existing PPU zipapp exclusions and Catalog-free execution tests. |
@@ -341,9 +341,132 @@ extension or the use of SQLite. Current source and artifact boundaries:
 RAO-5A extends the existing actual PPU zipapp membership and Controller staging
 regressions to check these ownership boundaries. This is a source/artifact
 contract check, not a database schema change or a physical migration of the
-shared Python packages. The Manager/Storage package relocation and coupled
-cache/CI changes remain deferred until the concurrent PERF-03R PR #1658 is
-integrated. No new database, schema, gate or production data migration.
+shared Python packages. RAO-5A.1 initially deferred those moves until PERF-03R
+PR #1658 integrated; the owner subsequently approved RAO-5A.2 to proceed first.
+No new database, schema, gate or production data migration.
+
+### RAO-5A.2 — Manager source ownership and parallel integration
+
+Baseline: RAO-5A.1 merge `c2091502e5b76845855b237c697b23d10298e2a3`.
+The Manager example configuration is Controller-owned at
+`controller/manager/config/manager.example.yaml`; operational configuration
+and persisted databases remain operator-local. The canonical checkout source
+root for the existing `plasma_manager` package is `controller/manager/src/`.
+Keep the installed namespace, entry point, wheel/zipapp contracts and the
+existing PPU-side protocol mirrors. Do not use symlinks or duplicate modules
+as permanent import compatibility. All 21 Manager Python modules have been
+relocated from `software/python/plasma_manager` to
+`controller/manager/src/plasma_manager` with identical Git blob bytes and
+file modes. The existing wheelhouse stages packages by their logical namespace.
+The approved source mapping uses setuptools' explicit
+`[tool.setuptools.package-dir]` table in the existing distribution manifest.
+The wheelhouse, legacy Manager zipapp and Catalog/Controller exact-input
+inventory consume this mapping; staging removes only this checkout-layout
+table and verifies all other manifest metadata is unchanged. Installed
+namespace and artifact membership remain flat. The mapping regression moves a
+Manager fixture, compares staged bytes and checks that mapped-source changes
+invalidate its exact-input key. The known direct source consumers, source-only
+tests and equivalent CI trigger paths have been updated with the move;
+full candidate acceptance is still required. Manager observation and registry
+persistence move with the package, not with PPU Gateway durability. No CBO policy, cache
+algorithm, trust rule or PPU source inventory change is authorized.
+
+PERF-03R snapshot `bdaf05bb838fa4fd2a6548f0fc181037c0ff4cef` (#1658) remains
+independently owned. Of its 30 changed paths, the following 12 map to relocated
+canonical paths:
+
+| Previous repository path | Canonical repository path |
+| --- | --- |
+| `software/python/plasma_manager/asgi.py` | `controller/manager/src/plasma_manager/asgi.py` |
+| `software/python/plasma_manager/bootstrap_server.py` | `controller/manager/src/plasma_manager/bootstrap_server.py` |
+| `software/python/plasma_manager/fleet.py` | `controller/manager/src/plasma_manager/fleet.py` |
+| `software/python/plasma_manager/programming.py` | `controller/manager/src/plasma_manager/programming.py` |
+| `software/python/plasma_manager/programming_batch.py` | `controller/manager/src/plasma_manager/programming_batch.py` |
+| `software/python/tests/test_manager_fleet.py` | `controller/manager/tests/test_manager_fleet.py` |
+| `software/web/app/api/manager/bootstrap-bff.ts` | `controller/bff/src/bootstrap-bff.ts` |
+| `software/web/app/engineering/bundle-programming-api.ts` | `controller/web/app/engineering/bundle-programming-api.ts` |
+| `software/web/app/engineering/managed-programming-workspace.tsx` | `controller/web/app/engineering/managed-programming-workspace.tsx` |
+| `software/web/app/fleet/factory-console-v2.tsx` | `controller/web/app/fleet/factory-console-v2.tsx` |
+| `software/web/app/programming/batch-statistics.ts` | `controller/web/app/programming/batch-statistics.ts` |
+| `software/web/tests/read-binary-bff-manager-http.test.mjs` | `controller/integration/tests/read-binary-bff-manager-http.test.mjs` |
+
+The remaining 18 paths retain their names: six shared production modules
+(client, Core job logging, Server, SiteManager, Gateway and Gateway base),
+nine shared test files, the REST contract and two PERF-03R evidence/handover
+files. Do not move cross-product fixtures merely because a test exercises
+Manager. Validate the committed patch in an isolated fixture; never rewrite
+the PERF-03R branch or claim unpushed local changes are tested. Preserve Batch,
+Receipt, Recovery and no-blind-resend semantics.
+
+The earlier 20-path replay at checkpoint `f127dec3fd4e` remains historical
+evidence. The 30-path replay at checkpoint `6c3666af63219` independently
+verified three context merges. Against subsequent RAO checkpoint
+`1f7a1ff44aed658746f35390d8cc5781a59e17e4`, all 30 mapped preimages and
+resulting blob identities/modes were verified in isolated Git tree
+`758e4705404f88589ce76b841fc5f143d4981e07`, including the additional Fleet
+test relocation. No unrelated differences or retired Manager paths were
+introduced. This is content replay evidence only, not integrated runtime
+acceptance; recheck if either snapshot changes.
+
+### RAO-5A.2 — Controller test ownership and remaining storage boundary
+
+Eleven independent Manager regressions (configuration, read-only contract,
+observation persistence, schema safety, server persistence wiring, client,
+transport state, poller startup, invalidation broker, Cloudflare transport and
+Site configuration allowlist) are relocated to
+`controller/manager/tests/` without modifying their assertions. The canonical
+local pytest `testpaths` includes both roots; the existing general CI suite
+explicitly collects both, retaining the existing conftest suite classifier.
+The integrated development test command also includes both roots. Targeted
+old-directory commands no longer discover moved tests; use the canonical
+full-suite invocation rather than a stale explicit path. Preserve historical
+immutable evidence references. Test-only path routing follows the original
+Python/Mock/Repository owners. LOC method v4 adds the Controller-owned test
+root with equivalent historical classification; compare both revisions under
+v4, not against historical reports with different method versions.
+
+Fourteen further Manager-owned tests (ASGI, managed transport, Console B3,
+managed relay, network commissioning and REST, PS loopback and PS-only
+topology, registry seeds, runtime activation and registry, Site CAS, SSE,
+and Fleet) move with identical blob bytes and modes. The existing targeted
+PPU network, Controller packaging and SSE commands/trigger predicates follow
+the new test paths; their owners and assertions remain unchanged. The
+Manager Bootstrap test stays at its original shared test path because the
+PPU unified-deployment test imports its fixtures via a package-relative
+import. The Bootstrap REST and Batch cohorts similarly supply shared test
+fixtures across Manager, PPU, EEPROM, Mock, Profile and Site safety tests;
+retain that shared test package and its existing CI selection. Since the
+PERF-04-01 production log (#1671), the journal serialization test also
+supplies `store_journal`/`stored_journal`/`log_snapshot` to nine shared
+programming/Batch tests via package-relative imports, so it stays at
+`software/python/tests/` with main's exact blob. The two
+Catalog selector tests retain their ICPN/packaging split. No duplicate test
+implementation, fixture forwarding shim, or assertion change is required.
+The Fleet test relocation requires mapping the committed #1658 patch to
+controller/manager/tests/test_manager_fleet.py in the isolated replay.
+
+The Manager observation SQLite persistence and programming journal code are
+already physically Controller-owned through the moved Manager package.
+The Product Projection implementation is physically Controller-owned at
+`controller/storage/src/plasma_web/catalog_product_projection/__init__.py`.
+The existing import name is retained via an explicit setuptools child mapping
+under the native `plasma_web` namespace (no parent initializer or duplicate
+module). Source-only callers include both checkout roots; staged Wheel and
+Manager ZIPAPP compose the logical package paths. The PPU ZIPAPP denies both
+the retired flat Projection module and the relocated package. LOC v4 resolves
+the same logical Python module across the move. The SQLite Selector is also
+physically Controller-owned at `controller/storage/src/plasma_web/catalog_sqlite_selector/__init__.py`, retaining
+its original import identity and read-only revision/qualification semantics.
+The Catalog repository implementation is now at
+`controller/storage/src/plasma_web/catalog_sqlite_repository/__init__.py`. The original
+`python -m plasma_web.catalog_sqlite_repository` entrypoint is retained through
+its package-local `__main__.py`; no duplicate implementation or old-path shim.
+The PPU Gateway ledger (`batch_state_store.py`) remains independent. Product Mock remains a
+shared product capability, not a Demo-only tool: `SiteManager` imports
+`plasma_interfaces.mock`, Server uses `plasma_core.mock_image_store`, and
+Gateway/Manager import runtime settings. Their physical ownership migration
+is not completed by the Projection move. No schema or execution behavior
+change is authorized; actual candidate CI and artifact evidence are required.
 
 ### RAO-5A — Demo deployment test ownership
 
@@ -381,12 +504,30 @@ current shipment compatibility assertion, not a permanent requirement to ship
 all eleven modules in every future product. Any future removal or relocation
 must replace the assertion with actual role-specific artifact and import
 closure evidence, preserve the installed launcher, and coordinate with the
-PERF-03R changes to SiteManager/Gateway/Server. No shared package or Mock
-runtime relocation is claimed in this increment. No CBO change.
+PERF-03R changes to SiteManager/Gateway/Server. The first shared Product Mock
+implementation, `plasma_web.mock_runtime_settings`, is physically located at
+`software/mock/src/plasma_web/mock_runtime_settings/__init__.py`. The existing setuptools child mapping is the physical source
+authority; PPU packaging explicitly admits the shared package, not Controller
+Catalog packages. The exact-input inventory uses the PPU packaging resolver,
+so the same committed bytes enter the PPU ZIPAPP and Controller Wheel. No
+duplicate implementation, old-path shim, or CBO policy/algorithm change.
+The configured and shared-image Mock Providers use the same shared source
+root, retaining their installed import names and product membership. The
+activation utility recognizes both historical and relocated archive layouts.
+The four Core Mock implementations use the same shared source root. Unlike
+plasma_web, the regular plasma_core parent retains its public exports and uses
+standard pkgutil.extend_path to compose explicit checkout roots. The product
+Wheel and PPU ZIPAPP flatten the mapped children beneath that same parent.
+No retired source module or import forwarding shim is retained. The Interface
+and three Server Mock implementations now use the same shared source root;
+the regular Interface and Server parents preserve their public exports.
+The existing Mock PPU and shared fleet role module CLI commands retain their
+entry points through package-local __main__.py files. All eleven inventoried
+implementations are physically relocated; actual acceptance remains required.
 
 ### RAO-5A — Controller LOC measurement across source moves
 
-The existing `scripts/controller-source-loc.py` inventory now reports method
+The existing `tools/diagnostics/controller-source-loc.py` inventory now reports method
 version 2: classify historical `software/web` and current `controller/web`
 paths equivalently, count relocated BFF, integration and Demo deployment tests,
 and recognize old/new packaging and installer roots. Read each original Git
@@ -394,7 +535,10 @@ blob at its own revision; never substitute current source for historical source.
 A synthetic parity regression verifies an unchanged logical source set has zero
 LOC delta across moves. Real code edits and retained external wrappers still
 count. Previously reported method-v1 measurements are historical evidence and
-are not overwritten; compare only like-for-like method-v2 results.
+are not overwritten; compare only like-for-like method-v2 results. RAO-5A.2 introduces method v3
+with the Manager source root and duplicate module detection. It reads
+old and new paths from their original immutable revisions and compares them
+under the same method; historical method-v2 results remain unchanged.
 
 ### CBO-1B single PPU producer
 
@@ -642,3 +786,16 @@ assembler. Only the designated component producers may publish trusted
 cache artifacts; the secondary packaging consumer and PR cannot do so.
 Manual macOS/Windows acceptance, Render/SWPC live deployment, actual
 trusted-main HIT and future CBO-1D publication promotion remain separate.
+
+### RAO M2 — PS source roots, relocated tools and D01–D12 shadow projection
+
+M2-01 (#1699) moves PS-only control-plane sources to `ps/{bootstrap,runtime,root,providers,utilities/install}`. The installed layout, the Z2 PS kit and the factory bundle keep their flat `$root/scripts/<name>` destinations. Every source consumer (packager, PPU component cache, ownership validator, CI domain contract) resolves an installed name through the one resolver, `ps/bootstrap/ppu-bootstrap-installer.py::control_plane_source()`. Because the component cache keys on committed paths, the first run after merge is a one-time MISS (correct invalidation). Workflows trigger on `ps/**`. Identity-bound and Host-shared sources stay in `scripts/` by Decision Register entries M2-DR-04 and M2-DR-05.
+
+M2-04/05/06 (#1697) move build, CI, Catalog, qualification and diagnostic tools to `tools/` and `catalog/tools/`. Workflow triggers and route regexes follow them. Path-triggered host-only jobs that only set `PYTHONPATH=software/python` also need `software/mock/src` after the M1 Mock move; without it they fail on `main` 0b1101fd2 once triggered.
+
+M2-02 (#1701, M2-DR-01) moves PL platform configuration to `pl/7010/constraints/` and `pl/7020/constraints/`. `pl-site-pin-mux` triggers on both platform directories. `pl-swd-independent-v5` and `opp-common-host-only` trigger on `pl/7020/constraints/z2-swd-independent.xdc`. `pl-z2-swd-gpio` already covers `pl/**`. The `repository-contracts` component-ownership job also runs on platform changes and rejects the retired `pl/constraints/` root. All PL platform paths project to D09.
+
+M2-07 updates the CBO-1E shadow classifier to the M1+M2 layout and adds a per-path D01–D12 projection ([CBO-1E change ownership](../development/cbo-1e-e02-change-ownership.md#rao-m2-07-layout-update-and-d01d12-projection)). It remains Shadow Mode: no job is selected, skipped or suppressed by the projection, and savings remain NOT_VERIFIED.
+
+RAO/CBO closed on 2026-12-09: #1653, #1697, #1699, #1701 and #1700 are merged. CBO-1E stays in Shadow Mode: there is no active CI suppression, and actual savings are NOT_VERIFIED (Owner accepted). The full-validation fallback and the workflow archive audit remain the routing baseline for routine maintenance.
+

@@ -58,18 +58,18 @@ jobs:
         run: |
           set -euo pipefail
           persistent_root="${PLASMA_PERSISTENT_CI_ROOT:-$HOME/.local/state/plasma-ci}"
-          python3 scripts/persistent-integration-host-preflight.py \
+          python3 tools/qualification/persistent-integration-host-preflight.py \
             --expected-repository physicslu/plasma \
             --persistent-root "$persistent_root" \
             --report "$RUNNER_TEMP/plasma-persistent-preflight.json"
 
       - name: Set up repository validation dependencies
         shell: bash
-        run: bash scripts/codex-cloud-setup.sh
+        run: bash tools/engineering/cloud/codex-cloud-setup.sh
 
       - name: Run canonical source and configuration validation
         shell: bash
-        run: bash scripts/codex-cloud-test.sh
+        run: bash tools/engineering/cloud/codex-cloud-test.sh
 
       - name: Build and clean-extract packaged PPU runtime
         shell: bash
@@ -110,7 +110,7 @@ jobs:
           set -euo pipefail
           python="software/python/.venv/bin/python"
           persistent_root="${PLASMA_PERSISTENT_CI_ROOT:-$HOME/.local/state/plasma-ci}"
-          "$python" scripts/ci-environment-fingerprint.py \
+          "$python" tools/diagnostics/ci-environment-fingerprint.py \
             --artifact "$PLASMA_PERSISTENT_ARCHIVE" \
             --work-dir "$persistent_root" \
             --report "$RUNNER_TEMP/plasma-persistent-environment-fingerprint.json"
@@ -124,7 +124,7 @@ jobs:
           work="$persistent_root/static-ipv4-fault-injection"
           report="$RUNNER_TEMP/plasma-static-ipv4-persistent-repeatability.json"
 
-          "$python" scripts/static-ipv4-fault-injection-repeatability.py \
+          "$python" tools/qualification/static-ipv4-fault-injection-repeatability.py \
             --runtime-dir "$RUNNER_TEMP/plasma-persistent-ppu-verify/plasma-release/runtime" \
             --work-dir "$work" \
             --report "$report"
@@ -134,7 +134,7 @@ jobs:
         run: |
           set -euo pipefail
           python="software/python/.venv/bin/python"
-          "$python" scripts/persistent-integration-qualification-summary.py \
+          "$python" tools/qualification/persistent-integration-qualification-summary.py \
             --preflight "$RUNNER_TEMP/plasma-persistent-preflight.json" \
             --fingerprint "$RUNNER_TEMP/plasma-persistent-environment-fingerprint.json" \
             --repeatability "$RUNNER_TEMP/plasma-static-ipv4-persistent-repeatability.json" \

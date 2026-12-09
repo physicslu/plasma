@@ -54,7 +54,7 @@ def _script(name: str, module: str):
     import importlib.util
     import sys
     root = Path(__file__).resolve().parents[3]
-    spec = importlib.util.spec_from_file_location(module, root / "scripts" / name)
+    spec = importlib.util.spec_from_file_location(module, control_plane_or_script(name))
     loaded = importlib.util.module_from_spec(spec)
     sys.modules[module] = loaded
     spec.loader.exec_module(loaded)
@@ -102,3 +102,39 @@ def installed_control_plane(base: Path, *, git_sha: str = "a" * 40,
     (product / "current" / "release.json").write_text(
         json.dumps({"git_sha": git_sha}), encoding="utf-8")
     return control_plane, product
+
+
+_STAGED_CONTROL_PLANE: Path | None = None
+
+
+def staged_control_plane() -> Path:
+    """Flat installed control-plane layout staged once per test process from ps/ (RAO M2-01)."""
+    global _STAGED_CONTROL_PLANE
+    if _STAGED_CONTROL_PLANE is None:
+        import atexit
+        import importlib.util
+        import shutil
+        import tempfile
+
+        repo = Path(__file__).resolve().parents[3]
+        spec = importlib.util.spec_from_file_location(
+            "ppu_runtime_staged_control_plane", repo / "scripts/ppu-runtime.py")
+        tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+        work = Path(tempfile.mkdtemp(prefix="ppu-control-plane-"))
+        atexit.register(shutil.rmtree, work, True)
+        _STAGED_CONTROL_PLANE = tool.stage_control_plane(repo, work / "control-plane")
+    return _STAGED_CONTROL_PLANE
+
+
+def control_plane_or_script(name: str) -> Path:
+    """Installed control-plane file (flat staged copy) or, for Host tools, scripts/<name>."""
+    staged = staged_control_plane() / name
+    if staged.is_file():
+        return staged
+    repo = Path(__file__).resolve().parents[3]
+    if (repo / "scripts" / name).is_file():
+        return repo / "scripts" / name
+    found = sorted((repo / "ps").rglob(name))
+    assert len(found) == 1, f"expected exactly one PS source for {name}: {found}"
+    return found[0]

@@ -6,61 +6,61 @@ on:
     paths:
       - ".github/workflows/ppu-bootstrap.yml"
       - ".github/workflows/z2-ps-release.yml"
-      - "scripts/ppu-bootstrap.py"
-      - "scripts/ppu-bootstrap-service.py"
+      - "ps/bootstrap/ppu-bootstrap.py"
+      - "ps/bootstrap/ppu-bootstrap-service.py"
       - "scripts/ppu_deploy_api.py"
-      - "scripts/ppu-bootstrap-deployment.py"
-      - "scripts/ppu-bootstrap-kit.py"
-      - "scripts/ppu-bootstrap-installer.py"
+      - "ps/bootstrap/ppu-bootstrap-deployment.py"
+      - "ps/bootstrap/ppu-bootstrap-kit.py"
+      - "ps/bootstrap/ppu-bootstrap-installer.py"
       - "scripts/ppu_unified_deployment.py"
-      - "scripts/ppu-z2-installer.py"
-      - "scripts/ppu-bundle-install-policy.json"
+      - "ps/utilities/install/ppu-z2-installer.py"
+      - "ps/bootstrap/ppu-bundle-install-policy.json"
       - "scripts/ppu_asset_set.py"
       - "scripts/ppu_owner_authorization.py"
       - "scripts/ppu_bootstrap_request_auth.py"
-      - "scripts/ppu_controller.py"
-      - "scripts/ppu_local_enrollment.py"
-      - "scripts/ppu-enroll.py"
+      - "ps/bootstrap/ppu_controller.py"
+      - "ps/bootstrap/ppu_local_enrollment.py"
+      - "ps/bootstrap/ppu-enroll.py"
       - "scripts/ppu-board-profiles/**"
-      - "scripts/ppu_package_launcher.py"
-      - "scripts/ppu_package_entry.py"
-      - "scripts/ppu_package_unit_helper.py"
-      - "scripts/ppu_package_units.py"
-      - "scripts/ppu_package_action.py"
-      - "scripts/ppu_site_worker.py"
-      - "scripts/ppu_site_worker_service.py"
+      - "ps/runtime/ppu_package_launcher.py"
+      - "ps/runtime/ppu_package_entry.py"
+      - "ps/runtime/ppu_package_unit_helper.py"
+      - "ps/runtime/ppu_package_units.py"
+      - "ps/runtime/ppu_package_action.py"
+      - "ps/runtime/ppu_site_worker.py"
+      - "ps/runtime/ppu_site_worker_service.py"
       - "scripts/ppu_site_engine.py"
-      - "scripts/ppu_opf_reference_openocd.py"
-      - "scripts/ppu_opf_site_session.py"
+      - "ps/providers/ppu_opf_reference_openocd.py"
+      - "ps/providers/ppu_opf_site_session.py"
       - "scripts/ppu_provider_contract.py"
       - "scripts/ppu_provider_options.py"
-      - "scripts/ppu_site_adapter_abi5.py"
-      - "scripts/ppu_site_adapter_iic.py"
-      - "scripts/ppu_site_adapter_spi.py"
+      - "ps/runtime/ppu_site_adapter_abi5.py"
+      - "ps/runtime/ppu_site_adapter_iic.py"
+      - "ps/runtime/ppu_site_adapter_spi.py"
       - "scripts/z2/plasma_iic_site_admission.py"
       - "scripts/z2/plasma_spi_site_admission.py"
       - "scripts/z2/plasma_swd_site_admission.py"
-      - "scripts/ppu_site_recovery.py"
-      - "scripts/ppu_asset_execution.py"
-      - "scripts/ppu_privileged_source.py"
-      - "scripts/ppu-privileged-source-install.py"
-      - "scripts/z2/plasma-path2-root-entry"
+      - "ps/runtime/ppu_site_recovery.py"
+      - "ps/runtime/ppu_asset_execution.py"
+      - "ps/root/ppu_privileged_source.py"
+      - "ps/root/ppu-privileged-source-install.py"
+      - "ps/root/z2/plasma-path2-root-entry"
       - "software/python/tests/test_ppu_privileged_source_gate1.py"
-      - "scripts/ppu_fpga_qualification.py"
+      - "ps/bootstrap/ppu_fpga_qualification.py"
       - "pl/hil/fpga_image_guard.py"
       - "pl/hil/fpga_image_admission.py"
       - "utilities/plasmactl/backends/plasmactl-z2-ps"
-      - "scripts/ppu_runtime_local_readiness.py"
+      - "ps/utilities/install/ppu_runtime_local_readiness.py"
       - "docs/deployment/ppu-bootstrap-factory-and-hil.md"
       - "docs/deployment/port-profile-matrix.md"
       - "software/python/pyproject.toml"
-      - "software/python/plasma_manager/bootstrap.py"
-      - "software/python/plasma_manager/bootstrap_server.py"
-      - "software/python/plasma_manager/bootstrap_request_auth.py"
-      - "software/python/plasma_manager/verified_bootstrap.py"
-      - "software/python/plasma_manager/local_enrollment.py"
-      - "software/python/plasma_manager/client.py"
-      - "software/python/plasma_manager/server.py"
+      - "controller/manager/src/plasma_manager/bootstrap.py"
+      - "controller/manager/src/plasma_manager/bootstrap_server.py"
+      - "controller/manager/src/plasma_manager/bootstrap_request_auth.py"
+      - "controller/manager/src/plasma_manager/verified_bootstrap.py"
+      - "controller/manager/src/plasma_manager/local_enrollment.py"
+      - "controller/manager/src/plasma_manager/client.py"
+      - "controller/manager/src/plasma_manager/server.py"
       - "software/python/plasma_web/controller_admission.py"
       - "software/python/plasma_web/gateway_phase3.py"
       - "software/python/plasma_web/gateway_base.py"
@@ -112,61 +112,61 @@ on:
     paths:
       - ".github/workflows/ppu-bootstrap.yml"
       - ".github/workflows/z2-ps-release.yml"
-      - "scripts/ppu-bootstrap.py"
-      - "scripts/ppu-bootstrap-service.py"
+      - "ps/bootstrap/ppu-bootstrap.py"
+      - "ps/bootstrap/ppu-bootstrap-service.py"
       - "scripts/ppu_deploy_api.py"
-      - "scripts/ppu-bootstrap-deployment.py"
-      - "scripts/ppu-bootstrap-kit.py"
-      - "scripts/ppu-bootstrap-installer.py"
+      - "ps/bootstrap/ppu-bootstrap-deployment.py"
+      - "ps/bootstrap/ppu-bootstrap-kit.py"
+      - "ps/bootstrap/ppu-bootstrap-installer.py"
       - "scripts/ppu_unified_deployment.py"
-      - "scripts/ppu-z2-installer.py"
-      - "scripts/ppu-bundle-install-policy.json"
+      - "ps/utilities/install/ppu-z2-installer.py"
+      - "ps/bootstrap/ppu-bundle-install-policy.json"
       - "scripts/ppu_asset_set.py"
       - "scripts/ppu_owner_authorization.py"
       - "scripts/ppu_bootstrap_request_auth.py"
-      - "scripts/ppu_controller.py"
-      - "scripts/ppu_local_enrollment.py"
-      - "scripts/ppu-enroll.py"
+      - "ps/bootstrap/ppu_controller.py"
+      - "ps/bootstrap/ppu_local_enrollment.py"
+      - "ps/bootstrap/ppu-enroll.py"
       - "scripts/ppu-board-profiles/**"
-      - "scripts/ppu_package_launcher.py"
-      - "scripts/ppu_package_entry.py"
-      - "scripts/ppu_package_unit_helper.py"
-      - "scripts/ppu_package_units.py"
-      - "scripts/ppu_package_action.py"
-      - "scripts/ppu_site_worker.py"
-      - "scripts/ppu_site_worker_service.py"
+      - "ps/runtime/ppu_package_launcher.py"
+      - "ps/runtime/ppu_package_entry.py"
+      - "ps/runtime/ppu_package_unit_helper.py"
+      - "ps/runtime/ppu_package_units.py"
+      - "ps/runtime/ppu_package_action.py"
+      - "ps/runtime/ppu_site_worker.py"
+      - "ps/runtime/ppu_site_worker_service.py"
       - "scripts/ppu_site_engine.py"
-      - "scripts/ppu_opf_reference_openocd.py"
-      - "scripts/ppu_opf_site_session.py"
+      - "ps/providers/ppu_opf_reference_openocd.py"
+      - "ps/providers/ppu_opf_site_session.py"
       - "scripts/ppu_provider_contract.py"
       - "scripts/ppu_provider_options.py"
-      - "scripts/ppu_site_adapter_abi5.py"
-      - "scripts/ppu_site_adapter_iic.py"
-      - "scripts/ppu_site_adapter_spi.py"
+      - "ps/runtime/ppu_site_adapter_abi5.py"
+      - "ps/runtime/ppu_site_adapter_iic.py"
+      - "ps/runtime/ppu_site_adapter_spi.py"
       - "scripts/z2/plasma_iic_site_admission.py"
       - "scripts/z2/plasma_spi_site_admission.py"
       - "scripts/z2/plasma_swd_site_admission.py"
-      - "scripts/ppu_site_recovery.py"
-      - "scripts/ppu_asset_execution.py"
-      - "scripts/ppu_privileged_source.py"
-      - "scripts/ppu-privileged-source-install.py"
-      - "scripts/z2/plasma-path2-root-entry"
+      - "ps/runtime/ppu_site_recovery.py"
+      - "ps/runtime/ppu_asset_execution.py"
+      - "ps/root/ppu_privileged_source.py"
+      - "ps/root/ppu-privileged-source-install.py"
+      - "ps/root/z2/plasma-path2-root-entry"
       - "software/python/tests/test_ppu_privileged_source_gate1.py"
-      - "scripts/ppu_fpga_qualification.py"
+      - "ps/bootstrap/ppu_fpga_qualification.py"
       - "pl/hil/fpga_image_guard.py"
       - "pl/hil/fpga_image_admission.py"
       - "utilities/plasmactl/backends/plasmactl-z2-ps"
-      - "scripts/ppu_runtime_local_readiness.py"
+      - "ps/utilities/install/ppu_runtime_local_readiness.py"
       - "docs/deployment/ppu-bootstrap-factory-and-hil.md"
       - "docs/deployment/port-profile-matrix.md"
       - "software/python/pyproject.toml"
-      - "software/python/plasma_manager/bootstrap.py"
-      - "software/python/plasma_manager/bootstrap_server.py"
-      - "software/python/plasma_manager/bootstrap_request_auth.py"
-      - "software/python/plasma_manager/verified_bootstrap.py"
-      - "software/python/plasma_manager/local_enrollment.py"
-      - "software/python/plasma_manager/client.py"
-      - "software/python/plasma_manager/server.py"
+      - "controller/manager/src/plasma_manager/bootstrap.py"
+      - "controller/manager/src/plasma_manager/bootstrap_server.py"
+      - "controller/manager/src/plasma_manager/bootstrap_request_auth.py"
+      - "controller/manager/src/plasma_manager/verified_bootstrap.py"
+      - "controller/manager/src/plasma_manager/local_enrollment.py"
+      - "controller/manager/src/plasma_manager/client.py"
+      - "controller/manager/src/plasma_manager/server.py"
       - "software/python/plasma_web/controller_admission.py"
       - "software/python/plasma_web/gateway_phase3.py"
       - "software/python/plasma_web/gateway_base.py"
@@ -235,41 +235,41 @@ jobs:
       - name: Compile stock-PYNQ-compatible bootstrap scripts
         run: >-
           python -m py_compile
-          scripts/ppu-bootstrap.py
-          scripts/ppu-bootstrap-service.py
-          scripts/ppu-bootstrap-deployment.py
-          scripts/ppu-bootstrap-kit.py
-          scripts/ppu-bootstrap-installer.py
+          ps/bootstrap/ppu-bootstrap.py
+          ps/bootstrap/ppu-bootstrap-service.py
+          ps/bootstrap/ppu-bootstrap-deployment.py
+          ps/bootstrap/ppu-bootstrap-kit.py
+          ps/bootstrap/ppu-bootstrap-installer.py
           scripts/ppu_unified_deployment.py
           scripts/ppu_asset_set.py
           scripts/ppu_owner_authorization.py
           scripts/ppu_bootstrap_request_auth.py
-          scripts/ppu_local_enrollment.py
-          scripts/ppu_controller.py
-          scripts/ppu-enroll.py
-          scripts/ppu_runtime_local_readiness.py
-          scripts/ppu_asset_execution.py
-          scripts/ppu_privileged_source.py
-          scripts/ppu-privileged-source-install.py
-          scripts/ppu_fpga_qualification.py
-          scripts/ppu_package_launcher.py
-          scripts/ppu_package_entry.py
-          scripts/ppu_package_unit_helper.py
-          scripts/ppu_package_units.py
-          scripts/ppu_package_action.py
-          scripts/ppu_site_worker.py
-          scripts/ppu_site_worker_service.py
+          ps/bootstrap/ppu_local_enrollment.py
+          ps/bootstrap/ppu_controller.py
+          ps/bootstrap/ppu-enroll.py
+          ps/utilities/install/ppu_runtime_local_readiness.py
+          ps/runtime/ppu_asset_execution.py
+          ps/root/ppu_privileged_source.py
+          ps/root/ppu-privileged-source-install.py
+          ps/bootstrap/ppu_fpga_qualification.py
+          ps/runtime/ppu_package_launcher.py
+          ps/runtime/ppu_package_entry.py
+          ps/runtime/ppu_package_unit_helper.py
+          ps/runtime/ppu_package_units.py
+          ps/runtime/ppu_package_action.py
+          ps/runtime/ppu_site_worker.py
+          ps/runtime/ppu_site_worker_service.py
           scripts/ppu_site_engine.py
-          scripts/ppu_opf_reference_openocd.py
-          scripts/ppu_opf_site_session.py
+          ps/providers/ppu_opf_reference_openocd.py
+          ps/providers/ppu_opf_site_session.py
           scripts/ppu_provider_contract.py
           scripts/ppu_provider_options.py
-          scripts/ppu_site_adapter_abi5.py
-          scripts/ppu_site_adapter_iic.py
-          scripts/ppu_site_adapter_spi.py
+          ps/runtime/ppu_site_adapter_abi5.py
+          ps/runtime/ppu_site_adapter_iic.py
+          ps/runtime/ppu_site_adapter_spi.py
           scripts/z2/plasma_iic_site_admission.py
           scripts/z2/plasma_spi_site_admission.py
-          scripts/ppu_site_recovery.py
+          ps/runtime/ppu_site_recovery.py
           pl/hil/fpga_image_root.py
           pl/hil/fpga_image_guard.py
           pl/hil/fpga_image_admission.py
@@ -332,39 +332,39 @@ jobs:
           root="$RUNNER_TEMP/plasma-ppu-bootstrap-${identity}"
           mkdir -p "$root/scripts"
           cp \
-            scripts/ppu-bootstrap.py \
-            scripts/ppu-bootstrap-service.py \
-            scripts/ppu-bootstrap-deployment.py \
-            scripts/ppu-bootstrap-kit.py \
-            scripts/ppu-bootstrap-installer.py \
+            ps/bootstrap/ppu-bootstrap.py \
+            ps/bootstrap/ppu-bootstrap-service.py \
+            ps/bootstrap/ppu-bootstrap-deployment.py \
+            ps/bootstrap/ppu-bootstrap-kit.py \
+            ps/bootstrap/ppu-bootstrap-installer.py \
             scripts/ppu_unified_deployment.py \
-            scripts/ppu-z2-installer.py \
+            ps/utilities/install/ppu-z2-installer.py \
             scripts/ppu_asset_set.py \
             scripts/ppu_owner_authorization.py \
             scripts/ppu_bootstrap_request_auth.py \
-            scripts/ppu_local_enrollment.py \
-            scripts/ppu_controller.py \
-            scripts/ppu-enroll.py \
-            scripts/ppu_asset_execution.py \
-            scripts/ppu_privileged_source.py \
-            scripts/ppu-privileged-source-install.py \
-            scripts/ppu_package_launcher.py \
-            scripts/ppu_package_entry.py \
-            scripts/ppu_package_unit_helper.py \
-            scripts/ppu_package_units.py \
-            scripts/ppu_package_action.py \
-            scripts/ppu_site_worker.py \
-            scripts/ppu_site_worker_service.py \
+            ps/bootstrap/ppu_local_enrollment.py \
+            ps/bootstrap/ppu_controller.py \
+            ps/bootstrap/ppu-enroll.py \
+            ps/runtime/ppu_asset_execution.py \
+            ps/root/ppu_privileged_source.py \
+            ps/root/ppu-privileged-source-install.py \
+            ps/runtime/ppu_package_launcher.py \
+            ps/runtime/ppu_package_entry.py \
+            ps/runtime/ppu_package_unit_helper.py \
+            ps/runtime/ppu_package_units.py \
+            ps/runtime/ppu_package_action.py \
+            ps/runtime/ppu_site_worker.py \
+            ps/runtime/ppu_site_worker_service.py \
             scripts/ppu_site_engine.py \
-            scripts/ppu_opf_reference_openocd.py \
-            scripts/ppu_opf_site_session.py \
+            ps/providers/ppu_opf_reference_openocd.py \
+            ps/providers/ppu_opf_site_session.py \
             scripts/ppu_provider_contract.py \
             scripts/ppu_provider_options.py \
-            scripts/ppu_site_adapter_abi5.py \
-            scripts/ppu_site_adapter_iic.py \
-            scripts/ppu_site_adapter_spi.py \
-            scripts/ppu_site_recovery.py \
-            scripts/ppu_fpga_qualification.py \
+            ps/runtime/ppu_site_adapter_abi5.py \
+            ps/runtime/ppu_site_adapter_iic.py \
+            ps/runtime/ppu_site_adapter_spi.py \
+            ps/runtime/ppu_site_recovery.py \
+            ps/bootstrap/ppu_fpga_qualification.py \
             "$root/scripts/"
           # B2 static FPGA qualification reuses the protected Root parser.
           mkdir -p "$root/scripts/pl/hil"
@@ -378,7 +378,7 @@ jobs:
           cp software/python/plasma_interfaces/__init__.py \
              software/python/plasma_interfaces/linux_mmio.py \
              "$root/scripts/software/python/plasma_interfaces/"
-          cp scripts/z2/plasma-path2-root-entry \
+          cp ps/root/z2/plasma-path2-root-entry \
              scripts/z2/plasma_iic_site_admission.py \
              scripts/z2/plasma_spi_site_admission.py \
              scripts/z2/plasma_swd_site_admission.py "$root/scripts/z2/"
@@ -387,7 +387,7 @@ jobs:
              software/native/pin_router/plasma_pin_router.h \
              "$root/scripts/software/native/pin_router/"
           # Generic B3 capability belongs to Bootstrap, not any test ZIP.
-          cp scripts/ppu-bundle-install-policy.json "$root/scripts/"
+          cp ps/bootstrap/ppu-bundle-install-policy.json "$root/scripts/"
           python - "$root/manifest.json" "$version" "$GITHUB_SHA" <<'PY'
           import json
           import sys
@@ -429,7 +429,7 @@ jobs:
           set -euo pipefail
           sandbox="$RUNNER_TEMP/bootstrap-install-proof"
           mkdir -p "$sandbox"
-          python scripts/ppu-bootstrap-installer.py \
+          python ps/bootstrap/ppu-bootstrap-installer.py \
             --source-root "${{ steps.bundle.outputs.root }}/scripts" \
             --host 192.168.2.99 \
             --install-root "$sandbox/opt/plasma/bootstrap" \

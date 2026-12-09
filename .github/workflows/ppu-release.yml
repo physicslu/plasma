@@ -59,7 +59,7 @@ jobs:
           if [[ -n "$comparison" ]] &&
              git diff --no-renames --name-only "$comparison" HEAD > "$changed"; then
             cat "$changed"
-            network_changed="$(python scripts/ci/ppu-network-trigger.py < "$changed")"
+            network_changed="$(python tools/ci/ppu-network-trigger.py < "$changed")"
           fi
           echo "network_changed=$network_changed" >> "$GITHUB_OUTPUT"
           echo "Heavy PPU network qualification: $network_changed"
@@ -74,8 +74,8 @@ jobs:
           python-version: "3.10"
       - name: Prove bootstrap parses under the stock PYNQ Python generation
         run: |
-          python -m py_compile scripts/ppu-z2-installer.py
-          python scripts/ppu-z2-installer.py --help
+          python -m py_compile ps/utilities/install/ppu-z2-installer.py
+          python ps/utilities/install/ppu-z2-installer.py --help
       - name: Run installer-only regressions without the Plasma Python package
         run: |
           python -m pip install pytest
@@ -115,7 +115,7 @@ jobs:
         timeout-minutes: 3
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/ci/merged-validation-evidence.py check build-ppu-release
+        run: python3 tools/ci/merged-validation-evidence.py check build-ppu-release
       - name: Run PPU packaging regression tests
         if: steps.packaging-evidence.outputs.reuse != 'true'
         run: >-
@@ -133,7 +133,7 @@ jobs:
           software/python/tests/test_persistent_integration_host_security.py
           software/python/tests/test_ppu_release.py
           software/python/tests/test_ppu_z2_installer.py
-          software/python/tests/test_manager_ps_only_topology.py
+          controller/manager/tests/test_manager_ps_only_topology.py
           software/python/tests/test_product_release.py
 
       - name: Install ARMv7 native Pin Router build dependency
@@ -148,11 +148,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          key="$(python scripts/ci/component-artifact-cache.py inputs --component ppu-runtime)"
-          mode="$(python scripts/ci/component-artifact-cache.py restore --component ppu-runtime \
+          key="$(python tools/ci/component-artifact-cache.py inputs --component ppu-runtime)"
+          mode="$(python tools/ci/component-artifact-cache.py restore --component ppu-runtime \
             --payload "$RUNNER_TEMP/plasma-ppu-runtime" --receipt "$RUNNER_TEMP/ppu-component-receipt.json")"
           if [[ "$mode" == MISS && "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main && "$GITHUB_RUN_ATTEMPT" == 1 ]]; then
-            mode="$(python scripts/ci/component-artifact-cache.py promote-component --component ppu-runtime \
+            mode="$(python tools/ci/component-artifact-cache.py promote-component --component ppu-runtime \
               --payload "$RUNNER_TEMP/plasma-ppu-runtime" --receipt "$RUNNER_TEMP/ppu-component-receipt.json" \
               --sealed "$RUNNER_TEMP/ppu-component-sealed")"
           fi
@@ -170,7 +170,7 @@ jobs:
           set -euo pipefail
           runtime="$RUNNER_TEMP/plasma-ppu-runtime"
           python scripts/ppu-runtime.py build --output-dir "$runtime" --pin-router-compiler arm-linux-gnueabihf-gcc
-          python scripts/ci/component-artifact-cache.py seal --component ppu-runtime \
+          python tools/ci/component-artifact-cache.py seal --component ppu-runtime \
             --payload "$runtime" --receipt "$RUNNER_TEMP/ppu-component-receipt.json" \
             --sealed "$RUNNER_TEMP/ppu-component-sealed"
           python -c 'import json,os,sys; assert json.load(open(sys.argv[1]))["build_inputs_sha256"] == os.environ["EXPECTED_COMPONENT_KEY"]' "$RUNNER_TEMP/ppu-component-receipt.json"
@@ -211,7 +211,7 @@ jobs:
           installer_sidecar="$installer.sha256"
           test -f "$archive"
           test -f "$sidecar"
-          cp scripts/ppu-z2-installer.py "$installer"
+          cp ps/utilities/install/ppu-z2-installer.py "$installer"
           (
             cd "$output"
             sha256sum "$(basename "$installer")" > "$(basename "$installer_sidecar")"
@@ -308,7 +308,7 @@ jobs:
           ARCHIVE: ${{ steps.release.outputs.archive }}
         run: |
           set -euo pipefail
-          python scripts/ci-environment-fingerprint.py \
+          python tools/diagnostics/ci-environment-fingerprint.py \
             --artifact "$ARCHIVE" \
             --work-dir "$RUNNER_TEMP" \
             --report "$RUNNER_TEMP/plasma-ppu-environment-fingerprint.json"
@@ -325,7 +325,7 @@ jobs:
           docker run --rm \
             --platform linux/arm/v7 \
             --volume "$runtime:/runtime:ro" \
-            --volume "$PWD/scripts/ppu-armv7-runtime-acceptance.py:/acceptance.py:ro" \
+            --volume "$PWD/tools/qualification/ppu-armv7-runtime-acceptance.py:/acceptance.py:ro" \
             --volume "$work:/work" \
             arm32v7/python@sha256:45eb5cbc14fe248e7598eb23a5a61424d44e556aed3efa955dfab2ac9a67d91c \
             python /acceptance.py \
@@ -347,7 +347,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python scripts/ppu-network-phase1-acceptance.py \
+          python tools/qualification/ppu-network-phase1-acceptance.py \
             --release-artifact "${{ steps.release.outputs.archive }}" \
             --release-sidecar "${{ steps.release.outputs.sidecar }}" \
             --release-sha256 "${{ steps.release.outputs.archive_sha256 }}" \
@@ -359,7 +359,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python scripts/ppu-network-phase2-acceptance.py \
+          python tools/qualification/ppu-network-phase2-acceptance.py \
             --release-artifact "${{ steps.release.outputs.archive }}" \
             --release-sidecar "${{ steps.release.outputs.sidecar }}" \
             --release-sha256 "${{ steps.release.outputs.archive_sha256 }}" \
@@ -373,7 +373,7 @@ jobs:
           set -euo pipefail
           # Host-side Controller only; the PPU artifact has already been built.
           python -m pip install './software/python[controller]'
-          python scripts/virtual-ppu-network-lab.py \
+          python tools/qualification/virtual-ppu-network-lab.py \
             --runtime-dir "$RUNNER_TEMP/plasma-ppu-verify/plasma-release/runtime" \
             --work-dir "$RUNNER_TEMP/plasma-virtual-ppu-network-lab" \
             --report "$RUNNER_TEMP/plasma-virtual-ppu-network-lab.json"
@@ -383,7 +383,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python scripts/static-ipv4-fault-injection-repeatability.py \
+          python tools/qualification/static-ipv4-fault-injection-repeatability.py \
             --runtime-dir "$RUNNER_TEMP/plasma-ppu-verify/plasma-release/runtime" \
             --work-dir "$RUNNER_TEMP/plasma-static-ipv4-fault-injection" \
             --report "$RUNNER_TEMP/plasma-static-ipv4-fault-injection-repeatability.json"
@@ -465,7 +465,7 @@ jobs:
           retention-days: 14
       - name: Record exact validation evidence
         if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
-        run: python3 scripts/ci/merged-validation-evidence.py record "$RUNNER_TEMP/validation.json"
+        run: python3 tools/ci/merged-validation-evidence.py record "$RUNNER_TEMP/validation.json"
       - name: Upload exact validation evidence
         if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
         uses: actions/upload-artifact@v4

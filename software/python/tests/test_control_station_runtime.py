@@ -169,7 +169,7 @@ def test_pinned_browser_assets_ship_their_original_notices() -> None:
 
 
 def test_packaged_smoke_requires_matching_manager_interpreter(tmp_path: Path):
-    smoke_path = ROOT / "scripts" / "control-station-runtime-smoke.py"
+    smoke_path = ROOT / "tools/qualification/control-station-runtime-smoke.py"
     spec = importlib.util.spec_from_file_location("control_station_smoke_test", smoke_path)
     assert spec and spec.loader
     smoke = importlib.util.module_from_spec(spec)
@@ -230,7 +230,7 @@ def test_windows_smoke_cleanup_targets_spawned_process_tree(monkeypatch):
     # The native Packaging acceptance exercises the real Windows redirector.
     source = (ROOT / "controller" / "utilities" / "install" / "control-station-wheelhouse.py").read_text(encoding="utf-8")
     assert '["taskkill.exe", "/PID", str(process.pid), "/T", "/F"]' in source
-    smoke_path = ROOT / "scripts" / "control-station-runtime-smoke.py"
+    smoke_path = ROOT / "tools/qualification/control-station-runtime-smoke.py"
     spec = importlib.util.spec_from_file_location("control_station_cleanup_test", smoke_path)
     assert spec and spec.loader
     smoke = importlib.util.module_from_spec(spec)
@@ -387,7 +387,7 @@ def test_console_component_cache_uses_distinct_isolated_npm_configs(tmp_path: Pa
     import shutil
 
     cache_spec = importlib.util.spec_from_file_location(
-        "console_component_cache", ROOT / "scripts/ci/component-artifact-cache.py")
+        "console_component_cache", ROOT / "tools/ci/component-artifact-cache.py")
     assert cache_spec and cache_spec.loader
     cache = importlib.util.module_from_spec(cache_spec)
     cache_spec.loader.exec_module(cache)
@@ -420,28 +420,73 @@ def test_controller_product_staging_excludes_source_qualification(tmp_path: Path
     source = tmp_path / "source"
     tool.stage_product_source(ROOT / "software/python", source)
     original = ROOT / "software/python"
+    sources = tool.package_sources(original)
     for relative in tool.ENGINEERING_ONLY_MODULES:
         assert (original / relative).is_file(), relative
         assert not (source / relative).exists(), relative
-    for relative in ("plasma_web/catalog_product_projection.py",
-                     "plasma_web/catalog_sqlite_repository.py",
-                     "plasma_web/catalog_sqlite_selector.py",
-                     "plasma_web/device_catalog.py", "plasma_manager/asgi.py",
+    for child in ("catalog_product_projection", "catalog_sqlite_selector", "catalog_sqlite_repository"):
+        package = "plasma_web." + child
+        relative = "plasma_web/" + child + "/__init__.py"
+        implementation = sources[package] / "__init__.py"
+        assert (source / relative).read_bytes() == implementation.read_bytes()
+        assert not (original / "plasma_web" / (child + ".py")).exists()
+        assert not (source / "plasma_web" / (child + ".py")).exists()
+        roots = tool.package_source_roots(sources)
+        probe = f"import {package} as p; assert p.__file__ == {str(implementation)!r}"
+        subprocess.run([sys.executable, "-I", "-S", "-B", "-c",
+                        f"import sys; sys.path[:0] = {roots!r}; {probe}"], cwd=tmp_path, check=True)
+    assert (source / "plasma_web/catalog_sqlite_repository/__main__.py").read_bytes() == (sources["plasma_web.catalog_sqlite_repository"] / "__main__.py").read_bytes()
+    for roots in (tool.package_source_roots(sources), [str(source.resolve())]):
+        cli = subprocess.run([sys.executable, "-I", "-S", "-B", "-c",
+                              f"import sys, runpy; sys.path[:0] = {roots!r}; sys.argv = ['plasma_web.catalog_sqlite_repository', '--help']; runpy.run_module('plasma_web.catalog_sqlite_repository', run_name='__main__')"],
+                             cwd=tmp_path, check=True, capture_output=True, text=True, timeout=30)
+        assert "--seed-product" in cli.stdout and "--restore" in cli.stdout
+    for relative in ("plasma_web/device_catalog.py", "plasma_manager/asgi.py",
                      "plasma_manager/persistence.py", "plasma_manager/observation.py",
                      "plasma_manager/programming_profiles.py",
-                     "plasma_manager/programming_batch.py", "plasma_manager/registry.py",
-                     "plasma_core/mock_flash.py",
-                     "plasma_core/mock_image_store.py",
-                     "plasma_core/mock_profile.py",
-                     "plasma_core/mock_profile_io.py",
-                     "plasma_interfaces/mock.py",
-                     "plasma_server/mock_ppu.py",
-                     "plasma_server/mock_fleet_role.py",
-                     "plasma_server/mock_resources.py",
-                     "plasma_web/configured_mock_provider.py",
-                     "plasma_web/mock_runtime_settings.py",
-                     "plasma_web/shared_image_mock_provider.py"):
-        assert (source / relative).read_bytes() == (original / relative).read_bytes()
+                     "plasma_manager/programming_batch.py", "plasma_manager/registry.py"):
+        package, filename = relative.split("/", 1)
+        assert (source / relative).read_bytes() == (sources[package] / filename).read_bytes()
+    for package in ("plasma_web.mock_runtime_settings", "plasma_web.configured_mock_provider",
+                    "plasma_web.shared_image_mock_provider", "plasma_core.mock_flash",
+                    "plasma_core.mock_image_store", "plasma_core.mock_profile", "plasma_core.mock_profile_io",
+                    "plasma_interfaces.mock", "plasma_server.mock_ppu",
+                    "plasma_server.mock_fleet_role", "plasma_server.mock_resources"):
+        parent, child = package.split(".")
+        relative = parent + "/" + child + "/__init__.py"
+        mock_source = sources[package] / "__init__.py"
+        assert mock_source == ROOT / "software/mock/src" / relative
+        assert (source / relative).read_bytes() == mock_source.read_bytes()
+        assert not (original / parent / (child + ".py")).exists()
+        assert not (source / parent / (child + ".py")).exists()
+    for module in ("plasma_server.mock_ppu", "plasma_server.mock_fleet_role"):
+        relative = module.replace(".", "/") + "/__main__.py"
+        assert (source / relative).read_bytes() == (sources[module] / "__main__.py").read_bytes()
+    # The regular parents retain their public exports while composing the
+    # shared Mock children. Check concrete origins under both source layouts.
+    for roots, expected_root in ((tool.package_source_roots(sources), ROOT / "software/mock/src"),
+                                 ([str(source.resolve())], source.resolve())):
+        probe = """from pathlib import Path
+from plasma_core import ErrorCode, PlasmaError, JobRequest
+from plasma_core.errors import ErrorCode as ExpectedErrorCode
+from plasma_core import mock_flash, mock_image_store, mock_profile, mock_profile_io
+from plasma_interfaces import MockInterface, mock
+from plasma_server import mock_ppu, mock_fleet_role, mock_resources
+assert MockInterface is mock.MockInterface
+assert all(Path(m.__file__).resolve().is_relative_to(expected_root)
+           for m in (mock, mock_ppu, mock_fleet_role, mock_resources))
+assert ErrorCode is ExpectedErrorCode
+assert all(Path(m.__file__).resolve().is_relative_to(expected_root)
+           for m in (mock_flash, mock_image_store, mock_profile, mock_profile_io))
+"""
+        subprocess.run([sys.executable, "-I", "-B", "-c",
+                        f"import sys; from pathlib import Path; sys.path[:0] = {roots!r}; expected_root = Path({str(expected_root)!r}); exec({probe!r})"],
+                       cwd=tmp_path, check=True, timeout=30)
+        for module in ("plasma_server.mock_ppu", "plasma_server.mock_fleet_role"):
+            cli = subprocess.run([sys.executable, "-I", "-B", "-c",
+                                  f"import sys, runpy; sys.path[:0] = {roots!r}; sys.argv = [{module!r}, '--help']; runpy.run_module({module!r}, run_name='__main__')"],
+                                 cwd=tmp_path, check=True, capture_output=True, text=True, timeout=30)
+            assert "usage:" in cli.stdout
     assert not (source / "demo").exists()
 
 
@@ -463,7 +508,7 @@ def test_controller_wheel_cache_key_ignores_source_qualification(tmp_path: Path,
     target = tool.release_target()
     if target["platform"] != "linux" or target["architecture"] != "x86_64":
         pytest.skip("Controller component cache is Linux x86_64 only")
-    cache_path = ROOT / "scripts/ci/component-artifact-cache.py"
+    cache_path = ROOT / "tools/ci/component-artifact-cache.py"
     spec = importlib.util.spec_from_file_location("icpn_sep_cache", cache_path)
     assert spec and spec.loader
     cache = importlib.util.module_from_spec(spec)
@@ -475,10 +520,20 @@ def test_controller_wheel_cache_key_ignores_source_qualification(tmp_path: Path,
     config = tomllib.loads((original / "pyproject.toml").read_text())
     for name in ("pyproject.toml", config["project"]["readme"]):
         shutil.copy2(original / name, project / name)
-    for package in config["tool"]["setuptools"]["packages"]:
-        shutil.copytree(original / package, project / package,
+    # Flatten only the Manager in this historical-layout fixture. Preserve
+    # the independently mapped Storage child so it remains a distinct input.
+    manifest = project / "pyproject.toml"
+    manager_mapping = config["tool"]["setuptools"]["package-dir"].pop("plasma_manager")
+    manager_line = 'plasma_manager = "' + manager_mapping + '"\n'
+    original_text = manifest.read_text(encoding="utf-8")
+    assert original_text.count(manager_line) == 1
+    manifest.write_text(original_text.replace(manager_line, ""), encoding="utf-8")
+    assert tomllib.loads(manifest.read_text()) == config
+    for package, directory in tool.package_sources(original).items():
+        target = project / package if package == "plasma_manager" else repo / directory.relative_to(ROOT)
+        shutil.copytree(directory, target,
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"))
-    for name in ("controller/utilities/install/control-station-wheelhouse.py", "scripts/ci/component-artifact-cache.py"):
+    for name in ("controller/utilities/install/control-station-wheelhouse.py", "tools/ci/component-artifact-cache.py"):
         path = repo / name
         path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / name, path)
@@ -504,10 +559,63 @@ def test_controller_wheel_cache_key_ignores_source_qualification(tmp_path: Path,
         engineering.write_bytes(engineering.read_bytes() + b"\n# engineering-only change\n")
         commit("engineering delta " + name)
         assert key() == baseline, name
-    product = project / "plasma_web/catalog_product_projection.py"
+    product = tool.package_sources(project)["plasma_web.catalog_product_projection"] / "__init__.py"
     product.write_bytes(product.read_bytes() + b"\n# product validation change\n")
     commit("product delta")
     assert key() != baseline
+
+    # The same package namespace can move to its Controller-owned source root.
+    # Verify actual staged bytes and cache input identity, not just path strings.
+    flat = tmp_path / "flat"
+    tool.stage_product_source(project, flat)
+    before_move = key()
+    manager = project / "plasma_manager"
+    relocated = repo / "controller/manager/src/plasma_manager"
+    relocated.parent.mkdir(parents=True)
+    manager.rename(relocated)
+    manifest = project / "pyproject.toml"
+    text = manifest.read_text(encoding="utf-8")
+    assert "plasma_manager =" not in text
+    manifest.write_text(text.replace("[tool.setuptools.package-dir]\n",
+                                    "[tool.setuptools.package-dir]\n" + manager_line), encoding="utf-8")
+    commit("isolated Manager source move")
+    assert tool.package_sources(project)["plasma_manager"] == relocated
+    inputs = cache.controller_inputs(repo, cache.CONTROLLER_WHEELHOUSE, tmp_path)
+    assert "controller/manager/src/plasma_manager/asgi.py" in inputs["files"]
+    assert "controller/storage/src/plasma_web/catalog_product_projection/__init__.py" in inputs["files"]
+    assert "software/python/plasma_web/catalog_product_projection.py" not in inputs["files"]
+    assert "controller/storage/src/plasma_web/catalog_sqlite_selector/__init__.py" in inputs["files"]
+    assert "software/python/plasma_web/catalog_sqlite_selector.py" not in inputs["files"]
+    assert "controller/storage/src/plasma_web/catalog_sqlite_repository/__init__.py" in inputs["files"]
+    assert "controller/storage/src/plasma_web/catalog_sqlite_repository/__main__.py" in inputs["files"]
+    assert "software/python/plasma_web/catalog_sqlite_repository.py" not in inputs["files"]
+    for child in ("mock_runtime_settings", "configured_mock_provider", "shared_image_mock_provider"):
+        assert f"software/mock/src/plasma_web/{child}/__init__.py" in inputs["files"]
+        assert f"software/python/plasma_web/{child}.py" not in inputs["files"]
+    for child in ("mock_flash", "mock_image_store", "mock_profile", "mock_profile_io"):
+        assert f"software/mock/src/plasma_core/{child}/__init__.py" in inputs["files"]
+        assert f"software/python/plasma_core/{child}.py" not in inputs["files"]
+    for package in ("plasma_interfaces.mock", "plasma_server.mock_ppu",
+                    "plasma_server.mock_fleet_role", "plasma_server.mock_resources"):
+        relative = package.replace(".", "/")
+        assert f"software/mock/src/{relative}/__init__.py" in inputs["files"]
+        assert f"software/python/{relative}.py" not in inputs["files"]
+    for relative in ("plasma_server/mock_ppu", "plasma_server/mock_fleet_role"):
+        assert f"software/mock/src/{relative}/__main__.py" in inputs["files"]
+    assert "software/python/plasma_manager/asgi.py" not in inputs["files"]
+    assert key() != before_move
+    staged = tmp_path / "relocated"
+    tool.stage_product_source(project, staged)
+    assert cache.tree_records(flat) == cache.tree_records(staged)
+    del config["tool"]["setuptools"]["package-dir"]
+    assert tomllib.loads((staged / "pyproject.toml").read_text()) == config
+    (relocated / "asgi.py").write_bytes((relocated / "asgi.py").read_bytes() + b"\n# mapped source delta\n")
+    moved_key = cache.key_for(inputs)
+    commit("mapped Manager delta")
+    assert key() != moved_key
+    manager.mkdir()
+    with pytest.raises(ValueError, match="duplicate package source"):
+        tool.package_sources(project)
 
 
 def test_source_only_catalog_repository_is_absent_from_staged_product(tmp_path: Path):
@@ -515,6 +623,77 @@ def test_source_only_catalog_repository_is_absent_from_staged_product(tmp_path: 
     source = tmp_path / "source"
     tool.stage_product_source(ROOT / "software/python", source)
     probe = """import importlib.util, sys\nfrom plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository\nfrom plasma_web.catalog_product_projection import validate_product_qualification\nimport plasma_web.legacy_device_selector\nassert importlib.util.find_spec("plasma_web.catalog_engineering_repository") is None\nassert importlib.util.find_spec("plasma_web.catalog_engineering_display") is None\nassert not any("catalog_engineering" in name for name in sys.modules)\n"""
-    subprocess.run([sys.executable, "-I", "-B", "-c",
+    # A native namespace can merge installed site-packages into a staged tree.
+    # Disable site discovery so this checks only the staged product and stdlib.
+    subprocess.run([sys.executable, "-I", "-S", "-B", "-c",
                     f"import sys; sys.path.insert(0, {str(source)!r}); exec({probe!r})"],
                    cwd=tmp_path, check=True, timeout=30)
+
+
+def test_split_namespace_package_source_and_artifacts(tmp_path: Path, monkeypatch):
+    import zipapp
+    tmp_path = tmp_path.resolve()
+    tool = runtime._wheelhouse_tool()
+    project = tmp_path / "software/python"
+    gateway = project / "plasma_web"
+    catalog = tmp_path / "controller/storage/src/plasma_web/catalog_probe"
+    gateway.mkdir(parents=True)
+    catalog.mkdir(parents=True)
+    (gateway / "gateway.py").write_text("value = 40\n")
+    (catalog / "__init__.py").write_text("from ..gateway import value\nresult = value + 2\n")
+    (project / "README.md").write_text("fixture\n")
+    (project / "pyproject.toml").write_text(
+        '[project]\nname = "probe"\nversion = "1.0"\nreadme = "README.md"\n'
+        '[tool.setuptools]\npackages = ["plasma_web", "plasma_web.catalog_probe"]\n'
+        '[tool.setuptools.package-dir]\n'
+        '"plasma_web.catalog_probe" = "../../controller/storage/src/plasma_web/catalog_probe"\n')
+    monkeypatch.setattr(tool, "ENGINEERING_ONLY_MODULES", ())
+    sources = tool.package_sources(project)
+    roots = tool.package_source_roots(sources)
+    assert set(roots) == {str(project), str(catalog.parents[1])}
+    assert json.loads(runtime._python_source_roots(tmp_path)) == roots
+    probe = "from plasma_web.catalog_probe import result; assert result == 42"
+    subprocess.run([sys.executable, "-I", "-S", "-B", "-c",
+                    f"import sys; sys.path[:0] = {roots!r}; {probe}"], cwd=tmp_path, check=True)
+    staged = tmp_path / "staged"
+    tool.stage_product_source(project, staged)
+    assert (staged / "plasma_web/catalog_probe/__init__.py").read_bytes() == (catalog / "__init__.py").read_bytes()
+    assert not (staged / "plasma_web/__init__.py").exists()
+    # A namespace parent has no __file__; verify the imported implementation,
+    # rather than treating the package container as a source artifact.
+    source_probe = "import plasma_web.catalog_probe as catalog; assert catalog.__file__.startswith(sys.path[0])"
+    subprocess.run([sys.executable, "-I", "-S", "-B", "-c",
+                    f"import sys; sys.path.insert(0, {str(staged)!r}); {source_probe}"], cwd=tmp_path, check=True)
+    subprocess.run([sys.executable, "-I", "-S", "-B", "-c",
+                    f"import sys; sys.path.insert(0, {str(staged)!r}); {probe}"], cwd=tmp_path, check=True)
+    app = tmp_path / "app"
+    app.mkdir()
+    for name in ("plasma_web", "plasma_web.catalog_probe", "plasma_web.gateway"):
+        runtime._copy_traced_module(name, sources, app)
+    (app / "__main__.py").write_text(probe + "\n")
+    archive = tmp_path / "probe.pyz"
+    zipapp.create_archive(app, archive)
+    subprocess.run([sys.executable, "-I", "-S", "-B", str(archive)], cwd=tmp_path, check=True)
+    # A separate PPU artifact has the Gateway namespace portion but no Catalog
+    # child. Test actual archive import origin as well as absence of the child.
+    ppu = tmp_path / "ppu"
+    ppu.mkdir()
+    runtime._copy_traced_module("plasma_web", sources, ppu)
+    runtime._copy_traced_module("plasma_web.gateway", sources, ppu)
+    (ppu / "__main__.py").write_text(
+        "import sys, importlib.util\n"
+        "from plasma_web import gateway\n"
+        "assert gateway.__file__.startswith(sys.path[0])\n"
+        "assert gateway.value == 40\n"
+        "assert importlib.util.find_spec('plasma_web.catalog_probe') is None\n")
+    ppu_archive = tmp_path / "ppu.pyz"
+    zipapp.create_archive(ppu, ppu_archive)
+    subprocess.run([sys.executable, "-I", "-S", "-B", str(ppu_archive)], cwd=tmp_path, check=True)
+    # The original root must not retain an importable shadow of the moved child.
+    (gateway / "catalog_probe.py").write_text("result = -1\n")
+    with pytest.raises(ValueError, match="duplicate package source"):
+        tool.package_sources(project)
+    (gateway / "catalog_probe.py").unlink()
+    (gateway / "__init__.py").touch()
+    with pytest.raises(ValueError, match="invalid package source"):
+        tool.package_sources(project)

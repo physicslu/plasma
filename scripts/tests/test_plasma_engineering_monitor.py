@@ -1578,7 +1578,7 @@ if op in ("new-session", "new-window"):
             proc = None
             for _ in range(repeat):
                 proc = subprocess.run(
-                    ["bash", str(ROOT / "scripts/plasma-engineering-monitor.sh")],
+                    ["bash", str(ROOT / "tools/engineering/monitoring/plasma-engineering-monitor.sh")],
                     env=env, capture_output=True, text=True, timeout=15)
                 if proc.returncode: break
             return {
@@ -1648,7 +1648,7 @@ if op in ("new-session", "new-window"):
                     "display-message", "-p", "-t", "plasma-monitor:1",
                     "#{pane_id}").stdout.strip()
                 launch = subprocess.run(
-                    ["bash", str(ROOT / "scripts/plasma-engineering-monitor.sh")],
+                    ["bash", str(ROOT / "tools/engineering/monitoring/plasma-engineering-monitor.sh")],
                     env=env, capture_output=True, text=True, timeout=12)
                 windows_snapshot = tmux(
                     "list-windows", "-t", "plasma-monitor",
@@ -1731,7 +1731,7 @@ if op in ("new-session", "new-window"):
                      "-n", "path3", "bash")
                 tmux("set-environment", "-g", "PATH", env["PATH"])
                 launcher = subprocess.run(
-                    ["bash", str(ROOT / "scripts/plasma-engineering-monitor.sh"),
+                    ["bash", str(ROOT / "tools/engineering/monitoring/plasma-engineering-monitor.sh"),
                      "--reload"], env=env, capture_output=True, text=True,
                     timeout=15)
                 self.assertEqual(launcher.returncode, 0, launcher.stderr)
@@ -1759,7 +1759,7 @@ if op in ("new-session", "new-window"):
         self.assertIn("plasma_engineering_monitor.py run path2 --", workflow)
         self.assertIn("plasma_engineering_monitor.py run path3 --", workflow)
         self.assertEqual(workflow.count("runs-on: [self-hosted, linux, x64, plasma-codex]"), 2)
-        shell = ROOT / "scripts/plasma-engineering-monitor.sh"
+        shell = ROOT / "tools/engineering/monitoring/plasma-engineering-monitor.sh"
         self.assertEqual(subprocess.run(["bash", "-n", str(shell)],
                                         check=False).returncode, 0)
         script = (ROOT / "tools/engineering/monitoring/plasma-engineering-monitor.sh").read_text()

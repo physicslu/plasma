@@ -87,7 +87,7 @@ Programming, including multi-Site load measurement, uses the execution-path
 neutral Unified CLI (`plasmactl program`, canonical source
 `utilities/plasmactl/`) over the Manager Batch API; see its
 [README](../../utilities/plasmactl/README.md). Read-only timing, CPU, OpenOCD
-and Site-overlap observation uses `scripts/plasma_hil_timing.py` and the
+and Site-overlap observation uses `tools/diagnostics/plasma_hil_timing.py` and the
 Manager/PPU native records ([HIL timing](hil-timing-measurement.md)).
 The former two-Site loading benchmark runner and its Path 2-only cross-Run
 `p2hw-*` claim were retired (Git history and existing claim refs/evidence are

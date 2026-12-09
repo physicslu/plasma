@@ -10,9 +10,10 @@ from types import SimpleNamespace
 import pytest
 
 from .ppu_control_plane_fixture import verify_real_control_plane
+from .ppu_control_plane_fixture import staged_control_plane
 
 ROOT = Path(__file__).resolve().parents[3]
-SCRIPT = ROOT / "scripts" / "ppu-bootstrap-deployment.py"
+SCRIPT = staged_control_plane() / "ppu-bootstrap-deployment.py"
 SPEC = importlib.util.spec_from_file_location("ppu_bootstrap_deployment", SCRIPT)
 assert SPEC and SPEC.loader
 deployment = importlib.util.module_from_spec(SPEC)

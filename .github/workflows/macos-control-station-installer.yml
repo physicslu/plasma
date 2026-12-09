@@ -70,7 +70,7 @@ jobs:
           '
           echo 'macOS sandbox OS outbound denial: PASS'
           /usr/bin/sandbox-exec -f "$profile" "$(command -v python)" \
-            scripts/control-station-runtime-acceptance.py \
+            tools/qualification/control-station-runtime-acceptance.py \
             --work-dir "$RUNNER_TEMP/controller-offline-macos" \
             --wheelhouse "$RUNNER_TEMP/controller-wheelhouse"
           echo 'macOS sandboxed offline install and packaged Controller loopback: PASS'
@@ -109,7 +109,7 @@ jobs:
         run: |
           PKG="$(find "${{ runner.temp }}/plasma-macos-installer" -maxdepth 1 -name '*.pkg' -print -quit)"
           test -n "$PKG"
-          python scripts/macos-control-station-installer-acceptance.py --pkg "$PKG"
+          python tools/qualification/macos-control-station-installer-acceptance.py --pkg "$PKG"
       - name: Build pinned pre-FastAPI legacy PKG for upgrade acceptance
         run: |
           set -euo pipefail
@@ -143,7 +143,7 @@ jobs:
           candidate="$(find "$RUNNER_TEMP/plasma-macos-installer" -maxdepth 1 -name '*.pkg' -print -quit)"
           failure="$(find "$RUNNER_TEMP/controller-rollback-fixture" -maxdepth 1 -name '*.pkg' -print -quit)"
           test -f "$previous" && test -f "$candidate" && test -f "$failure"
-          python scripts/macos-control-station-installer-acceptance.py --pkg "$candidate" \
+          python tools/qualification/macos-control-station-installer-acceptance.py --pkg "$candidate" \
             --previous-pkg "$previous" --failure-pkg "$failure" --candidate-sha "$(git rev-parse HEAD)"
       - name: Upload unsigned macOS installer pilot
         uses: actions/upload-artifact@v4

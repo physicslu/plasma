@@ -75,7 +75,7 @@ defines it as data, without changing any execution path:
 - `RESET_RUN` here is the explicit, Job-requested end state only. The purpose-specific
   `PROGRAMMING_REQUIRED_RUN_ONCE` / `TEST_RUN` semantics (bounded duration, evidence,
   stop/recovery) and `RESET_ASSERTED` / `POWER_OFF_VERIFIED` are **not** modelled yet.
-- Phase 2 removes the unconditional `reset run` from `scripts/ppu_site_adapter_abi5.py`
+- Phase 2 removes the unconditional `reset run` from `ps/runtime/ppu_site_adapter_abi5.py`
   (Host-only; not deployed).
 
 ## Implementation TODO (separate Gate 1)

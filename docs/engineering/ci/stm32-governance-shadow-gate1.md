@@ -1,5 +1,7 @@
 # STM32 Historical Governance Shadow Dispatcher — Gate 1
 
+> **Status: RETIRED (RAO M2-06, 2026-12-08).** CBO-1E (#1653) archived this shadow workflow and the three workflows it compared to `docs/archive/ci-workflows/cbo-1e-2026-12-04/`. Their dedicated tools and contract tests (`scripts/ci/icpn_stm32_governance_shadow.py`, `scripts/ci/icpn_stm32_metadata_replay_dispatch.py` and their `scripts/tests/test-icpn-stm32-*.py`) had no other executor and were removed (Anti-Resurrection). This page is historical; paths below refer to the retired layout.
+
 Tracking: [CI architecture #622](https://github.com/physicslu/plasma/issues/622).
 
 ## Boundary

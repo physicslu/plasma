@@ -6,6 +6,7 @@ on:
       - 'pl/rtl/bus/opp_common_axi_lite_v1.sv'
       - 'pl/sim/tb_opp_common_axi_lite_v1.sv'
       - 'pl/projects/z2-swd-independent/**'
+      - 'pl/7020/constraints/z2-swd-independent.xdc'
       - 'pl/tests/test_swd_host_build_operator.py'
       - 'pl/tests/test_swd_independent_fpga_project.py'
       - 'scripts/plasma_vivado_host_build.py'
@@ -36,7 +37,7 @@ jobs:
           python-version: '3.12'
       - name: Run Common Python API tests
         env:
-          PYTHONPATH: software/python
+          PYTHONPATH: software/python:software/mock/src
         run: |
           python -m pip install pytest pytest-asyncio PyYAML
           python -m pytest -q software/python/tests/test_opp_common_registers.py pl/tests/test_swd_independent_fpga_project.py pl/tests/test_swd_host_build_operator.py

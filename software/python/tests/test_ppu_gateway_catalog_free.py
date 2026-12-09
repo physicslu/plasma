@@ -29,13 +29,14 @@ from plasma_web import gateway
 
 from .test_ppu_bundle_v3_packages_contract import ROOT
 from .test_ppu_runtime_catalog_free import CatalogTripwire, _scenario
+from .ppu_control_plane_fixture import control_plane_or_script
 
 CATALOG_ENV = ("PLASMA_DEVICE_CATALOG_MANIFEST", "PLASMA_IC_SUPPORT_ROOT")
 SELECTOR_MODULE = "plasma_web.legacy_device_selector"
 
 
 def _load_script(name: str, filename: str):
-    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / filename)
+    spec = importlib.util.spec_from_file_location(name, ROOT / filename if "/" in filename else control_plane_or_script(filename))
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -43,7 +44,8 @@ def _load_script(name: str, filename: str):
 
 
 packaging = _load_script("ppu_runtime_pr_c1", "ppu-runtime.py")
-CATALOG_ONLY = tuple(m[:-3].replace("/", ".") for m in packaging.CATALOG_ONLY_MODULES)
+CATALOG_ONLY = tuple(m.removesuffix("/__init__.py").removesuffix(".py").replace("/", ".")
+                     for m in packaging.CATALOG_ONLY_MODULES)
 GATEWAY_MODULES = (
     "plasma_web.gateway", "plasma_web.gateway_phase2", "plasma_web.gateway_phase3",
     "plasma_web.gateway_runner",
@@ -78,7 +80,7 @@ _PROBE = textwrap.dedent("""
 
 
 def _probe(blocked, modules):
-    roots = [str(ROOT / "software/python")]
+    roots = [str(ROOT / path) for path in ("software/python", "software/mock/src")]
     completed = subprocess.run(
         [sys.executable, "-I", "-c", _PROBE, json.dumps([list(blocked), list(modules), roots, False])],
         check=True, capture_output=True, text=True, timeout=120, cwd="/")
@@ -87,8 +89,8 @@ def _probe(blocked, modules):
 
 def test_sqlite_catalog_is_manager_only_and_excluded_from_ppu_zipapp():
     for module in (
-        "plasma_web/catalog_sqlite_repository.py",
-        "plasma_web/catalog_sqlite_selector.py",
+        "plasma_web/catalog_sqlite_repository/__init__.py",
+        "plasma_web/catalog_sqlite_selector/__init__.py",
     ):
         assert module in packaging.CATALOG_ONLY_MODULES, module
 
@@ -209,7 +211,7 @@ def _free_port() -> int:
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux process runtime")
 def test_packaged_runtime_gateway_health_passes_without_catalog(tmp_path: Path):
-    acceptance = _load_script("ppu_armv7_acceptance_pr_c1", "ppu-armv7-runtime-acceptance.py")
+    acceptance = _load_script("ppu_armv7_acceptance_pr_c1", "tools/qualification/ppu-armv7-runtime-acceptance.py")
     runtime_dir = tmp_path / "runtime"
     packaging.build_runtime(repo_root=ROOT, output_dir=runtime_dir)
     assert not (runtime_dir / "data").exists()
@@ -223,8 +225,8 @@ def test_packaged_runtime_gateway_health_passes_without_catalog(tmp_path: Path):
     # (e.g. editable) Plasma package must never shadow the packaged zipapp.
     origin = subprocess.run(
         [sys.executable, "-I", "-S", "-c",
-         f"import sys; sys.path.insert(0, {str(app)!r}); import plasma_web, importlib.util as u; "
-         "print(plasma_web.__file__); print(u.find_spec('plasma_web.legacy_device_selector'))"],
+         f"import sys; sys.path.insert(0, {str(app)!r}); import plasma_web.gateway_phase3 as gateway, importlib.util as u; "
+         "print(gateway.__file__); print(u.find_spec('plasma_web.legacy_device_selector'))"],
         cwd=tmp_path, env=env, capture_output=True, text=True, timeout=30, check=True)
     module_file, selector_spec = origin.stdout.split()[:2]
     assert module_file.startswith(str(app)), origin.stdout

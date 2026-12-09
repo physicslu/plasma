@@ -35,7 +35,7 @@ def test_browser_stack_reuses_canonical_mock_cd_harness() -> None:
     # Built-in Mock PPU: the product launcher provisions and starts each PPU.
     harness = (ROOT / "demo" / "tools" / "mock-cd.py").read_text(encoding="utf-8")
     assert '"plasma_server.mock_ppu", "serve"' in harness
-    launcher = (ROOT / "software/python/plasma_server/mock_ppu.py").read_text(encoding="utf-8")
+    launcher = (ROOT / "software/mock/src/plasma_server/mock_ppu/__init__.py").read_text(encoding="utf-8")
     assert '"output": root / f"{self.device_id}-output"' in launcher
     assert '"--output-root", str(paths["output"])' in launcher
     # start_manager still validates the two-PPU Fleet before anything else.

@@ -27,8 +27,8 @@
 | Base image | `universal` |
 | Python | `3.11` |
 | Node.js | `22.13.0` |
-| Setup script | `bash scripts/codex-cloud-setup.sh` |
-| Maintenance script | `bash scripts/codex-cloud-maintenance.sh` |
+| Setup script | `bash tools/engineering/cloud/codex-cloud-setup.sh` |
+| Maintenance script | `bash tools/engineering/cloud/codex-cloud-maintenance.sh` |
 | Environment variables | 不需要 |
 | Secrets | 不需要 |
 | Agent Internet access | 預設關閉；目前測試不需要 |
@@ -44,7 +44,7 @@ Codex 重新建置 cache；不要用舊 cache 的測試結果代表新 dependenc
 Environment setup 完成後執行：
 
 ```bash
-bash scripts/codex-cloud-test.sh
+bash tools/engineering/cloud/codex-cloud-test.sh
 ```
 
 這個入口會依序執行：
@@ -73,7 +73,7 @@ flowchart TD
 標準流程：
 
 1. Codex Cloud 從 `main` 建立 `agent/<feature>` branch。
-2. 完成軟體修改並執行 `scripts/codex-cloud-test.sh`。
+2. 完成軟體修改並執行 `tools/engineering/cloud/codex-cloud-test.sh`。
 3. 推送 branch、建立 PR、等待 GitHub Actions。
 4. 使用者批准 merge 後，才整合到 `main`。
 5. 使用者批准部署後，SWPC 執行 `plasmactl deploy`。

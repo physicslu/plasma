@@ -41,7 +41,7 @@ jobs:
       - name: Install local Python package
         run: python -m pip install -e software/python
       - name: Preserve exact Production catalog baseline
-        run: python scripts/ci/device-catalog-production-invariants.py
+        run: python catalog/tools/device-catalog-production-invariants.py
       - name: Verify 190 synthetic H5 records and fail-closed regressions
         run: |
           python -m unittest discover -s software/python/tests \

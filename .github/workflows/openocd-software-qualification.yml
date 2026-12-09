@@ -112,7 +112,7 @@ jobs:
         run: git diff --check HEAD^1 HEAD
       - name: Validate ADR-0002 Phase 2 software qualification registry
         env:
-          PYTHONPATH: software/python
+          PYTHONPATH: software/python:controller/storage/src:software/mock/src
         run: |
           python -m py_compile \
             software/python/plasma_web/openocd_software_qualification.py \
@@ -120,10 +120,10 @@ jobs:
           python software/python/tests/test_openocd_software_qualification_v1.py
           python software/python/tests/test_programming_qualification.py
       - name: Validate reusable SHA-pinned Engine evidence
-        run: python scripts/ci/validate-engine-qualification-evidence.py
+        run: python catalog/tools/validate-engine-qualification-evidence.py
       - name: Report reviewed software support
         env:
-          PYTHONPATH: software/python
+          PYTHONPATH: software/python:controller/storage/src:software/mock/src
         run: |
           python - <<'PY'
           import json

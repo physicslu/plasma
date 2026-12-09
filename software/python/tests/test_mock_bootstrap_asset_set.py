@@ -15,9 +15,10 @@ from plasma_manager.programming import _StepFailure
 from plasma_opf import bundle_v3
 from plasma_server import mock_resources
 from plasma_server.site_manager import SiteManager
+from .ppu_control_plane_fixture import staged_control_plane
 
 ROOT = Path(__file__).resolve().parents[3]
-CONTROL_PLANE = ROOT / "scripts"
+CONTROL_PLANE = staged_control_plane()
 PRODUCTION_ROUTES = ROOT / "data" / "opf" / "programming-routes"
 REAL_ICPN = "STM32F103C8T6"
 

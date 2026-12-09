@@ -4,7 +4,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/mock-cd.yml"
-      - "scripts/ci/merged-validation-evidence.py"
+      - "tools/ci/merged-validation-evidence.py"
       - "demo/tools/mock-cd.py"
       - "demo/tests/render-deployment.test.mjs"
       - "scripts/render-start.sh"
@@ -17,6 +17,10 @@ on:
       - "scripts/ppu*.py"
       - "data/opf/programming-routes/**"
       - "software/python/**"
+      - "controller/manager/src/**"
+      - "controller/storage/src/**"
+      - "software/mock/src/**"
+      - "controller/manager/tests/**"
       - "!software/python/plasma_web/nxp_mcxn236_blhost_compat_poc.py"
       - "!software/python/tests/**"
       - "!software/python/docs/**"
@@ -28,7 +32,7 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/mock-cd.yml"
-      - "scripts/ci/merged-validation-evidence.py"
+      - "tools/ci/merged-validation-evidence.py"
       - "demo/tools/mock-cd.py"
       - "demo/tests/render-deployment.test.mjs"
       - "scripts/render-start.sh"
@@ -41,6 +45,10 @@ on:
       - "scripts/ppu*.py"
       - "data/opf/programming-routes/**"
       - "software/python/**"
+      - "controller/manager/src/**"
+      - "controller/storage/src/**"
+      - "software/mock/src/**"
+      - "controller/manager/tests/**"
       - "!software/python/plasma_web/nxp_mcxn236_blhost_compat_poc.py"
       - "!software/python/tests/**"
       - "!software/python/docs/**"
@@ -77,7 +85,7 @@ jobs:
         id: evidence
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/ci/merged-validation-evidence.py check full-stack-smoke
+        run: python3 tools/ci/merged-validation-evidence.py check full-stack-smoke
 
   full-stack-smoke:
     needs: reuse-validation
@@ -151,7 +159,7 @@ jobs:
       - name: Record exact validation evidence
         if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
         working-directory: .
-        run: python3 scripts/ci/merged-validation-evidence.py record "$RUNNER_TEMP/validation.json"
+        run: python3 tools/ci/merged-validation-evidence.py record "$RUNNER_TEMP/validation.json"
       - name: Upload exact validation evidence
         if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
         uses: actions/upload-artifact@v4

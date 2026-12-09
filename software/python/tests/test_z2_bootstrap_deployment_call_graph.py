@@ -9,11 +9,12 @@ from types import SimpleNamespace
 import pytest
 
 from .ppu_control_plane_fixture import verify_real_control_plane
+from .ppu_control_plane_fixture import staged_control_plane
 
 ROOT = Path(__file__).resolve().parents[3]
 Z2_BACKEND = ROOT / "utilities" / "plasmactl" / "backends" / "plasmactl-z2-ps"
-BOOTSTRAP_KIT = ROOT / "scripts" / "ppu-bootstrap-kit.py"
-BOOTSTRAP_DEPLOYMENT = ROOT / "scripts" / "ppu-bootstrap-deployment.py"
+BOOTSTRAP_KIT = staged_control_plane() / "ppu-bootstrap-kit.py"
+BOOTSTRAP_DEPLOYMENT = staged_control_plane() / "ppu-bootstrap-deployment.py"
 Z2_RELEASE = ROOT / ".github" / "workflows" / "z2-ps-release.yml"
 
 SPEC = importlib.util.spec_from_file_location(
@@ -192,10 +193,10 @@ def test_bootstrap_kit_requires_current_durable_coordinator_and_installer_core()
 
 def test_z2_release_candidate_packages_and_tests_durable_coordinator():
     source = Z2_RELEASE.read_text(encoding="utf-8")
-    assert source.count('"scripts/ppu-bootstrap-deployment.py"') >= 2
-    assert "python -m py_compile scripts/ppu-bootstrap-deployment.py" in source
+    assert source.count('"ps/bootstrap/ppu-bootstrap-deployment.py"') >= 2
+    assert "python -m py_compile ps/bootstrap/ppu-bootstrap-deployment.py" in source
     assert "software/python/tests/test_z2_bootstrap_deployment_call_graph.py" in source
-    assert 'cp scripts/ppu-bootstrap-deployment.py "$root/scripts/ppu-bootstrap-deployment.py"' in source
+    assert 'cp ps/bootstrap/ppu-bootstrap-deployment.py "$root/scripts/ppu-bootstrap-deployment.py"' in source
     assert '"$root/scripts/ppu-bootstrap-deployment.py"' in source
 
 

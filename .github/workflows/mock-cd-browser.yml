@@ -4,13 +4,17 @@ on:
   pull_request:
     paths:
       - ".github/workflows/mock-cd-browser.yml"
-      - "scripts/ci/merged-validation-evidence.py"
+      - "tools/ci/merged-validation-evidence.py"
       - "demo/tools/mock-cd.py"
       - "demo/tools/mock-cd-browser-stack.py"
       # Built-in Mock PPU: its PPU control plane and the committed Mock Route.
       - "scripts/ppu*.py"
       - "data/opf/programming-routes/**"
       - "software/python/**"
+      - "controller/manager/src/**"
+      - "controller/storage/src/**"
+      - "software/mock/src/**"
+      - "controller/manager/tests/**"
       - "!software/python/plasma_web/nxp_mcxn236_blhost_compat_poc.py"
       - "!software/python/tests/**"
       - "!software/python/docs/**"
@@ -32,13 +36,17 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/mock-cd-browser.yml"
-      - "scripts/ci/merged-validation-evidence.py"
+      - "tools/ci/merged-validation-evidence.py"
       - "demo/tools/mock-cd.py"
       - "demo/tools/mock-cd-browser-stack.py"
       # Built-in Mock PPU: its PPU control plane and the committed Mock Route.
       - "scripts/ppu*.py"
       - "data/opf/programming-routes/**"
       - "software/python/**"
+      - "controller/manager/src/**"
+      - "controller/storage/src/**"
+      - "software/mock/src/**"
+      - "controller/manager/tests/**"
       - "!software/python/plasma_web/nxp_mcxn236_blhost_compat_poc.py"
       - "!software/python/tests/**"
       - "!software/python/docs/**"

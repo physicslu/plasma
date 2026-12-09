@@ -18,7 +18,7 @@ The repository already enforces important CI boundaries:
 
 - `.github/ci-workstreams.json` defines `ICPN` as the owner of exact commercial identity, canonical metadata, and the user-selectable Production catalog.
 - The ICPN core workflow set is `device-catalog-validation.yml`, `device-catalog-current-validation.yml`, `device-catalog-stm32-family-validation.yml`, and `device-catalog-production-doc-contract.yml`.
-- `scripts/ci/device-catalog-trigger-governance.py` scans every `device-catalog-*.yml` workflow and default-denies canonical Production-path triggers for family/research workflows.
+- `catalog/tools/device-catalog-trigger-governance.py` scans every `device-catalog-*.yml` workflow and default-denies canonical Production-path triggers for family/research workflows.
 - Only the historical/current/Production-document/Production-invariant workflows may own canonical Production triggers.
 - `.github/device-catalog-ci-trigger-debt.json` currently has an empty violation set and is a shrink-only ratchet.
 
@@ -50,7 +50,7 @@ Therefore the current problem is primarily **specialized workflow lifecycle and 
 
 ## 5. STM32 family dispatcher
 
-`scripts/device-catalog-family-ci.py` currently defines deterministic profiles for:
+`catalog/tools/device-catalog-family-ci.py` currently defines deterministic profiles for:
 
 ```text
 STM32F0
@@ -215,5 +215,5 @@ The current workflow set is inventoried. Phase 2 consolidation is complete only 
 - C0 or later family-stage retirement includes validator-command parity and negative controls;
 - non-catalog PRs gain no new Device Catalog jobs;
 - live external acquisition remains non-mandatory for ordinary PRs;
-- `scripts/ci/device-catalog-trigger-governance.py` remains green with zero trigger-debt violations;
+- `catalog/tools/device-catalog-trigger-governance.py` remains green with zero trigger-debt violations;
 - CI architecture documentation reflects the resulting authority model.

@@ -8,7 +8,9 @@ on:
       - ".github/component-ownership.json"
       - ".github/validate-component-ownership.py"
       - "scripts/**"
-      - "tools/engineering/**"
+      - "ps/**"
+      - "tools/**"
+      - "catalog/tools/**"
       - "controller/packaging/tools/**"
       - "controller/utilities/install/**"
       - "demo/tools/**"
@@ -21,17 +23,21 @@ on:
       - "scripts/tests/test-adr0002-cross-vendor-discovery.py"
       - "scripts/tests/test-canonical-terminology-guard.py"
       - "scripts/tests/test-ci-domain-boundaries.py"
-      - "scripts/ci/validate-engine-qualification-evidence.py"
-      - "scripts/ci/device-catalog-trigger-governance.py"
-      - "scripts/ci/ppu-network-trigger.py"
-      - "scripts/ci/component-artifact-cache.py"
-      - "scripts/ci/merged-validation-evidence.py"
+      - "catalog/tools/validate-engine-qualification-evidence.py"
+      - "catalog/tools/device-catalog-trigger-governance.py"
+      - "tools/ci/ppu-network-trigger.py"
+      - "tools/ci/component-artifact-cache.py"
+      - "tools/ci/merged-validation-evidence.py"
       - "scripts/plasmactl"
       - "utilities/plasmactl/backends/plasmactl-z2-ps"
       - "utilities/plasmactl/backends/**"
-      - "scripts/ppu_runtime_local_readiness.py"
+      - "ps/utilities/install/ppu_runtime_local_readiness.py"
       - "scripts/bluepill-wordport-session.py"
       - "software/python/**"
+      - "controller/manager/src/**"
+      - "controller/storage/src/**"
+      - "software/mock/src/**"
+      - "controller/manager/tests/**"
       - "controller/web/**"
       - "controller/bff/src/**"
       - ".github/workflows/python-tests.yml"
@@ -59,13 +65,24 @@ on:
       - ".github/workflows/plasma-hil-a15-armv7-qemu.yml"
       - ".github/workflows/device-catalog-*.yml"
       - ".github/workflows/repository-contracts.yml"
+      - "data/device-catalog/**"
+      - "data/ic-support/**"
+      - "data/opf/**"
+      - "software/native/**"
+      - "pl/**"
+      - "controller/packaging/**"
+      - "release/**"
+      - ".github/cbo-impact-*"
+      - ".github/cbo-impact-baseline/**"
   pull_request:
     paths:
       - "**/*.md"
       - ".github/component-ownership.json"
       - ".github/validate-component-ownership.py"
       - "scripts/**"
-      - "tools/engineering/**"
+      - "ps/**"
+      - "tools/**"
+      - "catalog/tools/**"
       - "controller/packaging/tools/**"
       - "controller/utilities/install/**"
       - "demo/tools/**"
@@ -78,17 +95,21 @@ on:
       - "scripts/tests/test-adr0002-cross-vendor-discovery.py"
       - "scripts/tests/test-canonical-terminology-guard.py"
       - "scripts/tests/test-ci-domain-boundaries.py"
-      - "scripts/ci/validate-engine-qualification-evidence.py"
-      - "scripts/ci/device-catalog-trigger-governance.py"
-      - "scripts/ci/ppu-network-trigger.py"
-      - "scripts/ci/component-artifact-cache.py"
-      - "scripts/ci/merged-validation-evidence.py"
+      - "catalog/tools/validate-engine-qualification-evidence.py"
+      - "catalog/tools/device-catalog-trigger-governance.py"
+      - "tools/ci/ppu-network-trigger.py"
+      - "tools/ci/component-artifact-cache.py"
+      - "tools/ci/merged-validation-evidence.py"
       - "scripts/plasmactl"
       - "utilities/plasmactl/backends/plasmactl-z2-ps"
       - "utilities/plasmactl/backends/**"
-      - "scripts/ppu_runtime_local_readiness.py"
+      - "ps/utilities/install/ppu_runtime_local_readiness.py"
       - "scripts/bluepill-wordport-session.py"
       - "software/python/**"
+      - "controller/manager/src/**"
+      - "controller/storage/src/**"
+      - "software/mock/src/**"
+      - "controller/manager/tests/**"
       - "controller/web/**"
       - "controller/bff/src/**"
       - ".github/workflows/python-tests.yml"
@@ -116,6 +137,15 @@ on:
       - ".github/workflows/plasma-hil-a15-armv7-qemu.yml"
       - ".github/workflows/device-catalog-*.yml"
       - ".github/workflows/repository-contracts.yml"
+      - "data/device-catalog/**"
+      - "data/ic-support/**"
+      - "data/opf/**"
+      - "software/native/**"
+      - "pl/**"
+      - "controller/packaging/**"
+      - "release/**"
+      - ".github/cbo-impact-*"
+      - ".github/cbo-impact-baseline/**"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -133,6 +163,7 @@ jobs:
       ci_boundaries: ${{ steps.route.outputs.ci_boundaries }}
       component_ownership: ${{ steps.route.outputs.component_ownership }}
       engineering_pilot: ${{ steps.route.outputs.engineering_pilot }}
+      shadow_regression: ${{ steps.route.outputs.shadow_regression }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -164,7 +195,7 @@ jobs:
 
           zero = base and set(base) == {"0"}
           if base and not zero:
-              command = ["git", "diff", "--name-only", base, head]
+              command = ["git", "diff", "--no-renames", "--name-only", base, head]
           else:
               command = ["git", "show", "--pretty=", "--name-only", head]
 
@@ -197,11 +228,11 @@ jobs:
               ".github/ci-workstreams.json",
               ".github/device-catalog-ci-trigger-debt.json",
               "scripts/tests/test-ci-domain-boundaries.py",
-              "scripts/ci/validate-engine-qualification-evidence.py",
-              "scripts/ci/device-catalog-trigger-governance.py",
-              "scripts/ci/ppu-network-trigger.py",
-              "scripts/ci/component-artifact-cache.py",
-              "scripts/ci/merged-validation-evidence.py",
+              "catalog/tools/validate-engine-qualification-evidence.py",
+              "catalog/tools/device-catalog-trigger-governance.py",
+              "tools/ci/ppu-network-trigger.py",
+              "tools/ci/component-artifact-cache.py",
+              "tools/ci/merged-validation-evidence.py",
               ".github/workflows/control-station-runtime.yml",
               ".github/workflows/render-public-browser.yml",
               ".github/workflows/mock-cd.yml",
@@ -221,11 +252,13 @@ jobs:
           }
 
           documentation = any(
-              path.endswith(".md") or path in documentation_exact
+              path.endswith(".md") or path.startswith("docs/archive/ci-workflows/") or path in documentation_exact
               for path in changed
           )
           terminology = any(
-              path.startswith("software/python/")
+              path.startswith(("software/python/", "controller/manager/src/", "controller/manager/tests/"))
+              or path.startswith("controller/storage/src/")
+              or path.startswith("software/mock/src/")
               or path.startswith("controller/web/")
               or path.startswith("controller/bff/src/")
               or path in terminology_exact
@@ -234,19 +267,22 @@ jobs:
           ci_boundaries = any(
               path in ci_boundary_exact
               or path.startswith("utilities/plasmactl/backends/")
-              or path.startswith(".github/workflows/device-catalog-")
+              or path.startswith(".github/workflows/")
+              or path.startswith("docs/archive/ci-workflows/")
               for path in changed
           )
 
           component_ownership = any(
-              path.startswith(("scripts/", "tools/engineering/", "controller/packaging/tools/",
-                               "controller/utilities/install/", "demo/tools/")) or path in {
+              path.startswith(("scripts/", "ps/", "tools/", "catalog/tools/", "controller/packaging/tools/",
+                               "controller/utilities/install/", "demo/tools/",
+                               "pl/7010/", "pl/7020/", "pl/constraints/")) or path in {
                   ".github/component-ownership.json",
                   ".github/validate-component-ownership.py",
                   ".github/workflows/repository-contracts.yml",
                   ".github/workflows/ppu-bootstrap.yml",
                   ".github/workflows/z2-ps-release.yml",
                   "release/plasma-openocd-engine.json",
+                  "pl/projects/multi-protocol-native/board_profiles.tcl",
               } for path in changed
           )
 
@@ -257,7 +293,6 @@ jobs:
               "scripts/tests/test-local-ai-harness.sh",
               "specs/engineering-dispatch/development-tasks-v1.json",
               "scripts/tests/test_plasma_development_dispatch.py",
-              "scripts/local-ai-harness",
               "tools/engineering/local-ai/local-ai-harness",
               "scripts/plasma_path3_session_resume_probe.py",
               "tools/engineering/experiments/plasma_path3_session_resume_probe.py",
@@ -267,6 +302,12 @@ jobs:
               "tools/engineering/experiments/plasma_three_path_nine_nine.py",
           } for path in changed)
 
+          shadow_regression = any(
+              path in ci_boundary_exact
+              or path.startswith((".github/cbo-impact-", ".github/workflows/", "docs/archive/ci-workflows/"))
+              or path == "tools/engineering/contracts/plasma_engineering_dispatch_gate1c.py"
+              for path in changed
+          )
           output = Path(os.environ["GITHUB_OUTPUT"])
           with output.open("a", encoding="utf-8") as stream:
               stream.write(f"documentation={'true' if documentation else 'false'}\n")
@@ -275,10 +316,41 @@ jobs:
 
               stream.write(f"component_ownership={'true' if component_ownership else 'false'}\n")
               stream.write(f"engineering_pilot={'true' if engineering_pilot else 'false'}\n")
+              stream.write(f"shadow_regression={'true' if shadow_regression else 'false'}\n")
 
-          if not documentation and not terminology and not ci_boundaries and not component_ownership:
+          shadow_scope = any(path.startswith(("data/device-catalog/", "data/ic-support/", "data/opf/",
+                                               "software/native/", "pl/", "controller/packaging/", "ps/", "release/",
+                                               ".github/cbo-impact-")) for path in changed)
+          if not documentation and not terminology and not ci_boundaries and not component_ownership and not shadow_scope:
               raise SystemExit("repository-contract trigger matched but no contract owner was selected")
           PY
+
+      - name: CBO-1E read-only shadow classification
+        env:
+          IMPACT_REGRESSION: ${{ steps.route.outputs.shadow_regression }}
+          IMPACT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          IMPACT_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          IMPACT_EVENT: ${{ github.event_name }}
+          IMPACT_BRANCH: ${{ github.base_ref || github.ref_name }}
+          IMPACT_ACTION: ${{ github.event.action }}
+        run: |
+          python3 tools/ci/merged-validation-evidence.py inventory "$RUNNER_TEMP/cbo-shadow-inventory.json"
+          args=()
+          if [[ "$IMPACT_REGRESSION" == true ]]; then
+            python3 .github/cbo-impact-shadow.py --self-test
+            python3 .github/cbo-impact-shadow.py --archive-audit
+            args+=(--baseline-dir .github/cbo-impact-baseline)
+          else
+            echo "CBO-1E full regression and historical replay: NOT_RUN (ordinary change)"
+          fi
+          python3 .github/cbo-impact-shadow.py --base "$IMPACT_BASE" --head "$IMPACT_HEAD" --event "$IMPACT_EVENT" --branch "$IMPACT_BRANCH" --action "$IMPACT_ACTION" "${args[@]}" --inventory "$RUNNER_TEMP/cbo-shadow-inventory.json" --output "$RUNNER_TEMP/cbo-impact-shadow.json"
+      - name: Upload CBO-1E shadow classification
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-cbo-impact-shadow
+          path: ${{ runner.temp }}/cbo-impact-shadow.json
+          if-no-files-found: error
+          retention-days: 14
 
   documentation:
     needs: route-contracts
@@ -333,7 +405,7 @@ jobs:
       - name: Lock Device Catalog / AI research / software CI boundaries
         run: python scripts/tests/test-ci-domain-boundaries.py
       - name: Record complete CBO workflow routing inventory
-        run: python3 scripts/ci/merged-validation-evidence.py inventory "$RUNNER_TEMP/cbo-ci-inventory.json"
+        run: python3 tools/ci/merged-validation-evidence.py inventory "$RUNNER_TEMP/cbo-ci-inventory.json"
       - name: Upload CBO workflow routing inventory
         uses: actions/upload-artifact@v4
         with:
@@ -342,11 +414,11 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Self-test PPU network heavy-gate routing
-        run: python scripts/ci/ppu-network-trigger.py --self-test
+        run: python tools/ci/ppu-network-trigger.py --self-test
       - name: Enforce Device Catalog CI trigger governance
         env:
           PLASMA_CI_GOVERNANCE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: python scripts/ci/device-catalog-trigger-governance.py
+        run: python catalog/tools/device-catalog-trigger-governance.py
 
   component-ownership:
     needs: route-contracts
