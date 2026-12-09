@@ -17,6 +17,42 @@ ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = "data/device-catalog/production/icpn-v1-manifest.json"
 FAMILIES = ("STM32F3", "STM32F7", "STM32G4", "STM32L4", "STM32L0")
 
+# Explicitly reviewed family-owned staging inputs, not prefix matching.
+# Only entries for active FAMILIES participate; shared engine, aggregate
+# receipts, source code, workflows, and unclassified inputs stay conservative.
+FAMILY_EVIDENCE = {
+    "STM32F3": (
+        "data/ic-support/research/stm32f3-qualification-candidates-v1.json",
+        "data/ic-support/research/stm32f3-review-lock-v1.json",
+        "data/ic-support/test_stm32f3_qualification_staging.py",
+    ),
+    "STM32F7": (
+        "data/ic-support/research/stm32f7-qualification-candidates-v1.json",
+        "data/ic-support/test_stm32f7_qualification_staging.py",
+    ),
+    "STM32G4": (
+        "data/ic-support/research/stm32g4-qualification-candidates-v1.json",
+        "data/ic-support/test_stm32g4_qualification_staging.py",
+    ),
+    "STM32L4": (
+        "data/ic-support/research/stm32l4-qualification-candidates-v1.json",
+        "data/ic-support/test_stm32l4_qualification_staging.py",
+    ),
+    "STM32L0": (
+        "data/ic-support/research/stm32l0-qualification-candidates-v1.json",
+        "data/ic-support/test_stm32l0_qualification_staging.py",
+    ),
+    # #1662 uses nonstandard staging filenames; keep them explicit. The
+    # active-family list and actual workflow steps are owned by its admission PR.
+    "STM32H7": (
+        "data/ic-support/research/stm32h7-classic-qualification-candidates-v1.json",
+        "data/ic-support/research/stm32h7-single-bank-source-audit-v1.json",
+        "data/ic-support/test_stm32h7_classic_qualification_staging.py",
+        "data/ic-support/test_stm32h7_single_bank_source_audit.py",
+    ),
+}
+
+
 
 def descriptors(manifest):
     if (manifest.get("schema_version") != 1 or manifest.get("status") != "production"
@@ -39,7 +75,7 @@ def descriptors(manifest):
 
 
 def select(before, after, changed):
-    """Only a proven catalog data-only delta can narrow staging. Unknown => all."""
+    """Only proven catalog data or exact family evidence inputs narrow staging. Unknown => all."""
     try:
         old, new = descriptors(before), descriptors(after)
         if {k: v for k, v in before.items() if k != "sources"} != {
@@ -51,10 +87,20 @@ def select(before, after, changed):
             for key, (path, _) in table.items():
                 path_keys.setdefault(path, set()).add(key)
         affected = {key for key in old.keys() | new.keys() if old.get(key) != new.get(key)}
+        # Narrow only explicitly reviewed packet/lock/test inputs.
+        staging_inputs = {}
+        for family in FAMILIES:
+            for path in FAMILY_EVIDENCE[family]:
+                if path in staging_inputs or path in path_keys:
+                    raise ValueError("ambiguous family evidence ownership: " + path)
+                staging_inputs[path] = ("STMicroelectronics", family)
         for path in changed - {MANIFEST}:
-            if path not in path_keys:
+            if path in staging_inputs:
+                affected.add(staging_inputs[path])
+            elif path in path_keys:
+                affected.update(path_keys[path])
+            else:
                 raise ValueError("non-catalog-data dependency: " + path)
-            affected.update(path_keys[path])
         # A changed manifest descriptor without a matching known file is still
         # selected; the global catalog loader separately validates actual bytes.
         return {"mode": "scoped", "affected": [list(k) for k in sorted(affected)],
@@ -102,6 +148,17 @@ def self_test():
     assert select(m, invalid, [MANIFEST])["mode"] == "all"
     assert select(m, m, ["unclassified-source"])["mode"] == "all"
     assert select(m, m, [])["staging"] == []
+    for family in FAMILIES:
+        for evidence_path in FAMILY_EVIDENCE[family]:
+            assert select(m, m, [evidence_path])["staging"] == [family]
+            assert select(m, m, [evidence_path, "software/python/plasma_web/programming_qualification.py"])["staging"] == list(FAMILIES)
+    assert select(m, m, [*FAMILY_EVIDENCE["STM32F3"], *FAMILY_EVIDENCE["STM32G4"]])["staging"] == ["STM32F3", "STM32G4"]
+    # An H7-only delta cannot silently disappear before H7 is activated.
+    if "STM32H7" not in FAMILIES:
+        assert select(m, m, [FAMILY_EVIDENCE["STM32H7"][0]])["mode"] == "all"
+    # Engine receipts can affect multiple routes and are not family packets.
+    assert select(m, m, ["release/openocd-qualification/engine-evidence-v1.json"])["mode"] == "all"
+    assert select(m, m, ["data/ic-support/test_stm32unknown_qualification_staging.py"])["mode"] == "all"
     # Exercise real Git diff/manifest selection without touching the live catalog.
     # The fixture measures selected staging checks, not runner-time savings.
     with tempfile.TemporaryDirectory(prefix="plasma-catalog-delta-") as directory:
@@ -138,6 +195,30 @@ def self_test():
         shared_head = git("rev-parse", "HEAD", cwd=root).strip()
         shared_plan = plan(st_head, shared_head, root)
         assert shared_plan["mode"] == "all" and shared_plan["staging"] == list(FAMILIES)
+        # Real Git evidence-only, mixed-family, and shared-input comparisons.
+        git("reset", "--hard", base, cwd=root)
+        packet = root / FAMILY_EVIDENCE["STM32F7"][0]
+        packet.parent.mkdir(parents=True, exist_ok=True)
+        packet.write_text("fixture packet")
+        git("add", ".", cwd=root)
+        git("commit", "-qm", "F7 evidence only", cwd=root)
+        evidence_head = git("rev-parse", "HEAD", cwd=root).strip()
+        assert plan(base, evidence_head, root)["staging"] == ["STM32F7"]
+        lock = root / FAMILY_EVIDENCE["STM32F3"][1]
+        lock.write_text("fixture lock")
+        git("add", ".", cwd=root)
+        git("commit", "-qm", "F3 lock plus F7 evidence", cwd=root)
+        mixed_head = git("rev-parse", "HEAD", cwd=root).strip()
+        assert plan(base, mixed_head, root)["staging"] == ["STM32F3", "STM32F7"]
+        packet.unlink()
+        git("add", "-A", cwd=root)
+        git("commit", "-qm", "Remove F7 packet", cwd=root)
+        deleted_head = git("rev-parse", "HEAD", cwd=root).strip()
+        assert plan(mixed_head, deleted_head, root)["staging"] == ["STM32F7"]
+        print("CIDA_FAMILY_EVIDENCE_GIT_DELTA_PASS", json.dumps({
+            "f7_only": 1, "f3_f7": 2, "deleted_f7": 1,
+            "shared": len(shared_plan["staging"]),
+        }, sort_keys=True))
         print("CATALOG_GIT_DELTA_STAGING_PASS", json.dumps({
             "total_staging": len(FAMILIES), "nxp_only": len(nxp_plan["staging"]),
             "stm32f3_only": len(st_plan["staging"]), "shared": len(shared_plan["staging"]),
