@@ -17,20 +17,17 @@ from unittest.mock import patch
 import pytest
 
 from plasma_manager import server as manager_server
+from product_catalog_fixture import product_level_counts, product_snapshot, seed_product_catalog
 from plasma_web import legacy_device_selector as selector
 from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository
 from plasma_web.catalog_sqlite_selector import read_selector_view
-from plasma_web.device_catalog import DeviceCatalog, DeviceCatalogIntegrityError, default_catalog_manifest_path, get_default_device_catalog
-from plasma_web.programming_qualification import get_default_programming_qualification_registry
+from plasma_web.device_catalog import DeviceCatalog, DeviceCatalogIntegrityError
 
 
 @pytest.fixture(scope="module")
 def source_qualified_database(tmp_path_factory: pytest.TempPathFactory) -> Path:
     database = tmp_path_factory.mktemp("catalog-selector-sqlite") / "catalog.db"
-    CatalogSqliteShadowRepository(database).import_verified_manifest(
-        default_catalog_manifest_path(),
-        qualification_registry=get_default_programming_qualification_registry(),
-    )
+    seed_product_catalog(database)
     return database
 
 
@@ -60,17 +57,16 @@ def _get(port: int, path: str) -> tuple[int, dict]:
 def test_sqlite_only_matches_full_exact_source_and_qualification_snapshot(
     source_qualified_database: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Compare against the original trusted import sources in this OFFLINE test,
-    # never through a runtime Selector fallback.
-    source = get_default_device_catalog()
-    qualification = get_default_programming_qualification_registry()
+    # Compare the installed Controller database against the verified Product
+    # artifact it was seeded from (research-side parity lives in catalog/tests).
+    source = product_snapshot()
     imported, projections, level_counts = read_selector_view(str(source_qualified_database))
-    assert imported.records == source.records  # all L0/L1/L2/L3 Exact ICPNs, ordered
+    assert imported.records == source.catalog.records  # all L0/L1/L2/L3 Exact ICPNs, ordered
     assert imported.size == len(projections)
-    assert level_counts == qualification.summary["catalog_level_counts"]
-    for record in source.records:
+    assert level_counts == product_level_counts()
+    for record in source.catalog.records:
         key = (record.vendor.casefold(), record.identifier.casefold())
-        assert projections[key] == qualification.describe(record.vendor, record.identifier)
+        assert projections[key] == source.qualifications[key]
 
     monkeypatch.setenv(selector.SQLITE_SELECTOR_DB_ENV, str(source_qualified_database))
     assert selector.warm() == level_counts
@@ -82,18 +78,18 @@ def test_sqlite_only_matches_full_exact_source_and_qualification_snapshot(
         ("", (1, 2, 3), 100),
     ):
         def selected(record):
-            return qualification.describe(
-                record.vendor, record.identifier
-            )["catalog_level"] in selected_levels
+            return source.qualifications[
+                (record.vendor.casefold(), record.identifier.casefold())
+            ]["catalog_level"] in selected_levels
 
         # Public source and runtime Selector both enforce the 100-row page cap.
         # Compare every page rather than bypassing the source query contract.
-        expected, total = source.search_with_total(
+        expected, total = source.catalog.search_with_total(
             query, limit=100, offset=0, predicate=selected,
         )
         expected = list(expected)
         for source_offset in range(100, total, 100):
-            page, page_total = source.search_with_total(
+            page, page_total = source.catalog.search_with_total(
                 query, limit=100, offset=source_offset, predicate=selected,
             )
             assert page_total == total
@@ -151,21 +147,22 @@ def test_unqualified_snapshot_is_not_accepted_for_customer_search(
     tmp_path: Path, manager_port: int, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     db = tmp_path / "unqualified.sqlite3"
-    CatalogSqliteShadowRepository(db).import_verified_manifest(default_catalog_manifest_path())
+    seed_product_catalog(db)
+    with sqlite3.connect(db) as conn:
+        conn.execute("UPDATE catalog_records SET qualification_json = NULL WHERE ordinal = 0")
     monkeypatch.setenv(selector.SQLITE_SELECTOR_DB_ENV, str(db))
     status, body = _get(manager_port, "/api/devices/search?q=STM32F103C8T6")
+    # A Product row stripped of its qualification fails the artifact integrity
+    # check before any qualification is trusted.
     assert status == 503 and "results" not in body
-    assert "complete qualification" in body["error"]["message"]
+    assert body["error"]["error_type"] == "DEVICE_SELECTOR_UNAVAILABLE"
 
 
 def test_tampered_sqlite_snapshot_fails_closed_not_empty(
     tmp_path: Path, manager_port: int, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     db = tmp_path / "tamper.sqlite3"
-    CatalogSqliteShadowRepository(db).import_verified_manifest(
-        default_catalog_manifest_path(),
-        qualification_registry=get_default_programming_qualification_registry(),
-    )
+    seed_product_catalog(db)
     monkeypatch.setenv(selector.SQLITE_SELECTOR_DB_ENV, str(db))
     assert _get(manager_port, "/api/devices/search?q=STM32F103C8T6")[0] == 200
     with sqlite3.connect(db) as conn:
@@ -198,10 +195,7 @@ def test_catalog_management_local_round_trip_and_publisher_boundary(
 ) -> None:
     database = tmp_path / "management.db"
     repo = CatalogSqliteShadowRepository(database)
-    official_revision = repo.import_verified_manifest(
-        default_catalog_manifest_path(),
-        qualification_registry=get_default_programming_qualification_registry(),
-    )
+    official_revision = seed_product_catalog(database)
     monkeypatch.setenv(selector.SQLITE_SELECTOR_DB_ENV, str(database))
     monkeypatch.setenv("PLASMA_CATALOG_PUBLISH_TOKEN", "test-publisher-secret")
     status, catalog_search = _get(manager_port, "/api/catalog/management/search?q=STM32F103C8T6")
@@ -225,6 +219,11 @@ def test_catalog_management_local_round_trip_and_publisher_boundary(
             return exc.code, json.loads(exc.read())
 
     assert post("local", {"entries": [entry]}, None)[0] == 403
+    # The Product Manager never stages or publishes Official revisions, even
+    # with a valid local-management token; the Engineering Publisher does.
+    for action in ("validate-official", "stage", "evidence", "publish", "rollback"):
+        assert post(action, {"entries": [entry]})[0] == 403, action
+    assert repo.read_active().revision_sha256 == official_revision
     assert post("local", {"entries": [entry]}, "wrong")[0] == 403
     assert post("validate", {"entries": [entry]})[1]["changes"][0]["change"] == "ADDED"
     assert repo.local_records() == []
@@ -303,10 +302,7 @@ def test_manager_http_export_reads_one_snapshot_and_preserves_catalog(
 
 def test_local_ic_survives_manager_http_restart(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     database = tmp_path / "restart-catalog.db"
-    CatalogSqliteShadowRepository(database).import_verified_manifest(
-        default_catalog_manifest_path(),
-        qualification_registry=get_default_programming_qualification_registry(),
-    )
+    seed_product_catalog(database)
     monkeypatch.setenv(selector.SQLITE_SELECTOR_DB_ENV, str(database))
     monkeypatch.setenv("PLASMA_CATALOG_PUBLISH_TOKEN", "restart-test-publisher")
 
@@ -401,18 +397,19 @@ def test_manager_customer_official_link_api_preserves_both_provenances(
 def test_product_management_separates_local_and_engineering_authority(
     source_qualified_database: Path, tmp_path: Path, manager_port: int, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    engineering = CatalogSqliteShadowRepository(source_qualified_database)
     db = tmp_path / "product.db"
-    revision = engineering.export_product_snapshot(
-        db, expected_source_revision=engineering.read_active().revision_sha256, actor="owner",
-    )
+    revision = seed_product_catalog(db)
     product = CatalogSqliteShadowRepository(db)
     monkeypatch.setenv(selector.SQLITE_SELECTOR_DB_ENV, str(db))
     monkeypatch.setenv("PLASMA_CATALOG_PUBLISH_TOKEN", "local-token")
     def unexpected(*args, **kwargs):
         raise AssertionError("engineering source accessed")
-    for name in ("evidence_history", "_verify_snapshot_evidence", "stage_revision", "validate_changes",
-                 "acquire_exact_evidence", "publish_staged", "rollback"):
+    # The Product storage class has no engineering operation at all.
+    for name in ("evidence_history", "stage_revision", "validate_changes",
+                 "acquire_exact_evidence", "publish_staged", "import_verified_manifest",
+                 "export_product_snapshot"):
+        assert not hasattr(CatalogSqliteShadowRepository, name), name
+    for name in ("_verify_snapshot_evidence", "rollback"):
         monkeypatch.setattr(CatalogSqliteShadowRepository, name, unexpected)
 
     status, summary = _get(manager_port, "/api/catalog/management")
