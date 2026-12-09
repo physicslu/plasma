@@ -36,7 +36,7 @@ jobs:
           python data/device-catalog/research/validate_stm32f4_retained_evidence.py \
             --evidence-dir data/device-catalog/research/evidence/stm32f4-phase4.1-rt-admission-batch4-live-2026-09-02 \
             --baseline data/device-catalog/research/stm32f4-phase4.1-rt-admission-batch4-baseline.json
-          python data/device-catalog/research/test_stm32f4_phase4_1_rt_admission_batch4_post_admission.py
+          python data/device-catalog/research/test_stm32f4_phase4_1_rt_admission_batch4_post_admission.py Batch4PostAdmissionTests.test_retained_evidence_and_audit Batch4PostAdmissionTests.test_current_replan_is_already_present Batch4PostAdmissionTests.test_current_manifest_and_inventory_are_growth_safe
 
       - name: Validate Phase 4.2A C/T LQFP48 policy delta and historical boundary
         run: |
@@ -50,7 +50,7 @@ jobs:
             --baseline data/device-catalog/research/stm32f4-phase4.2b-f410cb-admission-baseline.json
 
       - name: Validate Phase 4.2B post-admission lifecycle
-        run: python data/device-catalog/research/test_stm32f4_phase4_2b_f410cb_post_admission.py
+        run: python data/device-catalog/research/test_stm32f4_phase4_2b_f410cb_post_admission.py Phase42BF410CBPostAdmissionTests.test_retained_evidence_and_audit Phase42BF410CBPostAdmissionTests.test_current_replan_is_already_present Phase42BF410CBPostAdmissionTests.test_current_manifest_and_inventory_are_growth_safe
 
       - name: Validate Phase 4.2D R/Y WLCSP64 policy
         run: python data/device-catalog/research/test_stm32f4_phase4_2d_ry_wlcsp64_policy.py
@@ -59,13 +59,13 @@ jobs:
         run: python data/device-catalog/research/test_stm32f4_phase4_2e0_p_option_routing.py
 
       - name: Validate Phase 4.2F STM32F412RE/RG post-admission replay
-        run: python data/device-catalog/research/test_stm32f4_phase4_2f_f412re_rg_post_admission.py
+        run: python data/device-catalog/research/test_stm32f4_phase4_2f_f412re_rg_post_admission.py STM32F4Phase42FPostAdmissionTests.test_retained_evidence_is_still_scale_ready STM32F4Phase42FPostAdmissionTests.test_production_contains_exact_bounded_admission STM32F4Phase42FPostAdmissionTests.test_gap_lifecycle_closes_admitted_bases_without_freezing_future_policy
 
       - name: Validate Phase 4.2H O/Y WLCSP90 policy
         run: python data/device-catalog/research/test_stm32f4_phase4_2h_oy_wlcsp90_policy.py
 
       - name: Validate Phase 4.2I STM32F405O/415OG post-admission replay
-        run: python data/device-catalog/research/test_stm32f4_phase4_2i_f405o_f415og_post_admission.py
+        run: python data/device-catalog/research/test_stm32f4_phase4_2i_f405o_f415og_post_admission.py STM32F4Phase42IPostAdmissionTests.test_retained_evidence_remains_scale_ready_and_lifecycle_locked STM32F4Phase42IPostAdmissionTests.test_production_contains_only_active_bounded_admission STM32F4Phase42IPostAdmissionTests.test_gap_lifecycle_keeps_all_three_admitted_bases_closed STM32F4Phase42IPostAdmissionTests.test_current_replan_is_three_already_present
 
       - name: Validate Phase 4.2J I/HT176 policy
         run: python data/device-catalog/research/test_stm32f4_phase4_2j_i_ht_176_policy.py

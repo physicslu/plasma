@@ -62,7 +62,8 @@ def command_profile(family: str) -> list[list[str]]:
             _py("data/device-catalog/research/validate_stm32f0_phase4_5b_retained_evidence.py"),
         ],
         "stm32f2": [
-            _py("data/device-catalog/research/test_stm32f2_bounded_historical_golden_replay.py"),
+            _py("data/device-catalog/research/test_stm32f2_phase4_3e_retained_evidence.py"),
+            _py("data/device-catalog/research/test_stm32f2_phase4_3h_retained_evidence.py"),
         ],
         "stm32f3": [
             _py("data/device-catalog/research/test_stm32f3_phase4_4a_foundation.py"),

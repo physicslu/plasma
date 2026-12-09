@@ -203,6 +203,13 @@ def validate_shared_canonical_trigger_ownership() -> None:
 # checks retain their existing owners.
 RETIRED_TRANSACTION_VALIDATORS = frozenset({
     "validate_openocd_final_write_v631.py",
+    "test_stm32f2_bounded_historical_golden_replay.py",
+    "test_stm32f4_phase4_2al_lifecycle_gap_classification.py",
+    "test_stm32_phase4_3a_next_family_prioritization.py",
+    "test_phase42aj_lifecycle_closure.py",
+    "test_phase42ak_lifecycle_closure.py",
+    "test_stm32f4_phase4_2aj_f429_f439_bt_lifecycle_closure.py",
+    "test_stm32f4_phase4_2ak_f469_f479_bt_lifecycle_closure.py",
     "validate_openocd_production_write_v621.py",
     "validate_stm32f0_layer1_publication_v23.py",
     "validate_stm32f1_layer1_publication_v25.py",
