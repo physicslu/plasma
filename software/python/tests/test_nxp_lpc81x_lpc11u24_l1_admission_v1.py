@@ -1,7 +1,6 @@
 """ADR-0002: exact LPC811/LPC812/LPC11U24 L1 route/identity gate.
 
-This is identity and candidate-route evidence; it grants neither provider
-SUPPORTED nor hardware execution. Historical research original-byte gaps
+The original LPC11U24 has bounded software evidence, not hardware execution. Historical research original-byte gaps
 remain explicitly unarchived.
 """
 from __future__ import annotations
@@ -18,6 +17,7 @@ from pathlib import Path
 from plasma_web.catalog_promotion_framework import (
     CatalogPromotionFramework, EVIDENCE_CATALOG_MAPPED_ROUTE,
     MAPPED_ROUTE_NOT_PROVIDER_QUALIFIED,
+    EVIDENCE_REVIEWED_PROGRAMMING_PROVIDER, PLASMA_VERIFIED_CONFIGURATION_MISSING,
 )
 from plasma_web.device_catalog import get_default_device_catalog
 from plasma_web.programming_qualification import get_default_programming_qualification_registry
@@ -130,7 +130,7 @@ class NxpLpc81xLpc11U24L1Tests(unittest.TestCase):
             self.assertFalse(wave["flash_programming_qualified"])
             self.assertFalse(wave["physical_hil_verified"])
 
-    def test_only_l1_visible_no_job_or_execution(self) -> None:
+    def test_legacy_exact_l2_and_preserve_lpc81x_l1(self) -> None:
         self.assertEqual(sum(r.vendor == "NXP" for r in self.catalog.records), manifest_count("NXP"))
         framework = CatalogPromotionFramework(self.catalog, self.registry)
         for icpn in EXPECTED:
@@ -139,20 +139,43 @@ class NxpLpc81xLpc11U24L1Tests(unittest.TestCase):
             self.assertEqual(record.identity_state, "IDENTIFIED")
             self.assertEqual([r.identifier for r in self.catalog.search(icpn)], [icpn])
             qual = self.registry.describe("NXP", icpn)
-            self.assertEqual(qual["catalog_level"], 1)
-            self.assertEqual(qual["catalog_level_state"], "PROGRAMMING_CANDIDATE")
-            self.assertNotEqual(qual["state"], "SUPPORTED")
-            self.assertFalse(qual["job_selectable"])
-            self.assertFalse(qual["execution_authorized"])
-            self.assertFalse(qual["physical_programming_qualified"])
+            promoted = icpn == "LPC11U24FHI33/301Y"
+            self.assertEqual(qual["catalog_level"], 2 if promoted else 1)
+            self.assertEqual(qual["catalog_level_state"], "PROGRAMMABLE" if promoted else "PROGRAMMING_CANDIDATE")
+            self.assertEqual(qual["state"] == "SUPPORTED", promoted)
+            self.assertEqual(qual["job_selectable"], promoted)
+            self.assertFalse(qual["execution_authorized"] or qual["physical_programming_qualified"])
+            self.assertFalse(qual["installed_runtime_attested"] or qual["verified_configurations"])
+            if promoted:
+                self.assertEqual(qual["registry_id"], "plasma-openocd-nxp-lpc11u24-legacy-5088-v1")
+                self.assertEqual(set(qual["operations"]), {"probe", "erase", "program", "read", "verify"})
+                g = qual["programming"]["flash_geometry"]
+                self.assertEqual((g["main_flash_start"], g["main_flash_size_bytes"],
+                                  g["erase_unit_bytes"], g["program_unit_bytes"]), ("0x00001000", 28672, 4096, 256))
+                sectors = g["variants"][0]["sectors"]
+                self.assertEqual([x["logical_index"] for x in sectors], list(range(1, 8)))
+                self.assertEqual(int(sectors[-1]["address"], 16) + 4096, 32768)
+                self.assertIn("sector zero, CRP and boot vectors", qual["programming"]["blocked_operations"])
             observed = framework.observe(record)
-            self.assertEqual(observed["promotion_evidence_class"], EVIDENCE_CATALOG_MAPPED_ROUTE)
-            self.assertEqual(observed["promotion_blocker"], MAPPED_ROUTE_NOT_PROVIDER_QUALIFIED)
+            self.assertEqual(observed["promotion_evidence_class"], EVIDENCE_REVIEWED_PROGRAMMING_PROVIDER
+                             if promoted else EVIDENCE_CATALOG_MAPPED_ROUTE)
+            self.assertEqual(observed["promotion_blocker"], PLASMA_VERIFIED_CONFIGURATION_MISSING
+                             if promoted else MAPPED_ROUTE_NOT_PROVIDER_QUALIFIED)
             self.assertTrue(observed["selector_visible"])
         nxp = next(r for r in framework.report["manufacturers"] if r["manufacturer"] == "NXP")
-        self.assertEqual(nxp["catalog_level_counts"], {"0": 101, "1": nxp_l1_count() - 44, "2": 44, "3": 0})
+        self.assertEqual(nxp["catalog_level_counts"], {"0": 101, "1": nxp_l1_count() - 45, "2": 45, "3": 0})
         self.assertEqual(nxp["selector_visible_exact_icpns"], nxp_l1_count())
-        self.assertEqual(nxp["job_selectable_exact_icpns"], 44)
+        self.assertEqual(nxp["job_selectable_exact_icpns"], 45)
+
+    def test_legacy_provider_guard_excludes_alias_and_rejects_evidence_drift(self):
+        from unittest.mock import patch
+        from plasma_web import programming_qualification as mod
+        from plasma_web.device_catalog import DeviceCatalogIntegrityError
+
+        self.assertNotEqual(self.registry.describe("NXP", "LPC11U24FHI33/301").get("catalog_level"), 2)
+        with patch.object(mod, "_LPC_U24_BLOB", "0" * 40):
+            with self.assertRaisesRegex(DeviceCatalogIntegrityError, "LPC11U24 source lock drift"):
+                mod._NxpLpc11u24LegacySourceOnlyProvider(self.catalog, ROOT)
 
     def test_slash_material_round_trip_and_negative_aliases(self) -> None:
         exact = "LPC11U24FHI33/301Y"
@@ -162,7 +185,8 @@ class NxpLpc81xLpc11U24L1Tests(unittest.TestCase):
         self.assertIsNone(self.catalog.resolve("NXP", "LPC11U24FHI33_301Y"))
         self.assertIsNone(self.catalog.resolve("NXP", "LPC811M001JDH16"))
         self.assertIsNone(self.catalog.resolve("NXP", "LPC812M101JD20FP"))
-        self.assertFalse(self.registry.describe("NXP", exact)["job_selectable"])
+        self.assertTrue(self.registry.describe("NXP", exact)["job_selectable"])
+        self.assertFalse(self.registry.describe("NXP", exact)["execution_authorized"])
         original = locked("nxp-lpc11u24-1-commercial-l1-v1.csv")
         modified = original.replace(b"935297186518", b"935297186519", 1)
         self.assertNotEqual(original, modified)
