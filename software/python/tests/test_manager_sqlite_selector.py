@@ -82,8 +82,10 @@ def test_sqlite_only_matches_full_exact_source_and_qualification_snapshot(
                 (record.vendor.casefold(), record.identifier.casefold())
             ]["catalog_level"] in selected_levels
 
-        # Public source and runtime Selector both enforce the 100-row page cap.
-        # Compare every page rather than bypassing the source query contract.
+        # Keep exhaustive ordered identity parity at the public page cap.
+        # Small-page pagination is a separate boundary contract: checking
+        # hundreds of tiny pages revalidates the same complete SQLite revision
+        # on every request without adding new identity coverage.
         expected, total = source.catalog.search_with_total(
             query, limit=100, offset=0, predicate=selected,
         )
@@ -94,16 +96,35 @@ def test_sqlite_only_matches_full_exact_source_and_qualification_snapshot(
             )
             assert page_total == total
             expected.extend(page)
-        received = []
-        for offset in range(0, total + page_size, page_size):
-            raw = f"q={query}&levels={','.join(map(str, selected_levels))}&limit={page_size}&offset={offset}"
+        expected_ids = [(row.vendor, row.identifier) for row in expected]
+        assert len(expected_ids) == total
+
+        def request_page(limit, offset):
+            raw = f"q={query}&levels={','.join(map(str, selected_levels))}&limit={limit}&offset={offset}"
             status, payload = selector.search_response(raw)
             assert status == 200, payload
             assert payload["total_count"] == total
             assert payload["offset"] == offset
             assert payload["catalog_size"] == sum(level_counts[str(i)] for i in selected_levels)
-            received.extend((row["vendor"], row["identifier"]) for row in payload["results"])
-        assert received == [(row.vendor, row.identifier) for row in expected]
+            actual = [(row["vendor"], row["identifier"]) for row in payload["results"]]
+            assert actual == expected_ids[offset:offset + limit]
+            return actual
+
+        received = []
+        for offset in range(0, total + 100, 100):
+            received.extend(request_page(100, offset))
+        assert received == expected_ids
+
+        # Preserve first/next, unaligned, middle, final partial and empty
+        # pages at each original small page size, including zero-match queries.
+        if page_size < 100:
+            offsets = {
+                0, 1, page_size, (total // 2 // page_size) * page_size,
+                (max(0, total - 1) // page_size) * page_size,
+                total, ((total + page_size - 1) // page_size) * page_size,
+            }
+            for offset in sorted(offsets):
+                request_page(page_size, offset)
     assert selector.search_response("q=MCXA185VLH&limit=1")[1]["total_count"] == 0
 
     # Neither a missing env nor a stale source manifest may resurrect the old path.
