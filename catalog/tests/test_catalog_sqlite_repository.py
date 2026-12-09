@@ -237,13 +237,13 @@ def _ship(repo, tmp_path: Path) -> tuple[Path, str]:
     return target, revision
 
 
-def _controller(repo, tmp_path: Path, monkeypatch):
+def _controller(initial_product_artifact, tmp_path: Path, monkeypatch):
     """A Controller Product DB seeded from the current Engineering publication.
 
     Customer LOCAL records, links and the Selector live in the Product DB;
     Official changes arrive only as installed Product artifacts.
     """
-    artifact, revision = _ship(repo, tmp_path)
+    artifact, revision = initial_product_artifact
     product = CatalogSqliteShadowRepository(tmp_path / "controller.sqlite3")
     product.seed_product_snapshot(artifact, expected_revision=revision, actor="installer")
     monkeypatch.setenv(selector.SQLITE_SELECTOR_DB_ENV, str(product.path))
@@ -265,6 +265,18 @@ def publisher_baseline(tmp_path_factory):
     registry = get_default_programming_qualification_registry()
     revision = repo.import_verified_manifest(default_catalog_manifest_path(), qualification_registry=registry)
     return path, revision
+
+
+@pytest.fixture(scope="module")
+def initial_product_artifact(publisher_baseline, tmp_path_factory):
+    """One real Publisher export for the common pristine Controller state."""
+    path, _ = publisher_baseline
+    artifact, revision = _ship(CatalogEngineeringRepository(path),
+                               tmp_path_factory.mktemp("initial-product-artifact"))
+    digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
+    yield artifact, revision
+    # Controller seed must read the shared artifact without modifying it.
+    assert hashlib.sha256(artifact.read_bytes()).hexdigest() == digest
 
 
 def _clone_publisher_baseline(baseline: Path, destination: Path) -> None:
@@ -1586,11 +1598,11 @@ def test_readers_observe_complete_revision_during_publish(publisher_fixture, tmp
 
 
 def test_customer_and_official_same_exact_icpn_coexist_across_publish_rollback(
-    publisher_fixture, tmp_path: Path, monkeypatch,
+    publisher_fixture, initial_product_artifact, tmp_path: Path, monkeypatch,
 ) -> None:
     """Official and LOCAL are independent namespaces, not identity conflicts."""
     repo, _, future_official_record, l1, _ = publisher_fixture
-    product, initial = _controller(repo, tmp_path, monkeypatch)
+    product, initial = _controller(initial_product_artifact, tmp_path, monkeypatch)
     entries = [
         {"record": {"vendor": "LocalVendor", "identifier": "CUSTOM-A"},
          "profile": {"profile_id": "customer-profile-a", "operations": ["program"]}},
@@ -1652,10 +1664,9 @@ def test_customer_and_official_same_exact_icpn_coexist_across_publish_rollback(
 
 
 def test_customer_profile_links_to_existing_official_ic_without_identity_or_qualification_change(
-    publisher_fixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    initial_product_artifact, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    repo, _, _, _, _ = publisher_fixture
-    product, initial = _controller(repo, tmp_path, monkeypatch)
+    product, initial = _controller(initial_product_artifact, tmp_path, monkeypatch)
     official = product.read_active().catalog.resolve("STMicroelectronics", "STM32F103C8T6")
     assert official is not None
     customer = {
@@ -1725,10 +1736,10 @@ def test_customer_profile_links_to_existing_official_ic_without_identity_or_qual
 
 
 def test_link_does_not_allow_nonofficial_ic_and_survives_official_rollback(
-    publisher_fixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    publisher_fixture, initial_product_artifact, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     repo, _, future, l1, _ = publisher_fixture
-    product, initial = _controller(repo, tmp_path, monkeypatch)
+    product, initial = _controller(initial_product_artifact, tmp_path, monkeypatch)
     customer = {
         "record": {"vendor": future.vendor, "identifier": future.identifier,
                    "family": "Customer exact F1", "package": "LQFP48", "flash_size": "64 KiB"},
@@ -1767,9 +1778,9 @@ def test_link_does_not_allow_nonofficial_ic_and_survives_official_rollback(
     assert product.linked_customer_profiles()[0]["profile"] == preserved["profile"]
 
 
-def test_management_local_batch_atomic_preview_and_selector_refresh(publisher_fixture, tmp_path: Path, monkeypatch) -> None:
+def test_management_local_batch_atomic_preview_and_selector_refresh(publisher_fixture, initial_product_artifact, tmp_path: Path, monkeypatch) -> None:
     repo, engineering_initial, official_record, l1, _ = publisher_fixture
-    product, initial = _controller(repo, tmp_path, monkeypatch)
+    product, initial = _controller(initial_product_artifact, tmp_path, monkeypatch)
     entry = {"record": {"vendor": "LocalVendor", "identifier": "LOCAL123", "family": "Demo", "package": "QFN", "flash_size": "64 KB"},
              "profile": {"profile_id": "custom-v1", "operations": ["erase", "program"]}}
     assert product.save_local_records([entry], actor="test", dry_run=True)[0]["change"] == "ADDED"
