@@ -70,7 +70,7 @@ on:
       - "data/opf/**"
       - "software/native/**"
       - "pl/**"
-      - "packaging/**"
+      - "controller/packaging/**"
       - "release/**"
       - ".github/cbo-impact-*"
       - ".github/cbo-impact-baseline/**"
@@ -142,7 +142,7 @@ on:
       - "data/opf/**"
       - "software/native/**"
       - "pl/**"
-      - "packaging/**"
+      - "controller/packaging/**"
       - "release/**"
       - ".github/cbo-impact-*"
       - ".github/cbo-impact-baseline/**"
@@ -319,7 +319,7 @@ jobs:
               stream.write(f"shadow_regression={'true' if shadow_regression else 'false'}\n")
 
           shadow_scope = any(path.startswith(("data/device-catalog/", "data/ic-support/", "data/opf/",
-                                               "software/native/", "pl/", "packaging/", "release/",
+                                               "software/native/", "pl/", "controller/packaging/", "ps/", "release/",
                                                ".github/cbo-impact-")) for path in changed)
           if not documentation and not terminology and not ci_boundaries and not component_ownership and not shadow_scope:
               raise SystemExit("repository-contract trigger matched but no contract owner was selected")
