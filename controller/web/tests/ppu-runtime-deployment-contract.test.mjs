@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import ts from "typescript";
 
 const root = new URL("../app/", import.meta.url);
 const files = {
@@ -172,7 +173,12 @@ test("Platform inventory projects authenticated target declaration without infer
 
 // --- DEP-B: Register / Update primary operations (behavioural, not regex) ---
 
-const uiState = await import(new URL("../app/engineering/ppu-ui-state.ts", import.meta.url));
+// Same transpile-and-import pattern as manager-events.test.mjs (Node 22.13 in CI
+// does not load .ts). ppu-ui-state.ts has type-only imports.
+const uiState = await import("data:text/javascript;base64," + Buffer.from(ts.transpileModule(
+  await readFile(new URL("../app/engineering/ppu-ui-state.ts", import.meta.url), "utf8"),
+  { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } },
+).outputText).toString("base64"));
 
 function inventory({ installed = true, integrity = "VERIFIED", running = true, failed = [] } = {}) {
   return {
