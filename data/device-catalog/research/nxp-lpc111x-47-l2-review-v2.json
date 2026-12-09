@@ -45,6 +45,17 @@
         5,
         6
       ]
+    },
+    {
+      "url": "https://community.nxp.com/pwmxy87654/attachments/pwmxy87654/lpc/27417/1/user%20manual%20lpc1114.pdf",
+      "rev": "12.4",
+      "pages": [
+        421,
+        432,
+        443,
+        451
+      ],
+      "observation": "Visual review: Table 387 exact IAP part ID; Table 398/399 status; ECC; corrected-data signature, not proven raw blank check."
     }
   ],
   "source_bytes_attested": false,
@@ -225,7 +236,12 @@
     },
     "verify": {
       "source": "core.c 129-164 default_flash_verify CRC; independent direct read comparison required",
-      "state": "SOURCE_PATH_REVIEWED_SCOPE_GAP"
+      "state": "SOURCE_PATH_REVIEWED_SCOPE_GAP",
+      "independent_signature_review": {
+        "source": "UM10398 Rev12.4 p451 section 26.10.2",
+        "state": "DOCUMENTED_CORRECTED_DATA_SIGNATURE_NOT_ESTABLISHED_AS_RAW_ERASE_CHECK",
+        "note": "No existing pinned LPC2000 operation integration demonstrated; not an admission prerequisite or substitute for IAP result validity."
+      }
     }
   },
   "blockers": {
@@ -235,7 +251,7 @@
     "B04": "PROFILE: unprotected target and image; no CRP or NO_ISP mutation",
     "B05": "RELIABILITY separately tracked; still assess material IAP completion/result integrity for declared operations, not blanket fault injection or runtime implementation",
     "B06": "PROFILE: full 256-byte multiples, sector bounds and erase-before-write",
-    "B07": "EXACT EVIDENCE: 46/47 official Part ID crosswalk; LPC1112FHI33/102 missing; LPC1110 errata scope; no XL promotion"
+    "B07": "EXACT EVIDENCE: 46/47 direct DEVICE_ID matches; remaining LPC1112FHI33/102 has exact official IAP Part ID 0x2524D02B (UM10398 Table 387 p432), not direct register crosswalk; pin overview omission and LPC1110 errata scope remain; no XL promotion."
   },
   "reliability_followup": {
     "title": "Pinned LPC2000 IAP error handling",
@@ -641,9 +657,18 @@
       "disposition": "RETAIN_L1",
       "l2_gaps": [
         "IAP_COMPLETION_AND_RESULT_VALIDITY_NOT_ESTABLISHED_FOR_DECLARED_OPERATION_SCOPE",
-        "OFFICIAL_EXACT_PART_ID_MAPPING_MISSING",
+        "DIRECT_DEVICE_ID_REGISTER_MAPPING_NOT_LISTED_IAP_ID_CONFIRMED",
         "PIN_OVERVIEW_EXACT_BASE_NOT_LISTED"
-      ]
+      ],
+      "official_iap_part_ids": [
+        "0x2524D02B"
+      ],
+      "official_iap_part_id_source": {
+        "url": "https://community.nxp.com/pwmxy87654/attachments/pwmxy87654/lpc/27417/1/user%20manual%20lpc1114.pdf",
+        "rev": "12.4",
+        "page": 432,
+        "table": 387
+      }
     },
     {
       "icpn": "LPC1112FHI33/202,5",

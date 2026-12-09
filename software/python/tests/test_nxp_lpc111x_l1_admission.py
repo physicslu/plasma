@@ -97,6 +97,13 @@ class TestNxpLpc111xL1Admission(unittest.TestCase):
         self.assertEqual(len(review["rows"]), 47)
         self.assertEqual({r["icpn"] for r in review["rows"]}, set(expected))
         self.assertEqual(sum(r["official_id_match"] for r in review["rows"]), 46)
+        iap_only, = [r for r in review["rows"] if not r["official_id_match"]]
+        self.assertEqual(iap_only["icpn"], "LPC1112FHI33/102,5")
+        self.assertEqual(iap_only["official_iap_part_ids"], iap_only["part_ids"])
+        self.assertEqual(iap_only["official_iap_part_id_source"]["table"], 387)
+        self.assertEqual(iap_only["official_iap_part_id_source"]["page"], 432)
+        self.assertIn("DIRECT_DEVICE_ID_REGISTER_MAPPING_NOT_LISTED_IAP_ID_CONFIRMED", iap_only["l2_gaps"])
+        self.assertIn("PIN_OVERVIEW_EXACT_BASE_NOT_LISTED", iap_only["l2_gaps"])
         self.assertEqual(review["promoted"], 0)
         self.assertFalse(review["execution_authorized"])
         self.assertFalse(review["physical_programming_qualified"])
