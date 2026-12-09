@@ -51,8 +51,8 @@ def _load(name: str, path: Path):
     return module
 
 
-def _patterns(event: str) -> list[str]:
-    section = WORKFLOW.read_text(encoding="utf-8").split(f"  {event}:\n", 1)[1]
+def _patterns(event: str, workflow: Path = WORKFLOW) -> list[str]:
+    section = workflow.read_text(encoding="utf-8").split(f"  {event}:\n", 1)[1]
     result, in_paths = [], False
     for line in section.splitlines():
         if line and not line.startswith("    "):
@@ -94,3 +94,19 @@ def test_every_traced_publisher_input_triggers_catalog_ci() -> None:
         patterns = _patterns(event)
         unrouted = sorted(p for p in (*data, *closure) if not _routes(patterns, p))
         assert not unrouted, (event, unrouted)
+
+
+def test_promotion_report_and_research_test_ownership_do_not_duplicate() -> None:
+    promotion = ROOT / ".github/workflows/catalog-promotion-framework.yml"
+    body = promotion.read_text(encoding="utf-8")
+    assert "CROSS_MANUFACTURER_PROMOTION_FRAMEWORK_PASS" in body
+    assert "python catalog/tests/" not in body
+    assert "for test_file in catalog/tests/" not in body
+    # Each promotion trigger has an equal or broader ICPN test-owner path.
+    # The report job can stay independent without silently losing test coverage.
+    for event in ("push", "pull_request"):
+        owner = _patterns(event)
+        for pattern in _patterns(event, promotion):
+            assert _routes(owner, pattern), (event, pattern)
+        for test in (ROOT / "catalog/tests").glob("test_nxp_*_l1_admission*.py"):
+            assert _routes(owner, test.relative_to(ROOT).as_posix())
