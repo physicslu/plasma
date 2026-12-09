@@ -106,7 +106,7 @@ complete or usable Bundle for that requested Job, even if ZIP hashes match.
 | Existing implementation | Why it impedes valid new Bundle | Required migration |
 | --- | --- | --- |
 | `plasma_web.gateway` Catalog call in REST Job admission | A non-Microchip or not-yet-catalogued target can fail on unrelated Catalog integrity | Remove Catalog dependency from all programming Job/Batch submission paths; retain Catalog for research/search |
-| `plasma_core.ic_support` default repository-owned root | New exact ICPN requires preinstalled repository dataset | Resolve selected Target Profile from the Active Asset Set |
+| `catalog.research.ic_support` default repository-owned root | New exact ICPN requires preinstalled repository dataset | Resolve selected Target Profile from the Active Asset Set |
 | `plasma_server.execution_router` static `ROUTABLE_PROGRAMMING_PROFILES` and compiler binding | New Provider/Profile requires editing Core | Load validated Provider/operation capability from selected Set |
 | `plasma_interfaces.compiler_registry` static STM32 operation-admission projection and backend lock | New Provider cannot qualify dynamically | Bind required operations and selected Backend identity to the authorized Set instead. **Done:** deleted by S1-C #1347 / S5 (2026-11-08) |
 | `ppu_fpga_qualification.py` factory `contracts.get(manifest.image_id)` | New independently compiled FPGA can fail solely because its Image ID is unknown | Validate verified Bundle manifest, target and actual FPGA/Driver ABI; retain trusted publisher/owner authorization |

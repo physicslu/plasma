@@ -3,10 +3,10 @@ on:
   pull_request:
     paths:
       - 'software/python/plasma_web/runtime_evidence_root.py'
-      - 'software/python/plasma_web/backend_candidate_registry.py'
-      - 'software/python/plasma_web/backend_source_reference.py'
-      - 'software/python/plasma_web/openocd_provider_registry.py'
-      - 'software/python/tests/test_runtime_openocd_evidence_root_v1.py'
+      - 'catalog/qualification/backend_candidate_registry.py'
+      - 'catalog/qualification/backend_source_reference.py'
+      - 'catalog/qualification/openocd_provider_registry.py'
+      - 'catalog/tests/test_runtime_openocd_evidence_root_v1.py'
       - 'scripts/render-start.sh'
       - 'demo/tools/render-start.sh'
       - 'docs/architecture/runtime-evidence-root-implementation-v1.md'
@@ -43,12 +43,20 @@ jobs:
       - name: Verify bash startup syntax
         run: bash -n scripts/render-start.sh && bash -n demo/tools/render-start.sh
       - name: Full-root/partial/slim/source-only vendor regression
-        run: python -m unittest discover -s software/python/tests -p 'test_runtime_openocd_evidence_root_v1.py' -v
+        env:
+          PYTHONPATH: .
+        run: python -m unittest discover -s catalog/tests -p 'test_runtime_openocd_evidence_root_v1.py' -v
       - name: H5/C5 source-locked candidate registry replay
-        run: python -m unittest discover -s software/python/tests -p 'test_icpn_backend_candidate_registry_v1.py' -v
+        env:
+          PYTHONPATH: .
+        run: python -m unittest discover -s catalog/tests -p 'test_icpn_backend_candidate_registry_v1.py' -v
       - name: OpenOCD upstream provider and source provenance replay
+        env:
+          PYTHONPATH: .
         run: |
-          python -m unittest discover -s software/python/tests -p 'test_openocd_versioned_provider_registry_v1.py' -v
-          python -m unittest discover -s software/python/tests -p 'test_icpn_backend_source_reference_v1.py' -v
+          python -m unittest discover -s catalog/tests -p 'test_openocd_versioned_provider_registry_v1.py' -v
+          python -m unittest discover -s catalog/tests -p 'test_icpn_backend_source_reference_v1.py' -v
       - name: Reconfirm 224 NXP search is not regressed
-        run: python -m unittest discover -s software/python/tests -p 'test_nxp_render_evidence_root_v1.py' -v
+        env:
+          PYTHONPATH: .
+        run: python -m unittest discover -s catalog/tests -p 'test_nxp_render_evidence_root_v1.py' -v

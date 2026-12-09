@@ -29,7 +29,9 @@
       "label": "ICPN",
       "authority": "Exact commercial IC identity, canonical metadata and user-selectable Production catalog",
       "primary_roots": [
-        "data/device-catalog/"
+        "data/device-catalog/",
+        "catalog/qualification/",
+        "catalog/tests/"
       ],
       "core_workflows": [
         ".github/workflows/python-icpn-sqlite.yml",
@@ -43,7 +45,8 @@
       "label": "AI IC Support",
       "authority": "AI-assisted manufacturer-evidence research and candidate programming-method derivation",
       "primary_roots": [
-        "data/ic-support/"
+        "data/ic-support/",
+        "catalog/research/"
       ],
       "core_workflows": [
         ".github/workflows/ic-support-validation.yml",
@@ -67,6 +70,7 @@
     "one_primary_workstream_per_workflow": true,
     "icpn_selectability_is_not_capability": true,
     "ai_research_is_not_runtime_support": true,
+    "research_is_not_product_software": true,
     "sw_runtime_does_not_own_commercial_identity": true,
     "cross_workstream_dependencies_must_be_explicit_and_narrow": true
   }
