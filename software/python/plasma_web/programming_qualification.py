@@ -375,6 +375,105 @@ class _NxpLpc111xQualificationProvider:
                 "physical_programming_qualified": False}
 
 
+_LPC81_PACKET = "data/device-catalog/research/nxp-lpc81x-7-l2-source-only-v1.json"
+_LPC81_BLOB = "9b9ccf534df94eba18d907ce1be900e91c254346"
+_LPC81_PRIOR = "data/device-catalog/research/nxp-lpc81x-8-commercial-l1-v1.csv"
+_LPC81_ORIGIN = "data/device-catalog/research/nxp-8-lpc81x-phase1-official-material-v1.csv"
+_LPC81_CFG = "tcl/target/lpc8xx.cfg"
+_LPC81_LOCK = "plasma-openocd-nxp-lpc81x-5088-v1"
+
+
+class _NxpLpc81xSourceOnlyProvider(_NxpLpc111xQualificationProvider):
+    """Ordinary LPC811/LPC812 ROM IAP; exact part IDs, no implicit alias/admission."""
+
+    def __init__(self, catalog: DeviceCatalog, root: Path):
+        def locked(path, expected):
+            raw = (root / path).read_bytes()
+            actual = hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
+            _require(actual == expected, "LPC81x source lock drift: " + path)
+            return raw
+
+        p = json.loads(locked(_LPC81_PACKET, _LPC81_BLOB))
+        locks = p["repo_locks"]
+        prior = {r["icpn"]: r for r in csv.DictReader(locked(_LPC81_PRIOR, locks[_LPC81_PRIOR]).decode().splitlines())}
+        original = {r["icpn"]: r for r in csv.DictReader(locked(_LPC81_ORIGIN, locks[_LPC81_ORIGIN]).decode().splitlines())}
+        engine = json.loads(locked(_L4_ENGINE, locks[_L4_ENGINE]))["upstream"]
+        artifacts = json.loads(locked(_L4_ARTIFACTS, locks[_L4_ARTIFACTS]))["artifacts"]
+        scope = p["scope"]
+        _require(p["status"] == "REVIEWED_SOURCE_ONLY" and p["registry_id"] == _LPC81_LOCK
+                 and p["source_commit"] == engine["commit"] == _LPC_SOURCE
+                 and (p["target_config"], p["helper"], p["driver"], p["transport"])
+                    == (_LPC81_CFG, "tcl/target/lpc1xxx.cfg", "src/flash/nor/lpc2000.c", "SWD")
+                 and (scope["start"], scope["erase_unit_bytes"], scope["program_transfer_bytes"],
+                      scope["device_min_write_alignment"], scope["work_area_bytes"], scope["peak_ram_bytes"],
+                      scope["reserved_ram_tail_bytes"], scope["clock_khz"]) == (1024, 1024, 256, 64, 1024, 516, 32, 12000)
+                 and scope["vdd_v"] == [3.0, 3.6] and scope["temperature_c"] == [0, 85]
+                 and tuple(p["operations"]) == ("probe", "erase", "program", "read", "verify")
+                 and all(p["operations"].values())
+                 and p["execution_authorized"] is p["installed_runtime_attested"]
+                    is p["physical_programming_qualified"] is False, "LPC81x bounded source-only scope")
+        self._entries = {}
+        self._scope = scope
+        self._data = {"required_operations": list(p["operations"]),
+                      "electrical": {"vdd_programming_v": {"min": 3.0, "max": 3.6},
+                                     "external_vpp_required": False, "swd_io_supply": "VDD",
+                                     "swd_probe_level_must_match_supply": True},
+                      "blocked_operations": p["excluded"], "constraints": p["constraints"]}
+        part_ids = {"LPC811M001JDH16": "0x00008110", "LPC812M101JDH16": "0x00008120",
+                    "LPC812M101JD20": "0x00008121", "LPC812M101JDH20": "0x00008122"}
+        _require(len(prior) == len(original) == len(p["rows"]) == len({e["icpn"] for e in p["rows"]}) == 8
+                 and len({e["nxp_12nc"] for e in p["rows"]}) == 8, "LPC81x distinct exact cohort")
+        for e in p["rows"]:
+            key = e["icpn"]
+            b, a = prior[key], original[key]
+            r = catalog.resolve("NXP", key)
+            _require(r is not None and r.production_admitted and r.identity_state == "IDENTIFIED"
+                     and r.family == b["family"] == "LPC81X" and r.target_config == _LPC81_CFG
+                     and r.base_device == b["base_device"] == a["manufacturer_base"] == e["base_device"]
+                     and r.package == b["package"] == a["package"] == e["package"]
+                     and int(r.pin_count or 0) == int(b["pin_count"]) == e["pin_count"]
+                     and r.flash_size == b["flash_size"] == f'{e["flash_kib"]} KiB'
+                     and r.source_authority == e["manufacturer_url"]
+                     and e["nxp_12nc"] == a["manufacturer_12nc"] and e["nxp_12nc"] in r.source_reference
+                     and a["manufacturer_status"] == "Active"
+                     and e["rom_revisions"] == ["1A/13.1", "2A/13.2", "4C/13.4"]
+                     and e["sram_kib"] >= 2
+                     and all(e["pinout"].get(pin) for pin in ("reset", "swdio", "swclk", "vdd", "vss")),
+                     "LPC81x exact source applicability: " + key)
+            if key == "LPC812M101JTB16X":
+                _require(e["disposition"] == "HOLD_L1_ID_CONFLICT" and bool(p["hold_reason"]),
+                         "LPC81x XSON16 ambiguous Part ID must remain L1")
+                continue
+            _require(e["disposition"] == "SUPPORTED_SOURCE_ONLY"
+                     and e["target_id"] == part_ids.get(e["base_device"]),
+                     "LPC81x exact Part ID: " + key)
+            self._entries[("NXP", key)] = {**e, "part_ids": [e["target_id"]], "revision_scope": e["rom_revisions"]}
+        _require(len(self._entries) == 7, "LPC81x seven reviewed exact parts")
+        self._provider = {"provider_id": "plasma-openocd", "version": engine["version"],
+                          "source_commit": _LPC_SOURCE, "runtime_id": artifacts["x86_64"]["engine_id"],
+                          "target_config": _LPC81_CFG, "flash_driver": "lpc2000"}
+
+    def describe(self, manufacturer, exact_icpn):
+        result = super().describe(manufacturer, exact_icpn)
+        e = self._entries.get((manufacturer, exact_icpn))
+        if e is None:
+            return result
+        result["registry_id"] = _LPC81_LOCK
+        program = result["programming"]
+        unit = self._scope["erase_unit_bytes"]
+        start, end = self._scope["start"], e["flash_kib"] * 1024
+        program["programming_profile_id"] = "nxp-lpc81x-iap-source-v1"
+        program["memory_geometry_profile_id"] = f'nxp-lpc81x-{e["flash_kib"]}kib-above-sector-zero-v1'
+        program["flash_geometry"] = {"main_flash_start": f"0x{start:08X}", "main_flash_size_bytes": end - start,
+                                    "erase_unit": "sector", "erase_unit_bytes": unit,
+                                    "program_unit": "iap_copy", "program_unit_bytes": self._scope["program_transfer_bytes"],
+                                    "variants": [{"bank_mode": "single", "sectors": [
+                                        {"address": f"0x{offset:08X}", "size_bytes": unit,
+                                         "bank": 1, "logical_index": offset // unit}
+                                        for offset in range(start, end, unit)]}]}
+        return result
+
+
 class ProgrammingQualificationRegistry:
     """Canonical Programming Qualification projection over evidence providers."""
 
@@ -696,6 +795,9 @@ def get_default_programming_qualification_registry() -> ProgrammingQualification
     if source_files_available(root, (_LPC_PACKET, _LPC_L1, _LPC_RECEIPT, _L4_ENGINE, _L4_ARTIFACTS)):
         assert root is not None
         providers.append(_NxpLpc111xQualificationProvider(catalog, root))
+    if source_files_available(root, (_LPC81_PACKET, _LPC81_PRIOR, _LPC81_ORIGIN, _L4_ENGINE, _L4_ARTIFACTS)):
+        assert root is not None
+        providers.append(_NxpLpc81xSourceOnlyProvider(catalog, root))
     return ProgrammingQualificationRegistry(
         catalog,
         tuple(providers),
