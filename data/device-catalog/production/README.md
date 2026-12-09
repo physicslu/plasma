@@ -71,13 +71,19 @@ v1 uses **release-bound updates**, not hot reload. Updating the catalog requires
 
 1. complete the normal manufacturer/family evidence and canonical admission flow;
 2. update the production manifest source list / row counts / Git blob and SHA-256 content bindings;
-3. pass retained historical family regressions;
+3. validate the actual Catalog delta against the current family/source admission and Qualification contracts; reuse still-valid accepted evidence;
 4. pass production manifest/runtime tests;
 5. pass API and Web IC Selector tests;
 6. merge through the normal Plasma Merge Gate;
 7. deploy through the separate deployment approval process.
 
 A running process keeps the successfully validated catalog loaded for its lifetime. It does not silently reload a modified file from disk.
+
+## Historical acceptance and current validation
+
+Completed Catalog write transactions are immutable historical evidence, not perpetual constraints on the current Catalog. Preserve their approval records, receipts, frozen digests, source evidence and replay scripts. Reproduce a historical acceptance against its accepted Git revision, not by rewinding the mutable current manifest or family CSVs. For example, OpenOCD v6.21 is recorded in PR #776 (merge `c53fcebf53183a5167f0a52bdd19581522da4153`) and v6.31 in PR #791 (merge `c597d14fca5ea3c0b021d740c45001efdddaf46b`; write `6034bd16197d655917b0c7450b218ad8e679335e`, approval/receipt `762879bdcbea7ff39e98c5b2f28029fb780a083b`). Their original workflow and code are retained in Git history; their historical scripts and evidence are not changed by the retirement of those workflow entrypoints.
+
+Current CI owns current source descriptor/hash/row-count/schema/identity checks, per-exact backend provenance, the current Catalog Level and admission/qualification contracts, and applicable family/coverage/runtime regressions. A legitimate source revision must not be rejected solely because it no longer matches a completed transaction's frozen global manifest or historical mapping count. TODO-only changes must not trigger historical Catalog acceptance. Do not replace these retired live transaction gates with new per-revision rewind functions, nor waive current fail-closed integrity, Qualification, or execution-admission checks.
 
 ## ICPN v1 Production Ready acceptance
 
@@ -91,6 +97,6 @@ Phase 3.2 is complete only when all of the following are true:
 - both PMode and EMode consume the same shared admitted-ICPN picker;
 - server-side Job/Batch target resolution rejects identities outside the production catalog;
 - ICPN/OpenOCD evidence remains explicitly separate from PPU/Socket physical validation;
-- retained admission regressions for the sources referenced by the current Production manifest remain green.
+- the current admitted source bindings and applicable current admission/qualification regressions remain green; completed historical transactions are not permanent live-Catalog locks.
 
 Deployment, service restart, FPGA/Z2 work, and real-IC programming are outside Phase 3.2 and require their own approval gates.
