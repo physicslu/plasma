@@ -126,7 +126,8 @@ def _verified_selector_view(database_path: str) -> tuple:
                     cached_path, cached_stamp, cached_version, view = _selector_cache
                     if cached_path == path and cached_stamp == before:
                         version = _selector_observer.execute("PRAGMA data_version").fetchone()[0]
-                        if version == cached_version and before == _file_stamp(path):
+                        if (version == cached_version and before == _file_stamp(path)
+                                and Path(database_path).expanduser().resolve(strict=True) == path):
                             return view
                 _discard_selector_cache()
                 # Open on each invalidation, not on every query; a new SQLite
@@ -135,7 +136,11 @@ def _verified_selector_view(database_path: str) -> tuple:
                     path.as_uri() + "?mode=ro", uri=True, check_same_thread=False)
                 _selector_observer.execute("PRAGMA query_only = ON")
                 version = _selector_observer.execute("PRAGMA data_version").fetchone()[0]
-                before = _file_stamp(path)
+                opened_stamp = _file_stamp(path)
+                if before[0][:2] != opened_stamp[0][:2]:
+                    _discard_selector_cache()
+                    continue
+                before = opened_stamp
                 view = read_selector_view(str(path), True)
                 after_version = _selector_observer.execute("PRAGMA data_version").fetchone()[0]
                 if version == after_version and before == _file_stamp(path):
