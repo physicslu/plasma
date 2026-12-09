@@ -26,7 +26,6 @@ from device_catalog_evidence_framework import (
 )
 from st_product_page_acquisition import validate_source_url
 from stm32f2_bounded_discovery import (
-    DEFAULT_CANONICAL,
     DEFAULT_CATALOG,
     EXPECTED_SUBFAMILIES,
     load_spec,
@@ -35,6 +34,8 @@ from stm32f2_bounded_discovery import (
     read_production_bases,
 )
 from stm32f2_phase4_3b_discovery import TARGET_CONFIG, resolve_mapping
+
+HISTORICAL_CANONICAL = Path(__file__).resolve().parent / "evidence/stm32u0-u0.3-production-prestate/stm32f2-commercial-icpn.csv"
 
 EXPECTED_FILES = {"README.md", "pilot-summary.json", "provenance.json"}
 STM32F2EvidenceError = BoundedEvidenceError
@@ -45,6 +46,7 @@ def validate(
     phase: str,
     evidence_dir: Path | None = None,
     baseline_path: Path | None = None,
+    canonical_path: Path | None = None,
 ) -> dict[str, Any]:
     spec = load_spec(phase)
     evidence_dir = spec.evidence_dir if evidence_dir is None else evidence_dir
@@ -72,7 +74,12 @@ def validate(
     )
 
     catalog = read_catalog(DEFAULT_CATALOG)
-    production_bases = read_production_bases(DEFAULT_CANONICAL, spec=spec)
+    # The registered 4.3E/H batches share an existing retained prestate.
+    # Future batches must supply their own explicitly bound source.
+    if canonical_path is None:
+        require(phase in {"4.3E", "4.3H"}, "retained canonical source must be supplied")
+        canonical_path = HISTORICAL_CANONICAL
+    production_bases = read_production_bases(canonical_path, spec=spec)
     pilot_id, manifest_targets = read_manifest(
         spec.manifest_path,
         catalog,
@@ -208,12 +215,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--phase", required=True)
     parser.add_argument("--evidence-dir", type=Path)
     parser.add_argument("--baseline", type=Path)
+    parser.add_argument("--canonical", type=Path)
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
     try:
         report = validate(
             phase=args.phase,
             evidence_dir=args.evidence_dir,
             baseline_path=args.baseline,
+            canonical_path=args.canonical,
         )
     except (EvidenceFrameworkError, BoundedEvidenceError, OSError, json.JSONDecodeError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
