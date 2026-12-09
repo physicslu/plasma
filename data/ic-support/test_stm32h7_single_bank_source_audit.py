@@ -260,3 +260,16 @@ assert set(result["exact_icpns"]) == set(dw["disposition"]["exact_icpns"])
 assert result["retained_l1"] == 17 and result["promoted_l2"] == result["promoted_l3"] == 0
 assert result["physical_programming"] == "NOT_RUN" and not result["runtime_execution_authorized"]
 print("H7 L4-precedent/ABI5 source boundary replay PASS; 17 retained L1")
+
+# The historical audit remains immutable in meaning; the new disposition is explicit.
+normal = q["normal_operation_qualification_20261209"]
+assert normal["status"] == "REVIEWED_SOURCE_ONLY_PARTIAL"
+assert normal["reviewed_exact_keys"] == [["STMicroelectronics", x["icpn"]] for x in normal["records"]]
+assert {x["icpn"] for x in normal["records"]} == set(dw["disposition"]["exact_icpns"])
+assert normal["promoted_l2"] == 17 and normal["retained_l1"] == 188 and normal["promoted_l3"] == 0
+assert normal["operations"] == ["probe", "erase", "program", "read", "verify"]
+assert "target_sram_loader" in normal["blocked_operations"]
+assert all(x["state"] == "SUPPORTED_SOURCE_ONLY" and not x["runtime_execution_authorized"]
+           and not x["physical_programming_qualified"] for x in normal["records"])
+assert normal["physical_programming"] == "NOT_RUN" and not normal["runtime_execution_authorized"]
+print("H7 revised source-only exact disposition replay PASS: 17 proposed L2, 188 retained L1")

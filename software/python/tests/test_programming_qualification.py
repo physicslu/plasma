@@ -110,12 +110,12 @@ class ProgrammingQualificationRegistryTests(unittest.TestCase):
 
     def test_default_registry_preserves_st_77_and_adds_f4_l2_without_downgrading_l3(self):
         registry = get_default_programming_qualification_registry()
-        self.assertEqual(registry.summary["reviewed_exact_icpns"], 2171)
-        self.assertEqual(registry.summary["catalog_level_2_programmable_exact_icpns"], 2170)
+        self.assertEqual(registry.summary["reviewed_exact_icpns"], 2188)
+        self.assertEqual(registry.summary["catalog_level_2_programmable_exact_icpns"], 2187)
         self.assertEqual(registry.summary["catalog_level_3_verified_exact_icpns"], 77)
         self.assertEqual(registry.summary["catalog_level_3_direct_hil_exact_icpns"], 1)
         self.assertEqual(registry.summary["catalog_level_3_family_ready_exact_icpns"], 76)
-        self.assertEqual(registry.summary["catalog_level_counts"], {"0": 204, "1": manifest_count() - 204 - 2093 - 77, "2": 2093, "3": 77})
+        self.assertEqual(registry.summary["catalog_level_counts"], {"0": 204, "1": manifest_count() - 204 - 2110 - 77, "2": 2110, "3": 77})
 
         blue_pill = registry.describe("STMicroelectronics", "STM32F103C8T6")
         self.assertEqual(blue_pill["catalog_level"], 3)
@@ -315,8 +315,8 @@ def test_stm32g0_four_batches_exact_source_qualification_and_negative_admission(
         assert provider.lookup("STMicroelectronics", icpn) is None
     for icpn in ("STM32G0B1", "STM32G0B1CB", "STM32G0B1CBT6-NONEXISTENT"):
         assert registry.describe("STMicroelectronics", icpn)["catalog_level"] not in (2, 3)
-    assert registry.summary["catalog_level_counts"] == {"0": 204, "1": manifest_count() - 204 - 2093 - 77,
-                                                          "2": 2093, "3": 77}
+    assert registry.summary["catalog_level_counts"] == {"0": 204, "1": manifest_count() - 204 - 2110 - 77,
+                                                          "2": 2110, "3": 77}
 
 
 def test_stm32f4_387_exact_sector_and_admission() -> None:
@@ -634,6 +634,30 @@ def test_stm32l4_bounded_exact_dispositions_and_product_projection(tmp_path):
     prof.write_bytes(prof.read_bytes() + b" ")
     with pytest.raises(DeviceCatalogIntegrityError, match="source lock drift"):
         _Stm32L4QualificationProvider(catalog, tmp_path)
+
+
+def test_stm32h7_normal_operation_exact_boundary():
+    from plasma_web.programming_qualification import _H7_AUDIT
+    root = Path(__file__).resolve().parents[3]
+    audit = json.loads((root / _H7_AUDIT).read_text())
+    reviewed = {x["icpn"] for x in audit["normal_operation_qualification_20261209"]["records"]}
+    registry = get_default_programming_qualification_registry()
+    import csv
+    with (root / audit["catalog"]["path"]).open() as f:
+        rows = list(csv.DictReader(f))
+    assert len(rows) == 205 and len(reviewed) == 17
+    for row in rows:
+        q = registry.describe("STMicroelectronics", row["icpn"])
+        ok = row["icpn"] in reviewed
+        assert q["catalog_level"] == (2 if ok else 1)
+        assert q["job_selectable"] is ok
+        assert not q["execution_authorized"] and not q["physical_programming_qualified"]
+        assert not q["installed_runtime_attested"] and not q["hardware_runtime_ready"]
+        if ok:
+            g = q["programming"]["flash_geometry"]
+            assert g["erase_unit_bytes"] == 131072 and g["program_unit_bytes"] == 32
+            assert g["main_flash_size_bytes"] == int(row["flash_size"].split()[0]) * 1024
+            assert "target_sram_loader" in q["programming"]["blocked_operations"]
 
 
 def test_catalog_qualification_family_isolation(tmp_path: Path) -> None:

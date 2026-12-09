@@ -249,6 +249,108 @@ class _Stm32L4QualificationProvider:
                 "physical_programming_qualified": False}
 
 
+# H7 normal-operation evidence is separate from historical research/NoInit.
+_H7_AUDIT = "data/ic-support/research/stm32h7-single-bank-source-audit-v1.json"
+_H7_AUDIT_BLOB = "c65544de2361e1be8d294947ab510d9477dafc1e"
+_H7_CATALOG = "data/device-catalog/research/stm32h7-classic-commercial-icpn.csv"
+
+
+class _Stm32H7QualificationProvider:
+    """Bounded exact single-bank source applicability, not runtime authority."""
+
+    def __init__(self, catalog: DeviceCatalog, root: Path) -> None:
+        def locked(path, digest):
+            raw = (root / path).read_bytes()
+            _require(hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
+                     == digest, "STM32H7 source lock drift: " + path)
+            return raw
+
+        audit = json.loads(locked(_H7_AUDIT, _H7_AUDIT_BLOB))
+        inventory = {e["icpn"]: e for e in csv.DictReader(
+            locked(_H7_CATALOG, audit["catalog"]["git_blob_sha"]).decode().splitlines())}
+        q = audit["normal_operation_qualification_20261209"]
+        engine = json.loads(locked(_L4_ENGINE, "5803cdf387895ff520cd916a98339cf579745cde"))["upstream"]
+        artifact = json.loads(locked(_L4_ARTIFACTS, "502f10b292d04d996e104da66d08a2514e68fdb7"))["artifacts"]
+        _require(q["status"] == "REVIEWED_SOURCE_ONLY_PARTIAL" and len(inventory) == 205
+                 and q["promoted_l2"] == 17 and q["retained_l1"] == 188 and q["promoted_l3"] == 0
+                 and q["physical_programming"] == "NOT_RUN" and not q["runtime_execution_authorized"]
+                 and q["provider"] == {"provider_id": "plasma-openocd", "version": engine["version"],
+                     "source_commit": engine["commit"], "runtime_id": artifact["x86_64"]["engine_id"],
+                     "target_config": "tcl/target/stm32h7x.cfg", "flash_driver": "stm32h7x"}
+                 and engine["commit"] == _L4_SOURCE
+                 and q["operations"] == ["probe", "erase", "program", "read", "verify"]
+                 and q["electrical"]["vdd_programming_v"] == {"min": 3.0, "max": 3.6},
+                 "STM32H7 bounded qualification")
+        ldo = audit["early_ldo_cohort"]
+        bindings = {x["icpn"]: x for x in ldo["profile_candidate"]["bindings"]}
+        geometries = {x["id"]: x for x in ldo["profile_candidate"]["profiles"]}
+        pins = {x["icpn"]: x for x in ldo["rows"]}
+        lock = ldo["verified_document_lock"]
+        documents = {x["document"] for x in lock["receipts"] if x["matches_prior_bytes"]
+                     and x["status"] == "BYTE_AND_COVER_REVISION_OBSERVED"}
+        _require(lock["verified"] == len(documents) == 6 and len(bindings) == len(pins) == 17
+                 and q["reviewed_exact_keys"] == [[_L4_VENDOR, x["icpn"]] for x in q["records"]]
+                 and {x["icpn"] for x in q["records"]} == set(bindings),
+                 "STM32H7 exact evidence binding")
+        self._entries = {}
+        self._q = q
+        for e in q["records"]:
+            icpn = e["icpn"]
+            row, inv = catalog.resolve(_L4_VENDOR, icpn), inventory[icpn]
+            b, pin = bindings[icpn], pins[icpn]
+            g = geometries[e["geometry_id"]]
+            _require(row is not None and row.production_admitted and row.identity_state == IDENTIFIED
+                     and row.mapping_status == "mapped" and row.target_config == inv["openocd_target_config"] == q["provider"]["target_config"]
+                     and row.subfamily == inv["series"] == e["series"]
+                     and row.base_device == inv["base_device"]
+                     and row.package == inv["package"] and int(row.pin_count or 0) == int(inv["pin_count"])
+                     and row.package + str(row.pin_count) == e["package"] == pin["package"] == b["package"]
+                     and row.flash_size == inv["flash_size"] == f'{e["flash_kib"]} KiB'
+                     and (row.option_suffix or "") == inv["option_suffix"] in ("", "TR")
+                     and e["state"] == "SUPPORTED_SOURCE_ONLY"
+                     and e["rev_ids"] == ["0x1000", "0x1001"]
+                     and e["pin_xml_blob"] == pin["source_xml_git_blob"] and pin["matched"]
+                     and pin["errata_table_listed"] and not pin["mismatches"]
+                     and e["documents"] == b["required_document_ids"] and set(e["documents"]) <= documents
+                     and e["geometry_id"] == b["geometry_id"]
+                     and g["flash_kib"] == e["flash_kib"] in (128, 512, 1024)
+                     and g["base"] == 0x08000000 and g["end_exclusive"] == g["base"] + g["flash_kib"] * 1024
+                     and g["sector_bytes"] == 131072 and g["program_word_bytes"] == 32
+                     and g["sector_count"] == g["flash_kib"] // 128
+                     and not e["physical_programming_qualified"] and not e["runtime_execution_authorized"],
+                     "STM32H7 exact source applicability: " + icpn)
+            self._entries[(_L4_VENDOR, icpn)] = g
+        _require(len(self._entries) == 17, "STM32H7 reviewed count")
+
+    @property
+    def reviewed_exact_keys(self):
+        return tuple(self._entries)
+
+    def lookup(self, manufacturer, exact_icpn):
+        return self.describe(manufacturer, exact_icpn) if (manufacturer, exact_icpn) in self._entries else None
+
+    def describe(self, manufacturer, exact_icpn):
+        g = self._entries.get((manufacturer, exact_icpn))
+        if g is None:
+            return {"software_state": "UNKNOWN", "reviewed": False}
+        q = self._q
+        return {"schema_version": "1.0.0", "registry_id": "plasma-openocd-stm32h7-483-5088-v1",
+                "software_state": "SUPPORTED", "reviewed": True, "provider": dict(q["provider"]),
+                "operations": {op: {"state": "SUPPORTED", "scope": "host_only_source_review"}
+                               for op in q["operations"]},
+                "programming": {"programming_profile_id": "stm32h7-483-direct-x64-v1",
+                    "memory_geometry_profile_id": g["id"], "debug_transport": ["SWD"],
+                    "electrical": deepcopy(q["electrical"]),
+                    "flash_geometry": {"main_flash_start": "0x08000000",
+                        "main_flash_size_bytes": g["flash_kib"] * 1024, "erase_unit": "sector",
+                        "erase_unit_bytes": 131072, "sector_count": g["sector_count"],
+                        "program_unit": "flash_word", "program_unit_bytes": 32},
+                    "blocked_operations": list(q["blocked_operations"]),
+                    "backend_constraints": list(q["constraints"])},
+                "installed_runtime_attested": False, "hardware_runtime_ready": False,
+                "physical_programming_qualified": False}
+
+
 class ProgrammingQualificationRegistry:
     """Canonical Programming Qualification projection over evidence providers."""
 
@@ -567,6 +669,9 @@ def get_default_programming_qualification_registry() -> ProgrammingQualification
     if source_files_available(root, (_L4_PACKET, _L4_CATALOG, _L4_ENGINE, _L4_ARTIFACTS)):
         assert root is not None
         providers.append(_Stm32L4QualificationProvider(catalog, root))
+    if source_files_available(root, (_H7_AUDIT, _H7_CATALOG, _L4_ENGINE, _L4_ARTIFACTS)):
+        assert root is not None
+        providers.append(_Stm32H7QualificationProvider(catalog, root))
     return ProgrammingQualificationRegistry(
         catalog,
         tuple(providers),

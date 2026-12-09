@@ -17422,5 +17422,531 @@
       "physical_programming": "NOT_RUN",
       "runtime_execution_authorized": false
     }
+  },
+  "normal_operation_qualification_20261209": {
+    "status": "REVIEWED_SOURCE_ONLY_PARTIAL",
+    "policy": "Owner-approved universal L2 policy from PR #1705; normal operation applicability, reliability separated",
+    "baseline_main": "0b89ec8833412e1faeb2b09c7594df6d59d96cfe",
+    "prior_audit_blob": "91aa7ffee5e77c125b8d63071f3132203722fd50",
+    "provider": {
+      "provider_id": "plasma-openocd",
+      "version": "0.12.0+dev",
+      "source_commit": "5088db4c9154ca833c6d558381074b33672e127a",
+      "runtime_id": "0.12.0+dev-5088db4c9154-10104501d1712952",
+      "target_config": "tcl/target/stm32h7x.cfg",
+      "flash_driver": "stm32h7x"
+    },
+    "operations": [
+      "probe",
+      "erase",
+      "program",
+      "read",
+      "verify"
+    ],
+    "blocked_operations": [
+      "mass_erase",
+      "full_bank_mass_erase",
+      "readout_unlock",
+      "option_erase",
+      "option_write",
+      "security_mutation",
+      "otp_program",
+      "qspi_program",
+      "bank_mode_change",
+      "bank_swap",
+      "target_sram_loader",
+      "partial_flash_word_program"
+    ],
+    "electrical": {
+      "vdd_programming_v": {
+        "min": 3,
+        "max": 3.6
+      },
+      "swd_io_supply": "VDD",
+      "swd_probe_level_must_match_supply": true,
+      "external_vpp_required": false
+    },
+    "constraints": [
+      "Source-only bounded normal operation; not installed-runtime attestation or execution authority.",
+      "Exact DEV_ID 0x483 and REV_ID 0x1000 or 0x1001; raw successful FLASHSIZE read at 0x1FF1E880 equals exact commercial capacity; no fallback/override authority.",
+      "Single bank, single core, SWD; set WORKAREASIZE=0 before target CFG, no target SRAM loader. Target halted, known idle QW=0 and WBNE=0 before operation, clean status, no application/DMA/concurrent Flash access; no reset or low-power transition during operation.",
+      "Stable nominal 3.3 V within 3.0–3.6 V; internal LDO topology only; all exact supply/ground/VCAP pins connected according to locked DS and AN5419, two 2.2 uF VCAP capacitors ESR <100 mOhm, internal PDR enabled; VDDIO/SWD levels match VDD; valid reset/boot and no active watchdog interference.",
+      "Require RDP0, WRP/PCROP/secure-only protection inactive for target range; no option/security mutation.",
+      "Erase 128 KiB sectors within exact main Flash extent, then program aligned complete 32-byte ECC Flash words, PSIZE x64; no partial/repeated writes before erase, no mass erase.",
+      "Wait QW clear and check reported errors after every operation, independent full byte readback and no ECC error/correction flags; blank check only erased main Flash. On failure/unknown outcome do not blindly replay; reconcile separately."
+    ],
+    "normal_path": {
+      "driver_blob": "c91ab51602e192016d69a1ceff018dc1db481738",
+      "device_class_lines": [
+        273,
+        289
+      ],
+      "erase_lines": [
+        583,
+        637
+      ],
+      "write_lines": [
+        778,
+        854
+      ],
+      "wait_lines": [
+        382,
+        416
+      ],
+      "probe_lines": [
+        916,
+        1001
+      ],
+      "generic_read_blank_check_lines": [
+        1322,
+        1326
+      ],
+      "facts": [
+        "Exact raw capacity valid and no override: 0x483 single-bank geometry, sectors 128 KiB, block 32 bytes.",
+        "Initial known idle and clean status are bounded normal conditions; erase sets SER/SNB then START and waits QW clear; subsequent operations follow successful completion.",
+        "Zero work area selects direct x64 full-word write before target code upload; DS x64 programming 1.8–3.6 V, 200 us max vs 5 ms poll timeout. No x64 sector erase maximum in reviewed table; not a measured timeout margin. Sector erase has 10 s driver timeout.",
+        "Normal path reports status/read/write errors and successful completion only on successful operation plus lock. Generic read and blank check registered; verify via standard read/CRC and independent byte comparison. No actual E/P/V performed."
+      ]
+    },
+    "reliability_backlog": [
+      "Initial idle guard not enforced by driver; explicit precondition in bounded source profile.",
+      "LOCK attempt on timeout/status-read failure; no blind replay after unknown outcome.",
+      "SRAM async FIFO abort/timeout risks; excluded from this profile.",
+      "Current ABI5 does not forward zero work area or exact raw capacity guard; separate execution admission, not a blanket L2 veto."
+    ],
+    "reviewed_exact_keys": [
+      [
+        "STMicroelectronics",
+        "STM32H723VEH6"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H723VET6"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H723VET6TR"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H723VGH6"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H723VGT6"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H723ZEI6"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H723ZET6"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H723ZGI6"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H723ZGT6"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H730VBH6"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H730VBT6"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H730ZBI6"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H730ZBT6"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H733VGH6"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H733VGT6"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H733ZGI6"
+      ],
+      [
+        "STMicroelectronics",
+        "STM32H733ZGT6"
+      ]
+    ],
+    "records": [
+      {
+        "icpn": "STM32H723VEH6",
+        "series": "STM32H723",
+        "package": "TFBGA100",
+        "geometry_id": "h7-483-single-512k",
+        "flash_kib": 512,
+        "pin_xml_blob": "d371b6447e9dc3eee51f62a28c32295fd0cb0af4",
+        "documents": [
+          "DS13313",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "physical_programming_qualified": false,
+        "runtime_execution_authorized": false
+      },
+      {
+        "icpn": "STM32H723VET6",
+        "series": "STM32H723",
+        "package": "LQFP100",
+        "geometry_id": "h7-483-single-512k",
+        "flash_kib": 512,
+        "pin_xml_blob": "dd51baac95974afbbedd631d824a3450737b70bf",
+        "documents": [
+          "DS13313",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "physical_programming_qualified": false,
+        "runtime_execution_authorized": false
+      },
+      {
+        "icpn": "STM32H723VET6TR",
+        "series": "STM32H723",
+        "package": "LQFP100",
+        "geometry_id": "h7-483-single-512k",
+        "flash_kib": 512,
+        "pin_xml_blob": "dd51baac95974afbbedd631d824a3450737b70bf",
+        "documents": [
+          "DS13313",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "physical_programming_qualified": false,
+        "runtime_execution_authorized": false
+      },
+      {
+        "icpn": "STM32H723VGH6",
+        "series": "STM32H723",
+        "package": "TFBGA100",
+        "geometry_id": "h7-483-single-1024k",
+        "flash_kib": 1024,
+        "pin_xml_blob": "98f73fd54e02b90b33ecd9f96443f2deedf37561",
+        "documents": [
+          "DS13313",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "physical_programming_qualified": false,
+        "runtime_execution_authorized": false
+      },
+      {
+        "icpn": "STM32H723VGT6",
+        "series": "STM32H723",
+        "package": "LQFP100",
+        "geometry_id": "h7-483-single-1024k",
+        "flash_kib": 1024,
+        "pin_xml_blob": "70e22cd731a02067c97e074a4e824a5cbc2247e2",
+        "documents": [
+          "DS13313",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "physical_programming_qualified": false,
+        "runtime_execution_authorized": false
+      },
+      {
+        "icpn": "STM32H723ZEI6",
+        "series": "STM32H723",
+        "package": "UFBGA144",
+        "geometry_id": "h7-483-single-512k",
+        "flash_kib": 512,
+        "pin_xml_blob": "072903ec55a68b8d6aa20189c24be57ae182352a",
+        "documents": [
+          "DS13313",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "physical_programming_qualified": false,
+        "runtime_execution_authorized": false
+      },
+      {
+        "icpn": "STM32H723ZET6",
+        "series": "STM32H723",
+        "package": "LQFP144",
+        "geometry_id": "h7-483-single-512k",
+        "flash_kib": 512,
+        "pin_xml_blob": "4ec4b8e3972a27db73b188e274534adccfe853e9",
+        "documents": [
+          "DS13313",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "physical_programming_qualified": false,
+        "runtime_execution_authorized": false
+      },
+      {
+        "icpn": "STM32H723ZGI6",
+        "series": "STM32H723",
+        "package": "UFBGA144",
+        "geometry_id": "h7-483-single-1024k",
+        "flash_kib": 1024,
+        "pin_xml_blob": "5d3a58107874c6523cc99463af94eb9d66f9e573",
+        "documents": [
+          "DS13313",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "physical_programming_qualified": false,
+        "runtime_execution_authorized": false
+      },
+      {
+        "icpn": "STM32H723ZGT6",
+        "series": "STM32H723",
+        "package": "LQFP144",
+        "geometry_id": "h7-483-single-1024k",
+        "flash_kib": 1024,
+        "pin_xml_blob": "5d12689cad460a6d9f036abcded31fc2d46e02e1",
+        "documents": [
+          "DS13313",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "physical_programming_qualified": false,
+        "runtime_execution_authorized": false
+      },
+      {
+        "icpn": "STM32H730VBH6",
+        "series": "STM32H730",
+        "package": "TFBGA100",
+        "geometry_id": "h7-483-single-128k",
+        "flash_kib": 128,
+        "pin_xml_blob": "56988601e21a819fb82e7e1bb4556c5ffd1121a7",
+        "documents": [
+          "DS13315",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "physical_programming_qualified": false,
+        "runtime_execution_authorized": false
+      },
+      {
+        "icpn": "STM32H730VBT6",
+        "series": "STM32H730",
+        "package": "LQFP100",
+        "geometry_id": "h7-483-single-128k",
+        "flash_kib": 128,
+        "pin_xml_blob": "906301ff72a83613479d53c2d87dc62402da16e7",
+        "documents": [
+          "DS13315",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "physical_programming_qualified": false,
+        "runtime_execution_authorized": false
+      },
+      {
+        "icpn": "STM32H730ZBI6",
+        "series": "STM32H730",
+        "package": "UFBGA144",
+        "geometry_id": "h7-483-single-128k",
+        "flash_kib": 128,
+        "pin_xml_blob": "17658f9caf5966fe289736aa4b1f57a1c2b7ecd4",
+        "documents": [
+          "DS13315",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "physical_programming_qualified": false,
+        "runtime_execution_authorized": false
+      },
+      {
+        "icpn": "STM32H730ZBT6",
+        "series": "STM32H730",
+        "package": "LQFP144",
+        "geometry_id": "h7-483-single-128k",
+        "flash_kib": 128,
+        "pin_xml_blob": "a303b8ab302327abd9c44e4abf55a023a2596a5b",
+        "documents": [
+          "DS13315",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "physical_programming_qualified": false,
+        "runtime_execution_authorized": false
+      },
+      {
+        "icpn": "STM32H733VGH6",
+        "series": "STM32H733",
+        "package": "TFBGA100",
+        "geometry_id": "h7-483-single-1024k",
+        "flash_kib": 1024,
+        "pin_xml_blob": "7fb88a43e687fe117a5cfea151a006967b7b0f3e",
+        "documents": [
+          "DS13314",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "physical_programming_qualified": false,
+        "runtime_execution_authorized": false
+      },
+      {
+        "icpn": "STM32H733VGT6",
+        "series": "STM32H733",
+        "package": "LQFP100",
+        "geometry_id": "h7-483-single-1024k",
+        "flash_kib": 1024,
+        "pin_xml_blob": "1b2f95c3af1ffaf2b710440baaa30ac04fb93189",
+        "documents": [
+          "DS13314",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "physical_programming_qualified": false,
+        "runtime_execution_authorized": false
+      },
+      {
+        "icpn": "STM32H733ZGI6",
+        "series": "STM32H733",
+        "package": "UFBGA144",
+        "geometry_id": "h7-483-single-1024k",
+        "flash_kib": 1024,
+        "pin_xml_blob": "e9a441d71089458a4175238f5beaa26bd018bcbf",
+        "documents": [
+          "DS13314",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "physical_programming_qualified": false,
+        "runtime_execution_authorized": false
+      },
+      {
+        "icpn": "STM32H733ZGT6",
+        "series": "STM32H733",
+        "package": "LQFP144",
+        "geometry_id": "h7-483-single-1024k",
+        "flash_kib": 1024,
+        "pin_xml_blob": "37c960ff3e3c12a175ab7109f7875e355e9e158f",
+        "documents": [
+          "DS13314",
+          "AN5419",
+          "RM0468",
+          "ES0491"
+        ],
+        "rev_ids": [
+          "0x1000",
+          "0x1001"
+        ],
+        "state": "SUPPORTED_SOURCE_ONLY",
+        "physical_programming_qualified": false,
+        "runtime_execution_authorized": false
+      }
+    ],
+    "promoted_l2": 17,
+    "retained_l1": 188,
+    "promoted_l3": 0,
+    "physical_programming": "NOT_RUN",
+    "runtime_execution_authorized": false
   }
 }
