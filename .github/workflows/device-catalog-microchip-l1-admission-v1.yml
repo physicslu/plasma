@@ -31,6 +31,28 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Scope Microchip original-source replay
+        id: replay-scope
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          # Only an exact, test-only change may omit the source replay.
+          # Registry, route evidence, workflow and unknown changes remain full.
+          required=true
+          if [[ "$EVENT_NAME" == pull_request && "$BASE_SHA" =~ ^[0-9a-f]{40}$ && "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            if changed="$(git diff --name-only --no-renames "$BASE_SHA...$HEAD_SHA")"; then
+              if [[ "$changed" == software/python/tests/test_route_evidence_admission.py ]]; then
+                required=false
+              fi
+            fi
+          fi
+          echo "required=$required" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -50,6 +72,7 @@ jobs:
           python -m unittest discover -s software/python/tests \
             -p 'test_programming_qualification.py' -v
       - name: Fetch source-replayed original-byte report artifact (NOT raw manufacturer captures)
+        if: steps.replay-scope.outputs.required == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -60,6 +83,7 @@ jobs:
             --dir "${{ runner.temp }}/microchip-l1"
           test -s "${{ runner.temp }}/microchip-l1/microchip-full-reverse.json"
       - name: Validate all 2563 candidate rows against frozen source replay
+        if: steps.replay-scope.outputs.required == 'true'
         run: |
           set -euo pipefail
           python data/device-catalog/research/microchip_l1_admission_queue_v1.py \
@@ -83,17 +107,20 @@ jobs:
                      and r["execution_authorized"] is False for r in q["rows"])
           PY
       - name: Read pinned PIC32MX upstream flash-driver source
+        if: steps.replay-scope.outputs.required == 'true'
         run: |
           set -euo pipefail
           curl --fail --location --retry 3 --silent --show-error \
             "https://raw.githubusercontent.com/openocd-org/openocd/9ea7f3d647c8ecf6b0f1424002dfc3f4504a162c/src/flash/nor/pic32mx.c" \
             --output "${{ runner.temp }}/microchip-l1/pic32mx.c"
       - name: Independently prove 893 Production ICPNs from original manufacturer identity plus OpenOCD driver
+        if: steps.replay-scope.outputs.required == 'true'
         run: |
           set -euo pipefail
           python data/device-catalog/research/microchip_pic32mx_893_production_source_gate_v1.py \
             --driver-source "${{ runner.temp }}/microchip-l1/pic32mx.c"
       - name: Reconcile PIC32MX device-ID applicability per exact commercial ICPN
+        if: steps.replay-scope.outputs.required == 'true'
         run: |
           set -euo pipefail
           python data/device-catalog/research/microchip_pic32mx_devid_route_review_v1.py \
@@ -130,6 +157,7 @@ jobs:
               raise AssertionError("Tampered upstream Flash Driver was accepted")
           PY
       - name: Exercise real canonical Registry with 893 PIC32MX Exact-ICPN L1 dry-run fixtures
+        if: steps.replay-scope.outputs.required == 'true'
         env:
           PYTHONPATH: software/python:controller/storage/src
         run: |
@@ -145,6 +173,7 @@ jobs:
             --prior-review "${{ runner.temp }}/microchip-l1/pic32mx-devid-route-review.json" \
             --output "${{ runner.temp }}/microchip-l1/pic32mx-l1-canonical-dryrun.json" --verify
       - name: Confirm tampered manufacturer replay is rejected
+        if: steps.replay-scope.outputs.required == 'true'
         run: |
           set -euo pipefail
           python - <<'PY'
@@ -165,6 +194,7 @@ jobs:
           fi
           test ! -e "${{ runner.temp }}/microchip-l1/tampered-review.json"
       - name: Upload research-only review ledger
+        if: steps.replay-scope.outputs.required == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: microchip-l1-2563-review-queue
