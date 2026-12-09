@@ -32,7 +32,7 @@ side effect of B2, B3, changing Active Set, or issuing a PROGRAM Job.
 ## Current software implementation
 
 The existing Bootstrap factory scripts now include
-`scripts/ppu_asset_execution.py`. It exposes:
+`ps/runtime/ppu_asset_execution.py`. It exposes:
 
 - `AssetExecutionRequest`: immutable Active Set SHA, Package ID, Version,
   Kind, exact canonical Package descriptor SHA, Runtime `job_id` and action
@@ -85,7 +85,7 @@ not import or run a Bundle File just because its hash matches.
 
 ## Stage C-2: non-root Package process executor (Host-only)
 
-`scripts/ppu_package_launcher.py::make_package_executor()` is the python /
+`ps/runtime/ppu_package_launcher.py::make_package_executor()` is the python /
 native-c `trusted_executors` adapter, called by the non-root Runtime inside
 `package_action_scope`:
 
@@ -116,7 +116,7 @@ executor → **one local Site Worker** → replaceable Hardware Adapter → PL.
 No broker framework, network service, session database, second Job engine,
 journal, receipt or FPGA loader.
 
-- `scripts/ppu_site_worker.py` (core): one Unix stream socket, one JSON line
+- `ps/runtime/ppu_site_worker.py` (core): one Unix stream socket, one JSON line
   request/response, protocol `plasma.ppu.site-worker.v3`. Peer identity is
   `SO_PEERCRED` + kernel `/proc/<pid>/stat`, never a request claim.
   - Control (`open_session`, `close_session`, `status`): ONLY the trusted
@@ -140,7 +140,7 @@ journal, receipt or FPGA loader.
     native `ps_owner` refuses a competing process on that Site. Another Site's
     OpenOCD process does not block this Site. Recovery additionally verifies
     that no OpenOCD process is running.
-- `scripts/ppu_site_adapter_abi5.py` (Hardware Adapter, Sites 1/2, op
+- `ps/runtime/ppu_site_adapter_abi5.py` (Hardware Adapter, Sites 1/2, op
   `probe`): existing root Site admission → PS-local OpenOCD `plasma_swd`
   (`dap init` + `dpreg 0`, fixed argv; no target/flash/erase/program/reset)
   → revoke (always). **Single hardware owner**: the adapter never maps MMIO

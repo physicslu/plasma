@@ -154,7 +154,7 @@ class Z2LoginContracts(unittest.TestCase):
                 self.assertFalse((HERE / path).exists())
         for needed in (
             "pl/hil/swd04/one_shot.py",
-            "scripts/z2/plasma-path2-root-entry",
+            "ps/root/z2/plasma-path2-root-entry",
             "scripts/plasma_development_stage_transport.py",
             "software/python/plasma_interfaces/swd_transaction.py",
             ".github/workflows/pl-swd05-linux-driver.yml",

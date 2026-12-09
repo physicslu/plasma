@@ -9,7 +9,7 @@ PL_DIR = Path(__file__).resolve().parents[1]
 RTL_FILE = PL_DIR / "rtl" / "examples" / "btled.sv"
 SITE_RTL_DIR = PL_DIR / "rtl" / "site"
 LEGACY_CHANNEL_RTL_DIR = PL_DIR / "rtl" / "channel"
-XDC_FILE = PL_DIR / "constraints" / "pynq-z2" / "btled.xdc"
+XDC_FILE = PL_DIR / "7020" / "constraints" / "btled.xdc"
 CREATE_TCL = PL_DIR / "projects" / "btled" / "create_project.tcl"
 VERIFICATION_DIR = PL_DIR / "verification"
 

@@ -96,7 +96,7 @@ Do not make the readiness checker responsible for host provisioning.
 From a trusted checkout of Plasma, under the exact host account intended to run GitHub Actions:
 
 ```bash
-python3 scripts/persistent-integration-host-readiness.py \
+python3 tools/qualification/persistent-integration-host-readiness.py \
   --persistent-root "$HOME/.local/state/plasma-ci" \
   --report ./plasma-persistent-host-readiness.json
 ```

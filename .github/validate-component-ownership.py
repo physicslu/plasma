@@ -14,6 +14,8 @@ from fnmatch import fnmatchcase
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / ".github/component-ownership.json"
+BOOTSTRAP_INSTALLER = "ps/bootstrap/ppu-bootstrap-installer.py"
+INVENTORY_ROOTS = ("scripts", "ps", "tools", "catalog/tools", "controller/packaging/tools", "controller/utilities/install", "demo/tools")
 
 def require(condition, detail):
     if not condition:
@@ -30,8 +32,12 @@ def literal(name, source):
             return ast.literal_eval(node.value)
     raise AssertionError("missing canonical inventory: " + name)
 
+def data_m2_retained():
+    return json.loads(text(".github/component-ownership.json"))["migration"]["m2"]["retained_control_plane_sources"]
+
+
 def bootstrap_sources():
-    source = text("scripts/ppu-bootstrap-installer.py")
+    source = text(BOOTSTRAP_INSTALLER)
     # Read the existing constants without importing target code. Keep the
     # projection bound to the actual control_plane_files() implementation.
     function = next(node for node in ast.parse(source).body
@@ -47,13 +53,35 @@ def bootstrap_sources():
                 *("pl/hil/" + name for name in literal("ROOT_PARSER_FILES", source)),
                 *literal("PRIVILEGED_SOURCE_INPUTS", source))
     require(len(relative) == len(set(relative)), "duplicate Bootstrap inventory")
-    return {p if p.startswith(("pl/", "software/")) else "scripts/" + p for p in relative}
+    # RAO M2-01: installed names stay flat; each resolves to exactly one PS source root.
+    roots = literal("CONTROL_PLANE_SOURCE_ROOTS", source)
+    require(roots and all(root.startswith("ps/") for root in roots), "PS control-plane source roots changed")
+    retained = literal("RETAINED_CONTROL_PLANE_SOURCES", source)
+    engine = json.loads(text("release/plasma-openocd-engine.json"))
+    require(retained.get("z2/plasma_swd_site_admission.py") == engine["packaging"]["admission"] and
+            all(path == "scripts/" + name for name, path in retained.items()),
+            "retained control-plane sources must stay at their scripts/ installed-name path")
+    retained_names = set(data_m2_retained())
+    require(set(retained) == retained_names,
+            f"retained control-plane sources differ from the RAO M2 register: {sorted(set(retained) ^ retained_names)}")
+    sources = set()
+    for name in relative:
+        if name.startswith(("pl/", "software/")):
+            sources.add(name)
+            continue
+        if name in retained:
+            sources.add(retained[name])
+            continue
+        matches = [f"{root}/{name}" for root in roots if (ROOT / root / name).is_file()]
+        require(len(matches) == 1, "control-plane source must resolve to exactly one PS root: " + name)
+        sources.add(matches[0])
+    return sources
 
 def ps_kit_sources():
     source = text(".github/workflows/z2-ps-release.yml")
     # Exact current kit copy convention; fail closed if the step is rewritten.
-    paths = set(re.findall(r'^\s+cp (scripts/[^\s]+) "\$root/scripts/[^"]+"$', source, re.M))
-    require("scripts/plasmactl" in paths and "scripts/ppu-z2-installer.py" in paths,
+    paths = set(re.findall(r'^\s+cp ((?:scripts|ps)/[^\s]+) "\$root/scripts/[^"]+"$', source, re.M))
+    require("scripts/plasmactl" in paths and "ps/utilities/install/ppu-z2-installer.py" in paths,
             "PS kit source projection missing mandatory entries")
     return paths
 
@@ -63,8 +91,8 @@ def factory_sources():
     end = workflow.index("python - \"$root/manifest.json\"", start)
     section = workflow[start:end]
     # The canonical factory step copies the same sources as the installer.
-    return set(re.findall(r"(?<![\w/])(?:scripts|pl/hil|software/python|software/native/pin_router)/[\w./-]+\.(?:py|json|c|h)\b", section)) | (
-        {"scripts/z2/plasma-path2-root-entry"} if "cp scripts/z2/plasma-path2-root-entry " in section else set()
+    return set(re.findall(r"(?<![\w/])(?:scripts|ps|pl/hil|software/python|software/native/pin_router)/[\w./-]+\.(?:py|json|c|h)\b", section)) | (
+        {"ps/root/z2/plasma-path2-root-entry"} if "cp ps/root/z2/plasma-path2-root-entry " in section else set()
     )
 
 def controller_sources():
@@ -126,9 +154,9 @@ def check(data, tracked, required):
 def main():
     data = json.loads(MANIFEST.read_text(encoding="utf-8"))
     tracked = {p for p in subprocess.check_output(
-        ["git", "ls-files", "-z", "--", "scripts", "tools/engineering", "controller/packaging/tools", "controller/utilities/install", "demo/tools"], cwd=ROOT
+        ["git", "ls-files", "-z", "--", *INVENTORY_ROOTS], cwd=ROOT
     ).decode().split("\0") if p}
-    require(data["inventory_roots"] == ["scripts", "tools/engineering", "controller/packaging/tools", "controller/utilities/install", "demo/tools"], "inventory roots changed")
+    require(data["inventory_roots"] == list(INVENTORY_ROOTS), "inventory roots changed")
     closure = bootstrap_sources()
     for p in closure:
         require((ROOT / p).is_file(), "missing canonical Bootstrap source: " + p)
@@ -137,7 +165,7 @@ def main():
     require("installer.control_plane_files()" in runtime, "PPU packager stopped using Bootstrap inventory")
     engine = json.loads(text("release/plasma-openocd-engine.json"))
     admission = engine["packaging"]["admission"]
-    required = {p for p in closure if p.startswith("scripts/")} | ps_kit_sources() | controller_sources() | {admission}
+    required = {p for p in closure if p.startswith(("scripts/", "ps/"))} | ps_kit_sources() | controller_sources() | {admission}
     check(data, tracked, required)
     catalog = data["catalog_python_boundary"]
     require(data["components"][catalog["component"]]["shipment_policy"] == "not-product",
@@ -207,8 +235,10 @@ def main():
         require((ROOT / new).is_file() and not (ROOT / new).is_symlink() and
                 (ROOT / new).stat().st_mode & 0o777 == int(mapping["mode"][-3:], 8),
                 "canonical source or mode mismatch: " + new)
-        for caller in mapping["callers"]:
-            require((ROOT / caller).is_file(), "recorded caller missing: " + caller)
+        if not mapping.get("retired", False):
+            # Retired entries keep their historical caller lists as evidence.
+            for caller in mapping["callers"]:
+                require((ROOT / caller).is_file(), "recorded caller missing: " + caller)
         if mapping.get("retired", False):
             require(mapping.get("retirement_reason") and old not in tracked and
                     not (ROOT / old).exists() and not (ROOT / old).is_symlink(),
@@ -243,6 +273,7 @@ def main():
     batch2_regression(data["migration"]["batch3"], run_cloud=False)
     batch3_dispositions(data)
     rao4a_dispositions(data, mappings, tracked)
+    m2_moves(data, tracked)
     unresolved = [row["source"] for row in data["inventory"] if row["component"] == "review"]
     print(f"RAO ownership: PASS ({len(tracked)} tracked source/entrypoint files; {len(closure)} Bootstrap inputs; "
           f"{len(required)} known product-capable scripts; {len(unresolved)} migration holds)")
@@ -348,7 +379,10 @@ def rao4a_dispositions(data, mappings, tracked):
     original = {item["source"] for item in data["migration"]["batch3"]["retained"]}
     all_wrappers = {item["legacy"] for item in mappings}
     retired = {item["legacy"] for item in mappings if item.get("retired", False)}
-    retained = review["retained"]
+    # RAO M2-06 supersedes some RAO-4A retentions; keep the record, exclude it from active coverage.
+    superseded = {item["source"] for item in review["retained"] if item.get("superseded")}
+    require(superseded <= retired, "superseded RAO-4A entry is not a retired wrapper")
+    retained = [item for item in review["retained"] if not item.get("superseded")]
     paths = {item["source"] for item in retained}
     require(len(all_wrappers) == 36 and len(original) == 15 and not all_wrappers & original,
             "RAO-4A baseline coverage mismatch")
@@ -363,6 +397,51 @@ def rao4a_dispositions(data, mappings, tracked):
     print(f"RAO-4A disposition coverage: {len(retired)} retired wrappers + "
           f"{len(paths - original)} retained entrypoints + {len(original)} original sources = "
           f"{len(all_wrappers | original)}")
+
+
+def m2_moves(data, tracked):
+    # RAO M2 relocations are direct git renames: no wrapper may stay behind and the
+    # canonical file must be inventoried under the same component (anti-resurrection).
+    m2 = data["migration"]["m2"]
+    rows = {row["source"]: row for row in data["inventory"]}
+    legacy = [move["legacy"] for move in m2["moves"]]
+    require(len(legacy) == len(set(legacy)), "duplicate RAO M2 move")
+    for move in m2["moves"]:
+        old, new = move["legacy"], move["canonical"]
+        require(old not in tracked and not (ROOT / old).exists() and not (ROOT / old).is_symlink(),
+                "RAO M2 legacy path resurrected: " + old)
+        require(new in rows and not rows[new].get("entrypoint_kind") and (ROOT / new).is_file(),
+                "RAO M2 canonical source not inventoried: " + new)
+    for old in m2.get("retired_dormant_sources", {}):
+        require(old not in tracked and not (ROOT / old).exists() and
+                not (ROOT / old.replace("scripts/ci/", "catalog/tools/")).exists(),
+                "RAO M2 retired dormant source resurrected: " + old)
+    print(f"RAO M2 relocations: {len(legacy)} direct moves, "
+          f"{len(m2.get('retired_dormant_sources', {}))} dormant sources retired, no legacy entrypoints")
+    pl_platforms(m2["pl_platforms"])
+
+
+def pl_platforms(spec):
+    # M2-DR-01: a platform directory holds only that platform's board profile and XDC;
+    # shared RTL/IP is never copied into it and the retired shared constraints root stays gone.
+    tracked = {p for p in subprocess.check_output(["git", "ls-files", "-z", "--", "pl"], cwd=ROOT)
+               .decode().split("\0") if p}
+    for old in spec["retired_paths"]:
+        require(not any(path.startswith(old) for path in tracked) and not (ROOT / old).exists(),
+                "PL retired platform path resurrected: " + old)
+    selector = text(spec["selector"])
+    for root, platform in spec["platforms"].items():
+        profile = platform["profile"]
+        require(profile in tracked and profile.startswith(root + "/constraints/"),
+                "PL platform profile missing: " + profile)
+        require(f"part {platform['part']} " in text(profile), "PL platform part mismatch: " + profile)
+        require(f"{platform['target']} {root.rsplit('/', 1)[1]}" in selector,
+                "PL platform not selected by " + spec["selector"] + ": " + root)
+        owned = [path for path in tracked if path.startswith(root + "/")]
+        stray = [path for path in owned if not path.startswith(root + "/constraints/")
+                 or not path.endswith((".xdc", ".tcl"))]
+        require(not stray, "PL platform directory holds shared or non-constraint sources: " + ", ".join(stray))
+    print(f"RAO M2 PL platforms: {', '.join(spec['platforms'])} constraints only; RTL shared")
 
 
 def cloud_regression(mappings):
@@ -391,7 +470,7 @@ def cloud_regression(mappings):
         tests.mkdir(parents=True)
         for name in ("test-repository-secret-safety.sh", "test-plasmactl-config.sh"):
             (tests / name).write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-        cloud = [row for row in mappings if "/cloud/" in row["canonical"]]
+        cloud = [row for row in mappings if "/cloud/" in row["canonical"] and not row.get("retired", False)]
         for row in cloud:
             for relative in (row["legacy"], row["canonical"]):
                 path = root / relative
@@ -426,6 +505,11 @@ def pilot_regression():
     mappings = data["migration"]["pilot"]["mappings"]
     for mapping in mappings:
         old, new = mapping["legacy"], mapping["canonical"]
+        if mapping.get("retired", False):
+            if new.endswith("local-ai-harness"):
+                subprocess.run(["bash", "scripts/tests/test-local-ai-harness.sh", str(ROOT / new)],
+                               cwd=ROOT, check=True, timeout=60)
+            continue
         if old.endswith("local-ai-harness"):
             for path in (old, new):
                 subprocess.run(["bash", "scripts/tests/test-local-ai-harness.sh", str(ROOT / path)],

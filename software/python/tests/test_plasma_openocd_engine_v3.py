@@ -394,7 +394,7 @@ def test_product_code_never_reads_the_historical_generic_release_file() -> None:
             if path.is_file() and path.suffix in ("", ".py", ".sh"):
                 if "release/openocd.json" in path.read_text(encoding="utf-8", errors="ignore"):
                     offenders.append(str(path.relative_to(ROOT)))
-    for path in (ROOT / "scripts").glob("*.py"):
+    for path in (*(ROOT / "scripts").glob("*.py"), *(ROOT / "ps").rglob("*.py")):
         if "release/openocd.json" in path.read_text(encoding="utf-8"):
             offenders.append(str(path.relative_to(ROOT)))
     assert offenders == []

@@ -63,7 +63,7 @@ def test_ppu_release_builds_and_verifies_linux_armv7l_artifact(tmp_path: Path) -
     # subprocess may run on this path, including on missing or stale input.
     sidecar = Path(str(artifact) + ".sha256")
     for phase in (1, 2):
-        consumer = _load(ROOT / f"scripts/ppu-network-phase{phase}-acceptance.py", f"phase{phase}_reuse")
+        consumer = _load(ROOT / f"tools/qualification/ppu-network-phase{phase}-acceptance.py", f"phase{phase}_reuse")
         work = tmp_path / f"phase{phase}"
         work.mkdir()
         original_run = consumer._run

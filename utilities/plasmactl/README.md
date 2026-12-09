@@ -39,7 +39,7 @@ scripts/plasmactl help                           # checkout: also deployment pro
 | `install\|deploy\|verify\|status\|logs\|restart PROFILE` | existing backend of `integration`, `local-control-station`, `swpc-z2like`, `z2-ps` | backend-owned |
 | `update\|test\|web-restart\|start\|stop\|ports\|update-and-restart` | integration-host maintenance | backend-owned |
 | `bootstrap-sites swpc-z2like` | retained engineering backend | backend-owned |
-| `hil programming …` | retained SWPC Blue Pill A/B + USB CDC harness `scripts/plasma_engineering_hil.py` (checkout tool next to the launcher, not a backend) | Manager Batch only with `--execute` |
+| `hil programming …` | retained SWPC Blue Pill A/B + USB CDC harness `tools/engineering/diagnostics/plasma_engineering_hil.py` (checkout tool next to the launcher, not a backend) | Manager Batch only with `--execute` |
 
 `logs` exists for `integration`, `local-control-station` and `z2-ps`;
 `restart` for `integration` and `local-control-station`. `restart z2-ps` is
@@ -107,10 +107,10 @@ plasmactl program status --batch-id B --wait
 |---|---|---|
 | `scripts/plasmactl` Bash profile router (310 LOC) | MIGRATE | `plasma_cli/operations.py`; launcher kept (Z2 kit and installed symlink); Path 2 invokes the owner-authorized exact-argv CLI without a second command allowlist |
 | `plasmactl test receipt` | MIGRATE | `plasmactl program receipt` (single name) |
-| `scripts/plasma_programming_load.py`, `specs/programming-loading-benchmark-v1.schema.json`, Path 2 `p2hw-*` claim | DELETE | `plasmactl program` + `scripts/plasma_hil_timing.py` |
+| `scripts/plasma_programming_load.py`, `specs/programming-loading-benchmark-v1.schema.json`, Path 2 `p2hw-*` claim | DELETE | `plasmactl program` + `tools/diagnostics/plasma_hil_timing.py` |
 | `scripts/plasma_program.py` | RETAIN | single-PPU Bundle commissioning (B1/B2/B3, Runtime Kit); submits no Programming Job (U7: direct flash/run retired); uses neutral `ppu_bootstrap_transport.py` |
 | `scripts/plasmactl-*` backends | REMOVED | one canonical implementation in `utilities/plasmactl/backends/`; no repository aliases |
-| `scripts/plasma_engineering_hil.py` (`hil programming`) | RETAIN | Blue Pill A/B + USB CDC verification harness (unique CDC check) |
+| `tools/engineering/diagnostics/plasma_engineering_hil.py` (`hil programming`) | RETAIN | Blue Pill A/B + USB CDC verification harness (unique CDC check) |
 | `software/python/plasma_client/cli.py` (`plasma`) | RETAIN | PPU-local debug client (status / cancel only; U7 retired its direct program/erase/verify/read) |
 | `scripts/plasma_ppu.py` | RETAIN | read-only SWPC→PPU deployment doctor (direct PPU observation, no Manager) |
 

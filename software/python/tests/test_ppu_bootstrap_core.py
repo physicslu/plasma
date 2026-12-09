@@ -13,12 +13,13 @@ from pathlib import Path
 import pytest
 
 from .ppu_owner_authorization_fixture import admit_body
+from .ppu_control_plane_fixture import control_plane_or_script, staged_control_plane
 
 ROOT = Path(__file__).resolve().parents[3]
 
 
 def _load(name: str, file_name: str):
-    path = ROOT / "scripts" / file_name
+    path = control_plane_or_script(file_name)
     spec = importlib.util.spec_from_file_location(name, path)
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
@@ -96,8 +97,8 @@ def test_chunked_upload_commits_only_after_full_sha256_match(tmp_path: Path):
         product_root=tmp_path / "product",
         state_root=tmp_path / "state",
         machine_id_path=_machine_id(tmp_path),
-        bootstrap_script=ROOT / "scripts" / "ppu-bootstrap.py",
-        kit_tool=ROOT / "scripts" / "ppu-bootstrap-kit.py",
+        bootstrap_script=staged_control_plane() / "ppu-bootstrap.py",
+        kit_tool=staged_control_plane() / "ppu-bootstrap-kit.py",
     )
     payload = b"plasma-z2-kit"
     digest = hashlib.sha256(payload).hexdigest()
@@ -160,7 +161,7 @@ def _installed_factory_service(tmp_path: Path):
     state_root = tmp_path / "factory" / "var" / "lib" / "plasma-bootstrap"
     unit = tmp_path / "factory" / "etc" / "systemd" / "system" / "plasma-bootstrap.service"
     result = installer.install_bootstrap(
-        source_root=ROOT / "scripts", host="127.0.0.1", port=18081,
+        source_root=staged_control_plane(), host="127.0.0.1", port=18081,
         python_executable=sys.executable,
         paths=installer.InstallPaths(install_root, state_root, unit),
         enable_now=False,
@@ -172,7 +173,7 @@ def _installed_factory_service(tmp_path: Path):
     for filename in installer.REQUIRED_SCRIPTS:
         destination = install_root / filename
         assert destination.is_file(), filename
-        assert destination.read_bytes() == (ROOT / "scripts" / filename).read_bytes()
+        assert destination.read_bytes() == (control_plane_or_script(filename)).read_bytes()
     assert "ppu_unified_deployment.py" in installer.REQUIRED_SCRIPTS
     assert not (tmp_path / "factory" / "opt" / "plasma" / "current").exists()
     assert not (tmp_path / "factory" / "etc" / "plasma" / "ppu-package-target.json").exists()
@@ -201,7 +202,7 @@ def test_factory_installs_exact_opf_runtime_sources(tmp_path: Path):
         "ppu_provider_contract.py",
         "ppu_provider_options.py",
     ):
-        source = ROOT / "scripts" / filename
+        source = control_plane_or_script(filename)
         installed = install_root / filename
         assert installed.is_file()
         assert not installed.is_symlink()
@@ -216,7 +217,7 @@ def test_factory_installs_iic_native_sources_without_activation(tmp_path: Path):
                      "z2/plasma_spi_site_admission.py",
                      "software/native/pin_router/plasma_pin_router.c",
                      "software/native/pin_router/plasma_pin_router.h"):
-        source = ROOT / relative if relative.startswith("software/") else ROOT / "scripts" / relative
+        source = ROOT / relative if relative.startswith("software/") else control_plane_or_script(relative)
         installed = install_root / relative
         assert installed.read_bytes() == source.read_bytes()
         assert not installed.is_symlink()
@@ -303,7 +304,7 @@ def test_factory_missing_verifier_rejected_before_any_install_changes(tmp_path: 
     source.mkdir()
     for filename in installer.REQUIRED_SCRIPTS:
         if filename != "ppu_unified_deployment.py":
-            shutil.copyfile(ROOT / "scripts" / filename, source / filename)
+            shutil.copyfile(control_plane_or_script(filename), source / filename)
     root = tmp_path / "existing-bootstrap"
     root.mkdir()
     old_service = root / "ppu-bootstrap-service.py"

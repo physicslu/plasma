@@ -22,7 +22,7 @@ on:
       - "release/plasma-openocd-engine.json"
       - "release/openocd-qualification/**"
       - "docs/adr/0002-openocd-software-qualified-catalog-visibility.md"
-      - "scripts/ci/catalog-family-delta.py"
+      - "catalog/tools/catalog-family-delta.py"
       - "software/python/plasma_web/stm32*_qualification.py"
       - ".github/workflows/catalog-promotion-framework.yml"
   pull_request:
@@ -44,7 +44,7 @@ on:
       - "release/plasma-openocd-engine.json"
       - "release/openocd-qualification/**"
       - "docs/adr/0002-openocd-software-qualified-catalog-visibility.md"
-      - "scripts/ci/catalog-family-delta.py"
+      - "catalog/tools/catalog-family-delta.py"
       - "software/python/plasma_web/stm32*_qualification.py"
       - ".github/workflows/catalog-promotion-framework.yml"
 
@@ -87,8 +87,8 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          python scripts/ci/catalog-family-delta.py self-test
-          python scripts/ci/catalog-family-delta.py parity --base "$BASE_SHA"
+          python catalog/tools/catalog-family-delta.py self-test
+          python catalog/tools/catalog-family-delta.py parity --base "$BASE_SHA"
       - name: Emit deterministic coverage and blocker report
         env:
           PYTHONPATH: software/python:controller/storage/src:software/mock/src

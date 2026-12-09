@@ -169,7 +169,7 @@ def test_pinned_browser_assets_ship_their_original_notices() -> None:
 
 
 def test_packaged_smoke_requires_matching_manager_interpreter(tmp_path: Path):
-    smoke_path = ROOT / "scripts" / "control-station-runtime-smoke.py"
+    smoke_path = ROOT / "tools/qualification/control-station-runtime-smoke.py"
     spec = importlib.util.spec_from_file_location("control_station_smoke_test", smoke_path)
     assert spec and spec.loader
     smoke = importlib.util.module_from_spec(spec)
@@ -230,7 +230,7 @@ def test_windows_smoke_cleanup_targets_spawned_process_tree(monkeypatch):
     # The native Packaging acceptance exercises the real Windows redirector.
     source = (ROOT / "controller" / "utilities" / "install" / "control-station-wheelhouse.py").read_text(encoding="utf-8")
     assert '["taskkill.exe", "/PID", str(process.pid), "/T", "/F"]' in source
-    smoke_path = ROOT / "scripts" / "control-station-runtime-smoke.py"
+    smoke_path = ROOT / "tools/qualification/control-station-runtime-smoke.py"
     spec = importlib.util.spec_from_file_location("control_station_cleanup_test", smoke_path)
     assert spec and spec.loader
     smoke = importlib.util.module_from_spec(spec)
@@ -387,7 +387,7 @@ def test_console_component_cache_uses_distinct_isolated_npm_configs(tmp_path: Pa
     import shutil
 
     cache_spec = importlib.util.spec_from_file_location(
-        "console_component_cache", ROOT / "scripts/ci/component-artifact-cache.py")
+        "console_component_cache", ROOT / "tools/ci/component-artifact-cache.py")
     assert cache_spec and cache_spec.loader
     cache = importlib.util.module_from_spec(cache_spec)
     cache_spec.loader.exec_module(cache)
@@ -508,7 +508,7 @@ def test_controller_wheel_cache_key_ignores_source_qualification(tmp_path: Path,
     target = tool.release_target()
     if target["platform"] != "linux" or target["architecture"] != "x86_64":
         pytest.skip("Controller component cache is Linux x86_64 only")
-    cache_path = ROOT / "scripts/ci/component-artifact-cache.py"
+    cache_path = ROOT / "tools/ci/component-artifact-cache.py"
     spec = importlib.util.spec_from_file_location("icpn_sep_cache", cache_path)
     assert spec and spec.loader
     cache = importlib.util.module_from_spec(spec)
@@ -533,7 +533,7 @@ def test_controller_wheel_cache_key_ignores_source_qualification(tmp_path: Path,
         target = project / package if package == "plasma_manager" else repo / directory.relative_to(ROOT)
         shutil.copytree(directory, target,
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"))
-    for name in ("controller/utilities/install/control-station-wheelhouse.py", "scripts/ci/component-artifact-cache.py"):
+    for name in ("controller/utilities/install/control-station-wheelhouse.py", "tools/ci/component-artifact-cache.py"):
         path = repo / name
         path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / name, path)

@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from .test_ppu_bundle_v3_packages_contract import ROOT, load
+from .ppu_control_plane_fixture import control_plane_or_script, staged_control_plane
 
 installer = load("ppu_generic_b3_factory_test", "ppu-bootstrap-installer.py")
 POLICY_FILE = "ppu-bundle-install-policy.json"
@@ -22,7 +23,7 @@ def provision(tmp_path):
     unit = tmp_path / "etc/systemd/system/plasma-bootstrap.service"
     paths = installer.InstallPaths(root, state, unit)
     receipt = installer.install_bootstrap(
-        source_root=ROOT / "scripts", host="127.0.0.1", port=18081,
+        source_root=staged_control_plane(), host="127.0.0.1", port=18081,
         python_executable="/usr/bin/python3", paths=paths,
     )
     assert receipt["result"] == "PASS"
@@ -39,13 +40,13 @@ def generic_factory_sources(tmp_path):
     source = tmp_path / "source"
     source.mkdir(parents=True)
     for name in (*installer.REQUIRED_SCRIPTS, *installer.B3_FILES):
-        shutil.copyfile(ROOT / "scripts" / name, source / name)
+        shutil.copyfile(control_plane_or_script(name), source / name)
     # Factory bundle layout: <scripts>/pl/hil holds the Root Manifest parser.
     (source / "pl" / "hil").mkdir(parents=True)
     for name in installer.ROOT_PARSER_FILES:
         shutil.copyfile(ROOT / "pl" / "hil" / name, source / "pl" / "hil" / name)
     for relative in installer.PRIVILEGED_SOURCE_INPUTS:
-        original = ROOT / relative if relative.startswith("software/") else ROOT / "scripts" / relative
+        original = ROOT / relative if relative.startswith("software/") else control_plane_or_script(relative)
         destination = source / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(original, destination)
@@ -53,7 +54,7 @@ def generic_factory_sources(tmp_path):
 
 
 def test_generic_policy_has_no_bundle_name_or_fixed_archive_digest():
-    data = json.loads((ROOT / "scripts" / POLICY_FILE).read_text())
+    data = json.loads((staged_control_plane() / POLICY_FILE).read_text())
     assert data == {
         "schema": "plasma.ppu.b3-install-policy.v2",
         "mode": "development", "actions": ["install", "verify"],
@@ -127,7 +128,7 @@ def test_generic_b3_refresh_rejects_bad_policy_or_partial_scripts(tmp_path):
             refresh_only=True,
         )
     assert (paths.install_root / POLICY_FILE).read_bytes() == old
-    shutil.copyfile(ROOT / "scripts" / POLICY_FILE, source / POLICY_FILE)
+    shutil.copyfile(staged_control_plane() / POLICY_FILE, source / POLICY_FILE)
     (source / "ppu-z2-installer.py").unlink()
     with pytest.raises(installer.BootstrapInstallError, match="factory B3 source set is incomplete"):
         installer.install_bootstrap(

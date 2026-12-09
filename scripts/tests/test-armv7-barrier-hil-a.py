@@ -19,8 +19,8 @@ def module(name: str, path: str):
     return loaded
 
 
-a1 = module("armv7_hil_a1", "scripts/armv7-barrier-hil-a1.py")
-contract = module("armv7_hil_contract", "scripts/armv7-barrier-hil-a-contract.py")
+a1 = module("armv7_hil_a1", "tools/qualification/armv7-barrier-hil-a1.py")
+contract = module("armv7_hil_contract", "tools/qualification/armv7-barrier-hil-a-contract.py")
 
 HEADER = """ELF Header:
   Class:                             ELF32
@@ -126,7 +126,7 @@ class WorkflowSecurityTests(unittest.TestCase):
             ("jobs:\n", "jobs:\n  z2:\n    runs-on: self-hosted\n"),
             ("      - name: Declare exact qualification boundary",
              "      - run: ssh z2.local uptime\n      - name: Declare exact qualification boundary"),
-            ("bash scripts/armv7-barrier-hil-a1-hosted.sh", "echo bypass"),
+            ("bash tools/qualification/armv7-barrier-hil-a1-hosted.sh", "echo bypass"),
         )
         for old, new in changes:
             changed = self.main.replace(old, new, 1)
@@ -141,7 +141,7 @@ class WorkflowSecurityTests(unittest.TestCase):
             ("  pull_request:", "  workflow_dispatch:"),
             ("  pull_request:", "  pull_request:\n  push:"),
             ("persist-credentials: false", "persist-credentials: true"),
-            ("bash scripts/armv7-barrier-hil-a1-hosted.sh", "echo no build"),
+            ("bash tools/qualification/armv7-barrier-hil-a1-hosted.sh", "echo no build"),
             ("if-no-files-found: error", "if-no-files-found: warn"),
         )
         for old, new in changes:
@@ -160,7 +160,7 @@ class WorkflowSecurityTests(unittest.TestCase):
             ("--cap-drop=NET_RAW", "--cap-add=SYS_ADMIN"),
             ('test "$RUNNER_ENVIRONMENT" = github-hosted',
              'test "$RUNNER_ENVIRONMENT" = self-hosted'),
-            ("python3 /plasma/scripts/armv7-barrier-hil-a1.py build", "echo fake receipt"),
+            ("python3 /plasma/tools/qualification/armv7-barrier-hil-a1.py build", "echo fake receipt"),
         )
         for old, new in changes:
             changed = self.wrapper.replace(old, new, 1)

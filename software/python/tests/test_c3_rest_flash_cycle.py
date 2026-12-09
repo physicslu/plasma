@@ -48,6 +48,7 @@ from plasma_web import gateway as gateway_module
 from plasma_web.device_catalog import DeviceCatalogIntegrityError
 
 from .test_ppu_bundle_v3_packages_contract import ROOT
+from .ppu_control_plane_fixture import staged_control_plane
 
 sys.path.insert(0, str(ROOT / "scripts"))
 import ppu_site_adapter_abi5 as abi5  # noqa: E402
@@ -168,7 +169,7 @@ def test_not_ready_engine_refuses_every_session_explicitly(tmp_path):
 
 def test_service_python_is_the_running_interpreter_not_a_versioned_path():
     assert service.PYTHON == Path(sys.executable)
-    source = (ROOT / "scripts" / "ppu_site_worker_service.py").read_text()
+    source = (ROOT / "ps/runtime/ppu_site_worker_service.py").read_text()
     assert "/opt/plasma/python/" not in source and "plasma-swd-" not in source
     assert "EXPECTED_IMAGE" not in source
 
@@ -458,7 +459,7 @@ class Stack:
         self.manager = SiteManager(config)
         assert not hasattr(self.manager, "ic_support_resolver")
         self.package_runtime = PackageActionRuntime(
-            self.manager, control_plane=ROOT / "scripts", product_root=self.opf["product_root"],
+            self.manager, control_plane=staged_control_plane(), product_root=self.opf["product_root"],
             state_root=root / "package-state", owner_credential=None, spawner=None,
             python_executable=Path(sys.executable))
         self.server = PlasmaServer(config, self.manager)

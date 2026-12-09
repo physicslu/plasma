@@ -72,7 +72,7 @@ The evidence ZIP and vault **must** be outside the Git checkout. The vault key i
 ## 4. First run a read-only preflight
 
 ~~~bash
-python3 scripts/microchip-phase1-swpc-vault-handoff-v1.py \
+python3 catalog/tools/microchip-phase1-swpc-vault-handoff-v1.py \
   --artifact-dir /storage/plasma-evidence-staging/run-38535507957 \
   --vault-root /storage/plasma-evidence-vault \
   --restore-dir /storage/plasma-evidence-restore \
@@ -88,7 +88,7 @@ This stage does not create the vault key or copy any evidence into the vault. It
 Only after PRE-FLIGHT PASS and human review of the mounted drive, append **--apply** with a **new receipt path**:
 
 ~~~bash
-python3 scripts/microchip-phase1-swpc-vault-handoff-v1.py \
+python3 catalog/tools/microchip-phase1-swpc-vault-handoff-v1.py \
   --artifact-dir /storage/plasma-evidence-staging/run-38535507957 \
   --vault-root /storage/plasma-evidence-vault \
   --restore-dir /storage/plasma-evidence-restore \

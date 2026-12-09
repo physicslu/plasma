@@ -40,7 +40,7 @@ jobs:
           fetch-depth: 1
       - name: Cross-compile pinned Debian ARMv7 ELF and validate DMB SY
         shell: bash
-        run: bash scripts/armv7-barrier-hil-a1-hosted.sh
+        run: bash tools/qualification/armv7-barrier-hil-a1-hosted.sh
       - name: Upload A1 ELF, disassembly, SHA256 and receipt
         if: success()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

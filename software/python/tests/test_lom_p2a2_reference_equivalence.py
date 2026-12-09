@@ -1,8 +1,8 @@
 """LOM-P2A-2: every P2A-0 reference case against the REAL controller engine.
 
 The reference test module is compiled a second time with its ``m`` bound to
-``lom_p2a2_real_engine_shim`` (real ``scripts/ppu_controller.py`` + real
-``scripts/ppu_local_enrollment.py`` + real atomic files). Host-only; no SD
+``lom_p2a2_real_engine_shim`` (real ``ps/bootstrap/ppu_controller.py`` + real
+``ps/bootstrap/ppu_local_enrollment.py`` + real atomic files). Host-only; no SD
 card, network, PPU, FPGA or DUT.
 """
 from __future__ import annotations

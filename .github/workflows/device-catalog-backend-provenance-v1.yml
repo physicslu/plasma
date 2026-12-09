@@ -6,7 +6,7 @@ on:
       - '.github/workflows/device-catalog-backend-provenance-v1.yml'
       - 'software/python/plasma_web/backend_provenance.py'
       - 'software/python/tests/test_icpn_backend_provenance_v1.py'
-      - 'scripts/device-catalog-backend-provenance.py'
+      - 'catalog/tools/device-catalog-backend-provenance.py'
       - 'release/plasma-openocd-engine.json'
       - 'data/device-catalog/research/st-h5-c5-runtime-gap-v1.json'
       - 'data/device-catalog/research/ICPN_BACKEND_PROVENANCE_V1.md'
@@ -16,7 +16,7 @@ on:
       - '.github/workflows/device-catalog-backend-provenance-v1.yml'
       - 'software/python/plasma_web/backend_provenance.py'
       - 'software/python/tests/test_icpn_backend_provenance_v1.py'
-      - 'scripts/device-catalog-backend-provenance.py'
+      - 'catalog/tools/device-catalog-backend-provenance.py'
       - 'release/plasma-openocd-engine.json'
       - 'data/device-catalog/research/st-h5-c5-runtime-gap-v1.json'
       - 'data/device-catalog/research/ICPN_BACKEND_PROVENANCE_V1.md'
@@ -32,18 +32,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Validate current immutable Production Catalog
-        run: python3 scripts/ci/device-catalog-production-invariants.py
+        run: python3 catalog/tools/device-catalog-production-invariants.py
       - name: Verify provenance attribution, negative tests and content hashes
         env:
           PYTHONPATH: software/python:controller/storage/src
         run: |
           set -euo pipefail
           python3 -m unittest discover -s software/python/tests -p 'test_icpn_backend_provenance_v1.py' -v
-          python3 scripts/device-catalog-backend-provenance.py \
+          python3 catalog/tools/device-catalog-backend-provenance.py \
             --out-dir "$RUNNER_TEMP/icpn-backend-provenance"
-          python3 scripts/device-catalog-backend-provenance.py \
+          python3 catalog/tools/device-catalog-backend-provenance.py \
             --icpn STM32H503CBT6 > "$RUNNER_TEMP/icpn-backend-provenance/h5-example.json"
-          python3 scripts/device-catalog-backend-provenance.py \
+          python3 catalog/tools/device-catalog-backend-provenance.py \
             --icpn STM32F301C6T6 > "$RUNNER_TEMP/icpn-backend-provenance/f3-example.json"
           python3 - <<'PY'
           import hashlib

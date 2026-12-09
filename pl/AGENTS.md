@@ -102,9 +102,10 @@ Target verification layout:
 
 ```text
 pl/
-├── rtl/
-├── constraints/
-├── projects/
+├── rtl/              # shared RTL/IP (one copy for every platform)
+├── 7010/constraints/ # XC7Z010 platform (z7-lite) board profile
+├── 7020/constraints/ # XC7Z020 platform (PYNQ-Z2) XDC and board profile
+├── projects/         # shared parameterized Vivado projects
 ├── verification/
 │   ├── cocotb/
 │   ├── sva/

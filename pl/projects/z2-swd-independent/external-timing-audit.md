@@ -8,7 +8,7 @@ SWPC Path 2 operator-cli real Vivado 2026.1 run #40482166100, PR #1189 source cc
 - reports/methodology.rpt: six TIMING-18 Missing input or output delay Warnings, referenced to clk_fpga_0. They are missing *constraints*, not six observed negative slack violations.
 - reports/check_timing.rpt: no_input_delay (2) swdio_site1 and swdio_site2; no_output_delay (4) swclk_site1, swclk_site2, swdio_site1, swdio_site2. no_clock=0, unconstrained_internal_endpoints=0.
 - routed internal setup WNS +1.707ns / TNS 0; hold WHS +0.041ns / THS 0. These metrics do not establish external SWD timing.
-- constraints/pynq-z2/z2-swd-independent.xdc contains only four LOC/IOSTANDARD LVCMOS33 assignments. No off-chip timing or exceptions.
+- 7020/constraints/z2-swd-independent.xdc contains only four LOC/IOSTANDARD LVCMOS33 assignments. No off-chip timing or exceptions.
 
 ## First-principles constraint problem
 

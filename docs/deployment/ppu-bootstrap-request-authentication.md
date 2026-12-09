@@ -24,12 +24,12 @@ Anonymous reads (`/v1/health`, `/v1/status`, `/v1/assets`, `/v1/deployment`) rem
 
 | Consumer | Change |
 | --- | --- |
-| `scripts/ppu-bootstrap-service.py` | `_authenticate` replaces `_authorized`; `/v1/auth/challenge`; response MAC in `_json`; `security.request_authentication` in status |
+| `ps/bootstrap/ppu-bootstrap-service.py` | `_authenticate` replaces `_authorized`; `/v1/auth/challenge`; response MAC in `_json`; `security.request_authentication` in status |
 | `software/python/plasma_manager/bootstrap.py` | `BootstrapHttpClient` signs/verifies; `_authenticated` proves the paired device with a MACed status (no anonymous identity); `status()` reports `device_authenticated`; `token_for` → `credential_for` |
 | `software/python/plasma_manager/verified_bootstrap.py` | Pairing proof = one MACed status for the observed device (the zero-size upload probe is retired) |
 | `software/python/plasma_manager/client.py` | `relay(..., extra_response_headers=)` so only the Bootstrap client receives the proof header |
 | `scripts/ppu_deploy_api.py`, `scripts/ppu_path2_hardware_baseline.py` | SWPC CLI and Path 2 direct baseline sign/verify; transport returns response headers |
-| `scripts/ppu-bootstrap-installer.py`, `.github/workflows/ppu-bootstrap.yml` | ships/compiles `ppu_bootstrap_request_auth.py` |
+| `ps/bootstrap/ppu-bootstrap-installer.py`, `.github/workflows/ppu-bootstrap.yml` | ships/compiles `ppu_bootstrap_request_auth.py` |
 
 ## What this does not change or claim
 

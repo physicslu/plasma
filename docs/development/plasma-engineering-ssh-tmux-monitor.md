@@ -73,7 +73,7 @@ checkout is updated, log in as the trusted operator:
     ssh "${SWPC_OPERATOR}@${SWPC_HOST}"
     cd "${PLASMA_REPO:?set trusted checkout path}"
     # First use creates and attaches the operator-owned two-window session.
-    bash scripts/plasma-engineering-monitor.sh
+    bash tools/engineering/monitoring/plasma-engineering-monitor.sh
     # Subsequent uses (no window switching):
     tmux attach -t plasma-monitor
 
@@ -143,7 +143,7 @@ The launcher does not automatically retry or restart the Codex worker.
 
 If the viewer exited, inspect the error in that window first. After resolving
 the cause, close **only that diagnostic pane's shell** (for example with
-`exit`), then run `bash scripts/plasma-engineering-monitor.sh` from a
+`exit`), then run `bash tools/engineering/monitoring/plasma-engineering-monitor.sh` from a
 separate operator shell to recreate the missing viewer. An already-running
 Path 2 or Path 3 window is never replaced by the launcher; do not use
 `tmux kill-server`, do not kill other sessions, and do not mutate the

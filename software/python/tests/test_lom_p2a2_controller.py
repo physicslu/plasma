@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from . import lom_p2a2_real_engine_shim as shim
+from .ppu_control_plane_fixture import staged_control_plane
 
 controller = shim.controller
 proto = controller.proto
@@ -75,7 +76,7 @@ def test_x25519_matches_rfc7748_vectors():
 
 def test_manager_protocol_module_is_byte_identical_to_the_ppu_module():
     assert (ROOT / "controller/manager/src/plasma_manager/local_enrollment.py").read_bytes() == \
-        (ROOT / "scripts/ppu_local_enrollment.py").read_bytes()
+        (ROOT / "ps/bootstrap/ppu_local_enrollment.py").read_bytes()
 
 
 # --- PS-GPIO button entry ---------------------------------------------------------
@@ -256,12 +257,12 @@ def test_button_watcher_arms_through_the_engine_on_a_simulated_long_press(tmp_pa
 
 
 def test_shipped_z2_profile_is_valid_disabled_and_pin_free_engine():
-    raw_path = ROOT / "scripts/ppu-board-profiles/pynq-z2-enrollment-button.json"
+    raw_path = ROOT / "ps/bootstrap/ppu-board-profiles/pynq-z2-enrollment-button.json"
     profile = controller.ButtonProfile.load(raw_path, reader=lambda p: json.loads(p.read_text()))
     assert profile.enabled is False and profile.disabled_reason
     assert (profile.chip_label, profile.line, profile.active_low) == ("zynq_gpio", 12, True)
     assert (profile.debounce_ms, profile.hold_ms) == (50, 3000)
-    engine_source = (ROOT / "scripts/ppu_controller.py").read_text()
+    engine_source = (ROOT / "ps/bootstrap/ppu_controller.py").read_text()
     assert "MIO12" not in engine_source and '"zynq_gpio"' not in engine_source
 
 
@@ -270,7 +271,7 @@ def test_shipped_z2_profile_is_valid_disabled_and_pin_free_engine():
     {"gpio": {"chip_label": "zynq_gpio", "line": 12}}, {"schema": "x"}, {"unknown": 1},
 ])
 def test_invalid_button_profiles_are_rejected(change):
-    raw = json.loads((ROOT / "scripts/ppu-board-profiles/pynq-z2-enrollment-button.json").read_text())
+    raw = json.loads((ROOT / "ps/bootstrap/ppu-board-profiles/pynq-z2-enrollment-button.json").read_text())
     raw.update(change)
     with pytest.raises(ValueError):
         controller.ButtonProfile.load(Path("x"), reader=lambda _p: raw)
@@ -498,7 +499,7 @@ def test_factory_install_ships_the_engine_and_the_sd_boot_consume_unit(tmp_path)
     installer = shim._load("plasma_lom_p2a2_installer", "ppu-bootstrap-installer.py")
     paths = installer.InstallPaths(tmp_path / "opt/plasma/bootstrap", tmp_path / "var/lib/plasma-bootstrap",
                                    tmp_path / "etc/systemd/system/plasma-bootstrap.service")
-    receipt = installer.install_bootstrap(source_root=ROOT / "scripts", host="127.0.0.1", port=18081,
+    receipt = installer.install_bootstrap(source_root=staged_control_plane(), host="127.0.0.1", port=18081,
                                           python_executable="/usr/bin/python3", paths=paths)
     assert receipt["result"] == "PASS" and receipt["control_token_provisioned"] is False
     for name in ("ppu_controller.py", "ppu_local_enrollment.py", "ppu-enroll.py"):

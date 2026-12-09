@@ -109,7 +109,7 @@ def main():
             pass
         else:
             raise AssertionError("negative control accepted: " + field)
-    sys.path.insert(0, str(ROOT / "software/python"))
+    sys.path[:0] = [str(ROOT / path) for path in ("software/python", "controller/storage/src", "software/mock/src")]
     from plasma_web.programming_qualification import get_default_programming_qualification_registry
     registry = get_default_programming_qualification_registry()
     for row in rows:

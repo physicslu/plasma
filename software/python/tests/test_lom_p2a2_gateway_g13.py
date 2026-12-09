@@ -33,12 +33,13 @@ from plasma_manager.server import _MANAGED_POST_PATTERNS
 from plasma_manager.verified_bootstrap import VerifiedManagerBootstrapCoordinator
 from plasma_web import gateway_phase3
 from plasma_web.controller_admission import ControllerWriteAdmissionMixin
+from .ppu_control_plane_fixture import control_plane_or_script, staged_control_plane
 
 ROOT = Path(__file__).resolve().parents[3]
 
 
 def _load(name: str, file_name: str):
-    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / file_name)
+    spec = importlib.util.spec_from_file_location(name, control_plane_or_script(file_name))
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
     spec.loader.exec_module(module)
@@ -79,8 +80,8 @@ def lab(tmp_path: Path):
     paths = service.ServicePaths(
         product_root=tmp_path / "product", state_root=tmp_path / "state",
         machine_id_path=machine_id,
-        bootstrap_script=ROOT / "scripts" / "ppu-bootstrap.py",
-        kit_tool=ROOT / "scripts" / "ppu-bootstrap-kit.py",
+        bootstrap_script=staged_control_plane() / "ppu-bootstrap.py",
+        kit_tool=staged_control_plane() / "ppu-bootstrap-kit.py",
         admission_socket=tmp_path / "adm.sock",
         seal_dir=tmp_path / "seals", runtime_control_socket=tmp_path / "control.sock",
         reload_fence=tmp_path / "mmio.lock", button_profile=tmp_path / "no-profile.json",
@@ -365,7 +366,7 @@ def test_deployed_gateway_requires_an_explicit_admission_mode():
     assert gateway_phase3.Phase3PlasmaWebHandler.__mro__.index(ControllerWriteAdmissionMixin) == 1
     source = inspect.getsource(gateway_phase3._parser)
     assert "--controller-admission-socket" in source and "--host-lab-unauthenticated-writes" in source
-    core = (ROOT / "scripts/ppu-z2-installer.py").read_text()
+    core = (ROOT / "ps/utilities/install/ppu-z2-installer.py").read_text()
     assert re.search(r"--controller-admission-socket \{CONTROLLER_ADMISSION_SOCKET\}", core)
 
 

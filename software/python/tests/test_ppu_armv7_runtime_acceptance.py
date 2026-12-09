@@ -7,7 +7,7 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[3]
-SCRIPT = ROOT / "scripts" / "ppu-armv7-runtime-acceptance.py"
+SCRIPT = ROOT / "tools/qualification/ppu-armv7-runtime-acceptance.py"
 SPEC = importlib.util.spec_from_file_location("ppu_armv7_runtime_acceptance", SCRIPT)
 assert SPEC and SPEC.loader
 acceptance = importlib.util.module_from_spec(SPEC)

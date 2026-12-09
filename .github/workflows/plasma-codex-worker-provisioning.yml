@@ -3,14 +3,14 @@ name: PLASMA historical Codex worker provisioning contracts
 on:
   pull_request:
     paths:
-      - "scripts/plasma-codex-host-provision.sh"
+      - "tools/engineering/provisioning/plasma-codex-host-provision.sh"
       - "tools/engineering/provisioning/plasma-codex-host-provision.sh"
       - "tools/engineering/provisioning/plasma-codex-worker-readiness.py"
       - ".github/workflows/plasma-codex-worker-provisioning.yml"
   push:
     branches: [main]
     paths:
-      - "scripts/plasma-codex-host-provision.sh"
+      - "tools/engineering/provisioning/plasma-codex-host-provision.sh"
       - "tools/engineering/provisioning/plasma-codex-host-provision.sh"
       - "tools/engineering/provisioning/plasma-codex-worker-readiness.py"
       - ".github/workflows/plasma-codex-worker-provisioning.yml"
@@ -29,8 +29,8 @@ jobs:
       - name: Shell syntax and harmless help contract
         run: |
           set -euo pipefail
-          bash -n scripts/plasma-codex-host-provision.sh
-          bash scripts/plasma-codex-host-provision.sh --help
+          bash -n tools/engineering/provisioning/plasma-codex-host-provision.sh
+          bash tools/engineering/provisioning/plasma-codex-host-provision.sh --help
       - name: Python source and isolated unit probes
         run: |
           python3 -m py_compile tools/engineering/provisioning/plasma-codex-worker-readiness.py

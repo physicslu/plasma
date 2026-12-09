@@ -42,7 +42,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq tcl
       - name: Ensure immutable Production baseline
-        run: python scripts/ci/device-catalog-production-invariants.py
+        run: python catalog/tools/device-catalog-production-invariants.py
       - name: Check 172 exact C5 source-only candidates and 139/33 DFP split
         run: python -m unittest discover -s software/python/tests -p 'test_c5_host_loader_guard_v1.py' -v
       - name: Test three isolated Tcl array lookups without OpenOCD

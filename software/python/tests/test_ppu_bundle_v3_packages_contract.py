@@ -19,6 +19,7 @@ from types import SimpleNamespace
 from .test_ppu_package_receive_admission_pr1 import loopback  # noqa: F401
 from .test_ppu_package_receive_admission_pr1 import client
 from .ppu_fpga_qualification_fixture import synthetic_image
+from .ppu_control_plane_fixture import control_plane_or_script
 
 ROOT = Path(__file__).resolve().parents[3]
 SOURCE = "a" * 40
@@ -26,7 +27,7 @@ TARGET = {"platform": "linux-armv7", "board": "pynq-z2", "fpga_part": "xc7z020cl
 
 
 def load(name, filename):
-    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / filename)
+    spec = importlib.util.spec_from_file_location(name, control_plane_or_script(filename))
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module

@@ -45,7 +45,7 @@ jobs:
       - name: Install canonical Python runtime dependencies
         run: python -m pip install -e software/python
       - name: Confirm canonical Production exact ICPNs remain unchanged
-        run: python scripts/ci/device-catalog-production-invariants.py
+        run: python catalog/tools/device-catalog-production-invariants.py
       - name: Audit all existing ICPN OpenOCD source provenance
         env:
           PYTHONPATH: software/python
