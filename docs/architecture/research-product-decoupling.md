@@ -92,9 +92,12 @@ workflows.
 ## Source migration mapping
 
 Module identities are replaced, not aliased: no compatibility module remains at
-an old path. No evidence/history file references an old module path.
+an old path. Frozen research evidence that names an old source path
+(`data/device-catalog/research/NXP_277_GAP_AND_212_PROFILE_V6.md`,
+`data/ic-support/research/stm32l0-qualification-candidates-v1.json`) is historical
+provenance and is not rewritten.
 
-| Old path | New path | Old → new module | Import consumers | Evidence/history refs to old path (kept) |
+| Old path | New path | Old → new module | Import consumers | Refs in docs/evidence, data, handover |
 |---|---|---|---|---|
 | `software/python/plasma_core/ic_support.py` | `catalog/research/ic_support.py` | `plasma_core.ic_support` → `catalog.research.ic_support` | 7 | 0 |
 | `software/python/plasma_core/manufacturer_device_basic.py` | `catalog/research/manufacturer_device_basic.py` | `plasma_core.manufacturer_device_basic` → `catalog.research.manufacturer_device_basic` | 2 | 0 |
