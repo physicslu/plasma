@@ -90,6 +90,23 @@ class TestNxpLpc111xL1Admission(unittest.TestCase):
         self.assertEqual(sum(counts.values()), 47)
         self.assertEqual({g["flash_kib"]: g["sectors"] for g in review["geometry"]}, {4: 1, 8: 2, 16: 4, 24: 6, 32: 8})
 
+    def test_recalibrated_review_official_id_crosswalk(self):
+        review = json.loads((RESEARCH / "nxp-lpc111x-47-l2-review-v2.json").read_bytes())
+        original = json.loads((RESEARCH / "nxp-lpc111x-81-l1-source-review-v1.json").read_bytes())
+        expected = {r["icpn"]: r for r in original["rows"] if not any(i.startswith("0x000") for i in r["part_ids"])}
+        self.assertEqual(len(review["rows"]), 47)
+        self.assertEqual({r["icpn"] for r in review["rows"]}, set(expected))
+        self.assertEqual(sum(r["official_id_match"] for r in review["rows"]), 46)
+        self.assertEqual(review["promoted"], 0)
+        self.assertFalse(review["execution_authorized"])
+        self.assertFalse(review["physical_programming_qualified"])
+        registry = get_default_programming_qualification_registry()
+        for row in review["rows"]:
+            self.assertEqual(row["part_ids"], expected[row["icpn"]]["part_ids"])
+            self.assertEqual(row["official_id_match"], row["official_register_part_ids"] == row["part_ids"])
+            self.assertTrue(row["l2_gaps"])
+            self.assertEqual(registry.describe("NXP", row["icpn"])["catalog_level"], 1)
+
     def test_manifest_hashes_the_published_exact_source(self):
         source = RESEARCH / "nxp-lpc111x-81-commercial-l1-v1.csv"
         raw = source.read_bytes()
