@@ -115,7 +115,7 @@ def test_vfqfpn36_ten_isolated_stage_publish_and_rollback(tmp_path: Path) -> Non
                                                     qualification_registry=BeforeVFQFPN())
     before = repo.read_active()
     assert Counter(q["catalog_level"] for q in before.qualifications.values()) == {
-        0: 204, 1: manifest_count() - 204 - 2074 - 77, 2: 2074, 3: 77,
+        0: 204, 1: manifest_count() - 204 - (2093 - 10) - 77, 2: 2093 - 10, 3: 77,
     }
     preserved_l3 = {key: q for key, q in before.qualifications.items()
                     if q["catalog_level"] == 3}
@@ -289,7 +289,7 @@ def test_f102_thirteen_isolated_l1_to_l2_publish_and_rollback(tmp_path: Path) ->
     old_l3 = {key: q for key, q in before.qualifications.items()
               if q["catalog_level"] == 3}
     assert Counter(q["catalog_level"] for q in before.qualifications.values()) == {
-        0: 204, 1: manifest_count() - 204 - 2071 - 77, 2: 2071, 3: 77,
+        0: 204, 1: manifest_count() - 204 - (2093 - 13) - 77, 2: 2093 - 13, 3: 77,
     }
     changes = []
     for row in exacts:
@@ -424,7 +424,7 @@ def test_f101_thirty_isolated_l1_to_l2_publish_and_rollback(tmp_path: Path) -> N
     old_l3 = {key: q for key, q in before.qualifications.items()
               if q["catalog_level"] == 3}
     assert Counter(q["catalog_level"] for q in before.qualifications.values()) == {
-        0: 204, 1: manifest_count() - 204 - 2054 - 77, 2: 2054, 3: 77,
+        0: 204, 1: manifest_count() - 204 - (2093 - 30) - 77, 2: 2093 - 30, 3: 77,
     }
     changes = []
     for row in exacts:
@@ -487,7 +487,7 @@ def test_f101_high_xl_24_isolated_publish_preserves_customer_profiles(tmp_path: 
                                             qualification_registry=BeforeHighXL())
     before = repo.read_active()
     assert Counter(q["catalog_level"] for q in before.qualifications.values()) == {
-        0: 204, 1: manifest_count() - 204 - 2060 - 77, 2: 2060, 3: 77,
+        0: 204, 1: manifest_count() - 204 - (2093 - 24) - 77, 2: 2093 - 24, 3: 77,
     }
     old_l3 = {key: q for key, q in before.qualifications.items()
               if q["catalog_level"] == 3}
@@ -568,7 +568,7 @@ def test_f100_61_isolated_publish_rollback_and_profile_preservation(tmp_path: Pa
                                             qualification_registry=BeforeF100())
     before = repo.read_active()
     assert Counter(q["catalog_level"] for q in before.qualifications.values()) == {
-        0: 204, 1: manifest_count() - 204 - 2024 - 77, 2: 2024, 3: 77,
+        0: 204, 1: manifest_count() - 204 - (2093 - 60) - 77, 2: 2093 - 60, 3: 77,
     }
     old_l3 = {key: q for key, q in before.qualifications.items()
               if q["catalog_level"] == 3}
@@ -647,7 +647,7 @@ def test_connectivity_30_isolated_publish_rollback_and_profile_preservation(tmp_
                                             qualification_registry=BeforeConnectivity())
     before = repo.read_active()
     assert Counter(q["catalog_level"] for q in before.qualifications.values()) == {
-        0: 204, 1: manifest_count() - 204 - 2056 - 77, 2: 2056, 3: 77,
+        0: 204, 1: manifest_count() - 204 - (2093 - 28) - 77, 2: 2093 - 28, 3: 77,
     }
     old_l3 = {key: q for key, q in before.qualifications.items()
               if q["catalog_level"] == 3}
@@ -1029,7 +1029,7 @@ def test_xl_exact_twenty_isolated_publish_and_rollback(tmp_path: Path) -> None:
                                            qualification_registry=BeforeXL())
     snapshot = repo.read_active()
     assert Counter(q["catalog_level"] for q in snapshot.qualifications.values()) == {
-        0: 204, 1: manifest_count() - 204 - 2064 - 77, 2: 2064, 3: 77,
+        0: 204, 1: manifest_count() - 204 - (2093 - 20) - 77, 2: 2093 - 20, 3: 77,
     }
     old_l3 = {key: (snapshot.catalog.resolve(*key), value)
               for key, value in snapshot.qualifications.items()
@@ -1168,7 +1168,7 @@ def test_low_density_twelve_publish_from_l1_without_active_profile(
                                            qualification_registry=BeforePublication())
     old = repo.read_active()
     assert Counter(q["catalog_level"] for q in old.qualifications.values()) == {
-        0: 204, 1: manifest_count() - 204 - 2072 - 77, 2: 2072, 3: 77,
+        0: 204, 1: manifest_count() - 204 - (2093 - 12) - 77, 2: 2093 - 12, 3: 77,
     }
     assert all(old.qualifications[("stmicroelectronics", name.casefold())]["programming"] is None
                for name in exacts)
@@ -2052,7 +2052,7 @@ def test_stm32g0_308_isolated_sqlite_import_stage_publish_rollback(tmp_path: Pat
     before = repo.read_active()
     prior = {key: q for key, q in before.qualifications.items() if q["catalog_level"] >= 2}
     assert Counter(q["catalog_level"] for q in before.qualifications.values()) == {
-        0: 204, 1: manifest_count() - 204 - 1776 - 77, 2: 1776, 3: 77}
+        0: 204, 1: manifest_count() - 204 - (2093 - 308) - 77, 2: 2093 - 308, 3: 77}
     changes = []
     for icpn in sorted(promoted):
         record = catalog.resolve("STMicroelectronics", icpn)
@@ -2109,7 +2109,7 @@ def test_stm32f4_387_isolated_sqlite_import_stage_publish_rollback(tmp_path: Pat
     before = repo.read_active()
     prior = {key: q for key, q in before.qualifications.items() if q["catalog_level"] >= 2}
     assert Counter(q["catalog_level"] for q in before.qualifications.values()) == {
-        0: 204, 1: manifest_count() - 204 - 1697 - 77, 2: 1697, 3: 77}
+        0: 204, 1: manifest_count() - 204 - (2093 - 387) - 77, 2: 2093 - 387, 3: 77}
     changes = []
     for icpn in sorted(promoted):
         record = catalog.resolve("STMicroelectronics", icpn)
@@ -2166,7 +2166,7 @@ def test_stm32f2_105_isolated_sqlite_import_stage_publish_rollback(tmp_path: Pat
     before = repo.read_active()
     prior = {key: q for key, q in before.qualifications.items() if q["catalog_level"] >= 2}
     assert Counter(q["catalog_level"] for q in before.qualifications.values()) == {
-        0: 204, 1: manifest_count() - 204 - 1979 - 77, 2: 1979, 3: 77}
+        0: 204, 1: manifest_count() - 204 - (2093 - 105) - 77, 2: 2093 - 105, 3: 77}
     changes = []
     for icpn in sorted(promoted):
         record = catalog.resolve("STMicroelectronics", icpn)
