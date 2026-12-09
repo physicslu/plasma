@@ -7,6 +7,7 @@ import json
 import sqlite3
 import hashlib
 import threading
+from contextlib import closing
 from dataclasses import asdict, replace
 from pathlib import Path
 from unittest.mock import patch
@@ -256,10 +257,31 @@ def _install(repo, product, tmp_path: Path) -> str:
                                             actor="installer")
 
 
-def _publisher_fixture(tmp_path: Path):
-    repo = CatalogEngineeringRepository(tmp_path / "published.sqlite3")
+@pytest.fixture(scope="module")
+def publisher_baseline(tmp_path_factory):
+    """Import the canonical qualified Engineering Catalog once per module."""
+    path = tmp_path_factory.mktemp("publisher-baseline") / "baseline.sqlite3"
+    repo = CatalogEngineeringRepository(path)
     registry = get_default_programming_qualification_registry()
-    initial = repo.import_verified_manifest(default_catalog_manifest_path(), qualification_registry=registry)
+    revision = repo.import_verified_manifest(default_catalog_manifest_path(), qualification_registry=registry)
+    return path, revision
+
+
+def _clone_publisher_baseline(baseline: Path, destination: Path) -> None:
+    """Copy committed pages, including WAL contents, into an independent database."""
+    assert not destination.exists()
+    with closing(sqlite3.connect(baseline.resolve().as_uri() + "?mode=ro", uri=True)) as source:
+        with closing(sqlite3.connect(destination)) as target:
+            source.backup(target)
+
+
+@pytest.fixture
+def publisher_fixture(tmp_path: Path, publisher_baseline):
+    baseline, initial = publisher_baseline
+    path = tmp_path / "published.sqlite3"
+    _clone_publisher_baseline(baseline, path)
+    repo = CatalogEngineeringRepository(path)
+    registry = get_default_programming_qualification_registry()
     source = get_default_device_catalog()
     st = next(row for row in source.records if row.identifier == "STM32F103C8T6")
     candidate = next(row for row in source.records
@@ -272,6 +294,23 @@ def _publisher_fixture(tmp_path: Path):
     l1 = registry.describe(candidate.vendor, candidate.identifier).copy()
     l1["route_evidence"] = "https://example.test/official/exact-and-route"
     return repo, initial, record, l1, registry.describe(st.vendor, st.identifier)
+
+
+def test_publisher_baseline_clones_are_independent(tmp_path: Path, publisher_baseline) -> None:
+    baseline, revision = publisher_baseline
+    first = tmp_path / "first.sqlite3"
+    second = tmp_path / "second.sqlite3"
+    _clone_publisher_baseline(baseline, first)
+    with closing(sqlite3.connect(first)) as conn:
+        with conn:
+            conn.execute("PRAGMA user_version = 999")
+    _clone_publisher_baseline(baseline, second)
+    with closing(sqlite3.connect(baseline.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+        original_version = conn.execute("PRAGMA user_version").fetchone()[0]
+    assert original_version != 999
+    with closing(sqlite3.connect(second)) as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == original_version
+    assert CatalogEngineeringRepository(second).read_active().revision_sha256 == revision
 
 
 def _reviewed_l2_packet(record, l2, evidence_path: Path) -> None:
@@ -747,8 +786,8 @@ def test_connectivity_30_isolated_publish_rollback_and_profile_preservation(tmp_
     assert repo.get_local_profile("controller-a", "STMicroelectronics", "STM32F105R8T6") == controller_profile
 
 
-def test_data_only_publish_l1_search_rollback_and_audit(tmp_path: Path, monkeypatch) -> None:
-    repo, initial, record, l1, _ = _publisher_fixture(tmp_path)
+def test_data_only_publish_l1_search_rollback_and_audit(publisher_fixture, tmp_path: Path, monkeypatch) -> None:
+    repo, initial, record, l1, _ = publisher_fixture
     _observe_product(repo, tmp_path, monkeypatch)
     assert selector.search_response("q=STM32F103C8T6-TEST-EXACT")[1]["total_count"] == 0
     stage = repo.stage_revision([{"record": asdict(record), "qualification": l1}], actor="catalog-owner")
@@ -775,8 +814,8 @@ def test_data_only_publish_l1_search_rollback_and_audit(tmp_path: Path, monkeypa
     assert actions == ["STAGE", "PUBLISH", "ROLLBACK"]
 
 
-def test_l1_to_l2_requires_evidence_and_known_provider_profile(tmp_path: Path, monkeypatch) -> None:
-    repo, initial, record, l1, supported = _publisher_fixture(tmp_path)
+def test_l1_to_l2_requires_evidence_and_known_provider_profile(publisher_fixture, tmp_path: Path, monkeypatch) -> None:
+    repo, initial, record, l1, supported = publisher_fixture
     baseline_l3 = {key for key, q in repo.read_active().qualifications.items()
                    if q["catalog_level"] == 3}
     repo.publish_staged(repo.stage_revision([{"record": asdict(record), "qualification": l1}], actor="owner"), actor="owner")
@@ -1489,8 +1528,8 @@ def test_official_exact_source_requires_manufacturer_https_and_bounded_redirect(
         CatalogEngineeringRepository._fetch_official_exact_source(url)
 
 
-def test_rejected_publication_keeps_active_and_local_namespace_isolated(tmp_path: Path) -> None:
-    repo, initial, record, l1, supported = _publisher_fixture(tmp_path)
+def test_rejected_publication_keeps_active_and_local_namespace_isolated(publisher_fixture, tmp_path: Path) -> None:
+    repo, initial, record, l1, supported = publisher_fixture
     duplicate = [{"record": asdict(record), "qualification": l1}] * 2
     with pytest.raises(DeviceCatalogIntegrityError, match="duplicate"):
         repo.stage_revision(duplicate, actor="owner")
@@ -1524,8 +1563,8 @@ def test_rejected_publication_keeps_active_and_local_namespace_isolated(tmp_path
     assert repo.read_active().revision_sha256 == initial
 
 
-def test_readers_observe_complete_revision_during_publish(tmp_path: Path) -> None:
-    repo, initial, record, l1, _ = _publisher_fixture(tmp_path)
+def test_readers_observe_complete_revision_during_publish(publisher_fixture, tmp_path: Path) -> None:
+    repo, initial, record, l1, _ = publisher_fixture
     stage = repo.stage_revision([{"record": asdict(record), "qualification": l1}], actor="owner")
     observed: list[tuple[str, int]] = []
     failures: list[Exception] = []
@@ -1547,10 +1586,10 @@ def test_readers_observe_complete_revision_during_publish(tmp_path: Path) -> Non
 
 
 def test_customer_and_official_same_exact_icpn_coexist_across_publish_rollback(
-    tmp_path: Path, monkeypatch,
+    publisher_fixture, tmp_path: Path, monkeypatch,
 ) -> None:
     """Official and LOCAL are independent namespaces, not identity conflicts."""
-    repo, _, future_official_record, l1, _ = _publisher_fixture(tmp_path)
+    repo, _, future_official_record, l1, _ = publisher_fixture
     product, initial = _controller(repo, tmp_path, monkeypatch)
     entries = [
         {"record": {"vendor": "LocalVendor", "identifier": "CUSTOM-A"},
@@ -1613,9 +1652,9 @@ def test_customer_and_official_same_exact_icpn_coexist_across_publish_rollback(
 
 
 def test_customer_profile_links_to_existing_official_ic_without_identity_or_qualification_change(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    publisher_fixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    repo, _, _, _, _ = _publisher_fixture(tmp_path)
+    repo, _, _, _, _ = publisher_fixture
     product, initial = _controller(repo, tmp_path, monkeypatch)
     official = product.read_active().catalog.resolve("STMicroelectronics", "STM32F103C8T6")
     assert official is not None
@@ -1686,9 +1725,9 @@ def test_customer_profile_links_to_existing_official_ic_without_identity_or_qual
 
 
 def test_link_does_not_allow_nonofficial_ic_and_survives_official_rollback(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    publisher_fixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    repo, _, future, l1, _ = _publisher_fixture(tmp_path)
+    repo, _, future, l1, _ = publisher_fixture
     product, initial = _controller(repo, tmp_path, monkeypatch)
     customer = {
         "record": {"vendor": future.vendor, "identifier": future.identifier,
@@ -1728,8 +1767,8 @@ def test_link_does_not_allow_nonofficial_ic_and_survives_official_rollback(
     assert product.linked_customer_profiles()[0]["profile"] == preserved["profile"]
 
 
-def test_management_local_batch_atomic_preview_and_selector_refresh(tmp_path: Path, monkeypatch) -> None:
-    repo, engineering_initial, official_record, l1, _ = _publisher_fixture(tmp_path)
+def test_management_local_batch_atomic_preview_and_selector_refresh(publisher_fixture, tmp_path: Path, monkeypatch) -> None:
+    repo, engineering_initial, official_record, l1, _ = publisher_fixture
     product, initial = _controller(repo, tmp_path, monkeypatch)
     entry = {"record": {"vendor": "LocalVendor", "identifier": "LOCAL123", "family": "Demo", "package": "QFN", "flash_size": "64 KB"},
              "profile": {"profile_id": "custom-v1", "operations": ["erase", "program"]}}
@@ -1774,8 +1813,8 @@ def test_management_local_batch_atomic_preview_and_selector_refresh(tmp_path: Pa
     assert product.read_active().revision_sha256 == initial
 
 @pytest.mark.parametrize("mutation", ["payload", "actor", "parent"])
-def test_staged_approval_binding_rejects_substitution(tmp_path: Path, mutation: str) -> None:
-    repo, initial, record, l1, _ = _publisher_fixture(tmp_path)
+def test_staged_approval_binding_rejects_substitution(publisher_fixture, tmp_path: Path, mutation: str) -> None:
+    repo, initial, record, l1, _ = publisher_fixture
     changes = [{"record": asdict(record), "qualification": l1}]
     stage = repo.stage_revision(changes, actor="owner")
     assert repo.stage_revision(changes, actor="owner") == stage
@@ -1804,8 +1843,8 @@ def test_staged_approval_binding_rejects_substitution(tmp_path: Path, mutation: 
         assert conn.execute("SELECT count(*) FROM catalog_audit_events WHERE action='PUBLISH'").fetchone()[0] == count
 
 
-def test_stage_identity_is_bound_to_actor_and_parent(tmp_path: Path) -> None:
-    repo, initial, record, l1, _ = _publisher_fixture(tmp_path)
+def test_stage_identity_is_bound_to_actor_and_parent(publisher_fixture, tmp_path: Path) -> None:
+    repo, initial, record, l1, _ = publisher_fixture
     changes = [{"record": asdict(record), "qualification": l1}]
     owner_stage = repo.stage_revision(changes, actor="owner")
     other_stage = repo.stage_revision(changes, actor="other")
@@ -1978,8 +2017,8 @@ def test_product_export_rejects_noncanonical_unpublished_qualification(tmp_path:
         repo.export_product_snapshot(target, expected_source_revision=revision, actor="owner")
     assert not target.exists()
 
-def test_current_product_update_rollback_and_profile_recovery(tmp_path: Path, monkeypatch) -> None:
-    engineering, initial, record, l1, _ = _publisher_fixture(tmp_path)
+def test_current_product_update_rollback_and_profile_recovery(publisher_fixture, tmp_path: Path, monkeypatch) -> None:
+    engineering, initial, record, l1, _ = publisher_fixture
     product = CatalogEngineeringRepository(tmp_path / "product.sqlite3")
     old = engineering.export_product_snapshot(product.path, expected_source_revision=initial, actor="owner")
     stage = engineering.stage_revision([{"record": asdict(record), "qualification": l1}], actor="owner")
