@@ -125,6 +125,82 @@ def plan(base, head, root=ROOT):
         return {"mode": "all", "reason": str(exc), "staging": list(FAMILIES)}
 
 
+# CIDA-C: reviewed read-only cohort tests. Their setUpClass and assertions
+# bind to one exact NXP family plus its literal public-search query. Other
+# modules, including aggregate NXP, Publisher and Product contracts, are
+# never excluded by this map. A changed test/module/evidence file is not
+# assumed to be family-local.
+NXP_SELECTOR_COHORTS = (
+    "K10", "S12G", "S12P", "S12XE", "S12XS",
+    "MPC5602B", "MPC5602D", "MPC5603B", "MPC5604B", "MPC5604C",
+    "MPC5605BK", "MPC5606BK", "MPC5607B", "MPC5746C", "MPC5748G",
+)
+
+
+def research_pytest_plan(base, head, root=ROOT):
+    """Narrow only exact, existing, canonical CSV changes with proven isolation.
+
+    Use the existing descriptor/path planner. All shared code, evidence,
+    unknown paths, deleted/renamed sources and manual runs retain all tests.
+    The full Product suite, global Research tests and Publisher validation
+    remain independent of these exclusions.
+    """
+    import csv
+    import io
+    try:
+        result = plan(base, head, root)
+        if result["mode"] != "scoped" or not result.get("affected"):
+            raise ValueError("no resolved family delta")
+        before = descriptors(json.loads(git("show", base + ":" + MANIFEST, cwd=root)))
+        after = descriptors(json.loads(git("show", head + ":" + MANIFEST, cwd=root)))
+        changed = git("diff", "--name-only", "--no-renames", base, head, cwd=root).splitlines()
+        # Initially accept only in-place, descriptor-bound CSV edits.
+        # New/deleted/renamed families and changed evidence/code need full review.
+        if set(before) != set(after):
+            raise ValueError("family inventory changed")
+        affected = {tuple(key) for key in result["affected"]}
+        allowed = {MANIFEST}
+        changed_rows = []
+        for key in affected:
+            old_path, old_descriptor = before[key]
+            new_path, new_descriptor = after[key]
+            if old_path != new_path or not new_path.endswith(".csv"):
+                raise ValueError("source moved or non-CSV")
+            if old_descriptor == new_descriptor or new_path not in changed:
+                raise ValueError("delta not bound to updated descriptor and source")
+            allowed.add(new_path)
+            for revision in (base, head):
+                raw = git("show", revision + ":" + new_path, cwd=root)
+                reader = csv.DictReader(io.StringIO(raw))
+                fields = ("manufacturer", "family", "icpn", "series", "base_device", "package")
+                if not set(fields).issubset(reader.fieldnames or ()):
+                    raise ValueError("unrecognized source schema")
+                for row in reader:
+                    if (row.get("manufacturer"), row.get("family")) != key:
+                        raise ValueError("source row does not match family descriptor")
+                    # Conservative token superset of the Selector's query fields.
+                    changed_rows.append(" ".join((row.get(f) or "").casefold() for f in fields))
+        if set(changed) != allowed or MANIFEST not in changed:
+            raise ValueError("shared or unreviewed input changed")
+        # Restrict exclusions to NXP cohorts with an exact family contract.
+        # Even an unrelated family can alter the broad public query if its
+        # identity/taxonomy contains the same tokens. Keep that cohort in this case.
+        ignored = []
+        for family in NXP_SELECTOR_COHORTS:
+            if ("NXP", family) in affected:
+                continue
+            tokens = ("nxp", family.casefold())
+            if any(all(t in row for t in tokens) for row in changed_rows):
+                continue
+            test = "catalog/tests/test_nxp_" + family.lower() + "_l1_admission.py"
+            if not (root / test).is_file():
+                raise ValueError("reviewed test missing: " + test)
+            ignored.append(test)
+        return {"mode": "scoped", "affected": result["affected"], "ignore": ignored}
+    except (ValueError, KeyError, TypeError, AttributeError, OSError, subprocess.CalledProcessError) as exc:
+        return {"mode": "all", "reason": str(exc), "ignore": []}
+
+
 def self_test():
     import copy
     m = json.loads((ROOT / MANIFEST).read_text())
@@ -276,7 +352,7 @@ def parity(base):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=("plan", "self-test", "parity"))
+    parser.add_argument("mode", choices=("plan", "self-test", "parity", "research-pytest"))
     parser.add_argument("--base", default="")
     parser.add_argument("--head", default="")
     args = parser.parse_args()
@@ -284,6 +360,11 @@ if __name__ == "__main__":
         self_test()
     elif args.mode == "parity":
         parity(args.base)
+    elif args.mode == "research-pytest":
+        result = research_pytest_plan(args.base, args.head)
+        print("CATALOG_RESEARCH_PYTEST_PLAN " + json.dumps(result, sort_keys=True), file=sys.stderr)
+        subprocess.run([sys.executable, "-m", "pytest", "-q", "catalog/tests", "--durations=30",
+                        *("--ignore=" + path for path in result["ignore"])], cwd=ROOT, check=True)
     else:
         result = plan(args.base, args.head)
         print(json.dumps(result, sort_keys=True), file=sys.stderr)
