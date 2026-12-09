@@ -88,7 +88,7 @@ def _require(condition: bool, reason: str) -> None:
 # Bounded STM32L4 exact source-only adapter. Keep in this existing Catalog-only
 # module while CBO ownership work is separate; no new packaging boundary.
 _L4_PACKET = "data/ic-support/research/stm32l4-qualification-candidates-v1.json"
-_L4_PACKET_BLOB = "14d27bf7e89e30891dbb2a33d80b3d5ef066bb91"
+_L4_PACKET_BLOB = "e53331767b7353d2c1e30a6bf890a49a0fe5b758"
 _L4_CATALOG = "data/device-catalog/research/stm32l4-commercial-icpn.csv"
 _L4_ENGINE = "release/plasma-openocd-engine.json"
 _L4_ARTIFACTS = "release/plasma-openocd-engine-artifacts.json"
@@ -118,8 +118,8 @@ class _Stm32L4QualificationProvider:
                  and packet["pinned_engine"] == {"source_commit": _L4_SOURCE,
                      "target_config": _L4_CFG, "flash_driver": "stm32l4x"}
                  and packet["reviewed_operation_scope"] == ["probe", "erase", "program", "read", "verify"]
-                 and packet["l2_disposition"]["total_supported"] == 187
-                 and packet["l2_disposition"]["total_retained_l1"] == 262, "STM32L4 review boundary")
+                 and packet["l2_disposition"]["total_supported"] == 196
+                 and packet["l2_disposition"]["total_retained_l1"] == 253, "STM32L4 review boundary")
         engine = load(_L4_ENGINE, packet["engine_input_locks"]["manifest_blob_sha1"])["upstream"]
         artifact = load(_L4_ARTIFACTS, packet["engine_input_locks"]["artifact_pins_blob_sha1"])["artifacts"]
         _require(engine["commit"] == _L4_SOURCE and engine["version"] == "0.12.0+dev"
@@ -176,7 +176,10 @@ class _Stm32L4QualificationProvider:
             _require(len(e["pin_xml_candidates"]) == 1
                      and re.fullmatch(pattern.replace("x", "[0-9]") + "(?:TR)?", icpn)
                      and pin["git_blob_sha1"] == x["git_blob_sha1"] and pin["die"] == "DIE" + devid[2:]
-                     and pin["package"] == e["package"] + str(e["pin_count"])
+                     and (pin["package"] == e["package"] + str(e["pin_count"])
+                          or (icpn == "STM32L443CCF6TR" and e["package"] == "Thin WLCSP"
+                              and e["pin_count"] == 49 and pin["package"] == "WLCSP49"
+                              and x["path"] == "mcu/STM32L443CCFx.xml"))
                      and size // 1024 in pin["flash_kib"]
                      and pin["PA13"]["debug_signal_observed"] and pin["PA14"]["debug_signal_observed"]
                      and pin["PA13"]["position"] != pin["PA14"]["position"]
@@ -210,7 +213,7 @@ class _Stm32L4QualificationProvider:
                          "program_granularity_bytes": 8, "bank_organization": "single"},
                      "STM32L4 programming/geometry profile drift: " + icpn)
             self._entries[(_L4_VENDOR, icpn)] = (e, data, geom)
-        _require(len(self._entries) == 187, "STM32L4 exact reviewed count drift")
+        _require(len(self._entries) == 196, "STM32L4 exact reviewed count drift")
         self._provider = {"provider_id": "plasma-openocd", "version": engine["version"],
                           "source_commit": _L4_SOURCE, "runtime_id": artifact["x86_64"]["engine_id"],
                           "target_config": _L4_CFG, "flash_driver": "stm32l4x"}
