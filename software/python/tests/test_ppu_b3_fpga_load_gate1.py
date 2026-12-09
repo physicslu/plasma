@@ -949,11 +949,17 @@ def test_fpga_resolve_execute_without_a_switch_plan_is_refused(tmp_path):
     ("fpga_load_denied", "failed", "b3_runtime_quiesce_denied"),
     ("fpga_identity_failed", "failed", "b3_fpga_identity_failed"),
     ("recovery_required", "recovery_required", "fpga_resolve_outcome_unreconciled"),
-    (None, "recovery_required", "fpga_resolve_outcome_unreconciled"),
+    # Review P1: exited before journaling ``received`` -> PL provably untouched.
+    (None, "failed", "fpga_resolve_not_executed"),
+    # A timeout/unknown exit is never a proof, even with an unchanged journal.
+    ("timeout", "recovery_required", "fpga_resolve_outcome_unreconciled"),
 ])
 def test_fpga_resolve_worker_classifies_failures_from_the_coordinator_journal(
         tmp_path, journal_state, api_state, error_code):
     def failing(paths, request):
+        if journal_state == "timeout":
+            import subprocess
+            raise subprocess.TimeoutExpired("resolve-fpga", 900)
         if journal_state is not None:
             coordinator_journal(paths, request, journal_state, error_code=error_code)
         raise bootstrap.BootstrapServiceError("FPGA_RESOLVE_SUBPROCESS_FAILED")
@@ -964,7 +970,9 @@ def test_fpga_resolve_worker_classifies_failures_from_the_coordinator_journal(
     srv.deployment_thread.join(timeout=10)
     record = bootstrap._deployment_api_record(paths)
     assert record["state"] == api_state and record["error_code"] == error_code
-    if api_state == "failed":
+    if error_code == "fpga_resolve_not_executed":
+        assert record["result"] is None
+    elif api_state == "failed":
         assert record["result"]["result"] == "FAIL"
         assert record["result"]["coordinator_receipt"]["coordinator_state"] == journal_state
     else:

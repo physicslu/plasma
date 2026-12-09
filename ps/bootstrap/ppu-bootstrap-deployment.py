@@ -2266,10 +2266,20 @@ class DeploymentCoordinator:
                     sidecar=request.sidecar,
                     extract_to=Path(temporary) / "verified",
                 )
+                pending = _python_tree_state(
+                    self.paths.product_root, lambda root: self.installer._verify_internal_hashes(root))
+                probed = Path(request.plasma_python)
+                if pending.get("repair") == "pending":
+                    # The in-use tree is the damaged one: probe the proven staged
+                    # copy that replaces it after the quiesce, bound to the target path.
+                    probed = pending["staging"] / probed.relative_to(pending["target"])
                 python_runtime = self.installer.validate_plasma_python(
-                    request.plasma_python,
+                    probed,
                     product_root=self.paths.product_root,
                 )
+                if probed != Path(request.plasma_python):
+                    python_runtime = type(python_runtime)(
+                        **{**vars(python_runtime), "path": Path(request.plasma_python)})
                 plane, engine_plan = self._verify_control_plane(
                     verified, request.openocd_engine_id)
             except Exception as exc:

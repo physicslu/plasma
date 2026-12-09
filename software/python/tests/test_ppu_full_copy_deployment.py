@@ -826,6 +826,26 @@ def test_in_use_python_repair_is_swapped_only_after_the_runtime_quiesce(tmp_path
     assert not (paths.product_root / "python" / ".3.12.13.staging").exists()
 
 
+def test_a_damaged_in_use_interpreter_is_repaired_not_probed(tmp_path, monkeypatch):
+    """Review P1: verification probes the proven staged interpreter, never the damaged one."""
+    request, paths, target, install = _python_device(tmp_path, monkeypatch, in_use=True)
+    (target / "bin/python3").unlink()
+    assert install()["tree"]["action"] == "repair_deferred"
+    installer, coordinator = _python_coordinator(tmp_path, lambda: None)
+    probed = []
+
+    def validate(path, *, product_root):
+        assert path.is_file(), path  # the real validator refuses a missing interpreter
+        probed.append(path)
+        return SimpleNamespace(path=path, version="3.12.13", architecture="armv7l", releaselevel="final")
+    installer.validate_plasma_python = validate
+    result = coordinator.execute(request)
+    assert probed == [paths.product_root / "python" / ".3.12.13.staging" / "bin/python3"]
+    plan = {item["component"]: item for item in result["component_plan"]}
+    assert plan["plasma-python"] == {"component": "plasma-python", "action": "repair", "integrity": "VERIFIED"}
+    assert (target / "bin/python3").is_file()
+
+
 @pytest.mark.parametrize("damage", ["tree", "staged"])
 def test_unbound_python_tree_is_refused_before_quiesce_as_verify_failed(tmp_path, monkeypatch, damage):
     request, paths, target, install = _python_device(tmp_path, monkeypatch, in_use=True)

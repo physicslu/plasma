@@ -1610,6 +1610,8 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
             }
             _atomic_json(self.bootstrap_paths.deployment_record, record)
 
+            journal_before = _file_sha256(self.bootstrap_paths.coordinator_journal)
+
             def worker() -> None:
                 record["state"] = "running"
                 record["updated_at_epoch_s"] = time.time()
@@ -1634,6 +1636,15 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
                         record["error_code"] = known["error_code"]
                         record["error"] = known["coordinator_state"]
                         record["result"] = {"result": "FAIL", "coordinator_receipt": known}
+                    elif (isinstance(exc, BootstrapServiceError)
+                          and _file_sha256(self.bootstrap_paths.coordinator_journal) == journal_before):
+                        # The switch exited (no timeout) without ever journaling
+                        # ``received``: the Root load runs only after it, so the
+                        # PL was provably not touched (e.g. deployment.lock busy).
+                        record["state"] = "failed"
+                        record["error_code"] = "fpga_resolve_not_executed"
+                        record["error"] = str(exc)
+                        record["result"] = None
                     else:
                         record["state"] = "recovery_required"
                         record["error_code"] = "fpga_resolve_outcome_unreconciled"
