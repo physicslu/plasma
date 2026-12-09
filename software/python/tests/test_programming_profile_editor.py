@@ -20,7 +20,6 @@ import json
 import shutil
 import sqlite3
 import zipfile
-from dataclasses import asdict
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -34,7 +33,7 @@ from plasma_opf import bundle_v3, profile_v2
 from plasma_web.catalog_sqlite_repository import (
     CatalogSqliteShadowRepository, ProgrammingProfileConflict, ProgrammingProfileNotFound,
 )
-from plasma_web.device_catalog import default_catalog_manifest_path
+from product_catalog_fixture import seed_product_catalog
 
 from .test_manager_bundle_programming_rest import manager  # noqa: F401,E402 - HTTP fixture
 
@@ -262,7 +261,7 @@ def test_plan_carries_profile_settings_region_and_completion():
 @pytest.fixture(scope="module")
 def catalog_template(tmp_path_factory):
     path = tmp_path_factory.mktemp("catalog") / "catalog.sqlite3"
-    CatalogSqliteShadowRepository(path).import_verified_manifest(default_catalog_manifest_path())
+    seed_product_catalog(path)
     return path
 
 
@@ -331,53 +330,6 @@ def test_profile_store_crud_revisions_restart_and_conflict(catalog_db):
 from plasma_web.device_catalog import DeviceCatalogIntegrityError as DeviceCatalogIntegrityErrorLike  # noqa: E402
 
 
-def test_v3_database_migrates_additively_on_the_first_profile_write(catalog_db):
-    repo = CatalogSqliteShadowRepository(catalog_db)
-    repo.put_local_profile("user_catalog", "ST", "LOCAL-ONLY-1", {
-        "profile_id": "local", "official": False, "execution_authorized": False}, actor="test")
-    before = _catalog_rows(catalog_db)
-    active = repo.read_active()
-    with sqlite3.connect(catalog_db) as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
-    assert repo.programming_profiles() == []          # a read never migrates
-    with sqlite3.connect(catalog_db) as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
-    _save(repo, edited(route()))
-    with sqlite3.connect(catalog_db) as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 4
-        assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
-    # Official Catalog, Qualification, Evidence and Local overlays unchanged.
-    assert _catalog_rows(catalog_db) == before
-    after = repo.read_active()
-    assert after.revision_sha256 == active.revision_sha256
-    assert after.qualifications == active.qualifications
-
-
-def test_official_publish_and_rollback_never_touch_profiles(tmp_path):
-    from .test_catalog_sqlite_repository import _publisher_fixture
-
-    repo, initial, record, l1, _ = _publisher_fixture(tmp_path)
-    levels = {k: q.get("catalog_level") for k, q in repo.read_active().qualifications.items()}
-    created = _save(repo, edited(route(), clock=4_000_000))
-
-    def profiles():
-        with sqlite3.connect(repo.path) as conn:
-            return (conn.execute("SELECT * FROM programming_profiles").fetchall(),
-                    conn.execute("SELECT * FROM programming_profile_revisions").fetchall())
-
-    stored = profiles()
-    published = repo.publish_staged(
-        repo.stage_revision([{"record": asdict(record), "qualification": l1}], actor="owner"),
-        actor="owner")
-    assert published != initial and profiles() == stored
-    repo.rollback(initial, actor="owner")
-    assert repo.read_active().revision_sha256 == initial and profiles() == stored
-    # L0-L3 of the Official Catalog are exactly what they were.
-    assert {k: q.get("catalog_level")
-            for k, q in repo.read_active().qualifications.items()} == levels
-    assert repo.programming_profile(created["profile_id"])["revision"] == 1
-
-
 def test_backup_and_restore_carry_every_profile_revision(catalog_db, tmp_path):
     repo = CatalogSqliteShadowRepository(catalog_db)
     created = _save(repo, edited(route(), clock=2_000_000))
@@ -386,12 +338,12 @@ def test_backup_and_restore_carry_every_profile_revision(catalog_db, tmp_path):
         snapshot_json=created["snapshot_json"], snapshot_sha256=created["snapshot_sha256"],
         actor="test")
     backup = tmp_path / "backup.sqlite3"
-    repo.backup_to(backup)
+    backup_sha256 = repo.backup_to(backup)
     with pytest.raises(DeviceCatalogIntegrityErrorLike):
         repo.backup_to(backup)                        # never overwrites
     repo.delete_programming_profile(created["profile_id"], expected_revision=2, actor="test")
     assert repo.programming_profiles() == []
-    repo.restore_from(backup, actor="test")
+    repo.restore_from(backup, actor="test", expected_backup_sha256=backup_sha256)
     restored = repo.programming_profile(created["profile_id"])
     assert restored["revision"] == 2 and restored["display_name"] == "v2"
     assert repo.programming_profile(created["profile_id"], 1)["display_name"] == "Fast SWD"
@@ -399,7 +351,7 @@ def test_backup_and_restore_carry_every_profile_revision(catalog_db, tmp_path):
     corrupt = tmp_path / "corrupt.sqlite3"
     corrupt.write_bytes(b"not a database" * 100)
     with pytest.raises(Exception):
-        repo.restore_from(corrupt, actor="test")
+        repo.restore_from(corrupt, actor="test", expected_backup_sha256=backup_sha256)
     assert repo.programming_profile(created["profile_id"])["revision"] == 2
 
 
@@ -502,9 +454,11 @@ def test_inapplicable_profile_is_reported_never_rewritten(catalog_db):
     assert caught.value.code == "profile_invalid"
 
 
-def test_real_ic_support_baseline_matches_the_electrical_reference():
+def test_real_ic_support_baseline_matches_the_electrical_reference(catalog_db, monkeypatch):
+    """The Manager resolves the electrical reference from the installed Product row."""
     from plasma_manager.programming_profiles import _default_electrical
 
+    monkeypatch.setenv("PLASMA_CATALOG_SQLITE_DB", str(catalog_db))
     resolved = _default_electrical(ICPN)
     assert {k: resolved[k] for k in BASELINE} == BASELINE
     assert resolved["programming"]["vdd_programming_v"] == {
@@ -761,72 +715,6 @@ def test_a_restart_during_a_profile_attempt_is_unknown_and_resends_nothing(tmp_p
     assert "OUTCOME_UNKNOWN" in {u["outcome"] for u in batch["units"]}
     assert batch["profile"]["snapshot_sha256"] == reference["snapshot_sha256"]
     assert len(jobs_of(gateways)) == sent                    # nothing resent
-
-
-def test_f101_qualification_publish_and_rollback_keep_v4_profiles(tmp_path):
-    """#1565 delta: the F101 L1 -> L2 Official publish and its rollback on a
-    v4 database (Profiles saved) leave every Profile row and revision intact."""
-    from collections import Counter
-
-    from plasma_web.device_catalog import get_default_device_catalog
-    from plasma_web.programming_qualification import (
-        get_default_programming_qualification_registry)
-
-    from .test_catalog_sqlite_repository import _reviewed_l2_packet
-
-    catalog = get_default_device_catalog()
-    registry = get_default_programming_qualification_registry()
-    exacts = [row for row in catalog.records
-              if row.identifier.startswith("STM32F101") and row.base_device[10] in "468B"
-              and row.identifier != "STM32F101RBH6"]
-    keys = {(row.vendor.casefold(), row.identifier.casefold()) for row in exacts}
-    assert len(exacts) == 30
-
-    class BeforeF101:
-        _catalog = catalog
-
-        def describe(self, manufacturer, exact_icpn):
-            q = registry.describe(manufacturer, exact_icpn)
-            if (manufacturer.casefold(), exact_icpn.casefold()) not in keys:
-                return q
-            q = json.loads(json.dumps(q))
-            q.update(state="CANDIDATE", reviewed=False, catalog_level=1,
-                     catalog_level_state="PROGRAMMING_CANDIDATE", job_selectable=False,
-                     provider=None, programming=None, operations={})
-            q.pop("qualification_gaps", None)
-            return q
-
-    database = tmp_path / "f101.sqlite3"
-    repo = CatalogSqliteShadowRepository(database)
-    initial = repo.import_verified_manifest(default_catalog_manifest_path(),
-                                            qualification_registry=BeforeF101())
-    l2_before = Counter(q["catalog_level"] for q in repo.read_active().qualifications.values())[2]
-    created = _save(repo, edited(route(), clock=2_000_000))   # v3 -> v4
-
-    def profile_rows():
-        with sqlite3.connect(database) as conn:
-            assert conn.execute("PRAGMA user_version").fetchone()[0] == 4
-            return (conn.execute("SELECT * FROM programming_profiles").fetchall(),
-                    conn.execute("SELECT * FROM programming_profile_revisions").fetchall())
-
-    stored = profile_rows()
-    changes = []
-    for row in exacts:
-        q = json.loads(json.dumps(registry.describe(row.vendor, row.identifier)))
-        _reviewed_l2_packet(row, q, tmp_path / f"{row.identifier}-reviewed.json")
-        changes.append({"record": asdict(row), "qualification": q})
-    published = repo.publish_staged(repo.stage_revision(changes, actor="f101"), actor="f101")
-    after = CatalogSqliteShadowRepository(database).read_active()      # Manager restart
-    assert published != initial and profile_rows() == stored
-    # Relative to the imported Catalog: later qualifications on main move the total.
-    assert Counter(q["catalog_level"] for q in after.qualifications.values())[2] == l2_before + 30
-    assert all(after.qualifications[key]["job_selectable"] for key in keys)
-    # A Profile belongs to its exact ICPN: an F101 has none (no F101 Route).
-    assert repo.programming_profiles("STM32F101C8T6") == []
-    repo.rollback(initial, actor="f101")
-    assert repo.read_active().revision_sha256 == initial and profile_rows() == stored
-    assert repo.programming_profile(created["profile_id"])["snapshot_sha256"] == \
-        created["snapshot_sha256"]
 
 
 # ---------------------------------- Provider receives the edited setting

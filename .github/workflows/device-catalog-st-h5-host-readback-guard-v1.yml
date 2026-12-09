@@ -4,10 +4,10 @@ on:
   pull_request:
     paths:
       - '.github/workflows/device-catalog-st-h5-host-readback-guard-v1.yml'
-      - 'software/python/plasma_web/h5_host_readback_guard.py'
-      - 'software/python/tests/test_h5_host_readback_guard_v1.py'
+      - 'catalog/qualification/h5_host_readback_guard.py'
+      - 'catalog/tests/test_h5_host_readback_guard_v1.py'
       - 'docs/architecture/st-h5-host-readback-guard-v1.md'
-      - 'software/python/plasma_web/backend_candidate_registry.py'
+      - 'catalog/qualification/backend_candidate_registry.py'
       - 'data/device-catalog/research/st-h5-offline-flash-matrix-v1.json'
       - 'data/device-catalog/research/stm32h5-commercial-icpn.csv'
       - 'data/device-catalog/research/st-h5-c5-runtime-gap-v1.json'
@@ -16,10 +16,10 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/device-catalog-st-h5-host-readback-guard-v1.yml'
-      - 'software/python/plasma_web/h5_host_readback_guard.py'
-      - 'software/python/tests/test_h5_host_readback_guard_v1.py'
+      - 'catalog/qualification/h5_host_readback_guard.py'
+      - 'catalog/tests/test_h5_host_readback_guard_v1.py'
       - 'docs/architecture/st-h5-host-readback-guard-v1.md'
-      - 'software/python/plasma_web/backend_candidate_registry.py'
+      - 'catalog/qualification/backend_candidate_registry.py'
       - 'data/device-catalog/research/st-h5-offline-flash-matrix-v1.json'
       - 'data/device-catalog/research/stm32h5-commercial-icpn.csv'
       - 'data/device-catalog/research/st-h5-c5-runtime-gap-v1.json'
@@ -43,6 +43,8 @@ jobs:
       - name: Preserve exact Production catalog baseline
         run: python catalog/tools/device-catalog-production-invariants.py
       - name: Verify 190 synthetic H5 records and fail-closed regressions
+        env:
+          PYTHONPATH: .
         run: |
-          python -m unittest discover -s software/python/tests \
+          python -m unittest discover -s catalog/tests \
             -p 'test_h5_host_readback_guard_v1.py' -v

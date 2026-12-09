@@ -10,8 +10,8 @@ on:
       - "data/device-catalog/research/stm32f1-commercial-icpn.csv"
       - "data/device-catalog/research/stm32f1-commercial-icpn-v2.csv"
       - "data/device-catalog/research/*commercial-icpn.csv"
-      - "software/python/plasma_core/manufacturer_device_basic.py"
-      - "software/python/tests/test_manufacturer_device_basic.py"
+      - "catalog/research/manufacturer_device_basic.py"
+      - "catalog/tests/test_manufacturer_device_basic.py"
       - "release/plasma-openocd-engine.json"
       - "release/plasma-openocd-engine-artifacts.json"
       - "release/openocd-qualification/stm32f103-xl-target-config-source-lock-v2.json"
@@ -30,8 +30,8 @@ on:
       - "data/device-catalog/research/stm32f1-commercial-icpn.csv"
       - "data/device-catalog/research/stm32f1-commercial-icpn-v2.csv"
       - "data/device-catalog/research/*commercial-icpn.csv"
-      - "software/python/plasma_core/manufacturer_device_basic.py"
-      - "software/python/tests/test_manufacturer_device_basic.py"
+      - "catalog/research/manufacturer_device_basic.py"
+      - "catalog/tests/test_manufacturer_device_basic.py"
       - "release/plasma-openocd-engine.json"
       - "release/plasma-openocd-engine-artifacts.json"
       - "release/openocd-qualification/stm32f103-xl-target-config-source-lock-v2.json"
@@ -223,10 +223,10 @@ jobs:
         run: python data/ic-support/test_ic_support.py
       - name: Validate manufacturer device basic profile
         env:
-          PYTHONPATH: software/python:software/mock/src
+          PYTHONPATH: .:software/python:software/mock/src
         run: |
-          python -m py_compile software/python/plasma_core/manufacturer_device_basic.py
-          python software/python/tests/test_manufacturer_device_basic.py
+          python -m py_compile catalog/research/manufacturer_device_basic.py
+          python catalog/tests/test_manufacturer_device_basic.py
       - name: Validate manufacturer enrichment scope and coverage
         run: |
           python -m py_compile \

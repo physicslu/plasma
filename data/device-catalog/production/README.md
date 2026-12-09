@@ -71,13 +71,19 @@ v1 uses **release-bound updates**, not hot reload. Updating the catalog requires
 
 1. complete the normal manufacturer/family evidence and canonical admission flow;
 2. update the production manifest source list / row counts / Git blob and SHA-256 content bindings;
-3. pass retained historical family regressions;
+3. validate the actual Catalog delta against the current family/source admission and Qualification contracts; reuse still-valid accepted evidence;
 4. pass production manifest/runtime tests;
 5. pass API and Web IC Selector tests;
 6. merge through the normal Plasma Merge Gate;
 7. deploy through the separate deployment approval process.
 
 A running process keeps the successfully validated catalog loaded for its lifetime. It does not silently reload a modified file from disk.
+
+## Historical acceptance and current validation
+
+Completed Catalog write transactions are immutable historical evidence, not perpetual constraints on the current Catalog. Preserve their approval records, receipts, frozen digests, source evidence and replay scripts. Reproduce a historical acceptance against its accepted Git revision, not by rewinding the mutable current manifest or family CSVs. For example, OpenOCD v6.21 is recorded in PR #776 (merge `c53fcebf53183a5167f0a52bdd19581522da4153`) and v6.31 in PR #791 (merge `c597d14fca5ea3c0b021d740c45001efdddaf46b`; write `6034bd16197d655917b0c7450b218ad8e679335e`, approval/receipt `762879bdcbea7ff39e98c5b2f28029fb780a083b`). Their original workflow and code are retained in Git history; their historical scripts and evidence are not changed by the retirement of those workflow entrypoints.
+
+Current CI owns current source descriptor/hash/row-count/schema/identity checks, per-exact backend provenance, the current Catalog Level and admission/qualification contracts, and applicable family/coverage/runtime regressions. A legitimate source revision must not be rejected solely because it no longer matches a completed transaction's frozen global manifest or historical mapping count. TODO-only changes must not trigger historical Catalog acceptance. Do not replace these retired live transaction gates with new per-revision rewind functions, nor waive current fail-closed integrity, Qualification, or execution-admission checks.
 
 ## ICPN v1 Production Ready acceptance
 
@@ -91,6 +97,16 @@ Phase 3.2 is complete only when all of the following are true:
 - both PMode and EMode consume the same shared admitted-ICPN picker;
 - server-side Job/Batch target resolution rejects identities outside the production catalog;
 - ICPN/OpenOCD evidence remains explicitly separate from PPU/Socket physical validation;
-- retained admission regressions for the sources referenced by the current Production manifest remain green.
+- the current admitted source bindings and applicable current admission/qualification regressions remain green; completed historical transactions are not permanent live-Catalog locks.
 
 Deployment, service restart, FPGA/Z2 work, and real-IC programming are outside Phase 3.2 and require their own approval gates.
+
+### HCD-01 mixed historical/current checks
+
+Completed F2 4.3D/4.3G, U0.5 and C0.5 publication replay remains in the original scripts and Git history. Active entrypoints select the remaining current metadata, admission-denial, and isolated writer tests explicitly; the C0.5 publisher is not a current CI validator. Historical F4 4.2AJ/AK inventory counts and Phase 4.2AL/4.3A classification/prioritization replays are not live acceptance gates; retained lifecycle evidence validators, live catalog/REST exclusion checks, and current coverage inventory still run. Current family count and source bytes are derived from the authoritative manifest, not a historical inventory constant. Original mixed scripts before HCD-01 are available at `19e51c3ce6fd49b052cabde3288957c7d7357185`. No Catalog data, Qualification Registry or execution authority change.
+
+F4: the active workflows select current/retained-evidence methods, not historical materialization methods. Later phase checks validate actual current rows, exact metadata, current inventory partition and residual blocked bases without requiring the historical 384/387-row snapshot or rewinding v6.16. Historical receipt and plan hashes still bind immutable historical files. Generic writer/idempotence/negative tests remain in the existing admission framework; F2's family dispatcher retains original-evidence mutation tests rather than rebuilding the 4.3E/H historical catalog. Historical validators remain directly accessible at their original revision, including the pre-HCD reference above.
+
+F2 policy closure: the completed 4.3C/F policy CLI replays are retired from live CI; current metadata and rejection tests run the actual row builders against immutable approved 4.3D/G candidate inputs. Both D and G generic writer idempotence and stale-input tests run with isolated fixtures. The generic bounded-policy and actual admission/write APIs retain their explicit transaction bindings; no live qualification/admission authority or writer safeguards are altered. Historical policy baseline and snapshot assertions remain reproducible at the original pre-HCD Git revision.
+
+CIDA-B integration: preserve the Product artifact consumer boundary and the existing `seed_product_catalog()` fixture. F4 AJ/AK and F2 D/G runtime/REST checks remain in the ICPN SQLite pytest suite (`test_device_catalog*.py`); remove their duplicate standalone invocations from current research validation. Research lifecycle evidence continues to be checked there. The two F4 Product tests use a current family-presence check rather than a frozen historical family size.

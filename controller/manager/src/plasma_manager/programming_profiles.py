@@ -55,20 +55,8 @@ def _default_electrical(icpn: str) -> dict[str, Any] | None:
             return {"manufacturer_baseline_id": baseline["baseline_id"], "sha256": baseline["sha256"],
                     "icpn": selected["icpn"], "operating_vdd_v": selected["device"]["operating_electrical"].get("vdd_v"),
                     "programming": selected["programming"]["electrical"]}
-    # Product releases cannot fall back to source/evidence resolution.
-    if os.environ.get("PLASMA_CATALOG_PRODUCT_ONLY") == "1":
-        return None
-    from plasma_core.ic_support import get_default_ic_support_resolver
-
-    resolved = get_default_ic_support_resolver().resolve_exact(icpn)
-    baseline = None if resolved is None else resolved.manufacturer_profile
-    if baseline is None:
-        return None
-    payload = baseline.to_selected_profile_payload()
-    return {"manufacturer_baseline_id": baseline.baseline_id,
-            "sha256": baseline.canonical_file_sha256, "icpn": baseline.icpn,
-            "operating_vdd_v": payload["device"]["operating_electrical"].get("vdd_v"),
-            "programming": payload["programming"]["electrical"]}
+    # The Product never falls back to source/evidence resolution.
+    return None
 
 
 class ProgrammingProfileService:

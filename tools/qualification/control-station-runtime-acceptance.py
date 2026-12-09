@@ -44,13 +44,12 @@ def _git_sha(repo_root: Path) -> str:
 
 
 def run_acceptance(*, repo_root: Path, work_dir: Path, wheelhouse: Path,
-                   catalog_artifact: Path | None = None,
-                   catalog_revision: str | None = None) -> dict[str, object]:
+                   catalog_artifact: Path, catalog_revision: str) -> dict[str, object]:
     repo_root = repo_root.resolve()
     work_dir = work_dir.resolve()
-    if (catalog_artifact is None) != (catalog_revision is None):
-        raise AcceptanceError("Catalog artifact and trusted revision must be supplied together")
-    if catalog_artifact is not None and catalog_artifact.resolve().is_relative_to(work_dir):
+    if catalog_artifact is None or not catalog_revision:
+        raise AcceptanceError("verified Product Catalog artifact and revision are required")
+    if catalog_artifact.resolve().is_relative_to(work_dir):
         raise AcceptanceError("Catalog artifact must be outside disposable acceptance work directory")
     if work_dir.exists():
         shutil.rmtree(work_dir)
@@ -134,7 +133,7 @@ def run_acceptance(*, repo_root: Path, work_dir: Path, wheelhouse: Path,
         "console": "vinext-standalone",
         "manager": "offline-wheelhouse-venv",
         "source_tree_runtime_dependency": False,
-        "catalog_input": "verified-supplied-snapshot" if catalog_artifact is not None else "canonical-publisher",
+        "catalog_input": "verified-supplied-snapshot",
     }
 
 
@@ -144,8 +143,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--work-dir", type=Path, required=True)
     parser.add_argument("--wheelhouse", type=Path, required=True,
                         help="qualify the platform-specific wheel release; not product publication")
-    parser.add_argument("--catalog-artifact", type=Path)
-    parser.add_argument("--catalog-revision")
+    parser.add_argument("--catalog-artifact", type=Path, required=True)
+    parser.add_argument("--catalog-revision", required=True)
     args = parser.parse_args(argv)
     try:
         result = run_acceptance(repo_root=args.repo_root, work_dir=args.work_dir, wheelhouse=args.wheelhouse,

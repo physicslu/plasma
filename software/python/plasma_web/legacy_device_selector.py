@@ -148,20 +148,15 @@ def _device_search_payload(
             "passed" if qualification.get("socket_ready") else "no_evidence"
         )
 
-        # Only source/engineering snapshots may resolve documentary evidence.
-        # Product v5 rows already contain the approved display projection.
-        if published_only:
-            item.update({"manufacturer_device_basic_profile": None,
-                         "nxp_manufacturer_device_profile": None,
-                         "microchip_ic_information": None, "backend_candidate": None,
-                         "backend_source_reference": None, "backend_providers": [],
-                         "upstream_openocd_evidence": None, "selected_profile": None})
-        else:
-            from . import catalog_engineering_display
-            try:
-                item.update(catalog_engineering_display.prepare_product_display(record, qualification))
-            except catalog_engineering_display.ICSupportIntegrityError as exc:
-                raise DeviceCatalogIntegrityError(str(exc)) from exc
+        # Product v5 rows already contain the approved display projection;
+        # documentary evidence is resolved only by the Research Publisher.
+        if not published_only:
+            raise DeviceCatalogIntegrityError("Product Catalog row lacks its approved display projection")
+        item.update({"manufacturer_device_basic_profile": None,
+                     "nxp_manufacturer_device_profile": None,
+                     "microchip_ic_information": None, "backend_candidate": None,
+                     "backend_source_reference": None, "backend_providers": [],
+                     "upstream_openocd_evidence": None, "selected_profile": None})
         if product_display is not None:
             item.update(product_display)
         item["programming_qualification"] = qualification

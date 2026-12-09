@@ -56,11 +56,15 @@ ROUTES = {
     "stm32l4": [
         "validate_stm32l4_openocd_noinit.py"
     ],
+    "nxp-lpc111x": [
+        "validate_nxp_lpc111x_openocd_noinit.py",
+        "data/device-catalog/research/nxp-lpc111x-47-l2-review-v1.json",
+        "data/device-catalog/research/nxp-lpc111x-81-l1-source-review-v1.json"
+    ],
     "stm32l0": [
         "test_stm32l0_qualification_staging.py"
     ],
-    # NoInit uses only the pinned engine and this script. Catalog packet and
-    # inventory are independently replayed by the host-only consumer.
+    # Keep the original pinned NoInit input path and blob.
     "stm32h7-classic": [
         "test_stm32h7_classic_qualification_staging.py"
     ]

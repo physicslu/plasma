@@ -235,16 +235,16 @@ REPO
 
 Avoid using bare `IC Support` to mean all IC-related work. In Plasma, `ICPN`, `AI IC Support`, and executable `SW/PPU capability` are separate concepts.
 
-## 10. Current transitional architecture debt
+## 10. Research and Product source separation
 
-Current software still contains a legacy pilot bridge where `software/python/plasma_core/ic_support.py` can read `data/ic-support/`, and non-mock `SiteManager` configurations can instantiate that resolver.
-
-This bridge is not evidence that the research workstream owns runtime behavior. It is an explicit separation debt. A future architecture change should either:
-
-- promote reviewed research output into a runtime-owned capability source; or
-- remove the research-data resolver from the production execution path.
-
-Until that is resolved, CI ownership must not be broadened to disguise the coupling.
+The former pilot bridge (a Product-side `ic_support` resolver able to read
+`data/ic-support/`) is removed. Research and Qualification code lives only
+under `catalog/` (`catalog/research/`, `catalog/qualification/`, the
+Engineering Publisher in `catalog/catalog_engineering_repository.py`), is never
+packaged into a Product artifact and is never imported by Product code. The
+Product consumes the verified Product Catalog artifact (`product.sqlite3` +
+`product-revision.json`) produced by the Engineering Publisher. See
+`docs/architecture/research-product-decoupling.md`.
 
 ## 11. Source of truth
 

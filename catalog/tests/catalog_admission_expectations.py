@@ -1,0 +1,31 @@
+"""Test-only expected aggregate counts from independently admitted source descriptors.
+
+Frozen L0/L2/L3 and family-specific expectations remain explicit in their tests.
+An additive L1 admission changes the population, not the protected qualifications.
+"""
+import json
+
+from plasma_web.device_catalog import default_catalog_manifest_path, get_default_device_catalog
+
+
+def manifest_count(vendor=None):
+    sources = json.loads(default_catalog_manifest_path().read_text(encoding="utf-8"))["sources"]
+    return sum(s["row_count"] for s in sources if vendor is None or s["manufacturer"] == vendor)
+
+
+def mapped_count(vendor=None):
+    return sum(r.mapping_status == "mapped" for r in get_default_device_catalog().records
+               if vendor is None or r.vendor == vendor)
+
+
+def nxp_l1_count():
+    return manifest_count("NXP") - 101
+
+
+# Independent expected set from frozen L1 identity/driver inventory.
+def nxp_lpc111x_l2_keys():
+    root = default_catalog_manifest_path().resolve().parents[3]
+    packet = json.loads((root / 'data/device-catalog/research/nxp-lpc111x-81-l1-source-review-v1.json').read_text())
+    held = {'LPC1110FD20,529', 'LPC1110FD20Y', 'LPC1112FHI33/102,5'}
+    return {r['icpn'] for r in packet['rows'] if r['icpn'] not in held
+            and not any(i.startswith('0x000') for i in r['part_ids'])}

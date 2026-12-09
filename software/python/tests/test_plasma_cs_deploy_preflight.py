@@ -514,3 +514,61 @@ def test_inconsistent_partial_site_blocks(state: Path, change) -> None:
     store(state, batches=[row])
     with pytest.raises(preflight.Blocked, match="PARTIAL Site Cycle record"):
         check(state)
+
+def test_fresh_process_uses_candidate_manager_not_active_release(state, tmp_path):
+    """Reproduce Run #2193: active release predates production_log."""
+    import subprocess
+    import sys
+
+    old_site = tmp_path / "active-release-site-packages"
+    old_manager = old_site / "plasma_manager"
+    old_manager.mkdir(parents=True)
+    (old_manager / "__init__.py").write_text("", encoding="utf-8")
+    before = snapshot(state)
+    command = """
+import json, runpy, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[2])
+namespace = runpy.run_path(sys.argv[1])
+journal = namespace["check_transactions"](Path(sys.argv[3]))
+from plasma_manager import production_log
+print(json.dumps({"reader": production_log.__file__, "batches": journal["batches"],
+                  "runs": journal["runs"]}))
+"""
+    result = subprocess.run(
+        [sys.executable, "-I", "-c", command, str(SCRIPT), str(old_site), str(state)],
+        capture_output=True, text=True, check=False, timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    observed = json.loads(result.stdout)
+    assert Path(observed["reader"]).resolve() == (
+        ROOT / "controller/manager/src/plasma_manager/production_log.py"
+    ).resolve()
+    assert observed["batches"] == observed["runs"] == 0
+    assert snapshot(state) == before
+
+
+def test_missing_candidate_reader_does_not_fall_back_to_installed_package(tmp_path):
+    import subprocess
+    import sys
+
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    copied_script = scripts / SCRIPT.name
+    copied_script.write_bytes(SCRIPT.read_bytes())
+    state = tmp_path / "state"
+    state.mkdir()
+    config = tmp_path / "manager.yaml"
+    config.write_text("manager:\n  registry_state_path: " +
+                      json.dumps(str(state / "registry.json")) + "\n", encoding="utf-8")
+    result = subprocess.run(
+        [sys.executable, "-I", str(copied_script), "--state-dir", str(state),
+         "--manager-config", str(config), "--manager-url", "http://127.0.0.1:1",
+         "--ppu-endpoint", "http://127.0.0.1:1"],
+        capture_output=True, text=True, check=False, timeout=30,
+    )
+    assert result.returncode == 2, result.stderr
+    assert json.loads(result.stdout) == {
+        "result": "BLOCKED", "reason": "candidate Manager production log source missing"
+    }
+    assert not list(state.iterdir())

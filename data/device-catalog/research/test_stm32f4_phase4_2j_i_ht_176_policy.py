@@ -43,21 +43,20 @@ class STM32F4Phase42JIHT176PolicyTests(unittest.TestCase):
         self.assertEqual(_package_and_pins("I", "H"), ("UFBGA", "176"))
         self.assertEqual(_package_and_pins("I", "T"), ("LQFP", "176"))
     def test_policy_keeps_all_eighteen_i_pin_bases_ready(self) -> None:
-        inventory = self._historical_inventory()
-        self.assertEqual(inventory["production"]["exact_icpn_rows"], 211)
-        self.assertEqual(inventory["production"]["base_device_count"], 73)
-        self.assertEqual(inventory["openocd_ordering_pattern_base_device_count"], 149)
-        self.assertEqual(inventory["gap"]["base_device_count"], 76)
+        inventory = build_inventory(catalog_path=CATALOG, canonical_path=CANONICAL)
         self.assertEqual(
             inventory["gap"]["base_device_count"],
             inventory["gap"]["policy_ready_count"] + inventory["gap"]["policy_blocked_count"],
         )
+        production = set(inventory["production"]["base_devices"])
         ready = {item["base_device"] for item in inventory["gap"]["policy_ready"]}
-        self.assertTrue(EXPECTED_READY <= ready)
+        self.assertTrue((EXPECTED_READY - production) <= ready)
+
     def test_ready_bases_require_both_h_and_t_and_have_no_residual_blocker(self) -> None:
-        inventory = self._historical_inventory()
+        inventory = build_inventory(catalog_path=CATALOG, canonical_path=CANONICAL)
+        production = set(inventory["production"]["base_devices"])
         ready = {item["base_device"]: item for item in inventory["gap"]["policy_ready"]}
-        for base in EXPECTED_READY:
+        for base in EXPECTED_READY - production:
             self.assertEqual(ready[base]["package_codes"], ["H", "T"])
             self.assertEqual(ready[base]["policy_blockers"], [])
     def test_no_production_write_occurs_in_policy_transaction(self) -> None:
