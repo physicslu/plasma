@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import hashlib
 import json
 import os
@@ -137,6 +138,53 @@ NXP_SELECTOR_COHORTS = (
 )
 
 
+# Reviewed exact-identity/manifest tests (no broad public Selector queries).
+# All listed families own the module; negative identity probes are independent
+# of the source family and must retain the module if an edited row names one.
+NXP_EXACT_COHORTS = {
+    "test_nxp_s32k144_l1_admission.py": (
+        ("S32K144",), ("S32K144", "FS32K144HAT0MLFT_UNVERIFIED")),
+    "test_nxp_s32k146_l1_admission.py": (
+        ("S32K146",), ("S32K146", "FS32K146HAT0MLHT_UNVERIFIED")),
+    "test_nxp_s32k148_l1_admission.py": (
+        ("S32K148",), ("S32K148", "FS32K148HAT0MLQT_UNVERIFIED")),
+    "test_nxp_lpc11uxx_l1_admission.py": (
+        ("LPC11UXX", "LPC11U2X"), ("LPC11UXX", "LPC11U24FBD48/301,UNVERIFIED")),
+}
+
+
+def verified_delta_rows(revision, path, descriptor, key, root):
+    """Bind exact Git bytes, parsed identities and row count to the manifest."""
+    import io
+
+    raw = subprocess.check_output(["git", "show", revision + ":" + path], cwd=root)
+    if (hashlib.sha256(raw).hexdigest() != descriptor["sha256"]
+            or hashlib.sha1(f"blob {len(raw)}\0".encode() + raw,
+                            usedforsecurity=False).hexdigest() != descriptor["git_blob_sha"]):
+        raise ValueError("source digest mismatch: " + path)
+    reader = csv.DictReader(io.StringIO(raw.decode("utf-8")), strict=True)
+    fields = ("manufacturer", "family", "icpn", "series", "base_device", "package")
+    header = reader.fieldnames or ()
+    if not set(fields).issubset(header) or len(header) != len(set(header)):
+        raise ValueError("unrecognized source schema")
+    rows = []
+    seen = set()
+    for row in reader:
+        if None in row or any(value is None for value in row.values()):
+            raise ValueError("malformed source row: " + path)
+        values = tuple(row[f].strip() for f in fields)
+        if values[:2] != key or not all(values[:5]):
+            raise ValueError("source row does not match family descriptor")
+        identity = (values[0].casefold(), values[2].casefold())
+        if identity in seen:
+            raise ValueError("duplicate exact source identity")
+        seen.add(identity)
+        rows.append((identity, " ".join(values).casefold()))
+    if len(rows) != descriptor["row_count"]:
+        raise ValueError("source row count mismatch: " + path)
+    return rows
+
+
 def research_pytest_plan(base, head, root=ROOT):
     """Narrow only exact, existing, canonical CSV changes with proven isolation.
 
@@ -145,8 +193,6 @@ def research_pytest_plan(base, head, root=ROOT):
     The full Product suite, global Research tests and Publisher validation
     remain independent of these exclusions.
     """
-    import csv
-    import io
     try:
         result = plan(base, head, root)
         if result["mode"] != "scoped" or not result.get("affected"):
@@ -161,6 +207,7 @@ def research_pytest_plan(base, head, root=ROOT):
         affected = {tuple(key) for key in result["affected"]}
         allowed = {MANIFEST}
         changed_rows = []
+        changed_identities = set()
         for key in affected:
             old_path, old_descriptor = before[key]
             new_path, new_descriptor = after[key]
@@ -169,17 +216,11 @@ def research_pytest_plan(base, head, root=ROOT):
             if old_descriptor == new_descriptor or new_path not in changed:
                 raise ValueError("delta not bound to updated descriptor and source")
             allowed.add(new_path)
-            for revision in (base, head):
-                raw = git("show", revision + ":" + new_path, cwd=root)
-                reader = csv.DictReader(io.StringIO(raw))
-                fields = ("manufacturer", "family", "icpn", "series", "base_device", "package")
-                if not set(fields).issubset(reader.fieldnames or ()):
-                    raise ValueError("unrecognized source schema")
-                for row in reader:
-                    if (row.get("manufacturer"), row.get("family")) != key:
-                        raise ValueError("source row does not match family descriptor")
+            for revision, descriptor in ((base, old_descriptor), (head, new_descriptor)):
+                for identity, searchable in verified_delta_rows(revision, new_path, descriptor, key, root):
+                    changed_identities.add(identity)
                     # Conservative token superset of the Selector's query fields.
-                    changed_rows.append(" ".join((row.get(f) or "").casefold() for f in fields))
+                    changed_rows.append(searchable)
         if set(changed) != allowed or MANIFEST not in changed:
             raise ValueError("shared or unreviewed input changed")
         # Restrict exclusions to NXP cohorts with an exact family contract.
@@ -196,8 +237,20 @@ def research_pytest_plan(base, head, root=ROOT):
             if not (root / test).is_file():
                 raise ValueError("reviewed test missing: " + test)
             ignored.append(test)
+        for name, (families, negative_icpns) in NXP_EXACT_COHORTS.items():
+            if any(("NXP", family) not in before for family in families):
+                raise ValueError("reviewed family missing: " + name)
+            if any(("NXP", family) in affected for family in families):
+                continue
+            if any(("nxp", icpn.casefold()) in changed_identities for icpn in negative_icpns):
+                continue
+            test = "catalog/tests/" + name
+            if not (root / test).is_file():
+                raise ValueError("reviewed test missing: " + test)
+            ignored.append(test)
         return {"mode": "scoped", "affected": result["affected"], "ignore": ignored}
-    except (ValueError, KeyError, TypeError, AttributeError, OSError, subprocess.CalledProcessError) as exc:
+    except (ValueError, KeyError, TypeError, AttributeError, OSError, csv.Error,
+            subprocess.CalledProcessError) as exc:
         return {"mode": "all", "reason": str(exc), "ignore": []}
 
 
@@ -297,6 +350,8 @@ def self_test():
             test = root / ("catalog/tests/test_nxp_" + family.lower() + "_l1_admission.py")
             test.parent.mkdir(parents=True, exist_ok=True)
             test.write_text("# reviewed cohort fixture\n")
+        for name in NXP_EXACT_COHORTS:
+            (root / "catalog/tests" / name).write_text("# reviewed exact fixture\n")
         csv_path = root / src[nxp][0]
         header = "manufacturer,family,icpn,series,base_device,package\n"
         csv_path.write_text(header + "NXP,S12XE,EXACT1,S12XE,BASE1,QFP\n")
@@ -318,7 +373,7 @@ def self_test():
         git("commit", "-qm", "S12XE isolated delta", cwd=root)
         research_head = git("rev-parse", "HEAD", cwd=root).strip()
         research = research_pytest_plan(research_base, research_head, root)
-        assert research["mode"] == "scoped" and len(research["ignore"]) == 14, research
+        assert research["mode"] == "scoped" and len(research["ignore"]) == 18, research
         assert not any("s12xe" in path for path in research["ignore"])
         # A broad query may match another family via taxonomy or ICPN.
         csv_path.write_text(csv_path.read_text() + "NXP,S12XE,EXACT3,S12XE,K10,QFP\n")
@@ -327,8 +382,25 @@ def self_test():
         git("commit", "-qm", "overlapping public query", cwd=root)
         overlap_head = git("rev-parse", "HEAD", cwd=root).strip()
         overlap = research_pytest_plan(research_base, overlap_head, root)
-        assert overlap["mode"] == "scoped" and len(overlap["ignore"]) == 13, overlap
+        assert overlap["mode"] == "scoped" and len(overlap["ignore"]) == 17, overlap
         assert not any("k10" in path for path in overlap["ignore"])
+        # A different NXP Family can admit an identity previously probed as absent.
+        csv_path.write_text(csv_path.read_text() + "NXP,S12XE,S32K144,S12XE,BASE3,QFP\n")
+        bind_descriptor()
+        git("add", ".", cwd=root)
+        git("commit", "-qm", "cross-family negative identity overlap", cwd=root)
+        negative_head = git("rev-parse", "HEAD", cwd=root).strip()
+        negative = research_pytest_plan(research_base, negative_head, root)
+        assert negative["mode"] == "scoped" and len(negative["ignore"]) == 16, negative
+        assert not any("s32k144" in path for path in negative["ignore"])
+        # A syntactically valid but false manifest digest cannot authorize exclusions.
+        descriptor["sha256"] = "a" * 64
+        manifest_path.write_text(json.dumps(clean))
+        git("add", ".", cwd=root)
+        git("commit", "-qm", "false digest", cwd=root)
+        invalid_head = git("rev-parse", "HEAD", cwd=root).strip()
+        assert research_pytest_plan(research_base, invalid_head, root)["mode"] == "all"
+        git("reset", "--hard", negative_head, cwd=root)
         (root / "shared-dependency").write_text("changed\n")
         git("add", ".", cwd=root)
         git("commit", "-qm", "shared source", cwd=root)
@@ -342,7 +414,9 @@ def self_test():
         assert research_pytest_plan(research_head, deleted_research, root)["ignore"] == []
         print("CIDA_RESEARCH_PYTEST_GIT_DELTA_PASS", json.dumps({
             "isolated_ignored": len(research["ignore"]),
-            "overlap_ignored": len(overlap["ignore"]), "shared_ignored": 0,
+            "overlap_ignored": len(overlap["ignore"]),
+            "negative_identity_overlap_ignored": len(negative["ignore"]),
+            "false_digest_ignored": 0, "shared_ignored": 0,
             "missing_base_ignored": 0, "deleted_ignored": 0,
         }, sort_keys=True))
         print("CIDA_FAMILY_EVIDENCE_GIT_DELTA_PASS", json.dumps({
