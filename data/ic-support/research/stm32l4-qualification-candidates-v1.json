@@ -5,8 +5,8 @@
   "baseline_main": "741c6b1087805e01b01e29cac762c81d5b6d94aa",
   "catalog": {
     "path": "data/device-catalog/research/stm32l4-commercial-icpn.csv",
-    "manifest_git_blob_sha1": "b72cbbbd7dae14d3073272f1b019b51d78d092f8",
-    "manifest_sha256": "e8d1611d7d8a2dad6710cd9ed4b8944f4ce7454efd0c0d0d43526a7bed2a268a",
+    "manifest_git_blob_sha1": "a92234d111108a6a5b323ca840a9d76d5c4c8c8b",
+    "manifest_sha256": "aced68702ede2a8725ddf0a82662a202c7794042bf3419318094e33940a98695",
     "row_count": 449
   },
   "pinned_engine": {
@@ -3498,9 +3498,8 @@
     "content_matched_icpn_count": 43,
     "content_mismatch_icpn_count": 0,
     "review_counts": {
-      "PIN_CONTENT_MATCHED": 392,
+      "PIN_CONTENT_MATCHED": 401,
       "PIN_PACKAGE_LABEL_REVIEW": 43,
-      "PIN_COUNT_CONFLICT": 9,
       "EXACT_FILENAME_NOT_FOUND": 5
     },
     "acquisition_receipt": {
@@ -3698,6 +3697,14 @@
     ],
     [
       "STMicroelectronics",
+      "STM32L431CBY6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32L431CBY7TR"
+    ],
+    [
+      "STMicroelectronics",
       "STM32L431CCT6"
     ],
     [
@@ -3719,6 +3726,14 @@
     [
       "STMicroelectronics",
       "STM32L431CCU7TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32L431CCY3TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32L431CCY6TR"
     ],
     [
       "STMicroelectronics",
@@ -3862,6 +3877,10 @@
     ],
     [
       "STMicroelectronics",
+      "STM32L433CBY6TR"
+    ],
+    [
+      "STMicroelectronics",
       "STM32L433CCT3"
     ],
     [
@@ -3891,6 +3910,14 @@
     [
       "STMicroelectronics",
       "STM32L433CCU6TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32L433CCY3TR"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32L433CCY6TR"
     ],
     [
       "STMicroelectronics",
@@ -3974,6 +4001,10 @@
     ],
     [
       "STMicroelectronics",
+      "STM32L443CCF6TR"
+    ],
+    [
+      "STMicroelectronics",
       "STM32L443CCT6"
     ],
     [
@@ -3983,6 +4014,10 @@
     [
       "STMicroelectronics",
       "STM32L443CCU6"
+    ],
+    [
+      "STMicroelectronics",
+      "STM32L443CCY6TR"
     ],
     [
       "STMicroelectronics",
@@ -6732,7 +6767,7 @@
       "series": "STM32L431",
       "base_device": "STM32L431CB",
       "package": "WLCSP",
-      "pin_count": 48,
+      "pin_count": 49,
       "flash_size": "128 KiB",
       "temperature_grade": "-40..85 C",
       "option_suffix": "TR",
@@ -6745,12 +6780,10 @@
           "git_blob_sha1": "7f08b2047f8d72009ec9aba14a29eb3280aa7908"
         }
       ],
-      "pin_evidence_state": "PIN_COUNT_CONFLICT",
-      "qualification_state": "RETAIN_L1",
-      "catalog_promotion_authorized": false,
-      "pin_content_issues": [
-        "package_label_or_pin_count_diff"
-      ],
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
+      "qualification_state": "SUPPORTED_SOURCE_ONLY",
+      "catalog_promotion_authorized": true,
+      "pin_content_issues": [],
       "errata_applicability": {
         "document": "ES0318",
         "revision": 11,
@@ -6763,11 +6796,23 @@
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
       },
       "geometry_candidate_id": "L4-B2-128KiB",
-      "l2_review_reasons": [
-        "PIN_COUNT_CONFLICT"
-      ],
+      "l2_review_reasons": [],
       "physical_programming_qualified": false,
-      "runtime_execution_authorized": false
+      "runtime_execution_authorized": false,
+      "programming_profile_id": "stm32l4-b2-flash-v1",
+      "programming_profile_path": "data/ic-support/profiles/programming/stm32l4-b2-flash-v1.json",
+      "geometry_id": "stm32l4-b2-128k-2kpage-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32l4-b2-128k-2kpage-v1.json",
+      "reviewed_rev_ids": [
+        "0x1000",
+        "0x1001"
+      ],
+      "official_document_ids": [
+        "st_rm0394_rev5_l4",
+        "st_es0318_rev11_l4",
+        "st_an4555_l4_supply",
+        "st_l4_open_pin_data_45c04599"
+      ]
     },
     {
       "icpn": "STM32L431CBY7TR",
@@ -6775,7 +6820,7 @@
       "series": "STM32L431",
       "base_device": "STM32L431CB",
       "package": "WLCSP",
-      "pin_count": 48,
+      "pin_count": 49,
       "flash_size": "128 KiB",
       "temperature_grade": "-40..105 C",
       "option_suffix": "TR",
@@ -6788,12 +6833,10 @@
           "git_blob_sha1": "7f08b2047f8d72009ec9aba14a29eb3280aa7908"
         }
       ],
-      "pin_evidence_state": "PIN_COUNT_CONFLICT",
-      "qualification_state": "RETAIN_L1",
-      "catalog_promotion_authorized": false,
-      "pin_content_issues": [
-        "package_label_or_pin_count_diff"
-      ],
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
+      "qualification_state": "SUPPORTED_SOURCE_ONLY",
+      "catalog_promotion_authorized": true,
+      "pin_content_issues": [],
       "errata_applicability": {
         "document": "ES0318",
         "revision": 11,
@@ -6806,11 +6849,23 @@
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
       },
       "geometry_candidate_id": "L4-B2-128KiB",
-      "l2_review_reasons": [
-        "PIN_COUNT_CONFLICT"
-      ],
+      "l2_review_reasons": [],
       "physical_programming_qualified": false,
-      "runtime_execution_authorized": false
+      "runtime_execution_authorized": false,
+      "programming_profile_id": "stm32l4-b2-flash-v1",
+      "programming_profile_path": "data/ic-support/profiles/programming/stm32l4-b2-flash-v1.json",
+      "geometry_id": "stm32l4-b2-128k-2kpage-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32l4-b2-128k-2kpage-v1.json",
+      "reviewed_rev_ids": [
+        "0x1000",
+        "0x1001"
+      ],
+      "official_document_ids": [
+        "st_rm0394_rev5_l4",
+        "st_es0318_rev11_l4",
+        "st_an4555_l4_supply",
+        "st_l4_open_pin_data_45c04599"
+      ]
     },
     {
       "icpn": "STM32L431CCT6",
@@ -7136,7 +7191,7 @@
       "series": "STM32L431",
       "base_device": "STM32L431CC",
       "package": "WLCSP",
-      "pin_count": 48,
+      "pin_count": 49,
       "flash_size": "256 KiB",
       "temperature_grade": "-40..125 C",
       "option_suffix": "TR",
@@ -7149,12 +7204,10 @@
           "git_blob_sha1": "7f08b2047f8d72009ec9aba14a29eb3280aa7908"
         }
       ],
-      "pin_evidence_state": "PIN_COUNT_CONFLICT",
-      "qualification_state": "RETAIN_L1",
-      "catalog_promotion_authorized": false,
-      "pin_content_issues": [
-        "package_label_or_pin_count_diff"
-      ],
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
+      "qualification_state": "SUPPORTED_SOURCE_ONLY",
+      "catalog_promotion_authorized": true,
+      "pin_content_issues": [],
       "errata_applicability": {
         "document": "ES0318",
         "revision": 11,
@@ -7167,11 +7220,23 @@
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
       },
       "geometry_candidate_id": "L4-B2-256KiB",
-      "l2_review_reasons": [
-        "PIN_COUNT_CONFLICT"
-      ],
+      "l2_review_reasons": [],
       "physical_programming_qualified": false,
-      "runtime_execution_authorized": false
+      "runtime_execution_authorized": false,
+      "programming_profile_id": "stm32l4-b2-flash-v1",
+      "programming_profile_path": "data/ic-support/profiles/programming/stm32l4-b2-flash-v1.json",
+      "geometry_id": "stm32l4-b2-256k-2kpage-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32l4-b2-256k-2kpage-v1.json",
+      "reviewed_rev_ids": [
+        "0x1000",
+        "0x1001"
+      ],
+      "official_document_ids": [
+        "st_rm0394_rev5_l4",
+        "st_es0318_rev11_l4",
+        "st_an4555_l4_supply",
+        "st_l4_open_pin_data_45c04599"
+      ]
     },
     {
       "icpn": "STM32L431CCY6TR",
@@ -7179,7 +7244,7 @@
       "series": "STM32L431",
       "base_device": "STM32L431CC",
       "package": "WLCSP",
-      "pin_count": 48,
+      "pin_count": 49,
       "flash_size": "256 KiB",
       "temperature_grade": "-40..85 C",
       "option_suffix": "TR",
@@ -7192,12 +7257,10 @@
           "git_blob_sha1": "7f08b2047f8d72009ec9aba14a29eb3280aa7908"
         }
       ],
-      "pin_evidence_state": "PIN_COUNT_CONFLICT",
-      "qualification_state": "RETAIN_L1",
-      "catalog_promotion_authorized": false,
-      "pin_content_issues": [
-        "package_label_or_pin_count_diff"
-      ],
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
+      "qualification_state": "SUPPORTED_SOURCE_ONLY",
+      "catalog_promotion_authorized": true,
+      "pin_content_issues": [],
       "errata_applicability": {
         "document": "ES0318",
         "revision": 11,
@@ -7210,11 +7273,23 @@
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
       },
       "geometry_candidate_id": "L4-B2-256KiB",
-      "l2_review_reasons": [
-        "PIN_COUNT_CONFLICT"
-      ],
+      "l2_review_reasons": [],
       "physical_programming_qualified": false,
-      "runtime_execution_authorized": false
+      "runtime_execution_authorized": false,
+      "programming_profile_id": "stm32l4-b2-flash-v1",
+      "programming_profile_path": "data/ic-support/profiles/programming/stm32l4-b2-flash-v1.json",
+      "geometry_id": "stm32l4-b2-256k-2kpage-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32l4-b2-256k-2kpage-v1.json",
+      "reviewed_rev_ids": [
+        "0x1000",
+        "0x1001"
+      ],
+      "official_document_ids": [
+        "st_rm0394_rev5_l4",
+        "st_es0318_rev11_l4",
+        "st_an4555_l4_supply",
+        "st_l4_open_pin_data_45c04599"
+      ]
     },
     {
       "icpn": "STM32L431KBU3",
@@ -9077,7 +9152,7 @@
       "series": "STM32L433",
       "base_device": "STM32L433CB",
       "package": "WLCSP",
-      "pin_count": 48,
+      "pin_count": 49,
       "flash_size": "128 KiB",
       "temperature_grade": "-40..85 C",
       "option_suffix": "TR",
@@ -9090,12 +9165,10 @@
           "git_blob_sha1": "1fd2fe053b8caf78d3a439d29ff7bca2531ea6e8"
         }
       ],
-      "pin_evidence_state": "PIN_COUNT_CONFLICT",
-      "qualification_state": "RETAIN_L1",
-      "catalog_promotion_authorized": false,
-      "pin_content_issues": [
-        "package_label_or_pin_count_diff"
-      ],
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
+      "qualification_state": "SUPPORTED_SOURCE_ONLY",
+      "catalog_promotion_authorized": true,
+      "pin_content_issues": [],
       "errata_applicability": {
         "document": "ES0318",
         "revision": 11,
@@ -9108,11 +9181,23 @@
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
       },
       "geometry_candidate_id": "L4-B2-128KiB",
-      "l2_review_reasons": [
-        "PIN_COUNT_CONFLICT"
-      ],
+      "l2_review_reasons": [],
       "physical_programming_qualified": false,
-      "runtime_execution_authorized": false
+      "runtime_execution_authorized": false,
+      "programming_profile_id": "stm32l4-b2-flash-v1",
+      "programming_profile_path": "data/ic-support/profiles/programming/stm32l4-b2-flash-v1.json",
+      "geometry_id": "stm32l4-b2-128k-2kpage-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32l4-b2-128k-2kpage-v1.json",
+      "reviewed_rev_ids": [
+        "0x1000",
+        "0x1001"
+      ],
+      "official_document_ids": [
+        "st_rm0394_rev5_l4",
+        "st_es0318_rev11_l4",
+        "st_an4555_l4_supply",
+        "st_l4_open_pin_data_45c04599"
+      ]
     },
     {
       "icpn": "STM32L433CCT3",
@@ -9544,7 +9629,7 @@
       "series": "STM32L433",
       "base_device": "STM32L433CC",
       "package": "WLCSP",
-      "pin_count": 48,
+      "pin_count": 49,
       "flash_size": "256 KiB",
       "temperature_grade": "-40..125 C",
       "option_suffix": "TR",
@@ -9557,12 +9642,10 @@
           "git_blob_sha1": "1fd2fe053b8caf78d3a439d29ff7bca2531ea6e8"
         }
       ],
-      "pin_evidence_state": "PIN_COUNT_CONFLICT",
-      "qualification_state": "RETAIN_L1",
-      "catalog_promotion_authorized": false,
-      "pin_content_issues": [
-        "package_label_or_pin_count_diff"
-      ],
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
+      "qualification_state": "SUPPORTED_SOURCE_ONLY",
+      "catalog_promotion_authorized": true,
+      "pin_content_issues": [],
       "errata_applicability": {
         "document": "ES0318",
         "revision": 11,
@@ -9575,11 +9658,23 @@
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
       },
       "geometry_candidate_id": "L4-B2-256KiB",
-      "l2_review_reasons": [
-        "PIN_COUNT_CONFLICT"
-      ],
+      "l2_review_reasons": [],
       "physical_programming_qualified": false,
-      "runtime_execution_authorized": false
+      "runtime_execution_authorized": false,
+      "programming_profile_id": "stm32l4-b2-flash-v1",
+      "programming_profile_path": "data/ic-support/profiles/programming/stm32l4-b2-flash-v1.json",
+      "geometry_id": "stm32l4-b2-256k-2kpage-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32l4-b2-256k-2kpage-v1.json",
+      "reviewed_rev_ids": [
+        "0x1000",
+        "0x1001"
+      ],
+      "official_document_ids": [
+        "st_rm0394_rev5_l4",
+        "st_es0318_rev11_l4",
+        "st_an4555_l4_supply",
+        "st_l4_open_pin_data_45c04599"
+      ]
     },
     {
       "icpn": "STM32L433CCY6TR",
@@ -9587,7 +9682,7 @@
       "series": "STM32L433",
       "base_device": "STM32L433CC",
       "package": "WLCSP",
-      "pin_count": 48,
+      "pin_count": 49,
       "flash_size": "256 KiB",
       "temperature_grade": "-40..85 C",
       "option_suffix": "TR",
@@ -9600,12 +9695,10 @@
           "git_blob_sha1": "1fd2fe053b8caf78d3a439d29ff7bca2531ea6e8"
         }
       ],
-      "pin_evidence_state": "PIN_COUNT_CONFLICT",
-      "qualification_state": "RETAIN_L1",
-      "catalog_promotion_authorized": false,
-      "pin_content_issues": [
-        "package_label_or_pin_count_diff"
-      ],
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
+      "qualification_state": "SUPPORTED_SOURCE_ONLY",
+      "catalog_promotion_authorized": true,
+      "pin_content_issues": [],
       "errata_applicability": {
         "document": "ES0318",
         "revision": 11,
@@ -9618,11 +9711,23 @@
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
       },
       "geometry_candidate_id": "L4-B2-256KiB",
-      "l2_review_reasons": [
-        "PIN_COUNT_CONFLICT"
-      ],
+      "l2_review_reasons": [],
       "physical_programming_qualified": false,
-      "runtime_execution_authorized": false
+      "runtime_execution_authorized": false,
+      "programming_profile_id": "stm32l4-b2-flash-v1",
+      "programming_profile_path": "data/ic-support/profiles/programming/stm32l4-b2-flash-v1.json",
+      "geometry_id": "stm32l4-b2-256k-2kpage-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32l4-b2-256k-2kpage-v1.json",
+      "reviewed_rev_ids": [
+        "0x1000",
+        "0x1001"
+      ],
+      "official_document_ids": [
+        "st_rm0394_rev5_l4",
+        "st_es0318_rev11_l4",
+        "st_an4555_l4_supply",
+        "st_l4_open_pin_data_45c04599"
+      ]
     },
     {
       "icpn": "STM32L433RBI6",
@@ -10770,7 +10875,7 @@
       "series": "STM32L443",
       "base_device": "STM32L443CC",
       "package": "Thin WLCSP",
-      "pin_count": 48,
+      "pin_count": 49,
       "flash_size": "256 KiB",
       "temperature_grade": "-40..85 C",
       "option_suffix": "TR",
@@ -10783,12 +10888,10 @@
           "git_blob_sha1": "3ad015a45d4b00e134a6ac3e7f724be85e1c6ba5"
         }
       ],
-      "pin_evidence_state": "PIN_COUNT_CONFLICT",
-      "qualification_state": "RETAIN_L1",
-      "catalog_promotion_authorized": false,
-      "pin_content_issues": [
-        "package_label_or_pin_count_diff"
-      ],
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
+      "qualification_state": "SUPPORTED_SOURCE_ONLY",
+      "catalog_promotion_authorized": true,
+      "pin_content_issues": [],
       "errata_applicability": {
         "document": "ES0318",
         "revision": 11,
@@ -10801,11 +10904,23 @@
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
       },
       "geometry_candidate_id": "L4-B2-256KiB",
-      "l2_review_reasons": [
-        "PIN_COUNT_CONFLICT"
-      ],
+      "l2_review_reasons": [],
       "physical_programming_qualified": false,
-      "runtime_execution_authorized": false
+      "runtime_execution_authorized": false,
+      "programming_profile_id": "stm32l4-b2-flash-v1",
+      "programming_profile_path": "data/ic-support/profiles/programming/stm32l4-b2-flash-v1.json",
+      "geometry_id": "stm32l4-b2-256k-2kpage-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32l4-b2-256k-2kpage-v1.json",
+      "reviewed_rev_ids": [
+        "0x1000",
+        "0x1001"
+      ],
+      "official_document_ids": [
+        "st_rm0394_rev5_l4",
+        "st_es0318_rev11_l4",
+        "st_an4555_l4_supply",
+        "st_l4_open_pin_data_45c04599"
+      ]
     },
     {
       "icpn": "STM32L443CCT6",
@@ -10972,7 +11087,7 @@
       "series": "STM32L443",
       "base_device": "STM32L443CC",
       "package": "WLCSP",
-      "pin_count": 48,
+      "pin_count": 49,
       "flash_size": "256 KiB",
       "temperature_grade": "-40..85 C",
       "option_suffix": "TR",
@@ -10985,12 +11100,10 @@
           "git_blob_sha1": "b7d6d05c71be10ac769a76761e3a41d37601d5d5"
         }
       ],
-      "pin_evidence_state": "PIN_COUNT_CONFLICT",
-      "qualification_state": "RETAIN_L1",
-      "catalog_promotion_authorized": false,
-      "pin_content_issues": [
-        "package_label_or_pin_count_diff"
-      ],
+      "pin_evidence_state": "PIN_CONTENT_MATCHED",
+      "qualification_state": "SUPPORTED_SOURCE_ONLY",
+      "catalog_promotion_authorized": true,
+      "pin_content_issues": [],
       "errata_applicability": {
         "document": "ES0318",
         "revision": 11,
@@ -11003,11 +11116,23 @@
         "status": "APPLICABILITY_REVIEWED_NOT_OPERATION_QUALIFIED"
       },
       "geometry_candidate_id": "L4-B2-256KiB",
-      "l2_review_reasons": [
-        "PIN_COUNT_CONFLICT"
-      ],
+      "l2_review_reasons": [],
       "physical_programming_qualified": false,
-      "runtime_execution_authorized": false
+      "runtime_execution_authorized": false,
+      "programming_profile_id": "stm32l4-b2-flash-v1",
+      "programming_profile_path": "data/ic-support/profiles/programming/stm32l4-b2-flash-v1.json",
+      "geometry_id": "stm32l4-b2-256k-2kpage-v1",
+      "geometry_path": "data/ic-support/profiles/memory-geometry/stm32l4-b2-256k-2kpage-v1.json",
+      "reviewed_rev_ids": [
+        "0x1000",
+        "0x1001"
+      ],
+      "official_document_ids": [
+        "st_rm0394_rev5_l4",
+        "st_es0318_rev11_l4",
+        "st_an4555_l4_supply",
+        "st_l4_open_pin_data_45c04599"
+      ]
     },
     {
       "icpn": "STM32L443RCI3",
@@ -26709,8 +26834,8 @@
         "held": 5
       },
       "L4-B2": {
-        "supported": 90,
-        "held": 11
+        "supported": 99,
+        "held": 2
       },
       "L4-B3": {
         "supported": 59,
@@ -26735,7 +26860,6 @@
     },
     "reason_counts_nonexclusive": {
       "SPECIAL_ORDERING_ELECTRICAL_VARIANT_NOT_REVIEWED": 55,
-      "PIN_COUNT_CONFLICT": 9,
       "EXACT_FILENAME_NOT_FOUND": 5,
       "PIN_PACKAGE_LABEL_REVIEW": 43,
       "DUAL_BANK_OPERATION_AND_PRODUCT_PROJECTION_NOT_QUALIFIED": 146,
@@ -26746,8 +26870,8 @@
       "ES0393_OPTION_VALIDITY_AND_ECC_PRECONDITIONS_NOT_CLOSED": 52,
       "ES0393_2_2_10_1M_DEVICE_MISCONFIGURATION": 14
     },
-    "total_supported": 187,
-    "total_retained_l1": 262
+    "total_supported": 196,
+    "total_retained_l1": 253
   },
   "engine_input_locks": {
     "manifest_blob_sha1": "5803cdf387895ff520cd916a98339cf579745cde",
@@ -26771,5 +26895,435 @@
     ],
     "not_qualified": "B4–B7 bank/protection/projection; B7 1MiB ES0393 section 2.2.10; special suffixes, unmatched XML and conflicts held L1.",
     "manual_limit": "RM0394 indexed text; complete PDF retrieval failed; raw bytes not attested."
+  },
+  "delta_review_20261209": {
+    "baseline_main": "cdc9688691fbd8af351dafbf6420c85f66cfba43",
+    "prior_packet_blob": "14d27bf7e89e30891dbb2a33d80b3d5ef066bb91",
+    "scope_exact": 18,
+    "corrected_and_promoted": [
+      {
+        "icpn": "STM32L431CBY6TR",
+        "old_pin_count": 48,
+        "new_pin_count": 49,
+        "package": "WLCSP",
+        "xml_package": "WLCSP49",
+        "pin_xml": {
+          "path": "mcu/STM32L431C(B-C)Yx.xml",
+          "git_blob_sha1": "7f08b2047f8d72009ec9aba14a29eb3280aa7908"
+        },
+        "datasheet": {
+          "document": "DS11453",
+          "revision": "3",
+          "page": 57,
+          "figure": 11,
+          "url": "https://www.st.com/resource/en/datasheet/stm32l431cb.pdf",
+          "review": "Rendered pinout figure observed; original PDF byte hash not attested."
+        },
+        "exact_product_url": "https://www.st.com/en/microcontrollers-microprocessors/stm32l431cb.html",
+        "swdio": "B2",
+        "swclk": "A2",
+        "nrst": "D5",
+        "vdd": [
+          "A1",
+          "A7",
+          "G1"
+        ],
+        "vddusb": [],
+        "vss": [
+          "A6",
+          "B1",
+          "G2"
+        ],
+        "vbat": "B6",
+        "vdda": "F7",
+        "vssa": "E7",
+        "thin_variant": false
+      },
+      {
+        "icpn": "STM32L431CBY7TR",
+        "old_pin_count": 48,
+        "new_pin_count": 49,
+        "package": "WLCSP",
+        "xml_package": "WLCSP49",
+        "pin_xml": {
+          "path": "mcu/STM32L431C(B-C)Yx.xml",
+          "git_blob_sha1": "7f08b2047f8d72009ec9aba14a29eb3280aa7908"
+        },
+        "datasheet": {
+          "document": "DS11453",
+          "revision": "3",
+          "page": 57,
+          "figure": 11,
+          "url": "https://www.st.com/resource/en/datasheet/stm32l431cb.pdf",
+          "review": "Rendered pinout figure observed; original PDF byte hash not attested."
+        },
+        "exact_product_url": "https://www.st.com/en/microcontrollers-microprocessors/stm32l431cb.html",
+        "swdio": "B2",
+        "swclk": "A2",
+        "nrst": "D5",
+        "vdd": [
+          "A1",
+          "A7",
+          "G1"
+        ],
+        "vddusb": [],
+        "vss": [
+          "A6",
+          "B1",
+          "G2"
+        ],
+        "vbat": "B6",
+        "vdda": "F7",
+        "vssa": "E7",
+        "thin_variant": false
+      },
+      {
+        "icpn": "STM32L431CCY3TR",
+        "old_pin_count": 48,
+        "new_pin_count": 49,
+        "package": "WLCSP",
+        "xml_package": "WLCSP49",
+        "pin_xml": {
+          "path": "mcu/STM32L431C(B-C)Yx.xml",
+          "git_blob_sha1": "7f08b2047f8d72009ec9aba14a29eb3280aa7908"
+        },
+        "datasheet": {
+          "document": "DS11453",
+          "revision": "3",
+          "page": 57,
+          "figure": 11,
+          "url": "https://www.st.com/resource/en/datasheet/stm32l431cb.pdf",
+          "review": "Rendered pinout figure observed; original PDF byte hash not attested."
+        },
+        "exact_product_url": "https://www.st.com/en/microcontrollers-microprocessors/stm32l431cc.html",
+        "swdio": "B2",
+        "swclk": "A2",
+        "nrst": "D5",
+        "vdd": [
+          "A1",
+          "A7",
+          "G1"
+        ],
+        "vddusb": [],
+        "vss": [
+          "A6",
+          "B1",
+          "G2"
+        ],
+        "vbat": "B6",
+        "vdda": "F7",
+        "vssa": "E7",
+        "thin_variant": false
+      },
+      {
+        "icpn": "STM32L431CCY6TR",
+        "old_pin_count": 48,
+        "new_pin_count": 49,
+        "package": "WLCSP",
+        "xml_package": "WLCSP49",
+        "pin_xml": {
+          "path": "mcu/STM32L431C(B-C)Yx.xml",
+          "git_blob_sha1": "7f08b2047f8d72009ec9aba14a29eb3280aa7908"
+        },
+        "datasheet": {
+          "document": "DS11453",
+          "revision": "3",
+          "page": 57,
+          "figure": 11,
+          "url": "https://www.st.com/resource/en/datasheet/stm32l431cb.pdf",
+          "review": "Rendered pinout figure observed; original PDF byte hash not attested."
+        },
+        "exact_product_url": "https://www.st.com/en/microcontrollers-microprocessors/stm32l431cc.html",
+        "swdio": "B2",
+        "swclk": "A2",
+        "nrst": "D5",
+        "vdd": [
+          "A1",
+          "A7",
+          "G1"
+        ],
+        "vddusb": [],
+        "vss": [
+          "A6",
+          "B1",
+          "G2"
+        ],
+        "vbat": "B6",
+        "vdda": "F7",
+        "vssa": "E7",
+        "thin_variant": false
+      },
+      {
+        "icpn": "STM32L433CBY6TR",
+        "old_pin_count": 48,
+        "new_pin_count": 49,
+        "package": "WLCSP",
+        "xml_package": "WLCSP49",
+        "pin_xml": {
+          "path": "mcu/STM32L433C(B-C)Yx.xml",
+          "git_blob_sha1": "1fd2fe053b8caf78d3a439d29ff7bca2531ea6e8"
+        },
+        "datasheet": {
+          "document": "DS11449",
+          "revision": "8",
+          "page": 59,
+          "figure": 12,
+          "url": "https://www.st.com/resource/en/datasheet/stm32l433cb.pdf",
+          "review": "Rendered pinout figure observed; original PDF byte hash not attested."
+        },
+        "exact_product_url": "https://www.st.com/en/microcontrollers-microprocessors/stm32l433cb.html",
+        "swdio": "B2",
+        "swclk": "A2",
+        "nrst": "D5",
+        "vdd": [
+          "A7",
+          "G1"
+        ],
+        "vddusb": [
+          "A1"
+        ],
+        "vss": [
+          "A6",
+          "B1",
+          "G2"
+        ],
+        "vbat": "B6",
+        "vdda": "F7",
+        "vssa": "E7",
+        "thin_variant": false
+      },
+      {
+        "icpn": "STM32L433CCY3TR",
+        "old_pin_count": 48,
+        "new_pin_count": 49,
+        "package": "WLCSP",
+        "xml_package": "WLCSP49",
+        "pin_xml": {
+          "path": "mcu/STM32L433C(B-C)Yx.xml",
+          "git_blob_sha1": "1fd2fe053b8caf78d3a439d29ff7bca2531ea6e8"
+        },
+        "datasheet": {
+          "document": "DS11449",
+          "revision": "8",
+          "page": 59,
+          "figure": 12,
+          "url": "https://www.st.com/resource/en/datasheet/stm32l433cb.pdf",
+          "review": "Rendered pinout figure observed; original PDF byte hash not attested."
+        },
+        "exact_product_url": "https://www.st.com/en/microcontrollers-microprocessors/stm32l433cc.html",
+        "swdio": "B2",
+        "swclk": "A2",
+        "nrst": "D5",
+        "vdd": [
+          "A7",
+          "G1"
+        ],
+        "vddusb": [
+          "A1"
+        ],
+        "vss": [
+          "A6",
+          "B1",
+          "G2"
+        ],
+        "vbat": "B6",
+        "vdda": "F7",
+        "vssa": "E7",
+        "thin_variant": false
+      },
+      {
+        "icpn": "STM32L433CCY6TR",
+        "old_pin_count": 48,
+        "new_pin_count": 49,
+        "package": "WLCSP",
+        "xml_package": "WLCSP49",
+        "pin_xml": {
+          "path": "mcu/STM32L433C(B-C)Yx.xml",
+          "git_blob_sha1": "1fd2fe053b8caf78d3a439d29ff7bca2531ea6e8"
+        },
+        "datasheet": {
+          "document": "DS11449",
+          "revision": "8",
+          "page": 59,
+          "figure": 12,
+          "url": "https://www.st.com/resource/en/datasheet/stm32l433cb.pdf",
+          "review": "Rendered pinout figure observed; original PDF byte hash not attested."
+        },
+        "exact_product_url": "https://www.st.com/en/microcontrollers-microprocessors/stm32l433cc.html",
+        "swdio": "B2",
+        "swclk": "A2",
+        "nrst": "D5",
+        "vdd": [
+          "A7",
+          "G1"
+        ],
+        "vddusb": [
+          "A1"
+        ],
+        "vss": [
+          "A6",
+          "B1",
+          "G2"
+        ],
+        "vbat": "B6",
+        "vdda": "F7",
+        "vssa": "E7",
+        "thin_variant": false
+      },
+      {
+        "icpn": "STM32L443CCF6TR",
+        "old_pin_count": 48,
+        "new_pin_count": 49,
+        "package": "Thin WLCSP",
+        "xml_package": "WLCSP49",
+        "pin_xml": {
+          "path": "mcu/STM32L443CCFx.xml",
+          "git_blob_sha1": "3ad015a45d4b00e134a6ac3e7f724be85e1c6ba5"
+        },
+        "datasheet": {
+          "document": "DS11421",
+          "revision": "6",
+          "page": 59,
+          "figure": 11,
+          "url": "https://www.st.com/resource/en/datasheet/stm32l443cc.pdf",
+          "review": "Rendered pinout figure observed; original PDF byte hash not attested."
+        },
+        "exact_product_url": "https://www.st.com/en/microcontrollers-microprocessors/stm32l443cc.html",
+        "swdio": "B2",
+        "swclk": "A2",
+        "nrst": "D5",
+        "vdd": [
+          "A7",
+          "G1"
+        ],
+        "vddusb": [
+          "A1"
+        ],
+        "vss": [
+          "A6",
+          "B1",
+          "G2"
+        ],
+        "vbat": "B6",
+        "vdda": "F7",
+        "vssa": "E7",
+        "thin_variant": true
+      },
+      {
+        "icpn": "STM32L443CCY6TR",
+        "old_pin_count": 48,
+        "new_pin_count": 49,
+        "package": "WLCSP",
+        "xml_package": "WLCSP49",
+        "pin_xml": {
+          "path": "mcu/STM32L443CCYx.xml",
+          "git_blob_sha1": "b7d6d05c71be10ac769a76761e3a41d37601d5d5"
+        },
+        "datasheet": {
+          "document": "DS11421",
+          "revision": "6",
+          "page": 59,
+          "figure": 11,
+          "url": "https://www.st.com/resource/en/datasheet/stm32l443cc.pdf",
+          "review": "Rendered pinout figure observed; original PDF byte hash not attested."
+        },
+        "exact_product_url": "https://www.st.com/en/microcontrollers-microprocessors/stm32l443cc.html",
+        "swdio": "B2",
+        "swclk": "A2",
+        "nrst": "D5",
+        "vdd": [
+          "A7",
+          "G1"
+        ],
+        "vddusb": [
+          "A1"
+        ],
+        "vss": [
+          "A6",
+          "B1",
+          "G2"
+        ],
+        "vbat": "B6",
+        "vdda": "F7",
+        "vssa": "E7",
+        "thin_variant": false
+      }
+    ],
+    "held": [
+      {
+        "icpn": "STM32L412CBT6P",
+        "reason": [
+          "SPECIAL_ORDERING_ELECTRICAL_VARIANT_NOT_REVIEWED"
+        ],
+        "review": "AN4978 Table 1 does not enumerate this base device; no extrapolation"
+      },
+      {
+        "icpn": "STM32L412CBU6P",
+        "reason": [
+          "SPECIAL_ORDERING_ELECTRICAL_VARIANT_NOT_REVIEWED"
+        ],
+        "review": "AN4978 Table 1 does not enumerate this base device; no extrapolation"
+      },
+      {
+        "icpn": "STM32L412RBI6P",
+        "reason": [
+          "SPECIAL_ORDERING_ELECTRICAL_VARIANT_NOT_REVIEWED"
+        ],
+        "review": "AN4978 Rev6 p1 permits unconnected VDD12 and internal LDO for listed base devices; current profile excludes special electrical variants; exact supply/preconditions still not qualified"
+      },
+      {
+        "icpn": "STM32L412RBT6P",
+        "reason": [
+          "SPECIAL_ORDERING_ELECTRICAL_VARIANT_NOT_REVIEWED"
+        ],
+        "review": "AN4978 Rev6 p1 permits unconnected VDD12 and internal LDO for listed base devices; current profile excludes special electrical variants; exact supply/preconditions still not qualified"
+      },
+      {
+        "icpn": "STM32L412TBY6PTR",
+        "reason": [
+          "SPECIAL_ORDERING_ELECTRICAL_VARIANT_NOT_REVIEWED"
+        ],
+        "review": "AN4978 Table 1 does not enumerate this base device; no extrapolation"
+      },
+      {
+        "icpn": "STM32L433RCT6P",
+        "reason": [
+          "SPECIAL_ORDERING_ELECTRICAL_VARIANT_NOT_REVIEWED"
+        ],
+        "review": "AN4978 Rev6 p1 permits unconnected VDD12 and internal LDO for listed base devices; current profile excludes special electrical variants; exact supply/preconditions still not qualified"
+      },
+      {
+        "icpn": "STM32L433RCY6STR",
+        "reason": [
+          "EXACT_FILENAME_NOT_FOUND",
+          "SPECIAL_ORDERING_ELECTRICAL_VARIANT_NOT_REVIEWED"
+        ],
+        "review": "Exact XML absent; special S ordering applicability not established"
+      },
+      {
+        "icpn": "STM32L452RET6P",
+        "reason": [
+          "SPECIAL_ORDERING_ELECTRICAL_VARIANT_NOT_REVIEWED"
+        ],
+        "review": "AN4978 Rev6 p1 permits unconnected VDD12 and internal LDO for listed base devices; current profile excludes special electrical variants; exact supply/preconditions still not qualified"
+      },
+      {
+        "icpn": "STM32L452REY6PTR",
+        "reason": [
+          "SPECIAL_ORDERING_ELECTRICAL_VARIANT_NOT_REVIEWED"
+        ],
+        "review": "P suffix but fixed XML has no VDD12; resolve exact package discrepancy"
+      }
+    ],
+    "an4978": {
+      "document": "AN4978",
+      "revision": 6,
+      "page": 1,
+      "url": "https://www.st.com/resource/en/application_note/an4978-design-recommendations-for-stm32l4xxxx-with-external-smps-for-ultralowpower-applications-with-high-performance-stmicroelectronics.pdf",
+      "review": "Rendered page 1 observed, Table 1 applies to listed P suffix base devices. PDF bytes not attested."
+    },
+    "thin_package_rule": "STM32L443CCF6TR only: DS11421 Rev6 p214 distinguishes F thin from Y standard WLCSP; exact ST product page reports 49-ball 0.33 mm height; fixed F-specific XML WLCSP49; retain Thin WLCSP identity, no mechanical equivalence claim.",
+    "physical_programming": "NOT_RUN",
+    "runtime_execution_authorized": false
   }
 }
