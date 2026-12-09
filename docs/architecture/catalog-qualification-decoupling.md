@@ -78,3 +78,35 @@ No Gate 2 merge or execution authorization is implied.
 ## CIDA-B — Research–Product physical decoupling
 
 Research and Qualification sources moved from the Product distribution to `catalog/`; see [research-product-decoupling.md](research-product-decoupling.md).
+
+
+## CIDA-C — Catalog delta verification, efficiency and cleanup (2026-12-09)
+
+Owner assigned Catalog CI and cleanup to ChatGPT Direct; deployment remains a
+separate workstream. Start from merged CIDA-A/B and HCD-01, keep one Draft PR,
+no merge without Gate 2. Do not modify active qualification PRs, Deployment,
+Engine, Runtime, CBO, qualification policy, canonical data or execution
+authorization. Existing First, conservative shared/unknown fallback.
+
+| ID | Bounded work / acceptance |
+|---|---|
+| C01 | Establish actual runner and test durations from accepted CI; identify redundant work and affected paths. |
+| C02 | Extend the existing family/delta ownership only for proven independent inputs; preserve shared Registry, Publisher, global integrity, projection and admission regression. Exercise known/unknown/mixed/deleted paths using Git fixtures. |
+| C03 | Eliminate redundant artifact publication and repetitive HTTP validation; preserve all exact identity/qualification assertions and exhaustive family projection, plus representative exact-search, rejection and pagination checks. |
+| C04 | Compare actual cold/warm and representative delta CI timings to baseline; record executed tests, selected scope, cache/provenance, elapsed time and failures. Do not claim savings from workflow count. |
+| C05 | Remove only proven unreachable/one-time implementation and obsolete CI entrypoints; retain historical receipts and source-pinned evidence; inventory data scripts by actual references before moving or deleting. |
+| C06 | Verify affected active PR compatibility, exact-HEAD CI, rulesets, review threads, latest main and mergeability. Gate 2 READY only on observed acceptance. |
+
+Baseline: merged HCD/CIDA-B exact HEAD 2535d83c0dfe, ICPN SQLite run
+48285230147 / job 148238151510: 143 passed, 2,070 subtests, 855.40 s;
+Research/Qualification: 332 passed, 2,625 subtests, 616.93 s.
+Two Product tests account for 344.91 s (full exact projection/pagination)
+and 232.88 s (SAML1X exact REST loops). Keep exhaustive exact projection;
+SAML1X covers all 122 rows via paginated live HTTP and retains exact-query
+boundary samples, negative controls and all-row qualification checks.
+Reuse the existing verified component payload in Product tests instead of
+publishing an independent duplicate fixture. Test success still precedes all
+artifact uploads/promotion evidence. The one-time CIDA-B migration comparison
+is complete and removed from live CI; historical parity evidence is retained
+in PR #1716, while current snapshot integrity, source-key invalidation and
+regression remain live. No timing improvement claimed before hosted CI.
