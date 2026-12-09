@@ -1,0 +1,1717 @@
+{
+  "schema": "plasma.nxp-lpc111x-host-only-review.v1",
+  "baseline": "b3b3ebcbc2c7cc98ebb2a1d0cd7b83d5e512875e",
+  "engine_source": "5088db4c9154ca833c6d558381074b33672e127a",
+  "catalog_source": {
+    "manufacturer": "NXP",
+    "family": "LPC111X",
+    "path": "../research/nxp-lpc111x-81-commercial-l1-v1.csv",
+    "row_count": 81,
+    "git_blob_sha": "6be376c04124d73a3f88a2c3a75c3672f078669b",
+    "sha256": "3937376259687fc8de8ddd9ea37fcd92223ee56e71d608cc77db9169fb54de42"
+  },
+  "l1_packet_blob": "acb489496173dfaeadc7c2a6ce70110116666338",
+  "source_locks": {
+    "tcl/target/lpc11xx.cfg": "d288e2a32b08b5e9ad26b7c86fb7035e8e08b1b6",
+    "tcl/target/lpc1xxx.cfg": "59b63936ba2b0b814998572f218193ae6a7eb5eb",
+    "tcl/target/swj-dp.tcl": "f2b233fb78133fd5e45395fd307674c16a65ed70",
+    "src/flash/nor/lpc2000.c": "1b338ee2e62a616f4daefb11ce0576e5b4d1c42a",
+    "src/target/armv7m.c": "6db73553047c08aaf5479465c2cba3eb5347747d",
+    "src/target/target.c": "b1e28f0087ff5c94b2c77faebb7607705338777f"
+  },
+  "documents": [
+    {
+      "url": "https://www.nxp.com/docs/en/data-sheet/LPC111X.pdf",
+      "revision": "9.2",
+      "pages": [
+        1
+      ],
+      "observation": "LPC1100/1100L versus XL, SWD, flash/SRAM"
+    },
+    {
+      "url": "https://community.nxp.com/pwmxy87654/attachments/pwmxy87654/lpc/27417/1/user%20manual%20lpc1114.pdf",
+      "revision": "12.4",
+      "pages": [
+        61,
+        422,
+        425,
+        440,
+        442
+      ],
+      "observation": "Default power profile, CRP, IRQ/RAM reservation, IAP ABI/alignment"
+    },
+    {
+      "url": "https://www.nxp.com/docs/en/errata/ES_LPC111X.pdf",
+      "revision": "6.1",
+      "pages": [
+        2,
+        6
+      ],
+      "observation": "Revision marking, VDD.1 and XL ROM.1"
+    }
+  ],
+  "document_custody": "Reviewed published pages; prior L1 archive hashes retained, no new full-PDF byte attestation.",
+  "geometry": [
+    {
+      "flash_kib": 4,
+      "base": 0,
+      "sector_bytes": 4096,
+      "sectors": 1,
+      "program_alignment": 256,
+      "driver_buffer_bytes": 512
+    },
+    {
+      "flash_kib": 8,
+      "base": 0,
+      "sector_bytes": 4096,
+      "sectors": 2,
+      "program_alignment": 256,
+      "driver_buffer_bytes": 512
+    },
+    {
+      "flash_kib": 16,
+      "base": 0,
+      "sector_bytes": 4096,
+      "sectors": 4,
+      "program_alignment": 256,
+      "driver_buffer_bytes": 512
+    },
+    {
+      "flash_kib": 24,
+      "base": 0,
+      "sector_bytes": 4096,
+      "sectors": 6,
+      "program_alignment": 256,
+      "driver_buffer_bytes": 512
+    },
+    {
+      "flash_kib": 32,
+      "base": 0,
+      "sector_bytes": 4096,
+      "sectors": 8,
+      "program_alignment": 256,
+      "driver_buffer_bytes": 512
+    }
+  ],
+  "blockers": {
+    "B01": "OPEN: calc_checksum rewrites caller buffer at vector 7; normalized image and verification equivalence not proven",
+    "B02": "OPEN: 52-byte IAP code/parameters + 128-byte stack + 512-byte data buffer = 692 bytes before allocation alignment; reserve SRAM top 32 bytes, prove interrupt masking and exact SRAM map",
+    "B03": "OPEN: reset-init remap, actual CCLK and default power profile must be established",
+    "B04": "OPEN: CRP word at 0x2FC and sector erase collateral protection not proven end-to-end",
+    "B05": "BLOCKED: lpc2000_iap_call discards target_run_algorithm return (811-830); result table may not be populated after failure; part ID ignores IAP status (1236-1245); partial tail target_write_buffer return ignored (1176). No proven fail-closed LPC-specific caller.",
+    "B06": "OPEN: bounds/alignment of padded writes and full affected interval verification not proven",
+    "B07": "OPEN: exact revision, electrical/pin and VDD.1 applicability not fully reconciled; XL ROM.1 excluded"
+  },
+  "operations": {
+    "probe": "RETAIN_L1",
+    "erase": "RETAIN_L1",
+    "program": "RETAIN_L1",
+    "read": "SOURCE_PATH_ONLY",
+    "verify": "SOURCE_PATH_ONLY",
+    "blank_check": "RETAIN_L1"
+  },
+  "noinit": "PENDING_CI",
+  "physical_programming_qualified": false,
+  "execution_authorized": false,
+  "promoted": 0,
+  "rows": [
+    {
+      "icpn": "LPC1110FD20,529",
+      "nxp_12nc": "935297015529",
+      "base_device": "LPC1110FD20",
+      "package": "SO20",
+      "pin_count": 20,
+      "flash_kib": 4,
+      "part_ids": [
+        "0x0A07102B",
+        "0x1A07102B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1110FD20Y",
+      "nxp_12nc": "935297015518",
+      "base_device": "LPC1110FD20",
+      "package": "SO20",
+      "pin_count": 20,
+      "flash_kib": 4,
+      "part_ids": [
+        "0x0A07102B",
+        "0x1A07102B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1111FDH20/002,5",
+      "nxp_12nc": "935297031518",
+      "base_device": "LPC1111FDH20/002",
+      "package": "TSSOP20",
+      "pin_count": 20,
+      "flash_kib": 8,
+      "part_ids": [
+        "0x0A16D02B",
+        "0x1A16D02B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1111FHN33/101,5",
+      "nxp_12nc": "935290771551",
+      "base_device": "LPC1111FHN33/101",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 8,
+      "part_ids": [
+        "0x041E502B",
+        "0x2516D02B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1111FHN33/102'5",
+      "nxp_12nc": "935293874518",
+      "base_device": "LPC1111FHN33/102",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 8,
+      "part_ids": [
+        "0x2516D02B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1111FHN33/102,5",
+      "nxp_12nc": "935293874551",
+      "base_device": "LPC1111FHN33/102",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 8,
+      "part_ids": [
+        "0x2516D02B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1111FHN33/102K",
+      "nxp_12nc": "935293874557",
+      "base_device": "LPC1111FHN33/102",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 8,
+      "part_ids": [
+        "0x2516D02B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1111FHN33/103,5",
+      "nxp_12nc": "935297253551",
+      "base_device": "LPC1111FHN33/103",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 8,
+      "part_ids": [
+        "0x00010013"
+      ],
+      "scope": "XL_EXCLUDED",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "ROM1_XL_OUT_OF_SCOPE"
+      ]
+    },
+    {
+      "icpn": "LPC1111FHN33/103K",
+      "nxp_12nc": "935297253557",
+      "base_device": "LPC1111FHN33/103",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 8,
+      "part_ids": [
+        "0x00010013"
+      ],
+      "scope": "XL_EXCLUDED",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "ROM1_XL_OUT_OF_SCOPE"
+      ]
+    },
+    {
+      "icpn": "LPC1111FHN33/201,5",
+      "nxp_12nc": "935290772551",
+      "base_device": "LPC1111FHN33/201",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 8,
+      "part_ids": [
+        "0x0416502B",
+        "0x2516902B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1111FHN33/202,5",
+      "nxp_12nc": "935293875551",
+      "base_device": "LPC1111FHN33/202",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 8,
+      "part_ids": [
+        "0x2516902B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1111FHN33/203,5",
+      "nxp_12nc": "935295627551",
+      "base_device": "LPC1111FHN33/203",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 8,
+      "part_ids": [
+        "0x00010012"
+      ],
+      "scope": "XL_EXCLUDED",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "ROM1_XL_OUT_OF_SCOPE"
+      ]
+    },
+    {
+      "icpn": "LPC1111JHN33/103E",
+      "nxp_12nc": "935303818551",
+      "base_device": "LPC1111JHN33/103",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 8,
+      "part_ids": [
+        "0x00010013"
+      ],
+      "scope": "XL_EXCLUDED",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "ROM1_XL_OUT_OF_SCOPE"
+      ]
+    },
+    {
+      "icpn": "LPC1111JHN33/203E",
+      "nxp_12nc": "935303819551",
+      "base_device": "LPC1111JHN33/203",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 8,
+      "part_ids": [
+        "0x00010012"
+      ],
+      "scope": "XL_EXCLUDED",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "ROM1_XL_OUT_OF_SCOPE"
+      ]
+    },
+    {
+      "icpn": "LPC1112FD20/102,52",
+      "nxp_12nc": "935297032529",
+      "base_device": "LPC1112FD20/102",
+      "package": "SO20",
+      "pin_count": 20,
+      "flash_kib": 16,
+      "part_ids": [
+        "0x0A24902B",
+        "0x1A24902B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1112FD20/102Y",
+      "nxp_12nc": "935297032518",
+      "base_device": "LPC1112FD20/102",
+      "package": "SO20",
+      "pin_count": 20,
+      "flash_kib": 16,
+      "part_ids": [
+        "0x0A24902B",
+        "0x1A24902B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1112FDH20/102:5",
+      "nxp_12nc": "935297033518",
+      "base_device": "LPC1112FDH20/102",
+      "package": "TSSOP20",
+      "pin_count": 20,
+      "flash_kib": 16,
+      "part_ids": [
+        "0x0A24902B",
+        "0x1A24902B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1112FDH28/102:5",
+      "nxp_12nc": "935297034518",
+      "base_device": "LPC1112FDH28/102",
+      "package": "TSSOP28",
+      "pin_count": 28,
+      "flash_kib": 16,
+      "part_ids": [
+        "0x0A24902B",
+        "0x1A24902B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1112FHI33/102,5",
+      "nxp_12nc": "935297404551",
+      "base_device": "LPC1112FHI33/102",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 16,
+      "part_ids": [
+        "0x2524D02B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1112FHI33/202,5",
+      "nxp_12nc": "935297181551",
+      "base_device": "LPC1112FHI33/202",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 16,
+      "part_ids": [
+        "0x2524902B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1112FHN24/202,1",
+      "nxp_12nc": "935298399157",
+      "base_device": "LPC1112FHN24/202",
+      "package": "HVQFN24",
+      "pin_count": 24,
+      "flash_kib": 16,
+      "part_ids": [
+        "0x2524902B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1112FHN24/202J",
+      "nxp_12nc": "935298399118",
+      "base_device": "LPC1112FHN24/202",
+      "package": "HVQFN24",
+      "pin_count": 24,
+      "flash_kib": 16,
+      "part_ids": [
+        "0x2524902B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1112FHN33/101,5",
+      "nxp_12nc": "935290773551",
+      "base_device": "LPC1112FHN33/101",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 16,
+      "part_ids": [
+        "0x042D502B",
+        "0x2524D02B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1112FHN33/102,5",
+      "nxp_12nc": "935293876551",
+      "base_device": "LPC1112FHN33/102",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 16,
+      "part_ids": [
+        "0x2524D02B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1112FHN33/102K",
+      "nxp_12nc": "935293876557",
+      "base_device": "LPC1112FHN33/102",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 16,
+      "part_ids": [
+        "0x2524D02B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1112FHN33/103,5",
+      "nxp_12nc": "935297254551",
+      "base_device": "LPC1112FHN33/103",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 16,
+      "part_ids": [
+        "0x00020023"
+      ],
+      "scope": "XL_EXCLUDED",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "ROM1_XL_OUT_OF_SCOPE"
+      ]
+    },
+    {
+      "icpn": "LPC1112FHN33/201,5",
+      "nxp_12nc": "935290774551",
+      "base_device": "LPC1112FHN33/201",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 16,
+      "part_ids": [
+        "0x0425502B",
+        "0x2524902B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1112FHN33/202,5",
+      "nxp_12nc": "935293877551",
+      "base_device": "LPC1112FHN33/202",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 16,
+      "part_ids": [
+        "0x2524902B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1112FHN33/202:5",
+      "nxp_12nc": "935293877518",
+      "base_device": "LPC1112FHN33/202",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 16,
+      "part_ids": [
+        "0x2524902B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1112FHN33/202K",
+      "nxp_12nc": "935293877557",
+      "base_device": "LPC1112FHN33/202",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 16,
+      "part_ids": [
+        "0x2524902B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1112FHN33/203,5",
+      "nxp_12nc": "935295629551",
+      "base_device": "LPC1112FHN33/203",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 16,
+      "part_ids": [
+        "0x00020022"
+      ],
+      "scope": "XL_EXCLUDED",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "ROM1_XL_OUT_OF_SCOPE"
+      ]
+    },
+    {
+      "icpn": "LPC1112JHI33/203E",
+      "nxp_12nc": "935301583551",
+      "base_device": "LPC1112JHI33/203",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 16,
+      "part_ids": [
+        "0x00020022"
+      ],
+      "scope": "XL_EXCLUDED",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "ROM1_XL_OUT_OF_SCOPE"
+      ]
+    },
+    {
+      "icpn": "LPC1112JHN33/103E",
+      "nxp_12nc": "935303817551",
+      "base_device": "LPC1112JHN33/103",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 16,
+      "part_ids": [
+        "0x00020023"
+      ],
+      "scope": "XL_EXCLUDED",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "ROM1_XL_OUT_OF_SCOPE"
+      ]
+    },
+    {
+      "icpn": "LPC1112JHN33/203E",
+      "nxp_12nc": "935303816551",
+      "base_device": "LPC1112JHN33/203",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 16,
+      "part_ids": [
+        "0x00020022"
+      ],
+      "scope": "XL_EXCLUDED",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "ROM1_XL_OUT_OF_SCOPE"
+      ]
+    },
+    {
+      "icpn": "LPC1113FBD48/301,1",
+      "nxp_12nc": "935290777151",
+      "base_device": "LPC1113FBD48/301",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "flash_kib": 24,
+      "part_ids": [
+        "0x0434102B",
+        "0x2532102B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1113FBD48/302,1",
+      "nxp_12nc": "935293881151",
+      "base_device": "LPC1113FBD48/302",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "flash_kib": 24,
+      "part_ids": [
+        "0x2532102B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1113FBD48/302EL",
+      "nxp_12nc": "935293881157",
+      "base_device": "LPC1113FBD48/302",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "flash_kib": 24,
+      "part_ids": [
+        "0x2532102B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1113FHN33/201,5",
+      "nxp_12nc": "935290775551",
+      "base_device": "LPC1113FHN33/201",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 24,
+      "part_ids": [
+        "0x0434502B",
+        "0x2532902B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1113FHN33/202,5",
+      "nxp_12nc": "935293878551",
+      "base_device": "LPC1113FHN33/202",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 24,
+      "part_ids": [
+        "0x2532902B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1113FHN33/202:5",
+      "nxp_12nc": "935293878518",
+      "base_device": "LPC1113FHN33/202",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 24,
+      "part_ids": [
+        "0x2532902B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1113FHN33/301,5",
+      "nxp_12nc": "935290776551",
+      "base_device": "LPC1113FHN33/301",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 24,
+      "part_ids": [
+        "0x0434102B",
+        "0x2532102B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1113FHN33/302,5",
+      "nxp_12nc": "935293879551",
+      "base_device": "LPC1113FHN33/302",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 24,
+      "part_ids": [
+        "0x2532102B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1113FHN33/302:5",
+      "nxp_12nc": "935293879518",
+      "base_device": "LPC1113FHN33/302",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 24,
+      "part_ids": [
+        "0x2532102B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1113FHN33/302K",
+      "nxp_12nc": "935293879557",
+      "base_device": "LPC1113FHN33/302",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 24,
+      "part_ids": [
+        "0x2532102B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1113JBD48/303QL",
+      "nxp_12nc": "935303813151",
+      "base_device": "LPC1113JBD48/303",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "flash_kib": 24,
+      "part_ids": [
+        "0x00030030"
+      ],
+      "scope": "XL_EXCLUDED",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "ROM1_XL_OUT_OF_SCOPE"
+      ]
+    },
+    {
+      "icpn": "LPC1113JHN33/203E",
+      "nxp_12nc": "935303814551",
+      "base_device": "LPC1113JHN33/203",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 24,
+      "part_ids": [
+        "0x00030032"
+      ],
+      "scope": "XL_EXCLUDED",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "ROM1_XL_OUT_OF_SCOPE"
+      ]
+    },
+    {
+      "icpn": "LPC1113JHN33/303E",
+      "nxp_12nc": "935303815551",
+      "base_device": "LPC1113JHN33/303",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 24,
+      "part_ids": [
+        "0x00030030"
+      ],
+      "scope": "XL_EXCLUDED",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "ROM1_XL_OUT_OF_SCOPE"
+      ]
+    },
+    {
+      "icpn": "LPC1114FBD48/301,1",
+      "nxp_12nc": "935290789151",
+      "base_device": "LPC1114FBD48/301",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "flash_kib": 32,
+      "part_ids": [
+        "0x0444102B",
+        "0x2540102B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1114FBD48/301:1",
+      "nxp_12nc": "935290789118",
+      "base_device": "LPC1114FBD48/301",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "flash_kib": 32,
+      "part_ids": [
+        "0x0444102B",
+        "0x2540102B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1114FBD48/302,1",
+      "nxp_12nc": "935293884151",
+      "base_device": "LPC1114FBD48/302",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "flash_kib": 32,
+      "part_ids": [
+        "0x2540102B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1114FBD48/302EL",
+      "nxp_12nc": "935293884157",
+      "base_device": "LPC1114FBD48/302",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "flash_kib": 32,
+      "part_ids": [
+        "0x2540102B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1114FBD48/303,1",
+      "nxp_12nc": "935295624151",
+      "base_device": "LPC1114FBD48/303",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "flash_kib": 32,
+      "part_ids": [
+        "0x00040040"
+      ],
+      "scope": "XL_EXCLUDED",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "ROM1_XL_OUT_OF_SCOPE"
+      ]
+    },
+    {
+      "icpn": "LPC1114FBD48/303EL",
+      "nxp_12nc": "935295624157",
+      "base_device": "LPC1114FBD48/303",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "flash_kib": 32,
+      "part_ids": [
+        "0x00040040"
+      ],
+      "scope": "XL_EXCLUDED",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "ROM1_XL_OUT_OF_SCOPE"
+      ]
+    },
+    {
+      "icpn": "LPC1114FBD48/303J",
+      "nxp_12nc": "935295624118",
+      "base_device": "LPC1114FBD48/303",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "flash_kib": 32,
+      "part_ids": [
+        "0x00040040"
+      ],
+      "scope": "XL_EXCLUDED",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "ROM1_XL_OUT_OF_SCOPE"
+      ]
+    },
+    {
+      "icpn": "LPC1114FBD48/323,1",
+      "nxp_12nc": "935297255151",
+      "base_device": "LPC1114FBD48/323",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "flash_kib": 48,
+      "part_ids": [
+        "0x00040060"
+      ],
+      "scope": "XL_EXCLUDED",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "ROM1_XL_OUT_OF_SCOPE"
+      ]
+    },
+    {
+      "icpn": "LPC1114FBD48/323J",
+      "nxp_12nc": "935297255118",
+      "base_device": "LPC1114FBD48/323",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "flash_kib": 48,
+      "part_ids": [
+        "0x00040060"
+      ],
+      "scope": "XL_EXCLUDED",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "ROM1_XL_OUT_OF_SCOPE"
+      ]
+    },
+    {
+      "icpn": "LPC1114FBD48/333,1",
+      "nxp_12nc": "935297256151",
+      "base_device": "LPC1114FBD48/333",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "flash_kib": 56,
+      "part_ids": [
+        "0x00040070"
+      ],
+      "scope": "XL_EXCLUDED",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "ROM1_XL_OUT_OF_SCOPE"
+      ]
+    },
+    {
+      "icpn": "LPC1114FBD48/333J",
+      "nxp_12nc": "935297256118",
+      "base_device": "LPC1114FBD48/333",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "flash_kib": 56,
+      "part_ids": [
+        "0x00040070"
+      ],
+      "scope": "XL_EXCLUDED",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "ROM1_XL_OUT_OF_SCOPE"
+      ]
+    },
+    {
+      "icpn": "LPC1114FHI33/302,5",
+      "nxp_12nc": "935297178551",
+      "base_device": "LPC1114FHI33/302",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 32,
+      "part_ids": [
+        "0x2540102B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1114FHN33/201,5",
+      "nxp_12nc": "935290791551",
+      "base_device": "LPC1114FHN33/201",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 32,
+      "part_ids": [
+        "0x0444502B",
+        "0x2540902B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1114FHN33/202,5",
+      "nxp_12nc": "935293882551",
+      "base_device": "LPC1114FHN33/202",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 32,
+      "part_ids": [
+        "0x2540902B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1114FHN33/301,5",
+      "nxp_12nc": "935290792551",
+      "base_device": "LPC1114FHN33/301",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 32,
+      "part_ids": [
+        "0x0444102B",
+        "0x2540102B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1114FHN33/301:5",
+      "nxp_12nc": "935290792518",
+      "base_device": "LPC1114FHN33/301",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 32,
+      "part_ids": [
+        "0x0444102B",
+        "0x2540102B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1114FHN33/301K",
+      "nxp_12nc": "935290792557",
+      "base_device": "LPC1114FHN33/301",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 32,
+      "part_ids": [
+        "0x0444102B",
+        "0x2540102B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1114FHN33/302,5",
+      "nxp_12nc": "935293883518",
+      "base_device": "LPC1114FHN33/302",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 32,
+      "part_ids": [
+        "0x2540102B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1114FHN33/302:5",
+      "nxp_12nc": "935293883551",
+      "base_device": "LPC1114FHN33/302",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 32,
+      "part_ids": [
+        "0x2540102B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1114FHN33/302K",
+      "nxp_12nc": "935293883557",
+      "base_device": "LPC1114FHN33/302",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 32,
+      "part_ids": [
+        "0x2540102B"
+      ],
+      "scope": "NON_XL_REVIEW",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07"
+      ]
+    },
+    {
+      "icpn": "LPC1114JBD48/303QL",
+      "nxp_12nc": "935303809151",
+      "base_device": "LPC1114JBD48/303",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "flash_kib": 32,
+      "part_ids": [
+        "0x00040040"
+      ],
+      "scope": "XL_EXCLUDED",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "ROM1_XL_OUT_OF_SCOPE"
+      ]
+    },
+    {
+      "icpn": "LPC1114JBD48/323QL",
+      "nxp_12nc": "935303811151",
+      "base_device": "LPC1114JBD48/323",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "flash_kib": 48,
+      "part_ids": [
+        "0x00040060"
+      ],
+      "scope": "XL_EXCLUDED",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "ROM1_XL_OUT_OF_SCOPE"
+      ]
+    },
+    {
+      "icpn": "LPC1114JBD48/333QL",
+      "nxp_12nc": "935303812151",
+      "base_device": "LPC1114JBD48/333",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "flash_kib": 56,
+      "part_ids": [
+        "0x00040070"
+      ],
+      "scope": "XL_EXCLUDED",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "ROM1_XL_OUT_OF_SCOPE"
+      ]
+    },
+    {
+      "icpn": "LPC1114JHI33/303E",
+      "nxp_12nc": "935303854551",
+      "base_device": "LPC1114JHI33/303",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 32,
+      "part_ids": [
+        "0x00040040"
+      ],
+      "scope": "XL_EXCLUDED",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "ROM1_XL_OUT_OF_SCOPE"
+      ]
+    },
+    {
+      "icpn": "LPC1114JHN33/203E",
+      "nxp_12nc": "935303833551",
+      "base_device": "LPC1114JHN33/203",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 32,
+      "part_ids": [
+        "0x00040042"
+      ],
+      "scope": "XL_EXCLUDED",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "ROM1_XL_OUT_OF_SCOPE"
+      ]
+    },
+    {
+      "icpn": "LPC1114JHN33/303E",
+      "nxp_12nc": "935303834551",
+      "base_device": "LPC1114JHN33/303",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 32,
+      "part_ids": [
+        "0x00040040"
+      ],
+      "scope": "XL_EXCLUDED",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "ROM1_XL_OUT_OF_SCOPE"
+      ]
+    },
+    {
+      "icpn": "LPC1114JHN33/333E",
+      "nxp_12nc": "935303292551",
+      "base_device": "LPC1114JHN33/333",
+      "package": "HVQFN32",
+      "pin_count": 32,
+      "flash_kib": 56,
+      "part_ids": [
+        "0x00040070"
+      ],
+      "scope": "XL_EXCLUDED",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "ROM1_XL_OUT_OF_SCOPE"
+      ]
+    },
+    {
+      "icpn": "LPC1115FBD48/303,1",
+      "nxp_12nc": "935297262151",
+      "base_device": "LPC1115FBD48/303",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "flash_kib": 64,
+      "part_ids": [
+        "0x00050080"
+      ],
+      "scope": "XL_EXCLUDED",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "ROM1_XL_OUT_OF_SCOPE"
+      ]
+    },
+    {
+      "icpn": "LPC1115FBD48/303EL",
+      "nxp_12nc": "935297262157",
+      "base_device": "LPC1115FBD48/303",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "flash_kib": 64,
+      "part_ids": [
+        "0x00050080"
+      ],
+      "scope": "XL_EXCLUDED",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "ROM1_XL_OUT_OF_SCOPE"
+      ]
+    },
+    {
+      "icpn": "LPC1115FET48/303EL",
+      "nxp_12nc": "935300405157",
+      "base_device": "LPC1115FET48/303",
+      "package": "TFBGA48",
+      "pin_count": 48,
+      "flash_kib": 64,
+      "part_ids": [
+        "0x00050080"
+      ],
+      "scope": "XL_EXCLUDED",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "ROM1_XL_OUT_OF_SCOPE"
+      ]
+    },
+    {
+      "icpn": "LPC1115FET48/303QL",
+      "nxp_12nc": "935300405151",
+      "base_device": "LPC1115FET48/303",
+      "package": "TFBGA48",
+      "pin_count": 48,
+      "flash_kib": 64,
+      "part_ids": [
+        "0x00050080"
+      ],
+      "scope": "XL_EXCLUDED",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "ROM1_XL_OUT_OF_SCOPE"
+      ]
+    },
+    {
+      "icpn": "LPC1115FET48/303Y",
+      "nxp_12nc": "935300405518",
+      "base_device": "LPC1115FET48/303",
+      "package": "TFBGA48",
+      "pin_count": 48,
+      "flash_kib": 64,
+      "part_ids": [
+        "0x00050080"
+      ],
+      "scope": "XL_EXCLUDED",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "ROM1_XL_OUT_OF_SCOPE"
+      ]
+    },
+    {
+      "icpn": "LPC1115JBD48/303QL",
+      "nxp_12nc": "935303294151",
+      "base_device": "LPC1115JBD48/303",
+      "package": "LQFP48",
+      "pin_count": 48,
+      "flash_kib": 64,
+      "part_ids": [
+        "0x00050080"
+      ],
+      "scope": "XL_EXCLUDED",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "ROM1_XL_OUT_OF_SCOPE"
+      ]
+    },
+    {
+      "icpn": "LPC1115JET48/303QL",
+      "nxp_12nc": "935303293151",
+      "base_device": "LPC1115JET48/303",
+      "package": "TFBGA48",
+      "pin_count": 48,
+      "flash_kib": 64,
+      "part_ids": [
+        "0x00050080"
+      ],
+      "scope": "XL_EXCLUDED",
+      "disposition": "RETAIN_L1",
+      "blockers": [
+        "ROM1_XL_OUT_OF_SCOPE"
+      ]
+    }
+  ]
+}

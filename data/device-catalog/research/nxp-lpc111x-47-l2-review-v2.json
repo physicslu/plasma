@@ -1,0 +1,1587 @@
+{
+  "schema": "plasma.nxp-lpc111x-host-only-review.v2",
+  "baseline": "cdc9688691fbd8af351dafbf6420c85f66cfba43",
+  "prior_snapshot": "86dcace9161eff6fe30668f0b1ace0b415e1866d",
+  "source_commit": "5088db4c9154ca833c6d558381074b33672e127a",
+  "scope": "Owner-approved universal source-only L2, bounded normal operating applicability, not Engine reliability or runtime execution",
+  "documents": [
+    {
+      "url": "https://www.nxp.com/docs/en/data-sheet/LPC111X.pdf",
+      "rev": "9.2",
+      "pages": [
+        6,
+        7,
+        11,
+        12,
+        13,
+        15,
+        16,
+        17,
+        18,
+        61,
+        88
+      ]
+    },
+    {
+      "url": "https://community.nxp.com/pwmxy87654/attachments/pwmxy87654/lpc/28119/2/UM10398.pdf",
+      "rev": "12.4",
+      "pages": [
+        45,
+        46,
+        61,
+        421,
+        422,
+        425,
+        440,
+        442,
+        443
+      ]
+    },
+    {
+      "url": "https://www.nxp.com/docs/en/errata/ES_LPC111X.pdf",
+      "rev": "6.1",
+      "pages": [
+        2,
+        5,
+        6
+      ]
+    },
+    {
+      "url": "https://community.nxp.com/pwmxy87654/attachments/pwmxy87654/lpc/27417/1/user%20manual%20lpc1114.pdf",
+      "rev": "12.4",
+      "pages": [
+        421,
+        432,
+        443,
+        451
+      ],
+      "observation": "Visual review: Table 387 exact IAP part ID; Table 398/399 status; ECC; corrected-data signature, not proven raw blank check."
+    }
+  ],
+  "source_bytes_attested": false,
+  "noinit_receipt": {
+    "run": 48214776850,
+    "artifact": 16242332465,
+    "scope": "configuration only"
+  },
+  "pin_profiles": {
+    "SO20": {
+      "figure": 8,
+      "page": 16,
+      "SWCLK": 3,
+      "SWDIO": 10,
+      "RESET": 17,
+      "VDD": [
+        15
+      ],
+      "VSS": [
+        16
+      ]
+    },
+    "TSSOP20_I2C": {
+      "figure": 9,
+      "page": 17,
+      "SWCLK": 3,
+      "SWDIO": 10,
+      "RESET": 17,
+      "VDD": [
+        15
+      ],
+      "VSS": [
+        16
+      ]
+    },
+    "TSSOP20_ADC": {
+      "figure": 10,
+      "page": 17,
+      "SWCLK": 3,
+      "SWDIO": 10,
+      "RESET": 17,
+      "VDD": [
+        15
+      ],
+      "VSS": [
+        16
+      ],
+      "VDDA": [
+        5
+      ],
+      "VSSA": [
+        6
+      ]
+    },
+    "TSSOP28": {
+      "figure": 12,
+      "page": 18,
+      "SWCLK": 3,
+      "SWDIO": 12,
+      "RESET": 23,
+      "VDD": [
+        21
+      ],
+      "VSS": [
+        22
+      ],
+      "VDDA": [
+        7
+      ],
+      "VSSA": [
+        8
+      ]
+    },
+    "HVQFN24": {
+      "figure": 11,
+      "page": 17,
+      "SWCLK": 14,
+      "SWDIO": 19,
+      "RESET": 1,
+      "VDD": [
+        5,
+        22
+      ],
+      "VSS": [
+        3,
+        21
+      ]
+    },
+    "HVQFN32": {
+      "figure": 6,
+      "page": 15,
+      "SWCLK": 19,
+      "SWDIO": 25,
+      "RESET": 2,
+      "VDD": [
+        6,
+        29
+      ],
+      "VSS": [
+        33
+      ],
+      "perimeter": 32,
+      "official_terminals": 33
+    },
+    "LQFP48": {
+      "figure": 3,
+      "page": 13,
+      "SWCLK": 29,
+      "SWDIO": 39,
+      "RESET": 3,
+      "VDD": [
+        8,
+        44
+      ],
+      "VSS": [
+        5,
+        41
+      ]
+    }
+  },
+  "profile_candidate": {
+    "status": "REVIEWED_SOURCE_ONLY",
+    "flash_base": 0,
+    "sector_bytes": 4096,
+    "flash_sizes_kib": [
+      8,
+      16,
+      24,
+      32
+    ],
+    "program_alignment": 256,
+    "program_lengths_multiple": 256,
+    "ram_base": "0x10000000",
+    "work_area_bytes": 1024,
+    "iap_stack_bytes": 128,
+    "iap_params_and_code_bytes": 52,
+    "driver_data_buffer_bytes": 512,
+    "reserved_ram_top_bytes": 32,
+    "clock_khz": 12000,
+    "device_id_register": "0x400483F4",
+    "vdd_datasheet_range": [
+      1.8,
+      3.6
+    ],
+    "nominal_programming_voltage": 3.3,
+    "temperature_max_c": 85,
+    "reset_remap": "0x40048000=2",
+    "iap_entry": "0x1FFF1FF1",
+    "crp_word": "0x2FC",
+    "constraints": [
+      "Exact direct DEVICE_ID and auto-probed geometry agree; no fallback or override.",
+      "Require reset-halted target, confirmed clock, default power mode, interrupts disabled, Flash remapped, no application concurrency.",
+      "Reserve top 32 SRAM bytes; use 1024-byte work area only on verified >=2 KiB SRAM cohorts.",
+      "All VDD/VDDA and VSS/VSSA as applicable; SWD levels match supply; VDD ramp starts <=200 mV, <=500 ms, prior low wait >=12 us.",
+      "CRP disabled; reject CRP/NO_ISP patterns in image; no unlock/security mutation.",
+      "Image vector checksum already correct; only aligned full 256-byte multiples within exact bank; erase affected 4 KiB sectors; no repeated ECC writes without erase.",
+      "For programmed regions compare independent byte readback of intended image; use IAP CMD53 for erased-state checks, not raw reads of erased ECC Flash.",
+      "No claim of actual installed runtime enforcement, physical programming or fault recovery.",
+      "Conservative supply window 3.0–3.6 V within reviewed datasheet limits, nominal 3.3 V; observe exact device and errata constraints.",
+      "Only bounded normal target/ROM execution is source-qualified. Interrupted or failed operations remain subject to existing runtime fail-closed and UNKNOWN recovery; no runtime admission or error propagation fix claimed.",
+      "No mass erase, CRP change, unlock or external/OTP programming; 256-byte minimum ROM copy transfer, not physical Flash cell granularity. Verify only intended programmed bytes."
+    ],
+    "probe_stack_bytes": 208,
+    "required_operations": [
+      "probe",
+      "erase",
+      "program",
+      "read",
+      "verify"
+    ],
+    "blocked_operations": [
+      "mass_erase",
+      "readout_unlock",
+      "security_mutation",
+      "option_write",
+      "otp_program",
+      "external_flash_program",
+      "partial_256_byte_write"
+    ],
+    "electrical": {
+      "vdd_programming_v": {
+        "min": 3,
+        "max": 3.6
+      },
+      "external_vpp_required": false,
+      "swd_io_supply": "VDD",
+      "swd_probe_level_must_match_supply": true
+    }
+  },
+  "operations": {
+    "probe": {
+      "source": "lpc2000.c 1221-1269; UM10398 45-46,443",
+      "state": "SUPPORTED_SOURCE_ONLY",
+      "observation": "CMD54 nonzero ID followed by driver switch to LPC1100 and exact bank size; direct register identity is a bounded precondition, not built-in probe enforcement."
+    },
+    "erase": {
+      "source": "lpc2000.c 971-1046; UM10398 442-443",
+      "state": "SUPPORTED_SOURCE_ONLY",
+      "observation": "Prepare CMD50 then CMD52, check CMD_SUCCESS; sector bounds 4 KiB, CCLK 12 MHz. Source supports normal operation, not transport failure recovery."
+    },
+    "program": {
+      "source": "lpc2000.c 1048-1220; UM10398 442",
+      "state": "SUPPORTED_SOURCE_ONLY",
+      "observation": "CMD50 and CMD51; 256/512 byte writes with checked RAM transfer in full-multiple profile; checks CMD_SUCCESS. Tail branch and checksum mutation excluded."
+    },
+    "read": {
+      "source": "lpc2000.c 1603-1616; core.c 123-126",
+      "state": "SUPPORTED_SOURCE_ONLY",
+      "observation": "default_flash_read -> target_read_buffer; read programmed region."
+    },
+    "verify": {
+      "source": "core.c 129-164 default_flash_verify CRC; independent direct read comparison required",
+      "state": "SUPPORTED_SOURCE_ONLY",
+      "independent_signature_review": {
+        "source": "UM10398 Rev12.4 p451 section 26.10.2",
+        "state": "DOCUMENTED_CORRECTED_DATA_SIGNATURE_NOT_ESTABLISHED_AS_RAW_ERASE_CHECK",
+        "note": "No existing pinned LPC2000 operation integration demonstrated; not an admission prerequisite or substitute for IAP result validity."
+      },
+      "observation": "default_flash_verify compares image CRC with target checksum; default_flash_read provides independent byte readback; not raw ECC erased-state proof."
+    },
+    "blank_check": {
+      "source": "lpc2000.c 855–906, erase_check registration; UM10398 Rev12.4 p443",
+      "state": "REVIEWED_NORMAL_OPERATION",
+      "observation": "IAP CMD53 per sector distinguishes CMD_SUCCESS and SECTOR_NOT_BLANK. Not independent proof after a failed target algorithm."
+    }
+  },
+  "blockers": {
+    "B01": "PROFILE: correct vector checksum; exclude implicit mutation",
+    "B02": "PROFILE: RAM/IRQ; 2KiB+ avoids reserved top overlap; LPC1110 held separately",
+    "B03": "PROFILE: 12MHz CCLK, default power profile, reset/remap",
+    "B04": "PROFILE: unprotected target and image; no CRP or NO_ISP mutation",
+    "B05": "RELIABILITY_BACKLOG_ONLY for bounded normal-operation profile; checked CMD_SUCCESS path present for CMD50/51/52; no global proof of failure propagation or independent raw erased-state required. Exclude partial writes; preserve existing runtime safety.",
+    "B06": "PROFILE: full 256-byte multiples, sector bounds and erase-before-write",
+    "B07": "EXACT EVIDENCE: 46/47 direct DEVICE_ID matches; remaining LPC1112FHI33/102 has exact official IAP Part ID 0x2524D02B (UM10398 Table 387 p432), not direct register crosswalk; pin overview omission and LPC1110 errata scope remain; no XL promotion."
+  },
+  "reliability_followup": {
+    "title": "Pinned LPC2000 IAP error handling",
+    "source": "lpc2000.c at 5088db4c9154",
+    "locations": [
+      811,
+      825,
+      1176,
+      1239
+    ],
+    "scope": "independent Engine reliability backlog; no patch/build authorized",
+    "disposition": "SEPARATE_RELIABILITY_BACKLOG_NOT_L2_VETO_UNDER_BOUNDED_NORMAL_SCOPE",
+    "remaining": "target_run_algorithm return ignored; CMD54 status ignored; partial tail RAM write error ignored; do not claim fault-safe results. No Engine change."
+  },
+  "reviewed": 47,
+  "official_id_matches": 46,
+  "promoted": 44,
+  "xl_excluded": 34,
+  "execution_authorized": false,
+  "physical_programming_qualified": false,
+  "rows": [
+    {
+      "icpn": "LPC1110FD20,529",
+      "base_device": "LPC1110FD20",
+      "nxp_12nc": "935297015529",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1110FD20_cm_529.html",
+      "flash_kib": 4,
+      "sram_kib": 1,
+      "part_ids": [
+        "0x0A07102B",
+        "0x1A07102B"
+      ],
+      "official_register_part_ids": [
+        "0x0A07102B",
+        "0x1A07102B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "SO20",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 6,
+      "revision_scope": [],
+      "disposition": "RETAIN_L1",
+      "l2_gaps": [
+        "ERRATA_SCOPE_AND_1KIB_RAM_RESERVATION_REVIEW_INCOMPLETE"
+      ]
+    },
+    {
+      "icpn": "LPC1110FD20Y",
+      "base_device": "LPC1110FD20",
+      "nxp_12nc": "935297015518",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1110FD20Y.html",
+      "flash_kib": 4,
+      "sram_kib": 1,
+      "part_ids": [
+        "0x0A07102B",
+        "0x1A07102B"
+      ],
+      "official_register_part_ids": [
+        "0x0A07102B",
+        "0x1A07102B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "SO20",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 6,
+      "revision_scope": [],
+      "disposition": "RETAIN_L1",
+      "l2_gaps": [
+        "ERRATA_SCOPE_AND_1KIB_RAM_RESERVATION_REVIEW_INCOMPLETE"
+      ]
+    },
+    {
+      "icpn": "LPC1111FDH20/002,5",
+      "base_device": "LPC1111FDH20/002",
+      "nxp_12nc": "935297031518",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1111FDH20_002_cm_5.html",
+      "flash_kib": 8,
+      "sram_kib": 2,
+      "part_ids": [
+        "0x0A16D02B",
+        "0x1A16D02B"
+      ],
+      "official_register_part_ids": [
+        "0x0A16D02B",
+        "0x1A16D02B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "TSSOP20_I2C",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 6,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1111FHN33/101,5",
+      "base_device": "LPC1111FHN33/101",
+      "nxp_12nc": "935290771551",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1111FHN33_101_cm_5.html",
+      "flash_kib": 8,
+      "sram_kib": 2,
+      "part_ids": [
+        "0x041E502B",
+        "0x2516D02B"
+      ],
+      "official_register_part_ids": [
+        "0x041E502B",
+        "0x2516D02B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "HVQFN32",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 6,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1111FHN33/102'5",
+      "base_device": "LPC1111FHN33/102",
+      "nxp_12nc": "935293874518",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1111FHN33_102_ap_5.html",
+      "flash_kib": 8,
+      "sram_kib": 2,
+      "part_ids": [
+        "0x2516D02B"
+      ],
+      "official_register_part_ids": [
+        "0x2516D02B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "HVQFN32",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 6,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1111FHN33/102,5",
+      "base_device": "LPC1111FHN33/102",
+      "nxp_12nc": "935293874551",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1111FHN33_102_cm_5.html",
+      "flash_kib": 8,
+      "sram_kib": 2,
+      "part_ids": [
+        "0x2516D02B"
+      ],
+      "official_register_part_ids": [
+        "0x2516D02B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "HVQFN32",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 6,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1111FHN33/102K",
+      "base_device": "LPC1111FHN33/102",
+      "nxp_12nc": "935293874557",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1111FHN33_102K.html",
+      "flash_kib": 8,
+      "sram_kib": 2,
+      "part_ids": [
+        "0x2516D02B"
+      ],
+      "official_register_part_ids": [
+        "0x2516D02B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "HVQFN32",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 6,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1111FHN33/201,5",
+      "base_device": "LPC1111FHN33/201",
+      "nxp_12nc": "935290772551",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1111FHN33_201_cm_5.html",
+      "flash_kib": 8,
+      "sram_kib": 4,
+      "part_ids": [
+        "0x0416502B",
+        "0x2516902B"
+      ],
+      "official_register_part_ids": [
+        "0x0416502B",
+        "0x2516902B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "HVQFN32",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 6,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1111FHN33/202,5",
+      "base_device": "LPC1111FHN33/202",
+      "nxp_12nc": "935293875551",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1111FHN33_202_cm_5.html",
+      "flash_kib": 8,
+      "sram_kib": 4,
+      "part_ids": [
+        "0x2516902B"
+      ],
+      "official_register_part_ids": [
+        "0x2516902B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "HVQFN32",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 6,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1112FD20/102,52",
+      "base_device": "LPC1112FD20/102",
+      "nxp_12nc": "935297032529",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112FD20_102_cm_52.html",
+      "flash_kib": 16,
+      "sram_kib": 4,
+      "part_ids": [
+        "0x0A24902B",
+        "0x1A24902B"
+      ],
+      "official_register_part_ids": [
+        "0x0A24902B",
+        "0x1A24902B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "SO20",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 6,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1112FD20/102Y",
+      "base_device": "LPC1112FD20/102",
+      "nxp_12nc": "935297032518",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112FD20_102Y.html",
+      "flash_kib": 16,
+      "sram_kib": 4,
+      "part_ids": [
+        "0x0A24902B",
+        "0x1A24902B"
+      ],
+      "official_register_part_ids": [
+        "0x0A24902B",
+        "0x1A24902B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "SO20",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 6,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1112FDH20/102:5",
+      "base_device": "LPC1112FDH20/102",
+      "nxp_12nc": "935297033518",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112FDH20_102_c_5.html",
+      "flash_kib": 16,
+      "sram_kib": 4,
+      "part_ids": [
+        "0x0A24902B",
+        "0x1A24902B"
+      ],
+      "official_register_part_ids": [
+        "0x0A24902B",
+        "0x1A24902B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "TSSOP20_ADC",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 6,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1112FDH28/102:5",
+      "base_device": "LPC1112FDH28/102",
+      "nxp_12nc": "935297034518",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112FDH28_102_c_5.html",
+      "flash_kib": 16,
+      "sram_kib": 4,
+      "part_ids": [
+        "0x0A24902B",
+        "0x1A24902B"
+      ],
+      "official_register_part_ids": [
+        "0x0A24902B",
+        "0x1A24902B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "TSSOP28",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 6,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1112FHI33/102,5",
+      "base_device": "LPC1112FHI33/102",
+      "nxp_12nc": "935297404551",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112FHI33_102_cm_5.html",
+      "flash_kib": 16,
+      "sram_kib": 2,
+      "part_ids": [
+        "0x2524D02B"
+      ],
+      "official_register_part_ids": [],
+      "official_id_match": false,
+      "pin_profile": "HVQFN32",
+      "pin_mapping_status": "EXACT_APPLICABILITY_UNCONFIRMED",
+      "datasheet_ordering_page": 6,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "RETAIN_L1",
+      "l2_gaps": [
+        "DIRECT_DEVICE_ID_REGISTER_MAPPING_NOT_LISTED_IAP_ID_CONFIRMED",
+        "PIN_OVERVIEW_EXACT_BASE_NOT_LISTED"
+      ],
+      "official_iap_part_ids": [
+        "0x2524D02B"
+      ],
+      "official_iap_part_id_source": {
+        "url": "https://community.nxp.com/pwmxy87654/attachments/pwmxy87654/lpc/27417/1/user%20manual%20lpc1114.pdf",
+        "rev": "12.4",
+        "page": 432,
+        "table": 387
+      }
+    },
+    {
+      "icpn": "LPC1112FHI33/202,5",
+      "base_device": "LPC1112FHI33/202",
+      "nxp_12nc": "935297181551",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112FHI33_202_cm_5.html",
+      "flash_kib": 16,
+      "sram_kib": 4,
+      "part_ids": [
+        "0x2524902B"
+      ],
+      "official_register_part_ids": [
+        "0x2524902B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "HVQFN32",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 6,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1112FHN24/202,1",
+      "base_device": "LPC1112FHN24/202",
+      "nxp_12nc": "935298399157",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112FHN24_202_cm_1.html",
+      "flash_kib": 16,
+      "sram_kib": 4,
+      "part_ids": [
+        "0x2524902B"
+      ],
+      "official_register_part_ids": [
+        "0x2524902B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "HVQFN24",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 6,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1112FHN24/202J",
+      "base_device": "LPC1112FHN24/202",
+      "nxp_12nc": "935298399118",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112FHN24_202J.html",
+      "flash_kib": 16,
+      "sram_kib": 4,
+      "part_ids": [
+        "0x2524902B"
+      ],
+      "official_register_part_ids": [
+        "0x2524902B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "HVQFN24",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 6,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1112FHN33/101,5",
+      "base_device": "LPC1112FHN33/101",
+      "nxp_12nc": "935290773551",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112FHN33_101_cm_5.html",
+      "flash_kib": 16,
+      "sram_kib": 2,
+      "part_ids": [
+        "0x042D502B",
+        "0x2524D02B"
+      ],
+      "official_register_part_ids": [
+        "0x042D502B",
+        "0x2524D02B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "HVQFN32",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 6,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1112FHN33/102,5",
+      "base_device": "LPC1112FHN33/102",
+      "nxp_12nc": "935293876551",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112FHN33_102_cm_5.html",
+      "flash_kib": 16,
+      "sram_kib": 2,
+      "part_ids": [
+        "0x2524D02B"
+      ],
+      "official_register_part_ids": [
+        "0x2524D02B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "HVQFN32",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 6,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1112FHN33/102K",
+      "base_device": "LPC1112FHN33/102",
+      "nxp_12nc": "935293876557",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112FHN33_102K.html",
+      "flash_kib": 16,
+      "sram_kib": 2,
+      "part_ids": [
+        "0x2524D02B"
+      ],
+      "official_register_part_ids": [
+        "0x2524D02B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "HVQFN32",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 6,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1112FHN33/201,5",
+      "base_device": "LPC1112FHN33/201",
+      "nxp_12nc": "935290774551",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112FHN33_201_cm_5.html",
+      "flash_kib": 16,
+      "sram_kib": 4,
+      "part_ids": [
+        "0x0425502B",
+        "0x2524902B"
+      ],
+      "official_register_part_ids": [
+        "0x0425502B",
+        "0x2524902B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "HVQFN32",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 6,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1112FHN33/202,5",
+      "base_device": "LPC1112FHN33/202",
+      "nxp_12nc": "935293877551",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112FHN33_202_cm_5.html",
+      "flash_kib": 16,
+      "sram_kib": 4,
+      "part_ids": [
+        "0x2524902B"
+      ],
+      "official_register_part_ids": [
+        "0x2524902B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "HVQFN32",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 6,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1112FHN33/202:5",
+      "base_device": "LPC1112FHN33/202",
+      "nxp_12nc": "935293877518",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112FHN33_202_c_5.html",
+      "flash_kib": 16,
+      "sram_kib": 4,
+      "part_ids": [
+        "0x2524902B"
+      ],
+      "official_register_part_ids": [
+        "0x2524902B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "HVQFN32",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 6,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1112FHN33/202K",
+      "base_device": "LPC1112FHN33/202",
+      "nxp_12nc": "935293877557",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1112FHN33_202K.html",
+      "flash_kib": 16,
+      "sram_kib": 4,
+      "part_ids": [
+        "0x2524902B"
+      ],
+      "official_register_part_ids": [
+        "0x2524902B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "HVQFN32",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 6,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1113FBD48/301,1",
+      "base_device": "LPC1113FBD48/301",
+      "nxp_12nc": "935290777151",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1113FBD48_301_cm_1.html",
+      "flash_kib": 24,
+      "sram_kib": 8,
+      "part_ids": [
+        "0x0434102B",
+        "0x2532102B"
+      ],
+      "official_register_part_ids": [
+        "0x0434102B",
+        "0x2532102B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "LQFP48",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 7,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1113FBD48/302,1",
+      "base_device": "LPC1113FBD48/302",
+      "nxp_12nc": "935293881151",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1113FBD48_302_cm_1.html",
+      "flash_kib": 24,
+      "sram_kib": 8,
+      "part_ids": [
+        "0x2532102B"
+      ],
+      "official_register_part_ids": [
+        "0x2532102B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "LQFP48",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 7,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1113FBD48/302EL",
+      "base_device": "LPC1113FBD48/302",
+      "nxp_12nc": "935293881157",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1113FBD48_302EL.html",
+      "flash_kib": 24,
+      "sram_kib": 8,
+      "part_ids": [
+        "0x2532102B"
+      ],
+      "official_register_part_ids": [
+        "0x2532102B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "LQFP48",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 7,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1113FHN33/201,5",
+      "base_device": "LPC1113FHN33/201",
+      "nxp_12nc": "935290775551",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1113FHN33_201_cm_5.html",
+      "flash_kib": 24,
+      "sram_kib": 4,
+      "part_ids": [
+        "0x0434502B",
+        "0x2532902B"
+      ],
+      "official_register_part_ids": [
+        "0x0434502B",
+        "0x2532902B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "HVQFN32",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 7,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1113FHN33/202,5",
+      "base_device": "LPC1113FHN33/202",
+      "nxp_12nc": "935293878551",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1113FHN33_202_cm_5.html",
+      "flash_kib": 24,
+      "sram_kib": 4,
+      "part_ids": [
+        "0x2532902B"
+      ],
+      "official_register_part_ids": [
+        "0x2532902B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "HVQFN32",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 7,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1113FHN33/202:5",
+      "base_device": "LPC1113FHN33/202",
+      "nxp_12nc": "935293878518",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1113FHN33_202_c_5.html",
+      "flash_kib": 24,
+      "sram_kib": 4,
+      "part_ids": [
+        "0x2532902B"
+      ],
+      "official_register_part_ids": [
+        "0x2532902B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "HVQFN32",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 7,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1113FHN33/301,5",
+      "base_device": "LPC1113FHN33/301",
+      "nxp_12nc": "935290776551",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1113FHN33_301_cm_5.html",
+      "flash_kib": 24,
+      "sram_kib": 8,
+      "part_ids": [
+        "0x0434102B",
+        "0x2532102B"
+      ],
+      "official_register_part_ids": [
+        "0x0434102B",
+        "0x2532102B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "HVQFN32",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 7,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1113FHN33/302,5",
+      "base_device": "LPC1113FHN33/302",
+      "nxp_12nc": "935293879551",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1113FHN33_302_cm_5.html",
+      "flash_kib": 24,
+      "sram_kib": 8,
+      "part_ids": [
+        "0x2532102B"
+      ],
+      "official_register_part_ids": [
+        "0x2532102B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "HVQFN32",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 7,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1113FHN33/302:5",
+      "base_device": "LPC1113FHN33/302",
+      "nxp_12nc": "935293879518",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1113FHN33_302_c_5.html",
+      "flash_kib": 24,
+      "sram_kib": 8,
+      "part_ids": [
+        "0x2532102B"
+      ],
+      "official_register_part_ids": [
+        "0x2532102B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "HVQFN32",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 7,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1113FHN33/302K",
+      "base_device": "LPC1113FHN33/302",
+      "nxp_12nc": "935293879557",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1113FHN33_302K.html",
+      "flash_kib": 24,
+      "sram_kib": 8,
+      "part_ids": [
+        "0x2532102B"
+      ],
+      "official_register_part_ids": [
+        "0x2532102B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "HVQFN32",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 7,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1114FBD48/301,1",
+      "base_device": "LPC1114FBD48/301",
+      "nxp_12nc": "935290789151",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114FBD48_301_cm_1.html",
+      "flash_kib": 32,
+      "sram_kib": 8,
+      "part_ids": [
+        "0x0444102B",
+        "0x2540102B"
+      ],
+      "official_register_part_ids": [
+        "0x0444102B",
+        "0x2540102B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "LQFP48",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 7,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1114FBD48/301:1",
+      "base_device": "LPC1114FBD48/301",
+      "nxp_12nc": "935290789118",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114FBD48_301_c_1.html",
+      "flash_kib": 32,
+      "sram_kib": 8,
+      "part_ids": [
+        "0x0444102B",
+        "0x2540102B"
+      ],
+      "official_register_part_ids": [
+        "0x0444102B",
+        "0x2540102B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "LQFP48",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 7,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1114FBD48/302,1",
+      "base_device": "LPC1114FBD48/302",
+      "nxp_12nc": "935293884151",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114FBD48_302_cm_1.html",
+      "flash_kib": 32,
+      "sram_kib": 8,
+      "part_ids": [
+        "0x2540102B"
+      ],
+      "official_register_part_ids": [
+        "0x2540102B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "LQFP48",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 7,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1114FBD48/302EL",
+      "base_device": "LPC1114FBD48/302",
+      "nxp_12nc": "935293884157",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114FBD48_302EL.html",
+      "flash_kib": 32,
+      "sram_kib": 8,
+      "part_ids": [
+        "0x2540102B"
+      ],
+      "official_register_part_ids": [
+        "0x2540102B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "LQFP48",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 7,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1114FHI33/302,5",
+      "base_device": "LPC1114FHI33/302",
+      "nxp_12nc": "935297178551",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114FHI33_302_cm_5.html",
+      "flash_kib": 32,
+      "sram_kib": 8,
+      "part_ids": [
+        "0x2540102B"
+      ],
+      "official_register_part_ids": [
+        "0x2540102B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "HVQFN32",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 7,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1114FHN33/201,5",
+      "base_device": "LPC1114FHN33/201",
+      "nxp_12nc": "935290791551",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114FHN33_201_cm_5.html",
+      "flash_kib": 32,
+      "sram_kib": 4,
+      "part_ids": [
+        "0x0444502B",
+        "0x2540902B"
+      ],
+      "official_register_part_ids": [
+        "0x0444502B",
+        "0x2540902B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "HVQFN32",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 7,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1114FHN33/202,5",
+      "base_device": "LPC1114FHN33/202",
+      "nxp_12nc": "935293882551",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114FHN33_202_cm_5.html",
+      "flash_kib": 32,
+      "sram_kib": 4,
+      "part_ids": [
+        "0x2540902B"
+      ],
+      "official_register_part_ids": [
+        "0x2540902B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "HVQFN32",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 7,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1114FHN33/301,5",
+      "base_device": "LPC1114FHN33/301",
+      "nxp_12nc": "935290792551",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114FHN33_301_cm_5.html",
+      "flash_kib": 32,
+      "sram_kib": 8,
+      "part_ids": [
+        "0x0444102B",
+        "0x2540102B"
+      ],
+      "official_register_part_ids": [
+        "0x0444102B",
+        "0x2540102B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "HVQFN32",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 7,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1114FHN33/301:5",
+      "base_device": "LPC1114FHN33/301",
+      "nxp_12nc": "935290792518",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114FHN33_301_c_5.html",
+      "flash_kib": 32,
+      "sram_kib": 8,
+      "part_ids": [
+        "0x0444102B",
+        "0x2540102B"
+      ],
+      "official_register_part_ids": [
+        "0x0444102B",
+        "0x2540102B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "HVQFN32",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 7,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1114FHN33/301K",
+      "base_device": "LPC1114FHN33/301",
+      "nxp_12nc": "935290792557",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114FHN33_301K.html",
+      "flash_kib": 32,
+      "sram_kib": 8,
+      "part_ids": [
+        "0x0444102B",
+        "0x2540102B"
+      ],
+      "official_register_part_ids": [
+        "0x0444102B",
+        "0x2540102B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "HVQFN32",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 7,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1114FHN33/302,5",
+      "base_device": "LPC1114FHN33/302",
+      "nxp_12nc": "935293883518",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114FHN33_302_cm_5.html",
+      "flash_kib": 32,
+      "sram_kib": 8,
+      "part_ids": [
+        "0x2540102B"
+      ],
+      "official_register_part_ids": [
+        "0x2540102B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "HVQFN32",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 7,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1114FHN33/302:5",
+      "base_device": "LPC1114FHN33/302",
+      "nxp_12nc": "935293883551",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114FHN33_302_c_5.html",
+      "flash_kib": 32,
+      "sram_kib": 8,
+      "part_ids": [
+        "0x2540102B"
+      ],
+      "official_register_part_ids": [
+        "0x2540102B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "HVQFN32",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 7,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    },
+    {
+      "icpn": "LPC1114FHN33/302K",
+      "base_device": "LPC1114FHN33/302",
+      "nxp_12nc": "935293883557",
+      "official_material_url": "https://www.nxp.com/webapp/chemical-content/LPC1114FHN33_302K.html",
+      "flash_kib": 32,
+      "sram_kib": 8,
+      "part_ids": [
+        "0x2540102B"
+      ],
+      "official_register_part_ids": [
+        "0x2540102B"
+      ],
+      "official_id_match": true,
+      "pin_profile": "HVQFN32",
+      "pin_mapping_status": "DIAGRAM_REVIEWED",
+      "datasheet_ordering_page": 7,
+      "revision_scope": [
+        "A",
+        "B",
+        "C"
+      ],
+      "disposition": "SUPPORTED_SOURCE_ONLY",
+      "l2_gaps": []
+    }
+  ],
+  "reviewed_exact_keys": [
+    "LPC1111FDH20/002,5",
+    "LPC1111FHN33/101,5",
+    "LPC1111FHN33/102'5",
+    "LPC1111FHN33/102,5",
+    "LPC1111FHN33/102K",
+    "LPC1111FHN33/201,5",
+    "LPC1111FHN33/202,5",
+    "LPC1112FD20/102,52",
+    "LPC1112FD20/102Y",
+    "LPC1112FDH20/102:5",
+    "LPC1112FDH28/102:5",
+    "LPC1112FHI33/202,5",
+    "LPC1112FHN24/202,1",
+    "LPC1112FHN24/202J",
+    "LPC1112FHN33/101,5",
+    "LPC1112FHN33/102,5",
+    "LPC1112FHN33/102K",
+    "LPC1112FHN33/201,5",
+    "LPC1112FHN33/202,5",
+    "LPC1112FHN33/202:5",
+    "LPC1112FHN33/202K",
+    "LPC1113FBD48/301,1",
+    "LPC1113FBD48/302,1",
+    "LPC1113FBD48/302EL",
+    "LPC1113FHN33/201,5",
+    "LPC1113FHN33/202,5",
+    "LPC1113FHN33/202:5",
+    "LPC1113FHN33/301,5",
+    "LPC1113FHN33/302,5",
+    "LPC1113FHN33/302:5",
+    "LPC1113FHN33/302K",
+    "LPC1114FBD48/301,1",
+    "LPC1114FBD48/301:1",
+    "LPC1114FBD48/302,1",
+    "LPC1114FBD48/302EL",
+    "LPC1114FHI33/302,5",
+    "LPC1114FHN33/201,5",
+    "LPC1114FHN33/202,5",
+    "LPC1114FHN33/301,5",
+    "LPC1114FHN33/301:5",
+    "LPC1114FHN33/301K",
+    "LPC1114FHN33/302,5",
+    "LPC1114FHN33/302:5",
+    "LPC1114FHN33/302K"
+  ],
+  "provider_source_lock_id": "plasma-openocd-nxp-lpc111x-5088-v1",
+  "engine_input_locks": {
+    "release/plasma-openocd-engine.json": "5803cdf387895ff520cd916a98339cf579745cde",
+    "release/plasma-openocd-engine-artifacts.json": "502f10b292d04d996e104da66d08a2514e68fdb7"
+  }
+}

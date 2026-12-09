@@ -56,6 +56,11 @@ ROUTES = {
     "stm32l4": [
         "validate_stm32l4_openocd_noinit.py"
     ],
+    "nxp-lpc111x": [
+        "validate_nxp_lpc111x_openocd_noinit.py",
+        "data/device-catalog/research/nxp-lpc111x-47-l2-review-v1.json",
+        "data/device-catalog/research/nxp-lpc111x-81-l1-source-review-v1.json"
+    ],
     "stm32l0": [
         "test_stm32l0_qualification_staging.py"
     ]
